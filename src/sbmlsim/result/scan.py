@@ -56,6 +56,7 @@ them.
 from __future__ import annotations
 
 import copy
+import logging
 import math
 import warnings
 from collections.abc import Mapping, Sequence
@@ -86,6 +87,8 @@ from sbmlsim.units import (
     UnitRegistry,
 )
 from sbmlsim.units import ureg as package_ureg
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from pkpdutils import NCAResult, Timecourses
@@ -825,6 +828,34 @@ def trim_points(ds: xr.Dataset) -> xr.Dataset:
     if rows_kept == ds.sizes[POINT]:
         return ds
     return ds.isel({POINT: slice(0, rows_kept)})
+
+
+def warn_failed(
+    status: np.ndarray, first: str, block: tuple[int, int] | None, size: int
+) -> None:
+    """Log how many points of a run of `on_error="flag"` failed, and the first.
+
+    Args:
+        status: the variable `status` of the result, 1 for a failed point.
+        first: the message of the first failed point.
+        block: the first and the end of the block of the run, `None` for the
+            whole scan.
+        size: the points of the scan.
+    """
+    failed = int(np.sum(status))
+    if not failed:
+        return
+    points = (
+        f"{np.size(status)} points of the scan"
+        if block is None
+        else f"the points {block[0]}-{block[1]} of the {size} points of the scan"
+    )
+    logger.warning(
+        "%s of %s failed, their values are NaN, see the variable 'status': %s",
+        failed,
+        points,
+        first,
+    )
 
 
 def part_errors(

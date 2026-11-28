@@ -13,18 +13,15 @@ the shape of their variable; the provenance (`scan`, `engine`,
 
 from __future__ import annotations
 
-import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
 import xarray as xr
 
-from sbmlsim.result.scan import BLOCK, CHANGES, STATUS, ScanResult
+from sbmlsim.result.scan import BLOCK, CHANGES, STATUS, ScanResult, warn_failed
 from sbmlsim.simulation.observables import Observable
 from sbmlsim.simulation.scan import Scan
-
-logger = logging.getLogger(__name__)
 
 
 def scan_result(
@@ -91,27 +88,10 @@ def scan_result(
         }
     result = ScanResult(xr.Dataset(data_vars, coords=coords, attrs=attrs))
     if errors:
-        _warn_failed(result, block, scan.size)
+        warn_failed(
+            result.ds[STATUS].values,
+            result.ds.attrs["errors"][0],
+            None if block is None else (int(block["start"]), int(block["stop"])),
+            scan.size,
+        )
     return result
-
-
-def _warn_failed(
-    result: ScanResult, block: Mapping[str, Any] | None, size: int
-) -> None:
-    """Log how many points of a run of `on_error: flag` failed, and the first."""
-    status = result.ds[STATUS].values
-    failed = int(status.sum())
-    if not failed:
-        return
-    points = (
-        f"{status.size} points of the scan"
-        if block is None
-        else f"the points {block['start']}-{block['stop']} of the {size} points of "
-        f"the scan"
-    )
-    logger.warning(
-        "%s of %s failed, their values are NaN, see the variable 'status': %s",
-        failed,
-        points,
-        result.ds.attrs["errors"][0],
-    )

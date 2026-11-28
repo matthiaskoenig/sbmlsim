@@ -76,7 +76,6 @@ worker says, see `sbmlsim.model.model_amici.using_cache`.
 from __future__ import annotations
 
 import contextlib
-import logging
 import math
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -117,6 +116,7 @@ from sbmlsim.result.scan import (
     TIME,
     ScanResult,
     time_magnitudes,
+    warn_failed,
 )
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
 from sbmlsim.simulation.definition import Simulation
@@ -139,8 +139,6 @@ from sbmlsim.simulator.worker import (
     run_chunk_in_worker,
 )
 from sbmlsim.units import Quantity
-
-logger = logging.getLogger(__name__)
 
 #: the most points of a chunk
 MAX_CHUNK: int = 1000
@@ -1295,20 +1293,12 @@ class _Compiled:
                 f"{self.point_text(i)}: {message}" if self.scan.dimensions else message
                 for i, message in sorted(errors)[:MAX_ERRORS]
             ]
-            failed = int(status.sum())
-            if failed:
-                points = (
-                    f"{n} points of the scan"
-                    if block is None
-                    else f"the points {block.start}-{block.stop} of the "
-                    f"{self.size} points of the scan"
-                )
-                logger.warning(
-                    "%s of %s failed, their values are NaN, see the variable "
-                    "'status': %s",
-                    failed,
-                    points,
+            if attrs["errors"]:
+                warn_failed(
+                    status,
                     attrs["errors"][0],
+                    None if block is None else (block.start, block.stop),
+                    self.size,
                 )
         if block is not None:
             attrs[BLOCK] = {
