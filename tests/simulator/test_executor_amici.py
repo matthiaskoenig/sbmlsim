@@ -35,7 +35,8 @@ from sbmlsim.result.timecourse import interpolate
 from sbmlsim.simulation import Change, Simulation, SteadyState
 from sbmlsim.simulator import engines, executor_amici
 from sbmlsim.simulator.executor import SteadyStateError, execute
-from sbmlsim.simulator.plan import compile_simulation, time_tolerance
+from sbmlsim.simulator.plan import time_tolerance
+from sbmlsim.simulator.plans import simulation_plan
 from tests.simulator import engine_comparison
 from tests.simulator.engine_comparison import (
     AT_SIX,
@@ -169,8 +170,8 @@ def assert_interpolates(
     model = RoadrunnerSBMLModel(source=source, settings=SETTINGS)
     # a change is two rows of the exact output, its time is left out
     grid = grid[~np.isin(grid, changes)]
-    plan = compile_simulation(
-        Simulation(times=grid.tolist(), **simulation), model.symbols, model.uinfo
+    plan = simulation_plan(
+        model, Simulation(times=grid.tolist(), **simulation), model_changes=False
     )
     exact = execute(plan, model, list(result.columns))
     assert np.array_equal(exact.time, grid)

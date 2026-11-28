@@ -26,6 +26,7 @@ from sbmlsim.experiment.runner import (
 from sbmlsim.model.model_roadrunner import resolve_jit_optimization
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
+from sbmlsim.simulator.scan_core import core_threads
 from tests.experiment.test_runner_errors import (
     BrokenTask,
     GoodExperiment,
@@ -288,7 +289,6 @@ def test_the_threads_of_a_worker_are_its_share_of_the_cpus(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A worker of a pool of n takes 1/n of the CPUs, also when a run names more."""
-    from sbmlsim.simulator.worker import core_threads
 
     monkeypatch.setattr(parallel, "in_worker", lambda: True)
     monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
@@ -311,8 +311,6 @@ def test_the_share_of_a_worker_follows_the_workers_which_run_a_task(
     the last worker which runs a task has every CPU (sbmlsim#664).
     """
     import multiprocessing
-
-    from sbmlsim.simulator.worker import core_threads
 
     monkeypatch.setattr(parallel, "in_worker", lambda: True)
     monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
@@ -344,8 +342,6 @@ def test_the_workers_which_run_threads_share_the_cpus_the_others_leave(
     initialization and their figures, and left most of the machine idle.
     """
     import multiprocessing
-
-    from sbmlsim.simulator.worker import core_threads
 
     context = multiprocessing.get_context("spawn")
     busy, threaded = context.Value("i", 0), context.Value("i", 0)
@@ -382,7 +378,6 @@ def test_a_process_beside_its_pool_shares_the_cpus_with_its_workers(
     Its threads are its share of the CPUs, as a worker's, and not every CPU
     beside the threads of the workers; a pool it did not start counts nothing.
     """
-    from sbmlsim.simulator.worker import core_threads
 
     monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
     executor = parallel.start_pool(2)
@@ -421,7 +416,7 @@ class Threads(Scanned):
         (kwargs["output_path"] / "threads.json").write_text(
             json.dumps(
                 {
-                    "threads": simulator._workers(100)[1],
+                    "threads": core_threads(simulator.n_workers, 100),
                     "busy": None if busy is None else busy.value,
                     "threaded": None if threaded is None else threaded.value,
                     "cores": parallel.worker_cores(),

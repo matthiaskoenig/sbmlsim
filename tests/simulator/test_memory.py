@@ -25,10 +25,9 @@ def test_scalar_scan_discards_time_buffers(
     def capture(
         chunk: Chunk,
         model: RoadrunnerSBMLModel,
-        threads: int = 1,
         out: np.ndarray | None = None,
     ) -> ChunkResult:
-        result = run_chunk(chunk, model, threads, out)
+        result = run_chunk(chunk, model, out)
         chunks.append(result)
         return result
 
@@ -43,7 +42,7 @@ def test_scalar_scan_discards_time_buffers(
         Simulation(end=1, steps=1000),
         [Dimension("rate", values={"k1": np.array(values)})],
     )
-    result = Simulator(n_workers=1).run(
+    result = roadrunner_simulator(n_workers=1).run(
         sbml(),
         scan,
         [
@@ -97,10 +96,9 @@ def test_the_chunks_are_released_when_written(
     def capture(
         chunk: Chunk,
         model: RoadrunnerSBMLModel,
-        threads: int = 1,
         out: np.ndarray | None = None,
     ) -> ChunkResult:
-        result = run_chunk(chunk, model, threads, out)
+        result = run_chunk(chunk, model, out)
         chunks.append(weakref.ref(result))
         return result
 

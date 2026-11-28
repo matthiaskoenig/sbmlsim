@@ -21,7 +21,7 @@ from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.result import ScanResult, TimecourseResult
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
 from sbmlsim.simulator import ScanError, Simulator
-from sbmlsim.simulator.plan import compile_simulation
+from sbmlsim.simulator.plans import simulation_plan
 from sbmlsim.simulator.simulator import _at
 from sbmlsim.simulator.worker import MAX_ERRORS
 from tests.simulator.models import (
@@ -91,7 +91,6 @@ def test_the_selections_of_a_model() -> None:
     "selections", [["[A]", "time", "X"], ["[A]", "X", "time"], ["time", "[A]", "X"]]
 )
 def test_the_time_is_selected_once(
-    simulator: Simulator,
     model: RoadrunnerSBMLModel,
     selections: list[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -107,17 +106,16 @@ def test_the_time_is_selected_once(
     def recording(
         chunk: Any,
         loaded: RoadrunnerSBMLModel,
-        threads: int = 1,
         out: Any = None,
     ) -> Any:
-        result = run_chunk(chunk, loaded, threads, out)
+        result = run_chunk(chunk, loaded, out)
         columns.append(chunk.selections)
         # the rows of the chunk, `(column, point, row)`
         assert result.values.shape[2] == 3
         return result
 
     monkeypatch.setattr(simulator_module, "run_chunk", recording)
-    res = simulator.run(model, Simulation(end=1, steps=2))
+    res = roadrunner_simulator(n_workers=1).run(model, Simulation(end=1, steps=2))
     assert columns == [("time", "[A]", "X")]
     assert res.variables == ["[A]", "X"]
 
@@ -320,6 +318,40 @@ def test_a_dimension_of_models(
         simulator.run(None, Simulation(end=1))
 
 
+@pytest.mark.parametrize("engine", ["core", "roadrunner"])
+def test_the_changes_of_the_models_of_a_dimension_with_a_presimulation(
+    engine: str,
+) -> None:
+    """The changes of a model of a dimension apply before its presimulation.
+
+    They are the defaults of the pre-initialization of the simulation of the
+    model, so a point of the model `slow` is the point of the model without
+    changes whose simulation sets them itself, before the steady state.
+    """
+    simulator = Simulator(engine=engine, n_workers=1)
+    presimulated = Simulation(end=1, steps=2, presimulation=SteadyState())
+    slow = AbstractModel(sbml(), selections=SEL, changes={"k1": 0.1, "a0": 3.0})
+    plain = AbstractModel(sbml(), selections=SEL)
+    scan = Scan(
+        presimulated, [Dimension("model", models={"fast": plain, "slow": slow})]
+    )
+    res = simulator.run(None, scan)
+    alone = simulator.run(
+        plain,
+        Simulation(
+            end=1,
+            steps=2,
+            presimulation=SteadyState(),
+            preinit_changes={"k1": 0.1, "a0": 3.0},
+        ),
+    )
+    for name in ("[A]", "[B]", "k1"):
+        np.testing.assert_array_equal(
+            res[name].sel(model="slow").values, alone[name].values, err_msg=name
+        )
+    assert res["k1"].sel(model="fast").values[0] == pytest.approx(0.8)
+
+
 def test_every_model_of_a_dimension_has_its_own_tolerances(
     model: RoadrunnerSBMLModel,
 ) -> None:
@@ -375,8 +407,10 @@ def test_a_target_which_is_no_symbol_is_an_error(
     scan = Scan(
         Simulation(end=1, steps=2), [Dimension("d", values={"nope": [1.0, 2.0]})]
     )
-    with pytest.raises(ValueError, match=r"'d' does not fit the model: .*'nope'"):
-        simulator.run(model, scan)
+    # the engine core refuses it in its planner, roadrunner before a chunk runs
+    for engine in (simulator, roadrunner_simulator(n_workers=1)):
+        with pytest.raises(ValueError, match=r"'d' does not fit the model: .*'nope'"):
+            engine.run(model, scan)
     # every model of a dimension of models has the targets
     other = RoadrunnerSBMLModel(source=sbml(PROBE.replace("k2", "k3")))
     other.set_selections(SEL)
@@ -387,8 +421,9 @@ def test_a_target_which_is_no_symbol_is_an_error(
             Dimension("d", values={"k2": [1.0, 2.0]}),
         ],
     )
-    with pytest.raises(ValueError, match="'d' does not fit the model 'other'"):
-        simulator.run(None, scan)
+    for engine in (simulator, roadrunner_simulator(n_workers=1)):
+        with pytest.raises(ValueError, match="'d' does not fit the model 'other'"):
+            engine.run(None, scan)
 
 
 def test_a_grid_of_times(simulator: Simulator, model: RoadrunnerSBMLModel) -> None:
@@ -643,16 +678,16 @@ def test_a_failing_point_prints_no_messages_of_sundials(
 
 
 def test_no_compile_per_point(
-    simulator: Simulator, model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
+    model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[int] = []
-    compile_simulation = simulator_module.compile_simulation
+    compile_scan = simulator_module.compile_scan
 
     def counting(*args: object, **kwargs: object) -> object:
         calls.append(1)
-        return compile_simulation(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        return compile_scan(*args, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(simulator_module, "compile_simulation", counting)
+    monkeypatch.setattr(simulator_module, "compile_scan", counting)
     values = Scan(
         Simulation(end=1, steps=2),
         [
@@ -660,11 +695,11 @@ def test_no_compile_per_point(
             Dimension("b", values={"k2": [0.1, 0.2, 0.3]}, at=0.5),
         ],
     )
-    simulator.run(model, values)
+    roadrunner_simulator(n_workers=1).run(model, values)
     assert len(calls) == 1
     simulations = {"a": Simulation(end=1, steps=2), "b": Simulation(end=2, steps=2)}
     calls.clear()
-    simulator.run(
+    roadrunner_simulator(n_workers=1).run(
         model,
         Scan(
             Simulation(end=1),
@@ -674,7 +709,8 @@ def test_no_compile_per_point(
             ],
         ),
     )
-    assert len(calls) == 2
+    # the plans of every simulation are compiled together
+    assert len(calls) == 1
 
 
 def test_the_objects_of_the_user_are_not_changed(
@@ -715,29 +751,35 @@ def test_a_scanned_selection_is_a_variable_and_no_coordinate(
 def test_ragged_chunks_are_padded_to_the_longest(
     simulator: Simulator, model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A ragged result is padded to its longest point.
+
+    The chunks of one point are the ones of roadrunner, which chunks in
+    python; the planner of the engine core pads its points itself.
+    """
     monkeypatch.setattr(simulator_module, "MAX_CHUNK", 1)
     # the first chunk is the short one
     scan = Scan(Simulation(end=2), [Dimension("d", values={"k1": [0.1, 30.0]})])
-    res = simulator.run(model, scan)
-    lengths = []
-    for k, k1 in enumerate([0.1, 30.0]):
-        expected = simulator.simulate(
-            model, Simulation(end=2, preinit_changes={"k1": k1})
-        )
-        n = len(expected)
-        lengths.append(n)
-        np.testing.assert_allclose(
-            res["[A]"].values[k, :n], expected["[A]"], rtol=1e-12
-        )
-        assert np.isnan(res["time"].values[k, n:]).all()
-    assert lengths[0] < lengths[1] == res.ds.sizes["_point"]
+    for engine in (simulator, roadrunner_simulator(n_workers=1)):
+        res = engine.run(model, scan)
+        lengths = []
+        for k, k1 in enumerate([0.1, 30.0]):
+            expected = engine.simulate(
+                model, Simulation(end=2, preinit_changes={"k1": k1})
+            )
+            n = len(expected)
+            lengths.append(n)
+            np.testing.assert_allclose(
+                res["[A]"].values[k, :n], expected["[A]"], rtol=1e-12
+            )
+            assert np.isnan(res["time"].values[k, n:]).all()
+        assert lengths[0] < lengths[1] == res.ds.sizes["_point"]
 
 
 def test_the_chunks_share_a_plan_and_are_bounded(
     model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # the chunks of `run_chunk` are the ones of a run of roadrunner; the
-    # sbmlsim-core hands the requests of a chunk to the engine as one batch
+    # the chunks of `run_chunk` are the ones of a run of roadrunner; a scan
+    # of sbmlsim-core is planned by sbmlsim-core
     simulator = roadrunner_simulator(n_workers=1)
     sizes: list[tuple[int, int]] = []
     run_chunk = simulator_module.run_chunk
@@ -745,11 +787,10 @@ def test_the_chunks_share_a_plan_and_are_bounded(
     def recording(
         chunk: object,
         model: RoadrunnerSBMLModel,
-        threads: int = 1,
         out: object = None,
     ) -> object:
         sizes.append((id(chunk.plan), len(chunk.indices)))  # ty: ignore[missing-attribute]
-        return run_chunk(chunk, model, threads, out)  # ty: ignore[invalid-argument-type]
+        return run_chunk(chunk, model, out)  # ty: ignore[invalid-argument-type]
 
     monkeypatch.setattr(simulator_module, "run_chunk", recording)
     simulations = {"a": Simulation(end=1, steps=2), "b": Simulation(end=2, steps=2)}
@@ -1511,10 +1552,10 @@ def test_the_common_grid_of_many_output_times_is_built_once_per_output() -> None
     model = RoadrunnerSBMLModel(source=sbml(LINEAR))
     steps, end = 30000, 30.0
     plans = {
-        (s, 0): compile_simulation(
+        (s, 0): simulation_plan(
+            model,
             Simulation(end=end, steps=steps, changes=[Change(dose, {"X": 0.0})]),
-            model.symbols,
-            model.uinfo,
+            model_changes=False,
         )
         for s, dose in enumerate((10.0, 15.0, 20.0))
     }
@@ -1550,7 +1591,7 @@ def test_the_points_of_a_chunk_are_written_through_a_slice() -> None:
 
 
 def test_a_chunk_writes_into_the_cube_of_a_run_in_this_process(
-    simulator: Simulator, model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
+    model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A run in the calling process hands its chunks the cube to write into.
 
@@ -1560,8 +1601,8 @@ def test_a_chunk_writes_into_the_cube_of_a_run_in_this_process(
     taken: list[bool] = []
     run_chunk = simulator_module.run_chunk
 
-    def recording(chunk: Any, loaded: Any, threads: int = 1, out: Any = None) -> Any:
-        result = run_chunk(chunk, loaded, threads, out)
+    def recording(chunk: Any, loaded: Any, out: Any = None) -> Any:
+        result = run_chunk(chunk, loaded, out)
         taken.append(out is not None and result.values is out)
         return result
 
@@ -1570,7 +1611,7 @@ def test_a_chunk_writes_into_the_cube_of_a_run_in_this_process(
         Simulation(end=1, steps=2),
         [Dimension("d", values={"k1": [0.1, 0.2, 0.3]})],
     )
-    res = simulator.run(model, scan)
+    res = roadrunner_simulator(n_workers=1).run(model, scan)
     assert taken and all(taken)
     assert np.isfinite(res.ds["[A]"].values).all()
 
@@ -1607,7 +1648,7 @@ def _compiled_for_destination() -> Any:
     """Get a compiled scan of a grid, for the destination of an assembly."""
     model = RoadrunnerSBMLModel(source=sbml())
     model.set_selections(SEL)
-    simulator = Simulator(n_workers=1)
+    simulator = roadrunner_simulator(n_workers=1)
     loaded = simulator.load(model)
     scan = Scan(
         Simulation(end=1, steps=2),

@@ -8,7 +8,7 @@ from pkpdutils import NCAOptions
 
 from sbmlsim import Q
 from sbmlsim.simulation import PK, Custom, Formula, Observable, ObservableKind
-from tests.simulator.models import auc_of_c
+from tests.simulator.models import auc_of_c, doubled
 
 
 def test_a_formula_reads_its_symbols() -> None:
@@ -102,3 +102,22 @@ def test_the_definitions_pickle_and_serialize() -> None:
     }
     assert data[1]["dose"] == {"value": 10.0, "unit": "milligram"}
     assert data[3]["function"] == "tests.simulator.models:auc_of_c"
+
+
+def test_the_definitions_are_read_back_from_their_dicts() -> None:
+    observables: list[Observable] = [
+        Formula("f", "max([C])", unit="mg/l"),
+        Formula("g", "[C] * 2"),
+        PK("p", "[C]", dose=Q(10.0, "mg"), route="oral", options=NCAOptions()),
+        PK("q", "[C]", dose="PODOSE", route="iv_bolus", parameters=["cmax"]),
+        PK("r", "[C]"),
+        Custom("c", auc_of_c, "mg*hr/l", symbols=["[C]"]),
+        Custom("d", doubled, "mg/l", symbols=["[C]"], kind=ObservableKind.TIMECOURSE),
+    ]
+    for observable in observables:
+        data = json.loads(json.dumps(observable.to_dict()))
+        again = Observable.from_dict(data)
+        assert type(again) is type(observable)
+        assert again == observable
+    with pytest.raises(ValueError, match="type of an observable"):
+        Observable.from_dict({"type": "Other", "id": "x"})

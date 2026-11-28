@@ -87,7 +87,9 @@ def test_chunks_reject_incompatible_model_units_before_executing(
 ) -> None:
     # the worker runs in this process and keeps its model
     monkeypatch.setattr(parallel, "_CACHE", OrderedDict())
-    simulator = Simulator(n_workers=1)
+    # the chunks of the reference engines; a scan of the engine core is
+    # planned by sbmlsim-core
+    simulator = Simulator(n_workers=1, engine="roadrunner")
     seconds = simulator.load(sbml())
     minutes = simulator.load(sbml_minutes())
     compiled = simulator._compile(seconds, Scan(Simulation(end=1, steps=1)), None)

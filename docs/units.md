@@ -92,7 +92,7 @@ except ValueError as err:
 ```
 
 ```text title="Output"
-The simulation: The value '25 millimolar' of 'PODOSE_hctz' cannot be converted into the unit 'mg' of the model: Cannot convert from 'millimolar' ([substance] / [length] ** 3) to 'milligram' ([mass])
+The simulation: The value '25.0 millimolar' of 'PODOSE_hctz' cannot be converted into the unit 'mg' of the model: cannot convert 'millimolar' ([substance] / [length] ** 3) to 'mg' ([mass])
 ```
 
 ## Results with units

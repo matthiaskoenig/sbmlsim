@@ -30,7 +30,7 @@ from sbmlsim.simulation import (
     Simulation,
     SteadyState,
 )
-from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
+from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core, plans
 from sbmlsim.simulator.executor import SteadyStateError
 from sbmlsim.simulator.executor_core import (
     CONTRACT,
@@ -40,8 +40,10 @@ from sbmlsim.simulator.executor_core import (
     form_of,
     request_of,
 )
-from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent, compile_simulation
-from sbmlsim.simulator.worker import ModelSpec, core_threads
+from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent
+from sbmlsim.simulator.plans import simulation_plan
+from sbmlsim.simulator.scan_core import core_threads
+from sbmlsim.simulator.worker import ModelSpec
 from tests.simulator.models import (
     ALGEBRAIC,
     INDIRECT_VOLUME,
@@ -380,13 +382,14 @@ def test_a_formula_at_a_change_of_a_symbol_the_model_has_not_is_refused(
 ) -> None:
     """A formula at a change which reads no output of the engine is refused.
 
-    `compile_simulation` refuses a formula of a symbol which is neither the
-    time nor an entity of the model, so only a plan built by hand carries one;
+    The compiler of the plans (sbmlsim-core) refuses a formula of a symbol
+    which is neither the time nor an entity of the model, so only a plan
+    built by hand carries one;
     the executor refuses it as well, since a request of the engine carries
     numbers and the engine answers no value of such a symbol.
     """
-    plan = compile_simulation(
-        Simulation(end=10, times=[0.0, 10.0]), model_core.symbols, model_core.uinfo
+    plan = simulation_plan(
+        model_core, Simulation(end=10, times=[0.0, 10.0]), model_changes=False
     )
     event = PlanEvent(
         5.0, (Assignment("X", TargetKind.SPECIES_AMOUNT, formula="2 * nothing"),)
@@ -574,7 +577,7 @@ def test_a_relative_change_on_the_steps_of_the_integrator_matches_roadrunner() -
     simulation = Simulation(end=30, changes=[Change([10, 20], {"p": "p + 2"})])
     model = load_model(source, Engine.CORE)
     assert isinstance(model, CoreSBMLModel)
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     # the output of the request and of every segment of the fold is the steps
     # of the integrator and no grid of times
     assert request_of(plan, model, ["time", "p"])["output"] == INTEGRATOR_STEPS
@@ -662,9 +665,9 @@ def test_a_relative_change_after_a_presimulation_matches_roadrunner(
 def test_a_scan_of_a_relative_change_matches_roadrunner() -> None:
     """The points of a scan of a relative change are folded, each with its own state.
 
-    A scan of the engine builds the request of every point of a chunk, see
-    `sbmlsim.simulator.worker._run_chunk_core`, so the folding of a change
-    runs on the plan of a point and not only on a single simulation.
+    The planner of sbmlsim-core folds the changes of every point of a scan,
+    see `sbmlsim.simulator.scan_core`, on the plan of the point and not only
+    on a single simulation.
     """
     source = sbml(DOSE_STATE)
     scan = Scan(
@@ -1223,11 +1226,27 @@ def test_a_small_scan_of_the_engine_core_runs_on_every_cpu(
     points of the HCTZ model over its draws ran 14.3 s on one thread.
     """
     monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
+    planner = plans.planner()
+    run = planner.run
+    threads: list[int | None] = []
+
+    def recorded(*args: object, **kwargs: object) -> object:
+        threads.append(kwargs["threads"])  # ty: ignore[invalid-argument-type]
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(planner, "run", recorded)
+    model = sbml(PROBE)
+
+    def scan(n: int) -> Scan:
+        values = np.linspace(0.5, 1.0, n)
+        return Scan(Simulation(end=1, steps=2), [Dimension("d", values={"k1": values})])
+
     simulator = Simulator(engine=Engine.CORE)
     assert simulator.n_workers is None
-    assert simulator._workers(parallel.POOL_THRESHOLD - 1) == (1, 20)
-    assert simulator._workers(5) == (1, 5)
-    assert Simulator(engine=Engine.CORE, n_workers=1)._workers(100) == (1, 1)
+    simulator.run(model, scan(parallel.POOL_THRESHOLD - 1))
+    simulator.run(model, scan(5))
+    Simulator(engine=Engine.CORE, n_workers=1).run(model, scan(100))
+    assert threads == [20, 5, 1]
 
 
 def test_an_algebraic_rule_is_solved_against_its_analytic_solution() -> None:
@@ -1462,7 +1481,7 @@ def _urine_plan(
         changes=changes,
         times=np.linspace(0, 40, 41).tolist(),
     )
-    return model, compile_simulation(simulation, model.symbols, model.uinfo)
+    return model, simulation_plan(model, simulation, model_changes=False)
 
 
 def test_a_change_of_a_linear_formula_is_a_form_of_the_request() -> None:
@@ -1582,7 +1601,7 @@ def test_a_change_of_a_concentration_formula_is_a_form_of_the_request() -> None:
         ],
         times=np.linspace(0, 40, 41).tolist(),
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     columns = ["time", "Aurine", "[C]"]
 
     formed = request_of(plan, model, columns, forms=True)
@@ -1689,7 +1708,7 @@ def test_a_formula_of_an_entity_named_time_reads_the_clock_of_the_change() -> No
     simulation = Simulation(
         end=4, times=[0.0, 2.0, 4.0], changes=[Change(2, {"A": "2 * time"})]
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     assignment = plan.events[0].assignments[0]
 
     assert form_of(assignment, model, 2.0) == {
@@ -1764,7 +1783,7 @@ def test_a_formula_of_a_reaction_is_no_form_and_folds() -> None:
         10.0,
         (Assignment("Aurine", TargetKind.SPECIES_AMOUNT, formula="0.5 * absorption"),),
     )
-    # `compile_simulation` refuses a reaction, so the plan is built by hand
+    # the compiler of the plans refuses a reaction, so the plan is built by hand
     plan = replace(plan, events=(event,))
     request = request_of(plan, model, ["time", "Aurine"], forms=True)
     assert "forms" not in request["changes"][0]

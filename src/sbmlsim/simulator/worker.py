@@ -14,14 +14,9 @@ when its own simulation or observables fail, not because of the other points of
 its chunk. Nothing in here uses pint or xarray, and a chunk and its result are
 numbers, strings, a plan and the graph of the observables, so they pickle.
 
-A chunk of a model of sbmlsim-core runs its points as one batch of the
-engine on its threads instead (`_run_chunk_core`), which is why a scan of
-that engine runs in one python process and starts no pool, see
-`sbmlsim.simulator.simulator`. The two paths share everything after the
-simulations, `_finish`. A batch answers with the table of every one of its
-points at once, so the memory of such a chunk grows with its points also
-without observables, which is why they are capped at `CORE_MAX_CHUNK`, well
-below the `MAX_CHUNK` of a chunk of a pool.
+A scan of the engine core does not run here: the planner of sbmlsim-core
+plans and runs it, see `sbmlsim.simulator.scan_core`. `observe` evaluates
+the observables of the points of a group of a fit as a chunk does.
 
 In a worker process the model of a chunk is loaded once from its `ModelSpec`
 and kept, see `sbmlsim.parallel.worker_cache`, in the engine of the model of
@@ -50,27 +45,23 @@ from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
 
 import numpy as np
 import roadrunner
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import Engine, amici_cache, import_core, using_amici_cache
+from sbmlsim.engine import Engine, amici_cache, using_amici_cache
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_roadrunner import JitOptimization, RoadrunnerSBMLModel
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.result.scan import MAX_ERRORS, TIME
 from sbmlsim.result.timecourse import apply_weights, grid_weights
 from sbmlsim.simulator import shared
-from sbmlsim.simulator.engines import core_model, execute_plan
-from sbmlsim.simulator.executor import output_columns, output_time
+from sbmlsim.simulator.engines import execute_plan
 from sbmlsim.simulator.observables import TIMECOURSE, ObservableError, ObservableGraph
 from sbmlsim.simulator.plan import Plan, time_tolerance
 from sbmlsim.simulator.shared import SharedArray
-
-if TYPE_CHECKING:
-    from sbmlsim.model.model_core import CoreSBMLModel
 
 #: what a run does about a point which fails: raise its error or flag it
 OnError = Literal["raise", "flag"]
@@ -111,8 +102,8 @@ class ModelSpec:
 
     A model of every engine has a spec, sbmlsim-core included, although a
     scan of that engine takes no pool and so loads no model in a worker, see
-    `_run_chunk_core`: a spec is what a model of it round trips through, and
-    a chunk of it would run in a worker as every other chunk does.
+    `sbmlsim.simulator.scan_core`: a spec is what a model of it round trips
+    through.
 
     Attributes:
         key: identifies the model, its engine, its optimization level, its
@@ -209,44 +200,6 @@ class ModelSpec:
         return model
 
 
-def core_threads(n_workers: int | None, n_points: int) -> int:
-    """Get the number of threads sbmlsim-core batches the chunks of a run with.
-
-    A number is taken as given and `1` runs a batch on one thread. `None` is
-    every CPU of the quota, at most one thread per point, for a run of any
-    size: threads are no processes which have to be started, so the
-    threshold of a pool (`parallel.POOL_THRESHOLD`) does not apply, and a
-    batch of a few points of a model of the library earns them (a scan of
-    100 points of the HCTZ model over its draws took 14.3 s on one thread).
-    A run inside a worker of a pool, or of a process which runs it beside a
-    pool of its own (`parallel.beside`), takes the share of its process of
-    the CPUs (`parallel.worker_cores`, at most one thread per point), so the
-    shares of the processes of a busy pool add up to the CPUs. A worker which
-    runs the long experiment of a run is no longer held to one core
-    (sbmlsim#664).
-
-    Args:
-        n_workers: the threads of the run, `None` for every CPU.
-        n_points: the points of the run.
-
-    Returns:
-        The number of threads of a batch, at least one.
-
-    Raises:
-        ValueError: if `n_workers` is less than 1.
-    """
-    parallel.check_workers(n_workers)
-    if parallel.shares_cpus():
-        # a worker never takes more than its share, also when the run names
-        # more threads: the shares of a busy pool add up to the CPUs
-        share = parallel.worker_cores()
-        wanted = share if n_workers is None else min(n_workers, share)
-        return max(1, min(n_points, wanted))
-    if n_workers is not None:
-        return n_workers
-    return max(1, min(n_points, cgroup.available_cpus()))
-
-
 def point_plan(
     plan: Plan,
     values: Mapping[str, np.ndarray],
@@ -340,17 +293,15 @@ class ChunkResult:
 def run_chunk(
     chunk: Chunk,
     model: SBMLModel,
-    threads: int = 1,
     out: np.ndarray | None = None,
 ) -> ChunkResult:
     """Run the points of a chunk on a loaded model, see the module.
 
     Args:
         chunk: the points.
-        model: the loaded model of the chunk, of any engine.
-        threads: the threads of sbmlsim-core a chunk of a model of that
-            engine is batched on, see `_run_chunk_core`; every other engine
-            runs the points of a chunk one after the other in this process.
+        model: the loaded model of the chunk, of roadrunner, COPASI or
+            AMICI; a scan of the engine core is planned by sbmlsim-core, see
+            `sbmlsim.simulator.scan_core`.
         out: where to write the values of the chunk, see `_pack`; only a run
             in the calling process has the cube of the run to offer.
 
@@ -364,8 +315,6 @@ def run_chunk(
             with `on_error="flag"`.
     """
     chunk.plan.check_model(model.symbols, model.uinfo)
-    if model.engine is Engine.CORE:
-        return _run_chunk_core(chunk, core_model(model), threads, out)
     quiet: AbstractContextManager[None] = (
         quiet_roadrunner() if model.engine is Engine.ROADRUNNER else nullcontext()
     )
@@ -377,9 +326,6 @@ def _run_chunk(
     chunk: Chunk, model: SBMLModel, out: np.ndarray | None = None
 ) -> ChunkResult:
     """Run the points of a chunk one after the other, see `run_chunk`.
-
-    A chunk of a model of sbmlsim-core runs as one batch of its threads
-    instead, see `_run_chunk_core`, which shares the tail of this, `_finish`.
 
     With `on_error="raise"` the first point which fails in the order of the
     scan is raised, whatever the chunking: a failed simulation stops the
@@ -425,174 +371,6 @@ def _run_chunk(
     return _finish(chunk, points, solutions, plans, failures, out)
 
 
-def _run_chunk_core(
-    chunk: Chunk, model: CoreSBMLModel, threads: int, out: np.ndarray | None = None
-) -> ChunkResult:
-    """Run the points of a chunk of sbmlsim-core as one batch, see the module.
-
-    The engine simulates a batch of requests on threads of its own and
-    answers with the output of every point or with the error which failed it
-    (`PointError`), so the points of a chunk run at once in this process
-    rather than one after the other, which is why a scan of the engine starts
-    no pool: `Simulator.run` gives a run of it one python worker and the
-    threads of the batch, see `sbmlsim.simulator.simulator`.
-
-    The result is the one of the points run one by one, bitwise: every thread
-    of the batch simulates on an instance of its own and the engine holds no
-    state between two requests, so neither the threads nor the chunking of
-    the points reach the numbers (measured, see
-    `tests/simulator/test_scan_core.py`). The failures of the points are
-    sorted and reported as the ones of the loop are, so a run raises the
-    error of the first point in the order of the scan whatever the threads
-    ran first, and a point the engine does not support raises for the whole
-    scan, also with `on_error="flag"`. A point whose request cannot be built
-    fails alone as well, as one whose simulation fails: the points of the
-    batch are the ones whose request was built, and `on_error` decides about
-    the others.
-
-    The requests of the points are built together, their folds batched over
-    the points of the chunk (`executor_core.requests_of`, #550): a relative
-    protocol costs one segment of a simulation per change and point, which
-    run on the threads of the engine as the points themselves do and not one
-    after the other in this process. Every point folds its own state, so the
-    chunk is the one of the points folded one by one, bitwise.
-
-    The model records no pre-initialization here, unlike `executor_core.execute`
-    of a single simulation: the engine is stateless and every point of the
-    batch carries its own values in its request.
-
-    The engine answers with the table of every point of the batch at once, so
-    a chunk of it holds the tables of its points, and not the grid of one
-    point at a time as the loop does: the points of such a chunk are capped
-    at `CORE_MAX_CHUNK` for that. A chunk without observables keeps the kept
-    timecourses of a table as a view of it (`_timecourses_of`), so the tables
-    are held until `_pack` copies them and the chunk copies the values once
-    rather than twice; the peak is the same, the tables and the values of the
-    chunk, where it was the copies and the values before. Measured
-    on the midazolam model with a grid of 200 output times and all 268
-    selections, the widest scan of the package (2000 points, a result of 815
-    MiB): the process peaks at 1.45 GiB in the chunks of 250 points of the
-    cap against 1.87 GiB in chunks of 500, and the same scan of roadrunner,
-    which holds the grid of one point at a time, at 1.66 GiB. The cap costs
-    no measurable time: the pool of threads a batch builds is a few
-    milliseconds against the hundreds a batch of 250 points of such a model
-    integrates.
-
-    Args:
-        chunk: the points.
-        model: the loaded model of the chunk.
-        threads: the threads of the engine the batch runs on.
-        out: where to write the values of the chunk, see `_pack`.
-
-    Returns:
-        The values of every point.
-
-    Raises:
-        ScanPointError: for the first point which fails, with
-            `on_error="raise"`.
-        NotImplementedError: for a feature the engine does not simulate, also
-            with `on_error="flag"`.
-        ValueError: if the engine refuses the batch, see `_batch`.
-    """
-    # the module of the executor of sbmlsim-core, imported here as
-    # `sbmlsim.simulator.engines` imports it, so that a run of another engine
-    # does not import it; the bindings are imported by `import_core`
-    from sbmlsim.simulator import executor_core
-
-    core = import_core()
-    observed = bool(chunk.graph.nodes)
-    kept = _kept_columns(chunk)
-    columns = output_columns(chunk.selections)
-    # the tolerance of every state is computed once for the whole chunk
-    settings = model.request_settings()
-    failures: list[tuple[int, str, BaseException]] = []
-    # a definition which does not fit the plan is no failed point
-    plans: list[Plan] = [chunk.plan_of(k) for k in range(len(chunk.indices))]
-    batched: list[int] = []
-    requests: list[dict[str, Any]] = []
-    # the requests of the points of the chunk, the k-th segment of the folds
-    # of all of them simulated as one batch (#550)
-    for k, request in enumerate(
-        executor_core.requests_of(
-            [(plan, columns) for plan in plans],
-            model,
-            lambda segments: _batch(model, segments, threads),
-            settings,
-        )
-    ):
-        if isinstance(request, Exception):
-            failures.append((k, f"{type(request).__name__}: {request}", request))
-            continue
-        requests.append(request)
-        batched.append(k)
-    outputs = _batch(model, requests, threads)
-    points: list[int] = []
-    solutions: list[np.ndarray] = []
-    ran: list[Plan] = []
-    for position, k in enumerate(batched):
-        plan = plans[k]
-        output = outputs[position]
-        # the table of the point is released once its values are read: the
-        # array of a point of a chunk without observables is dropped with it
-        outputs[position] = None
-        if isinstance(output, core.PointError):
-            err = executor_core.point_error(output, model)
-            if isinstance(err, NotImplementedError):
-                raise err
-            failures.append((k, f"{type(err).__name__}: {err}", err))
-            continue
-        # the time is shifted in the array the bindings own, which
-        # `output.values` answers with as it is, the same array on every
-        # access, so it is read once and the chunk holds it until `_pack`
-        values = output_time(output.values, columns, plan, model.symbols)
-        points.append(k)
-        ran.append(plan)
-        solutions.append(values)
-    # the requests of the batch are released with it, the engine has read them
-    del requests
-    solutions = [
-        values
-        if observed
-        else _on_grid(chunk.time, _timecourses_of(values, kept), plan)
-        for values, plan in zip(solutions, ran, strict=True)
-    ]
-    return _finish(chunk, points, solutions, ran, failures, out)
-
-
-def _batch(
-    model: CoreSBMLModel, requests: list[dict[str, Any]], threads: int
-) -> list[Any]:
-    """Simulate the requests of a chunk as one batch of sbmlsim-core.
-
-    The batch runs on the executor of the model (`CoreSBMLModel.batch_executor`,
-    one per number of threads), which keeps the pool of its threads and the
-    instance of every one of them across the chunks of a run and across the
-    runs of a model, so a chunk pays for neither.
-
-    Args:
-        model: the loaded model of the chunk.
-        requests: the request of every point of the batch, in their order.
-        threads: the threads of the engine the batch runs on, the workers of
-            the run.
-
-    Returns:
-        The output of every request in the order of the requests, the
-        `PointError` of a point which failed among them.
-
-    Raises:
-        ValueError: if the engine refuses the batch, e.g. for more threads
-            than it runs on; the message names the threads, which the
-            `n_workers` of the simulator says.
-    """
-    try:
-        return model.batch_executor(threads).simulate_many(requests)
-    except ValueError as err:
-        raise ValueError(
-            f"The engine 'core' refused the batch of a chunk on {threads} "
-            f"threads, the 'n_workers' of the run: {err}"
-        ) from err
-
-
 def _kept_columns(chunk: Chunk) -> list[int]:
     """Get the columns of the time and of the kept timecourses of a chunk.
 
@@ -622,8 +400,7 @@ def _finish(
     timecourses are interpolated onto the grid of the chunk and the points
     which failed are reported in the order of the scan: the first of them is
     raised with `on_error="raise"` and every one of them is flagged
-    otherwise. Every engine shares it, the loop over the points of
-    `_run_chunk` and the batch of `_run_chunk_core`.
+    otherwise.
 
     Args:
         chunk: the points.
@@ -857,8 +634,7 @@ def _pack_threads(nbytes: int, n_points: int) -> int:
     help a chunk which is large enough to pay for them and saturate well
     below one per CPU (`PACK_MAX_THREADS`). A worker of a pool writes with the
     calling thread: it has the cores of one worker and the other workers are
-    copying beside it, as a run of sbmlsim-core, which writes in the
-    calling process, has no pool at all.
+    copying beside it.
 
     Args:
         nbytes: the values of the chunk.

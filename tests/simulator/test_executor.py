@@ -17,7 +17,8 @@ from sbmlsim.simulator.executor import (
     execute,
     steady_state,
 )
-from sbmlsim.simulator.plan import compile_simulation, time_tolerance
+from sbmlsim.simulator.plan import time_tolerance
+from sbmlsim.simulator.plans import simulation_plan
 from tests.simulator.models import DELAYED_EVENT_RULE, SPECIES_KINDS, sbml, sbml_pk
 
 SEL = ["time", "[A]", "[B]", "X", "C", "k1"]
@@ -29,7 +30,7 @@ A_STEADY = 0.6 / 1.4
 def run(sim: Simulation, model: RoadrunnerSBMLModel | None = None) -> TimecourseResult:
     """Run a simulation of the probe model."""
     model = model or RoadrunnerSBMLModel(source=sbml())
-    plan = compile_simulation(sim, model.symbols, model.uinfo)
+    plan = simulation_plan(model, sim, model_changes=False)
     return execute(plan, model, SEL)
 
 
@@ -119,10 +120,10 @@ def test_compartment_change_with_a_species_of_an_assignment_rule() -> None:
     """
     model = RoadrunnerSBMLModel(source=sbml(SPECIES_KINDS))
     selections = ["time", "V", "[F]", "[R]", "NR", "[RR]", "[B]", "[I]", "N"]
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=2, changes=[Change(1, {"V": 30.0})], times=[1]),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     res = execute(plan, model, selections)
     assert res.time.tolist() == [1.0, 1.0]
@@ -255,10 +256,10 @@ def test_steady_state_of_a_model_with_a_rate_rule_of_a_stoichiometry() -> None:
     cases 01452, 01563 and 01633 of the SBML Test Suite with a steady state).
     """
     model = RoadrunnerSBMLModel(source=STOICHIOMETRY_RULE)
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=1, presimulation=SteadyState(), times=[0]),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     res = execute(plan, model, ["time", "A", "B"])
     assert res["A"][0] == pytest.approx(0.0, abs=1e-6)
@@ -281,10 +282,10 @@ def test_steady_state_not_reached_raises() -> None:
     """A model which does not reach a steady state fails with the time."""
     growth = sbml("model g\n  x' = 1\n  x = 0\nend")
     model = RoadrunnerSBMLModel(source=growth)
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=1, presimulation=SteadyState(max_time=100)),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     with pytest.raises(SteadyStateError, match="100"):
         execute(plan, model, ["time", "x"])
@@ -302,9 +303,7 @@ def test_parameter_with_initial_assignment_preinit() -> None:
 def test_selections_without_time_get_it() -> None:
     """The result always has the time as its first column."""
     model = RoadrunnerSBMLModel(source=sbml())
-    plan = compile_simulation(
-        Simulation(end=1, times=[0, 1]), model.symbols, model.uinfo
-    )
+    plan = simulation_plan(model, Simulation(end=1, times=[0, 1]), model_changes=False)
     res = execute(plan, model, ["[A]"])
     assert res.columns == ("time", "[A]")
 
@@ -406,10 +405,10 @@ def test_steady_state_error_names_the_model() -> None:
     """The error of a steady state names the model even without an id."""
     growth = sbml("model g\n  x' = 1\n  x = 0\nend")
     model = RoadrunnerSBMLModel(source=growth)
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=1, presimulation=SteadyState(max_time=10)),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     with pytest.raises(SteadyStateError) as err:
         execute(plan, model, ["time", "x"])
@@ -432,10 +431,10 @@ def test_preinit_formula_reads_only_parameters() -> None:
     """A formula before the initialization cannot read a species, which has no value yet."""
     model = RoadrunnerSBMLModel(source=sbml())
     with pytest.raises(ValueError, match=r"'\[A\]'.*parameter"):
-        compile_simulation(
+        simulation_plan(
+            model,
             Simulation(end=1, preinit_changes={"[B]": "[A] + 1"}),
-            model.symbols,
-            model.uinfo,
+            model_changes=False,
         )
 
 
@@ -560,15 +559,15 @@ end
 def test_a_change_triggers_an_event() -> None:
     """An event whose trigger a change makes true fires at the time of the change."""
     model = RoadrunnerSBMLModel(source=sbml(EVENT_MODEL))
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(
             end=15,
             preinit_changes={"[S]": 2.0},
             changes=[Change(10, {"[S]": "C + [S]", "C": 8.0})],
             times=[0, 5, 10, 15],
         ),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     res = execute(plan, model, ["time", "C", "[S]", "S"])
     after = _after(res)
@@ -586,10 +585,10 @@ def test_an_event_fires_once_after_a_change() -> None:
             "model ev4\n  X = 0\n  Y = 0\n  E: at (X > 1), t0=true: Y = Y + 1\nend"
         )
     )
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=10, changes=[Change(5, {"X": 2.0})], times=[0, 5, 10]),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     res = execute(plan, model, ["time", "Y"])
     np.testing.assert_allclose(res["Y"], [0, 0, 1, 1])
@@ -609,15 +608,15 @@ def test_an_event_at_the_time_of_a_change_fires_after_it(
             "  E: at (time >= 10), t0=true: C = 2 * C\nend"
         )
     )
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(
             end=15,
             preinit_changes={"[S]": 2.0},
             changes=[Change(10, {"[S]": "C + [S]", "C": 8.0})],
             times=times,
         ),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     res = execute(plan, model, ["time", "C", "[S]", "S"])
     rows = np.isin(res.time, [0, 10, 15]) & _after(res)
@@ -641,7 +640,7 @@ def test_an_event_of_a_change_at_the_start_after_a_pre_equilibration() -> None:
     simulation = Simulation(
         end=1, steps=2, presimulation=SteadyState(), changes=[Change(0, {"X": 2.0})]
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     result = execute(plan, model, ["time", "X", "Y"])
     assert np.asarray(result["Y"]).tolist() == [1.0, 1.0, 1.0]
 
@@ -650,7 +649,7 @@ def test_an_event_of_a_change_at_the_end() -> None:
     """The change at the end triggers the event, its output is after both."""
     model = RoadrunnerSBMLModel(source=sbml(COUNTER))
     simulation = Simulation(end=1, steps=2, changes=[Change(1, {"X": 2.0})])
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     result = execute(plan, model, ["time", "X", "Y"])
     assert np.asarray(result["X"])[-1] == 2.0
     assert result.time.tolist() == [0.0, 0.5, 1.0, 1.0]
@@ -705,7 +704,7 @@ def test_the_state_before_a_change_is_before_the_event_it_triggers() -> None:
     simulation = Simulation(
         end=2, times=[0, 1, 2], changes=[Change(1, {"X": 2.0}), Change(2, {"X": 0.0})]
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     result = execute(plan, model, ["time", "X", "Y"])
     assert result.time.tolist() == [0.0, 1.0, 1.0, 2.0, 2.0]
     assert np.asarray(result["X"]).tolist() == [0.0, 0.0, 2.0, 2.0, 0.0]
@@ -724,7 +723,7 @@ def test_the_states_before_the_changes_are_the_ends_of_the_segments(
     """
     model = RoadrunnerSBMLModel(source=sbml())
     simulation = Simulation(end=2, changes=CHANGES, times=times, time_shift=3)
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     assert plan.change_times == (1.0, 2.0)
     result = execute(plan, model, SEL)
     first = run(Simulation(end=1, changes=CHANGES[:1], times=times and times[:2]))
@@ -801,8 +800,8 @@ def test_a_model_at_the_end_is_not_integrated_again() -> None:
 def test_a_plan_without_changes_after_the_start_has_one_row_per_time() -> None:
     """A change at the start is the initial condition, it has one row."""
     model = RoadrunnerSBMLModel(source=sbml())
-    plan = compile_simulation(
-        Simulation(end=1, changes=CHANGES[:1], times=[0, 1]), model.symbols, model.uinfo
+    plan = simulation_plan(
+        model, Simulation(end=1, changes=CHANGES[:1], times=[0, 1]), model_changes=False
     )
     assert execute(plan, model, SEL).time.tolist() == [0.0, 1.0]
     assert plan.at_change([0.0, 1.0]).tolist() == [-1, -1]
@@ -818,7 +817,7 @@ def run_on(
     model: RoadrunnerSBMLModel, sim: Simulation, selections: list[str]
 ) -> TimecourseResult:
     """Run a simulation of a model."""
-    plan = compile_simulation(sim, model.symbols, model.uinfo)
+    plan = simulation_plan(model, sim, model_changes=False)
     return execute(plan, model, selections)
 
 
@@ -1108,8 +1107,8 @@ def test_two_close_events_in_a_segment_whose_last_step_ends_after_an_event(
 def test_a_steady_state_ends_at_the_end_of_its_last_horizon() -> None:
     """The presimulation ends in the state at the end of its last horizon."""
     model = RoadrunnerSBMLModel(source=sbml())
-    plan = compile_simulation(
-        Simulation(end=1, presimulation=SteadyState()), model.symbols, model.uinfo
+    plan = simulation_plan(
+        model, Simulation(end=1, presimulation=SteadyState()), model_changes=False
     )
     assert plan.steady_state is not None
     model.initialize([])
@@ -1703,7 +1702,7 @@ def _pending_at(
         The model and the time of the trigger.
     """
     probe = _delayed(trigger, pending - trigger)
-    execute(compile_simulation(simulation, probe.symbols, probe.uinfo), probe, ["X"])
+    execute(simulation_plan(probe, simulation, model_changes=False), probe, ["X"])
     found = float(probe.r_loaded.getValue(f"{EVENT_TRIGGER_PREFIX}E"))
     delay = pending - found
     assert found + delay == pending
@@ -1737,7 +1736,7 @@ def test_a_delayed_event_pending_closer_after_the_start_than_cvode_integrates(
     """
     simulation = Simulation(end=4, changes=[change] if change else [], times=times)
     model, found = _pending_at(trigger, pending, simulation)
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     result = execute(plan, model, ["time", "X", "p"])
     # the event fired once, of the trigger found before
     assert model.r_loaded.getValue(f"{EVENT_TRIGGER_PREFIX}E") == found
@@ -1769,7 +1768,7 @@ def test_a_plan_until_its_last_output_time_has_the_rows_of_the_plan() -> None:
             Change(7, {"k2": 2.0}),
         ],
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     until = plan.until(4.0)
     assert until.end == 4.0
     assert [event.time for event in until.events] == [2.5, 4.0]
@@ -1783,17 +1782,17 @@ def test_a_plan_until_its_last_output_time_has_the_rows_of_the_plan() -> None:
 def test_a_plan_ends_earlier_only_with_output_times_and_without_events() -> None:
     """`Plan.until` refuses an output after the time and a model with events."""
     model = RoadrunnerSBMLModel(source=sbml())
-    plan = compile_simulation(
-        Simulation(end=10, times=[0, 1, 4]), model.symbols, model.uinfo
+    plan = simulation_plan(
+        model, Simulation(end=10, times=[0, 1, 4]), model_changes=False
     )
     with pytest.raises(ValueError, match="cannot end"):
         plan.until(3.0)
-    steps = compile_simulation(Simulation(end=10), model.symbols, model.uinfo)
+    steps = simulation_plan(model, Simulation(end=10), model_changes=False)
     with pytest.raises(ValueError, match="without events"):
         steps.until(4.0)
     events = RoadrunnerSBMLModel(source=sbml(DELAYED_EVENT_RULE))
-    plan = compile_simulation(
-        Simulation(end=10, times=[0, 1]), events.symbols, events.uinfo
+    plan = simulation_plan(
+        events, Simulation(end=10, times=[0, 1]), model_changes=False
     )
     with pytest.raises(ValueError, match="without events"):
         plan.until(1.0)

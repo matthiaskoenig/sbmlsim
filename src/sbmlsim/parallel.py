@@ -224,7 +224,7 @@ def worker_cores() -> int:
     own (`beside`) counts among the workers and has a share as well; any
     other process has every CPU of the quota. The threads of the batches of
     sbmlsim-core in a worker take this share
-    (`sbmlsim.simulator.worker.core_threads`).
+    (`sbmlsim.simulator.scan_core.core_threads`).
 
     Returns:
         The number of cores, at least one.

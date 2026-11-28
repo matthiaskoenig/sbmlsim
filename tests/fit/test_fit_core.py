@@ -74,6 +74,7 @@ from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.simulation import Change, Formula, Observable, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.plan import PlaceKind
+from sbmlsim.simulator.plans import SBMLPlanned
 from sbmlsim.task import Task
 from sbmlsim.units import UnitsInformation
 from tests.engines import require_core_fit
@@ -2525,7 +2526,9 @@ def test_the_two_walkers_of_a_plan_cover_the_same_places() -> None:
     """
     source = probe_sbml()
     plan = full_plan(
-        (ModelSymbols.from_sbml(source), UnitsInformation.from_sbml(source))
+        SBMLPlanned(
+            source, ModelSymbols.from_sbml(source), UnitsInformation.from_sbml(source)
+        )
     )
 
     assert [

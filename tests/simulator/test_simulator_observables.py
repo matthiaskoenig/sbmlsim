@@ -22,8 +22,10 @@ from tests.simulator.models import (
     doubled,
     fails_for_large_k1,
     last_value,
+    roadrunner_simulator,
     sbml,
     sbml_pk,
+    scalar_of_peak,
 )
 
 KA, KE, V = 1.0, 0.2, 10.0
@@ -266,6 +268,11 @@ def test_observables_read_what_the_model_does_not_select(pk_sbml: str) -> None:
 def test_the_result_does_not_depend_on_the_workers_or_the_chunks(
     pk_sbml: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The workers of a run and the chunks of its points never reach the numbers.
+
+    The engine core runs the points on its threads, roadrunner in the chunks
+    and the pool of python, whose sizes the test forces.
+    """
     observables = [
         *REDUCTIONS,
         PK("p", "[C]", dose="PODOSE", route="oral"),
@@ -276,17 +283,19 @@ def test_the_result_does_not_depend_on_the_workers_or_the_chunks(
     for workers in (2, 4):
         res = Simulator(n_workers=workers).run(pk_sbml, scan, observables)
         xr.testing.assert_equal(res.ds, reference.ds)
-    monkeypatch.setattr(
-        simulator_module, "_chunk_size", lambda n, w, most, batched=False: 1
-    )
+    serial = roadrunner_simulator(n_workers=1).run(pk_sbml, scan, observables)
+    for workers in (2, 4):
+        res = roadrunner_simulator(n_workers=workers).run(pk_sbml, scan, observables)
+        xr.testing.assert_equal(res.ds, serial.ds)
+    monkeypatch.setattr(simulator_module, "_chunk_size", lambda n, w, most: 1)
     xr.testing.assert_equal(
-        Simulator(n_workers=2).run(pk_sbml, scan, observables).ds, reference.ds
+        roadrunner_simulator(n_workers=2).run(pk_sbml, scan, observables).ds,
+        serial.ds,
     )
-    monkeypatch.setattr(
-        simulator_module, "_chunk_size", lambda n, w, most, batched=False: 1000
-    )
+    monkeypatch.setattr(simulator_module, "_chunk_size", lambda n, w, most: 1000)
     xr.testing.assert_equal(
-        Simulator(n_workers=1).run(pk_sbml, scan, observables).ds, reference.ds
+        roadrunner_simulator(n_workers=1).run(pk_sbml, scan, observables).ds,
+        serial.ds,
     )
 
 
@@ -344,6 +353,25 @@ def test_an_observable_which_fails_fails_its_point() -> None:
         Simulator().run(sbml(), scan, observables)
 
 
+def test_a_failing_custom_raises_the_first_failure_in_the_order_of_the_scan() -> None:
+    """The function of a `Custom` fails the points 1 and 2; the point 1 is raised.
+
+    The engine core asks for the values of the `Custom` observables of the
+    points of a batch at once, so the failure raised is the first one in the
+    order of the scan, not the first one python computed.
+    """
+    scan = Scan(
+        Simulation(end=1, steps=4), [Dimension("d", values={"k1": [0.5, 2.0, 3.0]})]
+    )
+    observables = [Custom("check", fails_for_large_k1, "dimensionless", symbols=["k1"])]
+    for simulator in (Simulator(n_workers=2), roadrunner_simulator(n_workers=1)):
+        with pytest.raises(ScanError, match="k1 is too large") as caught:
+            simulator.run(sbml(), scan, observables)
+        message = str(caught.value)
+        assert "d=1" in message
+        assert "d=2" not in message
+
+
 def test_the_observables_are_checked_when_the_scan_is_compiled(pk_sbml: str) -> None:
     with pytest.raises(ValueError, match="'nope'"):
         Simulator().run(pk_sbml, dose_scan(), [Formula("x", "nope")])
@@ -364,17 +392,38 @@ def test_a_dimension_of_models_with_observables() -> None:
 def test_a_pk_parameter_of_a_ragged_scan_does_not_depend_on_the_chunks(
     pk_sbml: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The chunks of roadrunner and the threads of the engine core never reach it."""
     scan = dose_scan(steps=None, doses=(50.0, 100.0, 200.0, 20.0))
     observables = [PK("p", "[C]", dose="PODOSE", route="oral")]
-    monkeypatch.setattr(
-        simulator_module, "_chunk_size", lambda n, w, most, batched=False: 1000
-    )
     one = Simulator(n_workers=1).run(pk_sbml, scan, observables)
-    monkeypatch.setattr(
-        simulator_module, "_chunk_size", lambda n, w, most, batched=False: 1
+    threads = Simulator(n_workers=4).run(pk_sbml, scan, observables)
+    xr.testing.assert_equal(threads.ds, one.ds)
+    monkeypatch.setattr(simulator_module, "_chunk_size", lambda n, w, most: 1000)
+    whole = roadrunner_simulator(n_workers=1).run(pk_sbml, scan, observables)
+    monkeypatch.setattr(simulator_module, "_chunk_size", lambda n, w, most: 1)
+    many = roadrunner_simulator(n_workers=1).run(pk_sbml, scan, observables)
+    xr.testing.assert_equal(many.ds, whole.ds)
+
+
+def test_a_custom_reads_a_value_of_a_formula_listed_after_it(pk_sbml: str) -> None:
+    """A value per simulation reaches a Custom as a float, whatever the order.
+
+    `peak` reads `cmax`, a value per simulation listed after it, so the kind
+    of `peak` is known only in the order of what the observables read.
+    """
+    observables = [
+        Custom("plus", scalar_of_peak, "mg/l", symbols=["peak"]),
+        Formula("peak", "2 * cmax"),
+        Formula("cmax", "max([C])"),
+    ]
+    scan = dose_scan(doses=(50.0, 100.0))
+    core = Simulator(n_workers=1).run(pk_sbml, scan, observables)
+    roadrunner = roadrunner_simulator(n_workers=1).run(pk_sbml, scan, observables)
+    assert core["plus"].dims == ("dose",)
+    np.testing.assert_allclose(core["plus"].values, core["peak"].values + 1.0)
+    np.testing.assert_allclose(
+        core["plus"].values, roadrunner["plus"].values, rtol=1e-6
     )
-    many = Simulator(n_workers=1).run(pk_sbml, scan, observables)
-    xr.testing.assert_equal(many.ds, one.ds)
 
 
 def test_a_run_keeps_selections_next_to_observables(pk_sbml: str) -> None:

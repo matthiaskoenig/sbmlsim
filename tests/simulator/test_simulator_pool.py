@@ -77,10 +77,8 @@ def _chunk_sizes(monkeypatch: pytest.MonkeyPatch) -> list[list[int]]:
         on_error: Any,
         block: Any = None,
         most: int = simulator_module.MAX_CHUNK,
-        *,
-        batched: bool = False,
     ) -> Any:
-        result = chunks(self, workers, on_error, block, most, batched=batched)
+        result = chunks(self, workers, on_error, block, most)
         sizes.append([len(chunk.indices) for chunk in result])
         return result
 
@@ -96,23 +94,7 @@ def test_the_size_of_a_chunk() -> None:
     assert simulator_module._chunk_size(1, 8) == 1
     assert simulator_module._chunk_size(0, 1) == 1
     assert simulator_module._chunk_size(10**6, 1) == simulator_module.MAX_CHUNK
-    most = simulator_module.CORE_MAX_CHUNK
-    assert simulator_module._chunk_size(10**6, 1, most) == most
-
-
-def test_the_size_of_a_batched_chunk() -> None:
-    """A chunk whose points run at once holds every one of them the cap allows.
-
-    The chunks of a run of sbmlsim-core, whose points are one batch of the
-    threads of the engine: the parallelism is inside the chunk, so four chunks
-    per worker would run those threads a quarter full, see
-    `sbmlsim.simulator.worker._run_chunk_core`.
-    """
-    most = simulator_module.CORE_MAX_CHUNK
-    assert simulator_module._chunk_size(8, 1, most, batched=True) == 8
-    assert simulator_module._chunk_size(12, 1, most, batched=True) == 12
-    assert simulator_module._chunk_size(10**6, 1, most, batched=True) == most
-    assert simulator_module._chunk_size(0, 1, most, batched=True) == 1
+    assert simulator_module._chunk_size(10**6, 1, 250) == 250
 
 
 @pytest.mark.parametrize("n_workers", [1, 2, 4])
@@ -123,7 +105,7 @@ def test_the_result_does_not_depend_on_the_workers(
     """Chunks of one point and one chunk of every point give the serial result."""
     serial = roadrunner_simulator(n_workers=1).run(_model(), _scan())
     monkeypatch.setattr(
-        simulator_module, "_chunk_size", lambda n, workers, most, batched=False: points
+        simulator_module, "_chunk_size", lambda n, workers, most: points
     )
     sizes = _chunk_sizes(monkeypatch)
     pooled = roadrunner_simulator(n_workers=n_workers).run(_model(), _scan())
@@ -450,10 +432,11 @@ def test_none_runs_a_scan_from_the_threshold_in_the_pool(
 CTRL_C_SCRIPT = """
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
-from sbmlsim import parallel
+from sbmlsim import events, parallel
 from sbmlsim.model import RoadrunnerSBMLModel
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.simulation import Dimension, Scan, Simulation
@@ -466,7 +449,7 @@ def scan(n, end):
 
 
 def main():
-    mode, blowup_path = sys.argv[1], sys.argv[2]
+    mode, blowup_path, events_path = sys.argv[1], sys.argv[2], Path(sys.argv[3])
     model = RoadrunnerSBMLModel(source=REPRESSILATOR_SBML)
     model.set_selections(["time", "PX"])
     # the pool of workers is roadrunner's, sbmlsim-core runs on threads
@@ -482,7 +465,9 @@ def main():
     print("READY", flush=True)
     try:
         if mode == "busy":
-            simulator.run(model, scan(20_000, 1000), progress=False)
+            # every finished chunk is an event, which says the pool runs
+            with events.recording(events_path):
+                simulator.run(model, scan(20_000, 1000), progress=False)
         else:
             time.sleep(120)
     except KeyboardInterrupt:
@@ -499,6 +484,20 @@ def main():
 if __name__ == "__main__":
     main()
 """
+
+
+def _wait_for_a_line(path: Path, timeout: float) -> None:
+    """Wait until a file has a line.
+
+    Raises:
+        TimeoutError: if it has none within the timeout.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists() and path.read_text(encoding="utf-8").strip():
+            return
+        time.sleep(0.05)
+    raise TimeoutError(f"no line in {path} within {timeout} s")
 
 
 def _group_ended(pgid: int, timeout: float) -> bool:
@@ -537,8 +536,9 @@ def test_ctrl_c_in_a_terminal(mode: str, tmp_path: Path) -> None:
     script.write_text(CTRL_C_SCRIPT, encoding="utf-8")
     blowup = tmp_path / "blowup.xml"
     blowup.write_text(sbml(BLOWUP), encoding="utf-8")
+    events = tmp_path / "events.jsonl"
     process = subprocess.Popen(
-        [sys.executable, str(script), mode, str(blowup)],
+        [sys.executable, str(script), mode, str(blowup), str(events)],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -547,8 +547,13 @@ def test_ctrl_c_in_a_terminal(mode: str, tmp_path: Path) -> None:
     try:
         assert process.stdout is not None
         assert process.stdout.readline().strip() == "READY"
-        # the scan of a busy pool runs for half a minute
-        time.sleep(1.0)
+        if mode == "busy":
+            # the scan of a busy pool runs for half a minute: Ctrl-C once its
+            # pool runs, after its first chunk, and not while it is compiled,
+            # whatever the load of the machine
+            _wait_for_a_line(events, timeout=60.0)
+        else:
+            time.sleep(1.0)
         os.killpg(process.pid, signal.SIGINT)
         stdout, stderr = process.communicate(timeout=120)
     finally:

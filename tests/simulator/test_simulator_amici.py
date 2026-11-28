@@ -28,7 +28,7 @@ from sbmlsim.simulation import (
 )
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.observables import identity_graph
-from sbmlsim.simulator.plan import compile_simulation
+from sbmlsim.simulator.plans import simulation_plan
 from sbmlsim.simulator.worker import (
     Chunk,
     ModelSpec,
@@ -127,10 +127,10 @@ def test_an_unsupported_feature_raises_before_a_point_runs(
 def test_a_chunk_of_an_unsupported_feature_raises_also_when_flagged() -> None:
     """The executor checks every plan, a chunk raises it as it is."""
     model = AmiciSBMLModel(source=_nan_compartment())
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=4, steps=8, changes=[Change(2, {"C": 2.0})]),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     chunk = Chunk(
         indices=np.arange(2),

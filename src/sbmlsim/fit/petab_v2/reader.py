@@ -72,9 +72,10 @@ from sbmlsim.fit.petab_v2.symbols import (
     selections_of_formula,
 )
 from sbmlsim.model import AbstractModel
+from sbmlsim.model.model_sbml import engine_sbml
 from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.simulation import Change, Simulation, SteadyState
-from sbmlsim.simulator.plan import compile_simulation
+from sbmlsim.simulator.plans import SBMLPlanned, simulation_plan
 from sbmlsim.task import Task
 from sbmlsim.units import Quantity, UnitRegistry, UnitsInformation
 from sbmlsim.units import ureg as package_ureg
@@ -351,6 +352,9 @@ class PetabReader:
         #: the symbols of every model with the parameters of the problem, by
         #: its id, see `_standard_differences`
         self._symbols_by_model: dict[str, ModelSymbols] = {}
+        #: the SBML of every model as its engine loads it, see
+        #: `_standard_differences`
+        self._sbml_by_model: dict[str, str] = {}
 
         self.sciml = self._read_sciml(extensions)
 
@@ -896,10 +900,16 @@ class PetabReader:
                 symbols, parameters=symbols.parameters | self._parameters.keys()
             )
             self._symbols_by_model[model_id] = symbols
+            self._sbml_by_model[model_id] = engine_sbml(
+                self._model_source(source), model_id, self._added_parameters(source)
+            )
         changes_only = copy.copy(simulation)
         changes_only.times = None
         changes_only.steps = None
-        plan = compile_simulation(changes_only, symbols, uinfo)
+        planned = SBMLPlanned(
+            self._sbml_by_model[model_id], symbols, uinfo, label=model_id
+        )
+        plan = simulation_plan(planned, changes_only, model_changes=False)
         first = {
             a.target: a.value if a.value is not None else a.formula
             for a in plan.preinit

@@ -175,13 +175,13 @@ def test_the_serial_time_of_a_scan_of_1e3_points(
     the engine and not a call of `execute` per point (#607).
     """
     calls: list[int] = []
-    compile_simulation = simulator_module.compile_simulation
+    compile_scan = simulator_module.compile_scan
 
     def counting(*args: object, **kwargs: object) -> object:
         calls.append(1)
-        return compile_simulation(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        return compile_scan(*args, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(simulator_module, "compile_simulation", counting)
+    monkeypatch.setattr(simulator_module, "compile_scan", counting)
     model, scan = _model(), _scan(1000)
     simulator = roadrunner_simulator(n_workers=1)
     simulator.run(model, scan)
@@ -280,7 +280,7 @@ def _core_batch(n_points: int, n_times: int = 101) -> tuple[Any, list[Any]]:
     from sbmlsim.model.model_sbml import load_model
     from sbmlsim.resources import HCTZ_SBML
     from sbmlsim.simulator import executor_core
-    from sbmlsim.simulator.plan import compile_simulation
+    from sbmlsim.simulator.plans import simulation_plan
 
     model = load_model(HCTZ_SBML, Engine.CORE)
     # load_model gives the model of the engine, whose requests the executor
@@ -290,7 +290,7 @@ def _core_batch(n_points: int, n_times: int = 101) -> tuple[Any, list[Any]]:
     simulation = Simulation(
         start=0, end=end, times=np.linspace(0, end, n_times).tolist()
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     columns = executor_core.output_columns(["time", "Cve_hctz", "Aurine_hctz"])
     reference = float(model.value("BW"))
     requests = [

@@ -344,12 +344,12 @@ def test_events_and_a_start_other_than_zero_are_reported(
 
     from sbmlsim.simulation import Simulation
     from sbmlsim.simulator.executor import execute
-    from sbmlsim.simulator.plan import compile_simulation
+    from sbmlsim.simulator.plans import simulation_plan
 
     model = RoadrunnerSBMLModel(
         source=sbml("model ev\n  X = 0\n  E: at (time >= 0), t0=false: X = 5\nend")
     )
-    plan = compile_simulation(Simulation(start=-10, end=10), model.symbols, model.uinfo)
+    plan = simulation_plan(model, Simulation(start=-10, end=10), model_changes=False)
     with caplog.at_level(logging.WARNING, logger="sbmlsim.simulator.executor"):
         execute(plan, model, ["time", "X"])
         execute(plan, model, ["time", "X"])

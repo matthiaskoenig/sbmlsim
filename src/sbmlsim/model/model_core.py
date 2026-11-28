@@ -381,6 +381,8 @@ class CoreSBMLModel(SBMLModel):
             parameters=parameters,
         )
         self.loaded: Any = compiled_model(self._take_engine_sbml(), label=self.label)
+        # the plans of the model are compiled against the model of the engine
+        self._planning = self.loaded
         self.description: dict[str, Any] = self.loaded.description
         #: the states which the integrator integrates, in the order of the
         #: state vector of the engine, see `state_ids`

@@ -48,12 +48,16 @@ bindings (`_failed`): a simulation the engine does not support is an
 presimulation which reaches no steady state a `SteadyStateError`, and every
 other failure of the engine a `RuntimeError` with its message, so a point of a
 scan is flagged and an evaluation of a fit is infinite as with the other
-engines. A scan does not run its points through `execute` but hands the
-requests of a chunk to the engine as one batch, which answers with a
-`PointError` instead of raising (`point_error`, the same mapping of the
-errors), see `sbmlsim.simulator.worker._run_chunk_core`; the folds of the
-changes of those points are batched over the points as well (`requests_of`),
-so an error of a fold is the error of its point and of no other.
+engines. A scan of the engine core does not run here, the planner of
+sbmlsim-core plans and runs it (`sbmlsim.simulator.scan_core`); this executor
+runs a single simulation (`Simulator.simulate`), the forward sensitivities
+and the simulations of a fit, which keeps its own builders of requests until
+the fit moves to sbmlsim-core. The simulations of an evaluation of a fit are
+one batch of the engine (`execute_many`), which answers with a `PointError`
+instead of raising (`point_error`, the same mapping of the errors); the folds
+of the changes of those points are batched over the points as well
+(`requests_of`), so an error of a fold is the error of its point and of no
+other.
 
 The known differences to the executor of roadrunner, the first five of which
 the engine documents, and the one refusal which is left:
@@ -94,7 +98,7 @@ the engine documents, and the one refusal which is left:
    state the executor of roadrunner folds (`probe_before_events`,
    sbmlsim-core 0.18.0, sbmlsim-core#19); only a symbol which is no output of
    the engine is refused (`_check_change`), which only a plan built by hand
-   reaches, since `compile_simulation` refuses a symbol the model has not.
+   reaches, since the compiler of the plans refuses a symbol the model has not.
 
    The folded value is the state of a request which ends at the change, where
    the integrator stops, and not of the request of the plan, which integrates
@@ -123,8 +127,8 @@ the engine documents, and the one refusal which is left:
    change asks for the symbols of its formula alone, since no later segment
    resumes from it.
 
-   The folds of the points of a chunk are batched over its points: the k-th
-   segment of every point of the chunk is one batch of the engine
+   The folds of the points of a batch are batched over its points: the k-th
+   segment of every point of the batch is one batch of the engine
    (`requests_of`, #550), since the segment of a point depends on the
    segments of that point alone, so a chunk pays as many rounds of the
    threads as its longest protocol has changes which read the model and no
@@ -259,6 +263,10 @@ REQUEST: Final[str] = "request"
 #: how many formulas the cache of the linear forms holds, see `_form_terms`
 FORM_CACHE: Final[int] = 512
 
+#: the most points of one batch of `execute_many`, which holds the table of
+#: every point of it until the point is read
+CORE_MAX_CHUNK: Final[int] = 250
+
 
 def execute(
     plan: Plan, model: CoreSBMLModel, selections: Sequence[str]
@@ -391,9 +399,8 @@ def execute_many(
     batch on threads of its own and answers with the output of every point or
     with the error which failed it, so the points of the batch run at once in
     this process rather than one after the other, see
-    `sbmlsim.simulator.worker._run_chunk_core` for the points of a chunk of a
-    scan and `sbmlsim.fit.optimization.OptimizationProblem._simulate_batch`
-    for the simulations of an evaluation of a fit.
+    `sbmlsim.fit.optimization.OptimizationProblem._simulate_batch` for the
+    simulations of an evaluation of a fit.
 
     The result is the one of the plans run one by one, bitwise: every thread
     of the batch simulates on an instance of its own and the engine holds no
@@ -425,11 +432,6 @@ def execute_many(
         ValueError: if the engine refuses the batch, e.g. for more threads
             than it runs on.
     """
-    # the cap of the points of one batch, which the simulator of a scan
-    # chunks its points with as well; imported here, as the simulator imports
-    # the executors
-    from sbmlsim.simulator.simulator import CORE_MAX_CHUNK
-
     core = import_core()
     # the tolerance of every state is computed once for the whole batch
     settings = model.request_settings()
@@ -543,7 +545,7 @@ def request_of(
     segment before it, see `_Fold`. The segments of one plan run one after the
     other here; the points of a chunk fold their k-th segment as one batch,
     see `requests_of`. A plan whose changes are numbers and formulas of the
-    time, which every plan of `compile_simulation` without a formula of an
+    time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
     Args:
@@ -970,8 +972,8 @@ def point_error(point: Any, model: CoreSBMLModel) -> Exception:
     """Get the error of a failed point of a batch as the error of an executor.
 
     A batch of the engine answers with a `PointError` instead of raising, so
-    that one point never ends the batch, see
-    `sbmlsim.simulator.worker._run_chunk_core`: its `kind` is the error a
+    that one point never ends the batch, see `execute_many`: its `kind` is
+    the error a
     single simulation would raise and its `message` is the message of that
     error, so a point of a batch and a point of its own fail alike, see
     `_failed`, which this shares the mapping with.
@@ -1655,7 +1657,7 @@ def _check_change(event: PlanEvent, model: CoreSBMLModel) -> None:
     executor reads as the outputs of the engine (`_state_at`), so a symbol
     which is no output of the compiled model, neither a parameter nor a
     compartment nor an amount or a concentration of a species, has no value
-    the executor could read. `compile_simulation` refuses such a formula
+    the executor could read. The compiler of the plans refuses such a formula
     already, so only a plan built by hand carries one.
 
     A model with events of its own is no refusal: the probe of such a model
@@ -1742,7 +1744,7 @@ def _preinit_value(
     loaded, which is what roadrunner reads (measured on a model with a
     parameter `time`, case 01820), and otherwise the clock, 0 before the
     initialization in both cases, since the pre-initialization does not set
-    it. A plan compiled by `compile_simulation` carries the clock in no such
+    it. A compiled plan carries the clock in no such
     formula: a formula before the initialization reads parameters only
     (PEtab v2).
 

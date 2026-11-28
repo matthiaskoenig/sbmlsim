@@ -27,7 +27,7 @@ from sbmlsim.simulation import (  # noqa: E402
 from sbmlsim.simulator import Simulator  # noqa: E402
 from sbmlsim.simulator.engines import check_plan, execute_plan  # noqa: E402
 from sbmlsim.simulator.observables import identity_graph  # noqa: E402
-from sbmlsim.simulator.plan import compile_simulation  # noqa: E402
+from sbmlsim.simulator.plans import simulation_plan  # noqa: E402
 from sbmlsim.simulator.worker import (  # noqa: E402
     Chunk,
     OnError,
@@ -134,10 +134,10 @@ def test_an_unsupported_feature_raises_before_a_point_runs(
 def test_a_chunk_of_an_unsupported_feature_raises_also_when_flagged() -> None:
     """The executor checks every plan, a chunk raises it as it is."""
     model = CopasiSBMLModel(source=sbml(DELAYED))
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=4, steps=8, changes=[Change(2, {"X": 0})]),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     chunk = Chunk(
         indices=np.arange(2),
@@ -157,7 +157,7 @@ def test_the_executor_of_the_engine_of_a_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     model = RoadrunnerSBMLModel(source=sbml())
-    plan = compile_simulation(Simulation(end=1, steps=2), model.symbols, model.uinfo)
+    plan = simulation_plan(model, Simulation(end=1, steps=2), model_changes=False)
     check_plan(plan, model)
     monkeypatch.setattr(model, "engine", Engine.COPASI)
     with pytest.raises(TypeError, match="is no `CopasiSBMLModel`"):

@@ -42,7 +42,8 @@ from sbmlsim.simulator.executor import (  # noqa: E402
     execute,
     segment_stop,
 )
-from sbmlsim.simulator.plan import compile_simulation, time_tolerance  # noqa: E402
+from sbmlsim.simulator.plan import time_tolerance  # noqa: E402
+from sbmlsim.simulator.plans import simulation_plan  # noqa: E402
 from tests.simulator import engine_comparison  # noqa: E402
 from tests.simulator.engine_comparison import (  # noqa: E402
     AT_SIX,
@@ -144,9 +145,7 @@ def test_a_model_loaded_after_a_release_agrees_with_roadrunner() -> None:
     tolerance of the settings, which is about 1000 times.
     """
     roadrunner_model = RoadrunnerSBMLModel(source=HCTZ_SBML, settings=SETTINGS)
-    plan = compile_simulation(
-        HCTZ_DOSE, roadrunner_model.symbols, roadrunner_model.uinfo
-    )
+    plan = simulation_plan(roadrunner_model, HCTZ_DOSE, model_changes=False)
     released = CopasiSBMLModel(source=HCTZ_SBML, settings=SETTINGS)
     selections = released.selections
     assert selections is not None
@@ -478,9 +477,7 @@ def test_an_event_whose_trigger_is_true_between_output_times() -> None:
         "  E: at (X > 0.5 && X < 0.8), t0=true: Y = Y + 1\nend"
     )
     model = CopasiSBMLModel(source=source, settings=SETTINGS)
-    plan = compile_simulation(
-        Simulation(end=3, times=[0, 3]), model.symbols, model.uinfo
-    )
+    plan = simulation_plan(model, Simulation(end=3, times=[0, 3]), model_changes=False)
     result = executor_copasi.execute(plan, model, ["time", "Y"])
     assert result["Y"].tolist() == [0.0, 1.0]
 
@@ -1238,9 +1235,7 @@ def test_a_slow_comparison_at_its_threshold_fires_in_time(
     )
     copasi_model = CopasiSBMLModel(source=source)
     roadrunner_model = RoadrunnerSBMLModel(source=source)
-    plan = compile_simulation(
-        simulation, roadrunner_model.symbols, roadrunner_model.uinfo
-    )
+    plan = simulation_plan(roadrunner_model, simulation, model_changes=False)
     selections = ["time", "X", "n", "T1"]
     copasi = executor_copasi.execute(plan, copasi_model, selections)
     roadrunner = execute(plan, roadrunner_model, selections)
@@ -1267,9 +1262,7 @@ def test_values_are_set_with_the_api_of_copasi(
     simulation = Simulation(end=5, changes=[Change(1, {"X": 2.0})], times=times)
     copasi_model = CopasiSBMLModel(source=source)
     roadrunner_model = RoadrunnerSBMLModel(source=source)
-    plan = compile_simulation(
-        simulation, roadrunner_model.symbols, roadrunner_model.uinfo
-    )
+    plan = simulation_plan(roadrunner_model, simulation, model_changes=False)
     selections = ["time", "X", "n", "T1"]
     copasi = executor_copasi.execute(plan, copasi_model, selections)
     roadrunner = execute(plan, roadrunner_model, selections)

@@ -19,7 +19,8 @@ from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulation.observables import Custom, Formula
 from sbmlsim.simulator.executor import execute
 from sbmlsim.simulator.observables import compile_observables, identity_graph
-from sbmlsim.simulator.plan import Plan, compile_simulation
+from sbmlsim.simulator.plan import Plan
+from sbmlsim.simulator.plans import simulation_plan
 from sbmlsim.simulator.simulator import scan_point_plans
 from sbmlsim.simulator.worker import (
     MAX_ERRORS,
@@ -79,7 +80,7 @@ def _chunk(
 ) -> Chunk:
     return Chunk(
         indices=np.arange(2) if indices is None else indices,
-        plan=compile_simulation(simulation, model.symbols, model.uinfo),
+        plan=simulation_plan(model, simulation, model_changes=False),
         model=0,
         graph=identity_graph(selections),
         values=values or {},
@@ -112,7 +113,7 @@ def test_every_point_is_its_simulation(model: RoadrunnerSBMLModel) -> None:
             preinit_changes={"b0": b0},
             changes=[Change(1.0, {"k1": k1})],
         )
-        plan = compile_simulation(simulation, model.symbols, model.uinfo)
+        plan = simulation_plan(model, simulation, model_changes=False)
         np.testing.assert_allclose(
             _by_point(result.values)[k],
             execute(plan, model, SEL).values,
@@ -155,7 +156,7 @@ def test_an_engine_does_not_reuse_the_buffer_of_its_result(
     kept = None
     for k1 in (0.1, 0.9):
         simulation = Simulation(end=2, steps=4, preinit_changes={"k1": k1})
-        plan = compile_simulation(simulation, model.symbols, model.uinfo)
+        plan = simulation_plan(model, simulation, model_changes=False)
         values = execute(plan, model, SEL).values
         if first is None:
             first, kept = values, values.copy()
@@ -411,7 +412,7 @@ def test_a_change_of_a_dimension_wins_at_its_time(model: RoadrunnerSBMLModel) ->
     simulation = Simulation(
         end=2, steps=4, preinit_changes={"k1": 0.1}, changes=[Change(1.0, {"k1": 3.0})]
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     np.testing.assert_allclose(
         _by_point(result.values)[0], execute(plan, model, SEL).values, rtol=1e-12
     )
@@ -435,7 +436,7 @@ def _observed_chunk(
 ) -> Chunk:
     return Chunk(
         indices=indices,
-        plan=compile_simulation(simulation, model.symbols, model.uinfo),
+        plan=simulation_plan(model, simulation, model_changes=False),
         model=0,
         graph=compile_observables(observables, model),
         values=values,

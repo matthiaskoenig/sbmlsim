@@ -133,16 +133,9 @@ def check_plan(plan: Plan, model: SBMLModel) -> None:
     of the model in a plan which sets values between two runs, see
     `sbmlsim.simulator.executor_copasi.check_supported`, and AMICI a change
     of a compartment it keeps out of its states, see
-    `sbmlsim.simulator.executor_amici.check_supported`. sbmlsim-core
-    refuses a plan which one request of its contract cannot carry, a steady
-    state after the end of the simulation and a formula it cannot fold into a
-    number (a formula at a change of a model with an event of its own among
-    them, whose state the engine answers after the events of a time have fired
-    where roadrunner reads it before), and a pre-initialization of the
-    concentration of a species whose
-    volume it changes, which the engine converts with the volume at the
-    moment of the assignment, see
-    `sbmlsim.simulator.executor_core.check_supported`.
+    `sbmlsim.simulator.executor_amici.check_supported`. A scan of
+    sbmlsim-core is checked by its planner, see `sbmlsim.simulator.scan_core`,
+    and every request of its executor by `executor_core.check_supported`.
 
     Args:
         plan: the plan, compiled against the model, with the values of a point.
@@ -155,6 +148,10 @@ def check_plan(plan: Plan, model: SBMLModel) -> None:
     """
     if model.engine is Engine.ROADRUNNER:
         return
+    if model.engine is Engine.CORE:
+        # the planner of sbmlsim-core checks a scan of the engine core, and
+        # `executor_core.check_supported` every request of its executor
+        return
     if model.engine is Engine.COPASI:
         from sbmlsim.simulator import executor_copasi
 
@@ -164,11 +161,6 @@ def check_plan(plan: Plan, model: SBMLModel) -> None:
         from sbmlsim.simulator import executor_amici
 
         executor_amici.check_supported(plan, _amici(model))
-        return
-    if model.engine is Engine.CORE:
-        from sbmlsim.simulator import executor_core
-
-        executor_core.check_supported(plan, core_model(model))
         return
     raise ValueError(f"The engine '{model.engine}' has no executor.")
 
@@ -214,9 +206,8 @@ def core_model(model: SBMLModel) -> CoreSBMLModel:
 
     The module of the model does not import the bindings of sbmlsim-core, a
     model of the engine which is loaded has imported them. It is public,
-    unlike the three others, since the worker of a scan of sbmlsim-core
-    narrows its model as well, see
-    `sbmlsim.simulator.worker._run_chunk_core`.
+    unlike the three others, since a scan of sbmlsim-core narrows its model
+    as well, see `sbmlsim.simulator.simulator.Simulator.run`.
 
     Args:
         model: the loaded model.

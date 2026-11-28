@@ -1,12 +1,15 @@
 """A simulation compiled against a model: the plan the executor runs.
 
-`compile_simulation` does everything which does not depend on the values a
-scan or a fit sets: it converts every time into the time unit of the model and
-every quantity into the unit of its target, resolves the kind of every target,
-merges the changes into one event per time, checks every formula and builds
-the output times. A `Plan` holds numbers, strings and the symbols of the
-model, no quantity and no libsbml object, so it is pickled for the workers of
-a fit and an evaluation never touches pint.
+sbmlsim-core compiles a simulation against a model, everything which does
+not depend on the values a scan or a fit sets: every time in the time unit of
+the model and every quantity in the unit of its target, the kind of every
+target, the changes merged into one event per time, every formula checked and
+the output times, see `sbmlsim.simulator.plans`; `Plan.from_dict` reads its
+plans `plan/1`. A `Plan` holds numbers, strings and the symbols of the model,
+no quantity and no libsbml object, so it is pickled for the workers of a fit
+and an evaluation never touches pint; the values of a point, of a fit or of
+a subject replace the values of its targets as numbers in the units of the
+model (`with_values`, `scaled`), which needs no compiler.
 
 A formula stays a string in the plan; the executor compiles it once per
 process, see `sbmlsim.simulator.formula`.
@@ -14,7 +17,6 @@ process, see `sbmlsim.simulator.formula`.
 
 from __future__ import annotations
 
-import functools
 import weakref
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -24,12 +26,11 @@ from typing import Any
 
 import numpy as np
 from pint import UnitRegistry
-from pint.errors import DimensionalityError, PintError, UndefinedUnitError
+from pint.errors import PintError
 
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
-from sbmlsim.simulation.definition import Simulation, SteadyState, Time
-from sbmlsim.simulator.formula import compile_formula
-from sbmlsim.units import Quantity, UnitsInformation
+from sbmlsim.simulation.definition import SteadyState
+from sbmlsim.units import UnitsInformation
 
 #: the unit of every entity of a model as `(id, base unit, scale)`, sorted by
 #: id, see `model_units`: the base unit and the scale of the unit to it, the
@@ -336,6 +337,65 @@ class Plan:
                 "which no executor applies: it continues from the state the "
                 "timecourse ended in."
             )
+
+    @classmethod
+    def from_dict(
+        cls,
+        d: Mapping[str, Any],
+        symbols: ModelSymbols,
+        units: UnitsContract | None = None,
+    ) -> Plan:
+        """Get the plan of a plan of the contract `plan/1` of sbmlsim-core.
+
+        The plan of one simulation on one model, as `sbmlsim_core.scan.compile_plans`
+        gives it (the field `plan` of every one of its entries), see
+        `sbmlsim.simulator.plans`: its numbers are the numbers of JSON, `None`
+        for `NaN` and `"inf"` and `"-inf"` for the infinities, which are read
+        back as the doubles they are.
+
+        Args:
+            d: the plan.
+            symbols: the symbols of the model, which resolve a target
+                `with_values` adds and which `check_model` compares.
+            units: the units of the model, see `model_units`, which
+                `check_model` compares.
+
+        Returns:
+            The plan.
+
+        Raises:
+            ValueError: for a plan which is none of `plan/1`.
+        """
+
+        def assignments(items: Sequence[Mapping[str, Any]]) -> tuple[Assignment, ...]:
+            return tuple(_assignment(item) for item in items)
+
+        def steady(item: Mapping[str, Any] | None) -> SteadyStatePlan | None:
+            if item is None:
+                return None
+            return SteadyStatePlan(
+                preinit=assignments(item["preinit"]),
+                absolute_tolerance=number(item["absolute_tolerance"]),
+                relative_tolerance=number(item["relative_tolerance"]),
+                max_time=number(item["max_time"]),
+            )
+
+        return cls(
+            start=number(d["start"]),
+            end=number(d["end"]),
+            preinit=assignments(d["preinit"]),
+            events=tuple(
+                PlanEvent(number(e["time"]), assignments(e["assignments"]))
+                for e in d["events"]
+            ),
+            steady_state=steady(d["steady_state"]),
+            output=OutputMode(d["output"]),
+            times=tuple(number(t) for t in d["times"]),
+            time_shift=number(d["time_shift"]),
+            symbols=symbols,
+            steady_state_output=steady(d["steady_state_output"]),
+            units=units,
+        )
 
     @property
     def places(self) -> tuple[Place, ...]:
@@ -693,306 +753,30 @@ class Plan:
         return times
 
 
-@functools.lru_cache(maxsize=4096)
-def _factor(units: Any, unit: str) -> float:
-    """Get the factor which converts a unit into another, see `_to`."""
-    return float(units._REGISTRY.Quantity(1.0, units).to(unit).magnitude)
+def number(value: Any) -> float:
+    """Get a number of `plan/1`.
 
-
-def _to(value: Quantity, unit: str) -> Any:
-    """Convert a quantity into a unit, the factor of a pair of units once.
-
-    The changes of a model are the same quantities in every simulation of a
-    fit, and pint converts slowly. A unit with an offset, e.g. a temperature
-    in degree Celsius, is converted directly. A scalar gives a float, an array
-    an array.
-    """
-    magnitude = value.magnitude
-    if not value._is_multiplicative:
-        converted = value.to(unit).magnitude
-    else:
-        converted = magnitude * _factor(value.units, unit)
-    return float(converted) if np.ndim(converted) == 0 else np.asarray(converted)
-
-
-def _in_model_unit(target: str, value: Quantity, uinfo: UnitsInformation) -> Any:
-    """Convert a quantity into the unit of a target in the model.
-
-    Returns:
-        The magnitude, a float or an array like the quantity.
+    A number, `None` for `NaN` (as `plan/1` writes it), `"NaN"` (as a request
+    writes it, which `plan/1` reads as well), `"inf"` or `"-inf"`.
 
     Raises:
-        ValueError: if the target has no unit in the model or the quantity
-            cannot be converted into it.
+        ValueError: for a text which is no such number.
     """
-    unit = uinfo.get(target)
-    if unit is None:
-        raise ValueError(
-            f"'{target}' has no unit in the model, its value '{value}' "
-            f"cannot be converted: give a number in the unit the model "
-            f"means."
-        )
-    try:
-        return _to(value, unit or "dimensionless")
-    except (DimensionalityError, UndefinedUnitError) as err:
-        raise ValueError(
-            f"The value '{value}' of '{target}' cannot be converted into "
-            f"the unit '{unit}' of the model: {err}"
-        ) from err
+    if value is None:
+        return float("nan")
+    if isinstance(value, str):
+        if value not in ("inf", "-inf", "NaN"):
+            raise ValueError(f"{value!r} is no number of a plan.")
+        return float(value)
+    return float(value)
 
 
-class _Converter:
-    """Convert the times and values of a simulation into the units of a model."""
-
-    def __init__(
-        self, simulation: Simulation, symbols: ModelSymbols, uinfo: UnitsInformation
-    ) -> None:
-        """Bind the converter to a simulation and a model.
-
-        Raises:
-            ValueError: if the time unit of the simulation is not a time of
-                the model.
-        """
-        self.symbols = symbols
-        self.uinfo = uinfo
-        self.model_time_unit: str = uinfo.get("time", "") or "dimensionless"
-        self.factor: float = 1.0
-        if simulation.time_unit is not None:
-            try:
-                self.factor = float(
-                    uinfo.ureg.Quantity(1.0, simulation.time_unit)
-                    .to(self.model_time_unit)
-                    .magnitude
-                )
-            except (DimensionalityError, UndefinedUnitError) as err:
-                raise ValueError(
-                    f"The time unit '{simulation.time_unit}' of the simulation "
-                    f"cannot be converted into the time unit "
-                    f"'{self.model_time_unit}' of the model: {err}"
-                ) from err
-
-    def time(self, time: Time) -> float:
-        """Get a time in the time unit of the model.
-
-        Raises:
-            ValueError: if a quantity is not a time of the model.
-        """
-        if isinstance(time, Quantity):
-            try:
-                return float(time.to(self.model_time_unit).magnitude)
-            except (DimensionalityError, UndefinedUnitError) as err:
-                raise ValueError(
-                    f"The time '{time}' cannot be converted into the time unit "
-                    f"'{self.model_time_unit}' of the model: {err}"
-                ) from err
-        return float(time) * self.factor
-
-    def assignment(self, target: str, value: Any) -> Assignment:
-        """Get the assignment of a value to a target.
-
-        Raises:
-            ValueError: if the target is not a target of the model, if a
-                quantity cannot be converted into the unit of the target, or
-                if a formula is not valid or reads a symbol the model does not
-                have.
-        """
-        kind = self.symbols.kind(target)
-        if isinstance(value, str):
-            self._check_formula(target, value)
-            return Assignment(target, kind, formula=value)
-        if isinstance(value, Quantity):
-            return Assignment(
-                target, kind, value=float(_in_model_unit(target, value, self.uinfo))
-            )
-        return Assignment(target, kind, value=float(value))
-
-    def _check_formula(self, target: str, formula: str) -> None:
-        """Check that every symbol of a formula is the time or an entity."""
-        compiled = compile_formula(formula)
-        entities = (
-            self.symbols.parameters | self.symbols.compartments | self.symbols.species
-        )
-        for symbol in compiled.symbols:
-            if symbol == "time" or self.symbols.entity(symbol) in entities:
-                continue
-            raise ValueError(
-                f"The formula '{formula}' of '{target}' reads '{symbol}', which "
-                f"is neither the time nor an entity of the model."
-            )
-
-    def preinit(self, changes: Mapping[str, Any]) -> tuple[Assignment, ...]:
-        """Get the assignments of pre-initialization changes.
-
-        A formula before the initialization reads parameters only: nothing
-        else has a value before the model is initialized (PEtab v2, the
-        conditions of the first period).
-
-        Raises:
-            ValueError: if a formula reads anything but a parameter.
-        """
-        assignments = tuple(self.assignment(t, v) for t, v in changes.items())
-        for a in assignments:
-            if a.formula is None:
-                continue
-            for symbol in compile_formula(a.formula).symbols:
-                if symbol not in self.symbols.parameters:
-                    raise ValueError(
-                        f"The formula '{a.formula}' of '{a.target}' before the "
-                        f"initialization reads '{symbol}', which is not a "
-                        f"parameter: nothing else has a value before the model "
-                        f"is initialized."
-                    )
-        return assignments
-
-
-def compile_simulation(
-    simulation: Simulation, symbols: ModelSymbols, uinfo: UnitsInformation
-) -> Plan:
-    """Compile a simulation against a model.
-
-    Args:
-        simulation: the simulation.
-        symbols: the symbols of the model.
-        uinfo: the units of the model.
-
-    Returns:
-        The plan of the simulation, see the module.
-
-    Raises:
-        ValueError: if a time or a value cannot be converted, if a target is
-            not a target of the model, if a change or an output time is
-            outside of the interval of the simulation, or if two values of
-            one target are set at one time.
-    """
-    convert = _Converter(simulation, symbols, uinfo)
-    start = convert.time(simulation.start)
-    end = convert.time(simulation.end)
-    if start >= end:
-        raise ValueError(
-            f"The start '{simulation.start}' of the simulation is not before its "
-            f"end '{simulation.end}'."
-        )
-
-    by_time: dict[float, dict[str, Assignment]] = {}
-    for change in simulation.changes:
-        for time in change.times:
-            t = convert.time(time)
-            if not start <= t <= end:
-                raise ValueError(
-                    f"The change of {sorted(change.values)} at '{time}' is "
-                    f"outside of the simulation [{simulation.start}, "
-                    f"{simulation.end}]."
-                )
-            assignments = by_time.setdefault(t, {})
-            for target, value in change.values.items():
-                if target in assignments:
-                    raise ValueError(
-                        f"Two values of '{target}' at the time '{time}' ({t} in "
-                        f"the time unit of the model): a target is set once at a "
-                        f"time."
-                    )
-                assignments[target] = convert.assignment(target, value)
-    events = tuple(PlanEvent(t, tuple(by_time[t].values())) for t in sorted(by_time))
-
-    output = OutputMode.INTEGRATOR
-    times: tuple[float, ...] = ()
-    steady_output: SteadyStatePlan | None = None
-    if simulation.steps is not None:
-        output = OutputMode.TIMES
-        times = tuple(float(t) for t in np.linspace(start, end, simulation.steps + 1))
-    elif simulation.times is not None:
-        output = OutputMode.TIMES
-        converted = {convert.time(t) for t in simulation.times}
-        if np.inf in converted:
-            # the steady state after the end, see the executor
-            converted.discard(np.inf)
-            steady_output = SteadyStatePlan(
-                preinit=(),
-                absolute_tolerance=STEADY_STATE.absolute_tolerance,
-                relative_tolerance=STEADY_STATE.relative_tolerance,
-                max_time=STEADY_STATE.max_time,
-            )
-        merged, _ = merge_times(sorted(converted), start, end)
-        times = tuple(float(t) for t in merged)
-        outside = [t for t in times if not start <= t <= end]
-        if outside:
-            raise ValueError(
-                f"The output times {outside} are outside of the simulation "
-                f"[{start}, {end}] in the time unit of the model."
-            )
-
-    return Plan(
-        start=start,
-        end=end,
-        preinit=convert.preinit(simulation.preinit_changes),
-        events=events,
-        steady_state=_steady_state(simulation.presimulation, convert),
-        output=output,
-        times=times,
-        time_shift=convert.time(simulation.time_shift),
-        symbols=symbols,
-        steady_state_output=steady_output,
-        units=model_units(uinfo),
-    )
-
-
-def target_values(
-    target: str, values: Any, symbols: ModelSymbols, uinfo: UnitsInformation
-) -> np.ndarray:
-    """Get values of a target as numbers in the unit of the target in the model.
-
-    Args:
-        target: the target, `S`, `[S]` or the id of a parameter or a
-            compartment.
-        values: a quantity, or numbers in the unit of the target in the model.
-        symbols: the symbols of the model.
-        uinfo: the units of the model.
-
-    Returns:
-        The values as floats.
-
-    Raises:
-        ValueError: if the target is not a target of the model, or a quantity
-            cannot be converted into the unit of the target.
-    """
-    symbols.kind(target)
-    if isinstance(values, Quantity):
-        values = _in_model_unit(target, values, uinfo)
-    return np.asarray(values, dtype=float)
-
-
-def model_time(
-    simulation: Simulation, time: Time, symbols: ModelSymbols, uinfo: UnitsInformation
-) -> float:
-    """Get a time of a simulation in the time unit of the model.
-
-    Args:
-        simulation: the simulation, a number is in its `time_unit`.
-        time: a number or a quantity.
-        symbols: the symbols of the model.
-        uinfo: the units of the model.
-
-    Returns:
-        The time in the time unit of the model.
-
-    Raises:
-        ValueError: if the time cannot be converted.
-    """
-    return _Converter(simulation, symbols, uinfo).time(time)
-
-
-def _steady_state(
-    steady_state: SteadyState | None, convert: _Converter
-) -> SteadyStatePlan | None:
-    """Compile the presimulation of a simulation."""
-    if steady_state is None:
-        return None
-    return SteadyStatePlan(
-        preinit=convert.preinit(steady_state.preinit_changes),
-        absolute_tolerance=steady_state.absolute_tolerance,
-        relative_tolerance=steady_state.relative_tolerance,
-        max_time=steady_state.max_time,
-    )
+def _assignment(item: Mapping[str, Any]) -> Assignment:
+    """Get an assignment of `plan/1`, of a `value` or of a `formula`."""
+    kind = TargetKind(item["kind"])
+    if "formula" in item:
+        return Assignment(item["target"], kind, formula=str(item["formula"]))
+    return Assignment(item["target"], kind, value=number(item["value"]))
 
 
 def preinit_targets(plan: Plan) -> Sequence[Assignment]:
