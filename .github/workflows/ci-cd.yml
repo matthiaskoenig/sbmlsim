@@ -28,7 +28,7 @@ jobs:
   test:
     # a tag is not tested again, see the job `tested`
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    name: test (${{ matrix.os }}, ${{ matrix.python-version }}${{ matrix.os != 'ubuntu-latest' && format(', share {0}', matrix.group) || '' }})
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }}${{ (matrix.os != 'ubuntu-latest' || matrix.python-version == '3.15') && format(', share {0}', matrix.group) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -40,13 +40,14 @@ jobs:
         # are two to three times slower than linux and run the suite in shares
         # (pytest-split), balanced by the durations of the tests in
         # `.test_durations`, so every job takes about as long as one on linux;
-        # together the shares run every test. The shares of an os are the
-        # groups `exclude` leaves it, windows 3, macos 2 and linux 1, and the
-        # step `Test` splits the suite into as many. macos runs on a push to
-        # develop only, not on a pull request: the runners of macos are few
-        # for all repositories of the account and a job waits up to half an
-        # hour for one, and a release waits for the run on develop, which has
-        # them
+        # together the shares run every test. The shares of a leg are the
+        # groups `exclude` and `include` give it, windows 3, macos 2, linux 1
+        # and linux with python 3.15 2 (it builds h5py and its runners vary
+        # most), and the step `Test` splits the suite into as many. macos
+        # runs on a push to develop only, not on a pull request: the runners
+        # of macos are few for all repositories of the account and a job
+        # waits up to half an hour for one, and a release waits for the run
+        # on develop, which has them
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.14"]
         group: [1, 2, 3]
@@ -57,6 +58,7 @@ jobs:
           - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
         include:
           - {os: ubuntu-latest, python-version: "3.15", group: 1}
+          - {os: ubuntu-latest, python-version: "3.15", group: 2}
 
     steps:
     - uses: actions/checkout@v7
@@ -93,8 +95,8 @@ jobs:
       # configuration of pyproject.toml
       shell: bash
       env:
-        # the number of shares of the os, see the comment of the matrix
-        SPLITS: ${{ matrix.os == 'windows-latest' && 3 || matrix.os == 'macos-latest' && 2 || 1 }}
+        # the number of shares of the leg, see the comment of the matrix
+        SPLITS: ${{ matrix.os == 'windows-latest' && 3 || (matrix.os == 'macos-latest' || matrix.python-version == '3.15') && 2 || 1 }}
         GROUP: ${{ matrix.group }}
       run: |
         cp .test_durations "$RUNNER_TEMP/test_durations.json"
