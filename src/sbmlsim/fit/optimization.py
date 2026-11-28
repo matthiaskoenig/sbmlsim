@@ -2650,7 +2650,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             scan = self.scans[k0]
             positions = self._positions[k0]
             if scan is not None and positions is not None:
-                values, timed = scan_point_values(scan, model, plan, positions)
+                values, timed = scan_point_values(scan, model, positions)
                 points = _Points(values=values, timed=timed, size=len(positions))
             # the plan of the first point, whose changes a timecourse has
             first = plan if points is None else points.plan(plan, 0)

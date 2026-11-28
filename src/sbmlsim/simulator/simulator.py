@@ -1341,12 +1341,12 @@ def scan_point_plans(
             simulation, or two dimensions which set one target at one time.
     """
     rows = _point_rows(scan, positions)
-    values, timed = scan_point_values(scan, model, plan, rows)
+    values, timed = scan_point_values(scan, model, rows)
     return [point_plan(plan, values, timed, k) for k in range(len(rows))]
 
 
 def scan_point_values(
-    scan: Scan, model: SBMLModel, plan: Plan, positions: np.ndarray
+    scan: Scan, model: SBMLModel, positions: np.ndarray
 ) -> tuple[dict[str, np.ndarray], dict[float, dict[str, np.ndarray]]]:
     """Get the values and times of points of a scan of value dimensions.
 
@@ -1358,9 +1358,9 @@ def scan_point_values(
 
     Args:
         scan: the scan, whose dimensions all set values.
-        model: the loaded model, whose units the values are converted to.
-        plan: the compiled plan of `scan.simulation` on the model, whose time
-            span the times of the dimensions with `at` must lie in.
+        model: the loaded model, whose units the values are converted to;
+            the times of the dimensions with `at` must lie in the time span of
+            the simulation of the scan on it.
         positions: the index of every point along every dimension, a row per
             point; the one point of a scan without dimensions is a row of
             length 0.
@@ -1382,15 +1382,10 @@ def scan_point_values(
                 f"dimensions all set values."
             )
     rows = _point_rows(scan, positions)
+    # the planner refuses a time of a dimension with `at` outside of the
+    # simulation, in the time unit of the model
     compiled = compile_scan(scan, [model], model_changes=False)
     at_times = compiled.at_times[(0, 0)]
-    for dimension, at in zip(scan.dimensions, at_times, strict=True):
-        if at is not None and not plan.start <= at <= plan.end:
-            raise ValueError(
-                f"The time {dimension.at} of the dimension '{dimension.id}' is "
-                f"outside of the simulation [{plan.start}, {plan.end}] in the time "
-                f"unit of the model."
-            )
     return _values_of(scan, rows, compiled.vectors[0], at_times, np.arange(len(rows)))
 
 
