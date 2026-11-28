@@ -94,7 +94,10 @@ The files:
 - `propagation.json`: replays of propagations on `pk.xml`: the settings, every
   block of draws asked for by scenario, the outputs of every draw (failed
   draws `NaN`), the judgement of every round with the decision of every
-  hypothesis, the record, the summary and the report of the hypotheses.
+  hypothesis, the record, the summary and the report of the hypotheses;
+- `covariance.json`: the correlation of the normal scores of covariances
+  (linear normal, linear and log-scale log-normal, a correlation, units, two
+  covariances, and their errors) with the first draws of a Sobol' design.
 """
 
 from __future__ import annotations
@@ -136,6 +139,7 @@ FILES: tuple[str, ...] = (
     "classification.json",
     "uncertain.json",
     "propagation.json",
+    "covariance.json",
 )
 #: the format of a file of the fixtures
 FORMAT = "sampling-fixtures/1"
@@ -2665,6 +2669,185 @@ def _rows(frame: Any) -> list[dict[str, Any]]:
     return rows
 
 
+# --- covariance of the draws --------------------------------------------------
+
+
+def _covariance_cases() -> list[dict[str, Any]]:
+    """Get the correlations of the normal scores of covariances and their draws."""
+    from sbmlsim.simulation.sampling import LogNormal, Normal, Uniform
+    from sbmlsim.uncertainty.covariance import Covariance
+    from sbmlsim.uncertainty.draws import draw, normal_score_correlation
+    from sbmlsim.uncertainty.sources import Variable
+    from sbmlsim.units import ureg
+
+    q = ureg.Quantity
+
+    def variable(key: str, distribution: Any) -> Variable:
+        return Variable(key, (key,), distribution, "uncertainty", "parameter")
+
+    def log_normal_sd(median: float, cv: float) -> float:
+        """The SD of a log-normal on the linear scale, as the marginal defines it."""
+        sigma = math.sqrt(math.log1p(cv**2))
+        mean = median * math.exp(sigma**2 / 2.0)
+        return mean * math.sqrt(math.expm1(sigma**2))
+
+    def log_sigma(cv: float) -> float:
+        return math.sqrt(math.log1p(cv**2))
+
+    normal_a, normal_b = Normal(mean=1.0, sd=0.5), Normal(mean=2.0, sd=1.0)
+    log_a, log_b = LogNormal(median=1.0, cv=0.3), LogNormal(median=2.0, cv=0.5)
+    sd_a, sd_b = log_normal_sd(1.0, 0.3), log_normal_sd(2.0, 0.5)
+    s_a, s_b = log_sigma(0.3), log_sigma(0.5)
+    #: name, the variables, the covariances (as their arguments)
+    specs: list[tuple[str, list[tuple[str, Any]], list[dict[str, Any]]]] = [
+        (
+            "linear_normal",
+            [("a", normal_a), ("b", normal_b)],
+            [{"targets": ["a", "b"], "matrix": [[0.25, 0.4], [0.4, 1.0]]}],
+        ),
+        (
+            "linear_lognormal",
+            [("a", log_a), ("b", log_b)],
+            [
+                {
+                    "targets": ["a", "b"],
+                    "matrix": [
+                        [sd_a**2, 0.5 * sd_a * sd_b],
+                        [0.5 * sd_a * sd_b, sd_b**2],
+                    ],
+                }
+            ],
+        ),
+        (
+            "log_scale_lognormal",
+            [("a", log_a), ("b", log_b)],
+            [
+                {
+                    "targets": ["a", "b"],
+                    "matrix": [[s_a**2, 0.6 * s_a * s_b], [0.6 * s_a * s_b, s_b**2]],
+                    "scale": "log",
+                }
+            ],
+        ),
+        (
+            "correlation",
+            [("a", Uniform(0.0, 1.0)), ("b", normal_b), ("c", log_b)],
+            [
+                {
+                    "targets": ["c", "a"],
+                    "matrix": [[1.0, -0.7], [-0.7, 1.0]],
+                    "kind": "correlation",
+                }
+            ],
+        ),
+        (
+            "units",
+            [
+                ("a", Normal(mean=q(1.0, "mg"), sd=q(0.5, "mg"))),
+                ("b", Normal(mean=q(4.0, "mg"), sd=q(1.0, "mg"))),
+            ],
+            [
+                {
+                    "targets": ["a", "b"],
+                    "matrix": [[0.25e-6, -0.3e-6], [-0.3e-6, 1.0e-6]],
+                    "units": ["g", "g"],
+                }
+            ],
+        ),
+        (
+            "two_covariances",
+            [("a", normal_a), ("b", normal_b), ("c", log_a), ("d", log_b)],
+            [
+                {"targets": ["b", "a"], "matrix": [[1.0, 0.2], [0.2, 0.25]]},
+                {
+                    "targets": ["c", "d"],
+                    "matrix": [[s_a**2, -0.4 * s_a * s_b], [-0.4 * s_a * s_b, s_b**2]],
+                    "scale": "log",
+                },
+            ],
+        ),
+        (
+            "error_variance",
+            [("a", normal_a), ("b", normal_b)],
+            [{"targets": ["a", "b"], "matrix": [[0.3, 0.4], [0.4, 1.0]]}],
+        ),
+        (
+            "error_families",
+            [("a", normal_a), ("b", log_b)],
+            [{"targets": ["a", "b"], "matrix": [[0.25, 0.1], [0.1, sd_b**2]]}],
+        ),
+        (
+            "error_log_scale_normal",
+            [("a", normal_a), ("b", normal_b)],
+            [
+                {
+                    "targets": ["a", "b"],
+                    "matrix": [[0.25, 0.4], [0.4, 1.0]],
+                    "scale": "log",
+                }
+            ],
+        ),
+        (
+            "error_relative",
+            [("a", Normal(cv=0.2)), ("b", normal_b)],
+            [{"targets": ["a", "b"], "matrix": [[0.25, 0.4], [0.4, 1.0]]}],
+        ),
+        (
+            "error_unknown_target",
+            [("a", normal_a), ("b", normal_b)],
+            [{"targets": ["a", "x"], "matrix": [[0.25, 0.4], [0.4, 1.0]]}],
+        ),
+        (
+            "error_twice",
+            [("a", normal_a), ("b", normal_b), ("c", normal_b)],
+            [
+                {"targets": ["a", "b"], "matrix": [[0.25, 0.4], [0.4, 1.0]]},
+                {"targets": ["b", "c"], "matrix": [[1.0, 0.1], [0.1, 1.0]]},
+            ],
+        ),
+        (
+            "error_not_psd",
+            [("a", Uniform(0.0, 1.0)), ("b", normal_b), ("c", normal_a)],
+            [
+                {
+                    "targets": ["a", "b", "c"],
+                    "matrix": [[1.0, 0.9, 0.9], [0.9, 1.0, -0.9], [0.9, -0.9, 1.0]],
+                    "kind": "correlation",
+                }
+            ],
+        ),
+    ]
+    cases = []
+    for name, given, covariances in specs:
+        variables = [variable(key, d) for key, d in given]
+        inputs = {
+            "variables": [
+                {"key": key, "distribution": d.to_dict()} for key, d in given
+            ],
+            "covariance": covariances,
+            "n": 16,
+            "design": "sobol",
+            "seed": 7,
+        }
+
+        def run(
+            variables: list[Variable] = variables,
+            covariances: list[dict[str, Any]] = covariances,
+        ) -> dict[str, Any]:
+            built = [Covariance(**c) for c in covariances]
+            correlation = normal_score_correlation(variables, built)
+            draws = draw(variables, built, 16, design="sobol", seed=7, start=0)
+            return {
+                "covariance": [c.to_dict() for c in built],
+                "correlation": hexs(correlation),
+                "draws": {key: hexs(values) for key, values in draws.items()},
+                "units": {key: _unit(values) for key, values in draws.items()},
+            }
+
+        cases.append(case(name, inputs, run, compare={"default": ULPS}))
+    return cases
+
+
 # --- writing ------------------------------------------------------------------
 
 #: the description and the fields of bits of every file
@@ -2751,6 +2934,13 @@ HEADERS: dict[str, tuple[str, list[str]]] = {
             "output.report (every float)",
         ],
     ),
+    "covariance.json": (
+        "The correlations of the normal scores of covariances and correlations of "
+        "the variables of a propagation (`normal_score_correlation`, of the "
+        "covariances given as the arguments of `Covariance`) and the first 16 "
+        "draws of a Sobol' design of seed 7 (`draw`) with their units.",
+        ["output.correlation", "output.draws"],
+    ),
 }
 
 #: the functions of the cases of every file
@@ -2765,6 +2955,7 @@ CASES: dict[str, Callable[[], list[dict[str, Any]]]] = {
     "classification.json": _classification_cases,
     "uncertain.json": _uncertain_cases,
     "propagation.json": _propagation_cases,
+    "covariance.json": _covariance_cases,
 }
 
 
