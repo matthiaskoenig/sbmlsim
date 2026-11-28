@@ -23,6 +23,7 @@ native solution of every simulation.
 
 from __future__ import annotations
 
+import importlib
 import re
 import sys
 from collections.abc import Callable, Sequence
@@ -148,6 +149,32 @@ class Observable:
         """Get the definition as JSON types, the provenance of a result."""
         raise NotImplementedError
 
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> Observable:
+        """Create an observable from its definition, the inverse of `to_dict`.
+
+        Args:
+            d: the definition, whose `type` names the class.
+
+        Returns:
+            The observable.
+
+        Raises:
+            ValueError: for a type which is no observable.
+        """
+        types: dict[str, type[Formula] | type[PK] | type[Custom]] = {
+            "Formula": Formula,
+            "PK": PK,
+            "Custom": Custom,
+        }
+        kind = types.get(d.get("type", ""))
+        if kind is None:
+            raise ValueError(
+                f"The type of an observable is one of {sorted(types)}, not "
+                f"{d.get('type')!r}."
+            )
+        return kind.from_dict(d)
+
 
 @dataclass(frozen=True)
 class Formula(Observable):
@@ -199,6 +226,12 @@ class Formula(Observable):
             "formula": self.formula,
             "unit": self.unit,
         }
+
+    @staticmethod
+    @override
+    def from_dict(d: dict[str, Any]) -> Formula:
+        """Create the observable from its definition, see `to_dict`."""
+        return Formula(d["id"], d["formula"], unit=d.get("unit"))
 
 
 @dataclass(frozen=True)
@@ -297,6 +330,27 @@ class PK(Observable):
             "parameters": None if self.parameters is None else list(self.parameters),
         }
 
+    @staticmethod
+    @override
+    def from_dict(d: dict[str, Any]) -> PK:
+        """Create the observable from its definition, see `to_dict`."""
+        dose = d.get("dose")
+        if isinstance(dose, dict):
+            dose = ureg.Quantity(dose["value"], dose["unit"])
+        options = d.get("options")
+        if options is not None:
+            from pkpdutils import NCAOptions
+
+            options = NCAOptions.model_validate(options)
+        return PK(
+            d["id"],
+            d["selection"],
+            dose=dose,
+            route=d.get("route"),
+            options=options,
+            parameters=d.get("parameters"),
+        )
+
 
 @dataclass(frozen=True)
 class Custom(Observable):
@@ -362,3 +416,22 @@ class Custom(Observable):
             "symbols": list(self.symbols),
             "kind": str(self.kind),
         }
+
+    @staticmethod
+    @override
+    def from_dict(d: dict[str, Any]) -> Custom:
+        """Create the observable from its definition, see `to_dict`.
+
+        The function is imported from its module, `module:qualname`.
+        """
+        module, _, qualname = d["function"].partition(":")
+        function: Any = importlib.import_module(module)
+        for part in qualname.split("."):
+            function = getattr(function, part)
+        return Custom(
+            d["id"],
+            function,
+            d["unit"],
+            symbols=d["symbols"],
+            kind=ObservableKind(d.get("kind", ObservableKind.SCALAR)),
+        )

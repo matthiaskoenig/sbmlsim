@@ -1,0 +1,902 @@
+"""Write the oracle fixtures of the scans of the engine core.
+
+    uv run --no-sync python scripts/scan_fixtures.py --out tests/data/scan_fixtures
+    uv run --no-sync python scripts/scan_fixtures.py --out tests/data/scan_fixtures \
+        --core-testdata ~/git/sbmlsim-core-scan/testdata/scan
+
+The planning of a scan (a `Simulation` or a `Scan` with observables to the
+requests of the engine and back to a `ScanResult`) moves from python into the
+crates of sbmlsim-core. The python path of the engine core is the oracle: every
+case below runs `Simulator(engine="core", n_workers=1).run(...)` while the
+requests of `simulation/1` which reach the engine are recorded, and writes one
+JSON file per case into `--out`:
+
+- `case`, `model` (the file name of the SBML in `models/`), `core_version` (the
+  version of sbmlsim-core which wrote it) and `description`, the description
+  `model/2` of the compiled model;
+- `request`, the request `scan/1` which the planner reproduces: the scan
+  (`Scan.to_dict()`), the observables (`to_dict()` of each), `keep`, the grid
+  `time`, `on_error`, the block `points` (`[start, stop]`), the settings of the
+  requests of `simulation/1` and the selections of the model;
+- `engine_rounds`, every call of the engine in its order, one list of requests
+  per call: a call of `simulate_many` of a batch executor of the model
+  (`CoreSBMLModel.batch_executor`) is one round with its requests, a call of
+  `simulate` of an instance (`CoreSBMLModel.instance`) a round of one;
+- `result`, the arrays of the `ScanResult`: `sizes` (the dimensions of the
+  dataset with their sizes, in their order), `dims` (the dimensions of the
+  scan), `coords` and `variables` (each with its dimensions, its unit, and
+  for a variable its shape and its values flattened in C order), `order`
+  (the names of the coordinates and of the variables in the order of the
+  dataset, which the sorted keys of the file lose) and `attrs`; `null` for a
+  case whose run raises;
+- `error`, the type and the message of the error of a case whose run raises,
+  else `null`;
+- `repr`, the text of `repr(result)`, and for the case `tutorial_scan`
+  `pandas`, the text of `result["pk.cmax"].round(1).to_pandas()`.
+
+The JSON round trips every float exactly (the shortest repr of python), a NaN
+is written as `null` and an infinity as the string `"inf"` or `"-inf"`; the
+keys are sorted, the files end with a newline and carry no time and no
+absolute path, so a run writes the same bytes again (`tests/simulator/
+test_scan_fixtures.py`). The SBML of every model is copied into `models/`.
+
+The units corpus (`--units`, `tests/data/units_corpus.json` by default) is the
+factor of every unit expression sbmlsim uses to the root units of pint and its
+dimensions, the root dimensions of pint with their exponents, computed by
+`sbmlsim.units.ureg`: the units of the packaged and the test models, every
+unit string of `docs/*.md` and `tests/` given to `Q(`, `.to(` or `unit=` which pint
+reads, every unit of the requests and results of the fixtures (the long forms
+of pint, `milligram`, `mole / meter ** 3`), and the forms of PK-DB and the
+long names. A unit with an offset
+(`degC`) converts no value by a factor and is left out, and so is a string
+pint does not read, e.g. a unit id of a model. A numeric factor of an
+expression (`ml/min/(1.73*m^2)`) is part of its factor.
+
+With `--core-testdata DIR` the fixtures and the models are copied into `DIR`
+(`testdata/scan` of sbmlsim-core) and the corpus into its parent.
+
+The run is pinned to one worker: the requests do not depend on the threads of
+the engine, the chunks of the points do (`CORE_MAX_CHUNK`), and a run of one
+worker gives every chunk to one batch per plan.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import shutil
+import sys
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from sbmlsim.simulator.worker import OnError
+
+ROOT = Path(__file__).resolve().parents[1]
+#: the test models of the fixtures, the event model and the model of the folds
+TEST_MODELS = ROOT / "tests" / "data" / "models"
+#: where the corpus is written by default
+UNITS_CORPUS = ROOT / "tests" / "data" / "units_corpus.json"
+#: the selections of the HCTZ model in the cases without observables, which
+#: keep the fixtures small
+HCTZ_SELECTIONS = ["time", "[Cve_hctz]", "Aurine_hctz", "PODOSE_hctz"]
+#: the unit expressions of the corpus besides the ones it collects
+EXTRA_UNITS = (
+    "ml/min/(1.73*m^2)",
+    "micromol/(0.5*hr)",
+    "milligram",
+    "micromolar",
+    "µM",
+    "uM",
+    "percent",
+    "item",
+    "none",
+    "dimensionless",
+)
+#: a unit given to `Q(...)`, `.to(...)` or `unit=` in the docs and the tests
+_UNIT_STRING = re.compile(
+    r"""\bQ\([^"'\n]*?,\s*(["'])(?P<q>[^"'\n]+)\1\s*\)"""
+    r"""|\.to\(\s*(["'])(?P<to>[^"'\n]+)\3"""
+    r"""|\bunit=\s*(["'])(?P<unit>[^"'\n]+)\5"""
+)
+
+
+def auc_of_c(time: np.ndarray, values: dict[str, Any]) -> float:
+    """Get the trapezoidal area under `[C]`, a custom value per simulation.
+
+    Args:
+        time: the time points of the simulation.
+        values: the symbols of the observable to their values.
+
+    Returns:
+        The area.
+    """
+    return float(np.trapezoid(values["[C]"], time))
+
+
+def doubled_c(time: np.ndarray, values: dict[str, Any]) -> np.ndarray:
+    """Get twice `[C]`, a custom timecourse.
+
+    Args:
+        time: the time points of the simulation.
+        values: the symbols of the observable to their values.
+
+    Returns:
+        The timecourse.
+    """
+    return 2.0 * np.asarray(values["[C]"])
+
+
+@dataclass
+class Case:
+    """A case of the fixtures.
+
+    Attributes:
+        name: the name, the stem of its file.
+        model: the SBML of the model.
+        build: what gives the scan and the observables of the case.
+        selections: the selections of the model, its own without.
+        keep: the `keep` of the run.
+        time: the grid of the run.
+        on_error: the `on_error` of the run.
+        points: the block of the run.
+        fails: whether the run raises, whose error is the fixture then.
+        extra: further keys of the fixture to what gives their value from the
+            result of the run, e.g. the text of a table of pandas.
+    """
+
+    name: str
+    model: Path
+    build: Callable[[], tuple[Any, list[Any]]]
+    selections: list[str] | None = None
+    keep: list[str] | None = None
+    time: Any = None
+    on_error: OnError = "raise"
+    points: range | None = None
+    fails: bool = False
+    extra: dict[str, Callable[[Any], Any]] = field(default_factory=dict)
+
+
+def cases() -> list[Case]:
+    """Get the cases of the fixtures."""
+    from sbmlsim import Q
+    from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, REPRESSILATOR_SBML
+    from sbmlsim.simulation import (
+        PK,
+        Change,
+        Custom,
+        Dimension,
+        Formula,
+        ObservableKind,
+        Scan,
+        Simulation,
+        SteadyState,
+    )
+
+    events = TEST_MODELS / "scan_events.xml"
+    fold = TEST_MODELS / "scan_fold.xml"
+
+    def plain(simulation: Simulation, observables: Sequence[Any] = ()) -> Callable:
+        return lambda: (simulation, list(observables))
+
+    def hctz_dose() -> Simulation:
+        return Simulation(
+            time_unit="hr",
+            end=24,
+            changes=[Change(0, {"PODOSE_hctz": Q(25, "mg")})],
+        )
+
+    def hctz_observables() -> list[Any]:
+        return [
+            Formula("cp", "[Cve_hctz] * Mr_hctz", unit="ng/ml"),
+            PK("pk", "cp", dose="PODOSE_hctz", route="oral"),
+        ]
+
+    def demo_scan() -> Scan:
+        return Scan(
+            Simulation(end=10, steps=10),
+            [
+                Dimension("vmax", values={"Vmax_bA": [1.0, 2.0, 5.0]}),
+                Dimension(
+                    "km",
+                    values={"Km_A": Q([0.5, 1.0], "mol/m^3")},
+                    labels=["low", "high"],
+                ),
+            ],
+        )
+
+    def tutorial() -> tuple[Any, list[Any]]:
+        scan = Scan(
+            hctz_dose(),
+            [
+                Dimension(
+                    "dose",
+                    values={"PODOSE_hctz": Q([12.5, 25, 50, 100], "mg")},
+                    labels=["12.5 mg", "25 mg", "50 mg", "100 mg"],
+                ),
+                Dimension(
+                    "renal",
+                    values={"f_renal_function": [1.0, 0.5, 0.25]},
+                    labels=["normal", "mild", "severe"],
+                ),
+            ],
+        )
+        return scan, hctz_observables()
+
+    def pk_oral() -> tuple[Any, list[Any]]:
+        scan = Scan(
+            hctz_dose(),
+            [Dimension("dose", values={"PODOSE_hctz": Q([10, 40], "mg")})],
+        )
+        observables = [
+            *hctz_observables(),
+            PK(
+                "pkf",
+                "[Cve_hctz]",
+                dose=Q(25, "mg"),
+                route="oral",
+                parameters=["cmax", "tmax", "auc_inf_obs"],
+            ),
+        ]
+        return scan, observables
+
+    def failing() -> tuple[Any, list[Any]]:
+        scan = Scan(
+            Simulation(end=2, steps=10),
+            [Dimension("blowup", values={"kb": [0.0, 2.0, 0.1]})],
+        )
+        return scan, []
+
+    return [
+        Case("steps_plain", REPRESSILATOR_SBML, plain(Simulation(end=10))),
+        Case(
+            "times_output",
+            DEMO_SBML,
+            plain(
+                Simulation(
+                    end=20,
+                    times=[0, 1, 2.5, 5, 10, 20],
+                    changes=[Change(5, {"Vmax_bA": 2.0})],
+                )
+            ),
+        ),
+        Case(
+            "time_unit_hr_quantities",
+            HCTZ_SBML,
+            plain(
+                Simulation(
+                    time_unit="hr",
+                    end=12,
+                    times=Q([0, 30, 60, 120, 240, 480, 720], "min"),
+                    preinit_changes={"BW": Q(70000, "g")},
+                    changes=[Change(Q(0.5, "hr"), {"PODOSE_hctz": Q(25000, "µg")})],
+                )
+            ),
+            selections=HCTZ_SELECTIONS,
+        ),
+        Case(
+            "multiple_dosing",
+            HCTZ_SBML,
+            plain(
+                Simulation(
+                    time_unit="hr",
+                    end=72,
+                    changes=[Change([0, 24, 48], {"PODOSE_hctz": Q(25, "mg")})],
+                )
+            ),
+            selections=HCTZ_SELECTIONS,
+        ),
+        Case(
+            "preinit",
+            DEMO_SBML,
+            plain(
+                Simulation(
+                    end=10,
+                    steps=10,
+                    preinit_changes={
+                        "Vmax_bA": 3.0,
+                        "Vmax_bB": "2 * Vmax_bA",
+                        "Km_A": Q(2, "mmol/l"),
+                        "[e__A]": 2.0,
+                    },
+                )
+            ),
+        ),
+        Case(
+            "presimulation_steady_state",
+            DEMO_SBML,
+            plain(
+                Simulation(
+                    end=10,
+                    steps=10,
+                    presimulation=SteadyState(preinit_changes={"Vmax_bA": 2.0}),
+                    changes=[Change(0, {"Vmax_bA": 5.0})],
+                )
+            ),
+        ),
+        Case(
+            "steady_state_output",
+            DEMO_SBML,
+            plain(Simulation(end=10, times=[0, 5, 10, math.inf])),
+        ),
+        Case(
+            "time_shift",
+            DEMO_SBML,
+            plain(Simulation(end=10, steps=10, time_shift=100)),
+        ),
+        Case(
+            "negative_start",
+            DEMO_SBML,
+            plain(Simulation(start=-5, end=5, changes=[Change(0, {"Vmax_bA": 4.0})])),
+        ),
+        Case("scan_2d_values", DEMO_SBML, lambda: (demo_scan(), [])),
+        Case(
+            "scan_at",
+            DEMO_SBML,
+            lambda: (
+                Scan(
+                    Simulation(end=10),
+                    [Dimension("pulse", values={"Vmax_bA": [1.0, 10.0]}, at=5)],
+                ),
+                [],
+            ),
+        ),
+        Case(
+            "scan_simulations",
+            DEMO_SBML,
+            lambda: (
+                Scan(
+                    Simulation(end=10, steps=10),
+                    [
+                        Dimension(
+                            "protocol",
+                            simulations={
+                                "short": Simulation(end=5, steps=5),
+                                "long": Simulation(
+                                    end=10,
+                                    steps=10,
+                                    changes=[Change(5, {"Vmax_bA": 3.0})],
+                                ),
+                            },
+                        )
+                    ],
+                ),
+                [],
+            ),
+        ),
+        Case(
+            "fold_linear_form",
+            DEMO_SBML,
+            plain(
+                Simulation(
+                    end=10,
+                    steps=10,
+                    changes=[
+                        Change([3, 6], {"Vmax_bA": "Vmax_bA + 1"}),
+                        Change(6, {"[e__A]": "2 * [e__A]"}),
+                    ],
+                )
+            ),
+        ),
+        Case(
+            "fold_nonlinear",
+            fold,
+            lambda: (
+                Scan(
+                    Simulation(
+                        end=6,
+                        changes=[
+                            Change(2, {"C": "[C] * [C] / 4"}),
+                            Change(4, {"T": "T * [C]"}),
+                        ],
+                    ),
+                    [Dimension("rate", values={"k": [0.1, 0.3]})],
+                ),
+                [],
+            ),
+        ),
+        Case(
+            "events_steps",
+            events,
+            plain(Simulation(end=10, changes=[Change(3, {"S": "[S] * [S] / 10"})])),
+        ),
+        Case(
+            "events_times",
+            events,
+            plain(
+                Simulation(
+                    end=10,
+                    times=np.linspace(0, 10, 21).tolist(),
+                    changes=[
+                        Change(5, {"dose": 8.0}),
+                        Change(7, {"k": "k * [P] / 10"}),
+                    ],
+                )
+            ),
+        ),
+        Case(
+            "formula_reductions",
+            DEMO_SBML,
+            lambda: (
+                Scan(
+                    Simulation(end=10),
+                    [Dimension("vmax", values={"Vmax_bA": [1.0, 2.0, 5.0]})],
+                ),
+                [
+                    Formula("a_max", "max([e__A])", unit="mmol/l"),
+                    Formula("a_mean", "mean([c__A])"),
+                    Formula("b_at", "at([e__B], 5)"),
+                    Formula("a_min", "min([c__A])"),
+                    Formula("total", "[e__A] + [e__B]", unit="mol/m^3"),
+                    Formula("ratio", "a_max / a_mean"),
+                ],
+            ),
+        ),
+        Case("pk_oral", HCTZ_SBML, pk_oral),
+        Case(
+            "keep_selections",
+            DEMO_SBML,
+            plain(Simulation(end=10, steps=10)),
+            keep=["[e__A]", "v1"],
+        ),
+        Case(
+            "time_grid",
+            DEMO_SBML,
+            lambda: (
+                Scan(
+                    Simulation(end=10, changes=[Change(5, {"Vmax_bA": 3.0})]),
+                    [Dimension("vmax", values={"Vmax_bB": [1.0, 4.0]})],
+                ),
+                [],
+            ),
+            time=np.linspace(0, 10, 21),
+        ),
+        Case("failing_point", fold, failing, on_error="flag"),
+        Case("failing_point_raise", fold, failing, fails=True),
+        Case(
+            "points_block",
+            DEMO_SBML,
+            lambda: (demo_scan(), []),
+            points=range(1, 4),
+        ),
+        Case(
+            "custom_observable",
+            fold,
+            lambda: (
+                Scan(
+                    Simulation(end=5, steps=10),
+                    [Dimension("rate", values={"k": [0.1, 0.3]})],
+                ),
+                [
+                    Custom("auc", auc_of_c, "dimensionless", symbols=["[C]"]),
+                    Custom(
+                        "twice",
+                        doubled_c,
+                        "dimensionless",
+                        symbols=["[C]"],
+                        kind=ObservableKind.TIMECOURSE,
+                    ),
+                ],
+            ),
+        ),
+        Case(
+            "tutorial_scan",
+            HCTZ_SBML,
+            tutorial,
+            extra={
+                "pandas": lambda result: {
+                    "pk.cmax": str(result["pk.cmax"].round(1).to_pandas())
+                }
+            },
+        ),
+    ]
+
+
+def jsonable(value: Any) -> Any:
+    """Get a value as JSON types, see the module for the floats.
+
+    Args:
+        value: the value, numbers, strings, sequences, mappings and arrays.
+
+    Returns:
+        The value of JSON types, a NaN `None` and an infinity `"inf"` or
+        `"-inf"`.
+
+    Raises:
+        TypeError: for a value of another type.
+    """
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        if math.isnan(number):
+            return None
+        if math.isinf(number):
+            return "inf" if number > 0 else "-inf"
+        return number
+    if isinstance(value, np.ndarray):
+        return jsonable(value.tolist())
+    if isinstance(value, dict):
+        return {str(key): jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [jsonable(item) for item in value]
+    raise TypeError(f"No JSON type for {type(value).__name__}: {value!r}")
+
+
+@contextmanager
+def recording() -> Generator[list[list[Any]]]:
+    """Record the requests which reach the engine, see the module.
+
+    Yields:
+        The rounds, one list of requests per call of the engine.
+    """
+    from sbmlsim.model.model_core import CoreSBMLModel
+
+    rounds: list[list[Any]] = []
+
+    class Executor:
+        """A batch executor which records its batches."""
+
+        def __init__(self, executor: Any) -> None:
+            self.executor = executor
+
+        def simulate_many(self, requests: list[dict[str, Any]]) -> Any:
+            rounds.append(jsonable(list(requests)))
+            return self.executor.simulate_many(requests)
+
+    class Instance:
+        """An instance which records its requests."""
+
+        def __init__(self, instance: Any) -> None:
+            self.instance = instance
+
+        def simulate(self, request: dict[str, Any]) -> Any:
+            rounds.append([jsonable(request)])
+            return self.instance.simulate(request)
+
+    batch_executor = CoreSBMLModel.batch_executor
+    instance = CoreSBMLModel.instance
+
+    def recorded_executor(self: CoreSBMLModel, threads: int) -> Executor:
+        return Executor(batch_executor(self, threads))
+
+    def recorded_instance(self: CoreSBMLModel) -> Instance:
+        return Instance(instance(self))
+
+    CoreSBMLModel.batch_executor = recorded_executor
+    CoreSBMLModel.instance = recorded_instance
+    try:
+        yield rounds
+    finally:
+        CoreSBMLModel.batch_executor = batch_executor
+        CoreSBMLModel.instance = instance
+
+
+def _encoded_time(time: Any) -> Any:
+    """Get the grid of a run as JSON types, a quantity as its value and unit."""
+    from sbmlsim.units import Quantity
+
+    if time is None:
+        return None
+    if isinstance(time, Quantity):
+        return {"value": jsonable(np.asarray(time.magnitude)), "unit": str(time.units)}
+    return jsonable(np.asarray(time, dtype=float))
+
+
+def result_dict(result: Any) -> dict[str, Any]:
+    """Get the arrays of a `ScanResult` as JSON types, see the module.
+
+    Args:
+        result: the result.
+
+    Returns:
+        The sizes, dimensions, coordinates, variables, order and attributes.
+    """
+    ds = result.ds
+    units = ds.attrs.get("units", {})
+    return {
+        "sizes": [[str(dim), int(size)] for dim, size in ds.sizes.items()],
+        "dims": list(result.dims),
+        "coords": {
+            str(name): {
+                "dims": [str(d) for d in coord.dims],
+                "values": jsonable(coord.values.ravel()),
+                "unit": units.get(str(name)),
+            }
+            for name, coord in ds.coords.items()
+        },
+        "variables": {
+            str(name): {
+                "dims": [str(d) for d in variable.dims],
+                "shape": [int(n) for n in variable.shape],
+                "unit": units.get(str(name)),
+                "values": jsonable(np.asarray(variable.values, dtype=float).ravel()),
+            }
+            for name, variable in ds.data_vars.items()
+        },
+        "order": {
+            "coords": [str(name) for name in ds.coords],
+            "variables": [str(name) for name in ds.data_vars],
+        },
+        "attrs": jsonable(dict(ds.attrs)),
+    }
+
+
+def run_case(case: Case) -> tuple[dict[str, Any], Path]:
+    """Run a case and get its fixture.
+
+    Args:
+        case: the case.
+
+    Returns:
+        The fixture and the SBML of its model.
+    """
+    from sbmlsim.engine import import_core
+    from sbmlsim.model import AbstractModel
+    from sbmlsim.simulation import Scan
+    from sbmlsim.simulator import Simulator
+
+    core = import_core()
+    simulator = Simulator(engine="core", n_workers=1)
+    model: Any = simulator.load(AbstractModel(case.model, selections=case.selections))
+    scan, observables = case.build()
+    with recording() as rounds:
+        try:
+            result = simulator.run(
+                model,
+                scan,
+                observables,
+                time=case.time,
+                keep=case.keep,
+                on_error=case.on_error,
+                progress=False,
+                points=case.points,
+            )
+            error = None
+        except Exception as err:
+            if not case.fails:
+                raise
+            # the error of a failing case is its fixture
+            result = None
+            error = {"type": type(err).__name__, "message": str(err)}
+    settings = rounds[0][0]["settings"] if rounds else model.request_settings()
+    fixture: dict[str, Any] = {
+        "case": case.name,
+        "model": case.model.name,
+        "core_version": core.__version__,
+        "description": jsonable(model.description),
+        "request": {
+            "contract": "scan/1",
+            "scan": jsonable(Scan.of(scan).to_dict()),
+            "observables": jsonable([o.to_dict() for o in observables]),
+            "keep": case.keep,
+            "time": _encoded_time(case.time),
+            "on_error": case.on_error,
+            "points": None
+            if case.points is None
+            else [case.points.start, case.points.stop],
+            "settings": jsonable(settings),
+            "selections": list(model.selections or []),
+        },
+        "engine_rounds": rounds,
+        "result": None if result is None else result_dict(result),
+        "error": error,
+        "repr": None if result is None else repr(result),
+    }
+    for key, extra in case.extra.items():
+        fixture[key] = None if result is None else extra(result)
+    return fixture, case.model
+
+
+def dumps(data: Any) -> str:
+    """Get the text of a JSON file of the fixtures, see the module."""
+    return json.dumps(data, sort_keys=True, indent=1, allow_nan=False) + "\n"
+
+
+def _unit_strings() -> set[str]:
+    """Get the unit strings of `Q(`, `.to(` and `unit=` in the docs and the tests."""
+    paths = [
+        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted((ROOT / "tests").rglob("*.py")),
+    ]
+    found: set[str] = set()
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        found.update(
+            match.group("q") or match.group("to") or match.group("unit")
+            for match in _UNIT_STRING.finditer(text)
+        )
+    return found
+
+
+def _model_units(paths: Sequence[Path]) -> set[str]:
+    """Get the unit expressions of models, see `UnitsInformation.from_sbml`."""
+    from sbmlsim.units import UnitsInformation
+
+    found: set[str] = set()
+    for path in paths:
+        uinfo = UnitsInformation.from_sbml(path)
+        found.update(str(unit) for unit in uinfo.values() if unit)
+        found.update(unit for unit in uinfo.unit_ids.values() if unit)
+    return found
+
+
+def fixture_units(value: Any) -> set[str]:
+    """Get the unit strings of a fixture, the units of pint the planner reads.
+
+    Args:
+        value: the fixture, or a part of it.
+
+    Returns:
+        Every string of a key `unit` and every unit of the attribute `units`
+        of its result, e.g. the long forms of pint of the values of a scan
+        (`milligram`, `mole / meter ** 3`).
+    """
+    found: set[str] = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "unit" and isinstance(item, str) and item:
+                found.add(item)
+            elif key == "units" and isinstance(item, dict):
+                found.update(u for u in item.values() if isinstance(u, str) and u)
+            else:
+                found |= fixture_units(item)
+    elif isinstance(value, list):
+        for item in value:
+            found |= fixture_units(item)
+    return found
+
+
+def units_corpus(
+    models: Sequence[Path], extra: set[str] | frozenset[str] = frozenset()
+) -> list[dict[str, Any]]:
+    """Get the units corpus, see the module.
+
+    Args:
+        models: the SBML of the models whose units the corpus has.
+        extra: further unit strings, the ones of the fixtures.
+
+    Returns:
+        The entries, sorted by their expression.
+    """
+    from sbmlsim.units import ureg
+
+    expressions = _model_units(models) | _unit_strings() | set(EXTRA_UNITS) | extra
+    corpus: list[dict[str, Any]] = []
+    for expression in sorted(expressions):
+        try:
+            try:
+                quantity = ureg.Quantity(1, expression)
+            except ValueError:
+                # a numeric factor, the forms of PK-DB, is an expression of pint
+                quantity = ureg(expression)
+            if not quantity._is_multiplicative:
+                # a unit with an offset converts no value by a factor
+                continue
+            root = quantity.to_root_units()
+        except Exception:  # not a unit of pint, e.g. a unit id of a model
+            continue
+        corpus.append(
+            {
+                "expression": expression,
+                "factor_to_root": jsonable(float(root.magnitude)),
+                "dimensions": {
+                    str(name): float(cast("float", exponent))
+                    for name, exponent in sorted(root.dimensionality.items())
+                },
+            }
+        )
+    return corpus
+
+
+def write(
+    out: Path,
+    units: Path,
+    core_testdata: Path | None = None,
+    names: Sequence[str] | None = None,
+) -> list[Path]:
+    """Write the fixtures, the models and the units corpus, see the module.
+
+    Args:
+        out: the directory of the fixtures.
+        units: the file of the units corpus.
+        core_testdata: the directory of the fixtures of sbmlsim-core, which
+            gets a copy of every file, and the corpus in its parent.
+        names: the cases to write, every case by default.
+
+    Returns:
+        The files written into `out` and the corpus.
+
+    Raises:
+        ValueError: for a name which is no case.
+    """
+    selected = [c for c in cases() if names is None or c.name in names]
+    unknown = sorted(set(names or ()) - {c.name for c in selected})
+    if unknown:
+        raise ValueError(
+            f"No cases {unknown}, the cases are {[c.name for c in cases()]}."
+        )
+    models_dir = out / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    models: dict[str, Path] = {}
+    units_of_fixtures: set[str] = set()
+    for case in selected:
+        fixture, model = run_case(case)
+        units_of_fixtures |= fixture_units(fixture)
+        path = out / f"{case.name}.json"
+        path.write_text(dumps(fixture), encoding="utf-8")
+        written.append(path)
+        models[model.name] = model
+    for name, source in sorted(models.items()):
+        target = models_dir / name
+        shutil.copyfile(source, target)
+        written.append(target)
+    if names is None:
+        from sbmlsim.resources import (
+            DEMO_SBML,
+            HCTZ_SBML,
+            MIDAZOLAM_SBML,
+            REPRESSILATOR_SBML,
+        )
+
+        sbml = [DEMO_SBML, HCTZ_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML]
+        sbml += sorted(TEST_MODELS.glob("*.xml"))
+        units.parent.mkdir(parents=True, exist_ok=True)
+        corpus = units_corpus(sbml, units_of_fixtures)
+        units.write_text(dumps(corpus), encoding="utf-8")
+        written.append(units)
+    if core_testdata is not None:
+        (core_testdata / "models").mkdir(parents=True, exist_ok=True)
+        for path in written:
+            if path == units:
+                shutil.copyfile(path, core_testdata.parent / units.name)
+            else:
+                shutil.copyfile(path, core_testdata / path.relative_to(out))
+    return written
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Write the fixtures, see the module.
+
+    Args:
+        argv: the arguments, the ones of the command line by default.
+
+    Returns:
+        The exit code.
+    """
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--units", type=Path, default=UNITS_CORPUS)
+    parser.add_argument("--core-testdata", type=Path, default=None)
+    parser.add_argument("cases", nargs="*", help="the cases, every case without")
+    args = parser.parse_args(argv)
+    written = write(
+        args.out,
+        args.units,
+        None if args.core_testdata is None else args.core_testdata.expanduser(),
+        args.cases or None,
+    )
+    for path in written:
+        print(f"{path.stat().st_size:>9}  {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    # the functions of the custom observables are named by their module, which
+    # is `scripts.scan_fixtures` and not `__main__` however the script runs
+    sys.path.insert(0, str(ROOT))
+    from scripts import scan_fixtures
+
+    sys.exit(scan_fixtures.main())

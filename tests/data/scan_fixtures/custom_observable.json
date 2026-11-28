@@ -1,0 +1,546 @@
+{
+ "case": "custom_observable",
+ "core_version": "0.41.0",
+ "description": {
+  "compiler": "sbmlsim-compiler 0.41.0",
+  "contract": "model/2",
+  "events": [],
+  "id": "scan_fold",
+  "jacobian": {
+   "analytic": {
+    "col_ptr": [
+     0,
+     1,
+     3,
+     3
+    ],
+    "n": 3,
+    "row_idx": [
+     0,
+     1,
+     2
+    ]
+   }
+  },
+  "jacobian_p": {
+   "col_ptr": [
+    0,
+    2,
+    4,
+    5,
+    5
+   ],
+   "row_idx": [
+    1,
+    2,
+    1,
+    2,
+    0
+   ],
+   "rows": 3
+  },
+  "n_constants": 3,
+  "n_discontinuity_roots": 0,
+  "n_roots": 0,
+  "parameters": [
+   {
+    "id": "c",
+    "initial": 2.0,
+    "kind": "compartment",
+    "settable": true
+   },
+   {
+    "id": "k",
+    "initial": 0.2,
+    "kind": "parameter",
+    "settable": true
+   },
+   {
+    "id": "kb",
+    "initial": 0.0,
+    "kind": "parameter",
+    "settable": true
+   },
+   {
+    "id": "r",
+    "initial": 0.8,
+    "kind": "parameter",
+    "settable": false
+   }
+  ],
+  "selections": [
+   {
+    "id": "c",
+    "index": 0
+   },
+   {
+    "id": "C",
+    "index": 1
+   },
+   {
+    "id": "T",
+    "index": 2
+   },
+   {
+    "id": "[C]",
+    "index": 3
+   },
+   {
+    "id": "[T]",
+    "index": 4
+   },
+   {
+    "id": "k",
+    "index": 5
+   },
+   {
+    "id": "kb",
+    "index": 6
+   },
+   {
+    "id": "B",
+    "index": 7
+   },
+   {
+    "id": "r",
+    "index": 8
+   },
+   {
+    "id": "J",
+    "index": 9
+   }
+  ],
+  "states": [
+   {
+    "id": "B",
+    "initial": 1.0,
+    "kind": "parameter",
+    "settable": true
+   },
+   {
+    "id": "C",
+    "initial": 8.0,
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "settable": true
+   },
+   {
+    "id": "T",
+    "initial": 0.0,
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "settable": true
+   }
+  ],
+  "units": {}
+ },
+ "engine_rounds": [
+  [
+   {
+    "changes": [],
+    "contract": "simulation/1",
+    "end": 5.0,
+    "output": {
+     "times": [
+      0.0,
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0,
+      3.5,
+      4.0,
+      4.5,
+      5.0
+     ]
+    },
+    "preinit": [
+     [
+      "k",
+      0.1
+     ]
+    ],
+    "selections": [
+     "time",
+     "[C]"
+    ],
+    "settings": {
+     "absolute_tolerance": {
+      "per_state": [
+       1e-10,
+       2e-10,
+       2e-10
+      ]
+     },
+     "initial_time_step": 0.0,
+     "jacobian": "auto",
+     "linear_solver": "auto",
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "relative_tolerance": 1e-10,
+     "stiff": true
+    },
+    "start": 0.0,
+    "steady_state": null,
+    "steady_state_after": null
+   },
+   {
+    "changes": [],
+    "contract": "simulation/1",
+    "end": 5.0,
+    "output": {
+     "times": [
+      0.0,
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0,
+      3.5,
+      4.0,
+      4.5,
+      5.0
+     ]
+    },
+    "preinit": [
+     [
+      "k",
+      0.3
+     ]
+    ],
+    "selections": [
+     "time",
+     "[C]"
+    ],
+    "settings": {
+     "absolute_tolerance": {
+      "per_state": [
+       1e-10,
+       2e-10,
+       2e-10
+      ]
+     },
+     "initial_time_step": 0.0,
+     "jacobian": "auto",
+     "linear_solver": "auto",
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "relative_tolerance": 1e-10,
+     "stiff": true
+    },
+    "start": 0.0,
+    "steady_state": null,
+    "steady_state_after": null
+   }
+  ]
+ ],
+ "error": null,
+ "model": "scan_fold.xml",
+ "repr": "ScanResult(rate: 2, time: 11; twice, auc)",
+ "request": {
+  "contract": "scan/1",
+  "keep": null,
+  "observables": [
+   {
+    "function": "scripts.scan_fixtures:auc_of_c",
+    "id": "auc",
+    "kind": "scalar",
+    "symbols": [
+     "[C]"
+    ],
+    "type": "Custom",
+    "unit": "dimensionless"
+   },
+   {
+    "function": "scripts.scan_fixtures:doubled_c",
+    "id": "twice",
+    "kind": "timecourse",
+    "symbols": [
+     "[C]"
+    ],
+    "type": "Custom",
+    "unit": "dimensionless"
+   }
+  ],
+  "on_error": "raise",
+  "points": null,
+  "scan": {
+   "dimensions": [
+    {
+     "at": null,
+     "coordinates": {},
+     "design": null,
+     "id": "rate",
+     "kind": "values",
+     "labels": [
+      0,
+      1
+     ],
+     "models": {},
+     "simulations": {},
+     "values": {
+      "k": [
+       0.1,
+       0.3
+      ]
+     }
+    }
+   ],
+   "simulation": {
+    "changes": [],
+    "end": 5,
+    "preinit_changes": {},
+    "presimulation": null,
+    "start": 0.0,
+    "steps": 10,
+    "time_shift": 0.0,
+    "time_unit": null,
+    "times": null,
+    "type": "Simulation"
+   },
+   "type": "Scan"
+  },
+  "selections": [
+   "time",
+   "C",
+   "T",
+   "k",
+   "kb",
+   "B",
+   "r",
+   "J",
+   "c",
+   "[C]",
+   "[T]"
+  ],
+  "settings": {
+   "absolute_tolerance": {
+    "per_state": [
+     1e-10,
+     2e-10,
+     2e-10
+    ]
+   },
+   "initial_time_step": 0.0,
+   "jacobian": "auto",
+   "linear_solver": "auto",
+   "maximum_num_steps": 20000,
+   "maximum_time_step": 0.0,
+   "relative_tolerance": 1e-10,
+   "stiff": true
+  },
+  "time": null
+ },
+ "result": {
+  "attrs": {
+   "changes": [],
+   "dims": [
+    "rate"
+   ],
+   "engine": "core",
+   "integrator_settings": {
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "ids": {},
+     "other": 1e-10,
+     "relative": null,
+     "scales": {}
+    },
+    "relative_tolerance": 1e-10
+   },
+   "observables": [
+    {
+     "function": "scripts.scan_fixtures:auc_of_c",
+     "id": "auc",
+     "kind": "scalar",
+     "symbols": [
+      "[C]"
+     ],
+     "type": "Custom",
+     "unit": "dimensionless"
+    },
+    {
+     "function": "scripts.scan_fixtures:doubled_c",
+     "id": "twice",
+     "kind": "timecourse",
+     "symbols": [
+      "[C]"
+     ],
+     "type": "Custom",
+     "unit": "dimensionless"
+    }
+   ],
+   "scan": {
+    "dimensions": [
+     {
+      "at": null,
+      "coordinates": {},
+      "design": null,
+      "id": "rate",
+      "kind": "values",
+      "labels": [
+       0,
+       1
+      ],
+      "models": {},
+      "simulations": {},
+      "values": {
+       "k": [
+        0.1,
+        0.3
+       ]
+      }
+     }
+    ],
+    "simulation": {
+     "changes": [],
+     "end": 5,
+     "preinit_changes": {},
+     "presimulation": null,
+     "start": 0.0,
+     "steps": 10,
+     "time_shift": 0.0,
+     "time_unit": null,
+     "times": null,
+     "type": "Simulation"
+    },
+    "type": "Scan"
+   },
+   "units": {
+    "auc": "dimensionless",
+    "k": "",
+    "rate": "",
+    "time": "second",
+    "twice": "dimensionless"
+   }
+  },
+  "coords": {
+   "k": {
+    "dims": [
+     "rate"
+    ],
+    "unit": "",
+    "values": [
+     0.1,
+     0.3
+    ]
+   },
+   "rate": {
+    "dims": [
+     "rate"
+    ],
+    "unit": "",
+    "values": [
+     0,
+     1
+    ]
+   },
+   "time": {
+    "dims": [
+     "time"
+    ],
+    "unit": "second",
+    "values": [
+     0.0,
+     0.5,
+     1.0,
+     1.5,
+     2.0,
+     2.5,
+     3.0,
+     3.5,
+     4.0,
+     4.5,
+     5.0
+    ]
+   }
+  },
+  "dims": [
+   "rate"
+  ],
+  "order": {
+   "coords": [
+    "rate",
+    "k",
+    "time"
+   ],
+   "variables": [
+    "twice",
+    "auc"
+   ]
+  },
+  "sizes": [
+   [
+    "rate",
+    2
+   ],
+   [
+    "time",
+    11
+   ]
+  ],
+  "variables": {
+   "auc": {
+    "dims": [
+     "rate"
+    ],
+    "shape": [
+     2
+    ],
+    "unit": "dimensionless",
+    "values": [
+     15.742052377416798,
+     10.377678996579341
+    ]
+   },
+   "twice": {
+    "dims": [
+     "rate",
+     "time"
+    ],
+    "shape": [
+     2,
+     11
+    ],
+    "unit": "dimensionless",
+    "values": [
+     8.0,
+     7.609835396369535,
+     7.238699343319222,
+     6.885663808057389,
+     6.54984601916515,
+     6.23040625808514,
+     5.926545759425841,
+     5.6375047122838,
+     5.362560364562539,
+     5.101025210486266,
+     4.852245275824614,
+     8.0,
+     6.885663808802655,
+     5.926545761129604,
+     5.1010252094238195,
+     4.390493086919279,
+     3.7789324214284488,
+     3.252557278424413,
+     2.799501994119205,
+     2.409553697045151,
+     2.0739220872742816,
+     1.785041283501001
+    ]
+   }
+  }
+ }
+}
