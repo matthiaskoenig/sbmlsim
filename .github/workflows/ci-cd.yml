@@ -87,7 +87,10 @@ jobs:
       # passes to pytest-split; the run replaces the copy with the durations
       # of the tests of its share (`--clean-durations`), of which the shares
       # of windows, the critical path, write `.test_durations` again, see
-      # docs/development.md
+      # docs/development.md. The path of the copy is given with `=`: pytest
+      # takes a separate argument which names a file for a path of the tests,
+      # and the rootdir would move out of the repository, without the
+      # configuration of pyproject.toml
       shell: bash
       env:
         # the number of shares of the os, see the comment of the matrix
@@ -96,7 +99,7 @@ jobs:
       run: |
         cp .test_durations "$RUNNER_TEMP/test_durations.json"
         uv run --no-sync pytest --skip-slow --durations=15 --splits "$SPLITS" --group "$GROUP" \
-          --durations-path "$RUNNER_TEMP/test_durations.json" --store-durations --clean-durations
+          --durations-path="$RUNNER_TEMP/test_durations.json" --store-durations --clean-durations
     - name: Upload the durations of the tests of the share (windows)
       if: ${{ !cancelled() && runner.os == 'Windows' }}
       uses: actions/upload-artifact@v7
