@@ -65,8 +65,14 @@ one flattened), `{entity: unit}` in its order with the key `time`, the
 concentrations `[S]` and the empty unit of an entity without one. The models
 are the packaged ones, every SBML of `tests/` and of `examples/` which the
 model loads, each once by its content and in this order, at most
-`MAX_MODEL_UNITS`; a model is named by the stem of its file, by its directory
-and its stem where two models share a stem (`MODEL_UNITS_SOURCES`).
+`MAX_MODEL_UNITS` (a file the model does not load is left out with a warning);
+a model is named by the stem of its file, by its directory and its stem where
+two models share a stem (`model_units_sources`). The order of the models is part
+of the result: a unit definition whose expression is no unit of pint is named
+by `UnitsInformation._define`, which defines it in the registry of the process,
+so a model read after another one with a unit definition of the same id and
+another unit names it `<id>_<n>`; sbmlsim-core names it as in a new process and
+its test (`units_of_sbmlsim.rs`) pins the number of models.
 
 With `--core-testdata DIR` the fixtures and the models are copied into `DIR`
 (`testdata/scan` of sbmlsim-core), the corpus into its parent and the model
@@ -82,6 +88,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import re
 import shutil
@@ -96,6 +103,8 @@ import numpy as np
 
 if TYPE_CHECKING:
     from sbmlsim.simulator.worker import OnError
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[1]
 #: the test models of the fixtures, the event model and the model of the folds
@@ -851,8 +860,6 @@ def model_units() -> dict[str, tuple[dict[str, str], str]]:
     Raises:
         ValueError: for more models than `MAX_MODEL_UNITS`.
     """
-    import logging
-
     from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
 
     loaded: list[tuple[Path, dict[str, str], str]] = []
@@ -862,15 +869,23 @@ def model_units() -> dict[str, tuple[dict[str, str], str]]:
         if content in seen:
             continue
         seen.add(content)
-        # a file which is no model the simulator loads has no units
+        # a file which is no model the simulator loads has no units; the messages of
+        # its load are silenced, the reason it is left out is logged
         level = logging.getLogger().level
         logging.getLogger().setLevel(logging.CRITICAL)
         try:
-            model = RoadrunnerSBMLModel(source=path)
-        except Exception:
-            continue
+            model: Any = RoadrunnerSBMLModel(source=path)
+        except Exception as err:
+            model = err
         finally:
             logging.getLogger().setLevel(level)
+        if isinstance(model, Exception):
+            logger.warning(
+                "The model units leave out '%s', which the model does not load: %s",
+                path.relative_to(ROOT),
+                model,
+            )
+            continue
         loaded.append((path, dict(model.uinfo.items()), model.sbml))
     if len(loaded) > MAX_MODEL_UNITS:
         raise ValueError(
