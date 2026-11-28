@@ -30,7 +30,7 @@ from sbmlsim.simulation import (
     Simulation,
     SteadyState,
 )
-from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core, scan_core
+from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core, plans
 from sbmlsim.simulator.executor import SteadyStateError
 from sbmlsim.simulator.executor_core import (
     CONTRACT,
@@ -1226,7 +1226,7 @@ def test_a_small_scan_of_the_engine_core_runs_on_every_cpu(
     points of the HCTZ model over its draws ran 14.3 s on one thread.
     """
     monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
-    planner = scan_core._planner()
+    planner = plans.planner()
     run = planner.run
     threads: list[int | None] = []
 

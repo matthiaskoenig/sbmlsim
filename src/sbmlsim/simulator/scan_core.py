@@ -17,9 +17,10 @@ python path of the engine core which the planner replaced, see
 `tests/simulator/test_scan_core_switch.py` and the oracle fixtures of
 `scripts/scan_fixtures.py`.
 
-The changes of a model (`AbstractModel.changes`) are no part of the request:
-they are the defaults of the pre-initialization of every simulation of the
-scan, as `Simulator.compile` applies them for every engine. A scan with a
+The changes of a model (`AbstractModel.changes`) are the defaults of the
+pre-initialization of every simulation of the scan, as `Simulator.compile`
+applies them for every engine: the request carries the changes of the model
+of the run (`changes`), and the planner applies them. A scan with a
 dimension of models hands the planner the loaded model of every key of
 `Dimension.models` and the settings and changes of every model
 (`model_settings`, `model_changes`), and the planner applies them per model.
@@ -35,7 +36,6 @@ labels and values of the point.
 from __future__ import annotations
 
 import contextlib
-import importlib
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
@@ -43,7 +43,6 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.events import emit
 from sbmlsim.progress import activity as progress_activity
 from sbmlsim.progress import current_reporter as current_progress_reporter
@@ -52,9 +51,15 @@ from sbmlsim.progress import resolve as resolve_progress
 from sbmlsim.result.from_core import scan_result
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.simulation.definition import Simulation
-from sbmlsim.simulation.observables import PK, Custom, Formula, Observable
+from sbmlsim.simulation.observables import Custom, Observable, ObservableKind
 from sbmlsim.simulation.scan import Scan
-from sbmlsim.simulator.plans import CONTRACT, jsonable, with_model_changes
+from sbmlsim.simulator.plans import (
+    CONTRACT,
+    changes_of_models,
+    jsonable,
+    planner,
+    scan_error,
+)
 from sbmlsim.units import Quantity
 
 if TYPE_CHECKING:
@@ -88,19 +93,19 @@ def scan_request(
 ) -> dict[str, Any]:
     """Get the request `scan/1` of a run, as JSON types, see the module.
 
-    A scan with a dimension of models carries the settings of the requests of
-    every model (`model_settings`, each with its own tolerance per state) and
-    the changes of every model which has them (`model_changes`), by the keys
-    of `Dimension.models`, which the planner applies as the defaults of the
-    pre-initialization of the points of that model.
+    The changes of the model of the run are `changes`; a scan with a
+    dimension of models carries the settings of the requests of every model
+    (`model_settings`, each with its own tolerance per state) and the changes
+    of every model which has them (`model_changes`), by the keys of
+    `Dimension.models`. The planner applies the changes as the defaults of
+    the pre-initialization of the simulations of their model, see
+    `changes_of_models`.
 
     Args:
         model: the model of the run, the first model of a dimension of
             models, which gives the settings of the requests of the engine
             and the selections.
-        scan: the scan, a simulation is a scan without dimensions; the changes
-            of the model of a run without a dimension of models are applied
-            by the caller, see `with_model_changes`.
+        scan: the scan, a simulation is a scan without dimensions.
         observables: the observables of the run.
         time: the grid of times of the run, see `Simulator.run`.
         keep: the observables (or selections) of the result.
@@ -130,8 +135,9 @@ def scan_request(
         request["model_settings"] = {
             key: jsonable(m.request_settings()) for key, m in models.items()
         }
-        changes = {key: jsonable(dict(m.changes)) for key, m in models.items()}
-        request["model_changes"] = {key: c for key, c in changes.items() if c}
+        request.update(changes_of_models(list(models.values()), list(models)))
+    else:
+        request.update(changes_of_models([model]))
     return request
 
 
@@ -199,8 +205,8 @@ def run_core(
 
     Args:
         model: the model of the run.
-        scan: the scan; the changes of the model are applied to its
-            simulations, see `with_model_changes`.
+        scan: the scan; the changes of the model are the defaults of the
+            pre-initialization of its simulations, see `scan_request`.
         observables: the observables of the run.
         time: the grid of times of the run.
         keep: the outputs of the result.
@@ -225,10 +231,10 @@ def run_core(
             as roadrunner does.
         ScanError: for the first point which fails, with `on_error="raise"`.
     """
-    planner = _planner()
+    scan_planner = planner()
     request = scan_request(
         model,
-        scan if models else with_model_changes(scan, model.changes),
+        scan,
         observables,
         time=time,
         keep=keep,
@@ -265,7 +271,7 @@ def run_core(
                 last = done
 
             try:
-                answer = planner.run(
+                answer = scan_planner.run(
                     request,
                     None if models else model.loaded,
                     models={key: m.loaded for key, m in models.items()}
@@ -275,8 +281,8 @@ def run_core(
                     observe=observe,
                     on_batch=on_batch,
                 )
-            except planner.ScanError as err:
-                raise _error_of(err) from err
+            except scan_planner.ScanError as err:
+                raise scan_error(err) from err
             except ValueError as err:
                 # the executor of the batches refuses more threads than the
                 # engine runs on, which `n_workers` of the simulator says
@@ -294,47 +300,30 @@ def run_core(
     )
 
 
-def _planner() -> Any:
-    """Get the module of the planner of the bindings, `sbmlsim_core.scan`."""
-    core = import_core()
-    return importlib.import_module(f"{core.__name__}.scan")
-
-
-def _error_of(err: Exception) -> Exception:
-    """Get the error of sbmlsim of an error of the planner, see the module."""
-    from sbmlsim.simulator.simulator import ScanError
-
-    kind = getattr(err, "kind", None)
-    message = str(err)
-    if kind == "point":
-        return ScanError(message)
-    if kind == "unsupported":
-        return UnsupportedModelError(message)
-    return ValueError(message)
-
-
 def _observer(
     observables: Sequence[Observable],
 ) -> Callable[[dict[str, Any]], dict[str, Any]] | None:
     """Get the `observe` of the `Custom` observables of a run, `None` without one.
 
     The planner asks for them once the points of a batch ran: per point its
-    finite time points and the columns of the symbols the functions read. A
-    function is called once per point with the time and its symbols, in
-    their order, a value per simulation as a float, as `Custom` says; a point
-    whose function raises or returns a timecourse of another length fails
-    alone.
+    finite time points and the columns of the symbols the functions read, and
+    the symbols which are a value per simulation (`scalars`). A function is
+    called once per point with the time and its symbols, in their order, a
+    value per simulation as a float, and gives a float or a timecourse as the
+    kind of its `Custom` says; a point whose function raises or returns a
+    timecourse of another length fails alone.
     """
     customs = {o.id: o for o in observables if isinstance(o, Custom)}
     if not customs:
         return None
-    scalars = _scalars(observables)
 
     def observe(question: dict[str, Any]) -> dict[str, Any]:
+        scalars = set(question.get("scalars", ()))
         values: dict[str, list[Any]] = {}
         errors: list[dict[str, Any]] = []
         for oid in question["observables"]:
             custom = customs[oid]
+            scalar = custom.kind is ObservableKind.SCALAR
             out: list[Any] = []
             for point in question["points"]:
                 time = np.asarray(point["time"], dtype=float)
@@ -342,12 +331,12 @@ def _observer(
                 try:
                     arguments = {
                         symbol: float(np.asarray(columns[symbol])[0])
-                        if _is_scalar(symbol, scalars)
+                        if symbol in scalars
                         else np.asarray(columns[symbol], dtype=float)
                         for symbol in custom.symbols
                     }
                     result = custom.function(time, arguments)
-                    if oid in scalars:
+                    if scalar:
                         out.append(float(result))
                     else:
                         array = np.asarray(result, dtype=float)
@@ -365,46 +354,8 @@ def _observer(
                             "message": f"{type(err).__name__}: {err}",
                         }
                     )
-                    out.append(
-                        float("nan") if oid in scalars else np.full_like(time, np.nan)
-                    )
+                    out.append(float("nan") if scalar else np.full_like(time, np.nan))
             values[oid] = out
         return {"values": values, "errors": errors}
 
     return observe
-
-
-def _scalars(observables: Sequence[Observable]) -> set[str]:
-    """Get the observables of a run which are a value per simulation.
-
-    The kinds as `sbmlsim.simulator.observables.compile_observables` derives
-    them: a `Custom` has its kind, every output of a `PK` is a value, and a
-    `Formula` is a value when every symbol outside of its reductions is one;
-    a selection is a timecourse. The observables are walked in the order of
-    what they read (`_order`), so a formula of a value listed later counts.
-    """
-    from sbmlsim.simulation.observables import ObservableKind
-    from sbmlsim.simulator.formula import reduce_formula
-    from sbmlsim.simulator.observables import _order
-
-    definitions = {o.id: o for o in observables}
-    scalars: set[str] = set()
-    for o in (definitions[name] for name in _order(definitions)):
-        if isinstance(o, Custom):
-            if o.kind is ObservableKind.SCALAR:
-                scalars.add(o.id)
-        elif isinstance(o, PK):
-            scalars.add(o.id)
-        elif isinstance(o, Formula):
-            outer = reduce_formula(o.formula).outer_symbols
-            if all(_is_scalar(s, scalars) for s in outer):
-                scalars.add(o.id)
-    return scalars
-
-
-def _is_scalar(symbol: str, scalars: set[str]) -> bool:
-    """Check whether a symbol is a value per simulation, a PK output `<id>.<p>`."""
-    if symbol in scalars:
-        return True
-    head, dot, _ = symbol.partition(".")
-    return bool(dot) and head in scalars

@@ -155,9 +155,9 @@ def test_a_failing_point_raises_the_error_of_the_fixture() -> None:
 
 
 def test_the_run_goes_through_the_planner(monkeypatch: pytest.MonkeyPatch) -> None:
-    from sbmlsim.simulator import scan_core
+    from sbmlsim.simulator import plans
 
-    planner = scan_core._planner()
+    planner = plans.planner()
     run = planner.run
     calls: list[dict[str, Any]] = []
 
@@ -169,3 +169,53 @@ def test_the_run_goes_through_the_planner(monkeypatch: pytest.MonkeyPatch) -> No
     _, _, _, case_run = _run("scan_2d_values")
     case_run()
     assert [c["contract"] for c in calls] == ["scan/1"]
+
+
+def test_the_request_carries_the_changes_of_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The changes of the model of the run are the `changes` of the request.
+
+    The planner applies them as the defaults of the pre-initialization of every
+    simulation, so the run is the run of the scan whose simulation sets them
+    itself, every value by its bits, and a target the scan sets keeps its
+    value.
+    """
+    from sbmlsim.simulator import plans
+
+    case = CASES["scan_2d_values"]
+    scan, _ = case.build()
+    scan = Scan.of(scan)
+    changes = {"Vmax_bB": 2.0, "Vmax_bA": 7.0}
+    simulator = Simulator(engine="core", n_workers=1)
+    changed = simulator.load(
+        AbstractModel(case.model, selections=case.selections, changes=changes)
+    )
+    planner = plans.planner()
+    run = planner.run
+    requests: list[dict[str, Any]] = []
+
+    def recorded(request: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        requests.append(request)
+        return run(request, *args, **kwargs)
+
+    monkeypatch.setattr(planner, "run", recorded)
+    result = simulator.run(changed, scan, progress=False)
+    # the changes of a model are normalized to quantities in its units
+    assert requests[0]["changes"] == {
+        target: {"value": value, "unit": "mole / second"}
+        for target, value in changes.items()
+    }
+    assert requests[0]["scan"] == scan_fixtures.jsonable(scan.to_dict())
+
+    plain = simulator.load(AbstractModel(case.model, selections=case.selections))
+    explicit = Scan(
+        scan.simulation.with_preinit_defaults(changed.changes), scan.dimensions
+    )
+    reference = simulator.run(plain, explicit, progress=False)
+    assert "changes" not in requests[1]
+    assert list(result.ds.data_vars) == list(reference.ds.data_vars)
+    for name in result.ds.data_vars:
+        assert _ulps(result.ds[name].values, reference.ds[name].values) == 0.0, name
+    # the dimension sets Vmax_bA, which wins over the change of the model
+    assert result.ds["Vmax_bA"].isel(time=0).values[:, 0].tolist() == [1.0, 2.0, 5.0]

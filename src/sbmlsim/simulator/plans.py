@@ -25,19 +25,18 @@ from __future__ import annotations
 
 import functools
 import importlib
-import json
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import numpy as np
 
 from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.model.symbols import ModelSymbols
-from sbmlsim.simulation.definition import Simulation
-from sbmlsim.simulation.scan import DimensionKind, Scan
-from sbmlsim.simulator.plan import Plan, model_units
+from sbmlsim.simulation.definition import Simulation, _encode
+from sbmlsim.simulation.scan import Scan
+from sbmlsim.simulator.plan import Plan, model_units, number
 from sbmlsim.units import UnitsInformation
 
 #: the contract of the request of a scan
@@ -73,12 +72,12 @@ def jsonable(value: Any) -> Any:
     if isinstance(value, (int, np.integer)):
         return int(value)
     if isinstance(value, (float, np.floating)):
-        number = float(value)
-        if math.isnan(number):
+        x = float(value)
+        if math.isnan(x):
             return None
-        if math.isinf(number):
-            return "inf" if number > 0 else "-inf"
-        return number
+        if math.isinf(x):
+            return "inf" if x > 0 else "-inf"
+        return x
     if isinstance(value, np.ndarray):
         return jsonable(value.tolist())
     if isinstance(value, Mapping):
@@ -88,38 +87,21 @@ def jsonable(value: Any) -> Any:
     raise TypeError(f"No JSON type for {type(value).__name__}: {value!r}")
 
 
-def with_model_changes(scan: Scan, changes: Mapping[str, Any]) -> Scan:
-    """Get a scan whose simulations take the changes of the model as defaults.
-
-    A change of the model applies unless a simulation sets its target, see
-    `Simulation.with_preinit_defaults`; the simulations of a dimension of
-    simulations get them as the simulation of the scan does.
-    """
-    if not changes:
-        return scan
-    dimensions = [
-        replace(
-            d,
-            simulations={
-                label: s.with_preinit_defaults(changes)
-                for label, s in d.simulations.items()
-            },
-        )
-        if d.kind is DimensionKind.SIMULATIONS
-        else d
-        for d in scan.dimensions
-    ]
-    return Scan(scan.simulation.with_preinit_defaults(changes), dimensions)
-
-
 @functools.lru_cache(maxsize=32)
+def _compiled(sbml: str) -> Any:
+    """Compile an SBML with sbmlsim-core for its plans, once per SBML."""
+    return import_core().compile_sbml(sbml, optimize=False)
+
+
 def planning_model(sbml: str, label: str, engine: str | None = None) -> Any:
     """Compile an SBML with sbmlsim-core for its plans, once per SBML.
 
     The description of the compiled model is what `compile_plans` reads of a
     model: the kinds of its entities, which ones a change sets, their units
     and the unit of its time. The module is compiled without the optimizer,
-    which changes nothing of the description, and is not loaded.
+    which changes nothing of the description, and is not loaded. The models
+    are kept by their SBML alone, the label and the engine only name the
+    model in a message.
 
     Args:
         sbml: the SBML of the model as its engine loads it, level 3, flat and
@@ -137,7 +119,7 @@ def planning_model(sbml: str, label: str, engine: str | None = None) -> Any:
     """
     core = import_core()
     try:
-        return core.compile_sbml(sbml, optimize=False)
+        return _compiled(sbml)
     except core.CompileError as err:
         refused = (
             "sbmlsim-core, which compiles the plans of every engine, refuses the model"
@@ -225,8 +207,8 @@ def compile_scan(
     """Compile every simulation of a scan against every one of its models.
 
     The changes of a model (`AbstractModel.changes`) are the defaults of the
-    pre-initialization of every simulation of it, see
-    `Simulation.with_preinit_defaults`, unless `model_changes` is false.
+    pre-initialization of every simulation of it, which the planner applies,
+    see `changes_of_models`, unless `model_changes` is false.
 
     Args:
         scan: the scan, a simulation is a scan without dimensions.
@@ -246,23 +228,12 @@ def compile_scan(
         UnsupportedModelError: for a model sbmlsim-core cannot compile.
     """
     scan = Scan.of(scan)
-    first = models[0]
+    request: dict[str, Any] = {"contract": CONTRACT, "scan": jsonable(scan.to_dict())}
+    if model_changes:
+        request.update(changes_of_models(models, keys))
     if keys is None:
-        if model_changes and first.changes:
-            scan = with_model_changes(scan, first.changes)
-        request: dict[str, Any] = {
-            "contract": CONTRACT,
-            "scan": jsonable(scan.to_dict()),
-        }
-        answer = _compile(request, first.planning_model(), None)
+        answer = _compile(request, models[0].planning_model(), None)
     else:
-        request = {"contract": CONTRACT, "scan": jsonable(scan.to_dict())}
-        if model_changes:
-            request["model_changes"] = {
-                key: jsonable(dict(m.changes))
-                for key, m in zip(keys, models, strict=True)
-                if m.changes
-            }
         answer = _compile(
             request,
             None,
@@ -279,7 +250,7 @@ def compile_scan(
         plans[key] = Plan.from_dict(
             entry["plan"], model.symbols, model_units(model.uinfo)
         )
-        at_times[key] = [None if t is None else _time(t) for t in entry["at"]]
+        at_times[key] = [None if t is None else number(t) for t in entry["at"]]
         if vectors[m] is None:
             vectors[m] = [
                 {item["target"]: _numbers(item["values"]) for item in of_dimension}
@@ -290,6 +261,42 @@ def compile_scan(
         vectors=[v if v is not None else [] for v in vectors],
         at_times=at_times,
     )
+
+
+def changes_of_models(
+    models: Sequence[PlannedModel], keys: Sequence[str] | None = None
+) -> dict[str, Any]:
+    """Get the changes of the models of a request `scan/1`, as JSON types.
+
+    The changes of a model (`AbstractModel.changes`) are the defaults of the
+    pre-initialization of every simulation of it, which the planner applies
+    (`Simulation.with_preinit_defaults`): `changes` of the model of the run,
+    or `model_changes` of the model of every key of a dimension of models.
+    A model without changes adds nothing.
+
+    Args:
+        models: the model of the run, or the model of every key of the
+            dimension of models in its order.
+        keys: the keys of the dimension of models, `None` for the model of
+            the run.
+
+    Returns:
+        The fields of the request.
+    """
+    if keys is None:
+        changes = models[0].changes
+        return {"changes": _encoded(changes)} if changes else {}
+    of_models = {
+        key: _encoded(m.changes)
+        for key, m in zip(keys, models, strict=True)
+        if m.changes
+    }
+    return {"model_changes": of_models} if of_models else {}
+
+
+def _encoded(changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Get changes as JSON types, a quantity as its value and unit."""
+    return {target: jsonable(_encode(value)) for target, value in changes.items()}
 
 
 def simulation_plan(
@@ -314,28 +321,44 @@ def simulation_plan(
     return compiled.plans[(0, 0)]
 
 
+def planner() -> Any:
+    """Get the planner of the bindings, the module `sbmlsim_core.scan`."""
+    return importlib.import_module(f"{import_core().__name__}.scan")
+
+
+def scan_error(err: Exception) -> Exception:
+    """Get the error of sbmlsim of a `ScanError` of the planner.
+
+    The failed point of a scan of `on_error="raise"` (the kind `point`) is the
+    `ScanError` of `sbmlsim.simulator.simulator` with the labels and values of
+    the point, a simulation the engine does not simulate as roadrunner does
+    (`unsupported`) an `UnsupportedModelError`, and a request which does not
+    fit itself or its models (`request`, `units`) a `ValueError`.
+    """
+    from sbmlsim.simulator.simulator import ScanError
+
+    kind = getattr(err, "kind", None)
+    message = str(err)
+    if kind == "point":
+        return ScanError(message)
+    if kind == "unsupported":
+        return UnsupportedModelError(message)
+    return ValueError(message)
+
+
 def _compile(
     request: dict[str, Any], model: Any, models: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
     """Get the plans of a request from sbmlsim-core, its errors the ones of sbmlsim."""
-    planner = importlib.import_module(f"{import_core().__name__}.scan")
+    scan = planner()
     try:
-        return planner.compile_plans(
-            json.dumps(request), model, models=None if models is None else dict(models)
+        return scan.compile_plans(
+            request, model, models=None if models is None else dict(models)
         )
-    except planner.ScanError as err:
-        if getattr(err, "kind", None) == "unsupported":
-            raise UnsupportedModelError(str(err)) from err
-        raise ValueError(str(err)) from err
-
-
-def _time(value: Any) -> float:
-    """Get a time of `plan/1`, a number or `"inf"` or `"-inf"`."""
-    return float(value)
+    except scan.ScanError as err:
+        raise scan_error(err) from err
 
 
 def _numbers(values: Sequence[Any]) -> np.ndarray:
-    """Get the numbers of `plan/1` as an array, `None` `NaN`."""
-    return np.asarray(
-        [math.nan if v is None else float(v) for v in values], dtype=float
-    )
+    """Get the numbers of `plan/1` as an array, see `plan.number`."""
+    return np.asarray([number(v) for v in values], dtype=float)

@@ -318,6 +318,40 @@ def test_a_dimension_of_models(
         simulator.run(None, Simulation(end=1))
 
 
+@pytest.mark.parametrize("engine", ["core", "roadrunner"])
+def test_the_changes_of_the_models_of_a_dimension_with_a_presimulation(
+    engine: str,
+) -> None:
+    """The changes of a model of a dimension apply before its presimulation.
+
+    They are the defaults of the pre-initialization of the simulation of the
+    model, so a point of the model `slow` is the point of the model without
+    changes whose simulation sets them itself, before the steady state.
+    """
+    simulator = Simulator(engine=engine, n_workers=1)
+    presimulated = Simulation(end=1, steps=2, presimulation=SteadyState())
+    slow = AbstractModel(sbml(), selections=SEL, changes={"k1": 0.1, "a0": 3.0})
+    plain = AbstractModel(sbml(), selections=SEL)
+    scan = Scan(
+        presimulated, [Dimension("model", models={"fast": plain, "slow": slow})]
+    )
+    res = simulator.run(None, scan)
+    alone = simulator.run(
+        plain,
+        Simulation(
+            end=1,
+            steps=2,
+            presimulation=SteadyState(),
+            preinit_changes={"k1": 0.1, "a0": 3.0},
+        ),
+    )
+    for name in ("[A]", "[B]", "k1"):
+        np.testing.assert_array_equal(
+            res[name].sel(model="slow").values, alone[name].values, err_msg=name
+        )
+    assert res["k1"].sel(model="fast").values[0] == pytest.approx(0.8)
+
+
 def test_every_model_of_a_dimension_has_its_own_tolerances(
     model: RoadrunnerSBMLModel,
 ) -> None:

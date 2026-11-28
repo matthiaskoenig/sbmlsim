@@ -375,23 +375,23 @@ class Plan:
                 return None
             return SteadyStatePlan(
                 preinit=assignments(item["preinit"]),
-                absolute_tolerance=_number(item["absolute_tolerance"]),
-                relative_tolerance=_number(item["relative_tolerance"]),
-                max_time=_number(item["max_time"]),
+                absolute_tolerance=number(item["absolute_tolerance"]),
+                relative_tolerance=number(item["relative_tolerance"]),
+                max_time=number(item["max_time"]),
             )
 
         return cls(
-            start=_number(d["start"]),
-            end=_number(d["end"]),
+            start=number(d["start"]),
+            end=number(d["end"]),
             preinit=assignments(d["preinit"]),
             events=tuple(
-                PlanEvent(_number(e["time"]), assignments(e["assignments"]))
+                PlanEvent(number(e["time"]), assignments(e["assignments"]))
                 for e in d["events"]
             ),
             steady_state=steady(d["steady_state"]),
             output=OutputMode(d["output"]),
-            times=tuple(_number(t) for t in d["times"]),
-            time_shift=_number(d["time_shift"]),
+            times=tuple(number(t) for t in d["times"]),
+            time_shift=number(d["time_shift"]),
             symbols=symbols,
             steady_state_output=steady(d["steady_state_output"]),
             units=units,
@@ -753,8 +753,15 @@ class Plan:
         return times
 
 
-def _number(value: Any) -> float:
-    """Get a number of `plan/1`: a number, `None` for `NaN`, `"inf"` or `"-inf"`."""
+def number(value: Any) -> float:
+    """Get a number of `plan/1`.
+
+    A number, `None` for `NaN` (as `plan/1` writes it), `"NaN"` (as a request
+    writes it, which `plan/1` reads as well), `"inf"` or `"-inf"`.
+
+    Raises:
+        ValueError: for a text which is no such number.
+    """
     if value is None:
         return float("nan")
     if isinstance(value, str):
@@ -769,7 +776,7 @@ def _assignment(item: Mapping[str, Any]) -> Assignment:
     kind = TargetKind(item["kind"])
     if "formula" in item:
         return Assignment(item["target"], kind, formula=str(item["formula"]))
-    return Assignment(item["target"], kind, value=_number(item["value"]))
+    return Assignment(item["target"], kind, value=number(item["value"]))
 
 
 def preinit_targets(plan: Plan) -> Sequence[Assignment]:

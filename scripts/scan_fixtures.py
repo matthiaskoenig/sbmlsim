@@ -546,9 +546,9 @@ def recording() -> Generator[list[list[Any]]]:
     Yields:
         The rounds, one list of requests per batch of the engine.
     """
-    from sbmlsim.simulator import scan_core
+    from sbmlsim.simulator import plans
 
-    planner = scan_core._planner()
+    planner = plans.planner()
     run = planner.run
     rounds: list[list[Any]] = []
 
