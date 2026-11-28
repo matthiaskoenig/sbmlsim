@@ -185,6 +185,24 @@ def test_a_unit_of_define_unit_converts_as_it_is_defined(minutes) -> None:
     assert plan.events[0].assignments[0].value == pytest.approx(1.0)
 
 
+def test_a_request_carries_the_units_it_names_and_no_other() -> None:
+    """`host_units` matches whole identifiers, prefixed ones and dependencies."""
+    from sbmlsim.units import define_unit, host_units
+
+    short = define_unit("U_sbmlsim_hu = 2 * mg")
+    long = define_unit("U_sbmlsim_hu_x = 3 * U_sbmlsim_hu")
+    other = define_unit("V_sbmlsim_hu = 5 * mg")
+    # the longer name and the definition it names, not the unrelated one
+    assert host_units(f'{{"unit": "{long} / min"}}') == {
+        short: "2 * mg",
+        long: "3 * U_sbmlsim_hu",
+    }
+    # a prefix of pint names the unit, a word which only contains it does not
+    assert host_units(f"micro{short}") == {short: "2 * mg"}
+    assert host_units(f"x{short}") == {}
+    assert other not in host_units(f"{long}")
+
+
 def test_time_unit_of_the_wrong_dimension_raises(minutes) -> None:
     """A time unit which is not a time is an error."""
     model = minutes
