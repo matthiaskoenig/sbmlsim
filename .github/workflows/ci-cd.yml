@@ -82,13 +82,28 @@ jobs:
     - name: Test
       # in parallel on every core (`addopts` of pyproject.toml), without the
       # tests marked `slow`, which run locally, and only the share of the job;
-      # the slowest tests are listed at the end of the log
+      # the slowest tests are listed at the end of the log. The shares are
+      # balanced by `.test_durations`, which a copy in the temporary folder
+      # passes to pytest-split; the run replaces the copy with the durations
+      # of the tests of its share (`--clean-durations`), of which the shares
+      # of windows, the critical path, write `.test_durations` again, see
+      # docs/development.md
       shell: bash
       env:
         # the number of shares of the os, see the comment of the matrix
         SPLITS: ${{ matrix.os == 'windows-latest' && 3 || matrix.os == 'macos-latest' && 2 || 1 }}
         GROUP: ${{ matrix.group }}
-      run: uv run --no-sync pytest --skip-slow --durations=15 --splits "$SPLITS" --group "$GROUP"
+      run: |
+        cp .test_durations "$RUNNER_TEMP/test_durations.json"
+        uv run --no-sync pytest --skip-slow --durations=15 --splits "$SPLITS" --group "$GROUP" \
+          --durations-path "$RUNNER_TEMP/test_durations.json" --store-durations --clean-durations
+    - name: Upload the durations of the tests of the share (windows)
+      if: ${{ !cancelled() && runner.os == 'Windows' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-durations-${{ matrix.group }}
+        path: ${{ runner.temp }}/test_durations.json
+        retention-days: 30
 
   install:
     # the package as `pip install sbmlsim` installs it, without extras: the
