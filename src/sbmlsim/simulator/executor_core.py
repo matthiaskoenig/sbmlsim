@@ -98,7 +98,7 @@ the engine documents, and the one refusal which is left:
    state the executor of roadrunner folds (`probe_before_events`,
    sbmlsim-core 0.18.0, sbmlsim-core#19); only a symbol which is no output of
    the engine is refused (`_check_change`), which only a plan built by hand
-   reaches, since `compile_simulation` refuses a symbol the model has not.
+   reaches, since the compiler of the plans refuses a symbol the model has not.
 
    The folded value is the state of a request which ends at the change, where
    the integrator stops, and not of the request of the plan, which integrates
@@ -545,7 +545,7 @@ def request_of(
     segment before it, see `_Fold`. The segments of one plan run one after the
     other here; the points of a chunk fold their k-th segment as one batch,
     see `requests_of`. A plan whose changes are numbers and formulas of the
-    time, which every plan of `compile_simulation` without a formula of an
+    time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
     Args:
@@ -1657,7 +1657,7 @@ def _check_change(event: PlanEvent, model: CoreSBMLModel) -> None:
     executor reads as the outputs of the engine (`_state_at`), so a symbol
     which is no output of the compiled model, neither a parameter nor a
     compartment nor an amount or a concentration of a species, has no value
-    the executor could read. `compile_simulation` refuses such a formula
+    the executor could read. The compiler of the plans refuses such a formula
     already, so only a plan built by hand carries one.
 
     A model with events of its own is no refusal: the probe of such a model
@@ -1744,7 +1744,7 @@ def _preinit_value(
     loaded, which is what roadrunner reads (measured on a model with a
     parameter `time`, case 01820), and otherwise the clock, 0 before the
     initialization in both cases, since the pre-initialization does not set
-    it. A plan compiled by `compile_simulation` carries the clock in no such
+    it. A compiled plan carries the clock in no such
     formula: a formula before the initialization reads parameters only
     (PEtab v2).
 

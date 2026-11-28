@@ -21,7 +21,7 @@ from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.result import ScanResult, TimecourseResult
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
 from sbmlsim.simulator import ScanError, Simulator
-from sbmlsim.simulator.plan import compile_simulation
+from sbmlsim.simulator.plans import simulation_plan
 from sbmlsim.simulator.simulator import _at
 from sbmlsim.simulator.worker import MAX_ERRORS
 from tests.simulator.models import (
@@ -647,13 +647,13 @@ def test_no_compile_per_point(
     model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[int] = []
-    compile_simulation = simulator_module.compile_simulation
+    compile_scan = simulator_module.compile_scan
 
     def counting(*args: object, **kwargs: object) -> object:
         calls.append(1)
-        return compile_simulation(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        return compile_scan(*args, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(simulator_module, "compile_simulation", counting)
+    monkeypatch.setattr(simulator_module, "compile_scan", counting)
     values = Scan(
         Simulation(end=1, steps=2),
         [
@@ -675,7 +675,8 @@ def test_no_compile_per_point(
             ],
         ),
     )
-    assert len(calls) == 2
+    # the plans of every simulation are compiled together
+    assert len(calls) == 1
 
 
 def test_the_objects_of_the_user_are_not_changed(
@@ -1517,10 +1518,10 @@ def test_the_common_grid_of_many_output_times_is_built_once_per_output() -> None
     model = RoadrunnerSBMLModel(source=sbml(LINEAR))
     steps, end = 30000, 30.0
     plans = {
-        (s, 0): compile_simulation(
+        (s, 0): simulation_plan(
+            model,
             Simulation(end=end, steps=steps, changes=[Change(dose, {"X": 0.0})]),
-            model.symbols,
-            model.uinfo,
+            model_changes=False,
         )
         for s, dose in enumerate((10.0, 15.0, 20.0))
     }

@@ -13,7 +13,7 @@ from sbmlsim.model import RoadrunnerSBMLModel
 from sbmlsim.simulation import Change, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.executor import execute
-from sbmlsim.simulator.plan import compile_simulation
+from sbmlsim.simulator.plans import simulation_plan
 from tests.simulator.models import sbml
 
 SEL = ["time", "[A]", "[B]", "X", "C", "k1"]
@@ -51,7 +51,7 @@ end
 def _run(model: RoadrunnerSBMLModel, sim: Simulation, local: bool, sel: list[str]):
     """Run a plan in local or in absolute time."""
     model.symbols = replace(model.symbols, time_dependent=not local)
-    plan = compile_simulation(sim, model.symbols, model.uinfo)
+    plan = simulation_plan(model, sim, model_changes=False)
     return execute(plan, model, sel)
 
 
@@ -122,10 +122,10 @@ def test_a_model_which_reads_the_time_keeps_the_absolute_time() -> None:
     """`k := 1 + time` is the absolute time after a change."""
     model = RoadrunnerSBMLModel(source=sbml(TIME_RULE))
     assert model.symbols.time_dependent
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=30, changes=[Change(10, {"[A]": 2.0})], times=[0, 15, 30]),
-        model.symbols,
-        model.uinfo,
+        model_changes=False,
     )
     res = execute(plan, model, ["time", "k"])
     np.testing.assert_allclose(res["k"], [1.0, 16.0, 31.0])
@@ -148,7 +148,7 @@ def _late_dose_output(capfd, local: bool) -> str:
     )
     model = RoadrunnerSBMLModel(source=MODEL_PATH)
     assert not model.symbols.time_dependent
-    plan = compile_simulation(sim, model.symbols, model.uinfo)
+    plan = simulation_plan(model, sim, model_changes=False)
     capfd.readouterr()
     if local:
         Simulator(n_workers=1).run(model, sim)

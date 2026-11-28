@@ -16,7 +16,8 @@ from sbmlsim.model import RoadrunnerSBMLModel, SBMLModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator.executor import execute
-from sbmlsim.simulator.plan import Plan, compile_simulation
+from sbmlsim.simulator.plan import Plan
+from sbmlsim.simulator.plans import simulation_plan
 
 #: the tolerances of the integrators of both engines
 SETTINGS = {"relative_tolerance": 1e-10, "absolute_tolerance": 1e-12}
@@ -115,7 +116,7 @@ end
 def plan_of(source: str | Path, simulation: Simulation) -> Plan:
     """Compile a simulation against a model."""
     model = RoadrunnerSBMLModel(source=source)
-    return compile_simulation(simulation, model.symbols, model.uinfo)
+    return simulation_plan(model, simulation, model_changes=False)
 
 
 def both(
@@ -142,9 +143,7 @@ def both(
     """
     roadrunner_model = RoadrunnerSBMLModel(source=source, settings=SETTINGS)
     engine_model = engine(source=source, settings=SETTINGS)
-    plan = compile_simulation(
-        simulation, roadrunner_model.symbols, roadrunner_model.uinfo
-    )
+    plan = simulation_plan(roadrunner_model, simulation, model_changes=False)
     result = execute_engine(plan, engine_model, selections)
     roadrunner = execute(plan, roadrunner_model, selections)
     return result, roadrunner

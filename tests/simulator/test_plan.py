@@ -19,32 +19,36 @@ from sbmlsim.simulator.plan import (
     Assignment,
     OutputMode,
     Plan,
-    compile_simulation,
     merge_times,
     time_tolerance,
 )
+from sbmlsim.simulator.plans import SBMLPlanned, simulation_plan
 from sbmlsim.units import UnitsInformation
 from tests.simulator.models import sbml, sbml_minutes
 
 
-@pytest.fixture(scope="module")
-def probe() -> tuple[ModelSymbols, UnitsInformation]:
-    """Get the symbols and the units of the probe model."""
-    s = sbml()
-    return ModelSymbols.from_sbml(s), UnitsInformation.from_sbml(s)
+def _planned(s: str) -> SBMLPlanned:
+    """Get a model of an SBML which plans are compiled against."""
+    return SBMLPlanned(s, ModelSymbols.from_sbml(s), UnitsInformation.from_sbml(s))
 
 
 @pytest.fixture(scope="module")
-def minutes() -> tuple[ModelSymbols, UnitsInformation]:
-    """Get the symbols and the units of the probe model in minutes."""
-    s = sbml_minutes()
-    return ModelSymbols.from_sbml(s), UnitsInformation.from_sbml(s)
+def probe() -> SBMLPlanned:
+    """Get the probe model."""
+    return _planned(sbml())
+
+
+@pytest.fixture(scope="module")
+def minutes() -> SBMLPlanned:
+    """Get the probe model in minutes."""
+    return _planned(sbml_minutes())
 
 
 def test_events_are_sorted_and_merged(probe) -> None:
     """The changes become events sorted by time, one per time."""
-    symbols, uinfo = probe
-    plan = compile_simulation(
+    model = probe
+    plan = simulation_plan(
+        model,
         Simulation(
             start=-10,
             end=10,
@@ -53,8 +57,7 @@ def test_events_are_sorted_and_merged(probe) -> None:
                 Change(0, {"[A]": "[A] + 1"}),
             ],
         ),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     assert [e.time for e in plan.events] == [-10.0, 0.0]
     assert {a.target for a in plan.events[1].assignments} == {"k1", "[A]"}
@@ -68,73 +71,76 @@ def test_events_are_sorted_and_merged(probe) -> None:
 
 def test_two_values_for_one_target_at_one_time_raise(probe) -> None:
     """Two values of one target at one time are ambiguous."""
-    symbols, uinfo = probe
+    model = probe
     with pytest.raises(ValueError, match=r"'k1'.*0"):
-        compile_simulation(
+        simulation_plan(
+            model,
             Simulation(end=1, changes=[Change(0, {"k1": 1.0}), Change(0, {"k1": 2.0})]),
-            symbols,
-            uinfo,
+            model_changes=False,
         )
 
 
 def test_change_outside_of_the_interval_raises(probe) -> None:
     """A change after the end is never applied, which is an error."""
-    symbols, uinfo = probe
+    model = probe
     with pytest.raises(ValueError, match="outside"):
-        compile_simulation(
-            Simulation(end=1, changes=[Change(2, {"k1": 1.0})]), symbols, uinfo
+        simulation_plan(
+            model,
+            Simulation(end=1, changes=[Change(2, {"k1": 1.0})]),
+            model_changes=False,
         )
 
 
 def test_output_time_outside_of_the_interval_raises(probe) -> None:
     """An output time after the end is an error."""
-    symbols, uinfo = probe
+    model = probe
     with pytest.raises(ValueError, match="outside"):
-        compile_simulation(Simulation(end=1, times=[0, 2]), symbols, uinfo)
+        simulation_plan(model, Simulation(end=1, times=[0, 2]), model_changes=False)
 
 
 def test_steps_are_output_times(probe) -> None:
     """An equidistant grid is a set of exact output times."""
-    symbols, uinfo = probe
-    plan = compile_simulation(Simulation(end=4, steps=4), symbols, uinfo)
+    model = probe
+    plan = simulation_plan(model, Simulation(end=4, steps=4), model_changes=False)
     assert plan.output is OutputMode.TIMES
     assert plan.times == (0.0, 1.0, 2.0, 3.0, 4.0)
 
 
 def test_unknown_target_and_rule_target_raise(probe) -> None:
     """A target the model does not have, or a rule sets, is an error."""
-    symbols, uinfo = probe
+    model = probe
     with pytest.raises(ValueError, match="'nope'"):
-        compile_simulation(
-            Simulation(end=1, preinit_changes={"nope": 1.0}), symbols, uinfo
+        simulation_plan(
+            model, Simulation(end=1, preinit_changes={"nope": 1.0}), model_changes=False
         )
     with pytest.raises(ValueError, match="'kk'"):
-        compile_simulation(
-            Simulation(end=1, preinit_changes={"kk": 1.0}), symbols, uinfo
+        simulation_plan(
+            model, Simulation(end=1, preinit_changes={"kk": 1.0}), model_changes=False
         )
 
 
 def test_formula_of_unknown_symbol_raises(probe) -> None:
     """A formula reads entities of the model and the time."""
-    symbols, uinfo = probe
+    model = probe
     with pytest.raises(ValueError, match="'nope'"):
-        compile_simulation(
+        simulation_plan(
+            model,
             Simulation(end=1, changes=[Change(0.5, {"k1": "nope + 1"})]),
-            symbols,
-            uinfo,
+            model_changes=False,
         )
-    plan = compile_simulation(
+    plan = simulation_plan(
+        model,
         Simulation(end=1, changes=[Change(0.5, {"k1": "kk + time + [A]"})]),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     assert plan.events[0].assignments[0].formula == "kk + time + [A]"
 
 
 def test_time_unit_and_quantities(minutes) -> None:
     """Times are converted into the time unit of the model, values into theirs."""
-    symbols, uinfo = minutes
-    plan = compile_simulation(
+    model = minutes
+    plan = simulation_plan(
+        model,
         Simulation(
             time_unit="hr",
             start=-1,
@@ -143,8 +149,7 @@ def test_time_unit_and_quantities(minutes) -> None:
             changes=[Change(Q(30, "min"), {"f": Q(2, "g")}), Change([1], {"k1": 2.0})],
             times=[0, 2],
         ),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     assert plan.start == -60.0
     assert plan.end == 120.0
@@ -156,30 +161,32 @@ def test_time_unit_and_quantities(minutes) -> None:
 
 def test_time_unit_of_the_wrong_dimension_raises(minutes) -> None:
     """A time unit which is not a time is an error."""
-    symbols, uinfo = minutes
+    model = minutes
     with pytest.raises(ValueError, match="'mg'"):
-        compile_simulation(Simulation(time_unit="mg", end=2), symbols, uinfo)
+        simulation_plan(model, Simulation(time_unit="mg", end=2), model_changes=False)
 
 
 def test_value_of_the_wrong_dimension_raises(minutes) -> None:
     """A quantity which cannot be converted into the unit of its target is an error."""
-    symbols, uinfo = minutes
+    model = minutes
     with pytest.raises(ValueError, match="'f'"):
-        compile_simulation(
-            Simulation(end=2, preinit_changes={"f": Q(1, "mol")}), symbols, uinfo
+        simulation_plan(
+            model,
+            Simulation(end=2, preinit_changes={"f": Q(1, "mol")}),
+            model_changes=False,
         )
 
 
 def test_steady_state(probe) -> None:
     """The presimulation keeps its own pre-initialization and tolerances."""
-    symbols, uinfo = probe
-    plan = compile_simulation(
+    model = probe
+    plan = simulation_plan(
+        model,
         Simulation(
             end=1,
             presimulation=SteadyState(preinit_changes={"k1": 0.1}, max_time=50),
         ),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     assert plan.steady_state is not None
     assert plan.steady_state.preinit[0].target == "k1"
@@ -188,13 +195,13 @@ def test_steady_state(probe) -> None:
 
 def test_plan_is_picklable_and_takes_values(probe) -> None:
     """A plan is pickled for the workers and takes the values of a fit."""
-    symbols, uinfo = probe
-    plan = compile_simulation(
+    model = probe
+    plan = simulation_plan(
+        model,
         Simulation(
             end=1, preinit_changes={"k1": 1.0}, changes=[Change([0, 0.5], {"f": 3.0})]
         ),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     again = pickle.loads(pickle.dumps(plan))
     assert again == plan
@@ -208,11 +215,11 @@ def test_plan_is_picklable_and_takes_values(probe) -> None:
 
 def test_with_values_replaces_a_target_of_the_steady_state(probe) -> None:
     """A value of a target of the presimulation replaces it, it is not added."""
-    symbols, uinfo = probe
-    plan = compile_simulation(
+    model = probe
+    plan = simulation_plan(
+        model,
         Simulation(end=1, presimulation=SteadyState(preinit_changes={"k1": 0.2})),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     changed = plan.with_values({"k1": 5.0})
     assert changed.preinit == ()
@@ -222,11 +229,11 @@ def test_with_values_replaces_a_target_of_the_steady_state(probe) -> None:
 
 def test_near_identical_output_times_are_one_time(minutes) -> None:
     """Times which differ by noise after the conversion are one output time."""
-    symbols, uinfo = minutes
-    plan = compile_simulation(
+    model = minutes
+    plan = simulation_plan(
+        model,
         Simulation(time_unit="hr", end=5, times=[0, 3.99999999999999, 4.0, 5]),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     assert plan.times == (pytest.approx(0.0), pytest.approx(240.0), 300.0)
 
@@ -264,15 +271,15 @@ def test_merge_times_at_the_edges_and_at_a_change() -> None:
 
 def test_the_times_at_the_changes_after_the_start(probe) -> None:
     """A time is at a change after the start within the resolution of the time."""
-    symbols, uinfo = probe
-    plan = compile_simulation(
+    model = probe
+    plan = simulation_plan(
+        model,
         Simulation(
             start=-10,
             end=10,
             changes=[Change([-10, 0, 10], {"k1": 1.0})],
         ),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     # the change at the start is the initial condition, the one at the end is one
     assert plan.change_times == (0.0, 10.0)
@@ -329,8 +336,9 @@ def full_plan(probe) -> Plan:
     The walkers of `sbmlsim.fit.fit_core` are checked against it as well, see
     `tests/fit/test_fit_core.py` (#629).
     """
-    symbols, uinfo = probe
-    return compile_simulation(
+    model = probe
+    return simulation_plan(
+        model,
         Simulation(
             end=1,
             preinit_changes={"k1": 1.0},
@@ -338,8 +346,7 @@ def full_plan(probe) -> Plan:
             presimulation=SteadyState(preinit_changes={"k2": 0.2}),
             times=[0.0, 0.5, 1.0, np.inf],
         ),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
 
 

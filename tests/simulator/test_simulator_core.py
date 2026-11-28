@@ -40,7 +40,8 @@ from sbmlsim.simulator.executor_core import (
     form_of,
     request_of,
 )
-from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent, compile_simulation
+from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent
+from sbmlsim.simulator.plans import simulation_plan
 from sbmlsim.simulator.scan_core import core_threads
 from sbmlsim.simulator.worker import ModelSpec
 from tests.simulator.models import (
@@ -386,8 +387,8 @@ def test_a_formula_at_a_change_of_a_symbol_the_model_has_not_is_refused(
     the executor refuses it as well, since a request of the engine carries
     numbers and the engine answers no value of such a symbol.
     """
-    plan = compile_simulation(
-        Simulation(end=10, times=[0.0, 10.0]), model_core.symbols, model_core.uinfo
+    plan = simulation_plan(
+        model_core, Simulation(end=10, times=[0.0, 10.0]), model_changes=False
     )
     event = PlanEvent(
         5.0, (Assignment("X", TargetKind.SPECIES_AMOUNT, formula="2 * nothing"),)
@@ -575,7 +576,7 @@ def test_a_relative_change_on_the_steps_of_the_integrator_matches_roadrunner() -
     simulation = Simulation(end=30, changes=[Change([10, 20], {"p": "p + 2"})])
     model = load_model(source, Engine.CORE)
     assert isinstance(model, CoreSBMLModel)
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     # the output of the request and of every segment of the fold is the steps
     # of the integrator and no grid of times
     assert request_of(plan, model, ["time", "p"])["output"] == INTEGRATOR_STEPS
@@ -1479,7 +1480,7 @@ def _urine_plan(
         changes=changes,
         times=np.linspace(0, 40, 41).tolist(),
     )
-    return model, compile_simulation(simulation, model.symbols, model.uinfo)
+    return model, simulation_plan(model, simulation, model_changes=False)
 
 
 def test_a_change_of_a_linear_formula_is_a_form_of_the_request() -> None:
@@ -1599,7 +1600,7 @@ def test_a_change_of_a_concentration_formula_is_a_form_of_the_request() -> None:
         ],
         times=np.linspace(0, 40, 41).tolist(),
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     columns = ["time", "Aurine", "[C]"]
 
     formed = request_of(plan, model, columns, forms=True)
@@ -1706,7 +1707,7 @@ def test_a_formula_of_an_entity_named_time_reads_the_clock_of_the_change() -> No
     simulation = Simulation(
         end=4, times=[0.0, 2.0, 4.0], changes=[Change(2, {"A": "2 * time"})]
     )
-    plan = compile_simulation(simulation, model.symbols, model.uinfo)
+    plan = simulation_plan(model, simulation, model_changes=False)
     assignment = plan.events[0].assignments[0]
 
     assert form_of(assignment, model, 2.0) == {

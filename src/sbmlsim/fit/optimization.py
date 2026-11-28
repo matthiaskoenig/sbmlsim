@@ -102,11 +102,10 @@ from sbmlsim.simulator.plan import (
     OutputMode,
     Plan,
     SteadyStatePlan,
-    compile_simulation,
     merge_times,
-    target_values,
     time_tolerance,
 )
+from sbmlsim.simulator.plans import compile_scan, simulation_plan
 from sbmlsim.simulator.simulator import scan_point_plans, scan_point_values
 from sbmlsim.simulator.worker import observe, point_plan
 from sbmlsim.units import DimensionalityError, Quantity, UndefinedUnitError, ureg
@@ -2461,7 +2460,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 )
             if index_kind == "observable":
                 observed = True
-                plan = compile_simulation(simulation, model.symbols, model.uinfo)
+                plan = simulation_plan(model, simulation, model_changes=False)
                 if scan is not None and positions is not None:
                     plan = scan_point_plans(scan, model, plan, positions[:1])[0]
                 try:
@@ -2560,12 +2559,8 @@ class OptimizationProblem(ObjectJSONEncoder):
             axis = dims.index(str(dim))
             x_unit = model.uinfo[target]
             try:
-                vector = target_values(
-                    target,
-                    scan.dimensions[axis].values[target],
-                    model.symbols,
-                    model.uinfo,
-                )
+                compiled = compile_scan(scan, [model], model_changes=False)
+                vector = compiled.vectors[0][axis][target]
             except ValueError as err:
                 raise ValueError(f"{name}: {err}") from err
             dim_values = vector[positions[:, axis]]
@@ -2650,7 +2645,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         for k_group, group in enumerate(self.mapping_groups):
             k0 = group[0]
             model: SBMLModel = self.models[k0]
-            plan = compile_simulation(self.simulations[k0], model.symbols, model.uinfo)
+            plan = simulation_plan(model, self.simulations[k0], model_changes=False)
             points = None
             scan = self.scans[k0]
             positions = self._positions[k0]

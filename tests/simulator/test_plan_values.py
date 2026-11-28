@@ -5,9 +5,11 @@ import pytest
 
 from sbmlsim import Q
 from sbmlsim.model import RoadrunnerSBMLModel
-from sbmlsim.simulation import Change, Simulation, SteadyState
+from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
 from sbmlsim.simulator.executor import execute
-from sbmlsim.simulator.plan import Plan, compile_simulation, model_time, target_values
+from sbmlsim.simulator.plan import Plan
+from sbmlsim.simulator.plans import compile_scan, simulation_plan
+from sbmlsim.units import Quantity
 from tests.simulator.models import sbml, sbml_minutes
 
 SEL = ["time", "[A]", "[B]", "X", "C", "k1"]
@@ -19,7 +21,7 @@ def model() -> RoadrunnerSBMLModel:
 
 
 def _plan(model: RoadrunnerSBMLModel, simulation: Simulation) -> Plan:
-    return compile_simulation(simulation, model.symbols, model.uinfo)
+    return simulation_plan(model, simulation, model_changes=False)
 
 
 def _same(model: RoadrunnerSBMLModel, plan: Plan, simulation: Simulation) -> None:
@@ -117,28 +119,36 @@ def test_the_output_times(model: RoadrunnerSBMLModel) -> None:
     assert _plan(model, steady).output_times() == (0.0, 2.0, np.inf)
 
 
+def _values(
+    model: RoadrunnerSBMLModel, target: str, values: list[float] | Quantity
+) -> np.ndarray:
+    """Get the values of a dimension of a target in the unit of the model."""
+    scan = Scan(Simulation(end=2), [Dimension("d", values={target: values})])
+    return compile_scan(scan, [model]).vectors[0][0][target]
+
+
 def test_the_values_of_a_target_in_the_unit_of_the_model() -> None:
     model = RoadrunnerSBMLModel(source=sbml_minutes())
     np.testing.assert_allclose(
-        target_values("f", Q([1.0, 2.0], "g"), model.symbols, model.uinfo),
-        [1000.0, 2000.0],
+        _values(model, "f", Q([1.0, 2.0], "g")), [1000.0, 2000.0]
     )
-    np.testing.assert_array_equal(
-        target_values("f", [1.0, 2.0], model.symbols, model.uinfo), [1.0, 2.0]
-    )
+    np.testing.assert_array_equal(_values(model, "f", [1.0, 2.0]), [1.0, 2.0])
     with pytest.raises(ValueError, match="cannot be converted"):
-        target_values("f", Q([1.0], "mmol"), model.symbols, model.uinfo)
+        _values(model, "f", Q([1.0], "mmol"))
     with pytest.raises(ValueError, match="nope"):
-        target_values("nope", [1.0], model.symbols, model.uinfo)
+        _values(model, "nope", [1.0])
 
 
 def test_a_time_in_the_time_unit_of_the_model() -> None:
     model = RoadrunnerSBMLModel(source=sbml_minutes())
-    hours = Simulation(time_unit="hr", end=2)
-    assert model_time(hours, 1.0, model.symbols, model.uinfo) == pytest.approx(60.0)
-    assert model_time(hours, Q(30, "s"), model.symbols, model.uinfo) == pytest.approx(
-        0.5
-    )
+
+    def at(time: float | Quantity) -> float | None:
+        hours = Simulation(time_unit="hr", end=2)
+        scan = Scan(hours, [Dimension("d", values={"f": [1.0]}, at=time)])
+        return compile_scan(scan, [model]).at_times[(0, 0)][0]
+
+    assert at(1.0) == pytest.approx(60.0)
+    assert at(Q(30, "s")) == pytest.approx(0.5)
 
 
 TIME_MODEL = """

@@ -8,7 +8,7 @@ import pytest
 from sbmlsim.model.symbols import EventSymbols, ModelSymbols
 from sbmlsim.simulation import Change, Simulation
 from sbmlsim.simulator.changes import apply_changes, fire_events, triggers
-from sbmlsim.simulator.plan import compile_simulation
+from sbmlsim.simulator.plans import SBMLPlanned, simulation_plan
 from sbmlsim.units import UnitsInformation
 from tests.simulator.models import sbml
 
@@ -117,10 +117,11 @@ end
 
 def test_apply_changes_keeps_the_concentration_of_a_compartment_change() -> None:
     source = sbml(COMPARTMENT_MODEL)
-    symbols = ModelSymbols.from_sbml(source)
-    uinfo = UnitsInformation.from_sbml(source)
-    plan = compile_simulation(
-        Simulation(end=2, changes=[Change(1, {"c": 2.0})]), symbols, uinfo
+    model = SBMLPlanned(
+        source, ModelSymbols.from_sbml(source), UnitsInformation.from_sbml(source)
+    )
+    plan = simulation_plan(
+        model, Simulation(end=2, changes=[Change(1, {"c": 2.0})]), model_changes=False
     )
     (event,) = plan.events
     values = FakeValues({"c": 1.0, "S": 3.0, "p": 1.0}, compartments={"S": "c"})
@@ -132,12 +133,13 @@ def test_apply_changes_keeps_the_concentration_of_a_compartment_change() -> None
 
 def test_apply_changes_evaluates_every_value_before_it_sets_one() -> None:
     source = sbml(COMPARTMENT_MODEL)
-    symbols = ModelSymbols.from_sbml(source)
-    uinfo = UnitsInformation.from_sbml(source)
-    plan = compile_simulation(
+    model = SBMLPlanned(
+        source, ModelSymbols.from_sbml(source), UnitsInformation.from_sbml(source)
+    )
+    plan = simulation_plan(
+        model,
         Simulation(end=2, changes=[Change(1, {"p": "S", "S": "p + time"})]),
-        symbols,
-        uinfo,
+        model_changes=False,
     )
     (event,) = plan.events
     values = FakeValues({"c": 1.0, "S": 3.0, "p": 1.0}, compartments={"S": "c"})

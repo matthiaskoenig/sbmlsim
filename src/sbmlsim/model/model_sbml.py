@@ -161,6 +161,10 @@ class SBMLModel(AbstractModel, ABC):
         #: the subclass takes it, see `_take_engine_sbml`
         self._engine_sbml: str | None = sbml
 
+        #: the model sbmlsim-core plans the simulations against, compiled at
+        #: the first plan, see `planning_model`
+        self._planning: Any = None
+
         self.warned_start: bool = False
         self.reported_triggers: set[str] = set()
         self.selections_given: bool = selections is not None
@@ -170,6 +174,31 @@ class SBMLModel(AbstractModel, ABC):
             ureg if ureg is not None else package_ureg
         )
         self.normalize(uinfo=self.uinfo)
+
+    def planning_model(self) -> Any:
+        """Get the model sbmlsim-core compiles the plans of this model against.
+
+        The SBML of the model with its added parameters, the SBML the engine
+        loads, compiled by sbmlsim-core once, so the plans of every engine
+        have the units and the kinds of the targets of the engine core, see
+        `sbmlsim.simulator.plans`.
+
+        Returns:
+            The `CompiledModel` (or a `LoadedModel`) of the bindings.
+
+        Raises:
+            UnsupportedModelError: for a model sbmlsim-core cannot compile.
+        """
+        if self._planning is None:
+            from sbmlsim.simulator.plans import planning_model
+
+            sbml = (
+                _with_parameters(self.sbml, self.parameters)
+                if self.parameters
+                else self.sbml
+            )
+            self._planning = planning_model(sbml, self.label)
+        return self._planning
 
     def _take_engine_sbml(self) -> str:
         """Hand the SBML the engine loads over to the subclass, once.
@@ -643,6 +672,34 @@ def to_level3(sbml: str, label: str) -> str:
             + (f": {' '.join(problems)}" if problems else ".")
         )
     return str(libsbml.writeSBMLToString(doc))
+
+
+def engine_sbml(
+    path: Path, label: str, parameters: Mapping[str, float] | None = None
+) -> str:
+    """Get the SBML of a file as an engine loads it, without loading it.
+
+    The steps of `SBMLModel`: level 3, the package `comp` flattened and the
+    added parameters, e.g. for the plans of a model which is not loaded, see
+    `sbmlsim.simulator.plans.SBMLPlanned`.
+
+    Args:
+        path: the file of the SBML.
+        label: the name of the model in a message.
+        parameters: the parameters added to the model, see `AbstractModel`.
+
+    Returns:
+        The SBML.
+
+    Raises:
+        ValueError: if the model cannot be converted or flattened.
+    """
+    sbml = to_level3(path.read_text(encoding="utf-8"), label)
+    if _is_hierarchical(sbml):
+        sbml = _flatten(sbml, path=path)
+    if parameters:
+        sbml = _with_parameters(sbml, parameters)
+    return sbml
 
 
 def _is_hierarchical(sbml: str) -> bool:

@@ -6,6 +6,7 @@ is the case this covers: 25 mg every 12 hours, eleven doses, and the data is
 reported from the last dose, so the simulation starts at a negative time.
 """
 
+import functools
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,10 +20,12 @@ from sbmlsim import Q
 from sbmlsim.fit.petab_v2.export import PetabExporter, _table
 from sbmlsim.fit.petab_v2.extension import simulation_of_timecourses
 from sbmlsim.fit.petab_v2.reader import PetabReader, _to_float
-from sbmlsim.model.symbols import ModelSymbols
+from sbmlsim.model.model_sbml import SBMLModel, load_model
+from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulation import Change, Simulation
-from sbmlsim.simulator.plan import Plan, compile_simulation
-from sbmlsim.units import UnitsInformation, ureg
+from sbmlsim.simulator.plan import Plan
+from sbmlsim.simulator.plans import simulation_plan
+from sbmlsim.units import ureg
 
 #: doses of the protocol
 N_DOSES = 11
@@ -53,22 +56,14 @@ def dosing_simulation() -> Simulation:
 
 
 def _plan(simulation: Simulation) -> Plan:
-    """Compile the protocol against the entities it changes."""
-    symbols = ModelSymbols(
-        parameters=frozenset({"PODOSE_hctz"}),
-        compartments=frozenset({"Vurine"}),
-        species=frozenset({"Aurine_hctz"}),
-        species_compartment={"Aurine_hctz": "Vurine"},
-        only_substance=frozenset({"Aurine_hctz"}),
-        initial_assignments=frozenset(),
-        assignment_rules=frozenset(),
-        rate_rules=frozenset(),
-    )
-    uinfo = UnitsInformation(
-        udict={"time": "min", "PODOSE_hctz": "mg", "Aurine_hctz": "mmol"},
-        ureg=ureg,
-    )
-    return compile_simulation(simulation, symbols, uinfo)
+    """Compile the protocol against the HCTZ model."""
+    return simulation_plan(_hctz(), simulation, model_changes=False)
+
+
+@functools.cache
+def _hctz() -> SBMLModel:
+    """Get the HCTZ model, which the protocol changes."""
+    return load_model(HCTZ_SBML, "roadrunner")
 
 
 def _periods_of(simulation: Simulation) -> tuple[petab_v2.Problem, list]:

@@ -8,10 +8,11 @@ here. `Simulator.run(model, scan)` of roadrunner, COPASI and AMICI runs every
 point of a scan in four steps:
 
 1. Compile: a plan per combination of the simulations and the models of the
-   scan (one plan without a dimension of simulations or of models), with
-   `compile_simulation`; the values of the dimensions of values in the units
-   of their targets in every model, once; the times of the dimensions with
-   `at` in the time unit of every model; the selections and the grid of the
+   scan (one plan without a dimension of simulations or of models), the
+   values of the dimensions of values in the units of their targets in every
+   model and the times of the dimensions with `at` in the time unit of every
+   model, compiled by sbmlsim-core (`sbmlsim.simulator.plans`), once; the
+   selections and the grid of the
    output; the observables of the run, ordered, checked against the first
    model and with their kinds and units, see `sbmlsim.simulator.observables`.
 2. Points: a point is a tuple of indices, nothing is built per point in the
@@ -124,7 +125,8 @@ from sbmlsim.simulation.scan import RESERVED, DimensionKind, Scan
 from sbmlsim.simulator import shared
 from sbmlsim.simulator.engines import check_plan, execute_plan
 from sbmlsim.simulator.observables import ObservableGraph, compile_observables
-from sbmlsim.simulator.plan import Plan, compile_simulation, model_time, target_values
+from sbmlsim.simulator.plan import Plan
+from sbmlsim.simulator.plans import compile_scan, simulation_plan
 from sbmlsim.simulator.worker import (
     Chunk,
     ChunkResult,
@@ -259,13 +261,15 @@ class Simulator:
         changes, see `Simulation.with_preinit_defaults`: a change of the model
         applies unless the simulation sets the target.
 
+        The plan is compiled by sbmlsim-core, see `sbmlsim.simulator.plans`.
+
         Raises:
-            ValueError: if the simulation does not fit the model, see
-                `compile_simulation`.
+            ValueError: if the simulation does not fit the model, e.g. a
+                target which is no target of the model or a quantity which
+                cannot be converted into the unit of its target.
+            UnsupportedModelError: for a model sbmlsim-core cannot compile.
         """
-        if model.changes:
-            simulation = simulation.with_preinit_defaults(model.changes)
-        return compile_simulation(simulation, model.symbols, model.uinfo)
+        return simulation_plan(model, simulation)
 
     def simulate(
         self, model: ModelLike, simulation: Simulation | Plan
@@ -593,20 +597,13 @@ class Simulator:
         """
         models, labels = self._models(model, scan)
         first = models[0]
-        plans: dict[tuple[int, int], Plan] = {}
-        at_times: dict[tuple[int, int], list[float | None]] = {}
-        for s, simulation in enumerate(scan.simulations()):
-            for m, loaded in enumerate(models):
-                try:
-                    plan = self.compile(loaded, simulation)
-                    at_times[(s, m)] = _at_times(scan, simulation, loaded, plan)
-                except ValueError as err:
-                    raise ValueError(f"{_where(scan, s, labels[m])}: {err}") from err
-                plans[(s, m)] = plan
-        vectors = [
-            _vectors(scan, loaded, label)
-            for loaded, label in zip(models, labels, strict=True)
-        ]
+        dimension = scan.dimension(DimensionKind.MODELS)
+        compiled = compile_scan(
+            scan, models, None if dimension is None else list(dimension.models)
+        )
+        plans = compiled.plans
+        vectors = compiled.vectors
+        at_times = compiled.at_times
         # the plan of the first point of every simulation and model carries the
         # assignments of the values dimensions and of those with `at`, which
         # give the dose times of the PK observables, see `compile_pk`
@@ -1395,9 +1392,16 @@ def scan_point_values(
                 f"dimensions all set values."
             )
     rows = _point_rows(scan, positions)
-    vectors = _vectors(scan, model, "")
-    at_times = _at_times(scan, scan.simulation, model, plan)
-    return _values_of(scan, rows, vectors, at_times, np.arange(len(rows)))
+    compiled = compile_scan(scan, [model], model_changes=False)
+    at_times = compiled.at_times[(0, 0)]
+    for dimension, at in zip(scan.dimensions, at_times, strict=True):
+        if at is not None and not plan.start <= at <= plan.end:
+            raise ValueError(
+                f"The time {dimension.at} of the dimension '{dimension.id}' is "
+                f"outside of the simulation [{plan.start}, {plan.end}] in the time "
+                f"unit of the model."
+            )
+    return _values_of(scan, rows, compiled.vectors[0], at_times, np.arange(len(rows)))
 
 
 def _point_rows(scan: Scan, positions: np.ndarray) -> np.ndarray:
@@ -1571,72 +1575,6 @@ def _check_model(
                 f"The models of the dimension have different units of '{name}': "
                 f"'{expected}' and '{unit}' of the model '{label}'."
             )
-
-
-def _where(scan: Scan, s: int, label: str) -> str:
-    """Name a simulation and a model of a scan, for a message."""
-    dimension = scan.dimension(DimensionKind.SIMULATIONS)
-    simulation = "" if dimension is None else f" '{dimension.labels[s]}'"
-    model = f" on the model '{label}'" if label else ""
-    return f"The simulation{simulation}{model}"
-
-
-def _at_times(
-    scan: Scan, simulation: Simulation, model: SBMLModel, plan: Plan
-) -> list[float | None]:
-    """Get the time of every dimension with `at` in the time unit of a model.
-
-    Raises:
-        ValueError: if a time is outside of the simulation, or two dimensions
-            set one target at one time.
-    """
-    times: list[float | None] = []
-    seen: dict[tuple[float, str], str] = {}
-    for dimension in scan.dimensions:
-        if dimension.at is None:
-            times.append(None)
-            continue
-        at = model_time(simulation, dimension.at, model.symbols, model.uinfo)
-        if not plan.start <= at <= plan.end:
-            raise ValueError(
-                f"The time {dimension.at} of the dimension '{dimension.id}' is "
-                f"outside of the simulation [{plan.start}, {plan.end}] in the time "
-                f"unit of the model."
-            )
-        for target in dimension.values:
-            other = seen.get((at, target))
-            if other is not None:
-                raise ValueError(
-                    f"The dimensions '{other}' and '{dimension.id}' set '{target}' "
-                    f"at the same time {at}."
-                )
-            seen[(at, target)] = dimension.id
-        times.append(at)
-    return times
-
-
-def _vectors(scan: Scan, model: SBMLModel, label: str) -> list[dict[str, np.ndarray]]:
-    """Get the values of every dimension in the units of a model.
-
-    Raises:
-        ValueError: if a target is no target of the model or a value cannot be
-            converted.
-    """
-    vectors: list[dict[str, np.ndarray]] = []
-    for dimension in scan.dimensions:
-        try:
-            vectors.append(
-                {
-                    target: target_values(target, values, model.symbols, model.uinfo)
-                    for target, values in dimension.values.items()
-                }
-            )
-        except ValueError as err:
-            on = f"the model '{label}'" if label else "the model"
-            raise ValueError(
-                f"The dimension '{dimension.id}' does not fit {on}: {err}"
-            ) from err
-    return vectors
 
 
 def _grid(

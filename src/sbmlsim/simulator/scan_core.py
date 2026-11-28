@@ -36,9 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
-import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -55,57 +53,16 @@ from sbmlsim.result.from_core import scan_result
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.observables import PK, Custom, Formula, Observable
-from sbmlsim.simulation.scan import DimensionKind, Scan
+from sbmlsim.simulation.scan import Scan
+from sbmlsim.simulator.plans import CONTRACT, jsonable, with_model_changes
 from sbmlsim.units import Quantity
 
 if TYPE_CHECKING:
     from sbmlsim.model.model_core import CoreSBMLModel
 
-#: the contract of the request of a scan
-CONTRACT = "scan/1"
-
 #: the start of the error of a batch executor of sbmlsim-core which refuses
 #: its number of threads
 THREADS_REFUSED = "threads must be"
-
-
-def jsonable(value: Any) -> Any:
-    """Get a value as JSON types, the numbers as the planner reads them.
-
-    A NaN is `None` and an infinity the string `"inf"` or `"-inf"`, which the
-    planner reads as the numbers they are; the keys of a mapping keep their
-    order, which is semantic in a request (the order of the
-    pre-initialization, of the simulations of a dimension).
-
-    Args:
-        value: the value, numbers, strings, sequences, mappings and arrays.
-
-    Returns:
-        The value of JSON types.
-
-    Raises:
-        TypeError: for a value of another type.
-    """
-    if value is None or isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, np.bool_):
-        return bool(value)
-    if isinstance(value, (int, np.integer)):
-        return int(value)
-    if isinstance(value, (float, np.floating)):
-        number = float(value)
-        if math.isnan(number):
-            return None
-        if math.isinf(number):
-            return "inf" if number > 0 else "-inf"
-        return number
-    if isinstance(value, np.ndarray):
-        return jsonable(value.tolist())
-    if isinstance(value, Mapping):
-        return {str(key): jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [jsonable(item) for item in value]
-    raise TypeError(f"No JSON type for {type(value).__name__}: {value!r}")
 
 
 def encoded_time(time: ArrayLike | Quantity | None) -> Any:
@@ -115,30 +72,6 @@ def encoded_time(time: ArrayLike | Quantity | None) -> Any:
     if isinstance(time, Quantity):
         return {"value": jsonable(np.asarray(time.magnitude)), "unit": str(time.units)}
     return jsonable(np.asarray(time, dtype=float))
-
-
-def with_model_changes(scan: Scan, changes: Mapping[str, Any]) -> Scan:
-    """Get a scan whose simulations take the changes of the model as defaults.
-
-    A change of the model applies unless a simulation sets its target, see
-    `Simulation.with_preinit_defaults`; the simulations of a dimension of
-    simulations get them as the simulation of the scan does.
-    """
-    if not changes:
-        return scan
-    dimensions = [
-        replace(
-            d,
-            simulations={
-                label: s.with_preinit_defaults(changes)
-                for label, s in d.simulations.items()
-            },
-        )
-        if d.kind is DimensionKind.SIMULATIONS
-        else d
-        for d in scan.dimensions
-    ]
-    return Scan(scan.simulation.with_preinit_defaults(changes), dimensions)
 
 
 def scan_request(
