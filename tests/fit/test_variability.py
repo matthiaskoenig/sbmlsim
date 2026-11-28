@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from sbmlsim.atomic import write_text_atomic
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
@@ -56,6 +57,17 @@ MODEL_PATH: dict[str, Path] = {}
 #: without the fixture having run in it, see
 #: `test_the_predictive_check_in_a_pool_is_the_one_of_one_process`
 WORKER_MODEL_PATH = Path(tempfile.gettempdir()) / "sbmlsim-test-variability-decay.xml"
+
+
+def _write_worker_model() -> None:
+    """Write the file of the model of the workers, see `WORKER_MODEL_PATH`.
+
+    The file is shared by every process of the machine, the workers of
+    pytest-xdist and the environments of `tox run-parallel` among them, so it
+    is replaced atomically: a plain write truncates it first, and a worker of
+    a pool of another test which reads it then reads an empty SBML.
+    """
+    write_text_atomic(WORKER_MODEL_PATH, sbml(DECAY))
 
 
 class DecayExperiment(SimulationExperiment):
@@ -387,7 +399,7 @@ def test_the_predictive_check_in_a_pool_is_the_one_of_one_process(
 ) -> None:
     """The vectors and studies of a check run in workers, value for value (#664)."""
     problem = _problem(tmp_path, DecayExperiment)
-    WORKER_MODEL_PATH.write_text(sbml(DECAY), encoding="utf-8")
+    _write_worker_model()
     variability = Variability(factors={"k": LogNormal(cv=0.3)})
     vectors = np.array([[0.4], [0.5], [0.6]])
     serial = predictive_check(problem, vectors, variability, 16, seed=5)
@@ -451,7 +463,7 @@ def test_the_predictive_check_in_an_evaluation_pool_is_the_one_of_one_process(
 ) -> None:
     """The subjects of a check run in the workers of a shared pool, value for value."""
     problem = _problem(tmp_path, DecayExperiment)
-    WORKER_MODEL_PATH.write_text(sbml(DECAY), encoding="utf-8")
+    _write_worker_model()
     between = Variability({"a0": LogNormal(cv=0.3)})
     variability = Variability(factors={"k": LogNormal(cv=0.3)}, between=between)
     vectors = np.array([[0.4], [0.5]])
