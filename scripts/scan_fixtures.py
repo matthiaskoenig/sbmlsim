@@ -27,7 +27,7 @@ JSON file per case into `--out`:
   scan), `coords` and `variables` (each with its dimensions, its unit, and
   for a variable its shape and its values flattened in C order), `order`
   (the names of the coordinates and of the variables in the order of the
-  dataset, which the sorted keys of the file lose) and `attrs`; `null` for a
+  dataset) and `attrs`; `null` for a
   case whose run raises;
 - `error`, the type and the message of the error of a case whose run raises,
   else `null`;
@@ -36,7 +36,11 @@ JSON file per case into `--out`:
 
 The JSON round trips every float exactly (the shortest repr of python), a NaN
 is written as `null` and an infinity as the string `"inf"` or `"-inf"`; the
-keys are sorted, the files end with a newline and carry no time and no
+keys of every mapping are in the order python built it, since the order of
+the mappings of a request is semantic (the targets of `preinit_changes` give
+the order of the pre-initialization of the requests of the engine, the
+simulations of a dimension the order of its points), the files end with a
+newline and carry no time and no
 absolute path, so a run writes the same bytes again (`tests/simulator/
 test_scan_fixtures.py`). The SBML of every model is copied into `models/`.
 
@@ -701,7 +705,7 @@ def run_case(case: Case) -> tuple[dict[str, Any], Path]:
 
 def dumps(data: Any) -> str:
     """Get the text of a JSON file of the fixtures, see the module."""
-    return json.dumps(data, sort_keys=True, indent=1, allow_nan=False) + "\n"
+    return json.dumps(data, indent=1, allow_nan=False) + "\n"
 
 
 def _unit_strings() -> set[str]:

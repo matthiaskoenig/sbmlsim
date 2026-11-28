@@ -1,70 +1,66 @@
 {
  "case": "failing_point_raise",
- "core_version": "0.41.0",
+ "model": "scan_fold.xml",
+ "core_version": "0.40.0",
  "description": {
-  "compiler": "sbmlsim-compiler 0.41.0",
   "contract": "model/2",
-  "events": [],
+  "compiler": "sbmlsim-compiler 0.40.0",
   "id": "scan_fold",
-  "jacobian": {
-   "analytic": {
-    "col_ptr": [
-     0,
-     1,
-     3,
-     3
-    ],
-    "n": 3,
-    "row_idx": [
-     0,
-     1,
-     2
-    ]
+  "states": [
+   {
+    "id": "B",
+    "kind": "parameter",
+    "initial": 1.0,
+    "settable": true
+   },
+   {
+    "id": "C",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 8.0,
+    "settable": true
+   },
+   {
+    "id": "T",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
    }
-  },
-  "jacobian_p": {
-   "col_ptr": [
-    0,
-    2,
-    4,
-    5,
-    5
-   ],
-   "row_idx": [
-    1,
-    2,
-    1,
-    2,
-    0
-   ],
-   "rows": 3
-  },
-  "n_constants": 3,
-  "n_discontinuity_roots": 0,
-  "n_roots": 0,
+  ],
   "parameters": [
    {
     "id": "c",
-    "initial": 2.0,
     "kind": "compartment",
+    "initial": 2.0,
     "settable": true
    },
    {
     "id": "k",
-    "initial": 0.2,
     "kind": "parameter",
+    "initial": 0.2,
     "settable": true
    },
    {
     "id": "kb",
-    "initial": 0.0,
     "kind": "parameter",
+    "initial": 0.0,
     "settable": true
    },
    {
     "id": "r",
-    "initial": 0.8,
     "kind": "parameter",
+    "initial": 0.8,
     "settable": false
    }
   ],
@@ -110,45 +106,125 @@
     "index": 9
    }
   ],
-  "states": [
-   {
-    "id": "B",
-    "initial": 1.0,
-    "kind": "parameter",
-    "settable": true
-   },
-   {
-    "id": "C",
-    "initial": 8.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "T",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
+  "jacobian": {
+   "analytic": {
+    "n": 3,
+    "col_ptr": [
+     0,
+     1,
+     3,
+     3
+    ],
+    "row_idx": [
+     0,
+     1,
+     2
+    ]
    }
-  ],
+  },
+  "jacobian_p": {
+   "rows": 3,
+   "col_ptr": [
+    0,
+    2,
+    4,
+    5,
+    5
+   ],
+   "row_idx": [
+    1,
+    2,
+    1,
+    2,
+    0
+   ]
+  },
+  "events": [],
+  "n_roots": 0,
+  "n_discontinuity_roots": 0,
+  "n_constants": 3,
   "units": {}
+ },
+ "request": {
+  "contract": "scan/1",
+  "scan": {
+   "type": "Scan",
+   "simulation": {
+    "type": "Simulation",
+    "time_unit": null,
+    "start": 0.0,
+    "end": 2,
+    "preinit_changes": {},
+    "changes": [],
+    "presimulation": null,
+    "times": null,
+    "steps": 10,
+    "time_shift": 0.0
+   },
+   "dimensions": [
+    {
+     "id": "blowup",
+     "kind": "values",
+     "labels": [
+      0,
+      1,
+      2
+     ],
+     "values": {
+      "kb": [
+       0.0,
+       2.0,
+       0.1
+      ]
+     },
+     "simulations": {},
+     "models": {},
+     "at": null,
+     "design": null,
+     "coordinates": {}
+    }
+   ]
+  },
+  "observables": [],
+  "keep": null,
+  "time": null,
+  "on_error": "raise",
+  "points": null,
+  "settings": {
+   "relative_tolerance": 1e-10,
+   "maximum_num_steps": 20000,
+   "maximum_time_step": 0.0,
+   "initial_time_step": 0.0,
+   "stiff": true,
+   "linear_solver": "auto",
+   "jacobian": "auto",
+   "absolute_tolerance": {
+    "per_state": [
+     1e-10,
+     2e-10,
+     2e-10
+    ]
+   }
+  },
+  "selections": [
+   "time",
+   "C",
+   "T",
+   "k",
+   "kb",
+   "B",
+   "r",
+   "J",
+   "c",
+   "[C]",
+   "[T]"
+  ]
  },
  "engine_rounds": [
   [
    {
-    "changes": [],
     "contract": "simulation/1",
+    "start": 0.0,
     "end": 2.0,
     "output": {
      "times": [
@@ -171,6 +247,9 @@
       0.0
      ]
     ],
+    "changes": [],
+    "steady_state": null,
+    "steady_state_after": null,
     "selections": [
      "time",
      "C",
@@ -185,28 +264,25 @@
      "[T]"
     ],
     "settings": {
+     "relative_tolerance": 1e-10,
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "initial_time_step": 0.0,
+     "stiff": true,
+     "linear_solver": "auto",
+     "jacobian": "auto",
      "absolute_tolerance": {
       "per_state": [
        1e-10,
        2e-10,
        2e-10
       ]
-     },
-     "initial_time_step": 0.0,
-     "jacobian": "auto",
-     "linear_solver": "auto",
-     "maximum_num_steps": 20000,
-     "maximum_time_step": 0.0,
-     "relative_tolerance": 1e-10,
-     "stiff": true
-    },
-    "start": 0.0,
-    "steady_state": null,
-    "steady_state_after": null
+     }
+    }
    },
    {
-    "changes": [],
     "contract": "simulation/1",
+    "start": 0.0,
     "end": 2.0,
     "output": {
      "times": [
@@ -229,6 +305,9 @@
       2.0
      ]
     ],
+    "changes": [],
+    "steady_state": null,
+    "steady_state_after": null,
     "selections": [
      "time",
      "C",
@@ -243,28 +322,25 @@
      "[T]"
     ],
     "settings": {
+     "relative_tolerance": 1e-10,
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "initial_time_step": 0.0,
+     "stiff": true,
+     "linear_solver": "auto",
+     "jacobian": "auto",
      "absolute_tolerance": {
       "per_state": [
        1e-10,
        2e-10,
        2e-10
       ]
-     },
-     "initial_time_step": 0.0,
-     "jacobian": "auto",
-     "linear_solver": "auto",
-     "maximum_num_steps": 20000,
-     "maximum_time_step": 0.0,
-     "relative_tolerance": 1e-10,
-     "stiff": true
-    },
-    "start": 0.0,
-    "steady_state": null,
-    "steady_state_after": null
+     }
+    }
    },
    {
-    "changes": [],
     "contract": "simulation/1",
+    "start": 0.0,
     "end": 2.0,
     "output": {
      "times": [
@@ -287,6 +363,9 @@
       0.1
      ]
     ],
+    "changes": [],
+    "steady_state": null,
+    "steady_state_after": null,
     "selections": [
      "time",
      "C",
@@ -301,107 +380,28 @@
      "[T]"
     ],
     "settings": {
+     "relative_tolerance": 1e-10,
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "initial_time_step": 0.0,
+     "stiff": true,
+     "linear_solver": "auto",
+     "jacobian": "auto",
      "absolute_tolerance": {
       "per_state": [
        1e-10,
        2e-10,
        2e-10
       ]
-     },
-     "initial_time_step": 0.0,
-     "jacobian": "auto",
-     "linear_solver": "auto",
-     "maximum_num_steps": 20000,
-     "maximum_time_step": 0.0,
-     "relative_tolerance": 1e-10,
-     "stiff": true
-    },
-    "start": 0.0,
-    "steady_state": null,
-    "steady_state_after": null
+     }
+    }
    }
   ]
  ],
+ "result": null,
  "error": {
-  "message": "The point blowup=1, kb=2.0 of the scan failed: RuntimeError: The engine 'core' failed to simulate the model 'scan_fold': integration failed at t = 0.4999999890469133 (flag -1): CVode: At t = 0.499999989046913, mxstep steps taken before reaching tout.",
-  "type": "ScanError"
+  "type": "ScanError",
+  "message": "The point blowup=1, kb=2.0 of the scan failed: RuntimeError: The engine 'core' failed to simulate the model 'scan_fold': integration failed at t = 0.4999999890469133 (flag -1): CVode: At t = 0.499999989046913, mxstep steps taken before reaching tout."
  },
- "model": "scan_fold.xml",
- "repr": null,
- "request": {
-  "contract": "scan/1",
-  "keep": null,
-  "observables": [],
-  "on_error": "raise",
-  "points": null,
-  "scan": {
-   "dimensions": [
-    {
-     "at": null,
-     "coordinates": {},
-     "design": null,
-     "id": "blowup",
-     "kind": "values",
-     "labels": [
-      0,
-      1,
-      2
-     ],
-     "models": {},
-     "simulations": {},
-     "values": {
-      "kb": [
-       0.0,
-       2.0,
-       0.1
-      ]
-     }
-    }
-   ],
-   "simulation": {
-    "changes": [],
-    "end": 2,
-    "preinit_changes": {},
-    "presimulation": null,
-    "start": 0.0,
-    "steps": 10,
-    "time_shift": 0.0,
-    "time_unit": null,
-    "times": null,
-    "type": "Simulation"
-   },
-   "type": "Scan"
-  },
-  "selections": [
-   "time",
-   "C",
-   "T",
-   "k",
-   "kb",
-   "B",
-   "r",
-   "J",
-   "c",
-   "[C]",
-   "[T]"
-  ],
-  "settings": {
-   "absolute_tolerance": {
-    "per_state": [
-     1e-10,
-     2e-10,
-     2e-10
-    ]
-   },
-   "initial_time_step": 0.0,
-   "jacobian": "auto",
-   "linear_solver": "auto",
-   "maximum_num_steps": 20000,
-   "maximum_time_step": 0.0,
-   "relative_tolerance": 1e-10,
-   "stiff": true
-  },
-  "time": null
- },
- "result": null
+ "repr": null
 }

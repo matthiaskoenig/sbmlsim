@@ -1,211 +1,180 @@
 {
  "case": "keep_selections",
- "core_version": "0.41.0",
+ "model": "Koenig_demo_14.xml",
+ "core_version": "0.40.0",
  "description": {
-  "compiler": "sbmlsim-compiler 0.41.0",
   "contract": "model/2",
-  "events": [],
+  "compiler": "sbmlsim-compiler 0.40.0",
   "id": "Koenig_demo_14",
-  "jacobian": {
-   "analytic": {
-    "col_ptr": [
-     0,
-     4,
-     8,
-     12,
-     14,
-     16,
-     18
-    ],
-    "n": 6,
-    "row_idx": [
-     0,
-     1,
-     2,
-     3,
-     0,
-     1,
-     2,
-     4,
-     0,
-     1,
-     2,
-     5,
-     0,
-     3,
-     1,
-     4,
-     2,
-     5
-    ]
+  "states": [
+   {
+    "id": "c__A",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "c__B",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "c__C",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "e__A",
+    "kind": {
+     "species": {
+      "compartment": "e",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "e__B",
+    "kind": {
+     "species": {
+      "compartment": "e",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "e__C",
+    "kind": {
+     "species": {
+      "compartment": "e",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
    }
-  },
-  "jacobian_p": {
-   "col_ptr": [
-    0,
-    6,
-    12,
-    12,
-    18,
-    20,
-    24,
-    26,
-    28,
-    30,
-    32,
-    34,
-    36,
-    38,
-    40,
-    42,
-    44
-   ],
-   "row_idx": [
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    0,
-    3,
-    0,
-    1,
-    2,
-    3,
-    1,
-    4,
-    1,
-    4,
-    2,
-    5,
-    2,
-    5,
-    0,
-    1,
-    0,
-    1,
-    0,
-    2,
-    0,
-    2,
-    1,
-    2,
-    1,
-    2
-   ],
-   "rows": 6
-  },
-  "n_constants": 58,
-  "n_discontinuity_roots": 0,
-  "n_roots": 0,
+  ],
   "parameters": [
    {
     "id": "e",
-    "initial": 1e-06,
     "kind": "compartment",
+    "initial": 1e-06,
     "settable": true
    },
    {
     "id": "c",
-    "initial": 1e-06,
     "kind": "compartment",
+    "initial": 1e-06,
     "settable": true
    },
    {
     "id": "m",
-    "initial": 1.0,
     "kind": "compartment",
+    "initial": 1.0,
     "settable": true
    },
    {
     "id": "scale_f",
-    "initial": 1e-06,
     "kind": "parameter",
+    "initial": 1e-06,
     "settable": true
    },
    {
     "id": "Vmax_bA",
-    "initial": 5.0,
     "kind": "parameter",
+    "initial": 5.0,
     "settable": true
    },
    {
     "id": "Km_A",
-    "initial": 1.0,
     "kind": "parameter",
+    "initial": 1.0,
     "settable": true
    },
    {
     "id": "Vmax_bB",
-    "initial": 2.0,
     "kind": "parameter",
+    "initial": 2.0,
     "settable": true
    },
    {
     "id": "Km_B",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Vmax_bC",
-    "initial": 2.0,
     "kind": "parameter",
+    "initial": 2.0,
     "settable": true
    },
    {
     "id": "Km_C",
-    "initial": 3.0,
     "kind": "parameter",
+    "initial": 3.0,
     "settable": true
    },
    {
     "id": "Vmax_v1",
-    "initial": 1.0,
     "kind": "parameter",
+    "initial": 1.0,
     "settable": true
    },
    {
     "id": "Keq_v1",
-    "initial": 10.0,
     "kind": "parameter",
+    "initial": 10.0,
     "settable": true
    },
    {
     "id": "Vmax_v2",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Vmax_v3",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Vmax_v4",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Keq_v4",
-    "initial": 2.0,
     "kind": "parameter",
+    "initial": 2.0,
     "settable": true
    }
   ],
@@ -351,80 +320,112 @@
     "index": 34
    }
   ],
-  "states": [
-   {
-    "id": "c__A",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "c__B",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "c__C",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "e__A",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "e",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "e__B",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "e",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "e__C",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "e",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
+  "jacobian": {
+   "analytic": {
+    "n": 6,
+    "col_ptr": [
+     0,
+     4,
+     8,
+     12,
+     14,
+     16,
+     18
+    ],
+    "row_idx": [
+     0,
+     1,
+     2,
+     3,
+     0,
+     1,
+     2,
+     4,
+     0,
+     1,
+     2,
+     5,
+     0,
+     3,
+     1,
+     4,
+     2,
+     5
+    ]
    }
-  ],
+  },
+  "jacobian_p": {
+   "rows": 6,
+   "col_ptr": [
+    0,
+    6,
+    12,
+    12,
+    18,
+    20,
+    24,
+    26,
+    28,
+    30,
+    32,
+    34,
+    36,
+    38,
+    40,
+    42,
+    44
+   ],
+   "row_idx": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    3,
+    0,
+    1,
+    2,
+    3,
+    1,
+    4,
+    1,
+    4,
+    2,
+    5,
+    2,
+    5,
+    0,
+    1,
+    0,
+    1,
+    0,
+    2,
+    0,
+    2,
+    1,
+    2,
+    1,
+    2
+   ]
+  },
+  "events": [],
+  "n_roots": 0,
+  "n_discontinuity_roots": 0,
+  "n_constants": 58,
   "units": {
    "Keq_v1": "dimensionless",
    "Keq_v4": "dimensionless",
@@ -463,85 +464,50 @@
    "v4": "mole/second"
   }
  },
- "engine_rounds": [
-  [
-   {
-    "changes": [],
-    "contract": "simulation/1",
-    "end": 10.0,
-    "output": {
-     "times": [
-      0.0,
-      1.0,
-      2.0,
-      3.0,
-      4.0,
-      5.0,
-      6.0,
-      7.0,
-      8.0,
-      9.0,
-      10.0
-     ]
-    },
-    "preinit": [],
-    "selections": [
-     "time",
-     "[e__A]",
-     "v1"
-    ],
-    "settings": {
-     "absolute_tolerance": {
-      "per_state": [
-       1e-16,
-       1e-16,
-       1e-16,
-       1e-16,
-       1e-16,
-       1e-16
-      ]
-     },
-     "initial_time_step": 0.0,
-     "jacobian": "auto",
-     "linear_solver": "auto",
-     "maximum_num_steps": 20000,
-     "maximum_time_step": 0.0,
-     "relative_tolerance": 1e-10,
-     "stiff": true
-    },
-    "start": 0.0,
-    "steady_state": null,
-    "steady_state_after": null
-   }
-  ]
- ],
- "error": null,
- "model": "Koenig_demo_14.xml",
- "repr": "ScanResult(time: 11; [e__A], v1)",
  "request": {
   "contract": "scan/1",
+  "scan": {
+   "type": "Scan",
+   "simulation": {
+    "type": "Simulation",
+    "time_unit": null,
+    "start": 0.0,
+    "end": 10,
+    "preinit_changes": {},
+    "changes": [],
+    "presimulation": null,
+    "times": null,
+    "steps": 10,
+    "time_shift": 0.0
+   },
+   "dimensions": []
+  },
+  "observables": [],
   "keep": [
    "[e__A]",
    "v1"
   ],
-  "observables": [],
+  "time": null,
   "on_error": "raise",
   "points": null,
-  "scan": {
-   "dimensions": [],
-   "simulation": {
-    "changes": [],
-    "end": 10,
-    "preinit_changes": {},
-    "presimulation": null,
-    "start": 0.0,
-    "steps": 10,
-    "time_shift": 0.0,
-    "time_unit": null,
-    "times": null,
-    "type": "Simulation"
-   },
-   "type": "Scan"
+  "settings": {
+   "relative_tolerance": 1e-10,
+   "maximum_num_steps": 20000,
+   "maximum_time_step": 0.0,
+   "initial_time_step": 0.0,
+   "stiff": true,
+   "linear_solver": "auto",
+   "jacobian": "auto",
+   "absolute_tolerance": {
+    "per_state": [
+     1e-16,
+     1e-16,
+     1e-16,
+     1e-16,
+     1e-16,
+     1e-16
+    ]
+   }
   },
   "selections": [
    "time",
@@ -580,72 +546,73 @@
    "[e__A]",
    "[e__B]",
    "[e__C]"
-  ],
-  "settings": {
-   "absolute_tolerance": {
-    "per_state": [
-     1e-16,
-     1e-16,
-     1e-16,
-     1e-16,
-     1e-16,
-     1e-16
-    ]
-   },
-   "initial_time_step": 0.0,
-   "jacobian": "auto",
-   "linear_solver": "auto",
-   "maximum_num_steps": 20000,
-   "maximum_time_step": 0.0,
-   "relative_tolerance": 1e-10,
-   "stiff": true
-  },
-  "time": null
+  ]
  },
- "result": {
-  "attrs": {
-   "changes": [],
-   "dims": [],
-   "engine": "core",
-   "integrator_settings": {
-    "absolute_tolerance": {
-     "amount": 1e-10,
-     "concentration": 1e-10,
-     "ids": {},
-     "other": 1e-10,
-     "relative": null,
-     "scales": {}
+ "engine_rounds": [
+  [
+   {
+    "contract": "simulation/1",
+    "start": 0.0,
+    "end": 10.0,
+    "output": {
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ]
     },
-    "relative_tolerance": 1e-10
-   },
-   "scan": {
-    "dimensions": [],
-    "simulation": {
-     "changes": [],
-     "end": 10,
-     "preinit_changes": {},
-     "presimulation": null,
-     "start": 0.0,
-     "steps": 10,
-     "time_shift": 0.0,
-     "time_unit": null,
-     "times": null,
-     "type": "Simulation"
-    },
-    "type": "Scan"
-   },
-   "units": {
-    "[e__A]": "mole/m^3",
-    "time": "second",
-    "v1": "mol/s"
+    "preinit": [],
+    "changes": [],
+    "steady_state": null,
+    "steady_state_after": null,
+    "selections": [
+     "time",
+     "[e__A]",
+     "v1"
+    ],
+    "settings": {
+     "relative_tolerance": 1e-10,
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "initial_time_step": 0.0,
+     "stiff": true,
+     "linear_solver": "auto",
+     "jacobian": "auto",
+     "absolute_tolerance": {
+      "per_state": [
+       1e-16,
+       1e-16,
+       1e-16,
+       1e-16,
+       1e-16,
+       1e-16
+      ]
+     }
+    }
    }
-  },
+  ]
+ ],
+ "result": {
+  "sizes": [
+   [
+    "time",
+    11
+   ]
+  ],
+  "dims": [],
   "coords": {
    "time": {
     "dims": [
      "time"
     ],
-    "unit": "second",
     "values": [
      0.0,
      1.0,
@@ -658,25 +625,10 @@
      8.0,
      9.0,
      10.0
-    ]
+    ],
+    "unit": "second"
    }
   },
-  "dims": [],
-  "order": {
-   "coords": [
-    "time"
-   ],
-   "variables": [
-    "[e__A]",
-    "v1"
-   ]
-  },
-  "sizes": [
-   [
-    "time",
-    11
-   ]
-  ],
   "variables": {
    "[e__A]": {
     "dims": [
@@ -722,6 +674,54 @@
      0.0
     ]
    }
+  },
+  "order": {
+   "coords": [
+    "time"
+   ],
+   "variables": [
+    "[e__A]",
+    "v1"
+   ]
+  },
+  "attrs": {
+   "dims": [],
+   "units": {
+    "time": "second",
+    "[e__A]": "mole/m^3",
+    "v1": "mol/s"
+   },
+   "scan": {
+    "type": "Scan",
+    "simulation": {
+     "type": "Simulation",
+     "time_unit": null,
+     "start": 0.0,
+     "end": 10,
+     "preinit_changes": {},
+     "changes": [],
+     "presimulation": null,
+     "times": null,
+     "steps": 10,
+     "time_shift": 0.0
+    },
+    "dimensions": []
+   },
+   "engine": "core",
+   "integrator_settings": {
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "relative_tolerance": 1e-10
+   },
+   "changes": []
   }
- }
+ },
+ "error": null,
+ "repr": "ScanResult(time: 11; [e__A], v1)"
 }

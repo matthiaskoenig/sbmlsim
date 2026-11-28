@@ -1,211 +1,180 @@
 {
  "case": "time_shift",
- "core_version": "0.41.0",
+ "model": "Koenig_demo_14.xml",
+ "core_version": "0.40.0",
  "description": {
-  "compiler": "sbmlsim-compiler 0.41.0",
   "contract": "model/2",
-  "events": [],
+  "compiler": "sbmlsim-compiler 0.40.0",
   "id": "Koenig_demo_14",
-  "jacobian": {
-   "analytic": {
-    "col_ptr": [
-     0,
-     4,
-     8,
-     12,
-     14,
-     16,
-     18
-    ],
-    "n": 6,
-    "row_idx": [
-     0,
-     1,
-     2,
-     3,
-     0,
-     1,
-     2,
-     4,
-     0,
-     1,
-     2,
-     5,
-     0,
-     3,
-     1,
-     4,
-     2,
-     5
-    ]
+  "states": [
+   {
+    "id": "c__A",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "c__B",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "c__C",
+    "kind": {
+     "species": {
+      "compartment": "c",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "e__A",
+    "kind": {
+     "species": {
+      "compartment": "e",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "e__B",
+    "kind": {
+     "species": {
+      "compartment": "e",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
+   },
+   {
+    "id": "e__C",
+    "kind": {
+     "species": {
+      "compartment": "e",
+      "has_only_substance_units": false,
+      "stores_concentration": false
+     }
+    },
+    "initial": 0.0,
+    "settable": true
    }
-  },
-  "jacobian_p": {
-   "col_ptr": [
-    0,
-    6,
-    12,
-    12,
-    18,
-    20,
-    24,
-    26,
-    28,
-    30,
-    32,
-    34,
-    36,
-    38,
-    40,
-    42,
-    44
-   ],
-   "row_idx": [
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    0,
-    3,
-    0,
-    1,
-    2,
-    3,
-    1,
-    4,
-    1,
-    4,
-    2,
-    5,
-    2,
-    5,
-    0,
-    1,
-    0,
-    1,
-    0,
-    2,
-    0,
-    2,
-    1,
-    2,
-    1,
-    2
-   ],
-   "rows": 6
-  },
-  "n_constants": 58,
-  "n_discontinuity_roots": 0,
-  "n_roots": 0,
+  ],
   "parameters": [
    {
     "id": "e",
-    "initial": 1e-06,
     "kind": "compartment",
+    "initial": 1e-06,
     "settable": true
    },
    {
     "id": "c",
-    "initial": 1e-06,
     "kind": "compartment",
+    "initial": 1e-06,
     "settable": true
    },
    {
     "id": "m",
-    "initial": 1.0,
     "kind": "compartment",
+    "initial": 1.0,
     "settable": true
    },
    {
     "id": "scale_f",
-    "initial": 1e-06,
     "kind": "parameter",
+    "initial": 1e-06,
     "settable": true
    },
    {
     "id": "Vmax_bA",
-    "initial": 5.0,
     "kind": "parameter",
+    "initial": 5.0,
     "settable": true
    },
    {
     "id": "Km_A",
-    "initial": 1.0,
     "kind": "parameter",
+    "initial": 1.0,
     "settable": true
    },
    {
     "id": "Vmax_bB",
-    "initial": 2.0,
     "kind": "parameter",
+    "initial": 2.0,
     "settable": true
    },
    {
     "id": "Km_B",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Vmax_bC",
-    "initial": 2.0,
     "kind": "parameter",
+    "initial": 2.0,
     "settable": true
    },
    {
     "id": "Km_C",
-    "initial": 3.0,
     "kind": "parameter",
+    "initial": 3.0,
     "settable": true
    },
    {
     "id": "Vmax_v1",
-    "initial": 1.0,
     "kind": "parameter",
+    "initial": 1.0,
     "settable": true
    },
    {
     "id": "Keq_v1",
-    "initial": 10.0,
     "kind": "parameter",
+    "initial": 10.0,
     "settable": true
    },
    {
     "id": "Vmax_v2",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Vmax_v3",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Vmax_v4",
-    "initial": 0.5,
     "kind": "parameter",
+    "initial": 0.5,
     "settable": true
    },
    {
     "id": "Keq_v4",
-    "initial": 2.0,
     "kind": "parameter",
+    "initial": 2.0,
     "settable": true
    }
   ],
@@ -351,80 +320,112 @@
     "index": 34
    }
   ],
-  "states": [
-   {
-    "id": "c__A",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "c__B",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "c__C",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "c",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "e__A",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "e",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "e__B",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "e",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
-   },
-   {
-    "id": "e__C",
-    "initial": 0.0,
-    "kind": {
-     "species": {
-      "compartment": "e",
-      "has_only_substance_units": false,
-      "stores_concentration": false
-     }
-    },
-    "settable": true
+  "jacobian": {
+   "analytic": {
+    "n": 6,
+    "col_ptr": [
+     0,
+     4,
+     8,
+     12,
+     14,
+     16,
+     18
+    ],
+    "row_idx": [
+     0,
+     1,
+     2,
+     3,
+     0,
+     1,
+     2,
+     4,
+     0,
+     1,
+     2,
+     5,
+     0,
+     3,
+     1,
+     4,
+     2,
+     5
+    ]
    }
-  ],
+  },
+  "jacobian_p": {
+   "rows": 6,
+   "col_ptr": [
+    0,
+    6,
+    12,
+    12,
+    18,
+    20,
+    24,
+    26,
+    28,
+    30,
+    32,
+    34,
+    36,
+    38,
+    40,
+    42,
+    44
+   ],
+   "row_idx": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    0,
+    3,
+    0,
+    1,
+    2,
+    3,
+    1,
+    4,
+    1,
+    4,
+    2,
+    5,
+    2,
+    5,
+    0,
+    1,
+    0,
+    1,
+    0,
+    2,
+    0,
+    2,
+    1,
+    2,
+    1,
+    2
+   ]
+  },
+  "events": [],
+  "n_roots": 0,
+  "n_discontinuity_roots": 0,
+  "n_constants": 58,
   "units": {
    "Keq_v1": "dimensionless",
    "Keq_v4": "dimensionless",
@@ -463,11 +464,92 @@
    "v4": "mole/second"
   }
  },
+ "request": {
+  "contract": "scan/1",
+  "scan": {
+   "type": "Scan",
+   "simulation": {
+    "type": "Simulation",
+    "time_unit": null,
+    "start": 0.0,
+    "end": 10,
+    "preinit_changes": {},
+    "changes": [],
+    "presimulation": null,
+    "times": null,
+    "steps": 10,
+    "time_shift": 100
+   },
+   "dimensions": []
+  },
+  "observables": [],
+  "keep": null,
+  "time": null,
+  "on_error": "raise",
+  "points": null,
+  "settings": {
+   "relative_tolerance": 1e-10,
+   "maximum_num_steps": 20000,
+   "maximum_time_step": 0.0,
+   "initial_time_step": 0.0,
+   "stiff": true,
+   "linear_solver": "auto",
+   "jacobian": "auto",
+   "absolute_tolerance": {
+    "per_state": [
+     1e-16,
+     1e-16,
+     1e-16,
+     1e-16,
+     1e-16,
+     1e-16
+    ]
+   }
+  },
+  "selections": [
+   "time",
+   "c__A",
+   "c__B",
+   "c__C",
+   "e__A",
+   "e__B",
+   "e__C",
+   "scale_f",
+   "Vmax_bA",
+   "Km_A",
+   "Vmax_bB",
+   "Km_B",
+   "Vmax_bC",
+   "Km_C",
+   "Vmax_v1",
+   "Keq_v1",
+   "Vmax_v2",
+   "Vmax_v3",
+   "Vmax_v4",
+   "Keq_v4",
+   "bA",
+   "bB",
+   "bC",
+   "v1",
+   "v2",
+   "v3",
+   "v4",
+   "e",
+   "c",
+   "m",
+   "[c__A]",
+   "[c__B]",
+   "[c__C]",
+   "[e__A]",
+   "[e__B]",
+   "[e__C]"
+  ]
+ },
  "engine_rounds": [
   [
    {
-    "changes": [],
     "contract": "simulation/1",
+    "start": 0.0,
     "end": 10.0,
     "output": {
      "times": [
@@ -485,6 +567,9 @@
      ]
     },
     "preinit": [],
+    "changes": [],
+    "steady_state": null,
+    "steady_state_after": null,
     "selections": [
      "time",
      "c__A",
@@ -524,6 +609,13 @@
      "[e__C]"
     ],
     "settings": {
+     "relative_tolerance": 1e-10,
+     "maximum_num_steps": 20000,
+     "maximum_time_step": 0.0,
+     "initial_time_step": 0.0,
+     "stiff": true,
+     "linear_solver": "auto",
+     "jacobian": "auto",
      "absolute_tolerance": {
       "per_state": [
        1e-16,
@@ -533,182 +625,24 @@
        1e-16,
        1e-16
       ]
-     },
-     "initial_time_step": 0.0,
-     "jacobian": "auto",
-     "linear_solver": "auto",
-     "maximum_num_steps": 20000,
-     "maximum_time_step": 0.0,
-     "relative_tolerance": 1e-10,
-     "stiff": true
-    },
-    "start": 0.0,
-    "steady_state": null,
-    "steady_state_after": null
+     }
+    }
    }
   ]
  ],
- "error": null,
- "model": "Koenig_demo_14.xml",
- "repr": "ScanResult(time: 11; c__A, c__B, c__C, e__A, e__B, e__C, scale_f, Vmax_bA, ... (35 variables))",
- "request": {
-  "contract": "scan/1",
-  "keep": null,
-  "observables": [],
-  "on_error": "raise",
-  "points": null,
-  "scan": {
-   "dimensions": [],
-   "simulation": {
-    "changes": [],
-    "end": 10,
-    "preinit_changes": {},
-    "presimulation": null,
-    "start": 0.0,
-    "steps": 10,
-    "time_shift": 100,
-    "time_unit": null,
-    "times": null,
-    "type": "Simulation"
-   },
-   "type": "Scan"
-  },
-  "selections": [
-   "time",
-   "c__A",
-   "c__B",
-   "c__C",
-   "e__A",
-   "e__B",
-   "e__C",
-   "scale_f",
-   "Vmax_bA",
-   "Km_A",
-   "Vmax_bB",
-   "Km_B",
-   "Vmax_bC",
-   "Km_C",
-   "Vmax_v1",
-   "Keq_v1",
-   "Vmax_v2",
-   "Vmax_v3",
-   "Vmax_v4",
-   "Keq_v4",
-   "bA",
-   "bB",
-   "bC",
-   "v1",
-   "v2",
-   "v3",
-   "v4",
-   "e",
-   "c",
-   "m",
-   "[c__A]",
-   "[c__B]",
-   "[c__C]",
-   "[e__A]",
-   "[e__B]",
-   "[e__C]"
-  ],
-  "settings": {
-   "absolute_tolerance": {
-    "per_state": [
-     1e-16,
-     1e-16,
-     1e-16,
-     1e-16,
-     1e-16,
-     1e-16
-    ]
-   },
-   "initial_time_step": 0.0,
-   "jacobian": "auto",
-   "linear_solver": "auto",
-   "maximum_num_steps": 20000,
-   "maximum_time_step": 0.0,
-   "relative_tolerance": 1e-10,
-   "stiff": true
-  },
-  "time": null
- },
  "result": {
-  "attrs": {
-   "changes": [],
-   "dims": [],
-   "engine": "core",
-   "integrator_settings": {
-    "absolute_tolerance": {
-     "amount": 1e-10,
-     "concentration": 1e-10,
-     "ids": {},
-     "other": 1e-10,
-     "relative": null,
-     "scales": {}
-    },
-    "relative_tolerance": 1e-10
-   },
-   "scan": {
-    "dimensions": [],
-    "simulation": {
-     "changes": [],
-     "end": 10,
-     "preinit_changes": {},
-     "presimulation": null,
-     "start": 0.0,
-     "steps": 10,
-     "time_shift": 100,
-     "time_unit": null,
-     "times": null,
-     "type": "Simulation"
-    },
-    "type": "Scan"
-   },
-   "units": {
-    "Keq_v1": "dimensionless",
-    "Keq_v4": "dimensionless",
-    "Km_A": "mol/m^3",
-    "Km_B": "mol/m^3",
-    "Km_C": "mol/m^3",
-    "Vmax_bA": "mol/s",
-    "Vmax_bB": "mol/s",
-    "Vmax_bC": "mol/s",
-    "Vmax_v1": "mol/s",
-    "Vmax_v2": "mol/s",
-    "Vmax_v3": "mol/s",
-    "Vmax_v4": "mol/s",
-    "[c__A]": "mole/m^3",
-    "[c__B]": "mole/m^3",
-    "[c__C]": "mole/m^3",
-    "[e__A]": "mole/m^3",
-    "[e__B]": "mole/m^3",
-    "[e__C]": "mole/m^3",
-    "bA": "mol/s",
-    "bB": "mol/s",
-    "bC": "mol/s",
-    "c": "m^3",
-    "c__A": "mole",
-    "c__B": "mole",
-    "c__C": "mole",
-    "e": "m^3",
-    "e__A": "mole",
-    "e__B": "mole",
-    "e__C": "mole",
-    "m": "m^2",
-    "scale_f": "dimensionless",
-    "time": "second",
-    "v1": "mol/s",
-    "v2": "mol/s",
-    "v3": "mol/s",
-    "v4": "mol/s"
-   }
-  },
+  "sizes": [
+   [
+    "time",
+    11
+   ]
+  ],
+  "dims": [],
   "coords": {
    "time": {
     "dims": [
      "time"
     ],
-    "unit": "second",
     "values": [
      100.0,
      101.0,
@@ -721,60 +655,144 @@
      108.0,
      109.0,
      110.0
-    ]
+    ],
+    "unit": "second"
    }
   },
-  "dims": [],
-  "order": {
-   "coords": [
-    "time"
-   ],
-   "variables": [
-    "c__A",
-    "c__B",
-    "c__C",
-    "e__A",
-    "e__B",
-    "e__C",
-    "scale_f",
-    "Vmax_bA",
-    "Km_A",
-    "Vmax_bB",
-    "Km_B",
-    "Vmax_bC",
-    "Km_C",
-    "Vmax_v1",
-    "Keq_v1",
-    "Vmax_v2",
-    "Vmax_v3",
-    "Vmax_v4",
-    "Keq_v4",
-    "bA",
-    "bB",
-    "bC",
-    "v1",
-    "v2",
-    "v3",
-    "v4",
-    "e",
-    "c",
-    "m",
-    "[c__A]",
-    "[c__B]",
-    "[c__C]",
-    "[e__A]",
-    "[e__B]",
-    "[e__C]"
-   ]
-  },
-  "sizes": [
-   [
-    "time",
-    11
-   ]
-  ],
   "variables": {
-   "Keq_v1": {
+   "c__A": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mole",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "c__B": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mole",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "c__C": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mole",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "e__A": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mole",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "e__B": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mole",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "e__C": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mole",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "scale_f": {
     "dims": [
      "time"
     ],
@@ -783,105 +801,17 @@
     ],
     "unit": "dimensionless",
     "values": [
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0,
-     10.0
-    ]
-   },
-   "Keq_v4": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "dimensionless",
-    "values": [
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0,
-     2.0
-    ]
-   },
-   "Km_A": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/m^3",
-    "values": [
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ]
-   },
-   "Km_B": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/m^3",
-    "values": [
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5,
-     0.5
-    ]
-   },
-   "Km_C": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/m^3",
-    "values": [
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0,
-     3.0
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06
     ]
    },
    "Vmax_bA": {
@@ -906,6 +836,28 @@
      5.0
     ]
    },
+   "Km_A": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/m^3",
+    "values": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ]
+   },
    "Vmax_bB": {
     "dims": [
      "time"
@@ -926,6 +878,28 @@
      2.0,
      2.0,
      2.0
+    ]
+   },
+   "Km_B": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/m^3",
+    "values": [
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5,
+     0.5
     ]
    },
    "Vmax_bC": {
@@ -950,6 +924,28 @@
      2.0
     ]
    },
+   "Km_C": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/m^3",
+    "values": [
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0,
+     3.0
+    ]
+   },
    "Vmax_v1": {
     "dims": [
      "time"
@@ -970,6 +966,28 @@
      1.0,
      1.0,
      1.0
+    ]
+   },
+   "Keq_v1": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "dimensionless",
+    "values": [
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0,
+     10.0
     ]
    },
    "Vmax_v2": {
@@ -1036,6 +1054,248 @@
      0.5,
      0.5,
      0.5
+    ]
+   },
+   "Keq_v4": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "dimensionless",
+    "values": [
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0,
+     2.0
+    ]
+   },
+   "bA": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "bB": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "bC": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "v1": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "v2": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "v3": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "v4": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "mol/s",
+    "values": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "e": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "m^3",
+    "values": [
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06
+    ]
+   },
+   "c": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "m^3",
+    "values": [
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06,
+     1e-06
+    ]
+   },
+   "m": {
+    "dims": [
+     "time"
+    ],
+    "shape": [
+     11
+    ],
+    "unit": "m^2",
+    "values": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0
     ]
    },
    "[c__A]": {
@@ -1169,381 +1429,121 @@
      0.0,
      0.0
     ]
-   },
-   "bA": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "bB": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "bC": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "c": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "m^3",
-    "values": [
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06
-    ]
-   },
-   "c__A": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mole",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "c__B": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mole",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "c__C": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mole",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "e": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "m^3",
-    "values": [
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06
-    ]
-   },
-   "e__A": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mole",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "e__B": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mole",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "e__C": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mole",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "m": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "m^2",
-    "values": [
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0,
-     1.0
-    ]
-   },
-   "scale_f": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "dimensionless",
-    "values": [
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06,
-     1e-06
-    ]
-   },
-   "v1": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "v2": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "v3": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
-   },
-   "v4": {
-    "dims": [
-     "time"
-    ],
-    "shape": [
-     11
-    ],
-    "unit": "mol/s",
-    "values": [
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0,
-     0.0
-    ]
    }
+  },
+  "order": {
+   "coords": [
+    "time"
+   ],
+   "variables": [
+    "c__A",
+    "c__B",
+    "c__C",
+    "e__A",
+    "e__B",
+    "e__C",
+    "scale_f",
+    "Vmax_bA",
+    "Km_A",
+    "Vmax_bB",
+    "Km_B",
+    "Vmax_bC",
+    "Km_C",
+    "Vmax_v1",
+    "Keq_v1",
+    "Vmax_v2",
+    "Vmax_v3",
+    "Vmax_v4",
+    "Keq_v4",
+    "bA",
+    "bB",
+    "bC",
+    "v1",
+    "v2",
+    "v3",
+    "v4",
+    "e",
+    "c",
+    "m",
+    "[c__A]",
+    "[c__B]",
+    "[c__C]",
+    "[e__A]",
+    "[e__B]",
+    "[e__C]"
+   ]
+  },
+  "attrs": {
+   "dims": [],
+   "units": {
+    "time": "second",
+    "c__A": "mole",
+    "c__B": "mole",
+    "c__C": "mole",
+    "e__A": "mole",
+    "e__B": "mole",
+    "e__C": "mole",
+    "scale_f": "dimensionless",
+    "Vmax_bA": "mol/s",
+    "Km_A": "mol/m^3",
+    "Vmax_bB": "mol/s",
+    "Km_B": "mol/m^3",
+    "Vmax_bC": "mol/s",
+    "Km_C": "mol/m^3",
+    "Vmax_v1": "mol/s",
+    "Keq_v1": "dimensionless",
+    "Vmax_v2": "mol/s",
+    "Vmax_v3": "mol/s",
+    "Vmax_v4": "mol/s",
+    "Keq_v4": "dimensionless",
+    "bA": "mol/s",
+    "bB": "mol/s",
+    "bC": "mol/s",
+    "v1": "mol/s",
+    "v2": "mol/s",
+    "v3": "mol/s",
+    "v4": "mol/s",
+    "e": "m^3",
+    "c": "m^3",
+    "m": "m^2",
+    "[c__A]": "mole/m^3",
+    "[c__B]": "mole/m^3",
+    "[c__C]": "mole/m^3",
+    "[e__A]": "mole/m^3",
+    "[e__B]": "mole/m^3",
+    "[e__C]": "mole/m^3"
+   },
+   "scan": {
+    "type": "Scan",
+    "simulation": {
+     "type": "Simulation",
+     "time_unit": null,
+     "start": 0.0,
+     "end": 10,
+     "preinit_changes": {},
+     "changes": [],
+     "presimulation": null,
+     "times": null,
+     "steps": 10,
+     "time_shift": 100
+    },
+    "dimensions": []
+   },
+   "engine": "core",
+   "integrator_settings": {
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "relative_tolerance": 1e-10
+   },
+   "changes": []
   }
- }
+ },
+ "error": null,
+ "repr": "ScanResult(time: 11; c__A, c__B, c__C, e__A, e__B, e__C, scale_f, Vmax_bA, ... (35 variables))"
 }

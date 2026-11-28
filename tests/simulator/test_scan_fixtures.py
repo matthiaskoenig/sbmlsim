@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from sbmlsim.simulation import PK
 from scripts import scan_fixtures
 
 FIXTURES = Path(__file__).parents[1] / "data" / "scan_fixtures"
@@ -77,3 +78,22 @@ def test_a_fixture_round_trips_every_float() -> None:
     ]
     value = 0.1 + 0.2
     assert json.loads(scan_fixtures.dumps([value]))[0] == value
+
+
+def test_a_fixture_keeps_the_order_of_the_mappings_of_its_request() -> None:
+    def request(case: str) -> dict:
+        text = (FIXTURES / f"{case}.json").read_text("utf-8")
+        return json.loads(text)["request"]
+
+    simulation = request("preinit")["scan"]["simulation"]
+    assert list(simulation["preinit_changes"]) == [
+        "Vmax_bA",
+        "Vmax_bB",
+        "Km_A",
+        "[e__A]",
+    ]
+    dimension = request("scan_simulations")["scan"]["dimensions"][0]
+    assert list(dimension["simulations"]) == ["short", "long"]
+    assert list(request("tutorial_scan")["observables"][1]) == list(
+        PK("pk", "cp", dose="PODOSE_hctz", route="oral").to_dict()
+    )
