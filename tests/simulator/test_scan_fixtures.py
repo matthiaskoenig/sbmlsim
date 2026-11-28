@@ -36,7 +36,7 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from sbmlsim.engine import import_core
 
     version = import_core().__version__
-    written = json.loads((FIXTURES / "steps_plain.json").read_text("utf-8"))
+    written = json.loads((FIXTURES / "steps_plain.json").read_text(encoding="utf-8"))
     if written["core_version"] != version:
         pytest.skip(
             f"the fixtures were written with sbmlsim-core "
@@ -51,8 +51,8 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.mark.parametrize("case", CASES)
 def test_fixtures_are_current(regenerated: Path, case: str) -> None:
-    committed = (FIXTURES / f"{case}.json").read_text("utf-8")
-    again = (regenerated / f"{case}.json").read_text("utf-8")
+    committed = (FIXTURES / f"{case}.json").read_text(encoding="utf-8")
+    again = (regenerated / f"{case}.json").read_text(encoding="utf-8")
     assert again == committed, f"the fixture '{case}' is stale, run `{COMMAND}`"
 
 
@@ -67,8 +67,8 @@ def test_the_models_are_current(regenerated: Path) -> None:
 
 
 def test_the_units_corpus_is_current(regenerated: Path) -> None:
-    committed = (FIXTURES.parent / "units_corpus.json").read_text("utf-8")
-    again = (regenerated / "units_corpus.json").read_text("utf-8")
+    committed = (FIXTURES.parent / "units_corpus.json").read_text(encoding="utf-8")
+    again = (regenerated / "units_corpus.json").read_text(encoding="utf-8")
     assert again == committed, f"the units corpus is stale, run `{COMMAND}`"
 
 
@@ -78,9 +78,11 @@ def test_the_model_units_are_current(regenerated: Path) -> None:
     again = sorted(p.name for p in (regenerated / "model_units").iterdir())
     assert again == committed, f"the model units are stale, run `{COMMAND}`"
     for name in committed:
-        assert (regenerated / "model_units" / name).read_text("utf-8") == (
+        assert (regenerated / "model_units" / name).read_text(encoding="utf-8") == (
             committed_dir / name
-        ).read_text("utf-8"), f"the model units '{name}' are stale, run `{COMMAND}`"
+        ).read_text(encoding="utf-8"), (
+            f"the model units '{name}' are stale, run `{COMMAND}`"
+        )
 
 
 def test_a_fixture_round_trips_every_float() -> None:
@@ -95,7 +97,7 @@ def test_a_fixture_round_trips_every_float() -> None:
 
 def test_a_fixture_keeps_the_order_of_the_mappings_of_its_request() -> None:
     def request(case: str) -> dict:
-        text = (FIXTURES / f"{case}.json").read_text("utf-8")
+        text = (FIXTURES / f"{case}.json").read_text(encoding="utf-8")
         return json.loads(text)["request"]
 
     simulation = request("preinit")["scan"]["simulation"]

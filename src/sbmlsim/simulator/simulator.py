@@ -1,6 +1,11 @@
 """The simulator: simulations and scans of models, serially or in a pool.
 
-`Simulator.run(model, scan)` runs every point of a scan in four steps:
+A scan of the engine core is planned and run by sbmlsim-core, see
+`sbmlsim.simulator.scan_core`: the request `scan/1` of the scan goes to the
+planner of the bindings, which simulates its points on the threads of the
+engine in this process, and its answer becomes the `ScanResult` described
+here. `Simulator.run(model, scan)` of roadrunner, COPASI and AMICI runs every
+point of a scan in four steps:
 
 1. Compile: a plan per combination of the simulations and the models of the
    scan (one plan without a dimension of simulations or of models), with
@@ -13,10 +18,7 @@
    parent. The points are cut into chunks which share a plan, at most
    `ceil(n_points / (4 * n_workers))` and at most `MAX_CHUNK` points each,
    four per process so that a process which finishes early takes another
-   chunk. A chunk of sbmlsim-core is one batch, whose points the engine
-   spreads over its threads itself, so there the parallelism is inside the
-   chunk and a chunk holds every point `CORE_MAX_CHUNK` allows, the cap of
-   the tables of a batch.
+   chunk.
 3. Worker: a chunk applies the values of each point to its plan and runs it,
    see `sbmlsim.simulator.worker`; the same function runs serially in the
    calling process and in a worker of a pool of `sbmlsim.parallel`; the
@@ -53,12 +55,10 @@ every model it runs: a model of another engine is loaded
 again in the engine of the simulator, see
 `sbmlsim.model.model_sbml.load_model`, and a plan runs with the executor of
 the engine, see `sbmlsim.simulator.engines`. The engine is the attribute
-`engine` of the result. A run of sbmlsim-core runs no chunk in a pool: the
-engine simulates the points of a chunk as one batch on threads of its own, so
-such a run has one python worker and the threads of
-`core_threads(n_workers, n_points)` (`_workers`,
-`sbmlsim.simulator.worker._run_chunk_core`), and its result does not depend on
-them either. A feature the engine does not simulate raises its
+`engine` of the result. A run of sbmlsim-core starts no pool: the planner
+runs its points on the threads of `scan_core.core_threads(n_workers,
+n_points)` in one python process, and its result does not depend on them
+either. A feature the engine does not simulate raises its
 `NotImplementedError`, also with `on_error="flag"`, when the scan is compiled,
 before a point runs or a pool starts, see
 `sbmlsim.simulator.engines.check_plan`. A result of COPASI depends on the
@@ -132,7 +132,6 @@ from sbmlsim.simulator.worker import (
     OnError,
     ScanPointError,
     SharedChunkResult,
-    core_threads,
     point_plan,
     run_chunk,
     run_chunk_in_worker,
@@ -143,11 +142,6 @@ logger = logging.getLogger(__name__)
 
 #: the most points of a chunk
 MAX_CHUNK: int = 1000
-
-#: the most points of a chunk of sbmlsim-core, which simulates them as one
-#: batch and holds the table of every point of it until the point is read, see
-#: `sbmlsim.simulator.worker._run_chunk_core`
-CORE_MAX_CHUNK: int = 250
 
 #: a model the simulator runs: a loaded model, its description or its path
 ModelLike = SBMLModel | AbstractModel | str | Path
@@ -180,9 +174,9 @@ class Simulator:
                 `None` uses every CPU for a scan of
                 `sbmlsim.parallel.POOL_THRESHOLD` points or more and runs a
                 smaller one serially. A run of sbmlsim-core has one
-                process and counts them as the threads of the batches of its
-                chunks instead, `None` every CPU for a scan of any size, see
-                `_workers`.
+                process and counts them as the threads of the engine instead,
+                `None` every CPU for a scan of any size, see
+                `sbmlsim.simulator.scan_core.core_threads`.
             engine: the engine or its name, `roadrunner`, `copasi`, `amici`
                 or `core`.
             **integrator_settings: the settings of the integrator by their
@@ -279,7 +273,12 @@ class Simulator:
         """Run one simulation with the selections of the model.
 
         The native solution of one simulation, which the fit and the test
-        suites use; a scan is `run`.
+        suites use; a scan is `run`. It runs on the executor of the engine,
+        also for the engine core, whose scans the planner of sbmlsim-core
+        runs: the executor raises the error of its cause (a `RuntimeError`,
+        a `SteadyStateError`, the deadline of the runtime) and keeps a later
+        column `time` of a model with an entity `time` (case 01820), which
+        the result of a scan has no column for.
 
         Raises:
             ValueError: if the simulation does not fit the model.
@@ -432,79 +431,107 @@ class Simulator:
             raise ValueError(f"'on_error' is 'raise' or 'flag', not '{on_error}'.")
         scan = Scan.of(scan)
         block = _block(points, scan.size)
+        if self.engine is Engine.CORE:
+            return self._run_core(
+                model,
+                scan,
+                observables,
+                time,
+                keep,
+                on_error,
+                progress,
+                block if points is not None else None,
+            )
         compiled = self._compile(model, scan, time, observables, keep)
-        # a process of a pool counts itself among the ones which run threads
-        # while the engine core runs the batches of the scan, which share the
-        # CPUs the processes in python leave (`parallel.worker_cores`)
-        with (
-            parallel.threads()
-            if self.engine is Engine.CORE
-            else contextlib.nullcontext()
-        ):
-            workers, threads = self._workers(len(block))
-            # the chunks of the processes of the run, and of the batches of a run
-            # of sbmlsim-core, which is one python process: a chunk of it is
-            # one batch which the engine spreads over its threads itself, so the
-            # parallelism of such a run is inside its chunk and the chunk takes
-            # every point the cap of a batch allows, where the four chunks per
-            # process of a pool would hand the engine a quarter of the points at
-            # a time and run its threads that full (the eight points of the large
-            # model of `docs/benchmarks.md` on eight threads take 0.13 s in one
-            # batch against 0.27 s in four, and 64 points of HCTZ 12 ms in one
-            # batch, 13 ms in four and 31 ms in chunks of two, the same numbers
-            # bitwise in each case); a wide chunk of the engine buys that with the
-            # tables of its points, which `CORE_MAX_CHUNK` bounds, see
-            # `sbmlsim.simulator.worker`
-            batched = self.engine is Engine.CORE
-            most = CORE_MAX_CHUNK if batched else MAX_CHUNK
-            chunks = compiled.chunks(workers, on_error, block, most, batched=batched)
-            # the points which run at once, the processes or the threads
-            at_once = max(workers, threads)
-            show = at_once > 1 if progress is None else progress
-            assembly = _Assembly(compiled, block)
-            done = 0
-            with contextlib.ExitStack() as stack:
-                # `False` reports nothing, also to a reporter of the context, e.g.
-                # of a run of experiments without progress; a scan which is asked
-                # for its progress and has no reporter renders its own
-                if progress is False:
-                    stack.enter_context(progress_reporter(None))
-                elif show and current_progress_reporter() is None:
-                    stack.enter_context(progress_reporter(resolve_progress("auto")))
-                # a simulation is a scan of one point, which reports nothing
-                scanned = (
-                    stack.enter_context(
-                        progress_activity("scan", total=len(block), workers=at_once)
-                    )
-                    if len(block) > 1
-                    else None
+        workers = parallel.resolve_workers(self.n_workers, len(block))
+        chunks = compiled.chunks(workers, on_error, block)
+        show = workers > 1 if progress is None else progress
+        assembly = _Assembly(compiled, block)
+        done = 0
+        with contextlib.ExitStack() as stack:
+            # `False` reports nothing, also to a reporter of the context, e.g.
+            # of a run of experiments without progress; a scan which is asked
+            # for its progress and has no reporter renders its own
+            if progress is False:
+                stack.enter_context(progress_reporter(None))
+            elif show and current_progress_reporter() is None:
+                stack.enter_context(progress_reporter(resolve_progress("auto")))
+            # a simulation is a scan of one point, which reports nothing
+            scanned = (
+                stack.enter_context(
+                    progress_activity("scan", total=len(block), workers=workers)
+                )
+                if len(block) > 1
+                else None
+            )
+
+            def collect(result: ChunkResult, in_place: bool = False) -> None:
+                nonlocal done
+                assembly.add(result, in_place)
+                if scanned is not None:
+                    scanned.advance(len(result.indices))
+                done += len(result.indices)
+                emit(
+                    "scan.chunk",
+                    points=len(result.indices),
+                    done=done,
+                    total=len(block),
                 )
 
-                def collect(result: ChunkResult, in_place: bool = False) -> None:
-                    nonlocal done
-                    assembly.add(result, in_place)
-                    if scanned is not None:
-                        scanned.advance(len(result.indices))
-                    done += len(result.indices)
-                    emit(
-                        "scan.chunk",
-                        points=len(result.indices),
-                        done=done,
-                        total=len(block),
-                    )
-
-                if workers == 1:
-                    self._run_serial(
-                        compiled, chunks, collect, threads, assembly.destination
-                    )
-                else:
-                    self._run_pool(compiled, chunks, workers, collect)
+            if workers == 1:
+                self._run_serial(compiled, chunks, collect, assembly.destination)
+            else:
+                self._run_pool(compiled, chunks, workers, collect)
         return compiled.assemble(
             assembly,
             on_error,
             self.integrator_settings,
             self.engine,
             block if points is not None else None,
+        )
+
+    def _run_core(
+        self,
+        model: ModelLike | None,
+        scan: Scan,
+        observables: Sequence[Observable] | None,
+        time: ArrayLike | Quantity | None,
+        keep: Sequence[str] | None,
+        on_error: OnError,
+        progress: bool | None,
+        points: range | None,
+    ) -> ScanResult:
+        """Run a scan of the engine core through the planner of sbmlsim-core.
+
+        See `sbmlsim.simulator.scan_core.run_core`; the arguments are the ones
+        of `run`, `points` checked.
+        """
+        from sbmlsim.simulator.engines import core_model
+        from sbmlsim.simulator.scan_core import run_core
+
+        models, _ = self._models(model, scan)
+        dimension = scan.dimension(DimensionKind.MODELS)
+        keyed = (
+            None
+            if dimension is None
+            else {
+                key: core_model(m)
+                for key, m in zip(dimension.models, models, strict=True)
+            }
+        )
+        return run_core(
+            core_model(models[0]),
+            scan,
+            observables,
+            time=time,
+            keep=keep,
+            on_error=on_error,
+            points=points,
+            n_points=scan.size if points is None else len(points),
+            n_workers=self.n_workers,
+            progress=progress,
+            integrator_settings=settings_record(self.integrator_settings),
+            models=keyed,
         )
 
     def _models(
@@ -648,34 +675,11 @@ class Simulator:
             observables=tuple(observables or ()),
         )
 
-    def _workers(self, n_points: int) -> tuple[int, int]:
-        """Get the processes and the engine threads the points of a run share.
-
-        A run of sbmlsim-core runs the points of a chunk as one batch on
-        the threads of the engine inside this process, see
-        `sbmlsim.simulator.worker._run_chunk_core`: it has one python worker
-        and the threads a run of another engine has processes, which is what
-        `n_workers` says. Every other engine runs its points one after the
-        other in the processes of the run.
-
-        Args:
-            n_points: the points of the run, which `n_workers=None` resolves
-                against.
-
-        Returns:
-            The processes of the run and the threads of a batch of a chunk,
-            one of which is always `1`.
-        """
-        if self.engine is Engine.CORE:
-            return 1, core_threads(self.n_workers, n_points)
-        return parallel.resolve_workers(self.n_workers, n_points), 1
-
     def _run_serial(
         self,
         compiled: _Compiled,
         chunks: Sequence[Chunk],
         collect: Callable[[ChunkResult, bool], None],
-        threads: int,
         destination: Callable[[np.ndarray], np.ndarray | None],
     ) -> None:
         """Run the chunks in the calling process, each result to `collect`.
@@ -697,8 +701,6 @@ class Simulator:
             chunks: the points, in the order of their first point.
             collect: what the result of a chunk goes to, with whether the
                 chunk wrote its values into the cube itself.
-            threads: the threads of sbmlsim-core a chunk of a model of
-                that engine is batched on, see `_workers`.
             destination: where a chunk may write its values, `None` for one
                 which keeps them.
 
@@ -712,7 +714,7 @@ class Simulator:
                 break
             out = destination(chunk.indices)
             try:
-                result = run_chunk(chunk, compiled.models[chunk.model], threads, out)
+                result = run_chunk(chunk, compiled.models[chunk.model], out)
             except ScanPointError as err:
                 failed = _first(failed, err)
                 continue
@@ -1091,8 +1093,6 @@ class _Compiled:
         on_error: OnError,
         block: range | None = None,
         most: int = MAX_CHUNK,
-        *,
-        batched: bool = False,
     ) -> list[Chunk]:
         """Cut the points of a block into chunks which share a plan, see the module.
 
@@ -1102,16 +1102,13 @@ class _Compiled:
             block: the flat indices of the points which run, `None` for the
                 whole scan; the sizes of the chunks follow its number of
                 points.
-            most: the most points of a chunk, `CORE_MAX_CHUNK` for a run of
-                sbmlsim-core.
-            batched: whether the points of a chunk run at once, which is a
-                run of sbmlsim-core, see `_chunk_size`.
+            most: the most points of a chunk.
 
         Returns:
             The chunks in the order of their first point.
         """
         block = range(self.size) if block is None else block
-        size = _chunk_size(len(block), workers, most, batched=batched)
+        size = _chunk_size(len(block), workers, most)
         # the positions of the points of the block only, a scan may have more
         # points than fit into memory
         positions = _positions(self.scan, block)
@@ -1518,34 +1515,20 @@ def _block(points: range | None, size: int) -> range:
     return points
 
 
-def _chunk_size(
-    n_points: int, workers: int, most: int = MAX_CHUNK, *, batched: bool = False
-) -> int:
+def _chunk_size(n_points: int, workers: int, most: int = MAX_CHUNK) -> int:
     """Get the most points of a chunk.
 
     Four chunks per worker, so that a worker which finishes early takes
     another one, of at most `most` points and of at least one.
 
-    A batched chunk, whose points run at once on the threads of the engine
-    core (`sbmlsim.simulator.worker._run_chunk_core`), takes every point
-    `most` allows instead: the parallelism of such a run is inside the chunk,
-    so the four chunks per worker of a pool would give the engine a quarter
-    of the points of the run at a time and run its threads that full, and the
-    batches of the chunks would run one after the other.
-
     Args:
         n_points: the points of the scan.
         workers: the number of processes of the run.
-        most: the most points of a chunk, `MAX_CHUNK` by default and
-            `CORE_MAX_CHUNK` for a run of sbmlsim-core.
-        batched: whether the points of a chunk run at once, a run of the
-            sbmlsim-core.
+        most: the most points of a chunk, `MAX_CHUNK` by default.
 
     Returns:
         The size of a chunk.
     """
-    if batched:
-        return max(1, min(most, n_points))
     return max(1, min(most, math.ceil(n_points / (4 * workers))))
 
 

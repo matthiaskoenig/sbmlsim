@@ -91,7 +91,6 @@ def test_the_selections_of_a_model() -> None:
     "selections", [["[A]", "time", "X"], ["[A]", "X", "time"], ["time", "[A]", "X"]]
 )
 def test_the_time_is_selected_once(
-    simulator: Simulator,
     model: RoadrunnerSBMLModel,
     selections: list[str],
     monkeypatch: pytest.MonkeyPatch,
@@ -107,17 +106,16 @@ def test_the_time_is_selected_once(
     def recording(
         chunk: Any,
         loaded: RoadrunnerSBMLModel,
-        threads: int = 1,
         out: Any = None,
     ) -> Any:
-        result = run_chunk(chunk, loaded, threads, out)
+        result = run_chunk(chunk, loaded, out)
         columns.append(chunk.selections)
         # the rows of the chunk, `(column, point, row)`
         assert result.values.shape[2] == 3
         return result
 
     monkeypatch.setattr(simulator_module, "run_chunk", recording)
-    res = simulator.run(model, Simulation(end=1, steps=2))
+    res = roadrunner_simulator(n_workers=1).run(model, Simulation(end=1, steps=2))
     assert columns == [("time", "[A]", "X")]
     assert res.variables == ["[A]", "X"]
 
@@ -643,7 +641,7 @@ def test_a_failing_point_prints_no_messages_of_sundials(
 
 
 def test_no_compile_per_point(
-    simulator: Simulator, model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
+    model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls: list[int] = []
     compile_simulation = simulator_module.compile_simulation
@@ -660,11 +658,11 @@ def test_no_compile_per_point(
             Dimension("b", values={"k2": [0.1, 0.2, 0.3]}, at=0.5),
         ],
     )
-    simulator.run(model, values)
+    roadrunner_simulator(n_workers=1).run(model, values)
     assert len(calls) == 1
     simulations = {"a": Simulation(end=1, steps=2), "b": Simulation(end=2, steps=2)}
     calls.clear()
-    simulator.run(
+    roadrunner_simulator(n_workers=1).run(
         model,
         Scan(
             Simulation(end=1),
@@ -736,8 +734,8 @@ def test_ragged_chunks_are_padded_to_the_longest(
 def test_the_chunks_share_a_plan_and_are_bounded(
     model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # the chunks of `run_chunk` are the ones of a run of roadrunner; the
-    # sbmlsim-core hands the requests of a chunk to the engine as one batch
+    # the chunks of `run_chunk` are the ones of a run of roadrunner; a scan
+    # of sbmlsim-core is planned by sbmlsim-core
     simulator = roadrunner_simulator(n_workers=1)
     sizes: list[tuple[int, int]] = []
     run_chunk = simulator_module.run_chunk
@@ -745,11 +743,10 @@ def test_the_chunks_share_a_plan_and_are_bounded(
     def recording(
         chunk: object,
         model: RoadrunnerSBMLModel,
-        threads: int = 1,
         out: object = None,
     ) -> object:
         sizes.append((id(chunk.plan), len(chunk.indices)))  # ty: ignore[missing-attribute]
-        return run_chunk(chunk, model, threads, out)  # ty: ignore[invalid-argument-type]
+        return run_chunk(chunk, model, out)  # ty: ignore[invalid-argument-type]
 
     monkeypatch.setattr(simulator_module, "run_chunk", recording)
     simulations = {"a": Simulation(end=1, steps=2), "b": Simulation(end=2, steps=2)}
@@ -1550,7 +1547,7 @@ def test_the_points_of_a_chunk_are_written_through_a_slice() -> None:
 
 
 def test_a_chunk_writes_into_the_cube_of_a_run_in_this_process(
-    simulator: Simulator, model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
+    model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A run in the calling process hands its chunks the cube to write into.
 
@@ -1560,8 +1557,8 @@ def test_a_chunk_writes_into_the_cube_of_a_run_in_this_process(
     taken: list[bool] = []
     run_chunk = simulator_module.run_chunk
 
-    def recording(chunk: Any, loaded: Any, threads: int = 1, out: Any = None) -> Any:
-        result = run_chunk(chunk, loaded, threads, out)
+    def recording(chunk: Any, loaded: Any, out: Any = None) -> Any:
+        result = run_chunk(chunk, loaded, out)
         taken.append(out is not None and result.values is out)
         return result
 
@@ -1570,7 +1567,7 @@ def test_a_chunk_writes_into_the_cube_of_a_run_in_this_process(
         Simulation(end=1, steps=2),
         [Dimension("d", values={"k1": [0.1, 0.2, 0.3]})],
     )
-    res = simulator.run(model, scan)
+    res = roadrunner_simulator(n_workers=1).run(model, scan)
     assert taken and all(taken)
     assert np.isfinite(res.ds["[A]"].values).all()
 
@@ -1607,7 +1604,7 @@ def _compiled_for_destination() -> Any:
     """Get a compiled scan of a grid, for the destination of an assembly."""
     model = RoadrunnerSBMLModel(source=sbml())
     model.set_selections(SEL)
-    simulator = Simulator(n_workers=1)
+    simulator = roadrunner_simulator(n_workers=1)
     loaded = simulator.load(model)
     scan = Scan(
         Simulation(end=1, steps=2),

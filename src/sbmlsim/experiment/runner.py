@@ -1151,7 +1151,7 @@ class _Job:
     integrator_settings: dict[str, IntegratorSetting] | None
     #: the workers of the simulator of the run, which the engine core runs the
     #: points of a scan in a worker on as threads, at most the share of the
-    #: worker of the CPUs (`sbmlsim.simulator.worker.core_threads`)
+    #: worker of the CPUs (`sbmlsim.simulator.scan_core.core_threads`)
     simulator_workers: int | None
     output_path: Path
     formats: list[str]

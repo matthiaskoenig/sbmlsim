@@ -2444,7 +2444,7 @@ def _scan_workers(
     `scan_workers` as given, else `n_workers`, the processes of the run; the
     engine core runs a scan on threads, which a process of a run of several
     workers takes from every CPU of the quota as its share
-    (`sbmlsim.simulator.worker.core_threads`): the processes of the run held
+    (`sbmlsim.simulator.scan_core.core_threads`): the processes of the run held
     the threads of every experiment to their number, also the last one, which
     ran on few threads while the other workers were done. A run of one
     process, every experiment in the calling process, gives it every CPU as

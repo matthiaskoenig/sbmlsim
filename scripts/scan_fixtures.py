@@ -80,8 +80,11 @@ units into `model_units/` of its parent, each with `<model>.xml`, the SBML the
 engine gets.
 
 The run is pinned to one worker: the requests do not depend on the threads of
-the engine, the chunks of the points do (`CORE_MAX_CHUNK`), and a run of one
-worker gives every chunk to one batch per plan.
+the engine. Since the planner of sbmlsim-core runs the scans of the engine
+core (`sbmlsim.simulator.scan_core`), the request is the one the package
+builds (`scan_request`) and the rounds of the engine are the batches the
+planner asks for (`recording`), so a fixture written again is a record of the
+planner, which the fixtures of the python path it replaced pinned.
 """
 
 from __future__ import annotations
@@ -100,6 +103,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+
+from sbmlsim.simulator.scan_core import jsonable
 
 if TYPE_CHECKING:
     from sbmlsim.simulator.worker import OnError
@@ -530,99 +535,56 @@ def cases() -> list[Case]:
     ]
 
 
-def jsonable(value: Any) -> Any:
-    """Get a value as JSON types, see the module for the floats.
-
-    Args:
-        value: the value, numbers, strings, sequences, mappings and arrays.
-
-    Returns:
-        The value of JSON types, a NaN `None` and an infinity `"inf"` or
-        `"-inf"`.
-
-    Raises:
-        TypeError: for a value of another type.
-    """
-    if value is None or isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, np.bool_):
-        return bool(value)
-    if isinstance(value, (int, np.integer)):
-        return int(value)
-    if isinstance(value, (float, np.floating)):
-        number = float(value)
-        if math.isnan(number):
-            return None
-        if math.isinf(number):
-            return "inf" if number > 0 else "-inf"
-        return number
-    if isinstance(value, np.ndarray):
-        return jsonable(value.tolist())
-    if isinstance(value, dict):
-        return {str(key): jsonable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [jsonable(item) for item in value]
-    raise TypeError(f"No JSON type for {type(value).__name__}: {value!r}")
-
-
 @contextmanager
 def recording() -> Generator[list[list[Any]]]:
     """Record the requests which reach the engine, see the module.
 
-    Yields:
-        The rounds, one list of requests per call of the engine.
-    """
-    from sbmlsim.model.model_core import CoreSBMLModel
+    The run of the planner (`sbmlsim_core.scan.run`) is replaced by the same
+    loop over the rounds of its planner (`sbmlsim_core.scan.Scan`) on a batch
+    executor of the model, whose rounds of simulations are recorded.
 
+    Yields:
+        The rounds, one list of requests per batch of the engine.
+    """
+    from sbmlsim.simulator import scan_core
+
+    planner = scan_core._planner()
+    run = planner.run
     rounds: list[list[Any]] = []
 
-    class Executor:
-        """A batch executor which records its batches."""
+    def recorded(
+        request: dict[str, Any],
+        model: Any,
+        *,
+        models: dict[str, Any] | None = None,
+        threads: int | None = None,
+        observe: Callable[[dict[str, Any]], Any] | None = None,
+        on_batch: Callable[[int, int], None] | None = None,
+    ) -> Any:
+        if models:
+            raise ValueError("The fixtures record no dimension of models.")
+        scan = planner.Scan(request, model)
+        with model.batch_executor(threads=threads) as executor:
+            while True:
+                kind, question = scan.ask()
+                if kind == "simulate":
+                    rounds.append(jsonable(list(question)))
+                    scan.tell(executor.simulate_many(question))
+                    if on_batch is not None:
+                        on_batch(*scan.progress)
+                elif kind == "observe":
+                    if observe is None:
+                        raise ValueError("The scan has observables of the host.")
+                    scan.tell_observed(observe(question))
+                else:
+                    break
+        return scan.result()
 
-        def __init__(self, executor: Any) -> None:
-            self.executor = executor
-
-        def simulate_many(self, requests: list[dict[str, Any]]) -> Any:
-            rounds.append(jsonable(list(requests)))
-            return self.executor.simulate_many(requests)
-
-    class Instance:
-        """An instance which records its requests."""
-
-        def __init__(self, instance: Any) -> None:
-            self.instance = instance
-
-        def simulate(self, request: dict[str, Any]) -> Any:
-            rounds.append([jsonable(request)])
-            return self.instance.simulate(request)
-
-    batch_executor = CoreSBMLModel.batch_executor
-    instance = CoreSBMLModel.instance
-
-    def recorded_executor(self: CoreSBMLModel, threads: int) -> Executor:
-        return Executor(batch_executor(self, threads))
-
-    def recorded_instance(self: CoreSBMLModel) -> Instance:
-        return Instance(instance(self))
-
-    CoreSBMLModel.batch_executor = recorded_executor
-    CoreSBMLModel.instance = recorded_instance
+    planner.run = recorded
     try:
         yield rounds
     finally:
-        CoreSBMLModel.batch_executor = batch_executor
-        CoreSBMLModel.instance = instance
-
-
-def _encoded_time(time: Any) -> Any:
-    """Get the grid of a run as JSON types, a quantity as its value and unit."""
-    from sbmlsim.units import Quantity
-
-    if time is None:
-        return None
-    if isinstance(time, Quantity):
-        return {"value": jsonable(np.asarray(time.magnitude)), "unit": str(time.units)}
-    return jsonable(np.asarray(time, dtype=float))
+        planner.run = run
 
 
 def result_dict(result: Any) -> dict[str, Any]:
@@ -675,8 +637,8 @@ def run_case(case: Case) -> tuple[dict[str, Any], Path]:
     """
     from sbmlsim.engine import import_core
     from sbmlsim.model import AbstractModel
-    from sbmlsim.simulation import Scan
     from sbmlsim.simulator import Simulator
+    from sbmlsim.simulator.scan_core import scan_request
 
     core = import_core()
     simulator = Simulator(engine="core", n_workers=1)
@@ -701,25 +663,20 @@ def run_case(case: Case) -> tuple[dict[str, Any], Path]:
             # the error of a failing case is its fixture
             result = None
             error = {"type": type(err).__name__, "message": str(err)}
-    settings = rounds[0][0]["settings"] if rounds else model.request_settings()
     fixture: dict[str, Any] = {
         "case": case.name,
         "model": case.model.name,
         "core_version": core.__version__,
         "description": jsonable(model.description),
-        "request": {
-            "contract": "scan/1",
-            "scan": jsonable(Scan.of(scan).to_dict()),
-            "observables": jsonable([o.to_dict() for o in observables]),
-            "keep": case.keep,
-            "time": _encoded_time(case.time),
-            "on_error": case.on_error,
-            "points": None
-            if case.points is None
-            else [case.points.start, case.points.stop],
-            "settings": jsonable(settings),
-            "selections": list(model.selections or []),
-        },
+        "request": scan_request(
+            model,
+            scan,
+            observables,
+            time=case.time,
+            keep=case.keep,
+            on_error=case.on_error,
+            points=case.points,
+        ),
         "engine_rounds": rounds,
         "result": None if result is None else result_dict(result),
         "error": error,

@@ -1,0 +1,171 @@
+"""The engine core runs a scan through the planner of sbmlsim-core.
+
+Every oracle fixture of `scripts/scan_fixtures.py` (written by the python path
+of the engine core before the planner replaced it) is run again through
+`Simulator(engine="core").run`: the request `scan/1` the package builds is
+the request of the fixture, and the result is the `ScanResult` of the fixture
+under the rule of the planner's own tests, the native values by their bits,
+the values interpolated onto a grid and the observables within 4 units in the
+last place, `NaN` equal to `NaN`, with the same names, dimensions,
+coordinates, units and attributes.
+"""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from sbmlsim.model import AbstractModel
+from sbmlsim.simulation import Scan
+from sbmlsim.simulator import Simulator
+from sbmlsim.simulator.simulator import ScanError
+from scripts import scan_fixtures
+
+pytest.importorskip("sbmlsim_core")
+
+FIXTURES = Path(__file__).parents[1] / "data" / "scan_fixtures"
+CASES = {case.name: case for case in scan_fixtures.cases()}
+#: the units in the last place a derived value (a grid, an observable) may differ by
+ULPS = 4.0
+
+
+def fixture(name: str) -> dict[str, Any]:
+    """Get the fixture of a case, its mappings in the order of their text."""
+    return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def _run(name: str) -> tuple[Any, Any, list[Any], Any]:
+    """Get the loaded model, the scan, the observables and the run of a case."""
+    case = CASES[name]
+    simulator = Simulator(engine="core", n_workers=1)
+    model = simulator.load(AbstractModel(case.model, selections=case.selections))
+    scan, observables = case.build()
+
+    def run() -> Any:
+        return simulator.run(
+            model,
+            scan,
+            observables,
+            time=case.time,
+            keep=case.keep,
+            on_error=case.on_error,
+            progress=False,
+            points=case.points,
+        )
+
+    return model, Scan.of(scan), observables, run
+
+
+def _numbers(values: list[Any]) -> np.ndarray:
+    """Get the numbers of a fixture: `null` is NaN, `"inf"` an infinity."""
+    return np.array(
+        [float("nan") if v is None else float(v) for v in values], dtype=np.float64
+    )
+
+
+def _ulps(a: Any, b: Any) -> float:
+    """Get the largest distance of two arrays in units in the last place."""
+    a = np.asarray(a, dtype=np.float64).ravel()
+    b = np.asarray(b, dtype=np.float64).ravel()
+    assert a.shape == b.shape
+    same = (a.view(np.uint64) == b.view(np.uint64)) | (np.isnan(a) & np.isnan(b))
+    with np.errstate(invalid="ignore", over="ignore"):
+        larger = np.maximum(np.abs(a), np.abs(b))
+        d = np.abs(a - b) / np.spacing(larger)
+    d[~(np.isfinite(a) & np.isfinite(b))] = np.inf
+    d[same] = 0.0
+    return float(d.max(initial=0.0))
+
+
+@pytest.mark.parametrize("name", sorted(CASES))
+def test_the_request_is_the_one_of_the_fixture(name: str) -> None:
+    from sbmlsim.simulator.scan_core import scan_request
+
+    case = CASES[name]
+    model, scan, observables, _ = _run(name)
+    request = scan_request(
+        model,
+        scan,
+        observables,
+        time=case.time,
+        keep=case.keep,
+        on_error=case.on_error,
+        points=case.points,
+    )
+    assert request == fixture(name)["request"]
+    assert list(request) == list(fixture(name)["request"])
+
+
+@pytest.mark.parametrize(
+    "name", sorted(n for n, case in CASES.items() if not case.fails)
+)
+def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
+    expected = fixture(name)
+    want = expected["result"]
+    _, _, observables, run = _run(name)
+    result = run()
+    ds = result.ds
+    assert [[str(d), int(n)] for d, n in ds.sizes.items()] == want["sizes"]
+    assert list(result.dims) == want["dims"]
+    assert [str(n) for n in ds.coords] == want["order"]["coords"]
+    assert [str(n) for n in ds.data_vars] == want["order"]["variables"]
+    assert scan_fixtures.jsonable(dict(ds.attrs)) == want["attrs"]
+    assert list(ds.attrs["units"]) == list(want["attrs"]["units"])
+    gridded = expected["request"]["time"] is not None
+    ids = [o.id for o in observables]
+
+    def derived(name: str) -> bool:
+        return gridded or any(name == i or name.startswith(f"{i}.") for i in ids)
+
+    for name, coord in ds.coords.items():
+        spec = want["coords"][str(name)]
+        assert [str(d) for d in coord.dims] == spec["dims"], name
+        values = coord.values.ravel()
+        if values.dtype.kind in "fiu":
+            assert _ulps(values, _numbers(spec["values"])) == 0.0, name
+            integers = all(type(v) is int for v in spec["values"])
+            assert (values.dtype.kind in "iu") == integers, name
+        else:
+            assert values.tolist() == spec["values"], name
+    for name, variable in ds.data_vars.items():
+        spec = want["variables"][str(name)]
+        assert [str(d) for d in variable.dims] == spec["dims"], name
+        assert list(variable.shape) == spec["shape"], name
+        got = np.asarray(variable.values, dtype=float)
+        limit = ULPS if derived(str(name)) else 0.0
+        assert _ulps(got, _numbers(spec["values"])) <= limit, name
+    assert repr(result) == expected["repr"]
+    if name == "tutorial_scan":
+        assert (
+            str(result["pk.cmax"].round(1).to_pandas())
+            == (expected["pandas"]["pk.cmax"])
+        )
+
+
+def test_a_failing_point_raises_the_error_of_the_fixture() -> None:
+    error = fixture("failing_point_raise")["error"]
+    _, _, _, run = _run("failing_point_raise")
+    with pytest.raises(ScanError) as info:
+        run()
+    assert type(info.value).__name__ == error["type"]
+    assert str(info.value) == error["message"]
+    assert info.value.__class__ is ScanError
+
+
+def test_the_run_goes_through_the_planner(monkeypatch: pytest.MonkeyPatch) -> None:
+    from sbmlsim.simulator import scan_core
+
+    planner = scan_core._planner()
+    run = planner.run
+    calls: list[dict[str, Any]] = []
+
+    def recorded(request: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        calls.append(request)
+        return run(request, *args, **kwargs)
+
+    monkeypatch.setattr(planner, "run", recorded)
+    _, _, _, case_run = _run("scan_2d_values")
+    case_run()
+    assert [c["contract"] for c in calls] == ["scan/1"]

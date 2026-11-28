@@ -30,7 +30,7 @@ from sbmlsim.simulation import (
     Simulation,
     SteadyState,
 )
-from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
+from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core, scan_core
 from sbmlsim.simulator.executor import SteadyStateError
 from sbmlsim.simulator.executor_core import (
     CONTRACT,
@@ -41,7 +41,8 @@ from sbmlsim.simulator.executor_core import (
     request_of,
 )
 from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent, compile_simulation
-from sbmlsim.simulator.worker import ModelSpec, core_threads
+from sbmlsim.simulator.scan_core import core_threads
+from sbmlsim.simulator.worker import ModelSpec
 from tests.simulator.models import (
     ALGEBRAIC,
     INDIRECT_VOLUME,
@@ -662,9 +663,9 @@ def test_a_relative_change_after_a_presimulation_matches_roadrunner(
 def test_a_scan_of_a_relative_change_matches_roadrunner() -> None:
     """The points of a scan of a relative change are folded, each with its own state.
 
-    A scan of the engine builds the request of every point of a chunk, see
-    `sbmlsim.simulator.worker._run_chunk_core`, so the folding of a change
-    runs on the plan of a point and not only on a single simulation.
+    The planner of sbmlsim-core folds the changes of every point of a scan,
+    see `sbmlsim.simulator.scan_core`, on the plan of the point and not only
+    on a single simulation.
     """
     source = sbml(DOSE_STATE)
     scan = Scan(
@@ -1223,11 +1224,27 @@ def test_a_small_scan_of_the_engine_core_runs_on_every_cpu(
     points of the HCTZ model over its draws ran 14.3 s on one thread.
     """
     monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
+    planner = scan_core._planner()
+    run = planner.run
+    threads: list[int | None] = []
+
+    def recorded(*args: object, **kwargs: object) -> object:
+        threads.append(kwargs["threads"])  # ty: ignore[invalid-argument-type]
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(planner, "run", recorded)
+    model = sbml(PROBE)
+
+    def scan(n: int) -> Scan:
+        values = np.linspace(0.5, 1.0, n)
+        return Scan(Simulation(end=1, steps=2), [Dimension("d", values={"k1": values})])
+
     simulator = Simulator(engine=Engine.CORE)
     assert simulator.n_workers is None
-    assert simulator._workers(parallel.POOL_THRESHOLD - 1) == (1, 20)
-    assert simulator._workers(5) == (1, 5)
-    assert Simulator(engine=Engine.CORE, n_workers=1)._workers(100) == (1, 1)
+    simulator.run(model, scan(parallel.POOL_THRESHOLD - 1))
+    simulator.run(model, scan(5))
+    Simulator(engine=Engine.CORE, n_workers=1).run(model, scan(100))
+    assert threads == [20, 5, 1]
 
 
 def test_an_algebraic_rule_is_solved_against_its_analytic_solution() -> None:
