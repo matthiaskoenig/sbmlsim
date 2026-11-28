@@ -21,7 +21,6 @@ from typing import Any, ClassVar
 
 import numpy as np
 import sympy
-from scipy import special
 
 
 class BackendKind(StrEnum):
@@ -174,8 +173,13 @@ class NumpyBackend(Backend):
         return np.sqrt(x)
 
     def erf(self, x: np.ndarray) -> np.ndarray:
-        """Calculate the error function."""
-        return special.erf(x)
+        """Calculate the error function, the one of sbmlsim-core, `scipy.special.erf`."""
+        from sbmlsim.engine import import_core
+
+        import_core()
+        from sbmlsim_core import stats
+
+        return np.asarray(stats.erf(x), dtype=float)
 
     def absolute(self, x: np.ndarray) -> np.ndarray:
         """Calculate the absolute value."""

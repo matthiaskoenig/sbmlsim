@@ -175,9 +175,12 @@ class _DoublePrinter(NumPyPrinter):
 
 def _factorial(x: Any) -> Any:
     """Get the factorial of SBML, the gamma function of `x + 1`."""
-    from scipy.special import gamma
+    from sbmlsim.engine import import_core
 
-    return gamma(np.asarray(x, dtype=float) + 1)
+    import_core()
+    from sbmlsim_core import stats
+
+    return stats.gamma(np.asarray(x, dtype=float) + 1)
 
 
 def math_formula(mathml: str) -> str:

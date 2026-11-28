@@ -574,6 +574,8 @@ def test_the_statistics_are_the_ones_of_sbmlsim_core(
     assert set(statistics) == set(expected)
     for key, value in expected.items():
         np.testing.assert_array_equal(statistics[key], value, err_msg=key)
+    # the variance of the residuals needs no decomposition and is the same
+    np.testing.assert_array_equal(information.sigma2, statistics["sigma2"])
 
 
 def test_a_record_written_before_the_decomposition_computes_it() -> None:

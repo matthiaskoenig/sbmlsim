@@ -128,7 +128,10 @@ dependencies = [
 	# 0.42.0 the statistics of the analyses (`sbmlsim_core.stats`): the kernels
 	# of the fit, the Fisher information, the posterior, the uncertainty and
 	# the variability, and the draws on the streams of sbmlsim-core
-	"sbmlsim-core>=0.42.0",
+	# 0.44.0 the distributions and special functions of scipy (`norm_ppf`,
+	# `chi2_ppf`, `erf`, `gamma`, ...) and the statistics of a Fisher
+	# information from its decomposition (`fisher_statistics_of_decomposition`)
+	"sbmlsim-core>=0.44.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

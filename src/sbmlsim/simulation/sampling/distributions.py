@@ -26,13 +26,41 @@ from typing import Any, override
 
 import numpy as np
 from pint.errors import DimensionalityError
-from scipy import stats
 
 from sbmlsim.simulation.definition import _decode, _encode
 from sbmlsim.units import Quantity, ureg
 
 #: the distance of the clipped probabilities 0 and 1 from the bounds
 EPS: float = 1e-12
+
+
+def _norm_ppf(q: Any) -> Any:
+    """Get the quantiles of the standard normal distribution, `scipy.stats.norm.ppf`.
+
+    The ones of sbmlsim-core, value by value of an array of any shape, a float
+    of a number.
+    """
+    from sbmlsim.engine import import_core
+
+    import_core()
+    from sbmlsim_core import stats
+
+    return stats.norm_ppf(q)
+
+
+def _norm_cdf(x: Any) -> Any:
+    """Get the distribution function of the standard normal distribution, `scipy.stats.norm.cdf`.
+
+    The one of sbmlsim-core, value by value of an array of any shape, a float
+    of a number.
+    """
+    from sbmlsim.engine import import_core
+
+    import_core()
+    from sbmlsim_core import stats
+
+    return stats.norm_cdf(x)
+
 
 #: a number in the unit of a target in the model, or a quantity
 Number = float | Quantity
@@ -420,13 +448,13 @@ class Normal(Distribution):
     def ppf(self, u: Any, reference: Number | None = None) -> np.ndarray | Quantity:
         """Get the values, `mean + sd z(u)`."""
         mean, sd = self._parameters(reference)
-        return _values(mean + sd * stats.norm.ppf(_clip(u)), self._unit(reference))
+        return _values(mean + sd * _norm_ppf(_clip(u)), self._unit(reference))
 
     @override
     def cdf(self, x: Any, reference: Number | None = None) -> np.ndarray:
         """Get the probabilities of values."""
         mean, sd = self._parameters(reference)
-        return np.asarray(stats.norm.cdf((self._magnitudes(x, reference) - mean) / sd))
+        return np.asarray(_norm_cdf((self._magnitudes(x, reference) - mean) / sd))
 
     @override
     def to_dict(self) -> dict[str, Any]:
@@ -492,7 +520,7 @@ class LogNormal(Distribution):
         """Get the values, `median exp(sigma z(u))`."""
         median, sigma = self._parameters(reference)
         return _values(
-            median * np.exp(sigma * stats.norm.ppf(_clip(u))), self._unit(reference)
+            median * np.exp(sigma * _norm_ppf(_clip(u))), self._unit(reference)
         )
 
     @override
@@ -501,7 +529,7 @@ class LogNormal(Distribution):
         median, sigma = self._parameters(reference)
         x = self._magnitudes(x, reference)
         positive = x > 0.0
-        p = stats.norm.cdf(np.log(np.where(positive, x, 1.0) / median) / sigma)
+        p = _norm_cdf(np.log(np.where(positive, x, 1.0) / median) / sigma)
         return np.where(positive, p, 0.0)
 
     @override

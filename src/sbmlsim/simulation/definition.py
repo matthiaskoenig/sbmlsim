@@ -63,7 +63,7 @@ def _is_uncertain(value: Any) -> TypeIs[Uncertain]:
 
     An uncertain value exists only once its module was imported, so a value is
     not uncertain while the module is not imported (or not yet defines the
-    class): the module imports `sbmlsim.uncertainty`, the fit, matplotlib and
+    class): the module imports `sbmlsim.uncertainty`, the fit and
     scipy.stats, about a second which a simulation without an uncertain value
     does not pay, e.g. in `Scan.to_dict` (#413).
     """

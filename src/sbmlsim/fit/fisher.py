@@ -128,15 +128,12 @@ class FisherStatistics(TypedDict):
 def decomposition(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Get the eigenvalues and the pseudo-inverse of a Fisher information.
 
-    One eigendecomposition of `sbmlsim_core.stats` (the cyclic Jacobi method)
-    gives the eigenvalues and the pseudo-inverse of numpy (the eigenvalues cut
-    at `1e-15` of the largest one), with the same bits on every machine. They
-    are the decomposition a record stores, and every statistic of
-    `FisherInformation` follows from them, the ones of a record which stores
-    them as well, see `FisherInformation.statistics`. The crate gives them
-    only with its statistics (`fisher_statistics`, of a likelihood, whose
-    covariance is the pseudo-inverse); the others are of the order of the
-    matrix and are dropped, the eigendecomposition is the cost.
+    One eigendecomposition of `sbmlsim_core.stats` (the cyclic Jacobi method,
+    `fisher_decomposition`) gives the eigenvalues and the pseudo-inverse of
+    numpy (the eigenvalues cut at `1e-15` of the largest one), with the same
+    bits on every machine. They are the decomposition a record stores, and
+    every statistic of `FisherInformation` follows from them, the ones of a
+    record which stores them as well, see `FisherInformation.statistics`.
 
     Args:
         matrix: the Fisher information `J' J`, square, finite and symmetric.
@@ -151,12 +148,8 @@ def decomposition(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     import_core()
     from sbmlsim_core import stats
 
-    # sigma2 of a likelihood is 1 whatever the cost and the number of points
-    d = stats.fisher_statistics(matrix, 0.0, 0, likelihood=True)
-    return (
-        np.asarray(d["spectrum"], dtype=float),
-        np.asarray(d["covariance"], dtype=float),
-    )
+    spectrum, inverse = stats.fisher_decomposition(matrix)
+    return np.asarray(spectrum, dtype=float), np.asarray(inverse, dtype=float)
 
 
 @dataclass
@@ -390,6 +383,53 @@ class FisherInformation:
         """
         return self.objective is ObjectiveType.LEAST_SQUARES
 
+    def _statistics(self) -> FisherStatistics:
+        """Get the statistics of the decomposition, without the warning of `covariance`.
+
+        One call of `fisher_statistics_of_decomposition` of sbmlsim-core on the
+        stored decomposition of a record or the one of `decomposition`, so a
+        record of LAPACK gives the numbers it was written with, to the bit.
+        """
+        import_core()
+        from sbmlsim_core import stats
+
+        d = stats.fisher_statistics_of_decomposition(
+            self._spectrum(),
+            self._inverse(),
+            float(self.cost),
+            int(self.n),
+            likelihood=not self.scaled,
+            rank_tolerance=self.rank_tolerance,
+        )
+        return FisherStatistics(
+            sigma2=float(d["sigma2"]),
+            spectrum=np.asarray(d["spectrum"], dtype=float),
+            rank=int(d["rank"]),
+            condition=float(d["condition"]),
+            covariance=np.asarray(d["covariance"], dtype=float),
+            standard_errors=np.asarray(d["standard_errors"], dtype=float),
+            correlation=np.asarray(d["correlation"], dtype=float),
+        )
+
+    def _checked_statistics(self) -> FisherStatistics:
+        """Get the statistics and warn of a covariance which is not one.
+
+        The covariance of an information which is not identifiable has
+        arbitrary entries of the unconstrained directions; the warning about
+        it is logged once per information and rank tolerance.
+        """
+        statistics = self._statistics()
+        if statistics["rank"] < self.k and not self._warned:
+            self._warned = True
+            logger.warning(
+                "'%s': the Fisher information has rank %s of %s, the covariance "
+                "of the unconstrained directions is not meaningful.",
+                self.opid,
+                statistics["rank"],
+                self.k,
+            )
+        return statistics
+
     @property
     def sigma2(self) -> float:
         """Get the variance of the residuals, `2 cost / (n - k)`.
@@ -397,7 +437,10 @@ class FisherInformation:
         A fit with as many parameters as data points has no degrees of freedom
         left and no variance to estimate, which is `nan`. A fit of the
         likelihood has residuals in units of the noise, the variance 1, see
-        `scaled`.
+        `scaled`. It follows from the cost and the counts alone, without the
+        decomposition of the matrix, so the posterior reads it of a matrix
+        which does not decompose (`sbmlsim.fit.posterior`); it is the
+        `sigma2` of `statistics`, to the bit.
         """
         if not self.scaled:
             return 1.0
@@ -421,20 +464,19 @@ class FisherInformation:
         """Get the ratio of the largest to the smallest eigenvalue.
 
         A large condition number is a problem which is sloppy: the data
-        determines some combinations of the parameters much better than others.
+        determines some combinations of the parameters much better than
+        others. It is `inf` of a smallest eigenvalue which is not positive.
         """
-        values = self.eigenvalues
-        if values[-1] <= 0.0:
-            return float("inf")
-        return float(values[0] / values[-1])
+        return self._statistics()["condition"]
 
     @property
     def rank(self) -> int:
-        """Get the number of directions the data constrains."""
-        values = self.eigenvalues
-        if values[0] <= 0.0:
-            return 0
-        return int(np.sum(values > values[0] * self.rank_tolerance))
+        """Get the number of directions the data constrains.
+
+        The number of eigenvalues above the rank tolerance times the largest
+        one, 0 of a largest one which is not positive.
+        """
+        return self._statistics()["rank"]
 
     @property
     def is_identifiable(self) -> bool:
@@ -452,26 +494,17 @@ class FisherInformation:
         it can be read. The warning about it is logged once per information and
         rank tolerance.
         """
-        self._refresh_matrix_cache()
-        if not self.is_identifiable and not self._warned:
-            self._warned = True
-            logger.warning(
-                "'%s': the Fisher information has rank %s of %s, the covariance "
-                "of the unconstrained directions is not meaningful.",
-                self.opid,
-                self.rank,
-                self.k,
-            )
-        return np.asarray(self.sigma2 * self._inverse(), dtype=float)
+        return self._checked_statistics()["covariance"]
 
     @property
     def standard_errors(self) -> np.ndarray:
-        """Get the standard error of every parameter in the scaled space."""
-        variances = np.diag(self.covariance)
-        # A perfect identifiable fit has zero estimated variance. A zero on
-        # the diagonal of a deficient pseudo-inverse may be unconstrained.
-        valid = variances >= 0.0 if self.is_identifiable else variances > 0.0
-        return np.sqrt(np.where(valid, variances, np.nan))
+        """Get the standard error of every parameter in the scaled space.
+
+        `nan` of a variance which is not positive; a perfect identifiable fit
+        has the variance zero, a zero on the diagonal of a deficient
+        pseudo-inverse may be unconstrained.
+        """
+        return self._checked_statistics()["standard_errors"]
 
     @property
     def correlation(self) -> pd.DataFrame:
@@ -480,10 +513,7 @@ class FisherInformation:
         Two parameters which are correlated to `±1` are the pair the data only
         determines together, i.e. the fit can trade one against the other.
         """
-        cov = self.covariance
-        sd = np.sqrt(np.diag(cov))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            corr = cov / np.outer(sd, sd)
+        corr = self._checked_statistics()["correlation"]
         return pd.DataFrame(corr, index=self.pids, columns=self.pids)
 
     @property
@@ -491,18 +521,11 @@ class FisherInformation:
         """Get the statistics of the information.
 
         They follow from its decomposition, the stored one of a record or the
-        one of sbmlsim-core, see `decomposition`, so a record gives the numbers
-        it was written with.
+        one of sbmlsim-core, see `decomposition`, by one call of
+        `fisher_statistics_of_decomposition` of sbmlsim-core, so a record
+        gives the numbers it was written with.
         """
-        return FisherStatistics(
-            sigma2=self.sigma2,
-            spectrum=self.eigenvalues,
-            rank=self.rank,
-            condition=self.condition_number,
-            covariance=self.covariance,
-            standard_errors=self.standard_errors,
-            correlation=self.correlation.to_numpy(),
-        )
+        return self._checked_statistics()
 
     def confidence_intervals(self) -> tuple[np.ndarray, np.ndarray]:
         """Get the confidence interval of every parameter.

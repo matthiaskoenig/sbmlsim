@@ -34,9 +34,9 @@ from typing import TYPE_CHECKING, Any, TypedDict
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 from sbmlsim.credibility.selection import normalize_observable
+from sbmlsim.engine import import_core
 from sbmlsim.fit.result import fit_subset
 
 if TYPE_CHECKING:
@@ -408,7 +408,10 @@ def predictive_checks(
 
 def _wilson(inside: int, n: int, level: float) -> tuple[float, float]:
     """Get the Wilson interval of a share of `n` at a level."""
-    z = float(stats.norm.ppf(0.5 + level / 2.0))
+    import_core()
+    from sbmlsim_core import stats
+
+    z = float(stats.norm_ppf(0.5 + level / 2.0))
     share = inside / n
     denominator = 1.0 + z**2 / n
     center = (share + z**2 / (2 * n)) / denominator

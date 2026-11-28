@@ -27,7 +27,6 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
-from scipy import stats
 from scipy.stats import qmc
 
 from sbmlsim.domains import Domain
@@ -35,7 +34,12 @@ from sbmlsim.domains import domains as domains_of
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.simulation.definition import Simulation
-from sbmlsim.simulation.sampling.distributions import Distribution, Number
+from sbmlsim.simulation.sampling.distributions import (
+    Distribution,
+    Number,
+    _norm_cdf,
+    _norm_ppf,
+)
 from sbmlsim.simulation.sampling.references import references
 from sbmlsim.simulation.scan import Design, Dimension
 from sbmlsim.simulator.simulator import ModelLike
@@ -218,7 +222,7 @@ def _iman_conover(
             f"A correlated Latin hypercube of {d} targets needs more than {d} "
             f"points, it has {n}."
         )
-    scores = stats.norm.ppf(np.arange(1, n + 1) / (n + 1))
+    scores = _norm_ppf(np.arange(1, n + 1) / (n + 1))
     for _ in range(MAX_REDRAWS):
         s = np.column_stack([rng.permutation(scores) for _ in range(d)])
         try:
@@ -431,7 +435,7 @@ def _draw_random(
     """
     if factor is None:
         return rng.random((n, d))
-    return stats.norm.cdf(rng.standard_normal((n, d)) @ factor.T)
+    return np.asarray(_norm_cdf(rng.standard_normal((n, d)) @ factor.T))
 
 
 def _draw_lhs(
