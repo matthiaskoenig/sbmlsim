@@ -406,7 +406,7 @@ print(uncertainty.contributions("pk.auc_inf_obs", scenario="healthy").round(2))
 ```text title="Output"
    scenario      mean       sd    q0.05     q0.95
 0   healthy   66294.0  26230.0  33929.0  115246.0
-1  impaired  193205.0  84709.0  90007.0  350816.0
+1  impaired  193205.0  84710.0  90007.0  350816.0
        variable  index  correlated
 0            BW   0.53       False
 1  KI__HCTZEX_k   0.36       False
