@@ -1,6 +1,6 @@
 """Write the oracle fixtures of the scans of the engine core.
 
-    uv run --no-sync python scripts/scan_fixtures.py --out /tmp/scan_fixtures
+    uv run python scripts/scan_fixtures.py --out /tmp/scan_fixtures
 
 The planning of a scan (a `Simulation` or a `Scan` with observables to the
 requests of the engine and back to a `ScanResult`) moved from python into the
@@ -48,7 +48,7 @@ newline and carry no time and no
 absolute path, so a run writes the same bytes again (`tests/simulator/
 test_scan_fixtures.py`). The SBML of every model is copied into `models/`.
 
-The units corpus (`--units`, `tests/data/units_corpus.json` by default) is the
+The units corpus (the committed record `tests/data/units_corpus.json`) is the
 factor of every unit expression sbmlsim uses to the root units of pint and its
 dimensions, the root dimensions of pint with their exponents, computed by
 `sbmlsim.units.ureg`: the units of the packaged and the test models, every
@@ -60,7 +60,7 @@ long names. A unit with an offset
 pint does not read, e.g. a unit id of a model. A numeric factor of an
 expression (`ml/min/(1.73*m^2)`) is part of its factor.
 
-The model units (`--model-units`, `tests/data/model_units` by default) are the
+The model units (the committed record `tests/data/model_units`) are the
 units sbmlsim gives the entities of models, which the description `model/2` of
 sbmlsim-core carries: one file `<model>.json` per model, its units
 information as `RoadrunnerSBMLModel(...).uinfo` has it (`UnitsInformation.from_sbml_doc`
@@ -78,9 +78,10 @@ so a model read after another one with a unit definition of the same id and
 another unit names it `<id>_<n>`; sbmlsim-core names it as in a new process and
 its test (`units_of_sbmlsim.rs`) pins the number of models.
 
-The corpus and the model units are written into `--out` as well
-(`units_corpus.json`, `model_units/`) unless `--units` and `--model-units`
-name other places. With `--core-testdata DIR` the fixtures and the models are
+The corpus and the model units are written into `--out` by default
+(`units_corpus.json`, `model_units/`), into the file `--units` and the
+directory `--model-units` where they are given, and only by a run of every
+case, not by one of named cases. With `--core-testdata DIR` the fixtures and the models are
 copied into `DIR` (`testdata/scan` of sbmlsim-core), the corpus into its
 parent and the model units into `model_units/` of its parent, each with
 `<model>.xml`, the SBML the engine gets; that was how the record was made, and
