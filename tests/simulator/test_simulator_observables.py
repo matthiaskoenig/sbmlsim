@@ -353,6 +353,25 @@ def test_an_observable_which_fails_fails_its_point() -> None:
         Simulator().run(sbml(), scan, observables)
 
 
+def test_a_failing_custom_raises_the_first_failure_in_the_order_of_the_scan() -> None:
+    """The function of a `Custom` fails the points 1 and 2; the point 1 is raised.
+
+    The engine core asks for the values of the `Custom` observables of the
+    points of a batch at once, so the failure raised is the first one in the
+    order of the scan, not the first one python computed.
+    """
+    scan = Scan(
+        Simulation(end=1, steps=4), [Dimension("d", values={"k1": [0.5, 2.0, 3.0]})]
+    )
+    observables = [Custom("check", fails_for_large_k1, "dimensionless", symbols=["k1"])]
+    for simulator in (Simulator(n_workers=2), roadrunner_simulator(n_workers=1)):
+        with pytest.raises(ScanError, match="k1 is too large") as caught:
+            simulator.run(sbml(), scan, observables)
+        message = str(caught.value)
+        assert "d=1" in message
+        assert "d=2" not in message
+
+
 def test_the_observables_are_checked_when_the_scan_is_compiled(pk_sbml: str) -> None:
     with pytest.raises(ValueError, match="'nope'"):
         Simulator().run(pk_sbml, dose_scan(), [Formula("x", "nope")])

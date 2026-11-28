@@ -975,3 +975,32 @@ def test_unusable_cache_gives_a_registry(tmp_path, monkeypatch):
     blocker.write_text("x", encoding="utf-8")
     monkeypatch.setenv(units.CACHE_ENV, str(blocker / "cache"))
     assert units._create_registry().Quantity(1, "mg").to("g").magnitude == 0.001
+
+
+def test_the_unit_definitions_of_the_engine_core_are_the_ones_of_sbmlsim() -> None:
+    """A unit definition pint has no unit of is named and defined alike.
+
+    sbmlsim-core names such a unit definition by its id (or `<id>_<n>`) in the
+    units of its description `model/2` and carries its expression in
+    `unit_definitions`, which is the expression `Units.udef_to_str` gives and
+    with which sbmlsim defines the name in its registry.
+    """
+    pytest.importorskip("sbmlsim_core")
+    from sbmlsim.engine import import_core
+
+    path = Path(__file__).parent / "data" / "units" / "units_rules.xml"
+    sbml = path.read_text(encoding="utf-8")
+    description = import_core().compile_sbml(sbml, optimize=False).description
+    definitions = description["unit_definitions"]
+    assert {"odd", "m4", "mult_scale", "hr_2"} <= set(definitions)
+    doc = libsbml.readSBMLFromFile(str(path))
+    udefs = {u.getId(): u for u in doc.getModel().getListOfUnitDefinitions()}
+    uinfo = UnitsInformation.from_sbml(path)
+    for name, expression in definitions.items():
+        uid = name if name in udefs else name.rsplit("_", 1)[0]
+        assert Units.udef_to_str(udefs[uid]) == expression, name
+        # the name sbmlsim gives the definition in its registry is that unit
+        defined = ureg.Quantity(1.0, uinfo.unit_ids[uid]).to_base_units()
+        written = ureg(expression).to_base_units()
+        assert defined.units == written.units, name
+        assert defined.magnitude == pytest.approx(written.magnitude, rel=1e-12), name
