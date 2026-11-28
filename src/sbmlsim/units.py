@@ -226,6 +226,37 @@ _UNIT_TOKEN = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+#: the units `define_unit` defined in the registry of the package, the name and
+#: its expression in the order of their definitions, which the requests of the
+#: planner of sbmlsim-core carry (`host_units`)
+_HOST_UNITS: dict[str, str] = {}
+
+
+def host_units(text: str) -> dict[str, str]:
+    """Get the units of `define_unit` which a request of the planner needs.
+
+    The registry of sbmlsim-core has the builtin units of pint which sbmlsim
+    uses, not the units a model or a study defines in the registry of the
+    package, so a request carries the ones it names (`units` of `scan/1`): a
+    definition whose name is in the text of the request, a prefixed one
+    (`milliIU_insulin`) included, and the definitions those name, in the
+    order of their definitions. A unit no request names is left out, so a
+    definition which the registry of sbmlsim-core does not read fails only
+    the requests which use it.
+
+    Args:
+        text: the request as JSON text, or any text of the units it uses.
+
+    Returns:
+        The name and the expression of every unit it needs.
+    """
+    needed: set[str] = set()
+    for name in reversed(_HOST_UNITS):
+        if name in text or any(name in _HOST_UNITS[n] for n in needed):
+            needed.add(name)
+    return {n: e for n, e in _HOST_UNITS.items() if n in needed}
+
+
 def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
     """Define a unit in a registry once, e.g. the international unit of a substance.
 
@@ -251,6 +282,7 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
             unknown unit in it, pint's `UndefinedUnitError`) or the name is
             defined with another value.
     """
+    package = ureg is None or ureg is _package_registry()
     if ureg is None:
         ureg = _package_registry()
     name, separator, expression = (part.strip() for part in definition.partition("="))
@@ -277,8 +309,12 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
                 f"{value} ({expression}); give the unit of another substance or "
                 "model another name."
             )
+        if package:
+            _HOST_UNITS.setdefault(name, expression)
         return name
     ureg.define(f"{name} = {expression}")
+    if package:
+        _HOST_UNITS[name] = expression
     return name
 
 

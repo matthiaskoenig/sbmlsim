@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import functools
 import importlib
+import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -37,7 +38,7 @@ from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.simulation.definition import Simulation, _encode
 from sbmlsim.simulation.scan import Scan
 from sbmlsim.simulator.plan import Plan, model_units, number
-from sbmlsim.units import UnitsInformation
+from sbmlsim.units import UnitsInformation, host_units
 
 #: the contract of the request of a scan
 CONTRACT = "scan/1"
@@ -231,6 +232,7 @@ def compile_scan(
     request: dict[str, Any] = {"contract": CONTRACT, "scan": jsonable(scan.to_dict())}
     if model_changes:
         request.update(changes_of_models(models, keys))
+    with_host_units(request)
     if keys is None:
         answer = _compile(request, models[0].planning_model(), None)
     else:
@@ -292,6 +294,26 @@ def changes_of_models(
         if m.changes
     }
     return {"model_changes": of_models} if of_models else {}
+
+
+def with_host_units(request: dict[str, Any]) -> dict[str, Any]:
+    """Add the units of `define_unit` which a request names (`units` of `scan/1`).
+
+    The registry of the planner has the builtin units of pint which sbmlsim
+    uses; a unit a model or a study defines in the registry of the package,
+    e.g. the international unit of a substance, is given with the request,
+    see `sbmlsim.units.host_units`.
+
+    Args:
+        request: the request, changed in place.
+
+    Returns:
+        The request.
+    """
+    units = host_units(json.dumps(request))
+    if units:
+        request["units"] = units
+    return request
 
 
 def _encoded(changes: Mapping[str, Any]) -> dict[str, Any]:

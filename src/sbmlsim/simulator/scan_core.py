@@ -59,6 +59,7 @@ from sbmlsim.simulator.plans import (
     jsonable,
     planner,
     scan_error,
+    with_host_units,
 )
 from sbmlsim.units import Quantity
 
@@ -138,7 +139,7 @@ def scan_request(
         request.update(changes_of_models(list(models.values()), list(models)))
     else:
         request.update(changes_of_models([model]))
-    return request
+    return with_host_units(request)
 
 
 def core_threads(n_workers: int | None, n_points: int) -> int:

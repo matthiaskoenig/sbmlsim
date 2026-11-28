@@ -159,6 +159,32 @@ def test_time_unit_and_quantities(minutes) -> None:
     assert plan.events[0].assignments[0].value == pytest.approx(2000.0)
 
 
+def test_a_unit_of_define_unit_converts_as_it_is_defined(minutes) -> None:
+    """A unit of `define_unit` is given to the planner, whose registry has it not.
+
+    The international unit of a substance is a unit of a study, defined in the
+    registry of the package; the registry of sbmlsim-core reads it from the
+    `units` of the request, the prefixed `milli` form included.
+    """
+    from sbmlsim.units import define_unit, host_units
+
+    name = define_unit("IU_sbmlsim_test_plan = 0.5 * mg")
+    assert host_units(f"m{name}") == {name: "0.5 * mg"}
+    assert host_units("mg") == {}
+    plan = simulation_plan(
+        minutes,
+        Simulation(
+            end=2,
+            preinit_changes={"f": Q(4, f"milli{name}")},
+            changes=[Change(1, {"f": Q(2, name)})],
+        ),
+        model_changes=False,
+    )
+    # f is in mg: 4 mIU of 0.5 mg and 2 IU of 0.5 mg
+    assert plan.preinit[0].value == pytest.approx(2e-3)
+    assert plan.events[0].assignments[0].value == pytest.approx(1.0)
+
+
 def test_time_unit_of_the_wrong_dimension_raises(minutes) -> None:
     """A time unit which is not a time is an error."""
     model = minutes
