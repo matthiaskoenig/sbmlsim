@@ -56,8 +56,22 @@ long names. A unit with an offset
 pint does not read, e.g. a unit id of a model. A numeric factor of an
 expression (`ml/min/(1.73*m^2)`) is part of its factor.
 
+The model units (`--model-units`, `tests/data/model_units` by default) are the
+units sbmlsim gives the entities of models, which the description `model/2` of
+sbmlsim-core carries: one file `<model>.json` per model, its units
+information as `RoadrunnerSBMLModel(...).uinfo` has it (`UnitsInformation.from_sbml_doc`
+of the SBML the engine gets, a model below level 3 converted and a hierarchical
+one flattened), `{entity: unit}` in its order with the key `time`, the
+concentrations `[S]` and the empty unit of an entity without one. The models
+are the packaged ones, every SBML of `tests/` and of `examples/` which the
+model loads, each once by its content and in this order, at most
+`MAX_MODEL_UNITS`; a model is named by the stem of its file, by its directory
+and its stem where two models share a stem (`MODEL_UNITS_SOURCES`).
+
 With `--core-testdata DIR` the fixtures and the models are copied into `DIR`
-(`testdata/scan` of sbmlsim-core) and the corpus into its parent.
+(`testdata/scan` of sbmlsim-core), the corpus into its parent and the model
+units into `model_units/` of its parent, each with `<model>.xml`, the SBML the
+engine gets.
 
 The run is pinned to one worker: the requests do not depend on the threads of
 the engine, the chunks of the points do (`CORE_MAX_CHUNK`), and a run of one
@@ -88,6 +102,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST_MODELS = ROOT / "tests" / "data" / "models"
 #: where the corpus is written by default
 UNITS_CORPUS = ROOT / "tests" / "data" / "units_corpus.json"
+#: where the model units are written by default
+MODEL_UNITS = ROOT / "tests" / "data" / "model_units"
+#: the most models of the model units
+MAX_MODEL_UNITS = 60
 #: the selections of the HCTZ model in the cases without observables, which
 #: keep the fixtures small
 HCTZ_SELECTIONS = ["time", "[Cve_hctz]", "Aurine_hctz", "PODOSE_hctz"]
@@ -804,23 +822,120 @@ def units_corpus(
     return corpus
 
 
+def model_units_sources() -> list[Path]:
+    """Get the SBML files of the model units, see the module."""
+    from sbmlsim.resources import (
+        DEMO_SBML,
+        HCTZ_SBML,
+        MIDAZOLAM_SBML,
+        REPRESSILATOR_SBML,
+    )
+
+    return [
+        DEMO_SBML,
+        HCTZ_SBML,
+        MIDAZOLAM_SBML,
+        REPRESSILATOR_SBML,
+        *sorted((ROOT / "tests").rglob("*.xml")),
+        *sorted((ROOT / "examples").rglob("*.xml")),
+    ]
+
+
+def model_units() -> dict[str, tuple[dict[str, str], str]]:
+    """Get the model units, see the module.
+
+    Returns:
+        The name of every model to its units and the SBML the engine gets, in
+        the order of `model_units_sources`.
+
+    Raises:
+        ValueError: for more models than `MAX_MODEL_UNITS`.
+    """
+    import logging
+
+    from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
+
+    loaded: list[tuple[Path, dict[str, str], str]] = []
+    seen: set[str] = set()
+    for path in model_units_sources():
+        content = path.read_text(encoding="utf-8")
+        if content in seen:
+            continue
+        seen.add(content)
+        # a file which is no model the simulator loads has no units
+        level = logging.getLogger().level
+        logging.getLogger().setLevel(logging.CRITICAL)
+        try:
+            model = RoadrunnerSBMLModel(source=path)
+        except Exception:
+            continue
+        finally:
+            logging.getLogger().setLevel(level)
+        loaded.append((path, dict(model.uinfo.items()), model.sbml))
+    if len(loaded) > MAX_MODEL_UNITS:
+        raise ValueError(
+            f"{len(loaded)} models have units, at most {MAX_MODEL_UNITS} are written."
+        )
+    stems: dict[str, int] = {}
+    for path, _, _ in loaded:
+        stems[path.stem] = stems.get(path.stem, 0) + 1
+    written: dict[str, tuple[dict[str, str], str]] = {}
+    for path, units, sbml in loaded:
+        name = path.stem if stems[path.stem] == 1 else f"{path.parent.name}_{path.stem}"
+        written[name] = (units, sbml)
+    return written
+
+
+def write_model_units(
+    directory: Path, core_directory: Path | None = None
+) -> list[Path]:
+    """Write the model units into a directory, see the module.
+
+    Args:
+        directory: the directory, which gets `<model>.json` per model.
+        core_directory: a directory which gets a copy of every file and
+            `<model>.xml`, the SBML of the model the engine gets.
+
+    Returns:
+        The files written into `directory`.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    if core_directory is not None:
+        core_directory.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    for name, (units, sbml) in model_units().items():
+        path = directory / f"{name}.json"
+        path.write_text(dumps(units), encoding="utf-8")
+        written.append(path)
+        if core_directory is not None:
+            shutil.copyfile(path, core_directory / path.name)
+            (core_directory / f"{name}.xml").write_text(sbml, encoding="utf-8")
+    return written
+
+
 def write(
     out: Path,
     units: Path,
     core_testdata: Path | None = None,
     names: Sequence[str] | None = None,
+    model_units_dir: Path | None = None,
 ) -> list[Path]:
-    """Write the fixtures, the models and the units corpus, see the module.
+    """Write the fixtures, the models, the units corpus and the model units.
+
+    See the module.
 
     Args:
         out: the directory of the fixtures.
         units: the file of the units corpus.
         core_testdata: the directory of the fixtures of sbmlsim-core, which
-            gets a copy of every file, and the corpus in its parent.
+            gets a copy of every file, the corpus in its parent and the model
+            units with their SBML in `model_units/` of its parent.
         names: the cases to write, every case by default.
+        model_units_dir: the directory of the model units, written only for
+            every case, not at all without.
 
     Returns:
-        The files written into `out` and the corpus.
+        The files written into `out`, the corpus and the model units.
 
     Raises:
         ValueError: for a name which is no case.
@@ -861,6 +976,12 @@ def write(
         corpus = units_corpus(sbml, units_of_fixtures)
         units.write_text(dumps(corpus), encoding="utf-8")
         written.append(units)
+    unit_files: list[Path] = []
+    if names is None and model_units_dir is not None:
+        unit_files = write_model_units(
+            model_units_dir,
+            None if core_testdata is None else core_testdata.parent / "model_units",
+        )
     if core_testdata is not None:
         (core_testdata / "models").mkdir(parents=True, exist_ok=True)
         for path in written:
@@ -868,7 +989,7 @@ def write(
                 shutil.copyfile(path, core_testdata.parent / units.name)
             else:
                 shutil.copyfile(path, core_testdata / path.relative_to(out))
-    return written
+    return written + unit_files
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -883,6 +1004,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--units", type=Path, default=UNITS_CORPUS)
+    parser.add_argument("--model-units", type=Path, default=MODEL_UNITS)
     parser.add_argument("--core-testdata", type=Path, default=None)
     parser.add_argument("cases", nargs="*", help="the cases, every case without")
     args = parser.parse_args(argv)
@@ -891,6 +1013,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.units,
         None if args.core_testdata is None else args.core_testdata.expanduser(),
         args.cases or None,
+        args.model_units,
     )
     for path in written:
         print(f"{path.stat().st_size:>9}  {path}")

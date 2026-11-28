@@ -43,7 +43,9 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
             f"{written['core_version']}, the installed one is {version}"
         )
     out = tmp_path_factory.mktemp("scan_fixtures")
-    scan_fixtures.write(out, out / "units_corpus.json")
+    scan_fixtures.write(
+        out, out / "units_corpus.json", model_units_dir=out / "model_units"
+    )
     return out
 
 
@@ -68,6 +70,17 @@ def test_the_units_corpus_is_current(regenerated: Path) -> None:
     committed = (FIXTURES.parent / "units_corpus.json").read_text("utf-8")
     again = (regenerated / "units_corpus.json").read_text("utf-8")
     assert again == committed, f"the units corpus is stale, run `{COMMAND}`"
+
+
+def test_the_model_units_are_current(regenerated: Path) -> None:
+    committed_dir = FIXTURES.parent / "model_units"
+    committed = sorted(p.name for p in committed_dir.iterdir())
+    again = sorted(p.name for p in (regenerated / "model_units").iterdir())
+    assert again == committed, f"the model units are stale, run `{COMMAND}`"
+    for name in committed:
+        assert (regenerated / "model_units" / name).read_text("utf-8") == (
+            committed_dir / name
+        ).read_text("utf-8"), f"the model units '{name}' are stale, run `{COMMAND}`"
 
 
 def test_a_fixture_round_trips_every_float() -> None:
