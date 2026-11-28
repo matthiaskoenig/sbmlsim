@@ -281,6 +281,14 @@ def doubled(time: np.ndarray, values: dict[str, Any]) -> np.ndarray:
     return 2.0 * values["[C]"]
 
 
+def scalar_of_peak(time: np.ndarray, values: dict[str, Any]) -> float:
+    """A custom observable of a value per simulation, which must be a float."""
+    peak = values["peak"]
+    if not isinstance(peak, float):
+        raise TypeError(f"the value per simulation is no float: {peak!r}")
+    return peak + 1.0
+
+
 def last_value(time: np.ndarray, values: dict[str, Any]) -> float:
     """A custom observable: the last value of `S`."""
     return float(values["S"][-1])

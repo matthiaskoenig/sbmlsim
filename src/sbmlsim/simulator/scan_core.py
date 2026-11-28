@@ -64,6 +64,10 @@ if TYPE_CHECKING:
 #: the contract of the request of a scan
 CONTRACT = "scan/1"
 
+#: the start of the error of a batch executor of sbmlsim-core which refuses
+#: its number of threads
+THREADS_REFUSED = "threads must be"
+
 
 def jsonable(value: Any) -> Any:
     """Get a value as JSON types, the numbers as the planner reads them.
@@ -341,8 +345,10 @@ def run_core(
             except planner.ScanError as err:
                 raise _error_of(err) from err
             except ValueError as err:
-                # the executor of the batches refuses e.g. more threads than
-                # the engine runs on, which `n_workers` of the simulator says
+                # the executor of the batches refuses more threads than the
+                # engine runs on, which `n_workers` of the simulator says
+                if not str(err).startswith(THREADS_REFUSED):
+                    raise
                 raise ValueError(
                     f"The engine 'core' refused the batches of the scan on "
                     f"{threads} threads, the 'n_workers' of the run: {err}"
@@ -441,13 +447,16 @@ def _scalars(observables: Sequence[Observable]) -> set[str]:
     The kinds as `sbmlsim.simulator.observables.compile_observables` derives
     them: a `Custom` has its kind, every output of a `PK` is a value, and a
     `Formula` is a value when every symbol outside of its reductions is one;
-    a selection is a timecourse.
+    a selection is a timecourse. The observables are walked in the order of
+    what they read (`_order`), so a formula of a value listed later counts.
     """
     from sbmlsim.simulation.observables import ObservableKind
     from sbmlsim.simulator.formula import reduce_formula
+    from sbmlsim.simulator.observables import _order
 
+    definitions = {o.id: o for o in observables}
     scalars: set[str] = set()
-    for o in observables:
+    for o in (definitions[name] for name in _order(definitions)):
         if isinstance(o, Custom):
             if o.kind is ObservableKind.SCALAR:
                 scalars.add(o.id)

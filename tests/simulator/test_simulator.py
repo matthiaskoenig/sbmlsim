@@ -373,8 +373,10 @@ def test_a_target_which_is_no_symbol_is_an_error(
     scan = Scan(
         Simulation(end=1, steps=2), [Dimension("d", values={"nope": [1.0, 2.0]})]
     )
-    with pytest.raises(ValueError, match=r"'d' does not fit the model: .*'nope'"):
-        simulator.run(model, scan)
+    # the engine core refuses it in its planner, roadrunner before a chunk runs
+    for engine in (simulator, roadrunner_simulator(n_workers=1)):
+        with pytest.raises(ValueError, match=r"'d' does not fit the model: .*'nope'"):
+            engine.run(model, scan)
     # every model of a dimension of models has the targets
     other = RoadrunnerSBMLModel(source=sbml(PROBE.replace("k2", "k3")))
     other.set_selections(SEL)
@@ -385,8 +387,9 @@ def test_a_target_which_is_no_symbol_is_an_error(
             Dimension("d", values={"k2": [1.0, 2.0]}),
         ],
     )
-    with pytest.raises(ValueError, match="'d' does not fit the model 'other'"):
-        simulator.run(None, scan)
+    for engine in (simulator, roadrunner_simulator(n_workers=1)):
+        with pytest.raises(ValueError, match="'d' does not fit the model 'other'"):
+            engine.run(None, scan)
 
 
 def test_a_grid_of_times(simulator: Simulator, model: RoadrunnerSBMLModel) -> None:
@@ -713,22 +716,28 @@ def test_a_scanned_selection_is_a_variable_and_no_coordinate(
 def test_ragged_chunks_are_padded_to_the_longest(
     simulator: Simulator, model: RoadrunnerSBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A ragged result is padded to its longest point.
+
+    The chunks of one point are the ones of roadrunner, which chunks in
+    python; the planner of the engine core pads its points itself.
+    """
     monkeypatch.setattr(simulator_module, "MAX_CHUNK", 1)
     # the first chunk is the short one
     scan = Scan(Simulation(end=2), [Dimension("d", values={"k1": [0.1, 30.0]})])
-    res = simulator.run(model, scan)
-    lengths = []
-    for k, k1 in enumerate([0.1, 30.0]):
-        expected = simulator.simulate(
-            model, Simulation(end=2, preinit_changes={"k1": k1})
-        )
-        n = len(expected)
-        lengths.append(n)
-        np.testing.assert_allclose(
-            res["[A]"].values[k, :n], expected["[A]"], rtol=1e-12
-        )
-        assert np.isnan(res["time"].values[k, n:]).all()
-    assert lengths[0] < lengths[1] == res.ds.sizes["_point"]
+    for engine in (simulator, roadrunner_simulator(n_workers=1)):
+        res = engine.run(model, scan)
+        lengths = []
+        for k, k1 in enumerate([0.1, 30.0]):
+            expected = engine.simulate(
+                model, Simulation(end=2, preinit_changes={"k1": k1})
+            )
+            n = len(expected)
+            lengths.append(n)
+            np.testing.assert_allclose(
+                res["[A]"].values[k, :n], expected["[A]"], rtol=1e-12
+            )
+            assert np.isnan(res["time"].values[k, n:]).all()
+        assert lengths[0] < lengths[1] == res.ds.sizes["_point"]
 
 
 def test_the_chunks_share_a_plan_and_are_bounded(

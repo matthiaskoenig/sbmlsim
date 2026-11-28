@@ -116,26 +116,26 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
     gridded = expected["request"]["time"] is not None
     ids = [o.id for o in observables]
 
-    def derived(name: str) -> bool:
-        return gridded or any(name == i or name.startswith(f"{i}.") for i in ids)
+    def derived(output: str) -> bool:
+        return gridded or any(output == i or output.startswith(f"{i}.") for i in ids)
 
-    for name, coord in ds.coords.items():
-        spec = want["coords"][str(name)]
-        assert [str(d) for d in coord.dims] == spec["dims"], name
+    for cname, coord in ds.coords.items():
+        spec = want["coords"][str(cname)]
+        assert [str(d) for d in coord.dims] == spec["dims"], cname
         values = coord.values.ravel()
         if values.dtype.kind in "fiu":
-            assert _ulps(values, _numbers(spec["values"])) == 0.0, name
+            assert _ulps(values, _numbers(spec["values"])) == 0.0, cname
             integers = all(type(v) is int for v in spec["values"])
-            assert (values.dtype.kind in "iu") == integers, name
+            assert (values.dtype.kind in "iu") == integers, cname
         else:
-            assert values.tolist() == spec["values"], name
-    for name, variable in ds.data_vars.items():
-        spec = want["variables"][str(name)]
-        assert [str(d) for d in variable.dims] == spec["dims"], name
-        assert list(variable.shape) == spec["shape"], name
+            assert values.tolist() == spec["values"], cname
+    for vname, variable in ds.data_vars.items():
+        spec = want["variables"][str(vname)]
+        assert [str(d) for d in variable.dims] == spec["dims"], vname
+        assert list(variable.shape) == spec["shape"], vname
         got = np.asarray(variable.values, dtype=float)
-        limit = ULPS if derived(str(name)) else 0.0
-        assert _ulps(got, _numbers(spec["values"])) <= limit, name
+        limit = ULPS if derived(str(vname)) else 0.0
+        assert _ulps(got, _numbers(spec["values"])) <= limit, vname
     assert repr(result) == expected["repr"]
     if name == "tutorial_scan":
         assert (

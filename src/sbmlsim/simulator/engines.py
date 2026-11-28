@@ -148,6 +148,10 @@ def check_plan(plan: Plan, model: SBMLModel) -> None:
     """
     if model.engine is Engine.ROADRUNNER:
         return
+    if model.engine is Engine.CORE:
+        # the planner of sbmlsim-core checks a scan of the engine core, and
+        # `executor_core.check_supported` every request of its executor
+        return
     if model.engine is Engine.COPASI:
         from sbmlsim.simulator import executor_copasi
 
