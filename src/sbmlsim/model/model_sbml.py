@@ -161,8 +161,9 @@ class SBMLModel(AbstractModel, ABC):
         #: the subclass takes it, see `_take_engine_sbml`
         self._engine_sbml: str | None = sbml
 
-        #: the model sbmlsim-core plans the simulations against, compiled at
-        #: the first plan, see `planning_model`
+        #: the model sbmlsim-core compiles the plans of the model against,
+        #: compiled when the first plan of the model is compiled, see
+        #: `planning_model`
         self._planning: Any = None
 
         self.warned_start: bool = False
@@ -197,7 +198,7 @@ class SBMLModel(AbstractModel, ABC):
                 if self.parameters
                 else self.sbml
             )
-            self._planning = planning_model(sbml, self.label)
+            self._planning = planning_model(sbml, self.label, self.engine.value)
         return self._planning
 
     def _take_engine_sbml(self) -> str:

@@ -19,7 +19,6 @@ from __future__ import annotations
 import functools
 import json
 import struct
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -182,6 +181,20 @@ def model_cases(name: str) -> list[tuple[str, Scan]]:
             Scan(Simulation(end=1.0, preinit_changes={parameter: float("nan")})),
         ),
         (
+            "infinite",
+            Scan(
+                Simulation(
+                    end=10.0,
+                    steps=2,
+                    preinit_changes={parameter: float("inf")},
+                    changes=[
+                        Change(5.0, {parameter: float("-inf")}),
+                        Change(7.5, {parameter: float("nan")}),
+                    ],
+                )
+            ),
+        ),
+        (
             "values",
             Scan(
                 Simulation(end=20.0, steps=4),
@@ -240,33 +253,33 @@ def fixture_cases() -> list[tuple[str, Path, Scan, list[str] | None]]:
 
 
 @functools.cache
-def all_cases() -> list[tuple[str, Callable[[], tuple[SBMLModel, Scan]]]]:
-    """Get every case by its id, with what loads its model and gives its scan."""
-    cases: list[tuple[str, Callable[[], tuple[SBMLModel, Scan]]]] = []
-    for name, path, scan, selections in fixture_cases():
-        cases.append(
-            (
-                f"fixture/{name}",
-                lambda path=path, scan=scan, selections=selections: (
-                    load_model(path, "roadrunner")
-                    if selections is None
-                    else _with_selections(path, selections),
-                    scan,
-                ),
-            )
-        )
-    for model in MODELS:
-        for name, scan in model_cases(model):
-            cases.append(
-                (
-                    f"{model}/{name}",
-                    lambda model=model, scan=scan: (
-                        load_model(MODELS[model], "roadrunner"),
-                        scan,
-                    ),
-                )
-            )
-    return cases
+def _fixture_cases() -> dict[str, tuple[Path, Scan, list[str] | None]]:
+    """Get the fixture cases by their name."""
+    return {name: (path, scan, sel) for name, path, scan, sel in fixture_cases()}
+
+
+@functools.cache
+def _model_cases(model: str) -> dict[str, Scan]:
+    """Get the cases of a packaged model by their name."""
+    return dict(model_cases(model))
+
+
+def case_ids() -> list[str]:
+    """Get the id of every case, which loads every model."""
+    return [f"fixture/{name}" for name in _fixture_cases()] + [
+        f"{model}/{name}" for model in MODELS for name in _model_cases(model)
+    ]
+
+
+def case_of(case: str) -> tuple[SBMLModel, Scan]:
+    """Get the model and the scan of a case by its id."""
+    kind, name = case.split("/", 1)
+    if kind == "fixture":
+        path, scan, selections = _fixture_cases()[name]
+        if selections is None:
+            return load_model(path, "roadrunner"), scan
+        return _with_selections(path, selections), scan
+    return load_model(MODELS[kind], "roadrunner"), _model_cases(kind)[name]
 
 
 def _with_selections(path: Path, selections: list[str]) -> SBMLModel:
@@ -289,13 +302,38 @@ def recorded() -> dict[str, Any]:
 
 
 def test_every_case_is_recorded() -> None:
-    assert sorted(recorded()) == sorted(case for case, _ in all_cases())
+    assert sorted(recorded()) == sorted(case_ids())
 
 
-@pytest.mark.parametrize(
-    "case", [case for case, _ in all_cases()], ids=[case for case, _ in all_cases()]
-)
+#: the ids of the recorded cases, read at collection without loading a model
+RECORDED_IDS = sorted(json.loads(RECORDED.read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize("case", RECORDED_IDS, ids=RECORDED_IDS)
 def test_rust_plans_equal_python_plans(case: str) -> None:
-    load = dict(all_cases())[case]
-    model, scan = load()
+    model, scan = case_of(case)
     assert rust_key(model, scan) == recorded()[case]
+
+
+def test_a_model_sbmlsim_core_refuses_names_the_engine_of_the_run() -> None:
+    """A model the compiler of sbmlsim-core refuses runs on no engine.
+
+    roadrunner loads a model which draws from a distribution of `distrib`, but
+    sbmlsim-core compiles the plans of every engine and refuses it, which the
+    error says with the engine whose run needed the plan.
+    """
+    from sbmlsim.engine import UnsupportedModelError
+    from sbmlsim.model import AbstractModel
+    from sbmlsim.simulator import Simulator
+    from tests.model.test_model_core import DRAWN
+
+    simulator = Simulator(engine="roadrunner")
+    model = simulator.load(AbstractModel(source=DRAWN))
+    message = (
+        r"^roadrunner cannot run the model 'drawn': sbmlsim-core, which compiles the "
+        r"plans of every engine, refuses the model: .*distrib/normal"
+    )
+    with pytest.raises(UnsupportedModelError, match=message):
+        simulator.simulate(model, Simulation(end=1, steps=2))
+    with pytest.raises(UnsupportedModelError, match=message):
+        simulator.run(model, Scan(Simulation(end=1, steps=2)))

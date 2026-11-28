@@ -382,8 +382,9 @@ def test_a_formula_at_a_change_of_a_symbol_the_model_has_not_is_refused(
 ) -> None:
     """A formula at a change which reads no output of the engine is refused.
 
-    `compile_simulation` refuses a formula of a symbol which is neither the
-    time nor an entity of the model, so only a plan built by hand carries one;
+    The compiler of the plans (sbmlsim-core) refuses a formula of a symbol
+    which is neither the time nor an entity of the model, so only a plan
+    built by hand carries one;
     the executor refuses it as well, since a request of the engine carries
     numbers and the engine answers no value of such a symbol.
     """
@@ -1782,7 +1783,7 @@ def test_a_formula_of_a_reaction_is_no_form_and_folds() -> None:
         10.0,
         (Assignment("Aurine", TargetKind.SPECIES_AMOUNT, formula="0.5 * absorption"),),
     )
-    # `compile_simulation` refuses a reaction, so the plan is built by hand
+    # the compiler of the plans refuses a reaction, so the plan is built by hand
     plan = replace(plan, events=(event,))
     request = request_of(plan, model, ["time", "Aurine"], forms=True)
     assert "forms" not in request["changes"][0]

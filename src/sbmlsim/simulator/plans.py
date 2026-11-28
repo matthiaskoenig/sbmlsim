@@ -52,7 +52,8 @@ def jsonable(value: Any) -> Any:
     """Get a value as JSON types, the numbers as the planner reads them.
 
     A NaN is `None` and an infinity the string `"inf"` or `"-inf"`, which the
-    planner reads as the numbers they are; the keys of a mapping keep their
+    planner reads as the numbers they are, also as the value of a change,
+    where such a text is a number and no formula; the keys of a mapping keep their
     order, which is semantic in a request (the order of the
     pre-initialization, of the simulations of a dimension).
 
@@ -112,8 +113,8 @@ def with_model_changes(scan: Scan, changes: Mapping[str, Any]) -> Scan:
 
 
 @functools.lru_cache(maxsize=32)
-def planning_model(sbml: str, label: str) -> Any:
-    """Compile an SBML with sbmlsim-core for its plans, once per SBML and label.
+def planning_model(sbml: str, label: str, engine: str | None = None) -> Any:
+    """Compile an SBML with sbmlsim-core for its plans, once per SBML.
 
     The description of the compiled model is what `compile_plans` reads of a
     model: the kinds of its entities, which ones a change sets, their units
@@ -124,20 +125,29 @@ def planning_model(sbml: str, label: str) -> Any:
         sbml: the SBML of the model as its engine loads it, level 3, flat and
             with the added parameters.
         label: the name of the model in a message.
+        engine: the engine whose runs need the plans, for a message, `None`
+            for a model of no engine.
 
     Returns:
         The `CompiledModel` of the bindings.
 
     Raises:
-        UnsupportedModelError: for a model sbmlsim-core cannot compile.
+        UnsupportedModelError: for a model sbmlsim-core cannot compile, which
+            no engine runs then.
     """
     core = import_core()
     try:
         return core.compile_sbml(sbml, optimize=False)
     except core.CompileError as err:
-        raise UnsupportedModelError(
-            f"sbmlsim-core cannot compile the plans of the model '{label}': {err}"
-        ) from err
+        refused = (
+            "sbmlsim-core, which compiles the plans of every engine, refuses the model"
+        )
+        message = (
+            f"{refused} '{label}': {err}"
+            if engine is None
+            else f"{engine} cannot run the model '{label}': {refused}: {err}"
+        )
+        raise UnsupportedModelError(message) from err
 
 
 class PlannedModel(Protocol):
