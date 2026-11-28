@@ -226,6 +226,62 @@ _UNIT_TOKEN = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+#: the units `define_unit` defined in the registry of the package, the name and
+#: its expression in the order of their definitions, which the requests of the
+#: planner of sbmlsim-core carry (`host_units`)
+_HOST_UNITS: dict[str, str] = {}
+
+
+def host_units(text: str) -> dict[str, str]:
+    """Get the units of `define_unit` which a request of the planner needs.
+
+    The registry of sbmlsim-core has the builtin units of pint which sbmlsim
+    uses, not the units a model or a study defines in the registry of the
+    package, so a request carries the ones it names (`units` of `scan/1`): a
+    definition whose name an identifier of the request is, with or without a
+    prefix of pint (`milliIU_insulin`), and the definitions those name, in the
+    order of their definitions; a shorter name inside a longer one (`IU` in
+    `IU_insulin`) is not named. A unit no request names is left out, so a
+    definition which the registry of sbmlsim-core does not read fails only
+    the requests which use it.
+
+    Args:
+        text: the request as JSON text, or any text of the units it uses.
+
+    Returns:
+        The name and the expression of every unit it needs.
+    """
+    if not _HOST_UNITS:
+        return {}
+    prefixes = _package_registry()._prefixes
+    named = _named_units(text, prefixes)
+    needed: set[str] = set()
+    # the later definitions may name the earlier ones, never the other way
+    for name in reversed(_HOST_UNITS):
+        if name in named:
+            needed.add(name)
+            named |= _named_units(_HOST_UNITS[name], prefixes)
+    return {n: e for n, e in _HOST_UNITS.items() if n in needed}
+
+
+def _named_units(text: str, prefixes: Mapping[str, object]) -> set[str]:
+    """Get the units of `define_unit` an identifier of a text names.
+
+    An identifier names a unit if it is the name of the unit or the name with
+    a prefix of pint (`milliIU_insulin`, `mIU_insulin`); a longer name which
+    only contains a shorter one (`IU_insulin` and `IU`) names the longer one
+    only.
+    """
+    named: set[str] = set()
+    for identifier in _IDENTIFIER.findall(text):
+        for name in _HOST_UNITS:
+            if identifier == name or (
+                identifier.endswith(name) and identifier[: -len(name)] in prefixes
+            ):
+                named.add(name)
+    return named
+
+
 def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
     """Define a unit in a registry once, e.g. the international unit of a substance.
 
@@ -251,6 +307,7 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
             unknown unit in it, pint's `UndefinedUnitError`) or the name is
             defined with another value.
     """
+    package = ureg is None or ureg is _package_registry()
     if ureg is None:
         ureg = _package_registry()
     name, separator, expression = (part.strip() for part in definition.partition("="))
@@ -277,8 +334,12 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
                 f"{value} ({expression}); give the unit of another substance or "
                 "model another name."
             )
+        if package:
+            _HOST_UNITS.setdefault(name, expression)
         return name
     ureg.define(f"{name} = {expression}")
+    if package:
+        _HOST_UNITS[name] = expression
     return name
 
 

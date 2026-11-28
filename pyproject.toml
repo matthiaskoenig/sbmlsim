@@ -135,8 +135,10 @@ dependencies = [
 	# information from its decomposition (`fisher_statistics_of_decomposition`)
 	# 0.45.0 plans the simulations of a scan and of every engine in Rust
 	# (`sbmlsim_core.scan`, the requests of the engine core and the plans of
-	# the other engines)
-	"sbmlsim-core>=0.45.0",
+	# the other engines); 0.45.1 reads the units of `define_unit` from a request
+	# (`units` of `scan/1`), a molar concentration in the PK of a `Custom`
+	# observable (pkpdutils-core 0.7.1) and the pound and the inch
+	"sbmlsim-core>=0.45.1",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
