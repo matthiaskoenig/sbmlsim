@@ -1,14 +1,29 @@
-"""The oracle fixtures of the scans of the engine core are current.
+"""The code still gives what the frozen oracle fixtures of the scans record.
 
-The fixtures of `scripts/scan_fixtures.py` are what the scan planner of
-sbmlsim-core and the JavaScript package are tested against, so a change of
-the python path of the engine core which changes a request or a result shows
-here: run the script again and commit the fixtures in both repositories.
+The fixtures of `scripts/scan_fixtures.py` are the frozen record of the python
+path of the engine core which the planner of sbmlsim-core replaced, the oracle
+the planner and the JavaScript package are tested against. They are never
+written again: the script writes the fixtures of the current code into a
+temporary directory and every test here compares them with the committed
+record by meaning, so a change of the code which changes a request, a result,
+an error or a round of the engine shows here and is fixed in the code.
+
+What a fixture records is compared as follows: the request, the result, the
+error, the `repr` of the result and the texts of a case as their JSON text,
+every number by its bits; the rounds of the engine as requests of
+`simulation/1`, every number by its bits and a field at its default the same
+as no field (the old python path wrote other defaults than the planner, which
+carry no meaning); the version of sbmlsim-core which wrote a fixture and the
+description of its model, which the compiler writes, are no part of the
+record. The units corpus of the record has the unit expressions of the
+descriptions of an older compiler as well, so the corpus written again is a
+part of it, every expression with the same factor and dimensions.
 """
 
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,11 +32,37 @@ from scripts import scan_fixtures
 
 FIXTURES = Path(__file__).parents[1] / "data" / "scan_fixtures"
 CASES = [case.name for case in scan_fixtures.cases()]
-#: how the fixtures are written again
-COMMAND = (
-    "uv run --no-sync python scripts/scan_fixtures.py --out tests/data/scan_fixtures "
-    "--core-testdata ~/git/sbmlsim-core-scan/testdata/scan"
+#: how the fixtures of the current code are written for a look at them; the
+#: committed record is never written again
+COMMAND = "uv run --no-sync python scripts/scan_fixtures.py --out /tmp/scan_fixtures"
+#: the hint of a failure
+STALE = (
+    "the code no longer gives what the frozen record pins; fix the code, the "
+    f"record is never written again (`{COMMAND}` writes what the code gives)"
 )
+#: the keys of a fixture which are no part of the record
+UNRECORDED = ("core_version", "description", "engine_rounds")
+#: the fields of `simulation/1` (of a request, of a change and of the settings
+#: of the integrator) with a default, which a request may leave out
+DEFAULTS: dict[str, Any] = {
+    "steady_state_after": None,
+    "before_events": False,
+    "seed": 1,
+    "sensitivities": [],
+    "local_errors": False,
+    "increments": [],
+    "forms": [],
+    # the settings of the integrator with a default (`IntegratorSettings`)
+    "maximum_bdf_order": 0,
+    "maximum_adams_order": 0,
+    "minimum_time_step": 0.0,
+    "maximum_error_test_failures": 0,
+    "maximum_nonlinear_iterations": 0,
+    "maximum_convergence_failures": 0,
+    "nonlinear_convergence_coefficient": 0.0,
+    "stability_limit_detection": False,
+    "suppress_algebraic": False,
+}
 
 
 @pytest.fixture(scope="module")
@@ -33,15 +74,6 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "of the engine may differ on another platform"
         )
     pytest.importorskip("sbmlsim_core")
-    from sbmlsim.engine import import_core
-
-    version = import_core().__version__
-    written = json.loads((FIXTURES / "steps_plain.json").read_text(encoding="utf-8"))
-    if written["core_version"] != version:
-        pytest.skip(
-            f"the fixtures were written with sbmlsim-core "
-            f"{written['core_version']}, the installed one is {version}"
-        )
     out = tmp_path_factory.mktemp("scan_fixtures")
     scan_fixtures.write(
         out, out / "units_corpus.json", model_units_dir=out / "model_units"
@@ -49,11 +81,71 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
+def meaning(value: Any) -> Any:
+    """Get what a request of `simulation/1` means, see the module.
+
+    A number is the hex of its double, so two numbers are equal by their bits,
+    and a field at its default is left out.
+    """
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, int | float):
+        return float(value).hex()
+    if isinstance(value, list):
+        return [meaning(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: meaning(item)
+            for key, item in value.items()
+            if not (key in DEFAULTS and item == DEFAULTS[key])
+        }
+    raise TypeError(f"no value of JSON: {value!r}")
+
+
+def test_the_meaning_of_a_request() -> None:
+    assert meaning({"seed": 1, "end": 10, "before_events": False}) == {
+        "end": float(10).hex()
+    }
+    assert meaning({"changes": [{"time": 1.0, "increments": []}]}) == meaning(
+        {"changes": [{"time": 1}]}
+    )
+    assert meaning([0.1 + 0.2]) != meaning([0.3])
+    assert meaning([-0.0]) != meaning([0.0])
+    assert meaning({"seed": 2}) == {"seed": float(2).hex()}
+
+
+def _fixture(directory: Path, case: str) -> dict[str, Any]:
+    return json.loads((directory / f"{case}.json").read_text(encoding="utf-8"))
+
+
 @pytest.mark.parametrize("case", CASES)
-def test_fixtures_are_current(regenerated: Path, case: str) -> None:
-    committed = (FIXTURES / f"{case}.json").read_text(encoding="utf-8")
-    again = (regenerated / f"{case}.json").read_text(encoding="utf-8")
-    assert again == committed, f"the fixture '{case}' is stale, run `{COMMAND}`"
+def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> None:
+    committed = _fixture(FIXTURES, case)
+    again = _fixture(regenerated, case)
+    assert [k for k in again if k not in UNRECORDED] == [
+        k for k in committed if k not in UNRECORDED
+    ], f"the fixture '{case}' has other keys: {STALE}"
+    for key in committed:
+        if key in UNRECORDED:
+            continue
+        assert scan_fixtures.dumps(again[key]) == scan_fixtures.dumps(committed[key]), (
+            f"the {key} of the fixture '{case}' differs: {STALE}"
+        )
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_the_rounds_of_the_engine_are_the_ones_of_the_record(
+    regenerated: Path, case: str
+) -> None:
+    committed = _fixture(FIXTURES, case)["engine_rounds"]
+    again = _fixture(regenerated, case)["engine_rounds"]
+    assert [len(r) for r in again] == [len(r) for r in committed], (
+        f"the rounds of the engine of the fixture '{case}' differ: {STALE}"
+    )
+    for k, (ours, theirs) in enumerate(zip(again, committed, strict=True)):
+        assert meaning(ours) == meaning(theirs), (
+            f"the round {k} of the engine of the fixture '{case}' differs: {STALE}"
+        )
 
 
 def test_the_models_are_current(regenerated: Path) -> None:
@@ -63,26 +155,35 @@ def test_the_models_are_current(regenerated: Path) -> None:
     for name in committed:
         assert (regenerated / "models" / name).read_bytes() == (
             FIXTURES / "models" / name
-        ).read_bytes(), f"the model '{name}' is stale, run `{COMMAND}`"
+        ).read_bytes(), f"the model '{name}' differs: {STALE}"
 
 
-def test_the_units_corpus_is_current(regenerated: Path) -> None:
-    committed = (FIXTURES.parent / "units_corpus.json").read_text(encoding="utf-8")
-    again = (regenerated / "units_corpus.json").read_text(encoding="utf-8")
-    assert again == committed, f"the units corpus is stale, run `{COMMAND}`"
+def test_the_units_corpus_is_a_part_of_the_record(regenerated: Path) -> None:
+    def by_expression(path: Path) -> dict[str, Any]:
+        corpus = json.loads(path.read_text(encoding="utf-8"))
+        return {entry["expression"]: entry for entry in corpus}
+
+    committed = by_expression(FIXTURES.parent / "units_corpus.json")
+    again = by_expression(regenerated / "units_corpus.json")
+    missing = sorted(set(again) - set(committed))
+    assert not missing, f"the units corpus has new expressions {missing}: {STALE}"
+    for expression, entry in again.items():
+        recorded = committed[expression]
+        assert entry["dimensions"] == recorded["dimensions"], expression
+        assert entry["factor_to_root"] == recorded["factor_to_root"], (
+            f"the factor of '{expression}' differs: {STALE}"
+        )
 
 
 def test_the_model_units_are_current(regenerated: Path) -> None:
     committed_dir = FIXTURES.parent / "model_units"
     committed = sorted(p.name for p in committed_dir.iterdir())
     again = sorted(p.name for p in (regenerated / "model_units").iterdir())
-    assert again == committed, f"the model units are stale, run `{COMMAND}`"
+    assert again == committed, f"the model units differ: {STALE}"
     for name in committed:
         assert (regenerated / "model_units" / name).read_text(encoding="utf-8") == (
             committed_dir / name
-        ).read_text(encoding="utf-8"), (
-            f"the model units '{name}' are stale, run `{COMMAND}`"
-        )
+        ).read_text(encoding="utf-8"), f"the model units '{name}' differ: {STALE}"
 
 
 def test_a_fixture_round_trips_every_float() -> None:

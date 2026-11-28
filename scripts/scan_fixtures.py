@@ -1,15 +1,19 @@
 """Write the oracle fixtures of the scans of the engine core.
 
-    uv run --no-sync python scripts/scan_fixtures.py --out tests/data/scan_fixtures
-    uv run --no-sync python scripts/scan_fixtures.py --out tests/data/scan_fixtures \
-        --core-testdata ~/git/sbmlsim-core-scan/testdata/scan
+    uv run --no-sync python scripts/scan_fixtures.py --out /tmp/scan_fixtures
 
 The planning of a scan (a `Simulation` or a `Scan` with observables to the
-requests of the engine and back to a `ScanResult`) moves from python into the
-crates of sbmlsim-core. The python path of the engine core is the oracle: every
-case below runs `Simulator(engine="core", n_workers=1).run(...)` while the
-requests of `simulation/1` which reach the engine are recorded, and writes one
-JSON file per case into `--out`:
+requests of the engine and back to a `ScanResult`) moved from python into the
+crates of sbmlsim-core. The committed fixtures (`tests/data/scan_fixtures`,
+`tests/data/units_corpus.json`, `tests/data/model_units` and their copies in
+`testdata` of sbmlsim-core) are the frozen record of the python path of the
+engine core which the planner replaced, the oracle the planner is tested
+against: they are never written again. The script writes the fixtures of the
+current code into `--out`, which `tests/simulator/test_scan_fixtures.py`
+compares with the committed record by meaning. Every case below runs
+`Simulator(engine="core", n_workers=1).run(...)` while the requests of
+`simulation/1` which reach the engine are recorded, and writes one JSON file
+per case into `--out`:
 
 - `case`, `model` (the file name of the SBML in `models/`), `core_version` (the
   version of sbmlsim-core which wrote it) and `description`, the description
@@ -74,10 +78,13 @@ so a model read after another one with a unit definition of the same id and
 another unit names it `<id>_<n>`; sbmlsim-core names it as in a new process and
 its test (`units_of_sbmlsim.rs`) pins the number of models.
 
-With `--core-testdata DIR` the fixtures and the models are copied into `DIR`
-(`testdata/scan` of sbmlsim-core), the corpus into its parent and the model
-units into `model_units/` of its parent, each with `<model>.xml`, the SBML the
-engine gets.
+The corpus and the model units are written into `--out` as well
+(`units_corpus.json`, `model_units/`) unless `--units` and `--model-units`
+name other places. With `--core-testdata DIR` the fixtures and the models are
+copied into `DIR` (`testdata/scan` of sbmlsim-core), the corpus into its
+parent and the model units into `model_units/` of its parent, each with
+`<model>.xml`, the SBML the engine gets; that was how the record was made, and
+it is not made again.
 
 The run is pinned to one worker: the requests do not depend on the threads of
 the engine. Since the planner of sbmlsim-core runs the scans of the engine
@@ -114,9 +121,9 @@ logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[1]
 #: the test models of the fixtures, the event model and the model of the folds
 TEST_MODELS = ROOT / "tests" / "data" / "models"
-#: where the corpus is written by default
+#: the committed corpus, the frozen record
 UNITS_CORPUS = ROOT / "tests" / "data" / "units_corpus.json"
-#: where the model units are written by default
+#: the committed model units, the frozen record
 MODEL_UNITS = ROOT / "tests" / "data" / "model_units"
 #: the most models of the model units
 MAX_MODEL_UNITS = 60
@@ -975,17 +982,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--units", type=Path, default=UNITS_CORPUS)
-    parser.add_argument("--model-units", type=Path, default=MODEL_UNITS)
+    parser.add_argument("--units", type=Path, default=None)
+    parser.add_argument("--model-units", type=Path, default=None)
     parser.add_argument("--core-testdata", type=Path, default=None)
     parser.add_argument("cases", nargs="*", help="the cases, every case without")
     args = parser.parse_args(argv)
     written = write(
         args.out,
-        args.units,
+        args.out / UNITS_CORPUS.name if args.units is None else args.units,
         None if args.core_testdata is None else args.core_testdata.expanduser(),
         args.cases or None,
-        args.model_units,
+        args.out / MODEL_UNITS.name if args.model_units is None else args.model_units,
     )
     for path in written:
         print(f"{path.stat().st_size:>9}  {path}")
