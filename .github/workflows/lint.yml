@@ -2,19 +2,22 @@ name: lint
 
 on:
   push:
-    # feature branches are checked through their pull request
-    branches: [develop, main]
+    # feature branches are checked through their pull request; `main` is only
+    # fast-forwarded to a released commit of develop, which was checked there
+    branches: [develop]
   pull_request:
-    branches: [develop, main]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # a newer run supersedes the running one of the same branch or pull request
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # a newer run supersedes the running one of the same pull request; a push to
+  # develop is a group of its own and never cancelled, every commit of develop
+  # keeps its checks
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ruff:
