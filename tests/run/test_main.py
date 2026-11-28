@@ -16,8 +16,15 @@ class _Replaced(Exception):
 
 @pytest.fixture
 def unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Unset the thread variables, which `_single_threaded` sets, for the test.
+
+    `monkeypatch.delenv` of a variable which is not set records nothing, so
+    the variables `_single_threaded` sets would outlive the test; they are set
+    first, which records their state to restore, and then removed.
+    """
     for name in entry.THREAD_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
     monkeypatch.setattr(
         sys,
         "orig_argv",

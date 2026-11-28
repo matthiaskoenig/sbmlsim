@@ -181,13 +181,39 @@ def _de(
 
 
 def _assert_same_fits(pooled: OptimizationResult, serial: OptimizationResult) -> None:
-    """Check that two fits found the same optimum on the same path."""
+    """Check that two fits found the same optimum on the same path.
+
+    The path is compared first and a difference names the first evaluation
+    which differs, so a failure tells whether the runs differ from their first
+    evaluation on (the loaded models), from one within the run (the state an
+    evaluation leaves) or only in the cost of the optimum, which every run
+    evaluates again at its end.
+    """
     assert pooled.size == serial.size
+    for run, (path_pooled, path_serial) in enumerate(
+        zip(pooled.trajectories, serial.trajectories, strict=True)
+    ):
+        first = next(
+            (
+                k
+                for k, (a, b) in enumerate(zip(path_pooled, path_serial, strict=False))
+                if a != b
+            ),
+            None,
+        )
+        assert first is None and len(path_pooled) == len(path_serial), (
+            f"run {run}: the evaluation {first} of {len(path_pooled)} (pooled) and "
+            f"{len(path_serial)} (serial) differs"
+            + (
+                ""
+                if first is None
+                else f": {path_pooled[first]!r} != {path_serial[first]!r}"
+            )
+        )
     for fit_pooled, fit_serial in zip(pooled.fits, serial.fits, strict=True):
         np.testing.assert_array_equal(fit_pooled.x, fit_serial.x)
         assert fit_pooled.cost == fit_serial.cost
         assert fit_pooled.nfev == fit_serial.nfev
-    assert pooled.trajectories == serial.trajectories
 
 
 @pytest.mark.parametrize(
