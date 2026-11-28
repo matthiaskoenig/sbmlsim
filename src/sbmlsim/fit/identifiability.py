@@ -120,9 +120,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pandas as pd
 import scipy.optimize
-from scipy.stats import chi2
 
-from sbmlsim.engine import Engine
+from sbmlsim.engine import Engine, import_core
 from sbmlsim.events import emit
 from sbmlsim.fit import display, fit_core, runner
 from sbmlsim.fit.derived import group_parameters, hook_summaries
@@ -150,6 +149,26 @@ if TYPE_CHECKING:
     from sbmlsim.plot.chart import Chart, ChartAxis, ChartPlot
 
 logger = logging.getLogger(__name__)
+
+
+def chi2_ppf(alpha: float, df: int) -> float:
+    """Get the quantile of the chi-squared distribution, `scipy.stats.chi2.ppf`.
+
+    The one of sbmlsim-core (`sbmlsim_core.stats.chi2_ppf`), scipy's to the
+    bit.
+
+    Args:
+        alpha: confidence level.
+        df: degrees of freedom.
+
+    Returns:
+        The quantile, `3.84` at 95% and one degree of freedom.
+    """
+    import_core()
+    from sbmlsim_core import stats
+
+    return float(stats.chi2_ppf(alpha, df))
+
 
 #: numerical tolerance in logarithmic parameter space, a parameter closer to
 #: its bound than this is at the bound
@@ -306,7 +325,7 @@ class ProfileSettings:
 
         This is the threshold on `-2 log L`, i.e., on twice the cost.
         """
-        return float(chi2.ppf(self.alpha, df=self.degrees_of_freedom))
+        return chi2_ppf(self.alpha, self.degrees_of_freedom)
 
     def threshold(self, cost: float) -> float:
         """Get the threshold on the cost for a minimal cost.
@@ -362,7 +381,7 @@ def cost_threshold(cost: float, alpha: float = 0.95, df: int = 1) -> float:
     Returns:
         The threshold on the cost.
     """
-    return cost + float(chi2.ppf(alpha, df=df)) / 2.0
+    return cost + chi2_ppf(alpha, df) / 2.0
 
 
 @dataclass

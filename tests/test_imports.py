@@ -39,7 +39,7 @@ def test_the_core_does_not_import_petab(module: str) -> None:
 def test_a_run_without_uncertain_values_does_not_import_the_uncertainty() -> None:
     """The record of a scan checks its values for uncertain ones (#413).
 
-    `sbmlsim.uncertainty` imports the fit, matplotlib and scipy.stats, about a
+    `sbmlsim.uncertainty` imports the fit and scipy.stats, about a
     second which a run without an uncertain value does not pay.
     """
     code = (
