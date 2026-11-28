@@ -19,16 +19,10 @@ A pull request can only be merged once the four required checks are green:
 
 | check   | workflow      | content                                                              |
 | ------- | ------------- | -------------------------------------------------------------------- |
-| `tests` | `ci-cd.yml`   | the test matrix, python 3.14 on linux, macos and windows and python 3.15 on linux, the plain install and the engine AMICI |
+| `tests` | `ci-cd.yml`   | the test matrix, python 3.14 on linux and windows and python 3.15 on linux, and the plain install, see [continuous integration](#continuous-integration) |
 | `ruff`  | `lint.yml`    | `ruff check` and `ruff format --check`, with the ruff of `uv.lock`    |
 | `ty`    | `lint.yml`    | `ty check`                                                            |
 | `docs`  | `docs.yml`    | the zensical build including the api reference and the agent files    |
-
-`tests` aggregates the test matrix, the job `plain install` and the job `amici engine` into a single job, so the name of the required check stays the same when the matrix changes. `plain install` installs the package without extras, as `pip install sbmlsim` with the index of the builds of libroadrunner does, and runs `scripts/plain_install.py`, a scan whose result is written as netCDF and read back: the test matrix has the extras of `dev`, which would hide a dependency the package needs and does not declare. It is the one job which does not use the lock, see [Dependencies](#dependencies). `amici engine` runs on linux only: the extra `amici` is built from source, so it is not part of `dev` and of the test matrix; the job installs the build requirements of AMICI from the system (a C++ compiler, BLAS and the headers of HDF5; CMake, SWIG and ninja come from PyPI), syncs with `--extra dev --extra amici` and runs the tests of the engines, `tests/test_engine.py`, every test file with `amici` in its name and the tests of every engine besides roadrunner, `test_*_engines.py`.
-
-Every job sets up its environment with the action `.github/actions/setup`: uv with its cache of the packages and the interpreters, the python of the job, the libpython roadrunner needs on linux, and `uv sync --locked` with the extras of the job, i.e. the versions of `uv.lock`, see [Dependencies](#dependencies). The key of the cache of uv has the os and the python version but not the job, so jobs on the same os and python would race to save it and warn `Unable to reserve cache`: only the jobs of the test matrix save the cache (`save-cache: "true"`, each entry has a key of its own), the others restore it. The jobs run the same commands as a local environment (`pytest`, `ty check`, `zensical build`), the tests against the package installed as a wheel (`uv sync --no-editable`). A run of a pull request is cancelled by the next push to it; a push to `develop` or `main` is never cancelled, a release waits for the run of its commit. The release builds the distributions without the cache (`cache: "false"`).
-
-Continuous integration is kept small: every workflow cancels its running build when a newer commit of the same pull request arrives, uv caches the packages and the interpreters between runs, dependabot proposes its updates once a month, and the matrix tests python 3.14 on every platform and python 3.15 on linux only: h5py publishes no wheels for python 3.15 yet, the job builds it from source against the headers of HDF5 (`libhdf5-dev`). Python 3.15 is tested on every platform locally, see [Testing](#testing), before a pull request is opened.
 
 Further rules of a pull request:
 
@@ -38,6 +32,35 @@ Further rules of a pull request:
 - the maintainer is the code owner of the repository (`.github/CODEOWNERS`) and is requested for review on every pull request. A pull request of a contributor is therefore reviewed and merged by the maintainer, who has the only write access. The rulesets themselves do not require an approval: on a personal repository a ruleset cannot ask for an approval only from somebody else, and requiring one would block the pull requests of the maintainer, who cannot approve their own. Once a second person has write access, a ruleset requiring an approving review of a code owner can be added
 
 [Auto-merge](https://docs.github.com/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request) is enabled for the repository, so a pull request can be queued and is merged as soon as the checks pass and the required approval is there.
+
+### Continuous integration { #continuous-integration }
+
+A pull request and a push to `develop` run the workflows `ci-cd.yml`, `lint.yml` and `docs.yml`; `main` triggers none of them, it is only fast-forwarded to a released commit of `develop`, whose run tested it. A pull request runs what a merge needs to be safe and fast, the push of the merge to `develop` runs everything, and a release only publishes what that run tested:
+
+| job of `ci-cd.yml`        | pull request                                   | push to `develop`                               | tag                |
+| ------------------------- | ---------------------------------------------- | ----------------------------------------------- | ------------------ |
+| `test`                    | linux 3.14 and 3.15, windows 3.14 in 3 shares  | as on a pull request, and macos 3.14 in 2 shares | no                 |
+| `plain install`           | yes                                            | yes                                             | no                 |
+| `amici engine`            | no                                             | yes                                             | no                 |
+| `tests`                   | the aggregate of the three above               | the aggregate of the three above                | no                 |
+| `tested on develop`       | no                                             | no                                              | yes                |
+| the test suites, the submission, the release, `published install`, `sync-main` | no | no                                    | yes                |
+
+`tests` aggregates the test matrix, the job `plain install` and the job `amici engine` into a single job, so the name of the required check stays the same when the matrix changes; on a pull request it requires `amici engine` to be skipped. `plain install` installs the package without extras, as `pip install sbmlsim` with the index of the builds of libroadrunner does, and runs `scripts/plain_install.py`, a scan whose result is written as netCDF and read back: the test matrix has the extras of `dev`, which would hide a dependency the package needs and does not declare. It is the one job which does not use the lock, see [Dependencies](#dependencies). `amici engine` runs on linux only: the extra `amici` is built from source, so it is not part of `dev` and of the test matrix; the job installs the build requirements of AMICI from the system (a C++ compiler, BLAS and the headers of HDF5; CMake, SWIG and ninja come from PyPI), syncs with `--extra dev --extra amici` and runs the tests of the engines, `tests/test_engine.py`, every test file with `amici` in its name and the tests of every engine besides roadrunner, `test_*_engines.py`. It compiles the models of AMICI and is the longest job, so a pull request does not run it; a change of an engine runs these tests locally (`uv sync --extra dev --extra amici`).
+
+The runners of windows and macos are two to three times slower than the ones of linux, so these legs run the suite in shares, `--splits N --group i` of [pytest-split](https://github.com/jerry-git/pytest-split), each share in parallel on the cores of its runner. The shares are balanced by the durations of the tests in `.test_durations` at the root of the repository; together they run every test, a test without a recorded duration counts with the mean of the others. The file is written again when tests were added or became much faster or slower, from the suite as continuous integration runs it:
+
+```bash
+pytest --skip-slow --store-durations --clean-durations
+```
+
+macos runs on a push to `develop` only: the runners of macos are shared by all repositories of the account and few, so a job of a pull request waited up to half an hour for one. A failure on macos therefore shows up in the run of the merge, which stops the release.
+
+Every job sets up its environment with the action `.github/actions/setup`: uv with its cache of the packages and the interpreters, the python of the job, the libpython roadrunner needs on linux, and `uv sync --locked` with the extras of the job, i.e. the versions of `uv.lock`, see [Dependencies](#dependencies). The cache of a repository holds 10 GB and an entry of uv about half a GB, so only the runs of a push to `develop` save the cache, and a pull request restores the entries of `develop`. The key has the os, the python version and the hash of the lock but not the job: the first share of every os and python saves it (jobs of one key would race for it and warn `Unable to reserve cache`), every other job restores it, the jobs of linux with python 3.14 (ty, docs, the test suites) the entry of the test matrix. `amici engine` saves an entry of its own (`cache-suffix: amici`), which holds the built wheel of AMICI. The jobs run the same commands as a local environment (`pytest`, `ty check`, `zensical build`), the tests against the package installed as a wheel (`uv sync --no-editable`). The release builds the distributions without the cache (`cache: "false"`).
+
+A run of a pull request is cancelled by the next push to it. A push to `develop` is never cancelled, every commit is a group of its own (`concurrency`): a release waits for the run of its commit. The deployment of the documentation is the exception, a newer push to `develop` supersedes it.
+
+Continuous integration is kept small otherwise as well: dependabot proposes its updates once a month, and the matrix tests python 3.14 on every platform and python 3.15 on linux only: h5py publishes no wheels for python 3.15 yet, the job builds it from source against the headers of HDF5 (`libhdf5-dev`). Python 3.15 is tested on every platform locally, see [Testing](#testing), before a pull request is opened.
 
 ### Repository policies { #repository-policies }
 
@@ -120,7 +143,7 @@ and the complete matrix in parallel with
 tox run-parallel
 ```
 
-This needs the interpreters to be available, which uv installs with `uv python install 3.14 3.15`; the environment of python 3.15 builds h5py from source, which needs the headers of HDF5 (`libhdf5-dev` on linux). It is the complete test and is run before a pull request is opened: continuous integration runs python 3.14 on linux, macos and windows and python 3.15 on linux, without the tests marked `slow`. It does not use tox, it runs `pytest` in an environment of the python of the job, see [pull requests](#pull-requests).
+This needs the interpreters to be available, which uv installs with `uv python install 3.14 3.15`; the environment of python 3.15 builds h5py from source, which needs the headers of HDF5 (`libhdf5-dev` on linux). It is the complete test and is run before a pull request is opened: continuous integration runs python 3.14 on linux, windows and (on `develop`) macos and python 3.15 on linux, without the tests marked `slow`. It does not use tox, it runs `pytest` in an environment of the python of the job, see [continuous integration](#continuous-integration).
 
 To run the tests directly against the development environment use
 
@@ -245,16 +268,18 @@ A release is made from `develop`. Since `develop` only accepts pull requests, th
 5. bump the version: `uvx bump-my-version bump [major|minor|patch]`, which updates `src/sbmlsim/__init__.py` and the version and the date of the release in `CITATION.cff` and commits. It does not create the tag; a squash or rebase merge would rewrite the commit and leave the tag behind on a commit which is not part of `develop`
 6. write the outputs of the pages again with the new version, which `installation.md` prints: `uv run python scripts/docs_outputs.py`, and commit them
 7. push the branch, open the pull request against `develop` and merge it once the checks are green
-8. tag the merged commit on `develop` and push the tag:
+8. wait until the run of the merge on `develop` has passed, then tag the merged commit and push the tag:
 
     ```bash
     git switch develop
     git pull
+    gh run watch --exit-status "$(gh run list --workflow ci-cd.yml --branch develop --event push \
+      --commit "$(git rev-parse HEAD)" --json databaseId --jq '.[0].databaseId')"
     git tag x.y.z
     git push origin x.y.z
     ```
 
-    This starts the `CI-CD` workflow, which publishes to [pypi](https://pypi.org/project/sbmlsim/), creates the GitHub release from `release-notes/x.y.z.md` and fast-forwards `main` to the tagged commit. It does not run the test matrix again: the merge into `develop` ran it on the same commit, and the job `tested on develop` waits for that run and stops the release unless it passed, so the tag can be pushed right after the merge. Next to it the SBML Test Suite and the PEtab SciML test suite run against their pins and the submission to the SBML Test Suite Database is written, which the release attaches; a release takes a few minutes once the run on `develop` has finished. Check the version before pushing, a tag cannot be moved or deleted afterwards.
+    This starts the `CI-CD` workflow, which publishes to [pypi](https://pypi.org/project/sbmlsim/), creates the GitHub release from `release-notes/x.y.z.md` and fast-forwards `main` to the tagged commit. It does nothing the run on `develop` already did: it does not run the test matrix, the plain install or the engine AMICI again, the job `tested on develop` checks that the run of the push of the same commit to `develop` passed and stops the release otherwise. Tagged after that run passed, as above, the check takes seconds; a tag pushed earlier works as well, the job then waits for the run. Next to it run the only tests a run on `develop` does not make, the SBML Test Suite, the PEtab test suite and the PEtab SciML test suite against their pins, and the submission to the SBML Test Suite Database is written, which the release attaches; the package is on PyPI a few minutes after the tag. Check the version before pushing, a tag cannot be moved or deleted afterwards.
 
 9. the job `published install` of the workflow installs the release from PyPI as [Installation](installation.md) describes it, with pip and with uv and the index of the builds of libroadrunner, and runs a scan with it; by hand in a fresh environment:
 

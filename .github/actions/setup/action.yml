@@ -16,9 +16,16 @@ inputs:
   save-cache:
     description: >-
       whether the job saves the cache of uv; jobs which share a key would race
-      for it and warn "Unable to reserve cache"
+      for it and warn "Unable to reserve cache". Only the pushes to develop
+      save, a pull request restores the entries of develop
     required: false
     default: "false"
+  cache-suffix:
+    description: >-
+      a suffix of the key of the cache, for a job whose packages differ from
+      the other jobs of its os and python (the built wheel of amici)
+    required: false
+    default: ""
   cache:
     description: >-
       whether the job uses the cache of uv at all; the release builds the
@@ -37,6 +44,7 @@ runs:
         # the interpreter is cached with the packages instead of downloaded by every run
         cache-python: ${{ inputs.cache }}
         save-cache: ${{ inputs.save-cache }}
+        cache-suffix: ${{ inputs.cache-suffix }}
     - name: Put libpython on the library search path (linux only)
       # the extension of libroadrunner links against libpython. The standalone
       # interpreters uv installs link it statically and ship it in their `lib`,

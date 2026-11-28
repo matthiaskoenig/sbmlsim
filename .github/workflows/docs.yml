@@ -2,10 +2,11 @@ name: documentation
 
 on:
   push:
-    # feature branches are built through their pull request
-    branches: [develop, main]
+    # feature branches are built through their pull request; `main` is only
+    # fast-forwarded to a released commit of develop, which was built there
+    branches: [develop]
   pull_request:
-    branches: [develop, main]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:

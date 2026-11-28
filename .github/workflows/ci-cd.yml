@@ -2,11 +2,13 @@ name: CI-CD
 
 on:
   push:
-    # feature branches are tested through their pull request, tags release
-    branches: [develop, main]
+    # feature branches are tested through their pull request, tags release.
+    # `main` is not a trigger: it is only ever fast-forwarded to a released
+    # commit of develop (the job `sync-main`), whose run on develop tested it
+    branches: [develop]
     tags: ['*']
   pull_request:
-    branches: [develop, main]
+    branches: [develop]
   workflow_dispatch:
 
 # least privilege by default, the release job raises what it needs
@@ -20,12 +22,13 @@ concurrency:
   # would otherwise leave the first commit untested. A release is never
   # superseded either, every tag is a group of its own
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.sha) }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
     # a tag is not tested again, see the job `tested`
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }}, share ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -33,12 +36,27 @@ jobs:
       matrix:
         # continuous integration tests python 3.14 on every platform and the
         # newest python, 3.15, on linux, the older versions are tested locally
-        # with `tox run-parallel`, see docs/development.md
+        # with `tox run-parallel`, see docs/development.md. Windows and macos
+        # are two to three times slower than linux and run the suite in shares
+        # (pytest-split), balanced by the durations of the tests in
+        # `.test_durations`, so every job takes about as long as one on linux;
+        # together the shares run every test. The shares of an os are the
+        # groups `exclude` leaves it, windows 3, macos 2 and linux 1, and the
+        # step `Test` splits the suite into as many. macos runs on a push to
+        # develop only, not on a pull request: the runners of macos are few
+        # for all repositories of the account and a job waits up to half an
+        # hour for one, and a release waits for the run on develop, which has
+        # them
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.14"]
+        group: [1, 2, 3]
+        exclude:
+          - {os: ubuntu-latest, group: 2}
+          - {os: ubuntu-latest, group: 3}
+          - {os: macos-latest, group: 3}
+          - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
         include:
-          - os: ubuntu-latest
-            python-version: "3.15"
+          - {os: ubuntu-latest, python-version: "3.15", group: 1}
 
     steps:
     - uses: actions/checkout@v7
@@ -52,20 +70,25 @@ jobs:
       # the dependencies are the versions of uv.lock, the package is installed
       # as a wheel and not editable, so the tests run against what is
       # published. The key of the cache has the os and the python version but
-      # not the job, so every entry of the matrix has a key of its own and
-      # saves it; the other jobs on linux with python 3.14 (ty, docs, the
-      # suites) share the key of the entry (ubuntu-latest, 3.14) and only
-      # restore it
+      # not the job: the first share of every os and python saves it, on a
+      # push to develop only, and every other job restores it, a pull request
+      # the entry of develop (the cache of a repository holds 10 GB, an entry
+      # for every pull request would evict the ones of develop)
       uses: ./.github/actions/setup
       with:
         python-version: ${{ matrix.python-version }}
         sync: --extra dev --no-editable
-        save-cache: "true"
+        save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && matrix.group == 1 }}
     - name: Test
       # in parallel on every core (`addopts` of pyproject.toml), without the
-      # tests marked `slow`, which run locally; the slowest tests are listed at
-      # the end of the log
-      run: uv run --no-sync pytest --skip-slow --durations=15
+      # tests marked `slow`, which run locally, and only the share of the job;
+      # the slowest tests are listed at the end of the log
+      shell: bash
+      env:
+        # the number of shares of the os, see the comment of the matrix
+        SPLITS: ${{ matrix.os == 'windows-latest' && 3 || matrix.os == 'macos-latest' && 2 || 1 }}
+        GROUP: ${{ matrix.group }}
+      run: uv run --no-sync pytest --skip-slow --durations=15 --splits "$SPLITS" --group "$GROUP"
 
   install:
     # the package as `pip install sbmlsim` installs it, without extras: the
@@ -113,8 +136,11 @@ jobs:
     # the environment of the test matrix; this job installs it and runs the
     # tests of the engine, every test file with `amici` in its name and the
     # tests of every engine besides roadrunner, `test_*_engines.py`
+    # it builds AMICI and compiles its models, the longest job of a run: a
+    # pull request does not run it, a push to develop does, and a release
+    # waits for that run (the job `tested`)
     name: amici engine
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -128,8 +154,10 @@ jobs:
       with:
         python-version: "3.14"
         sync: --extra dev --extra amici
-        # the built wheel of amici is cached with the packages
-        save-cache: "true"
+        # the built wheel of amici is cached with the packages, in an entry of
+        # its own (the jobs of linux with python 3.14 have no amici)
+        cache-suffix: amici
+        save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     - name: Test
       # the engine tests, in parallel (`addopts` of pyproject.toml)
       run: uv run --no-sync pytest --skip-slow tests/test_engine.py $(find tests -name 'test_*amici*.py' -o -name 'test_*_engines.py')
@@ -144,19 +172,28 @@ jobs:
     timeout-minutes: 5
     steps:
     - name: Check the results of the test matrix, of the plain install and of the amici engine
+      # the amici engine is skipped on a pull request, see the job `amici`
       env:
         RESULT: ${{ needs.test.result }}
         INSTALL: ${{ needs.install.result }}
         AMICI: ${{ needs.amici.result }}
+        EVENT: ${{ github.event_name }}
       run: |
         echo "test matrix: $RESULT, plain install: $INSTALL, amici engine: $AMICI"
-        test "$RESULT" = "success" && test "$INSTALL" = "success" && test "$AMICI" = "success"
+        test "$RESULT" = "success" && test "$INSTALL" = "success"
+        if [ "$EVENT" = "pull_request" ]; then
+          test "$AMICI" = "skipped"
+        else
+          test "$AMICI" = "success"
+        fi
 
   tested:
-    # a release does not run the test matrix again. The tag is on a commit of
-    # develop, and the push of that commit ran the matrix on exactly this
-    # tree; the job waits for that run and fails unless it succeeded, so the
-    # tag can be pushed right after the merge of the release
+    # a release does nothing the run on develop did (the test matrix, the
+    # plain install, the amici engine). The tag is on a commit of develop, and
+    # the push of that commit ran them on exactly this tree; the job checks
+    # that run and fails unless it succeeded. A tag pushed once that run has
+    # passed (docs/development.md, #release) passes here at once, a tag pushed
+    # earlier waits for the run
     name: tested on develop
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest

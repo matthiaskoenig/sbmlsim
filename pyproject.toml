@@ -201,6 +201,9 @@ dev = [
 	"zensical>=0.0.68",
 	"mkdocstrings-python>=2.0.9",
 	"pytest-xdist>=3.8.0",
+	# the shares of the test suite in continuous integration, balanced by the
+	# durations of `.test_durations` (`--splits`, `--group`)
+	"pytest-split>=0.11.0",
 	# the text of the PDF reports in the tests
 	"pypdf>=6.21.0",
 ]
