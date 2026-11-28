@@ -143,19 +143,14 @@ class SBMLModel(AbstractModel, ABC):
             if self.source.content is not None
             else Path(str(self.source.path)).read_text(encoding="utf-8")
         )
-        # every engine simulates SBML level 3, a model of a lower level is
-        # converted once here, before `comp` is flattened
-        sbml = to_level3(sbml, self.sid or str(self.source.path or "model"))
-        # roadrunner looks for the package comp in the text of the <sbml> tag
-        # and misses it in a file with the line endings of Windows and in the
-        # SBML as a string, it then simulates a hierarchical model unflattened;
-        # the model is flattened here, the symbols are the ones it simulates
-        self.hierarchical: bool = _is_hierarchical(sbml)
-        if self.hierarchical:
-            sbml = _flatten(sbml, path=self.source.path, base_path=self.base_path)
+        sbml, self.hierarchical = _flat_level3(
+            sbml,
+            self.sid or str(self.source.path or "model"),
+            path=self.source.path,
+            base_path=self.base_path,
+        )
         self.sbml: str = sbml
-        if self.parameters:
-            sbml = _with_parameters(sbml, self.parameters)
+        sbml = _with_added_parameters(sbml, self.parameters)
         self.symbols: ModelSymbols = ModelSymbols.from_sbml(sbml)
         #: the SBML the engine loads, `sbml` with the added parameters, until
         #: the subclass takes it, see `_take_engine_sbml`
@@ -193,11 +188,8 @@ class SBMLModel(AbstractModel, ABC):
         if self._planning is None:
             from sbmlsim.simulator.plans import planning_model
 
-            sbml = (
-                _with_parameters(self.sbml, self.parameters)
-                if self.parameters
-                else self.sbml
-            )
+            # the SBML the engine loads, which the model does not keep
+            sbml = _with_added_parameters(self.sbml, self.parameters)
             self._planning = planning_model(sbml, self.label, self.engine.value)
         return self._planning
 
@@ -695,12 +687,45 @@ def engine_sbml(
     Raises:
         ValueError: if the model cannot be converted or flattened.
     """
-    sbml = to_level3(path.read_text(encoding="utf-8"), label)
-    if _is_hierarchical(sbml):
-        sbml = _flatten(sbml, path=path)
-    if parameters:
-        sbml = _with_parameters(sbml, parameters)
-    return sbml
+    sbml, _ = _flat_level3(path.read_text(encoding="utf-8"), label, path=path)
+    return _with_added_parameters(sbml, parameters)
+
+
+def _flat_level3(
+    sbml: str, label: str, path: Path | None, base_path: Path | None = None
+) -> tuple[str, bool]:
+    """Get an SBML in level 3 and flat, as every engine simulates it.
+
+    Every engine simulates SBML level 3, a model of a lower level is
+    converted before `comp` is flattened. roadrunner looks for the package
+    comp in the text of the <sbml> tag and misses it in a file with the line
+    endings of Windows and in the SBML as a string, it then simulates a
+    hierarchical model unflattened; the model is flattened here, so the
+    symbols are the ones it simulates.
+
+    Args:
+        sbml: the SBML.
+        label: the name of the model in a message.
+        path: the file of the SBML, which its submodels are relative to.
+        base_path: the directory a hierarchical model given as a string
+            resolves its submodels against.
+
+    Returns:
+        The SBML and whether the model was hierarchical.
+
+    Raises:
+        ValueError: if the model cannot be converted or flattened.
+    """
+    sbml = to_level3(sbml, label)
+    hierarchical = _is_hierarchical(sbml)
+    if hierarchical:
+        sbml = _flatten(sbml, path=path, base_path=base_path)
+    return sbml, hierarchical
+
+
+def _with_added_parameters(sbml: str, parameters: Mapping[str, float] | None) -> str:
+    """Get an SBML with the parameters added to it, see `AbstractModel`."""
+    return _with_parameters(sbml, parameters) if parameters else sbml
 
 
 def _is_hierarchical(sbml: str) -> bool:
