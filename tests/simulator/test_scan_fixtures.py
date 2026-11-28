@@ -15,13 +15,15 @@ every number by its bits; the rounds of the engine as requests of
 as no field (the old python path wrote other defaults than the planner, which
 carry no meaning); the version of sbmlsim-core which wrote a fixture and the
 description of its model, which the compiler writes, are no part of the
-record. The units corpus of the record has the unit expressions of the
+record. With another C library than glibc what an integration gives (the
+result, the error, the `repr`, the texts and the rounds of the engine after the
+first, whose values the engine folded) is compared under the rule of
+`tests/native.py`, every number within a relative tolerance. The units corpus of the record has the unit expressions of the
 descriptions of an older compiler as well, so the corpus written again is a
 part of it, every expression with the same factor and dimensions.
 """
 
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,12 +31,13 @@ import pytest
 
 from sbmlsim.simulation import PK
 from scripts import scan_fixtures
+from tests.native import GLIBC, native_json
 
 FIXTURES = Path(__file__).parents[1] / "data" / "scan_fixtures"
 CASES = [case.name for case in scan_fixtures.cases()]
 #: how the fixtures of the current code are written for a look at them; the
 #: committed record is never written again
-COMMAND = "uv run --no-sync python scripts/scan_fixtures.py --out /tmp/scan_fixtures"
+COMMAND = "uv run python scripts/scan_fixtures.py --out /tmp/scan_fixtures"
 #: the hint of a failure
 STALE = (
     "the code no longer gives what the frozen record pins; fix the code, the "
@@ -42,6 +45,8 @@ STALE = (
 )
 #: the keys of a fixture which are no part of the record
 UNRECORDED = ("core_version", "description", "engine_rounds")
+#: the keys of a fixture which an integration gives, see the module
+INTEGRATED = ("result", "error", "repr", "pandas")
 #: the fields of `simulation/1` (of a request, of a change and of the settings
 #: of the integrator) with a default, which a request may leave out
 DEFAULTS: dict[str, Any] = {
@@ -68,11 +73,6 @@ DEFAULTS: dict[str, Any] = {
 @pytest.fixture(scope="module")
 def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Write every fixture and the units corpus into a temporary directory."""
-    if sys.platform != "linux":
-        pytest.skip(
-            "the fixtures are written on linux, the last bits of an integration "
-            "of the engine may differ on another platform"
-        )
     pytest.importorskip("sbmlsim_core")
     out = tmp_path_factory.mktemp("scan_fixtures")
     scan_fixtures.write(
@@ -81,25 +81,43 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
+def without_defaults(value: Any) -> Any:
+    """Get a request of `simulation/1` without its fields at their default.
+
+    Every number is a double, an integer of the text of JSON included.
+    """
+    if isinstance(value, bool | str) or value is None:
+        return value
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, list):
+        return [without_defaults(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: without_defaults(item)
+            for key, item in value.items()
+            if not (key in DEFAULTS and item == DEFAULTS[key])
+        }
+    raise TypeError(f"no value of JSON: {value!r}")
+
+
 def meaning(value: Any) -> Any:
     """Get what a request of `simulation/1` means, see the module.
 
     A number is the hex of its double, so two numbers are equal by their bits,
     and a field at its default is left out.
     """
-    if isinstance(value, bool) or value is None or isinstance(value, str):
-        return value
-    if isinstance(value, int | float):
-        return float(value).hex()
-    if isinstance(value, list):
-        return [meaning(item) for item in value]
-    if isinstance(value, dict):
-        return {
-            key: meaning(item)
-            for key, item in value.items()
-            if not (key in DEFAULTS and item == DEFAULTS[key])
-        }
-    raise TypeError(f"no value of JSON: {value!r}")
+
+    def bits(item: Any) -> Any:
+        if isinstance(item, bool) or item is None or isinstance(item, str):
+            return item
+        if isinstance(item, int | float):
+            return float(item).hex()
+        if isinstance(item, list):
+            return [bits(i) for i in item]
+        return {key: bits(i) for key, i in item.items()}
+
+    return bits(without_defaults(value))
 
 
 def test_the_meaning_of_a_request() -> None:
@@ -128,9 +146,13 @@ def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> Non
     for key in committed:
         if key in UNRECORDED:
             continue
-        assert scan_fixtures.dumps(again[key]) == scan_fixtures.dumps(committed[key]), (
-            f"the {key} of the fixture '{case}' differs: {STALE}"
-        )
+        if key in INTEGRATED and not GLIBC:
+            same = native_json(again[key], committed[key])
+        else:
+            same = scan_fixtures.dumps(again[key]) == scan_fixtures.dumps(
+                committed[key]
+            )
+        assert same, f"the {key} of the fixture '{case}' differs: {STALE}"
 
 
 @pytest.mark.parametrize("case", CASES)
@@ -143,7 +165,15 @@ def test_the_rounds_of_the_engine_are_the_ones_of_the_record(
         f"the rounds of the engine of the fixture '{case}' differ: {STALE}"
     )
     for k, (ours, theirs) in enumerate(zip(again, committed, strict=True)):
-        assert meaning(ours) == meaning(theirs), (
+        # the first round is planned from the request alone, a later one may
+        # carry the values the engine folded in the rounds before it
+        if k > 0 and not GLIBC:
+            same = native_json(
+                without_defaults(ours), without_defaults(theirs), ordered=False
+            )
+        else:
+            same = meaning(ours) == meaning(theirs)
+        assert same, (
             f"the round {k} of the engine of the fixture '{case}' differs: {STALE}"
         )
 

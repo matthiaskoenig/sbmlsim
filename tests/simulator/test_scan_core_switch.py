@@ -7,7 +7,8 @@ the request of the fixture, and the result is the `ScanResult` of the fixture
 under the rule of the planner's own tests, the native values by their bits,
 the values interpolated onto a grid and the observables within 4 units in the
 last place, `NaN` equal to `NaN`, with the same names, dimensions,
-coordinates, units and attributes.
+coordinates, units and attributes. With another C library than glibc a value
+of an integration is within a relative tolerance (`tests/native.py`).
 """
 
 import json
@@ -22,6 +23,7 @@ from sbmlsim.simulation import Scan
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.simulator import ScanError
 from scripts import scan_fixtures
+from tests.native import native_close, native_text, ulps
 
 pytest.importorskip("sbmlsim_core")
 
@@ -63,20 +65,6 @@ def _numbers(values: list[Any]) -> np.ndarray:
     return np.array(
         [float("nan") if v is None else float(v) for v in values], dtype=np.float64
     )
-
-
-def _ulps(a: Any, b: Any) -> float:
-    """Get the largest distance of two arrays in units in the last place."""
-    a = np.asarray(a, dtype=np.float64).ravel()
-    b = np.asarray(b, dtype=np.float64).ravel()
-    assert a.shape == b.shape
-    same = (a.view(np.uint64) == b.view(np.uint64)) | (np.isnan(a) & np.isnan(b))
-    with np.errstate(invalid="ignore", over="ignore"):
-        larger = np.maximum(np.abs(a), np.abs(b))
-        d = np.abs(a - b) / np.spacing(larger)
-    d[~(np.isfinite(a) & np.isfinite(b))] = np.inf
-    d[same] = 0.0
-    return float(d.max(initial=0.0))
 
 
 @pytest.mark.parametrize("name", sorted(CASES))
@@ -124,7 +112,7 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
         assert [str(d) for d in coord.dims] == spec["dims"], cname
         values = coord.values.ravel()
         if values.dtype.kind in "fiu":
-            assert _ulps(values, _numbers(spec["values"])) == 0.0, cname
+            assert ulps(values, _numbers(spec["values"])) == 0.0, cname
             integers = all(type(v) is int for v in spec["values"])
             assert (values.dtype.kind in "iu") == integers, cname
         else:
@@ -135,12 +123,11 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
         assert list(variable.shape) == spec["shape"], vname
         got = np.asarray(variable.values, dtype=float)
         limit = ULPS if derived(str(vname)) else 0.0
-        assert _ulps(got, _numbers(spec["values"])) <= limit, vname
-    assert repr(result) == expected["repr"]
+        assert native_close(got, _numbers(spec["values"]), limit), vname
+    assert native_text(repr(result), expected["repr"])
     if name == "tutorial_scan":
-        assert (
-            str(result["pk.cmax"].round(1).to_pandas())
-            == (expected["pandas"]["pk.cmax"])
+        assert native_text(
+            str(result["pk.cmax"].round(1).to_pandas()), expected["pandas"]["pk.cmax"]
         )
 
 
@@ -150,7 +137,7 @@ def test_a_failing_point_raises_the_error_of_the_fixture() -> None:
     with pytest.raises(ScanError) as info:
         run()
     assert type(info.value).__name__ == error["type"]
-    assert str(info.value) == error["message"]
+    assert native_text(str(info.value), error["message"])
     assert info.value.__class__ is ScanError
 
 
@@ -216,6 +203,6 @@ def test_the_request_carries_the_changes_of_the_model(
     assert "changes" not in requests[1]
     assert list(result.ds.data_vars) == list(reference.ds.data_vars)
     for name in result.ds.data_vars:
-        assert _ulps(result.ds[name].values, reference.ds[name].values) == 0.0, name
+        assert ulps(result.ds[name].values, reference.ds[name].values) == 0.0, name
     # the dimension sets Vmax_bA, which wins over the change of the model
     assert result.ds["Vmax_bA"].isel(time=0).values[:, 0].tolist() == [1.0, 2.0, 5.0]
