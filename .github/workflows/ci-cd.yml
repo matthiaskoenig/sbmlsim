@@ -28,7 +28,7 @@ jobs:
   test:
     # a tag is not tested again, see the job `tested`
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    name: test (${{ matrix.os }}, ${{ matrix.python-version }}, share ${{ matrix.group }})
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }}${{ matrix.os != 'ubuntu-latest' && format(', share {0}', matrix.group) || '' }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:

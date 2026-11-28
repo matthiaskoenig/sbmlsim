@@ -35,7 +35,7 @@ Further rules of a pull request:
 
 ### Continuous integration { #continuous-integration }
 
-A pull request and a push to `develop` run the workflows `ci-cd.yml`, `lint.yml` and `docs.yml`; `main` triggers none of them, it is only fast-forwarded to a released commit of `develop`, whose run tested it. A pull request runs what a merge needs to be safe and fast, the push of the merge to `develop` runs everything, and a release only publishes what that run tested:
+A pull request and a push to `develop` run the workflows `ci-cd.yml`, `lint.yml` and `docs.yml` (a manual run of `ci-cd.yml` on a branch, `workflow_dispatch`, runs the jobs of a push to `develop` without saving the cache); `main` triggers none of them, it is only fast-forwarded to a released commit of `develop`, whose run tested it. A pull request runs what a merge needs to be safe and fast, the push of the merge to `develop` runs everything, and a release only publishes what that run tested:
 
 | job of `ci-cd.yml`        | pull request                                   | push to `develop`                               | tag                |
 | ------------------------- | ---------------------------------------------- | ----------------------------------------------- | ------------------ |
@@ -273,8 +273,11 @@ A release is made from `develop`. Since `develop` only accepts pull requests, th
     ```bash
     git switch develop
     git pull
-    gh run watch --exit-status "$(gh run list --workflow ci-cd.yml --branch develop --event push \
-      --commit "$(git rev-parse HEAD)" --json databaseId --jq '.[0].databaseId')"
+    # the run of the merge, which starts a few seconds after it
+    until run=$(gh run list --workflow ci-cd.yml --branch develop --event push \
+        --commit "$(git rev-parse HEAD)" --json databaseId --jq '.[0].databaseId // empty') \
+        && [ -n "$run" ]; do sleep 10; done
+    gh run watch --exit-status "$run"
     git tag x.y.z
     git push origin x.y.z
     ```

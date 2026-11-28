@@ -34,7 +34,7 @@ repos:
     exclude: '^(src/sbmlsim/resources/|examples/comparison/resources/|tests/data/|examples/.*\.(xml|sedml|omex|tsv|csv|txt|json|yaml|rdf|cps|md|svg|html)$)'
   - id: end-of-file-fixer
     description: Fix empty lines at ends of files
-    exclude: '^(src/sbmlsim/resources/|examples/comparison/resources/|tests/data/|examples/.*\.(xml|sedml|omex|tsv|csv|txt|json|yaml|rdf|cps|md|svg|html)$)'
+    exclude: '^(\.test_durations$|src/sbmlsim/resources/|examples/comparison/resources/|tests/data/|examples/.*\.(xml|sedml|omex|tsv|csv|txt|json|yaml|rdf|cps|md|svg|html)$)'
   - id: detect-private-key
     description: Detects the presence of private keys
   - id: check-case-conflict
