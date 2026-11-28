@@ -110,6 +110,8 @@ nav = [
     { "sbmlsim.simulator" = [
       { "simulator" = "api/simulator.simulator.md" },
       { "plan" = "api/simulator.plan.md" },
+      { "plans" = "api/simulator.plans.md" },
+      { "scan_core" = "api/simulator.scan_core.md" },
       { "executor" = "api/simulator.executor.md" },
       { "executor_copasi" = "api/simulator.executor_copasi.md" },
       { "executor_amici" = "api/simulator.executor_amici.md" },
@@ -138,6 +140,7 @@ nav = [
       { "timecourse" = "api/result.timecourse.md" },
       { "scan" = "api/result.scan.md" },
       { "netcdf" = "api/result.netcdf.md" },
+      { "from_core" = "api/result.from_core.md" },
     ] },
     { "sbmlsim.plot" = [
       { "plotting" = "api/plot.plotting.md" },
