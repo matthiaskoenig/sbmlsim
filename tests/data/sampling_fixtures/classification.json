@@ -1,0 +1,148 @@
+{
+ "header": {
+  "format": "sampling-fixtures/1",
+  "description": "The classifications of the IPCS of sensitivities and uncertainties.",
+  "hex": [],
+  "numbers": "A field of `hex` holds every double as the string `0x` and the 16 hex digits of its IEEE 754 bits; every other number is a plain JSON number, the shortest text of its double, a NaN `null` and an infinity `\"inf\"`/`\"-inf\"`. An integer is an integer."
+ },
+ "cases": [
+  {
+   "case": "sensitivity",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "values": [
+     0.0,
+     -0.0,
+     0.05,
+     0.09999999999999999,
+     0.1,
+     0.15,
+     0.2,
+     0.4999,
+     0.5,
+     2.0,
+     -0.05,
+     -0.15,
+     -0.3,
+     -0.5,
+     -7.0,
+     null,
+     "inf",
+     "-inf"
+    ]
+   },
+   "output": {
+    "classes": [
+     "negligible",
+     "negligible",
+     "negligible",
+     "negligible",
+     "low",
+     "low",
+     "medium",
+     "medium",
+     "high",
+     "high",
+     "negligible",
+     "low",
+     "medium",
+     "high",
+     "high",
+     null,
+     "high",
+     "high"
+    ],
+    "symbols": [
+     "",
+     "",
+     "",
+     "",
+     "+",
+     "+",
+     "++",
+     "++",
+     "+++",
+     "+++",
+     "",
+     "-",
+     "--",
+     "---",
+     "---",
+     "",
+     "+++",
+     "---"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uncertainty",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "values": [
+     0.0,
+     0.1,
+     0.29,
+     0.29999999999999993,
+     0.3,
+     1.99,
+     2.0,
+     5.0,
+     -0.1,
+     -0.5,
+     -2.5,
+     null,
+     "inf",
+     "-inf"
+    ]
+   },
+   "output": {
+    "classes": [
+     "low",
+     "low",
+     "low",
+     "low",
+     "medium",
+     "medium",
+     "high",
+     "high",
+     "low",
+     "medium",
+     "high",
+     null,
+     "high",
+     "high"
+    ],
+    "symbols": [
+     "<*>",
+     "<*>",
+     "<*>",
+     "<*>",
+     "<**>",
+     "<**>",
+     "<***>",
+     "<***>",
+     "<*>",
+     "<**>",
+     "<***>",
+     "",
+     "<***>",
+     "<***>"
+    ]
+   },
+   "error": null
+  }
+ ]
+}

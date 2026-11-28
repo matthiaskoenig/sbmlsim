@@ -1,0 +1,5460 @@
+{
+ "header": {
+  "format": "sampling-fixtures/1",
+  "description": "The distributions of the sampler: to_dict, ppf on the grid `u` and outside the unit interval `u_outside`, cdf on the grid `x`, with the reference of a relative distribution.",
+  "hex": [
+   "output.ppf",
+   "output.ppf_outside",
+   "output.cdf"
+  ],
+  "numbers": "A field of `hex` holds every double as the string `0x` and the 16 hex digits of its IEEE 754 bits; every other number is a plain JSON number, the shortest text of its double, a NaN `null` and an infinity `\"inf\"`/`\"-inf\"`. An integer is an integer."
+ },
+ "cases": [
+  {
+   "case": "uniform",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": 0.0,
+     "upper": 1.0
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": 0.0,
+     "upper": 1.0,
+     "relative": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -1.0,
+     0.0,
+     0.3,
+     1.0,
+     2.0,
+     null
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": 0.0,
+     "upper": 1.0,
+     "relative": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x0000000000000000",
+     "0x01a56e1fc2f8f359",
+     "0x3d719799812dea11",
+     "0x3eb0c6f7a0b5ed8d",
+     "0x3f50624dd2f1a9fc",
+     "0x3f9999999999999a",
+     "0x3fb999999999999a",
+     "0x3fd0000000000000",
+     "0x3fd5555555555555",
+     "0x3fe0000000000000",
+     "0x3fe8000000000000",
+     "0x3feccccccccccccd",
+     "0x3fef333333333333",
+     "0x3feff7ced916872b",
+     "0x3fefffffffffdcd1",
+     "0x3fefffffffffffff",
+     "0x3ff0000000000000"
+    ],
+    "ppf_outside": [
+     "0xbfd0000000000000",
+     "0xbd719799812dea11",
+     "0x3ff0000000001198",
+     "0x3ff4000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fd3333333333333",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x7ff8000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_negative",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": -2.0,
+     "upper": 3.0
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": -2.0,
+     "upper": 3.0,
+     "relative": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -3.0,
+     -2.0,
+     0.0,
+     0.5,
+     3.0,
+     4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": -2.0,
+     "upper": 3.0,
+     "relative": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xc000000000000000",
+     "0xc000000000000000",
+     "0xbfffffffffffa80a",
+     "0xbffffffac1d29dc7",
+     "0xbfffeb851eb851ec",
+     "0xbffe000000000000",
+     "0xbff8000000000000",
+     "0xbfe8000000000000",
+     "0xbfd5555555555558",
+     "0x3fe0000000000000",
+     "0x3ffc000000000000",
+     "0x4004000000000000",
+     "0x4007000000000000",
+     "0x4007f5c28f5c28f6",
+     "0x4007ffffffffd406",
+     "0x4007fffffffffffe",
+     "0x4008000000000000"
+    ],
+    "ppf_outside": [
+     "0xc00a000000000000",
+     "0xc000000000002bfb",
+     "0x4008000000002bfc",
+     "0x4011000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fd999999999999a",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_degenerate",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": 1.5,
+     "upper": 1.5
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": 1.5,
+     "upper": 1.5,
+     "relative": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     1.5,
+     2.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": 1.5,
+     "upper": 1.5,
+     "relative": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000"
+    ],
+    "ppf_outside": [
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x3ff8000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_inverted",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": 2.0,
+     "upper": 1.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.5
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Uniform(lower=2.0, upper=1.0, relative=None): the lower bound is above the upper one."
+   }
+  },
+  {
+   "case": "uniform_without_bounds",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": 1.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Uniform(lower=1.0, upper=None, relative=None) needs a lower and an upper bound, or relative=."
+   }
+  },
+  {
+   "case": "uniform_bounds_and_relative",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": 1.0,
+     "upper": 2.0,
+     "relative": 0.1
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Uniform(lower=1.0, upper=2.0, relative=0.1) has bounds or a relative width, not both."
+   }
+  },
+  {
+   "case": "uniform_relative_zero_width",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "relative": 0.0
+    },
+    "reference": 2.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Uniform(lower=None, upper=None, relative=0.0) needs a positive relative width."
+   }
+  },
+  {
+   "case": "uniform_relative",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "relative": 0.2
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "reference": 2.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     1.6,
+     2.0,
+     2.4,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0x3ff999999999999a",
+     "0x3ff999999999999a",
+     "0x3ff999999999a7ad",
+     "0x3ff9999a70592e70",
+     "0x3ff99ce075f6fd22",
+     "0x3ff9eb851eb851ec",
+     "0x3ffae147ae147ae2",
+     "0x3ffccccccccccccd",
+     "0x3ffdddddddddddde",
+     "0x4000000000000000",
+     "0x400199999999999a",
+     "0x40028f5c28f5c28f",
+     "0x40030a3d70a3d70a",
+     "0x4003318fc504816f",
+     "0x4003333333332c2a",
+     "0x4003333333333333",
+     "0x4003333333333333"
+    ],
+    "ppf_outside": [
+     "0x3ff6666666666667",
+     "0x3ff9999999998b87",
+     "0x4003333333333a3c",
+     "0x4004cccccccccccc"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_relative_reference_zero",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "relative": 0.2
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "reference": 0.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -1.0,
+     0.0,
+     1.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000"
+    ],
+    "ppf_outside": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_relative_reference_negative",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "relative": 0.2
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "reference": -3.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -4.0,
+     -3.6,
+     -3.0,
+     -2.4,
+     0.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0xc00ccccccccccccc",
+     "0xc00ccccccccccccc",
+     "0xc00cccccccccc23e",
+     "0xc00ccccc2bbd1d2c",
+     "0xc00cca57a786c226",
+     "0xc00c8f5c28f5c28f",
+     "0xc00bd70a3d70a3d6",
+     "0xc00a666666666666",
+     "0xc009999999999999",
+     "0xc008000000000000",
+     "0xc00599999999999a",
+     "0xc00428f5c28f5c2a",
+     "0xc00370a3d70a3d72",
+     "0xc00335a858793dda",
+     "0xc003333333333dc2",
+     "0xc003333333333334",
+     "0xc003333333333334"
+    ],
+    "ppf_outside": [
+     "0xc00f333333333332",
+     "0xc00cccccccccd75a",
+     "0xc0033333333328a6",
+     "0xc000ccccccccccce"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_relative_without_reference",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "relative": 0.2
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.2
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Uniform(lower=None, upper=None, relative=0.2) is relative to the reference of its target; give the design the model (model=) to read it."
+   }
+  },
+  {
+   "case": "uniform_relative_reference_quantity",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "relative": 0.5
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.5
+    },
+    "reference": {
+     "value": 2.0,
+     "unit": "milligram"
+    },
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     2.0,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": null,
+     "upper": null,
+     "relative": 0.5
+    },
+    "is_relative": true,
+    "unit": "milligram",
+    "ppf": [
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff000000000232f",
+     "0x3ff0000218def417",
+     "0x3ff0083126e978d5",
+     "0x3ff0cccccccccccd",
+     "0x3ff3333333333333",
+     "0x3ff8000000000000",
+     "0x3ffaaaaaaaaaaaaa",
+     "0x4000000000000000",
+     "0x4004000000000000",
+     "0x4006666666666666",
+     "0x400799999999999a",
+     "0x4007fbe76c8b4396",
+     "0x4007ffffffffee68",
+     "0x4008000000000000",
+     "0x4008000000000000"
+    ],
+    "ppf_outside": [
+     "0x3fe0000000000000",
+     "0x3fefffffffffb9a2",
+     "0x4008000000001198",
+     "0x400c000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_quantities",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": {
+      "value": 1.0,
+      "unit": "milligram"
+     },
+     "upper": {
+      "value": 0.003,
+      "unit": "gram"
+     }
+    },
+    "to_dict": {
+     "type": "Uniform",
+     "lower": {
+      "value": 1.0,
+      "unit": "milligram"
+     },
+     "upper": {
+      "value": 0.003,
+      "unit": "gram"
+     },
+     "relative": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.5,
+     1.0,
+     2.0,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": {
+      "value": 1.0,
+      "unit": "milligram"
+     },
+     "upper": {
+      "value": 0.003,
+      "unit": "gram"
+     },
+     "relative": null
+    },
+    "is_relative": false,
+    "unit": "milligram",
+    "ppf": [
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff000000000232f",
+     "0x3ff0000218def417",
+     "0x3ff0083126e978d5",
+     "0x3ff0cccccccccccd",
+     "0x3ff3333333333333",
+     "0x3ff8000000000000",
+     "0x3ffaaaaaaaaaaaaa",
+     "0x4000000000000000",
+     "0x4004000000000000",
+     "0x4006666666666666",
+     "0x400799999999999a",
+     "0x4007fbe76c8b4396",
+     "0x4007ffffffffee68",
+     "0x4008000000000000",
+     "0x4008000000000000"
+    ],
+    "ppf_outside": [
+     "0x3fe0000000000000",
+     "0x3fefffffffffb9a2",
+     "0x4008000000001198",
+     "0x400c000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "uniform_quantity_mismatch",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Uniform",
+    "arguments": {
+     "lower": {
+      "value": 1.0,
+      "unit": "milligram"
+     },
+     "upper": {
+      "value": 3.0,
+      "unit": "second"
+     }
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Uniform(lower=Quantity(1.0, \"milligram\"), upper=Quantity(3.0, \"second\"), relative=None): the unit second of 3.0 second does not fit the unit milligram."
+   }
+  },
+  {
+   "case": "loguniform",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "lower": 0.001,
+     "upper": 100.0
+    },
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": 0.001,
+     "upper": 100.0,
+     "factor": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0,
+     0.0001,
+     0.001,
+     0.1,
+     1.0,
+     100.0,
+     1000.0,
+     -1.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": 0.001,
+     "upper": 100.0,
+     "factor": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x3f50624dd2f1a9fc",
+     "0x3f50624dd2f1a9fc",
+     "0x3f50624dd2f27962",
+     "0x3f50625a2f9c6f33",
+     "0x3f5092df2b18321c",
+     "0x3f55d931bc235544",
+     "0x3f69e7c6e43390b7",
+     "0x3f9235a71c5ee5cc",
+     "0x3fa7c3d2c4d63ff3",
+     "0x3fd43d136248490f",
+     "0x40167e600b234626",
+     "0x403f9f6e4990f227",
+     "0x4052bf52ac2d9120",
+     "0x4058b6bd63e9c755",
+     "0x4058fffffffec390",
+     "0x4058fffffffffff2",
+     "0x4059000000000000"
+    ],
+    "ppf_outside": [
+     "0x3f0d7b9e14a91d46",
+     "0x3f50624dd2f0da96",
+     "0x4059000000013c7e",
+     "0x409bc91e1daa4d64"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fd999999999999a",
+     "0x3fe3333333333333",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x0000000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "loguniform_degenerate",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "lower": 2.0,
+     "upper": 2.0
+    },
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": 2.0,
+     "upper": 2.0,
+     "factor": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     2.0,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": 2.0,
+     "upper": 2.0,
+     "factor": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "ppf_outside": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "loguniform_not_positive",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "lower": 0.0,
+     "upper": 2.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogUniform(lower=0.0, upper=2.0, factor=None) needs positive bounds with lower <= upper."
+   }
+  },
+  {
+   "case": "loguniform_factor",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "factor": 10.0
+    },
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": null,
+     "upper": null,
+     "factor": 10.0
+    },
+    "reference": 5.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.1,
+     0.5,
+     5.0,
+     50.0,
+     500.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": null,
+     "upper": null,
+     "factor": 10.0
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0x3fe0000000000000",
+     "0x3fe0000000000000",
+     "0x3fe0000000005104",
+     "0x3fe00004d4319d39",
+     "0x3fe012e801c4a789",
+     "0x3fe1f3c99f6bc436",
+     "0x3fe95bb8f6d46053",
+     "0x3ff94c583ada5b53",
+     "0x400290fca9c761f7",
+     "0x4013ffffffffffff",
+     "0x402f9f6e4990f226",
+     "0x403f8c4106c1abfb",
+     "0x40464801897b5809",
+     "0x4048e2983c5ca6a6",
+     "0x4048ffffffff816a",
+     "0x4048fffffffffffb",
+     "0x4048ffffffffffff"
+    ],
+    "ppf_outside": [
+     "0x3fc43d136248490e",
+     "0x3fdfffffffff5df8",
+     "0x4049000000007e98",
+     "0x4063c3a4edfa9758"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "loguniform_factor_not_above_one",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "factor": 1.0
+    },
+    "reference": 5.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogUniform(lower=None, upper=None, factor=1.0) needs a factor above 1."
+   }
+  },
+  {
+   "case": "loguniform_factor_reference_zero",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "factor": 10.0
+    },
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": null,
+     "upper": null,
+     "factor": 10.0
+    },
+    "reference": 0.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogUniform(lower=None, upper=None, factor=10.0) needs a positive location, not 0.0."
+   }
+  },
+  {
+   "case": "loguniform_factor_reference_negative",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "factor": 10.0
+    },
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": null,
+     "upper": null,
+     "factor": 10.0
+    },
+    "reference": -1.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogUniform(lower=None, upper=None, factor=10.0) needs a positive location, not -1.0."
+   }
+  },
+  {
+   "case": "loguniform_factor_reference_quantity",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogUniform",
+    "arguments": {
+     "factor": 4.0
+    },
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": null,
+     "upper": null,
+     "factor": 4.0
+    },
+    "reference": {
+     "value": 8.0,
+     "unit": "millimole / liter"
+    },
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     2.0,
+     8.0,
+     32.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogUniform",
+     "lower": null,
+     "upper": null,
+     "factor": 4.0
+    },
+    "is_relative": true,
+    "unit": "millimole / liter",
+    "ppf": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x40000000000030c6",
+     "0x40000002e8431c3f",
+     "0x40000b5f4dd65027",
+     "0x400125fbee250664",
+     "0x40051cb453b9536d",
+     "0x4010000000000000",
+     "0x401428a2f98d728b",
+     "0x401fffffffffffff",
+     "0x4030000000000000",
+     "0x4038406003b2ae5e",
+     "0x403ddb680117ab12",
+     "0x403fe951836366c3",
+     "0x403fffffffff9e74",
+     "0x403ffffffffffffd",
+     "0x4040000000000001"
+    ],
+    "ppf_outside": [
+     "0x3ff0000000000000",
+     "0x3fffffffffff9e73",
+     "0x40400000000030c8",
+     "0x4050000000000001"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3fdffffffffffffe",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "mean": 1.0,
+     "sd": 0.5
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": 1.0,
+     "sd": 0.5,
+     "cv": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -1.0,
+     0.0,
+     0.5,
+     1.0,
+     1.5,
+     3.0,
+     10.0,
+     null
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": 1.0,
+     "sd": 0.5,
+     "cv": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xc004234fba57a32a",
+     "0xc004234fba57a32a",
+     "0xc004234fba57a32a",
+     "0xbff6070352f33efc",
+     "0xbfe171976e4088e0",
+     "0x3f947f99c2200fa0",
+     "0x3fd6fd87923b2598",
+     "0x3fe5354a3c56badc",
+     "0x3fe91bbdb1008175",
+     "0x3ff0000000000000",
+     "0x3ff5655ae1d4a292",
+     "0x3ffa409e1b71369a",
+     "0x3fffae0198f77fc1",
+     "0x40045c65db902238",
+     "0x401211a844ad9752",
+     "0x401211a844ad9752",
+     "0x401211a844ad9752"
+    ],
+    "ppf_outside": [
+     "0xc004234fba57a32a",
+     "0xc004234fba57a32a",
+     "0x401211a844ad9752",
+     "0x401211a844ad9752"
+    ],
+    "cdf": [
+     "0x3f009ad7954afff2",
+     "0x3f974bcf82c9d85f",
+     "0x3fc44ed0bb7cb20a",
+     "0x3fe0000000000000",
+     "0x3feaec4bd120d37e",
+     "0x3fefffbd94a1aad4",
+     "0x3ff0000000000000",
+     "0x7ff8000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal_cv",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "mean": -2.0,
+     "cv": 0.3
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": -2.0,
+     "sd": null,
+     "cv": 0.3
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -3.0,
+     -2.0,
+     -1.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": -2.0,
+     "sd": null,
+     "cv": 0.3
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xc018e1fca30161e6",
+     "0xc018e1fca30161e6",
+     "0xc018e1fca30161e6",
+     "0xc0136880ff48f94c",
+     "0xc00ed5470779c2aa",
+     "0xc00968675bc7b30e",
+     "0xc00626c543aa53f6",
+     "0xc0033cd021192e58",
+     "0xc002114717b30c5d",
+     "0xc000000000000000",
+     "0xbff9865fbdcda350",
+     "0xbff3b27578ab5814",
+     "0xbfea5e6290e133ca",
+     "0xbfc2ab8f8863d568",
+     "0x4001c3fa3e6d6b2a",
+     "0x4001c3fa3e6d6b2a",
+     "0x4001c3fa3e6d6b2a"
+    ],
+    "ppf_outside": [
+     "0xc018e1fca30161e6",
+     "0xc018e1fca30161e6",
+     "0x4001c3fa3e6d6b2a",
+     "0x4001c3fa3e6d6b2a"
+    ],
+    "cdf": [
+     "0x3fa877fa2026f121",
+     "0x3fe0000000000000",
+     "0x3fee78805dfd90ee"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal_sd_and_cv",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "mean": 1.0,
+     "sd": 0.5,
+     "cv": 0.1
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Normal(mean=1.0, sd=0.5, cv=0.1) needs exactly one of sd and cv."
+   }
+  },
+  {
+   "case": "normal_sd_not_positive",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "mean": 1.0,
+     "sd": 0.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Normal(mean=1.0, sd=0.0, cv=None) needs a positive standard deviation."
+   }
+  },
+  {
+   "case": "normal_cv_relative",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "cv": 0.2
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": null,
+     "cv": 0.2
+    },
+    "reference": 3.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": null,
+     "cv": 0.2
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0xbff387f28c05879c",
+     "0xbff387f28c05879c",
+     "0xbff387f28c05879c",
+     "0x3fc2efe016e0d680",
+     "0x3ff25571f10c7aac",
+     "0x3ffd2f31487099e4",
+     "0x4001d93abc55ac0a",
+     "0x4004c32fdee6d1a8",
+     "0x4005eeb8e84cf3a3",
+     "0x4008000000000000",
+     "0x400b3cd021192e58",
+     "0x400e26c543aa53f6",
+     "0x4010b433ade3d987",
+     "0x40136aa383bce155",
+     "0x401ce1fd1f36b596",
+     "0x401ce1fd1f36b596",
+     "0x401ce1fd1f36b596"
+    ],
+    "ppf_outside": [
+     "0xbff387f28c05879c",
+     "0xbff387f28c05879c",
+     "0x401ce1fd1f36b596",
+     "0x401ce1fd1f36b596"
+    ],
+    "cdf": [
+     "0x3fa877fa2026f121",
+     "0x3fe0000000000000",
+     "0x3fee78805dfd90ee"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal_cv_reference_zero",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "cv": 0.2
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": null,
+     "cv": 0.2
+    },
+    "reference": 0.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Normal(mean=None, sd=None, cv=0.2) has a standard deviation of 0.0 at the mean 0.0."
+   }
+  },
+  {
+   "case": "normal_cv_reference_negative",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "cv": 0.2
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": null,
+     "cv": 0.2
+    },
+    "reference": -4.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -5.0,
+     -4.0,
+     -3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": null,
+     "cv": 0.2
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0xc023415317564144",
+     "0xc023415317564144",
+     "0xc023415317564144",
+     "0xc01f360154614c65",
+     "0xc019e384afa681c6",
+     "0xc016459a3d2fccb4",
+     "0xc01419d8d7c6e2a4",
+     "0xc012288ac0bb743a",
+     "0xc01160da0fccb2e9",
+     "0xc010000000000000",
+     "0xc00baeea7e89178b",
+     "0xc007cc4e50723ab8",
+     "0xc00374cb85a06698",
+     "0xbff871ed4165f8e6",
+     "0x3ffa0a9b5123c874",
+     "0x3ffa0a9b5123c874",
+     "0x3ffa0a9b5123c874"
+    ],
+    "ppf_outside": [
+     "0xc023415317564144",
+     "0xc023415317564144",
+     "0x3ffa0a9b5123c874",
+     "0x3ffa0a9b5123c874"
+    ],
+    "cdf": [
+     "0x3fbb0bdd12ba9c29",
+     "0x3fe0000000000000",
+     "0x3fec9e845da8ac7b"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal_sd_relative_reference_zero",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "sd": 0.5
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": 0.5,
+     "cv": null
+    },
+    "reference": 0.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -0.5,
+     0.0,
+     0.5
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": 0.5,
+     "cv": null
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0xc00c234fba57a32a",
+     "0xc00c234fba57a32a",
+     "0xc00c234fba57a32a",
+     "0xc0030381a9799f7e",
+     "0xbff8b8cbb7204470",
+     "0xbfef5c0331eeff83",
+     "0xbfe4813c36e26d34",
+     "0xbfd5956b87528a49",
+     "0xbfcb91093bfdfa2b",
+     "0x0000000000000000",
+     "0x3fd5956b87528a49",
+     "0x3fe4813c36e26d34",
+     "0x3fef5c0331eeff82",
+     "0x3ff8b8cbb7204470",
+     "0x400c2350895b2ea4",
+     "0x400c2350895b2ea4",
+     "0x400c2350895b2ea4"
+    ],
+    "ppf_outside": [
+     "0xc00c234fba57a32a",
+     "0xc00c234fba57a32a",
+     "0x400c2350895b2ea4",
+     "0x400c2350895b2ea4"
+    ],
+    "cdf": [
+     "0x3fc44ed0bb7cb20a",
+     "0x3fe0000000000000",
+     "0x3feaec4bd120d37e"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal_sd_relative_reference_quantity",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "sd": {
+      "value": 0.5,
+      "unit": "gram"
+     }
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": {
+      "value": 0.5,
+      "unit": "gram"
+     },
+     "cv": null
+    },
+    "reference": {
+     "value": 2000.0,
+     "unit": "milligram"
+    },
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1500.0,
+     2000.0,
+     2.5
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": {
+      "value": 0.5,
+      "unit": "gram"
+     },
+     "cv": null
+    },
+    "is_relative": true,
+    "unit": "gram",
+    "ppf": [
+     "0xbff8469f74af4654",
+     "0xbff8469f74af4654",
+     "0xbff8469f74af4654",
+     "0xbfd81c0d4bccfbf0",
+     "0x3fdd1cd1237eee40",
+     "0x3ff051fe6708803e",
+     "0x3ff5bf61e48ec966",
+     "0x3ffa9aa51e2b5d6e",
+     "0x3ffc8dded88040bb",
+     "0x4000000000000000",
+     "0x4002b2ad70ea5149",
+     "0x4005204f0db89b4d",
+     "0x4007d700cc7bbfe0",
+     "0x400c5c65db902238",
+     "0x401611a844ad9752",
+     "0x401611a844ad9752",
+     "0x401611a844ad9752"
+    ],
+    "ppf_outside": [
+     "0xbff8469f74af4654",
+     "0xbff8469f74af4654",
+     "0x401611a844ad9752",
+     "0x401611a844ad9752"
+    ],
+    "cdf": [
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3feaec4bd120d37e"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "normal_cv_without_reference",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Normal",
+    "arguments": {
+     "cv": 0.2
+    },
+    "to_dict": {
+     "type": "Normal",
+     "mean": null,
+     "sd": null,
+     "cv": 0.2
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Normal(mean=None, sd=None, cv=0.2) is relative to the reference of its target; give the design the model (model=) to read it."
+   }
+  },
+  {
+   "case": "lognormal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "median": 2.0,
+     "cv": 0.5
+    },
+    "to_dict": {
+     "type": "LogNormal",
+     "median": 2.0,
+     "cv": 0.5
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -1.0,
+     0.0,
+     0.5,
+     2.0,
+     5.0,
+     100.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogNormal",
+     "median": 2.0,
+     "cv": 0.5
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x3fb274a4dacf839e",
+     "0x3fb274a4dacf839e",
+     "0x3fb274a4dacf839e",
+     "0x3fcb1b1c41cfc65a",
+     "0x3fddbbb2a1d5308a",
+     "0x3fe95b4187a40dac",
+     "0x3ff177bdaf2a16db",
+     "0x3ff744da0b8646ee",
+     "0x3ffa1bd3d31721f3",
+     "0x4000000000000000",
+     "0x400600e9ead1cfe8",
+     "0x400d4fa96f008bd2",
+     "0x4014312c8f1e1d78",
+     "0x402138458ed03315",
+     "0x404bbe0338d46aa5",
+     "0x404bbe0338d46aa5",
+     "0x404bbe0338d46aa5"
+    ],
+    "ppf_outside": [
+     "0x3fb274a4dacf839e",
+     "0x3fb274a4dacf839e",
+     "0x404bbe0338d46aa5",
+     "0x404bbe0338d46aa5"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3f5b59d53453e904",
+     "0x3fe0000000000000",
+     "0x3fef29516852d7b3",
+     "0x3fefffffffffffff"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "lognormal_relative",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "cv": 0.3
+    },
+    "to_dict": {
+     "type": "LogNormal",
+     "median": null,
+     "cv": 0.3
+    },
+    "reference": 4.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     4.0,
+     10.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogNormal",
+     "median": null,
+     "cv": 0.3
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0x3fe03b6444e61d6b",
+     "0x3fe03b6444e61d6b",
+     "0x3fe03b6444e61d6b",
+     "0x3fefb59b59f6d195",
+     "0x3ff9d5a609b160fd",
+     "0x4001fffbb918f33b",
+     "0x4005f77320d6b5a6",
+     "0x400a407250530bae",
+     "0x400c32fac04d4c99",
+     "0x4010000000000000",
+     "0x401380e3246dae43",
+     "0x40174ee079d1de7d",
+     "0x401c71cddeaac56a",
+     "0x4023d18353385dbe",
+     "0x403f8aebf400a87d",
+     "0x403f8aebf400a87d",
+     "0x403f8aebf400a87d"
+    ],
+    "ppf_outside": [
+     "0x3fe03b6444e61d6b",
+     "0x3fe03b6444e61d6b",
+     "0x403f8aebf400a87d",
+     "0x403f8aebf400a87d"
+    ],
+    "cdf": [
+     "0x3eb38e93ffc41c54",
+     "0x3fe0000000000000",
+     "0x3feff8a001e52810"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "lognormal_relative_reference_zero",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "cv": 0.3
+    },
+    "to_dict": {
+     "type": "LogNormal",
+     "median": null,
+     "cv": 0.3
+    },
+    "reference": 0.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogNormal(median=None, cv=0.3) needs a positive location, not 0.0."
+   }
+  },
+  {
+   "case": "lognormal_relative_reference_negative",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "cv": 0.3
+    },
+    "to_dict": {
+     "type": "LogNormal",
+     "median": null,
+     "cv": 0.3
+    },
+    "reference": -1.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogNormal(median=None, cv=0.3) needs a positive location, not -1.0."
+   }
+  },
+  {
+   "case": "lognormal_median_not_positive",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "median": -1.0,
+     "cv": 0.3
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogNormal(median=-1.0, cv=0.3) needs a positive median."
+   }
+  },
+  {
+   "case": "lognormal_without_cv",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "median": 1.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "LogNormal(median=1.0, cv=None) needs a positive coefficient of variation."
+   }
+  },
+  {
+   "case": "lognormal_quantity",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "LogNormal",
+    "arguments": {
+     "median": {
+      "value": 70.0,
+      "unit": "kilogram"
+     },
+     "cv": 0.2
+    },
+    "to_dict": {
+     "type": "LogNormal",
+     "median": {
+      "value": 70.0,
+      "unit": "kilogram"
+     },
+     "cv": 0.2
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     50.0,
+     70.0,
+     90.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogNormal",
+     "median": {
+      "value": 70.0,
+      "unit": "kilogram"
+     },
+     "cv": 0.2
+    },
+    "is_relative": false,
+    "unit": "kilogram",
+    "ppf": [
+     "0x4031618129e267c3",
+     "0x4031618129e267c3",
+     "0x4031618129e267c3",
+     "0x403b4e68390c6cb0",
+     "0x4042fab6d16b90f5",
+     "0x4047bda103b6bada",
+     "0x404b27946a126c8a",
+     "0x404e9fa3983a86ee",
+     "0x405011b117522e3c",
+     "0x4051800000000000",
+     "0x4054003c5960d9b1",
+     "0x40568e5797e05707",
+     "0x4059ccae503b471d",
+     "0x406022ce0bed1d54",
+     "0x40719eb50c1ecf89",
+     "0x40719eb50c1ecf89",
+     "0x40719eb50c1ecf89"
+    ],
+    "ppf_outside": [
+     "0x4031618129e267c3",
+     "0x4031618129e267c3",
+     "0x40719eb50c1ecf89",
+     "0x40719eb50c1ecf89"
+    ],
+    "cdf": [
+     "0x3fa6ddb692543297",
+     "0x3fe0000000000000",
+     "0x3fecba99e25444f4"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "empirical_repeats",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Empirical",
+    "arguments": {
+     "values": [
+      3.0,
+      1.0,
+      2.0,
+      2.0,
+      2.0,
+      5.0
+     ]
+    },
+    "to_dict": {
+     "type": "Empirical",
+     "values": [
+      1.0,
+      2.0,
+      2.0,
+      2.0,
+      3.0,
+      5.0
+     ]
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0,
+     1.0,
+     1.5,
+     2.0,
+     2.5,
+     5.0,
+     6.0,
+     null
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Empirical",
+     "values": [
+      1.0,
+      2.0,
+      2.0,
+      2.0,
+      3.0,
+      5.0
+     ]
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4008000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000"
+    ],
+    "ppf_outside": [
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3fc5555555555555",
+     "0x3fc5555555555555",
+     "0x3fe5555555555555",
+     "0x3fe5555555555555",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "empirical_single",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Empirical",
+    "arguments": {
+     "values": [
+      4.0
+     ]
+    },
+    "to_dict": {
+     "type": "Empirical",
+     "values": [
+      4.0
+     ]
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     3.0,
+     4.0,
+     5.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Empirical",
+     "values": [
+      4.0
+     ]
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000"
+    ],
+    "ppf_outside": [
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000",
+     "0x4010000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "empirical_all_equal",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Empirical",
+    "arguments": {
+     "values": [
+      2.0,
+      2.0,
+      2.0
+     ]
+    },
+    "to_dict": {
+     "type": "Empirical",
+     "values": [
+      2.0,
+      2.0,
+      2.0
+     ]
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     2.0,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Empirical",
+     "values": [
+      2.0,
+      2.0,
+      2.0
+     ]
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "ppf_outside": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "empirical_quantity",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Empirical",
+    "arguments": {
+     "values": {
+      "value": [
+       30.0,
+       10.0,
+       20.0
+      ],
+      "unit": "milligram"
+     }
+    },
+    "to_dict": {
+     "type": "Empirical",
+     "values": {
+      "value": [
+       10.0,
+       20.0,
+       30.0
+      ],
+      "unit": "milligram"
+     }
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     5.0,
+     10.0,
+     25.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Empirical",
+     "values": {
+      "value": [
+       10.0,
+       20.0,
+       30.0
+      ],
+      "unit": "milligram"
+     }
+    },
+    "is_relative": false,
+    "unit": "milligram",
+    "ppf": [
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x4034000000000000",
+     "0x4034000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000"
+    ],
+    "ppf_outside": [
+     "0x4024000000000000",
+     "0x4024000000000000",
+     "0x403e000000000000",
+     "0x403e000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3fd5555555555555",
+     "0x3fe5555555555555"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "empirical_empty",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Empirical",
+    "arguments": {
+     "values": []
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Empirical needs at least one value."
+   }
+  },
+  {
+   "case": "fixed",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Fixed",
+    "arguments": {
+     "value": 3.0
+    },
+    "to_dict": {
+     "type": "Fixed",
+     "value": 3.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Fixed",
+     "value": 3.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000"
+    ],
+    "ppf_outside": [
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "fixed_quantity",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Fixed",
+    "arguments": {
+     "value": {
+      "value": 2.0,
+      "unit": "milligram"
+     }
+    },
+    "to_dict": {
+     "type": "Fixed",
+     "value": {
+      "value": 2.0,
+      "unit": "milligram"
+     }
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     2.0,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Fixed",
+     "value": {
+      "value": 2.0,
+      "unit": "milligram"
+     }
+    },
+    "is_relative": false,
+    "unit": "milligram",
+    "ppf": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "ppf_outside": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": -1.0,
+     "upper": 2.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -2.0,
+     -1.0,
+     0.0,
+     2.0,
+     3.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": -1.0,
+     "upper": 2.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xbff0000000000000",
+     "0xbff0000000000000",
+     "0xbfefffffffff88f8",
+     "0xbfeffff8e7c075c0",
+     "0xbfefe4553a96379d",
+     "0xbfed662ebaf3affe",
+     "0xbfe68c799659963e",
+     "0xbfd660867208d24f",
+     "0xbfc614a7d046c1e2",
+     "0x3fc5e8b3031225ef",
+     "0x3fe7eb08cf23f96b",
+     "0x3ff41768fe61c22c",
+     "0x3ffb6ebf39962848",
+     "0x3fffc2d182aa0851",
+     "0x3ffffffffffef547",
+     "0x3ffffffffffffff7",
+     "0x3ffffffffffffff7"
+    ],
+    "ppf_outside": [
+     "0xbff0000000000000",
+     "0xbff0000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fdaaff1968bfdd5",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_lower",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": 0.5,
+     "upper": null
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0,
+     0.5,
+     1.0,
+     9.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": 0.5,
+     "upper": null
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x3fe0000000000000",
+     "0x3fe0000000000000",
+     "0x3fe0000000001ed5",
+     "0x3fe00001d67ea3e1",
+     "0x3fe0072e45c1adaa",
+     "0x3fe0b47c003d8cf9",
+     "0x3fe2df1e4d237039",
+     "0x3fe77ed7b49c2c12",
+     "0x3fea4969d980e09b",
+     "0x3ff04af03d2b67d1",
+     "0x3ff6cb38333c2f08",
+     "0x3ffde4ee95d30aee",
+     "0x400360aa27771afd",
+     "0x400b6458107f823f",
+     "0x401c2350895b2ea4",
+     "0x401c2350895b2ea4",
+     "0x401c2350895b2ea4"
+    ],
+    "ppf_outside": [
+     "0x3fe0000000000000",
+     "0x3fe0000000000000",
+     "0x401c2350895b2ea4",
+     "0x401c2350895b2ea4"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fdf17117e48a50b",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_upper",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": null,
+     "upper": -0.5
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -9.0,
+     -1.0,
+     -0.5,
+     0.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": null,
+     "upper": -0.5
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xc01c234fba57a32a",
+     "0xc01c234fba57a32a",
+     "0xc01c234fba57a32a",
+     "0xc013f17446b9dc57",
+     "0xc00b6458107f81f9",
+     "0xc00360aa27771afa",
+     "0xbffde4ee95d30af1",
+     "0xbff6cb38333c2f08",
+     "0xbff43f7e432ebb0b",
+     "0xbff04af03d2b67d0",
+     "0xbfe77ed7b49c2c12",
+     "0xbfe2df1e4d237039",
+     "0xbfe0b47c003d8cfb",
+     "0xbfe0072e45c1adac",
+     "0xbfe0000000001ed5",
+     "0xbfe0000000000000",
+     "0xbfe0000000000000"
+    ],
+    "ppf_outside": [
+     "0xc01c234fba57a32a",
+     "0xc01c234fba57a32a",
+     "0xbfe0000000000000",
+     "0xbfe0000000000000"
+    ],
+    "cdf": [
+     "0x3c1afd82929b94d7",
+     "0x3fe0747740dbad7c",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_almost_no_mass_upper",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": 8.0,
+     "upper": 9.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     7.0,
+     8.0,
+     8.5,
+     9.0,
+     10.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": 8.0,
+     "upper": 9.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000"
+    ],
+    "ppf_outside": [
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000",
+     "0x4020000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_almost_no_mass_lower",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": -9.0,
+     "upper": -8.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -10.0,
+     -9.0,
+     -8.5,
+     -8.0,
+     -7.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": -9.0,
+     "upper": -8.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000"
+    ],
+    "ppf_outside": [
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000",
+     "0xc020000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3f8ed7729cb65943",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_little_mass_upper",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": 5.0,
+     "upper": 6.5
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     4.0,
+     5.0,
+     5.5,
+     6.5,
+     7.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": 5.0,
+     "upper": 6.5
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x401400000ceffff4",
+     "0x401400328f8e8ff3",
+     "0x401404fee30cbb68",
+     "0x401414c27413073d",
+     "0x4014387fa98e25f5",
+     "0x40144f76d3ae69e2",
+     "0x40148728e7393d6b",
+     "0x40150b1ded3b8125",
+     "0x4015b4f333ebaa6d",
+     "0x4016ac79daeb0657",
+     "0x4018b530c8dbf627",
+     "0x401a000000000000",
+     "0x401a000000000000",
+     "0x401a000000000000"
+    ],
+    "ppf_outside": [
+     "0x4014000000000000",
+     "0x4014000000000000",
+     "0x401a000000000000",
+     "0x401a000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fede26224f51cc8",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_little_mass_lower",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": -6.5,
+     "upper": -5.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -7.0,
+     -6.5,
+     -5.5,
+     -5.0,
+     -4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "lower": -6.5,
+     "upper": -5.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0xc01a000000000000",
+     "0xc01a000000000000",
+     "0xc019ffffffed8e20",
+     "0xc019fee7882f9d3a",
+     "0xc018b530c7e2f6b4",
+     "0xc016ac79dad19b6b",
+     "0xc015b4f333ef055e",
+     "0xc0150b1ded3b5a25",
+     "0xc014d4b9c60f89a3",
+     "0xc0148728e7398570",
+     "0xc014387fa98e94dd",
+     "0xc01414c27412f226",
+     "0xc01404fee30dc39c",
+     "0xc01400328f8f329e",
+     "0xc0140000000000db",
+     "0xc014000000000000",
+     "0xc014000000000000"
+    ],
+    "ppf_outside": [
+     "0xc01a000000000000",
+     "0xc01a000000000000",
+     "0xc014000000000000",
+     "0xc014000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fb0eceed7ee4843",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_no_mass",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     40.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Truncated(distribution=Normal(mean=0.0, sd=1.0, cv=None), lower=40.0, upper=41.0): the interval between the bounds has no probability."
+   }
+  },
+  {
+   "case": "truncated_uniform",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Uniform",
+      "lower": 0.0,
+      "upper": 10.0,
+      "relative": null
+     },
+     "lower": 2.0,
+     "upper": 5.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     2.0,
+     3.0,
+     5.0,
+     6.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Uniform",
+      "lower": 0.0,
+      "upper": 10.0,
+      "relative": null
+     },
+     "lower": 2.0,
+     "upper": 5.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000001a64",
+     "0x4000000192a73712",
+     "0x40000624dd2f1aa0",
+     "0x400099999999999a",
+     "0x4002666666666667",
+     "0x4006000000000000",
+     "0x4008000000000000",
+     "0x400c000000000000",
+     "0x4011000000000000",
+     "0x4012cccccccccccd",
+     "0x4013b33333333333",
+     "0x4013fced916872b0",
+     "0x4013fffffffff2ce",
+     "0x4013ffffffffffff",
+     "0x4014000000000000"
+    ],
+    "ppf_outside": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4014000000000000",
+     "0x4014000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fd5555555555554",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_uniform_no_mass",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     2.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Truncated(distribution=Uniform(lower=0.0, upper=1.0, relative=None), lower=2.0, upper=3.0): the interval between the bounds has no probability."
+   }
+  },
+  {
+   "case": "truncated_without_bounds",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Truncated(distribution=Normal(mean=0.0, sd=1.0, cv=None), lower=None, upper=None) needs a lower or an upper bound."
+   }
+  },
+  {
+   "case": "truncated_reversed_bounds",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Truncated(distribution=Normal(mean=0.0, sd=1.0, cv=None), lower=2.0, upper=1.0): the lower bound must be below the upper one."
+   }
+  },
+  {
+   "case": "truncated_lognormal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "LogNormal",
+      "median": 1.0,
+      "cv": 0.5
+     },
+     "lower": 0.5,
+     "upper": 3.0
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.1,
+     0.5,
+     1.0,
+     3.0,
+     4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "LogNormal",
+      "median": 1.0,
+      "cv": 0.5
+     },
+     "lower": 0.5,
+     "upper": 3.0
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x3fe0000000000001",
+     "0x3fe0000000000001",
+     "0x3fe000000000382b",
+     "0x3fe00003590b8143",
+     "0x3fe00d08ac61f205",
+     "0x3fe12fde1438944a",
+     "0x3fe41f364c6ff2f5",
+     "0x3fe901e9e4c7753b",
+     "0x3feb9c8712ec5628",
+     "0x3ff09716c4831238",
+     "0x3ff658916dd528ef",
+     "0x3ffd299d15afaa64",
+     "0x4003111ce19219de",
+     "0x4007a09f74254458",
+     "0x4007fffffffe52e9",
+     "0x4007fffffffffff2",
+     "0x4007fffffffffffc"
+    ],
+    "ppf_outside": [
+     "0x3fe0000000000000",
+     "0x3fe0000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fdddf0d5fac3045",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_relative_normal",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": null,
+      "sd": null,
+      "cv": 0.3
+     },
+     "lower": 0.0,
+     "upper": null
+    },
+    "reference": 2.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     -1.0,
+     0.0,
+     2.0,
+     4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": null,
+      "sd": null,
+      "cv": 0.3
+     },
+     "lower": 0.0,
+     "upper": null
+    },
+    "is_relative": true,
+    "unit": null,
+    "ppf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3dfab90a00000000",
+     "0x3f397514e0eca000",
+     "0x3fcaede861819c50",
+     "0x3fea81528de9ed9e",
+     "0x3ff3b7dbda3c5dc8",
+     "0x3ff988dca03fcae1",
+     "0x3ffbdf60ac6871c0",
+     "0x400000a929242219",
+     "0x40033d3a53358b4e",
+     "0x400627122ef90e09",
+     "0x400968a11a57f034",
+     "0x400ed56f1f534ec2",
+     "0x4018e1fd1f36b595",
+     "0x4018e1fd1f36b595",
+     "0x4018e1fd1f36b595"
+    ],
+    "ppf_outside": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x4018e1fd1f36b595",
+     "0x4018e1fd1f36b595"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x0000000000000000",
+     "0x3fdffc7bcf1c7371",
+     "0x3feffc7bcf1c7372"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_relative_reference_zero",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": null,
+      "sd": null,
+      "cv": 0.3
+     },
+     "lower": 0.0,
+     "upper": null
+    },
+    "reference": 0.0,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.0
+    ]
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Normal(mean=None, sd=None, cv=0.3) has a standard deviation of 0.0 at the mean 0.0."
+   }
+  },
+  {
+   "case": "truncated_empirical",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Empirical",
+      "values": [
+       1.0,
+       2.0,
+       3.0,
+       4.0
+      ]
+     },
+     "lower": 1.5,
+     "upper": 3.5
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     1.0,
+     2.0,
+     3.0,
+     4.0
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Empirical",
+      "values": [
+       1.0,
+       2.0,
+       3.0,
+       4.0
+      ]
+     },
+     "lower": 1.5,
+     "upper": 3.5
+    },
+    "is_relative": false,
+    "unit": null,
+    "ppf": [
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x4008000000000000",
+     "0x400c000000000000",
+     "0x400c000000000000"
+    ],
+    "ppf_outside": [
+     "0x3ff8000000000000",
+     "0x3ff8000000000000",
+     "0x400c000000000000",
+     "0x400c000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3fe0000000000000",
+     "0x3ff0000000000000",
+     "0x3ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_quantity_bounds",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "class": "Truncated",
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": {
+       "value": 1.0,
+       "unit": "gram"
+      },
+      "sd": {
+       "value": 0.5,
+       "unit": "gram"
+      },
+      "cv": null
+     },
+     "lower": {
+      "value": 500.0,
+      "unit": "milligram"
+     },
+     "upper": {
+      "value": 2.0,
+      "unit": "gram"
+     }
+    },
+    "reference": null,
+    "u": [
+     0.0,
+     1e-300,
+     1e-12,
+     1e-06,
+     0.001,
+     0.025,
+     0.1,
+     0.25,
+     0.3333333333333333,
+     0.5,
+     0.75,
+     0.9,
+     0.975,
+     0.999,
+     0.999999999999,
+     0.9999999999999999,
+     1.0
+    ],
+    "u_outside": [
+     -0.25,
+     -1e-12,
+     1.000000000001,
+     1.25
+    ],
+    "x": [
+     0.25,
+     1.0,
+     1.5
+    ]
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": {
+       "value": 1.0,
+       "unit": "gram"
+      },
+      "sd": {
+       "value": 0.5,
+       "unit": "gram"
+      },
+      "cv": null
+     },
+     "lower": {
+      "value": 500.0,
+      "unit": "milligram"
+     },
+     "upper": {
+      "value": 2.0,
+      "unit": "gram"
+     }
+    },
+    "is_relative": false,
+    "unit": "gram",
+    "ppf": [
+     "0x3fe0000000000000",
+     "0x3fe0000000000000",
+     "0x3fe0000000003b84",
+     "0x3fe000038c1fc520",
+     "0x3fe00dd562b4e432",
+     "0x3fe14ce8a2862801",
+     "0x3fe4b9c334d334e1",
+     "0x3fea67de637dcb6c",
+     "0x3fed3d6b05f727c4",
+     "0x3ff15e8b3031225f",
+     "0x3ff5fac233c8fe5b",
+     "0x3ffa0bb47f30e116",
+     "0x3ffdb75f9ccb1424",
+     "0x3fffe168c1550428",
+     "0x3fffffffffff7aa4",
+     "0x3ffffffffffffffc",
+     "0x3ffffffffffffffc"
+    ],
+    "ppf_outside": [
+     "0x3fe0000000000000",
+     "0x3fe0000000000000",
+     "0x4000000000000000",
+     "0x4000000000000000"
+    ],
+    "cdf": [
+     "0x0000000000000000",
+     "0x3fdaaff1968bfdd5",
+     "0x3feaaff1968bfdd6"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "from_dict_unknown_type",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "to_dict": {
+     "type": "Gamma"
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution type 'Gamma' is none of ['Empirical', 'Fixed', 'LogNormal', 'LogUniform', 'Normal', 'Truncated', 'Uniform']."
+   }
+  }
+ ]
+}

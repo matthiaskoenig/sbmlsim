@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" xmlns:distrib="http://www.sbml.org/sbml/level3/version1/distrib/version1" level="3" version="2" distrib:required="true">
+  <model metaid="powerlaw" id="powerlaw">
+    <listOfCompartments>
+      <compartment id="V" spatialDimensions="3" size="1" constant="true"/>
+    </listOfCompartments>
+    <listOfSpecies>
+      <species id="C" compartment="V" initialConcentration="2" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"/>
+    </listOfSpecies>
+    <listOfParameters>
+      <parameter id="a" value="2" constant="true"/>
+      <parameter id="b" value="3" constant="true"/>
+      <parameter id="c" value="4" constant="true"/>
+      <parameter id="z" value="0" constant="true"/>
+      <parameter id="neg" value="-2" constant="true"/>
+      <parameter id="stage" value="1" constant="true">
+        <distrib:listOfUncertainties>
+          <distrib:uncertainty distrib:name="domain">
+            <distrib:uncertSpan distrib:type="range" distrib:valueLower="0.2" distrib:valueUpper="0.8"/>
+            <distrib:uncertParameter distrib:value="1" distrib:type="externalParameter" distrib:definitionURL="http://www.w3.org/2001/XMLSchema#integer"/>
+          </distrib:uncertainty>
+        </distrib:listOfUncertainties>
+      </parameter>
+      <parameter id="flag" value="1" constant="true"/>
+      <parameter id="frac" value="0.94" constant="true"/>
+      <parameter id="open" value="5" constant="true"/>
+      <parameter id="band" value="0.5" constant="true"/>
+      <parameter id="y" constant="false"/>
+    </listOfParameters>
+    <listOfRules>
+      <assignmentRule variable="y">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <apply>
+            <plus/>
+            <apply>
+              <times/>
+              <apply>
+                <power/>
+                <ci> a </ci>
+                <cn type="integer"> 2 </cn>
+              </apply>
+              <apply>
+                <power/>
+                <ci> b </ci>
+                <cn type="integer"> -1 </cn>
+              </apply>
+              <apply>
+                <power/>
+                <ci> c </ci>
+                <cn> 0.5 </cn>
+              </apply>
+              <apply>
+                <plus/>
+                <cn type="integer"> 1 </cn>
+                <ci> stage </ci>
+              </apply>
+              <apply>
+                <plus/>
+                <cn type="integer"> 1 </cn>
+                <ci> flag </ci>
+              </apply>
+              <ci> frac </ci>
+            </apply>
+            <ci> z </ci>
+            <ci> neg </ci>
+            <ci> open </ci>
+            <ci> band </ci>
+          </apply>
+        </math>
+      </assignmentRule>
+    </listOfRules>
+    <listOfReactions>
+      <reaction id="R" reversible="true">
+        <listOfReactants>
+          <speciesReference species="C" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <kineticLaw>
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply>
+              <times/>
+              <cn> 0.1 </cn>
+              <ci> C </ci>
+            </apply>
+          </math>
+        </kineticLaw>
+      </reaction>
+    </listOfReactions>
+  </model>
+</sbml>

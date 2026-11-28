@@ -1,0 +1,1324 @@
+{
+ "header": {
+  "format": "sampling-fixtures/1",
+  "description": "Uncertain values: to_dict, the unit and the moments of the distribution.",
+  "hex": [
+   "output.mean",
+   "output.sd"
+  ],
+  "numbers": "A field of `hex` holds every double as the string `0x` and the 16 hex digits of its IEEE 754 bits; every other number is a plain JSON number, the shortest text of its double, a NaN `null` and an infinity `\"inf\"`/`\"-inf\"`. An integer is an integer."
+ },
+ "cases": [
+  {
+   "case": "cv_positive",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 100.0,
+     "cv": 0.1
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 100.0,
+     "distribution": {
+      "type": "LogNormal",
+      "median": 99.50371902099891,
+      "cv": 0.1
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x4059000000000000",
+    "sd": "0x4024000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "sd_positive",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 2.0,
+     "sd": 0.5
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 2.0,
+     "distribution": {
+      "type": "LogNormal",
+      "median": 1.9402850002906638,
+      "cv": 0.25
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x4000000000000000",
+    "sd": "0x3fe0000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "sd_negative_value",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": -5.0,
+     "sd": 1.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": -5.0,
+     "distribution": {
+      "type": "Normal",
+      "mean": -5.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0xc014000000000000",
+    "sd": "0x3ff0000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "cv_negative_value",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": -5.0,
+     "cv": 0.2
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": -5.0,
+     "distribution": {
+      "type": "Normal",
+      "mean": -5.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0xc014000000000000",
+    "sd": "0x3ff0000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "sd_normal",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 5.0,
+     "sd": 1.0,
+     "shape": "normal"
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 5.0,
+     "distribution": {
+      "type": "Normal",
+      "mean": 5.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x4014000000000000",
+    "sd": "0x3ff0000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "sd_zero_value",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 0.0,
+     "sd": 1.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 0.0,
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.0,
+      "sd": 1.0,
+      "cv": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x0000000000000000",
+    "sd": "0x3ff0000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "quantity",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": {
+      "value": 100.0,
+      "unit": "milligram"
+     },
+     "sd": {
+      "value": 0.01,
+      "unit": "gram"
+     }
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": {
+      "value": 100.0,
+      "unit": "milligram"
+     },
+     "distribution": {
+      "type": "LogNormal",
+      "median": {
+       "value": 99.50371902099891,
+       "unit": "milligram"
+      },
+      "cv": 0.1
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": "milligram",
+    "mean": "0x4059000000000000",
+    "sd": "0x4024000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "quantity_cv",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": {
+      "value": 70.0,
+      "unit": "kilogram"
+     },
+     "cv": 0.2,
+     "kind": "variability",
+     "name": "bw"
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": {
+      "value": 70.0,
+      "unit": "kilogram"
+     },
+     "distribution": {
+      "type": "LogNormal",
+      "median": {
+       "value": 68.64064729836441,
+       "unit": "kilogram"
+      },
+      "cv": 0.2
+     },
+     "shape": "log-normal",
+     "kind": "variability",
+     "name": "bw"
+    },
+    "unit": "kilogram",
+    "mean": "0x4051800000000000",
+    "sd": "0x402c000000000000"
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_both",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "cv": 0.5,
+     "low": 0.5,
+     "high": 2.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 1.0,
+     "distribution": {
+      "type": "Truncated",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 0.8944271909999159,
+       "cv": 0.5
+      },
+      "lower": 0.5,
+      "upper": 2.0
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x3fefffffffffffff",
+    "sd": "0x3fd6871786f84857"
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_low",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "cv": 0.5,
+     "low": 0.8
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 1.0,
+     "distribution": {
+      "type": "Truncated",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 0.8944271909999159,
+       "cv": 0.5
+      },
+      "lower": 0.8,
+      "upper": null
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x3ff4833655caf34c",
+    "sd": "0x3fdd851866767320"
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_high",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "cv": 0.5,
+     "high": 1.2
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 1.0,
+     "distribution": {
+      "type": "Truncated",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 0.8944271909999159,
+       "cv": 0.5
+      },
+      "lower": null,
+      "upper": 1.2
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x3fe86c99debd4e56",
+    "sd": "0x3fcdd3bcb8b6da1d"
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_normal_at_zero",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "cv": 0.8,
+     "shape": "normal",
+     "low": 0.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 1.0,
+     "distribution": {
+      "type": "Truncated",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.8,
+       "cv": null
+      },
+      "lower": 0.0,
+      "upper": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x3ff29d34bb58c840",
+    "sd": "0x3fe576e96ac3ae6e"
+   },
+   "error": null
+  },
+  {
+   "case": "truncated_quantity",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": {
+      "value": 10.0,
+      "unit": "milligram"
+     },
+     "sd": {
+      "value": 2.0,
+      "unit": "milligram"
+     },
+     "low": {
+      "value": 0.008,
+      "unit": "gram"
+     }
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": {
+      "value": 10.0,
+      "unit": "milligram"
+     },
+     "distribution": {
+      "type": "Truncated",
+      "distribution": {
+       "type": "LogNormal",
+       "median": {
+        "value": 9.8058067569092,
+        "unit": "milligram"
+       },
+       "cv": 0.2
+      },
+      "lower": {
+       "value": 8.0,
+       "unit": "milligram"
+      },
+      "upper": null
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": "milligram",
+    "mean": "0x4024fcf8970a90df",
+    "sd": "0x3ffbed9f68d7a4b5"
+   },
+   "error": null
+  },
+  {
+   "case": "given_distribution",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 0.5,
+     "distribution": {
+      "type": "Uniform",
+      "lower": 0.0,
+      "upper": 1.0,
+      "relative": null
+     }
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 0.5,
+     "distribution": {
+      "type": "Uniform",
+      "lower": 0.0,
+      "upper": 1.0,
+      "relative": null
+     },
+     "shape": "given",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x3fe0000000000000",
+    "sd": "0x3fd279a74590331d"
+   },
+   "error": null
+  },
+  {
+   "case": "range",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "range",
+    "arguments": {
+     "low": 1.0,
+     "high": 3.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 2.0,
+     "distribution": {
+      "type": "Uniform",
+      "lower": 1.0,
+      "upper": 3.0,
+      "relative": null
+     },
+     "shape": "uniform",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x4000000000000000",
+    "sd": "0x3fe279a745903321"
+   },
+   "error": null
+  },
+  {
+   "case": "range_log",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "range",
+    "arguments": {
+     "low": 1.0,
+     "high": 100.0,
+     "log": true
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 10.0,
+     "distribution": {
+      "type": "LogUniform",
+      "lower": 1.0,
+      "upper": 100.0,
+      "factor": null
+     },
+     "shape": "log-uniform",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x40357f61325c1529",
+    "sd": "0x4038f838e1c5f069"
+   },
+   "error": null
+  },
+  {
+   "case": "range_quantity",
+   "compare": {
+    "default": {
+     "rule": "rtol",
+     "rtol": 1e-09,
+     "relative_to": "value"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "range",
+    "arguments": {
+     "low": {
+      "value": 1.0,
+      "unit": "milligram"
+     },
+     "high": {
+      "value": 0.004,
+      "unit": "gram"
+     }
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": {
+      "value": 2.5,
+      "unit": "milligram"
+     },
+     "distribution": {
+      "type": "Uniform",
+      "lower": {
+       "value": 1.0,
+       "unit": "milligram"
+      },
+      "upper": {
+       "value": 4.0,
+       "unit": "milligram"
+      },
+      "relative": null
+     },
+     "shape": "uniform",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": "milligram",
+    "mean": "0x4004000000000000",
+    "sd": "0x3febb67ae8584caf"
+   },
+   "error": null
+  },
+  {
+   "case": "interval_lognormal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "interval",
+    "arguments": {
+     "low": 2.0,
+     "high": 8.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 4.0,
+     "distribution": {
+      "type": "LogNormal",
+      "median": 4.0,
+      "cv": 0.36500451394727285
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x40110852aa4736ba",
+    "sd": "0x3ff8de26721d51b6"
+   },
+   "error": null
+  },
+  {
+   "case": "interval_normal",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "interval",
+    "arguments": {
+     "low": -1.0,
+     "high": 3.0
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 1.0,
+     "distribution": {
+      "type": "Normal",
+      "mean": 1.0,
+      "sd": 1.020426913849308,
+      "cv": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x3ff0000000000000",
+    "sd": "0x3ff053ab2bef0e49"
+   },
+   "error": null
+  },
+  {
+   "case": "interval_level",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "interval",
+    "arguments": {
+     "low": 2.0,
+     "high": 8.0,
+     "level": 0.9,
+     "shape": "normal"
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 5.0,
+     "distribution": {
+      "type": "Normal",
+      "mean": 5.0,
+      "sd": 1.8238704957353082,
+      "cv": null
+     },
+     "shape": "normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x4014000000000000",
+    "sd": "0x3ffd2e92d43528c8"
+   },
+   "error": null
+  },
+  {
+   "case": "se",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "se",
+    "arguments": {
+     "mean": 10.0,
+     "se": 1.0,
+     "n": 25
+    }
+   },
+   "output": {
+    "to_dict": {
+     "nominal": 10.0,
+     "distribution": {
+      "type": "LogNormal",
+      "median": 8.94427190999916,
+      "cv": 0.5
+     },
+     "shape": "log-normal",
+     "kind": "uncertainty",
+     "name": null
+    },
+    "unit": null,
+    "mean": "0x4024000000000001",
+    "sd": "0x4014000000000001"
+   },
+   "error": null
+  },
+  {
+   "case": "error_two_spreads",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "sd": 0.1,
+     "cv": 0.1
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The uncertain value 1.0 needs exactly one of sd, cv and distribution."
+   }
+  },
+  {
+   "case": "error_no_spread",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The uncertain value 1.0 needs exactly one of sd, cv and distribution."
+   }
+  },
+  {
+   "case": "error_zero_spread",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "cv": 0.0
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The uncertain value 1.0 needs a positive spread, not 0.0."
+   }
+  },
+  {
+   "case": "error_lognormal_not_positive",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": -1.0,
+     "sd": 0.1,
+     "shape": "log-normal"
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The log-normal value -1.0 must be positive."
+   }
+  },
+  {
+   "case": "error_shape",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "sd": 0.1,
+     "shape": "gamma"
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The shape 'gamma' is none of 'auto', 'normal' and 'log-normal'."
+   }
+  },
+  {
+   "case": "error_kind",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "sd": 0.1,
+     "kind": "noise"
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The kind 'noise' of an uncertain value is none of ('uncertainty', 'variability')."
+   }
+  },
+  {
+   "case": "error_unit",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": {
+      "value": 1.0,
+      "unit": "milligram"
+     },
+     "sd": {
+      "value": 1.0,
+      "unit": "second"
+     }
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The standard deviation 1.0 second does not fit the unit milligram of the value."
+   }
+  },
+  {
+   "case": "error_unit_of_a_number",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "Uncertain",
+    "arguments": {
+     "value": 1.0,
+     "sd": {
+      "value": 1.0,
+      "unit": "milligram"
+     }
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The standard deviation 1.0 milligram has a unit, the value has none."
+   }
+  },
+  {
+   "case": "error_range_empty",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "range",
+    "arguments": {
+     "low": 3.0,
+     "high": 1.0
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The range [3.0, 1.0] is empty."
+   }
+  },
+  {
+   "case": "error_range_log_not_positive",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "range",
+    "arguments": {
+     "low": 0.0,
+     "high": 1.0,
+     "log": true
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The log range [0.0, 1.0] must be positive."
+   }
+  },
+  {
+   "case": "error_interval_level",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "interval",
+    "arguments": {
+     "low": 1.0,
+     "high": 2.0,
+     "level": 1.0
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The level 1.0 of an interval must be in (0, 1)."
+   }
+  },
+  {
+   "case": "error_interval_empty",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "interval",
+    "arguments": {
+     "low": 2.0,
+     "high": 2.0
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The interval [2.0, 2.0] is empty."
+   }
+  },
+  {
+   "case": "error_interval_lognormal_not_positive",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "interval",
+    "arguments": {
+     "low": -1.0,
+     "high": 2.0,
+     "shape": "log-normal"
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The log-normal interval [-1.0, 2.0] must be positive."
+   }
+  },
+  {
+   "case": "error_se_count",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    },
+    "to_dict": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "constructor": "se",
+    "arguments": {
+     "mean": 10.0,
+     "se": 1.0,
+     "n": 0
+    }
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The count 0 must be positive."
+   }
+  }
+ ]
+}
