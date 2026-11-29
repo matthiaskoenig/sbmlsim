@@ -23,7 +23,8 @@ given by `--core`:
   error sbmlsim raises;
 - `testdata/fit/analyses/hctz_pk_profile_nudged.json`: the profile of
   `KI__HCTZEX_k` of the fixture `hctz_pk` from its parameter set moved by the
-  relative offsets `NUDGES`: the other parameters end on the ridge of
+  relative offsets `NUDGES` (75, from `1e-13` to `1e-9` of both signs): the
+  other parameters end on the ridge of
   `Ka_dis_hctz * GU__HCTZABS_k`, where their values at a point depend on the
   noise of the steps of the fits, which these profiles measure.
 
@@ -51,6 +52,14 @@ NUDGES = (
     *(
         sign * scale
         for scale in (1e-13, 3e-13, 1e-12, 3e-12, 1e-11, 3e-11, 1e-10, 3e-10, 1e-9)
+        for sign in (1.0, -1.0)
+    ),
+    # the denser offsets of the same family, after the first ones, whose runs keep their
+    # places: 19 profiles undersampled the ridge
+    *(
+        sign * factor * decade
+        for decade in (1e-13, 1e-12, 1e-11, 1e-10)
+        for factor in (1.5, 2.0, 4.0, 5.0, 6.0, 7.0, 8.0)
         for sign in (1.0, -1.0)
     ),
 )
