@@ -349,8 +349,9 @@ def workflow(steps: list[BuildStep], name: str) -> dict[str, Any]:
     """Get the workflow of simrun of the steps of a build.
 
     Every step is a task of the task type of its kind, `sbmlsim.<kind>` (see
-    `sbmlsim.simrun`), with the id of its name and its spec as settings, so
-    the workflow runs the analyses of the specs. No step reads the output of
+    `sbmlsim.simrun`), with the id of its name and its spec as settings, its
+    keys sorted as in the spec file, so the workflow runs the analyses of the
+    specs. No step reads the output of
     another one: the analyses of a release read its package, whose models are
     the ones of the factory already, so the tasks have no inputs and run side
     by side.
@@ -369,7 +370,8 @@ def workflow(steps: list[BuildStep], name: str) -> dict[str, Any]:
             {
                 "id": step.name,
                 "type": _TASK_TYPE.format(kind=step.kind),
-                "settings": step.spec,
+                # the keys in the order of the spec file
+                "settings": json.loads(json.dumps(step.spec, sort_keys=True)),
             }
             for step in steps
         ],
