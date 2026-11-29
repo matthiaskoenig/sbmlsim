@@ -1,9 +1,8 @@
 """Independent evaluations of a fit problem in a pool of processes.
 
-The evaluations of the credibility of a project - a fit at the draws of its
-parameters, the subjects of a predictive check - are many evaluations of one
-problem which do not depend on each other. One after the other they used one
-core (sbmlsim#664). `map_evaluations` runs them in a pool: every worker
+The subjects of the predictive checks of the credibility of a project are
+many evaluations of one problem which do not depend on each other.
+`map_evaluations` runs them in a pool of processes: every worker
 receives the problem, or the report which holds it, once when it starts and
 initializes it with the settings of the caller (a pickled problem is its
 definition and not its resolved data, see `OptimizationProblem.__getstate__`),
@@ -44,7 +43,6 @@ if TYPE_CHECKING:
 __all__ = [
     "EvaluationPool",
     "chunks",
-    "evaluates_on_threads",
     "map_evaluations",
     "problem_modules",
 ]
@@ -264,28 +262,6 @@ def _call(item: tuple[Callable[[Any, Any, Any], Any], Any]) -> Any:
         raise RuntimeError("The worker holds no problem to evaluate a task with.")
     owner, state = _HELD
     return function(owner, state, task)
-
-
-def evaluates_on_threads(problem: OptimizationProblem) -> bool:
-    """Whether an evaluation of a problem runs its simulations on threads.
-
-    The engine core simulates the groups of fit mappings of one evaluation as
-    one batch on threads of its own (`OptimizationProblem.core`),
-    so the evaluations of a problem in this process use the CPUs of the
-    process, and a pool would only add the start of its workers, each of
-    which initializes the problem, i.e. loads its experiments and models
-    again. A problem evaluates in the engine core only, so this is true of
-    every problem which could be constructed.
-
-    Args:
-        problem: the problem.
-
-    Returns:
-        Whether the engine of the problem is the engine core.
-    """
-    from sbmlsim.engine import Engine
-
-    return problem.engine is Engine.CORE
 
 
 def chunks(n: int, workers: int) -> list[range]:

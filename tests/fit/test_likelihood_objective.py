@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from sbmlsim.fit import FitSettings, ParameterSet, fit_core
+from sbmlsim.fit import FitSettings, ParameterSet
 from sbmlsim.fit.core_problem import CoreProblemError
 from sbmlsim.fit.objects import NoiseDistribution
 from sbmlsim.fit.optimization import OptimizationProblem
@@ -21,6 +21,7 @@ from sbmlsim.fit.petab_v2.likelihood import (
     log_prior,
 )
 from sbmlsim.fit.petab_v2.reader import PetabReader
+from sbmlsim.fit.runner import run_optimization
 from tests.engines import require_core_fit
 from tests.fit.test_petab_v2_reader import SETTINGS, write_problem
 
@@ -248,7 +249,7 @@ def test_a_fit_of_a_moved_noise_in_the_engine_reports_the_log_likelihood(
     problem.initialize(settings)
     assert problem.pids == ["sigma"]
 
-    result = fit_core.run(problem, settings, size=2, seed=1234)
+    result = run_optimization(problem, settings, size=2, seed=1234, show_progress=False)
 
     best = min(result.fits, key=lambda fit: fit.cost)
     x = np.asarray(best.x, dtype=float)
@@ -299,7 +300,9 @@ def test_a_fit_of_a_likelihood_in_the_engine_reports_the_log_likelihood(
     problem = reader.to_optimization_problem()
     problem.initialize(LIKELIHOOD)
 
-    result = fit_core.run(problem, LIKELIHOOD, size=4, seed=1234)
+    result = run_optimization(
+        problem, LIKELIHOOD, size=4, seed=1234, show_progress=False
+    )
 
     best = min(result.fits, key=lambda fit: fit.cost)
     x = np.asarray(best.x, dtype=float)

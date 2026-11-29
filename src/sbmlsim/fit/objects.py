@@ -1090,8 +1090,8 @@ class FitParameter:
                 fit mappings the parameter applies to; a mapping passes when it
                 passes every filter. `None` applies the parameter everywhere.
                 A selector is a callable and is not serialized: it must be a
-                module level function, because the workers of a parallel fit
-                unpickle the parameters.
+                module level function, because the workers of a pool unpickle
+                the parameters with their problem.
             scale: space the optimizer searches the parameter in, or its name.
                 `None` is the `parameter_scale` of the `FitSettings`. A
                 parameter which is negative or zero, e.g. a weight of a

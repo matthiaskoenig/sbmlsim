@@ -27,7 +27,6 @@ from sbmlsim import cgroup, parallel
 from sbmlsim.engine import core_module
 from sbmlsim.fit.derived import derived_values
 from sbmlsim.fit.problem_contract import (
-    fit_problem,
     group_customs,
     model_ids,
     models_of,
@@ -152,7 +151,8 @@ def document_problem(problem: OptimizationProblem) -> Any:
     """Build the problem of the engine of an initialized problem.
 
     Args:
-        problem: the initialized problem.
+        problem: the initialized problem, whose document
+            (`OptimizationProblem.document`) is built.
 
     Returns:
         The `sbmlsim_core.fitproblem.DocumentProblem` of the problem.
@@ -161,7 +161,7 @@ def document_problem(problem: OptimizationProblem) -> Any:
         CoreProblemError: if sbmlsim-core does not fit the problem, naming
             what it refuses.
     """
-    handle = build(problem, fit_problem(problem))
+    handle = build(problem, problem.document)
     _check_hooks(problem)
     return handle
 
@@ -183,16 +183,23 @@ def _check_hooks(problem: OptimizationProblem) -> None:
             derived_values(problem, k_group, {})
 
 
-def build(problem: OptimizationProblem, document: Mapping[str, Any]) -> Any:
+def build(
+    problem: OptimizationProblem,
+    document: Mapping[str, Any],
+    n_threads: int | None = None,
+) -> Any:
     """Build the problem of the engine of a document of a problem.
 
-    The document of `fit_problem`, or one derived from it, e.g. the one of the
-    likelihood of a problem of least squares, see `log_likelihood`.
+    The document of the problem (`OptimizationProblem.document`), or one
+    derived from it, e.g. the one of the likelihood of a problem of least
+    squares, see `log_likelihood`.
 
     Args:
         problem: the initialized problem, whose models and hosts the document
             reads.
         document: the document.
+        n_threads: the threads of the problem of the engine, `threads()`
+            without.
 
     Returns:
         The `sbmlsim_core.fitproblem.DocumentProblem` of the document.
@@ -202,11 +209,13 @@ def build(problem: OptimizationProblem, document: Mapping[str, Any]) -> Any:
     """
     fitproblem = core_module("fitproblem")
     derive = derive_of(problem)
+    if n_threads is None:
+        n_threads = threads()
     try:
         handle = fitproblem.document_problem(
             dict(document),
             model_sources(problem),
-            threads=threads(),
+            threads=n_threads,
             observe=observe_of(problem),
             derive=derive,
         )

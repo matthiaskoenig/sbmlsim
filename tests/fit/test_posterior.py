@@ -657,7 +657,7 @@ def test_a_fit_of_a_posterior_in_the_engine_reports_the_log_posterior(
         correlation=CORRELATION,
     )
 
-    result = fit_core.run(problem, settings, size=2, seed=1234)
+    result = run_optimization(problem, settings, size=2, seed=1234, show_progress=False)
 
     best = min(result.fits, key=lambda fit: fit.cost)
     x = np.asarray(best.x, dtype=float)
@@ -694,11 +694,9 @@ def test_the_profiles_of_a_posterior_in_the_engine_are_the_profiles_of_python(
     )
     assert fit_core.likelihood_constant(problem) != 0.0
     profile_settings = ProfileSettings(max_points=8)
-    # the profiles are walked around the optimum, which the fit of python
-    # answers, so the comparison is the walk alone
-    fitted = run_optimization(
-        problem, settings, size=2, seed=3, show_progress=False, engine_fit=False
-    )
+    # the profiles are walked around the optimum of the fit, so the comparison
+    # is the walk alone
+    fitted = run_optimization(problem, settings, size=2, seed=3, show_progress=False)
     parameter_set = _pset(problem, [float(value) for value in fitted.xopt])
     walked = {
         where: profile_likelihood(

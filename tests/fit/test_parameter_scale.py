@@ -307,10 +307,10 @@ def test_a_fit_with_a_parameter_without_bounds(
     (start,) = problem.start_values(size=1, seed=1)
     assert fits[0].cost <= problem.cost_least_square(problem.to_scale(start))
 
-    fits, _ = problem.optimize(
-        size=1, seed=1, algorithm=OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION
-    )
-    assert "finite box" in fits[0].message
+    with pytest.raises(ValueError, match="finite box"):
+        problem.optimize(
+            size=1, seed=1, algorithm=OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION
+        )
 
 
 @pytest.mark.parametrize("serial", [True, False])

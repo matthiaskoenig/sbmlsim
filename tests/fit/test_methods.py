@@ -3,6 +3,7 @@
 import itertools
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -19,7 +20,7 @@ from sbmlsim.fit.methods import (
     methods_section,
 )
 from sbmlsim.fit.objects import MappingKind
-from sbmlsim.fit.optimization import OptimizationProblem, _optimizer_metadata
+from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
     DataAtChangeType,
     FitSettings,
@@ -325,14 +326,29 @@ def test_without_result(fitted: Fitted) -> None:
     assert "sbmlsim-core" in html
 
 
+#: the arguments a run of differential evolution of sbmlsim 0.56 records, the
+#: defaults of scipy, which polished by L-BFGS-B and updated after every trial
+SCIPY_DE_RECORD: dict[str, Any] = {
+    "strategy": "best1bin",
+    "maxiter": 1000,
+    "popsize": 15,
+    "tol": 0.01,
+    "mutation": [0.5, 1],
+    "recombination": 0.7,
+    "rng": 1,
+    "polish": True,
+    "init": "latinhypercube",
+    "atol": 0,
+    "updating": "immediate",
+}
+
+
 def test_differential_evolution(fitted: Fitted) -> None:
+    """A record of the defaults of scipy, which earlier releases wrote."""
     _, result = fitted
-    metadata = _optimizer_metadata(
-        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION, {"rng": 1}
-    )
     for fit in result.fits:
         fit.algorithm = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION.name
-        fit.optimizer_kwargs = metadata
+        fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
     html = _html(_section(fitted))
     assert "differential evolution" in html
     assert "best1bin" in html
@@ -343,11 +359,10 @@ def test_differential_evolution(fitted: Fitted) -> None:
 
 
 def test_differential_evolution_once_per_generation(fitted: Fitted) -> None:
-    """The default of a fit, which evaluates the generations on workers."""
-    _, result = fitted
-    metadata = _optimizer_metadata(
-        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION,
-        {"rng": 1, "updating": "deferred"},
+    """The defaults of a fit of sbmlsim-core, which evaluates a generation at once."""
+    problem, result = fitted
+    metadata = problem.optimizer_metadata(
+        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION, {}
     )
     for fit in result.fits:
         fit.algorithm = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION.name
@@ -355,6 +370,8 @@ def test_differential_evolution_once_per_generation(fitted: Fitted) -> None:
     html = _html(_section(fitted))
     assert "updated once per generation" in html
     assert "after every trial vector" not in html
+    assert "polished with the least squares optimizer of the fit" in html
+    assert "of sbmlsim-core" in html
 
 
 def test_identifiability(fitted: Fitted) -> None:

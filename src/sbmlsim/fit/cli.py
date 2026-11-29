@@ -57,6 +57,7 @@ from sbmlsim.fit.options import (
     FitSettings,
     OptimizationAlgorithmType,
     OptimizationStrategy,
+    SamplingType,
 )
 from sbmlsim.fit.parameters import ParameterSet, ParameterSets
 from sbmlsim.fit.posterior import (
@@ -66,8 +67,7 @@ from sbmlsim.fit.posterior import (
 )
 from sbmlsim.fit.provenance import create_provenance
 from sbmlsim.fit.result import OptimizationResult, fit_id
-from sbmlsim.fit.runner import run_optimization
-from sbmlsim.fit.sampling import SamplingType
+from sbmlsim.fit.runner import PYTHON_OPTIMIZER_REMOVED, run_optimization
 from sbmlsim.model.model_roadrunner import JitOptimization, resolve_jit_optimization
 from sbmlsim.utils import paths_text
 
@@ -355,7 +355,8 @@ def run_fit(
         strategy: fit all experiments together or every experiment on its own.
         algorithm: optimization algorithm.
         size: number of optimization runs per problem.
-        n_cores: number of workers.
+        n_cores: the threads of sbmlsim-core a fit runs on, see
+            `run_optimization`.
         seed: seed of the optimizations.
         study_ids: experiments to fit, all experiments by default.
         timeout: seconds a single optimization may run.
@@ -375,10 +376,9 @@ def run_fit(
             the whole fit, so the pieces of a fit merge to it.
         sources: the provenance of the sources of a snapshot, see
             `create_provenance`; the file `SIMRUN_PROVENANCE` names if `None`.
-        engine_fit: whether the whole fit runs in the engine, see
-            `run_optimization`: `None` runs it there if the engine can run it,
-            `True` requires it and `False` optimizes in python. It is recorded
-            in the provenance of the fit, which is what was asked;
+        engine_fit: `None` or `True`, the fit runs in sbmlsim-core, see
+            `run_optimization`; `False`, the optimizer of python, is refused:
+            it was removed. It is recorded in the provenance of the fit;
             `OptimizationResult.optimizer_of` is where the optimizer ran.
         kwargs: additional arguments of the optimizer, they replace the
             defaults of `ALGORITHM_KWARGS`.
@@ -387,15 +387,23 @@ def run_fit(
         The finished fits by optimization id.
 
     Raises:
-        ValueError: if the indices are invalid, see `run_indices`, or if
-            `engine_fit` is required and the engine cannot run the fit.
+        ValueError: if the indices are invalid, see `run_indices`, an
+            argument of the optimizer is none sbmlsim-core runs, or
+            `engine_fit` is `False`.
     """
-    # an index outside of the repeats is refused before a problem is built
+    if engine_fit is False:
+        raise ValueError(f"The fit cannot run in python: {PYTHON_OPTIMIZER_REMOVED}.")
+    # an index outside of the repeats and an argument of the optimizer which
+    # sbmlsim-core does not run are refused before a problem is built
     run_indices(size, indices)
     if opid is None:
         opid = fit_id()
     mapping_collections = definition.collections(study_ids=study_ids)
     optimizer_kwargs = {**ALGORITHM_KWARGS.get(algorithm, {}), **kwargs}
+    OptimizationProblem.check_optimizer_arguments(
+        algorithm,
+        {k: v for k, v in optimizer_kwargs.items() if k != "sampling"},
+    )
 
     if strategy == OptimizationStrategy.SINGLE:
         # one problem per experiment, i.e., individual parameters
@@ -438,7 +446,9 @@ def run_fit(
                 **dict(arguments or {}),
             },
             seed=seed,
-            run_seeds=OptimizationProblem.run_seeds(size, algorithm, seed),
+            # a run of sbmlsim-core draws from the stream of the seed of the
+            # fit advanced by its index and has no seed of its own
+            run_seeds=[None] * size,
             base_path=Path(definition.base_path),
             files=problem.files(),
             start_values={p.pid: p.start_value for p in problem.parameters},
@@ -919,7 +929,11 @@ def _add_common_arguments(
 
 
 def _add_engine_argument(
-    parser: argparse.ArgumentParser, name: str, dest: str, what: str
+    parser: argparse.ArgumentParser,
+    name: str,
+    dest: str,
+    what: str,
+    python: str | None = None,
 ) -> None:
     """Add the pair of flags of a switch of the engine, `--x` and `--no-x`.
 
@@ -932,6 +946,8 @@ def _add_engine_argument(
             `--no-engine-fit`.
         dest: the attribute of the options both flags write, `engine_fit`.
         what: what runs in the engine, for the help, `the whole fit`.
+        python: the help of `--no-x`, which runs it in python, if it is
+            another one, e.g. a refusal.
     """
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -948,7 +964,8 @@ def _add_engine_argument(
         dest=dest,
         action="store_false",
         default=None,
-        help=f"run {what} in python, which simulates through the engine of the problem",
+        help=python
+        or f"run {what} in python, which simulates through the engine of the problem",
     )
 
 
@@ -1026,7 +1043,14 @@ def fit_cli(
         default=None,
         help="seconds a single optimization may run, no limit by default",
     )
-    _add_engine_argument(parser, "engine-fit", "engine_fit", "the whole fit")
+    _add_engine_argument(
+        parser,
+        "engine-fit",
+        "engine_fit",
+        "the whole fit",
+        python="refused: the optimizer of python was removed, a fit runs in "
+        "sbmlsim-core",
+    )
     parser.add_argument(
         "-o",
         "--output_dir",

@@ -3,8 +3,7 @@
 A long operation of sbmlsim (a run of simulation experiments, the points of a
 scan, the runs of a fit, the scans of an identifiability, the figures of a
 report) opens an `Activity`: what it does, how many steps it has and how many
-are done. Activities nest, a fit over its jacobians, an identifiability over
-its scans, so a run is a tree of what is running, and a `Reporter` renders it:
+are done. Activities nest, an identifiability over its scans, so a run is a tree of what is running, and a `Reporter` renders it:
 a bar on a terminal, a line in a log file, an event in `progress.jsonl`, see
 `sbmlsim.progress.reporters`.
 

@@ -89,7 +89,6 @@ __all__ = [
     "check_record_to_dict",
     "register_check",
     "relative_differences",
-    "second_method_reason",
     "tightened",
     "verify",
 ]
@@ -468,43 +467,6 @@ def _describe(settings: FitSettings, method: str = "BDF") -> str:
     return f"CVODE {method}, rtol {settings.relative_tolerance:g}, atol {tolerance}"
 
 
-def second_method_reason(fits: FitTable) -> str | None:
-    """Get why the check `integrator` cannot be made, `None` if it can.
-
-    The check reintegrates every adopted fit with the BDF of CVODE capped at
-    `SECOND_METHOD_ORDER`, so that a difference which is the choice of the
-    solver and not the model becomes visible. An engine which has no
-    equivalent of `maximum_bdf_order` leaves the setting out, with one report
-    per model, so the second method would be the first method and the check
-    would compare a run with itself and report the differences of `tolerances`
-    as the bound of the error of the solver. A check which degrades silently
-    is worse than one which is missing, so it is not made at all.
-
-    Args:
-        fits: the table of the fits with their reports.
-
-    Returns:
-        Why the check is not applicable, naming the models which drop the
-        setting, or `None` where every model takes it.
-    """
-    without = sorted(
-        {
-            model.label
-            for report in fits.reports.values()
-            for model in report.problem.models
-            if not model.takes_integrator_setting("maximum_bdf_order")
-        }
-    )
-    if not without:
-        return None
-    return (
-        f"The engine of the model{'s' if len(without) > 1 else ''} "
-        f"{', '.join(repr(label) for label in without)} has no equivalent of "
-        f"'maximum_bdf_order', so the BDF of order at most "
-        f"{SECOND_METHOD_ORDER} is the integration of the reference."
-    )
-
-
 def _alternative_points(
     report: FitReport, check: Check, tightening: float
 ) -> pd.DataFrame:
@@ -724,19 +686,10 @@ def verify(
         )
     predictions: dict[Check, pd.Series] = {}
     failures: dict[Check, Mapping[str, str]] = {}
+    # every fit integrates in sbmlsim-core, whose requests carry the
+    # `maximum_bdf_order` of the second method, so every numerical check is made
     not_applicable: dict[Check, str] = {}
-    reason = second_method_reason(fits)
-    if reason is not None:
-        not_applicable[INTEGRATOR] = reason
-        logger.warning(
-            "The check '%s' of '%s' is not applicable: %s",
-            INTEGRATOR.id,
-            project.name,
-            reason,
-        )
     for check in NUMERICAL_CHECKS:
-        if check in not_applicable:
-            continue
         logger.info("Verify the predictions of '%s': %s", project.name, check.label)
         predictions[check], failed = _predictions(fits, check, tightening)
         failures[check] = MappingProxyType(failed)

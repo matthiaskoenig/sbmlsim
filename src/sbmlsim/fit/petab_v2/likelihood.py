@@ -34,6 +34,7 @@ The functions of arrays (`log_density`, `normalized_residuals`,
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
 import weakref
@@ -485,7 +486,7 @@ def _check_problem(problem: OptimizationProblem) -> None:
 def _twin(problem: OptimizationProblem, pset: ParameterSet) -> tuple[Any, np.ndarray]:
     """Get the problem of sbmlsim-core of the likelihood of a problem, and a point.
 
-    The document of the problem (`sbmlsim.fit.problem_contract.fit_problem`)
+    The document of the problem (`OptimizationProblem.document`)
     with the objective `likelihood` and no loss function, so its cost is the
     negative log-likelihood of the training data under the noise models of
     the mappings, whatever the settings of the fit: its residual, its weights
@@ -507,7 +508,6 @@ def _twin(problem: OptimizationProblem, pset: ParameterSet) -> tuple[Any, np.nda
             measurement which is not positive under a logarithmic noise.
     """
     from sbmlsim.fit.core_problem import build
-    from sbmlsim.fit.problem_contract import fit_problem
     from sbmlsim.simulator.plans import jsonable
 
     pset = problem.bind_parameter_set(pset)
@@ -530,7 +530,8 @@ def _twin(problem: OptimizationProblem, pset: ParameterSet) -> tuple[Any, np.nda
         objective=ObjectiveType.LIKELIHOOD,
         loss_function=LossFunctionType.LINEAR,
     )
-    document = fit_problem(problem)
+    # the document of the problem, of which the twin changes a copy
+    document = copy.deepcopy(problem.document)
     document["settings"] = jsonable(settings.to_dict())
     for mapping in document["mappings"]:
         for parameter in mapping["noise"]["parameters"]:

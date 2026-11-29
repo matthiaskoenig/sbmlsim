@@ -17,6 +17,7 @@ from sbmlsim.fit.options import (
     OptimizationAlgorithmType,
     ParameterScaleType,
     ResidualType,
+    SamplingType,
 )
 from sbmlsim.fit.petab_v2.likelihood import gradient, log_likelihood, log_prior
 from sbmlsim.fit.report import FitReport
@@ -223,8 +224,11 @@ def test_start_updates_and_optimizer_options_survive_result_round_trip(
     problem = scalar_problem
     problem.parameters[0].start_value = 20.0
     assert problem.x0 == [20.0]
-    fit, trace = problem.optimize_run(max_nfev=1, diff_step=0.012)
+    (fit,), (trace,) = problem.optimize(
+        size=1, sampling=SamplingType.START, max_nfev=1, diff_step=0.012
+    )
     np.testing.assert_array_equal(fit.x0, [20.0])
+    assert trace == []
     problem.x0 = [15.0]
     assert problem.parameters[0].start_value == 15.0
     result = OptimizationResult(
@@ -246,21 +250,21 @@ def test_objective_options_fail_before_optimization(
     scalar_problem: OptimizationProblem, options: dict[str, Any]
 ) -> None:
     problem = scalar_problem
-    with pytest.raises(ValueError, match=r"FitSettings\.loss_function"):
+    (name,) = options
+    with pytest.raises(ValueError, match=f"'{name}'"):
         problem.check_optimizer_arguments(
             OptimizationAlgorithmType.LEAST_SQUARE, options
         )
-    fit, _ = problem.optimize_run(**options)
-    assert not fit.success
-    assert "FitSettings.loss_function" in fit.message
+    with pytest.raises(ValueError, match=f"'{name}'"):
+        problem.optimize(size=1, **options)
 
 
 @pytest.mark.parametrize(
     ("options", "error", "match"),
     [
-        ({"loss": "soft_l1"}, ValueError, r"FitSettings\.loss_function"),
-        ({"f_scale": 2.0}, ValueError, r"FitSettings\.loss_function"),
-        ({"maxiter": 3}, TypeError, r"\['maxiter'\]"),
+        ({"loss": "soft_l1"}, ValueError, r"'loss'"),
+        ({"f_scale": 2.0}, ValueError, r"loss_function of the settings"),
+        ({"maxiter": 3}, ValueError, r"'maxiter'"),
     ],
 )
 def test_profile_options_fail_before_the_scans(
@@ -283,14 +287,11 @@ def test_profile_options_fail_before_the_scans(
 
 
 @pytest.mark.parametrize("algorithm", ["unknown", 123])
-def test_unsupported_algorithm_remains_a_failed_run(
+def test_an_unsupported_algorithm_is_refused(
     scalar_problem: OptimizationProblem, algorithm: Any
 ) -> None:
-    fit, trace = scalar_problem.optimize_run(algorithm=algorithm)
-    assert not fit.success and trace == []
-    assert "optimizer is not supported" in fit.message
-    assert fit.algorithm == str(algorithm)
-    assert fit.optimizer_kwargs == {}
+    with pytest.raises(ValueError, match="optimizer is not supported"):
+        scalar_problem.optimize(size=1, algorithm=algorithm)
 
 
 def test_the_start_values_are_the_values_of_the_model_as_loaded(

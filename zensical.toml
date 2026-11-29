@@ -168,7 +168,6 @@ nav = [
       { "posterior" = "api/fit.posterior.md" },
       { "variability" = "api/fit.variability.md" },
       { "identifiability" = "api/fit.identifiability.md" },
-      { "sampling" = "api/fit.sampling.md" },
       { "helpers" = "api/fit.helpers.md" },
       { "filters" = "api/fit.filters.md" },
       { "records" = "api/fit.records.md" },

@@ -76,6 +76,7 @@ def test_integrating_is_the_problem_initialized_with_the_settings(
     # the problem of sbmlsim-core is built from the document of the settings of
     # the models, which `initialize` reads before the extra settings are set
     assert fit_problem(fresh) == document
+    fresh._document = document
     fresh._core = document_problem(fresh)
     _assert_equal(alternative, _evaluation(fresh))
     # the second method changes the numbers, so the comparison compares

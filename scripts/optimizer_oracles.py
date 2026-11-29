@@ -3,27 +3,25 @@
     uv run --no-sync python scripts/optimizer_oracles.py --core ~/git/sbmlsim-core
     uv run --no-sync python scripts/optimizer_oracles.py --core ~/git/sbmlsim-core --check
 
-The optimizers of a fit move from scipy into sbmlsim-core with scipy's
-semantics, and the start values of a multistart already come from the designs
-of sbmlsim-core. This script records what sbmlsim 0.57 and scipy compute, as
-the oracle of the tests of sbmlsim-core, into the tree given by `--core`:
+The optimizers of a fit moved from scipy into sbmlsim-core with scipy's
+semantics. This script records what scipy computes, as the oracle of the tests
+of sbmlsim-core, into the tree given by `--core`:
 
 - `crates/fit/tests/data/scipy_least_squares.json`: the parts of
   `scipy.optimize.least_squares` (the robust losses with `f_scale`, the
   scaling of the residuals and the jacobian by a loss, the scale of `"jac"`,
   the steps of the forward differences of a relative `diff_step` at the
   bounds) and the optima of seeded problems of plain functions, with the
-  number of evaluations and the status of every run;
-- `crates/fitproblem/tests/data/create_samples.json`: the start values of
-  `sbmlsim.fit.sampling.create_samples` for every `SamplingType`, sizes and
-  seeds, also with a lower bound of zero (`min_bound`), an infinite bound and
-  a parameter on the linear scale;
-- `crates/fitproblem/tests/data/hctz_pk_second_start.json`: the runs of
-  `scipy.optimize.least_squares` of the fits `lsq_linear`, `lsq_soft_l1` and `lsq_arctan` of
-  the fixture `hctz_pk` from the second start of the seed 1234, moved by the
-  relative offsets `NUDGES` (`start * (1 + offset)`), their costs, statuses and
-  optima: where a run of that start ends depends on the noise of its steps,
-  which these runs measure.
+  number of evaluations and the status of every run.
+
+Two oracles of the same tree are frozen records of sbmlsim 0.57, which this
+script wrote before the fit moved into sbmlsim-core and which the current code
+does not compute again (`FROZEN`): the start values of `create_samples` of
+sbmlsim 0.57 (`crates/fitproblem/tests/data/create_samples.json`), whose
+sampling is the one of sbmlsim-core now, and the runs of scipy of the fits of
+the fixture `hctz_pk` from its second start moved by small offsets
+(`crates/fitproblem/tests/data/hctz_pk_second_start.json`), whose ridge is
+chaotic and whose residuals are the ones of sbmlsim-core now.
 
 `--check` writes the oracles into a temporary tree and compares them with the
 files of `--core` by their bytes. The files end with a newline; a double is written as the shortest text which
@@ -40,10 +38,6 @@ from scipy.optimize import least_squares
 from scipy.optimize._lsq.common import compute_jac_scale, scale_for_robust_loss_function
 from scipy.optimize._lsq.least_squares import construct_loss_function
 from scipy.optimize._numdiff import _adjust_scheme_to_bounds, _compute_absolute_step
-
-from sbmlsim.fit.objects import FitParameter
-from sbmlsim.fit.options import ParameterScaleType
-from sbmlsim.fit.sampling import SamplingType, create_samples
 
 #: the residuals the losses are evaluated at, across the knee of every loss
 RESIDUALS = [-3.0, -1.5, -0.5, -1e-3, 0.0, 1e-3, 0.5, 1.0, 2.0, 10.0]
@@ -251,157 +245,6 @@ def scipy_least_squares() -> dict[str, Any]:
     }
 
 
-#: the parameters of the starts: id, lower, upper, start value, scale
-PARAMETER_SETS: dict[str, list[tuple[str, float, float, float | None, str | None]]] = {
-    "decades": [
-        ("a", 1e-3, 1e2, 0.1, None),
-        ("b", 0.05, 20.0, 1.0, None),
-        ("c", 1e-6, 1e-2, 1e-4, None),
-    ],
-    "zero_lower": [("k", 0.0, 10.0, 1.0, None), ("v", 0.5, 2.0, 1.0, None)],
-    "linear": [("w", -2.0, 3.0, 0.0, "LINEAR"), ("k", 0.1, 10.0, 1.0, None)],
-    "infinite": [("k", 0.1, 10.0, 1.0, None), ("u", -np.inf, np.inf, 0.25, None)],
-    "one": [("k", 0.01, 100.0, 2.0, "LOG10")],
-}
-
-#: the sizes and the seeds of the starts
-SIZES = [1, 2, 5, 17]
-SEEDS = [0, 1234, 2**63 + 5]
-
-
-def create_samples_record() -> dict[str, Any]:
-    """The start values of `create_samples` for every parameter set and sampling type."""
-    cases = []
-    for name, parameters in PARAMETER_SETS.items():
-        fit_parameters = [
-            FitParameter(
-                pid=pid,
-                lower_bound=lower,
-                upper_bound=upper,
-                start_value=start,
-                scale=None if scale is None else ParameterScaleType[scale],
-            )
-            for pid, lower, upper, start, scale in parameters
-        ]
-        for sampling in SamplingType:
-            for size in SIZES:
-                for seed in SEEDS:
-                    samples = create_samples(
-                        parameters=fit_parameters,
-                        size=size,
-                        sampling=sampling,
-                        seed=seed,
-                    )
-                    cases.append(
-                        {
-                            "parameters": name,
-                            "sampling": sampling.name,
-                            "size": size,
-                            "seed": seed,
-                            "values": _numbers(samples.values),
-                        }
-                    )
-    return {
-        "format": "create-samples/1",
-        "min_bound": 1e-10,
-        "parameters": {
-            name: [
-                {
-                    "id": pid,
-                    "lower": _number(lower),
-                    "upper": _number(upper),
-                    "start_value": start,
-                    "scale": scale,
-                }
-                for pid, lower, upper, start, scale in parameters
-            ]
-            for name, parameters in PARAMETER_SETS.items()
-        },
-        "cases": cases,
-    }
-
-
-#: the relative offsets of the second start of the fits of `hctz_pk`, both signs
-#: from 1e-12 to 1e-9, and the start itself
-NUDGES: tuple[float, ...] = (
-    0.0,
-    1e-12,
-    -1e-12,
-    3e-12,
-    -3e-12,
-    1e-11,
-    -1e-11,
-    3e-11,
-    -3e-11,
-    1e-10,
-    -1e-10,
-    3e-10,
-    -3e-10,
-    1e-9,
-    -1e-9,
-)
-
-#: the fits of `hctz_pk` whose second start is moved: name, loss, arguments
-SECOND_START_FITS: tuple[tuple[str, str, dict[str, Any]], ...] = (
-    ("lsq_linear", "LINEAR", {}),
-    ("lsq_soft_l1", "SOFT_L1", {"x_scale": "jac"}),
-    ("lsq_arctan", "ARCTAN", {"x_scale": [0.5, 1.0, 2.0]}),
-)
-
-
-def hctz_second_start() -> dict[str, Any]:
-    """The runs of the fits of `hctz_pk` from its second start, moved by `NUDGES`."""
-    import sys
-    from dataclasses import replace
-
-    import scipy
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS, FIT_SETTINGS
-    from sbmlsim.fit.options import LossFunctionType, OptimizationAlgorithmType
-
-    fits = []
-    for name, loss, given in SECOND_START_FITS:
-        problem = FIT_DEFINITIONS["PK"].problem(opid="hctz_pk")
-        problem.initialize(replace(FIT_SETTINGS, loss_function=LossFunctionType[loss]))
-        algorithm = OptimizationAlgorithmType.LEAST_SQUARE
-        start = problem.start_values(2, algorithm=algorithm, seed=1234)[1]
-        lower = problem.to_scale([p.lower_bound for p in problem.parameters])
-        upper = problem.to_scale([p.upper_bound for p in problem.parameters])
-        arguments = problem.optimizer_arguments(algorithm, given)
-        runs = []
-        for offset in NUDGES:
-            result = least_squares(
-                problem.residuals,
-                problem.to_scale(np.asarray(start) * (1.0 + offset)),
-                bounds=(lower, upper),
-                **arguments,
-            )
-            runs.append(
-                {
-                    "offset": offset,
-                    "cost": _number(result.cost),
-                    "status": int(result.status),
-                    "x": _numbers(problem.from_scale(result.x)),
-                }
-            )
-        fits.append(
-            {
-                "name": name,
-                "loss_function": loss,
-                "start": _numbers(start),
-                "arguments": arguments,
-                "runs": runs,
-            }
-        )
-    return {
-        "format": "hctz-second-start/1",
-        "scipy": scipy.__version__,
-        "seed": 1234,
-        "fits": fits,
-    }
-
-
 def write(path: Path, record: dict[str, Any]) -> None:
     """Write a record as JSON with a final newline."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -411,8 +254,15 @@ def write(path: Path, record: dict[str, Any]) -> None:
 #: the oracles by their path in the tree of sbmlsim-core
 ORACLES: dict[str, Any] = {
     "crates/fit/tests/data/scipy_least_squares.json": scipy_least_squares,
-    "crates/fitproblem/tests/data/create_samples.json": create_samples_record,
-    "crates/fitproblem/tests/data/hctz_pk_second_start.json": hctz_second_start,
+}
+
+#: the oracles which are frozen records of sbmlsim 0.57, see the module
+FROZEN: dict[str, str] = {
+    "crates/fitproblem/tests/data/create_samples.json": "the start values of "
+    "create_samples of sbmlsim 0.57, which sbmlsim-core draws now",
+    "crates/fitproblem/tests/data/hctz_pk_second_start.json": "the runs of scipy "
+    "of the chaotic ridge of hctz_pk of sbmlsim 0.57, whose residuals are the "
+    "core's now",
 }
 
 
@@ -432,6 +282,8 @@ def main() -> int:
     import tempfile
 
     differ = []
+    for path, reason in FROZEN.items():
+        print(f"{path}: frozen, not computed again ({reason})")
     with tempfile.TemporaryDirectory() as directory:
         for path, oracle in ORACLES.items():
             fresh = Path(directory) / path

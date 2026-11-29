@@ -83,9 +83,8 @@ if TYPE_CHECKING:
     from sbmlsim.fit.fisher import FisherInformation
     from sbmlsim.fit.identifiability import ProfileSettings
     from sbmlsim.fit.optimization import OptimizationProblem
-    from sbmlsim.fit.options import FitSettings
+    from sbmlsim.fit.options import FitSettings, SamplingType
     from sbmlsim.fit.parameters import ParameterSet
-    from sbmlsim.fit.sampling import SamplingType
     from sbmlsim.run.context import RunContext
 
 __all__ = [
@@ -233,12 +232,11 @@ class FitSpec(FitProblemSpec, SplitSpec, JacobianSpec):
         studies: the studies of the problem to fit, all without.
         timeout: the seconds a single run may take, no limit without.
         optimizer: further arguments of the optimizer, see `run_fit`.
-        engine_fit: whether the whole fit runs in the engine, i.e. its
-            optimizer, the runs of its starts and their evaluations
-            (`sbmlsim.fit.runner.run_optimization`): without it the engine
-            runs the fit if it can, `true` requires it and fails naming the
-            gaps, `false` optimizes in python, which evaluates the objective
-            through the engine. The record of the fit says where its optimizer
+        engine_fit: the fit runs in the engine, its optimizer, the runs of
+            its starts and their evaluations
+            (`sbmlsim.fit.runner.run_optimization`), without it and with
+            `true`; `false`, the optimizer of python, is refused by the plan:
+            it was removed. The record of the fit says where its optimizer
             ran (`OptimizationResult.optimizer_of`), the summary of the run as
             well.
         start: the point least squares starts from instead of samples of the
@@ -665,7 +663,7 @@ def _sampling(value: Any) -> SamplingType:
     Raises:
         ConfigurationError: for a value which is no sampling.
     """
-    from sbmlsim.fit.sampling import SamplingType
+    from sbmlsim.fit.options import SamplingType
 
     if isinstance(value, SamplingType):
         return value
@@ -699,14 +697,20 @@ def _check_fit_arguments(spec: FitSpec, definition: FitDefinition) -> None:
 
     Raises:
         ConfigurationError: for a study which is no study of the problem, an
-            argument of the optimizer which is a setting of the spec, and one
-            which the optimizer does not accept.
+            argument of the optimizer which is a setting of the spec, one
+            which the optimizer does not accept, and a fit in python.
     """
     import inspect
 
     from sbmlsim.fit.cli import ALGORITHM_KWARGS, ALGORITHMS, run_fit
     from sbmlsim.fit.optimization import OptimizationProblem
-    from sbmlsim.fit.runner import run_optimization
+    from sbmlsim.fit.runner import PYTHON_OPTIMIZER_REMOVED, run_optimization
+
+    if spec.engine_fit is False:
+        raise ConfigurationError(
+            f"The fit cannot run in python (engine_fit: false): "
+            f"{PYTHON_OPTIMIZER_REMOVED}."
+        )
 
     if spec.studies:
         try:
@@ -737,10 +741,8 @@ def _check_fit_arguments(spec: FitSpec, definition: FitDefinition) -> None:
     }
     try:
         OptimizationProblem.check_optimizer_arguments(algorithm, arguments)
-    except (TypeError, ValueError) as err:
-        raise ConfigurationError(
-            f"The arguments of the optimizer are invalid: {err}"
-        ) from err
+    except ValueError as err:
+        raise ConfigurationError(str(err)) from err
 
 
 def _start_point(spec: FitSpec, definition: FitDefinition) -> dict[str, float]:
@@ -973,12 +975,12 @@ def _run_repeats(
     Raises:
         KeyboardInterrupt: if the fit was interrupted (Ctrl-C), also after
             some of the repeats finished, which are kept.
-        RuntimeError: naming the repeats which were lost otherwise, e.g. by a
-            worker which died.
+        RuntimeError: naming the repeats which were lost otherwise, e.g. a
+            repeat whose file could not be written.
     """
     from sbmlsim.fit.cli import ALGORITHMS, run_fit
+    from sbmlsim.fit.options import SamplingType
     from sbmlsim.fit.project_fits import FIXED_FITS, with_start
-    from sbmlsim.fit.sampling import SamplingType
 
     logger.info("'%s': the repeats %s of %d run.", opid, indices, spec.repeats)
     definition = _definition(spec)

@@ -294,12 +294,11 @@ def cross_validate(
         report_from_records,
         run_fit,
     )
-    from sbmlsim.fit.options import OptimizationAlgorithmType
+    from sbmlsim.fit.options import OptimizationAlgorithmType, SamplingType
     from sbmlsim.fit.project_fits import fixed_values, start_point
     from sbmlsim.fit.project_fits import with_start as start_from
     from sbmlsim.fit.report import FitReport
     from sbmlsim.fit.result import fit_subset
-    from sbmlsim.fit.sampling import SamplingType
 
     adopted_fit_ids = list(project.adopted_fits().values())
     if fit_id not in adopted_fit_ids:

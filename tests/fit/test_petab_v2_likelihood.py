@@ -381,16 +381,37 @@ def settings_likelihood() -> FitSettings:
     )
 
 
+def with_noise_models(
+    problem: OptimizationProblem, models: dict[int, NoiseModel]
+) -> OptimizationProblem:
+    """Give mappings of an initialized problem other noise models.
+
+    The document of an initialized problem, which its problems of the engine
+    and its likelihood are built from, is the one of `initialize`, so the
+    document and the problem of the engine are built again from the problem
+    with the noise models of the test.
+    """
+    from sbmlsim.fit.core_problem import document_problem
+    from sbmlsim.fit.problem_contract import fit_problem
+
+    for k, model in models.items():
+        problem.noise_models[k] = model
+    problem._document = fit_problem(problem)
+    problem._fit_handles = {}
+    problem._core = document_problem(problem)
+    return problem
+
+
 @pytest.fixture
 def op_unit_noise(
     op_hctz_pk: OptimizationProblem, settings_likelihood: FitSettings
 ) -> OptimizationProblem:
     """Get the initialized problem with a normal noise of scale one."""
     op_hctz_pk.initialize(settings_likelihood)
-    op_hctz_pk.noise_models = [
-        NoiseModel(formula="1.0") for _ in op_hctz_pk.mapping_keys
-    ]
-    return op_hctz_pk
+    return with_noise_models(
+        op_hctz_pk,
+        {k: NoiseModel(formula="1.0") for k in range(len(op_hctz_pk.mapping_keys))},
+    )
 
 
 def test_the_hctz_problem_has_a_log_likelihood(
@@ -520,13 +541,16 @@ def test_log_likelihood_uses_the_noise_model_of_a_mapping(
     n = sum(len(problem.y_references[k]) for k in problem.training_indices)
     unit = log_likelihood(problem, nominal)
 
-    problem.noise_models = [
-        NoiseModel(
-            formula="sigma_a",
-            parameters=(NoiseParameter(pid="sigma_a", value=1.0, estimate=True),),
-        )
-        for _ in problem.mapping_keys
-    ]
+    with_noise_models(
+        problem,
+        {
+            k: NoiseModel(
+                formula="sigma_a",
+                parameters=(NoiseParameter(pid="sigma_a", value=1.0, estimate=True),),
+            )
+            for k in range(len(problem.mapping_keys))
+        },
+    )
     assert log_likelihood(problem, nominal) == pytest.approx(unit, rel=1e-8)
 
     # llh(s) = -n log(s) - n/2 log(2 pi) - cost / s^2
@@ -562,8 +586,8 @@ def test_log_likelihood_names_the_mapping_of_an_error(
     """An error of a noise model says which mapping it belongs to."""
     problem = op_unit_noise
     k = problem.training_indices[0]
-    problem.noise_models[k] = NoiseModel(formula="k_unknown")
     with pytest.raises(ValueError, match=problem.mapping_keys[k]):
+        with_noise_models(problem, {k: NoiseModel(formula="k_unknown")})
         log_likelihood(problem)
 
 
@@ -577,10 +601,11 @@ def test_log_likelihood_of_a_log_distribution_requires_positive_data(
         for k in problem.training_indices
         if np.any(np.asarray(problem.y_references[k]) <= 0.0)
     )
-    problem.noise_models[k] = NoiseModel(
-        formula="0.5", distribution=NoiseDistribution.LOG_NORMAL
-    )
     with pytest.raises(ValueError, match="logarithmic density") as excinfo:
+        with_noise_models(
+            problem,
+            {k: NoiseModel(formula="0.5", distribution=NoiseDistribution.LOG_NORMAL)},
+        )
         log_likelihood(problem)
     assert problem.mapping_keys[k] in str(excinfo.value)
 

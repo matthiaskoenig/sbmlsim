@@ -18,7 +18,12 @@ from sbmlsim.fit import (
     fit_core,
 )
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import FitSettings, ParameterScaleType, ResidualType
+from sbmlsim.fit.options import (
+    FitSettings,
+    ParameterScaleType,
+    ResidualType,
+    SamplingType,
+)
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.simulation import Change, Custom, Dimension, Observable, Scan, Simulation
 from sbmlsim.simulator import Simulator
@@ -399,9 +404,12 @@ def test_a_parameter_without_value_gives_the_failure_residual(tmp_path: Path) ->
     assert isinstance(data, dict)
     assert np.isnan(data["y_obsip"][0]).all()
     assert np.isnan(data["res_abs"][0]).all()
-    # the optimizer starts where the half-life has no value and continues
-    fit, _ = problem.optimize_run(x0=np.array([1e-3]), max_nfev=5)
-    assert fit.status != -1, fit.message
+    # the optimizer starts where the half-life has no value, a failed point
+    # without a gradient, and ends there with a result and no error
+    problem.x0 = [1e-3]
+    (fit,), _ = problem.optimize(size=1, sampling=SamplingType.START, max_nfev=5)
+    np.testing.assert_array_equal(fit.x0, [1e-3])
+    assert fit.cost == np.inf and not fit.success, fit.message
 
 
 def test_an_observable_which_fails_gives_the_failure_residual(tmp_path: Path) -> None:

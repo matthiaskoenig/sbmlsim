@@ -1912,10 +1912,8 @@ def assess(
         workers: the processes the subjects of the variability are
             evaluated in, one pool for every fit whose workers initialize the
             problems of the fits while this process evaluates them
-            (`sbmlsim.fit.pool.EvaluationPool`), and the draws of the
-            uncertainty of an engine which runs an evaluation on one thread;
-            the draws of the engine core run in this process, on the threads
-            of the engine (`sbmlsim.fit.pool.evaluates_on_threads`). The
+            (`sbmlsim.fit.pool.EvaluationPool`); the draws of the uncertainty
+            run in this process, on the threads of sbmlsim-core. The
             assessment is the one of a single process.
 
     Returns:
@@ -1936,7 +1934,7 @@ def assess(
         write_lock,
     )
     from sbmlsim.fit.helpers import shared_fit_mappings
-    from sbmlsim.fit.pool import EvaluationPool, evaluates_on_threads
+    from sbmlsim.fit.pool import EvaluationPool
 
     credibility = project.load_credibility()
     if not isinstance(credibility, Credibility):
@@ -1954,16 +1952,10 @@ def assess(
     # from the same experiments, which are instantiated once
     with shared_fit_mappings():
         problems = adopted_problems(project)
-    # the subjects of the variability, and the draws of the uncertainty of an
-    # engine without threads, are evaluated in one pool for every fit, whose
-    # workers initialize the problems while this process evaluates the fits
-    pooled = workers > 1 and (
-        variability is not None
-        or (
-            uncertainty is not None
-            and not all(evaluates_on_threads(p.problem) for p in problems)
-        )
-    )
+    # the subjects of the variability are evaluated in one pool for every fit,
+    # whose workers initialize the problems while this process evaluates the
+    # fits
+    pooled = workers > 1 and variability is not None
     with EvaluationPool(
         {p.subset: (p.problem, p.settings) for p in problems} if pooled else {},
         workers,
@@ -1986,9 +1978,7 @@ def assess(
             else None
         )
         propagation = (
-            None
-            if uncertainty is None
-            else propagate_fits(project, fits, uncertainty, workers, pool)
+            None if uncertainty is None else propagate_fits(project, fits, uncertainty)
         )
         checks_of_variability = (
             None

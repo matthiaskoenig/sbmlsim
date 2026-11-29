@@ -4,7 +4,7 @@ A filter is called with the key of a fit mapping and the mapping and says
 whether the mapping passes (`sbmlsim.fit.helpers.MappingFilter`), see
 `sbmlsim.fit.helpers.FitMappings.select` for what a fit does with the mappings
 which pass. The filters here are frozen dataclasses, so they compare, pickle
-(into the workers of a parallel fit) and describe themselves:
+(with a problem into the workers of a pool) and describe themselves:
 
 - `metadata_filter` by the values of the fields of the metadata of a mapping,
   a dataclass derived from `MappingMetaData`, e.g. its route and dosing; the

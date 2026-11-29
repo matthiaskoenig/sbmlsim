@@ -2,7 +2,7 @@
 
 import re
 import shutil
-from contextlib import contextmanager
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -860,62 +860,49 @@ def test_where_an_analysis_was_walked_survives_the_round_trip() -> None:
     assert IdentifiabilityResult.from_dict(d).profiles_of is None
 
 
-def test_a_stuck_scan_of_a_parallel_analysis_is_given_up(
+def test_a_scan_past_its_time_is_given_up(
     op_hctz_pk: OptimizationProblem,
     fit_settings: FitSettings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A scan the pool gives up leaves its parameter without a profile (#522).
+    """A scan past its `scan_timeout` leaves its parameter without a profile (#522).
 
-    The pool reports a `TimeoutError` for a scan which runs or waits without
-    any result for `scan_timeout` seconds. The analysis must take it as a scan
-    which was given up and go on with the others, which is what a stuck scan
-    needed: it stopped the run with no message and no result at all.
+    A scan in python checks its time before every point and gives up when it
+    passed it; the analysis takes it as a scan which was given up and goes on
+    with the others, which is what a stuck scan needed: it stopped the run
+    with no message and no result at all.
     """
     op_hctz_pk.initialize(fit_settings)
     pids = op_hctz_pk.pids[:2]
     scans: list[int] = []
+    scan_task = identifiability._scan_task
 
-    class _Pool:
-        """A pool whose first task times out and whose others run serially."""
+    def timed(
+        problem: OptimizationProblem, task: dict[str, Any], deadline: float | None
+    ) -> Any:
+        # the time of a scan is the `scan_timeout` from its start
+        assert deadline is not None and deadline <= time.monotonic() + 7.0
+        scans.append(len(scans))
+        if len(scans) == 1:
+            # the first scan is past its time before its first point
+            return scan_task(problem, task, deadline=time.monotonic() - 1.0)
+        return scan_task(problem, task, deadline=deadline)
 
-        def run(self, function, tasks, timeout=None, deadline=None):
-            assert timeout == 7.0
-            assert deadline is not None
-            for key, task in tasks.items():
-                if key == 0:
-                    yield key, TimeoutError("no result for 7.0 s")
-                    continue
-                scans.append(key)
-                yield (
-                    key,
-                    (
-                        task["index"],
-                        task["direction"],
-                        identifiability._scan_task(op_hctz_pk, task),
-                    ),
-                )
-
-    @contextmanager
-    def _worker_pool(*args: object, **kwargs: object):
-        yield _Pool()
-
-    monkeypatch.setattr(identifiability.runner, "worker_pool", _worker_pool)
+    monkeypatch.setattr(identifiability, "_scan_task", timed)
     result = profile_likelihood(
         problem=op_hctz_pk,
         settings=fit_settings,
         parameter_set=op_hctz_pk.parameter_set_model(),
         profile_settings=replace(SCAN_SETTINGS, scan_timeout=7.0, timeout=3600.0),
         pids=pids,
-        n_cores=2,
         show_progress=False,
     )
-    # the other scans ran, so one task failing does not stop the analysis
-    assert scans == [1, 2, 3]
-    # the parameter of the task which was given up has no profile and is named
+    # the other scans ran, so one scan which was given up does not stop the analysis
+    assert scans == [0, 1, 2, 3]
+    # the parameter of the scan which was given up has no profile and is named
     given_up = op_hctz_pk.pids[0]
     assert given_up in result.incomplete
-    assert "no result for 7.0 s" in result.incomplete[given_up]
+    assert "passed its time" in result.incomplete[given_up]
     assert given_up not in result.profiles
     # the parameter whose two scans both finished has its profile
     assert op_hctz_pk.pids[1] in result.profiles

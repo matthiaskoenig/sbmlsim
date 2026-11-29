@@ -6,9 +6,9 @@ mapping over a dimension of the scan is a curve per point its data is at, or
 one curve over the points of the dimension for data between them. A point
 whose dimension sets the target of a parameter of the fit pins it. The
 studies are the ones of the scans of the fixtures of the fits
-(`scripts/fit_fixtures.py`); the engine and python fit them to one optimum,
-and the forward sensitivities of their conditions are the derivatives of
-their residuals.
+(`scripts/fit_fixtures.py`); the engine fits them to the values of their
+data, and the forward sensitivities of their conditions are the derivatives
+of their residuals.
 """
 
 import functools
@@ -31,7 +31,7 @@ from sbmlsim.fit import (
     FitSettings,
 )
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import RUN_IN_PYTHON, RUN_IN_THE_ENGINE
+from sbmlsim.fit.options import RUN_IN_THE_ENGINE
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.simulation import Dimension, Formula, Observable, Scan, Simulation
 from sbmlsim.simulator import Simulator
@@ -346,33 +346,24 @@ def test_the_jacobian_of_a_formula_of_a_pinned_target_is_its_derivative(
     assert np.all(sensitivities[:, 1] != 0.0)
 
 
-def test_a_fit_of_a_formula_of_a_pinned_target_finds_the_optimum_of_python(
+def test_a_fit_of_a_formula_of_a_pinned_target_finds_the_absorption(
     tmp_path: Path,
 ) -> None:
-    """The engine and python fit the absorption of the product to one optimum."""
-    results = {}
-    for engine_fit in (True, False):
-        (tmp_path / str(engine_fit)).mkdir()
-        problem = scan_problem(
-            tmp_path / str(engine_fit), RateProductFitStudy, ["fm_rate"], [KE, KA]
-        )
-        results[engine_fit] = run_optimization(
-            problem,
-            problem.settings_initialized,
-            size=1,
-            seed=1234,
-            show_progress=False,
-            engine_fit=engine_fit,
-        )
+    """The engine fits the absorption of the product, the one of the data."""
+    problem = scan_problem(tmp_path, RateProductFitStudy, ["fm_rate"], [KE, KA])
+    result = run_optimization(
+        problem,
+        problem.settings_initialized,
+        size=1,
+        seed=1234,
+        show_progress=False,
+    )
 
-    assert results[True].optimizer_of == RUN_IN_THE_ENGINE
-    assert results[False].optimizer_of == RUN_IN_PYTHON
-    engine, python = results[True].fits[0], results[False].fits[0]
-    np.testing.assert_allclose(engine.x, python.x, rtol=1e-6)
-    assert engine.cost == pytest.approx(python.cost, rel=1e-8, abs=1e-12)
-    # the absorption of the data; the rate moves no residual and stays at the
-    # start of the run, which is the same in both
-    assert engine.x[1] == pytest.approx(1.0, rel=1e-4)
+    assert result.optimizer_of == RUN_IN_THE_ENGINE
+    (fit,) = result.fits
+    assert fit.success, fit.message
+    # the absorption of the data; the rate moves no residual
+    assert fit.x[1] == pytest.approx(1.0, rel=1e-4)
 
 
 def test_a_dimension_with_a_value_twice_is_refused(tmp_path: Path) -> None:
@@ -400,29 +391,23 @@ def test_the_jacobian_of_a_scan_is_the_derivative_of_its_residuals(
     assert np.linalg.norm(sensitivities) > 0.0
 
 
-def test_a_fit_of_a_scan_in_the_engine_finds_the_optimum_of_python(
+def test_a_fit_of_a_scan_finds_the_volume(
     tmp_path: Path,
 ) -> None:
-    """The engine and python fit the cmax over the doses to the same optimum."""
-    results = {}
-    for engine_fit in (True, False):
-        (tmp_path / str(engine_fit)).mkdir()
-        problem = scan_problem(tmp_path / str(engine_fit), DoseStudy, ["fm_dose"])
-        results[engine_fit] = run_optimization(
-            problem,
-            problem.settings_initialized,
-            size=1,
-            seed=1234,
-            show_progress=False,
-            engine_fit=engine_fit,
-        )
+    """The engine fits the cmax over the doses to the volume of the data."""
+    problem = scan_problem(tmp_path, DoseStudy, ["fm_dose"])
+    result = run_optimization(
+        problem,
+        problem.settings_initialized,
+        size=1,
+        seed=1234,
+        show_progress=False,
+    )
 
-    assert results[True].optimizer_of == RUN_IN_THE_ENGINE
-    assert results[False].optimizer_of == RUN_IN_PYTHON
-    engine, python = results[True].fits[0], results[False].fits[0]
-    np.testing.assert_allclose(engine.x, python.x, rtol=1e-6)
-    assert engine.cost == pytest.approx(python.cost, rel=1e-8, abs=1e-12)
-    np.testing.assert_allclose(engine.x, [TRUE_V], rtol=1e-3)
+    assert result.optimizer_of == RUN_IN_THE_ENGINE
+    (fit,) = result.fits
+    assert fit.success, fit.message
+    np.testing.assert_allclose(fit.x, [TRUE_V], rtol=1e-3)
 
 
 #: the cases of the fields of `fit/1` a scan needs beyond a curve of a point:
@@ -470,28 +455,23 @@ def test_the_jacobian_of_a_curve_over_a_dimension_is_the_derivative_of_its_resid
     assert np.linalg.norm(sensitivities) > 0.0
 
 
-def test_a_fit_between_the_points_in_the_engine_finds_the_optimum_of_python(
+def test_a_fit_between_the_points_finds_the_volume(
     tmp_path: Path,
 ) -> None:
-    """The engine and python fit the cmax between the doses to the same optimum."""
-    results = {}
-    for engine_fit in (True, False):
-        (tmp_path / str(engine_fit)).mkdir()
-        problem = scan_problem(tmp_path / str(engine_fit), BetweenStudy, ["fm_dose"])
-        results[engine_fit] = run_optimization(
-            problem,
-            problem.settings_initialized,
-            size=1,
-            seed=1234,
-            show_progress=False,
-            engine_fit=engine_fit,
-        )
+    """The engine fits the cmax between the doses to the volume of the data."""
+    problem = scan_problem(tmp_path, BetweenStudy, ["fm_dose"])
+    result = run_optimization(
+        problem,
+        problem.settings_initialized,
+        size=1,
+        seed=1234,
+        show_progress=False,
+    )
 
-    assert results[True].optimizer_of == RUN_IN_THE_ENGINE
-    assert results[False].optimizer_of == RUN_IN_PYTHON
-    engine, python = results[True].fits[0], results[False].fits[0]
-    np.testing.assert_allclose(engine.x, python.x, rtol=1e-6)
-    assert engine.cost == pytest.approx(python.cost, rel=1e-8, abs=1e-12)
+    assert result.optimizer_of == RUN_IN_THE_ENGINE
+    (fit,) = result.fits
+    assert fit.success, fit.message
+    np.testing.assert_allclose(fit.x, [TRUE_V], rtol=1e-3)
 
 
 def test_the_column_of_a_pinned_parameter_is_zero(tmp_path: Path) -> None:

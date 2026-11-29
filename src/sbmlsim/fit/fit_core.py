@@ -1,27 +1,25 @@
-"""The fit of an optimization problem in the engine, the contract `fit/1` (#556).
+"""The profiles of an optimization problem walked in the engine, the contract `fit/1`.
 
-An optimizer in python evaluates one point at a time: it asks the problem for
-the residuals of a point and waits for them. The engine fits a problem itself
-instead, from one request: its optimizer, the runs of the starts of a multi
-start fit, the profiles of the identifiability of its optimum and the two
-sides of every profile all run in rust, each of them on the threads of the
-same batch, and the fit reaches python once, as an answer.
+The engine walks the profiles of the identifiability of an optimum itself,
+from one request: the two sides of every profile and the fits of the other
+parameters at its points all run in rust, on the threads of one batch, and
+the analysis reaches python once, as an answer.
 
 The request is the one sbmlsim-core plans from the document `fitproblem/1` of
-the problem (`sbmlsim.fit.problem_contract`, `sbmlsim_core.fitproblem.build`),
+the problem (`OptimizationProblem.document`, `sbmlsim_core.fitproblem.build`),
 the one every evaluation of the problem runs on as well
-(`sbmlsim.fit.core_problem`), with the optimizer, the starts and the
-identifiability of a fit (`request_of`). `run` fits it, `profile_points` walks
-the profiles of an identifiability on it; `gaps_of_a_fit` and
-`gaps_of_the_profiles` say what keeps a fit or an analysis out of the engine:
-an argument of the optimizer which is no setting of the engine, the derived
-values of a hybridization, which the host answers in the words of the
-document only, or an analysis the engine does not walk.
+(`sbmlsim.fit.core_problem`), with the optimum and the identifiability of an
+analysis (`request_of`). `profile_points` walks the profiles on it, and
+`gaps_of_the_profiles` says what keeps an analysis out of the engine: an
+argument of the optimizer of a point which is no setting of the engine, the
+derived values of a hybridization, which the host answers in the words of the
+document only, or an analysis the engine does not walk. A fit itself runs on
+the problem of the document, `OptimizationProblem.optimize`.
 
 The engine searches the values of the entities of the model, so a parameter
 of its own unit is carried into the unit of its target by its factor
-(`_factors_of`), and the cost of a run of a likelihood or of a posterior is
-the half sum of the squares of the rows of the request, which
+(`_factors_of`), and the cost of a run or of a point of a likelihood or of a
+posterior is the half sum of the squares of the rows of the request, which
 `likelihood_constant` carries onto the cost of the problem.
 """
 
@@ -29,7 +27,7 @@ from __future__ import annotations
 
 import logging
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -38,25 +36,14 @@ import numpy as np
 
 from sbmlsim.engine import core_module, import_core
 from sbmlsim.fit.core_problem import core_call, model_sources, observe_of
-from sbmlsim.fit.options import (
-    RUN_IN_THE_ENGINE,
-    ObjectiveType,
-    OptimizationAlgorithmType,
-)
-from sbmlsim.fit.problem_contract import fit_problem
-from sbmlsim.fit.sampling import SamplingType
+from sbmlsim.fit.options import ObjectiveType, OptimizationAlgorithmType
 
 if TYPE_CHECKING:  # pragma: no cover
-    from scipy.optimize import OptimizeResult
-
     from sbmlsim.fit.optimization import OptimizationProblem
-    from sbmlsim.fit.options import FitSettings
-    from sbmlsim.fit.provenance import FitProvenance
-    from sbmlsim.fit.result import OptimizationResult
 
 if TYPE_CHECKING:
-    # `sbmlsim.fit.identifiability` imports the runner, which imports this
-    # module, so the settings of a profile are a type and no import of its own
+    # `sbmlsim.fit.identifiability` imports this module, so the settings of a
+    # profile are a type and no import of its own
     from sbmlsim.fit.identifiability import ProfileSettings
 
 logger = logging.getLogger(__name__)
@@ -106,7 +93,8 @@ POINT_TOLERANCES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-#: the codes a run of the engine stops with which are a point its optimizer
+#: the codes a point of a profile of the engine stops with which are a point
+#: its optimizer
 #: cannot improve on (`basin::TerminationCode`), i.e. the `success` of a run
 #: of scipy: a tolerance of the gradient, of the step or of the cost, and the
 #: codes of a trust region whose step collapsed (`NumericalNoProgress`, a
@@ -119,7 +107,9 @@ POINT_TOLERANCES: Mapping[str, str] = MappingProxyType(
 #: both) and its differential evolution `PopulationConverged` at the `tol` of
 #: its population. A code which is a budget of the run (its iterations,
 #: `MaxEvaluations`, its time), a stop of the caller or a failure of the model
-#: is none of them, and the code itself is the message of the run.
+#: is none of them. The success of a run of a fit is the narrower
+#: `sbmlsim_core.FIT_CONVERGED` of its optimizers of scipy, see
+#: `OptimizationProblem.optimize`.
 CONVERGED: frozenset[str] = frozenset(
     {
         "GradientTolerance",
@@ -178,7 +168,7 @@ def _built(problem: OptimizationProblem) -> tuple[dict[str, Any], dict[str, Any]
     fitproblem = core_module("fitproblem")
     cost = core_call(
         problem.opid,
-        lambda: fitproblem.build(fit_problem(problem), model_sources(problem))["cost"],
+        lambda: fitproblem.build(problem.document, model_sources(problem))["cost"],
     )
     loaded = core_call(problem.opid, lambda: fitproblem.loaded_models(cost))
     _BUILT[problem] = (core, cost, loaded)
@@ -341,309 +331,6 @@ def _gaps_of_the_host(problem: OptimizationProblem) -> list[Gap]:
     ]
 
 
-def run(
-    problem: OptimizationProblem,
-    settings: FitSettings | None = None,
-    *,
-    size: int = 1,
-    algorithm: OptimizationAlgorithmType = OptimizationAlgorithmType.LEAST_SQUARE,
-    seed: int | None = None,
-    sampling: SamplingType = SamplingType.LOGUNIFORM_LHS,
-    indices: Sequence[int] | None = None,
-    threads: int | None = None,
-    timeout: float | None = None,
-    max_iterations: int = 100,
-    gradient_tolerance: float | None = None,
-    step_tolerance: float | None = None,
-    cost_tolerance: float | None = None,
-    evolution: Mapping[str, Any] | None = None,
-    jacobian: str | None = None,
-    identifiability: Mapping[str, Any] | None = None,
-    provenance: FitProvenance | None = None,
-    on_run: Callable[[int, OptimizeResult], None] | None = None,
-) -> OptimizationResult:
-    """Run the fit of a problem in the engine and get the result of the fit.
-
-    The engine runs the starts of a request next to each other on the threads
-    of one batch, every one of them an optimizer of its own, and answers with
-    every run and with the best of them. The starts are the ones of the
-    problem (`OptimizationProblem.start_values`), so a fit of a seed starts
-    where the fit of that seed in python starts.
-
-    The whole fit is one request, which the engine fills its pool with: the
-    runs of a fit are not equally long and a request per chunk of them would
-    end every chunk with its longest run, which costs more than the fit of
-    all of them (1.07x to 1.34x of the fits of the HCTZ example, 16 starts in
-    chunks of four on four threads). The engine reports a run of the request
-    as soon as it finished instead, which `on_run` passes on and which a fit
-    that is interrupted keeps: its result is the runs which finished and
-    carries `interrupted`.
-
-    Args:
-        problem: the initialized problem.
-        settings: the settings of the fit, which the result is stored with;
-            the ones the problem is initialized with by default. Settings
-            which differ from them initialize the problem again.
-        size: the number of runs of the fit, one per start.
-        algorithm: the optimizer of every run.
-        seed: the seed of the sampling of the starts.
-        sampling: the sampling of the starts.
-        indices: the runs of the fit to run, a piece of it; all of them
-            without, see `sbmlsim.fit.optimization.run_indices`.
-        threads: the threads of the batch of an evaluation; the CPUs of the
-            machine without.
-        timeout: the seconds a single run may take, after which its optimizer
-            stops at its best point; no limit without.
-        max_iterations: the largest number of iterations of a run.
-        gradient_tolerance: the tolerance of the scaled gradient a step
-            converges at; the one of the optimizer without.
-        step_tolerance: the tolerance of the step a run converges at, see
-            `request_of`.
-        cost_tolerance: the tolerance of the change of the cost a run
-            converges at, see `request_of`.
-        evolution: the population of a differential evolution and how it is
-            drawn, see `request_of`.
-        jacobian: where the jacobian of a step comes from, see `request_of`.
-        identifiability: the identifiability of the optimum, see
-            `request_of`; none of it without.
-        provenance: what the fit ran with, stored with the result.
-        on_run: called with the index of a run of the fit and its result as
-            soon as the engine reported that run, e.g. to store the runs
-            while the fit runs.
-
-    Returns:
-        The result of the fit, a run per start of it in the order of the
-        starts, which `OptimizationResult.df_fits` sorts by their cost.
-
-    Raises:
-        ValueError: if the problem is not initialized, or if a differential
-            evolution of more than one run is asked for: the population of a
-            request is drawn from one seed, so the runs of such a fit would be
-            the same run.
-        FitError: if the engine refuses the request or a run of it fails, see
-            the bindings of sbmlsim-core.
-    """
-    from sbmlsim.fit.result import OptimizationResult
-
-    if settings is not None:
-        problem.initialize(settings)
-    settings = problem.settings_initialized
-    if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION and size > 1:
-        raise ValueError(
-            f"'{problem.opid}': a differential evolution of the engine draws its "
-            f"population from one seed, so the {size} runs of the fit would be "
-            f"the same run; a fit of several runs is a least squares one."
-        )
-    drawn = problem.start_values(size, algorithm, sampling, seed)
-    runs = list(range(size)) if indices is None else list(indices)
-    starts = [drawn[k] for k in runs]
-    request = request_of(
-        problem,
-        starts=[start for start in starts if start is not None],
-        algorithm=algorithm,
-        max_iterations=max_iterations,
-        max_seconds=timeout,
-        gradient_tolerance=gradient_tolerance,
-        step_tolerance=step_tolerance,
-        cost_tolerance=cost_tolerance,
-        evolution=evolution,
-        identifiability=identifiability,
-        jacobian=jacobian,
-        threads=threads,
-    )
-    reported: dict[int, OptimizeResult] = {}
-
-    def report(index: int, run: Mapping[str, Any]) -> None:
-        """Keep a run of the fit which the engine reported and pass it on."""
-        fit = _fit_of(problem, run, algorithm, request)
-        reported[index] = fit
-        if on_run is not None:
-            on_run(runs[index], fit)
-
-    interrupted = False
-    try:
-        answer = engine_fit(problem, request, threads=threads, on_run=report)
-    except KeyboardInterrupt:
-        # the runs which were reported are the fit, as the repeats which
-        # finished are the fit of an optimizer in python
-        if not reported:
-            raise
-        logger.warning(
-            "'%s': the fit was interrupted, it keeps the %d of its %d runs "
-            "which finished.",
-            problem.opid,
-            len(reported),
-            len(starts),
-        )
-        interrupted = True
-        fits = [reported[index] for index in sorted(reported)]
-    else:
-        fits = _fits_of(problem, answer, algorithm, request)
-    result = OptimizationResult(
-        parameters=problem.parameters,
-        fits=fits,
-        # the engine answers with the cost of every run and not with the cost
-        # of its steps, so a result of the engine has no trace of a run
-        trajectories=[[] for _ in fits],
-        sid=problem.opid,
-        opid=problem.opid,
-        settings=settings,
-        units=problem.parameter_units,
-        provenance=provenance,
-        prior_correlation=problem.prior_correlation,
-        optimizer_of=RUN_IN_THE_ENGINE,
-    )
-    result.interrupted = interrupted
-    return result
-
-
-def _fits_of(
-    problem: OptimizationProblem,
-    answer: Mapping[str, Any],
-    algorithm: OptimizationAlgorithmType,
-    request: Mapping[str, Any],
-) -> list[OptimizeResult]:
-    """Get the runs of an answer of the engine as the runs of a fit.
-
-    A run of the engine is a run of scipy with the keys a report reads
-    (`RESULT_KEYS`): the values of its optimum and of its start in the units
-    of the parameters, its cost, whether its optimizer converged (`CONVERGED`)
-    and what it took. The engine reports no gradient of its optimum, so a run
-    has no `optimality`.
-    """
-    return [
-        _fit_of(problem, run, algorithm, request, answer["jacobian"])
-        for run in answer["runs"]
-    ]
-
-
-def _fit_of(
-    problem: OptimizationProblem,
-    run: Mapping[str, Any],
-    algorithm: OptimizationAlgorithmType,
-    request: Mapping[str, Any],
-    jacobian: str | None = None,
-) -> OptimizeResult:
-    """Get one run of the engine as the run of a fit, see `_fits_of`.
-
-    A run says where its jacobian came from; `jacobian` is what a run of
-    bindings which do not answers with, the one of the whole fit.
-
-    The cost of a run of a likelihood is shifted by `likelihood_constant`,
-    the residuals of the scales of its noise and their offsets, so it is the
-    negative log-likelihood a fit in python reports.
-    """
-    from scipy.optimize import OptimizeResult
-
-    factors = np.asarray(_factors_of(problem), dtype=float)
-    status = str(run["status"])
-    constant = likelihood_constant(problem)
-    return OptimizeResult(
-        x=np.asarray(run["values"], dtype=float) / factors,
-        x0=np.asarray(run["start"], dtype=float) / factors,
-        cost=float(run["cost"]) + constant,
-        success=status in CONVERGED,
-        message=status,
-        duration=float(run["seconds"]),
-        nfev=int(run["evaluations"]),
-        algorithm=algorithm.name,
-        optimizer_kwargs={
-            **dict(request.get("optimizer", {})),
-            "jacobian": run.get("jacobian", jacobian),
-            "engine": "core",
-        },
-    )
-
-
-def gaps_of_a_fit(
-    problem: OptimizationProblem,
-    algorithm: OptimizationAlgorithmType,
-    size: int,
-    kwargs: Mapping[str, Any] | None = None,
-) -> tuple[list[Gap], dict[str, Any]]:
-    """Get the gaps of a whole fit of the engine and the settings of its optimizer.
-
-    The objective of the problem is the request sbmlsim-core builds from its
-    document (`request_of`), a problem whose derived values the host answers
-    in the words of the document excepted (`_gaps_of_the_host`), and the
-    optimizer of the fit and its arguments have to be one of the engine: the arguments of a fit are the
-    ones of `scipy.optimize.least_squares` or of
-    `scipy.optimize.differential_evolution`, and the settings of the engine
-    are its iterations, the tolerances of its gradient, of its step and of its
-    cost (`gtol`, `xtol` and `ftol`) and the population of a differential
-    evolution, so an argument which is none of them is a gap. The tolerances
-    the arguments do not give are `default_tolerance` of the relative
-    tolerance of the integrator, as a fit in python gets them (#607).
-
-    Args:
-        problem: the initialized problem.
-        algorithm: the optimizer of the fit.
-        size: the number of runs of the fit.
-        kwargs: the arguments of the optimizer of the fit.
-
-    Returns:
-        The gaps of the fit, empty for a fit the engine runs, and the settings
-        of `run` which its arguments give.
-    """
-    gaps = _gaps_of_the_host(problem)
-    settings: dict[str, Any] = {}
-    evolution: dict[str, Any] = {}
-    evolving = algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION
-    if evolving and size > 1:
-        gaps.append(
-            Gap(
-                "runs",
-                f"a differential evolution of the engine draws its population "
-                f"from one seed, so the {size} runs of the fit would be the "
-                f"same run",
-            )
-        )
-    for key, value in (kwargs or {}).items():
-        if key == "gtol":
-            settings["gradient_tolerance"] = float(value)
-        elif key == "xtol":
-            settings["step_tolerance"] = float(value)
-        elif key == "ftol":
-            settings["cost_tolerance"] = float(value)
-        elif key == "method" and value == "trf":
-            continue
-        elif key == "maxiter" and evolving:
-            settings["max_iterations"] = int(value)
-        elif key == "seed" and evolving:
-            evolution["seed"] = int(value)
-        elif key == "popsize" and evolving:
-            # the population of scipy is a multiple of the parameters, the one
-            # of the engine is the members themselves
-            evolution["population"] = int(value) * len(problem.parameters)
-        elif key == "mutation" and evolving and isinstance(value, int | float):
-            evolution["f"] = float(value)
-        elif key == "recombination" and evolving:
-            evolution["cr"] = float(value)
-        elif key == "polish" and evolving:
-            evolution["polish"] = bool(value)
-        else:
-            gaps.append(
-                Gap(
-                    "optimizer",
-                    f"the argument '{key}' of the optimizer of the fit is no "
-                    f"setting of the optimizer of the engine",
-                )
-            )
-    if evolution:
-        settings["evolution"] = evolution
-    # the tolerances a fit in python gets from `default_tolerance`, which the
-    # optimizer of the engine has no default of: without them it tests neither
-    # its step nor the change of its cost and spends its last iterations on the
-    # noise of the integrator, 2.3 times the evaluations of a fit of the HCTZ
-    # example to the same optima (#607)
-    from sbmlsim.fit.optimization import default_tolerance
-
-    tolerance = default_tolerance(problem.settings_initialized.relative_tolerance)
-    for name in ("gradient_tolerance", "step_tolerance", "cost_tolerance"):
-        settings.setdefault(name, tolerance)
-    return gaps, settings
-
-
 def walk_of(settings: ProfileSettings) -> dict[str, Any]:
     """Get the walk of the engine of the settings of a profile likelihood.
 
@@ -779,8 +466,8 @@ def profile_points(
     for key, value in settings.optimizer_kwargs.items():
         points[POINT_TOLERANCES[key]] = float(value)
     # the tolerances a point of a profile in python gets from
-    # `OptimizationProblem.optimizer_arguments`, as a run of the engine does
-    # (`gaps_of_a_fit`, #607): without a test of its step and of the change
+    # `OptimizationProblem.optimizer_arguments`, as a run of a fit does
+    # (#607): without a test of its step and of the change
     # of its cost the fit of a point chases the noise of the integrator and
     # ends in `NumericalNoProgress` or `SolverFailed`, which took the profiles
     # of the PK fit of HCTZ of pkdb_models 102 s instead of 35 s, to the same
@@ -812,7 +499,8 @@ def profile_points(
     answer = engine_fit(problem, request, threads=threads)
     # the cost of a point is the half sum of the squares of the rows of its
     # request, as the cost of a run is, so `likelihood_constant` carries it
-    # onto the scale of `OptimizationProblem.cost_least_square` (`_fit_of`),
+    # onto the scale of `OptimizationProblem.cost_least_square`
+    # (`OptimizationProblem._fit_of`),
     # which the optimum and the threshold of the analysis are computed in
     constant = likelihood_constant(problem)
     walked: dict[str, tuple[list[tuple[np.ndarray, float, bool]], ...]] = {}

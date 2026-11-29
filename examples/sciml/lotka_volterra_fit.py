@@ -36,13 +36,12 @@ if __package__ in (None, ""):
 from sbmlsim.fit import display
 from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import FitSettings, ParameterScaleType
+from sbmlsim.fit.options import FitSettings, ParameterScaleType, SamplingType
 from sbmlsim.fit.petab_v2 import gaps_of_problem, to_petab
 from sbmlsim.fit.petab_v2.likelihood import log_likelihood, nominal_parameters
 from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.fit.report import FitReport
 from sbmlsim.fit.runner import run_optimization
-from sbmlsim.fit.sampling import SamplingType
 
 #: the problem of the case 001 of the test suite
 PROBLEM_PATH = Path(__file__).parent / "lotka_volterra" / "problem.yaml"

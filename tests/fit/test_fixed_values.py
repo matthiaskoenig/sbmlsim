@@ -100,7 +100,6 @@ def test_a_fit_simulates_its_fixed_values_whatever_the_model_holds(
             size=1,
             seed=1,
             fixed_values=fixed,
-            engine_fit=False,
             max_nfev=1,
         )[name]
         for name, fixed in (("stale", None), ("held", {"Kp_hctz": KP}))

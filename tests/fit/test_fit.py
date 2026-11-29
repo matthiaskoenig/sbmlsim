@@ -1,11 +1,8 @@
 """Test fit."""
 
-import multiprocessing
-from functools import partial
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import pytest
 
 from sbmlsim.fit import FitSettings
@@ -14,12 +11,12 @@ from sbmlsim.fit.options import (
     LossFunctionType,
     OptimizationAlgorithmType,
     ResidualType,
+    SamplingType,
     WeightingCurvesType,
     WeightingPointsType,
 )
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.fit.runner import run_optimization
-from sbmlsim.fit.sampling import SamplingType
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 settings_testdata: list[FitSettings] = [
@@ -219,9 +216,9 @@ def test_fit_lsq_parallel(
     short_fit: dict[str, Any],
     tmp_path: Path,
 ) -> None:
-    """Test parallel least square fit, with and without the progress display.
+    """Test a least square fit on two threads, with and without the progress display.
 
-    The workers hand every repeat to the runner, which stores it in `runs_dir`.
+    The engine reports every repeat to the runner, which stores it in `runs_dir`.
     """
     opt_result: OptimizationResult = run_optimization(
         problem=op_hctz_pk,
@@ -242,67 +239,35 @@ def test_fit_lsq_parallel(
     ]
 
 
-def test_one_worker_runs_without_a_pool(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    short_fit: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A fit with one worker is serial and fits what a serial fit fits."""
-    from sbmlsim.fit import runner
-
-    serial = runner.run_optimization(
-        problem=op_hctz_pk,
-        settings=fit_settings,
-        size=2,
-        seed=1234,
-        serial=True,
-        show_progress=False,
-        **short_fit,
-    )
-
-    def no_pool(**kwargs: Any) -> None:
-        raise AssertionError("a fit with one worker started a pool")
-
-    monkeypatch.setattr(runner, "_run_optimization_parallel", no_pool)
-    one = runner.run_optimization(
-        problem=op_hctz_pk,
-        settings=fit_settings,
-        size=2,
-        seed=1234,
-        n_cores=1,
-        show_progress=False,
-        **short_fit,
-    )
-    np.testing.assert_allclose(one.xopt, serial.xopt)
-
-
 def _interrupt_repeat(monkeypatch: pytest.MonkeyPatch, interrupted: int) -> list[int]:
-    """Interrupt the fit (Ctrl-C) in the repeat `interrupted`, counted from 0."""
-    started: list[int] = []
-    optimize_run = OptimizationProblem.optimize_run
+    """Interrupt the fit (Ctrl-C) when the repeat `interrupted` is reported.
 
-    def interrupting(
-        self: OptimizationProblem, *args: Any, **kwargs: Any
-    ) -> tuple[Any, list[float]]:
-        started.append(kwargs["run"])
-        if kwargs["run"] == interrupted:
+    The engine reports the repeats of a fit of one thread in their order; the
+    interrupt reaches the fit where the repeat is reported, as a Ctrl-C of a
+    terminal does.
+    """
+    reported: list[int] = []
+    fit_of = OptimizationProblem._fit_of
+
+    def interrupting(self: OptimizationProblem, *args: Any, **kwargs: Any) -> Any:
+        reported.append(len(reported))
+        if reported[-1] == interrupted:
             raise KeyboardInterrupt
-        return optimize_run(self, *args, **kwargs)
+        return fit_of(self, *args, **kwargs)
 
-    monkeypatch.setattr(OptimizationProblem, "optimize_run", interrupting)
-    return started
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", interrupting)
+    return reported
 
 
-def test_an_interrupted_serial_fit_keeps_the_repeats_which_finished(
+def test_an_interrupted_fit_keeps_the_repeats_which_finished(
     op_hctz_pk: OptimizationProblem,
     fit_settings: FitSettings,
     short_fit: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Ctrl-C ends a fit with one worker like it ends a parallel fit."""
-    started = _interrupt_repeat(monkeypatch, interrupted=1)
+    """Ctrl-C ends a fit, which keeps the repeats which finished before it."""
+    reported = _interrupt_repeat(monkeypatch, interrupted=1)
     opt_result = run_optimization(
         problem=op_hctz_pk,
         settings=fit_settings,
@@ -313,8 +278,8 @@ def test_an_interrupted_serial_fit_keeps_the_repeats_which_finished(
         runs_dir=tmp_path,
         **short_fit,
     )
-    # the third repeat did not start, the first one is the result
-    assert started == [0, 1]
+    # the third repeat was not reported, the first one is the result
+    assert reported == [0, 1]
     assert opt_result.size == 1
     assert opt_result.interrupted
     assert [path.name for path in tmp_path.glob("*.json")] == [
@@ -322,7 +287,7 @@ def test_an_interrupted_serial_fit_keeps_the_repeats_which_finished(
     ]
 
 
-def test_a_serial_fit_interrupted_before_a_repeat_finished_is_interrupted(
+def test_a_fit_interrupted_before_a_repeat_finished_is_interrupted(
     op_hctz_pk: OptimizationProblem,
     fit_settings: FitSettings,
     short_fit: dict[str, Any],
@@ -339,60 +304,6 @@ def test_a_serial_fit_interrupted_before_a_repeat_finished_is_interrupted(
             show_progress=False,
             **short_fit,
         )
-
-
-@pytest.mark.parametrize("interrupted", [0, 1])
-def test_an_interrupted_parallel_fit_keeps_the_repeats_which_finished(
-    interrupted: int,
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    short_fit: dict[str, Any],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Ctrl-C while the runner waits for repeats ends the parallel fit.
-
-    A fit interrupted after repeats finished returns them; one interrupted
-    before is interrupted and not reported as a fit in which every repeat
-    failed.
-    """
-    from sbmlsim.fit import runner
-
-    wait = runner.wait
-    returned: list[int] = []
-
-    def interrupting(
-        fs: Any, timeout: float | None = None, return_when: str = "ALL_COMPLETED"
-    ) -> Any:
-        if len(returned) == interrupted:
-            raise KeyboardInterrupt
-        done, pending = wait(fs, timeout=timeout, return_when=return_when)
-        returned.append(len(done))
-        return done, pending
-
-    monkeypatch.setattr(runner, "wait", interrupting)
-    fit = partial(
-        run_optimization,
-        problem=op_hctz_pk,
-        settings=fit_settings,
-        size=2,
-        seed=1234,
-        n_cores=2,
-        show_progress=False,
-        **short_fit,
-    )
-    if interrupted == 0:
-        with pytest.raises(KeyboardInterrupt):
-            fit()
-        assert returned == []
-    else:
-        # the first wait may return both repeats, then there is no second one
-        result = fit()
-        assert result.size == sum(returned)
-        assert len(returned) == 1
-        # the fit was interrupted unless both repeats came back
-        assert result.interrupted == (result.size < 2)
-    # the pool of the fit is stopped, whatever interrupted it
-    assert not multiprocessing.active_children()
 
 
 @pytest.mark.parametrize(
@@ -421,7 +332,7 @@ def test_unknown_optimizer_arguments(
     tmp_path: Path,
 ) -> None:
     """An argument the optimizer does not accept is rejected before any run."""
-    with pytest.raises(TypeError, match=unknown) as err:
+    with pytest.raises(ValueError, match=unknown) as err:
         run_optimization(
             problem=op_hctz_pk,
             settings=fit_settings,

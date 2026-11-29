@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from sbmlsim import progress
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, OptimizationAlgorithmType
@@ -46,11 +44,14 @@ def test_a_fit_without_progress_reports_nothing(
     assert recorder.events == []
 
 
-@pytest.mark.slow
-def test_a_fit_reports_the_points_of_its_jacobians(
+def test_a_fit_reports_nothing_nested_in_its_runs(
     recorder, op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """A jacobian on the workers of a fit reports its points, nested in the fit."""
+    """A fit reports its runs as the engine finishes them, nothing nested in it.
+
+    The jacobians of a run are evaluated in the engine, which reports a run
+    and not its steps.
+    """
     with progress.reporter(recorder):
         run_optimization(
             problem=op_hctz_pk,
@@ -61,8 +62,7 @@ def test_a_fit_reports_the_points_of_its_jacobians(
             max_nfev=3,
         )
     kinds = {(e.kind, e.depth) for e in recorder.events}
-    assert ("fit", 0) in kinds
-    assert ("jacobian", 1) in kinds
+    assert kinds == {("fit", 0)}
 
 
 def test_an_identifiability_reports_its_scans_and_their_points(

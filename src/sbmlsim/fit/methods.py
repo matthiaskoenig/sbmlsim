@@ -26,7 +26,11 @@ from sbmlsim.fit.derived import hook_summaries
 from sbmlsim.fit.fisher import FisherInformation
 from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
 from sbmlsim.fit.objects import MappingKind, NoiseDistribution
-from sbmlsim.fit.optimization import OptimizationProblem, default_diff_step
+from sbmlsim.fit.optimization import (
+    LEAST_SQUARES_POLISH,
+    OptimizationProblem,
+    default_diff_step,
+)
 from sbmlsim.fit.options import (
     DataAtChangeType,
     FitSettings,
@@ -35,13 +39,13 @@ from sbmlsim.fit.options import (
     OptimizationAlgorithmType,
     ParameterScaleType,
     ResidualType,
+    SamplingType,
     WeightingCurvesType,
     WeightingPointsType,
 )
 from sbmlsim.fit.posterior import PRIOR_STEP, ParameterPosterior
 from sbmlsim.fit.provenance import FitProvenance
 from sbmlsim.fit.result import OptimizationResult
-from sbmlsim.fit.sampling import SamplingType
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.report.document import (
     Block,
@@ -962,13 +966,13 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
 
 
 def _least_squares(kwargs: Mapping[str, Any], n: int) -> Paragraph:
-    """Write the options of `scipy.optimize.least_squares`."""
+    """Write the options of the least squares of sbmlsim-core, scipy's arguments."""
     method = _text(LEAST_SQUARES_TEXT, str(kwargs.get("method", "trf")), "method")
     jac = kwargs.get("jac", "2-point")
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with ",
         *method,
-        " of the least squares optimizer of SciPy ",
+        " of sbmlsim-core, the algorithm of the least squares optimizer of SciPy ",
         SCIPY,
         ", with a Jacobian of ",
     ]
@@ -1039,14 +1043,14 @@ def _start_values(
 def _differential_evolution(
     kwargs: Mapping[str, Any], n: int, provenance: FitProvenance | None
 ) -> Paragraph:
-    """Write the options of `scipy.optimize.differential_evolution`."""
+    """Write the options of the differential evolution of sbmlsim-core, scipy's arguments."""
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with differential "
         "evolution ",
         Cite(("Storn1997",)),
-        " of SciPy ",
+        " of sbmlsim-core, the algorithm of SciPy ",
         SCIPY,
-        " within the bounds of the parameters",
+        ", within the bounds of the parameters",
     ]
     options: list[list[Part]] = []
     if "strategy" in kwargs:
@@ -1090,7 +1094,7 @@ def _differential_evolution(
         parts.append(
             " The population was updated once per generation, the scheme of Storn "
             "and Price, so the result of a seed does not depend on the number of "
-            "workers which evaluated it."
+            "threads which evaluated it."
         )
     elif updating == "immediate":
         parts.append(
@@ -1102,12 +1106,18 @@ def _differential_evolution(
         parts.extend(_text(POPULATION_TEXT, init, "initial population"))
         if provenance is not None and provenance.seed is not None:
             parts.append(
-                f", with a seed of every run derived from the seed {provenance.seed} "
-                "of the fit"
+                f", every run from the stream of the seed {provenance.seed} of "
+                "the fit advanced by the index of the run"
             )
         parts.append(".")
     polish = kwargs.get("polish")
-    if polish is True:
+    if polish == LEAST_SQUARES_POLISH:
+        parts.append(
+            " The best member of the final population was polished with the "
+            "least squares optimizer of the fit, whose optimum replaced it when "
+            "it converged to a lower cost."
+        )
+    elif polish is True:
         parts.append(
             " The best member of the final population was polished with the "
             "L-BFGS-B method of SciPy."

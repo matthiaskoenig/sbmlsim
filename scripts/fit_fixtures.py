@@ -1346,7 +1346,14 @@ def _refused_section(err: Any) -> dict[str, Any]:
 def _fit_section(
     problem: OptimizationProblem, settings: FitSettings, fits: Sequence[Fit]
 ) -> list[dict[str, Any]]:
-    """Get the seeded optimizations of a case, in python."""
+    """Get the seeded optimizations of a case, the fits of sbmlsim-core.
+
+    The fits of the record are the ones of scipy in sbmlsim 0.57; the current
+    code writes the fits of sbmlsim-core from the same starts, which no seed of
+    a run draws (a run of differential evolution draws from the stream of the
+    seed of the fit advanced by its index), and the arguments sbmlsim records
+    with a run (`OptimizationProblem.optimizer_arguments`).
+    """
     records = []
     for fit in fits:
         fitted = settings
@@ -1358,21 +1365,17 @@ def _fit_section(
         algorithm = OptimizationAlgorithmType[fit.algorithm]
         arguments = dict(fit.arguments)
         starts = problem.start_values(fit.size, algorithm=algorithm, seed=SEED)
-        seeds = problem.run_seeds(size=fit.size, algorithm=algorithm, seed=SEED)
         results, _ = problem.optimize(
             size=fit.size, algorithm=algorithm, seed=SEED, **arguments
         )
         runs = []
-        for start, seed, result in zip(starts, seeds, results, strict=True):
-            given = dict(arguments)
-            if seed is not None:
-                given["rng"] = seed
+        for start, result in zip(starts, results, strict=True):
             runs.append(
                 {
                     "start": None if start is None else jsonable(np.asarray(start)),
-                    "seed": seed,
+                    "seed": None,
                     "arguments": jsonable(
-                        problem.optimizer_arguments(algorithm, given)
+                        problem.optimizer_arguments(algorithm, arguments)
                     ),
                     "x": jsonable(np.asarray(result.x, dtype=float)),
                     "cost": jsonable(float(result.cost)),
@@ -2033,6 +2036,37 @@ def _compare_point(
     return found
 
 
+#: the stops of a run of scipy of the record by the status sbmlsim-core stops
+#: with alike, a budget of the run and no convergence
+SCIPY_STOPS: Final[dict[str, str]] = {
+    "Maximum number of iterations has been exceeded.": "MaxIter",
+}
+
+
+def _compare_run_settings(
+    a: Mapping[str, Any], b: Mapping[str, Any], rules: Mapping[str, Rule], at: str
+) -> list[str]:
+    """Compare the start and the arguments of a run, see the README.
+
+    The seed of a run of scipy (`seed`, the `rng` of its arguments) is none of
+    sbmlsim-core, whose run of differential evolution draws from the stream
+    of the seed of the fit advanced by its index, so it is not compared.
+    """
+    found = differences(a["start"], b["start"], rules["plain"], f"{at}.start")
+    recorded = {k: v for k, v in b["arguments"].items() if k != "rng"}
+    found += differences(a["arguments"], recorded, rules["plain"], f"{at}.arguments")
+    return found
+
+
+def _stopped_alike(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Whether a run did not converge where its recorded run did not, at a budget."""
+    return (
+        not b["success"]
+        and not a["success"]
+        and SCIPY_STOPS.get(b["message"]) == a["status"]
+    )
+
+
 def _compare_fits(
     got: Any, want: Any, rules: Mapping[str, Rule], compare_x: bool
 ) -> list[str]:
@@ -2050,12 +2084,10 @@ def _compare_fits(
             continue
         for k, (a, b) in enumerate(zip(ours["runs"], theirs["runs"], strict=True)):
             at = f"{path}.runs[{k}]"
-            compared = [
-                ("start", rules["plain"]),
-                ("seed", rules["plain"]),
-                ("arguments", rules["plain"]),
-                ("cost", rules["fit_cost"]),
-            ]
+            found += _compare_run_settings(a, b, rules, at)
+            if a["success"] != b["success"] and not _stopped_alike(a, b):
+                found.append(f"{at}: success {a['success']} != {b['success']}")
+            compared = [("cost", rules["fit_cost"])]
             if compare_x:
                 compared.append(("x", rules["fit_x"]))
             for key, rule in compared:
@@ -2093,7 +2125,7 @@ def ridge_tolerance(fits: Sequence[Mapping[str, Any]]) -> float:
 def _compare_ridge_fits(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
     """Compare the seeded fits of a record whose cost has a ridge, see the README.
 
-    The definition, the starts, the seeds and the arguments of every run as in
+    The definition, the starts and the arguments of every run as in
     `_compare_fits`; every run converged (or stopped as its recorded run did,
     at the `maxiter` of its arguments) and ends no higher than its start;
     the best run of every fit within the tolerance of the ridge of the
@@ -2130,13 +2162,11 @@ def _compare_ridge_fits(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[
             )
         for k, (a, b) in enumerate(zip(ours["runs"], theirs["runs"], strict=True)):
             at = f"{path}.runs[{k}]"
-            for key in ("start", "seed", "arguments"):
-                found += differences(a[key], b[key], rules["plain"], f"{at}.{key}")
+            found += _compare_run_settings(a, b, rules, at)
             cost = float(a["cost"])
             # converged, or stopped where its recorded run stopped, e.g. at the
             # `maxiter` of a differential evolution which its arguments give
-            stopped_alike = not b["success"] and a["message"] == b["message"]
-            if not a["success"] and not stopped_alike:
+            if not a["success"] and not _stopped_alike(a, b):
                 found.append(f"{at}: did not converge, {a['message']}")
             if a.get("start_cost") is not None and cost > float(a["start_cost"]):
                 found.append(

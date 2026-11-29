@@ -60,13 +60,11 @@ interval (Borisov & Metelkin 2020). A scan which finds a lower cost than the
 optimum reports it: the fit did not converge, and the threshold is taken
 relative to the lowest cost of all profiles.
 
-The scans are independent, so they run in the worker pool of the fit runner,
-two scans per parameter. An analysis of fewer scans than one re-optimization
-spreads over, e.g. a profile of a single parameter, runs its scans one after
-another instead and evaluates the points of the jacobian of every
-re-optimization on all workers, see `sbmlsim.fit.runner.split_cores`. A
-parallel analysis needs the same `if __name__ == "__main__":` guard as a
-parallel fit.
+The engine walks the two scans of every parameter next to each other on the
+threads of one batch (`sbmlsim.fit.fit_core.profile_points`). A scan the
+engine does not walk (`fit_core.gaps_of_the_profiles`) runs in python, one
+scan after another in this process, every point of it evaluated in the
+engine.
 
 References:
     Raue A, Kreutz C, Maiwald T, Bachmann J, Schilling M, Klingmüller U,
@@ -110,7 +108,6 @@ import logging
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -121,18 +118,13 @@ import numpy as np
 import pandas as pd
 import scipy.optimize
 
-from sbmlsim.engine import Engine, core_module
+from sbmlsim.engine import core_module
 from sbmlsim.events import emit
 from sbmlsim.fit import display, fit_core, runner
 from sbmlsim.fit.derived import group_parameters, hook_summaries
 from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.objects import FitParameter
-from sbmlsim.fit.optimization import (
-    FitTimeout,
-    OptimizationProblem,
-    PoolError,
-    ResidualsEvaluator,
-)
+from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
     RUN_IN_PYTHON,
     RUN_IN_THE_ENGINE,
@@ -253,16 +245,15 @@ class ProfileSettings:
             `FitSettings.loss_function`. The step of the finite differences
             is the one of a fit, `OptimizationProblem.optimizer_arguments`,
             unless `diff_step` is given.
-        scan_timeout: seconds without any scan finishing after which the scans
-            which run or wait are given up, `None` for no limit. It bounds a
-            scan which does not return, which stopped a parallel analysis with
-            no message and no result at all (#522); the parameters of the
-            scans which were given up have no profile and are named in
-            `incomplete`, and the analysis writes the profiles it has.
+        scan_timeout: seconds a scan in python may take, checked before every
+            point of it, after which the scan is given up, `None` for no
+            limit (#522); the parameters of the scans which were given up
+            have no profile and are named in `incomplete`, and the analysis
+            writes the profiles it has.
         timeout: seconds after which the whole analysis is given up, `None`
             for no limit, so that an overnight run is bounded and writes what
-            it has. It is the budget of the scans and, in a serial analysis,
-            is checked before every scan.
+            it has. It is the budget of the scans in python, checked before
+            every scan and every point of it.
     """
 
     alpha: float = 0.95
@@ -982,7 +973,6 @@ def _evaluate_point(
     theta: np.ndarray,
     index: int,
     settings: ProfileSettings,
-    jacobian: ResidualsEvaluator | None = None,
 ) -> ProfilePoint:
     """Evaluate a point of a scan.
 
@@ -995,11 +985,6 @@ def _evaluate_point(
             optimization of the other parameters.
         index: index of the fixed parameter.
         settings: settings of the analysis.
-        jacobian: evaluates the points of the jacobian of the re-optimization
-            of the other parameters on the workers of the fit, see
-            `OptimizationProblem.jacobian_map`; the jacobian is the serial one
-            bitwise. The scans of a parallel analysis are the tasks of the
-            pool and get none.
 
     Returns:
         The point: the parameter vector the cost was reached with, the cost
@@ -1028,8 +1013,6 @@ def _evaluate_point(
         arguments = problem.optimizer_arguments(
             OptimizationAlgorithmType.LEAST_SQUARE, settings.optimizer_kwargs
         )
-        if jacobian is not None:
-            arguments["workers"] = problem.jacobian_map(jacobian, embed=embed)
         # the start must be within the bounds, a warm start from the previous
         # point is, the optimum of the fit is by the checks of the problem
         x0 = np.clip(theta[free], lower[free], upper[free])
@@ -1043,7 +1026,7 @@ def _evaluate_point(
         theta_opt[free] = opt_result.x
         cost = problem.cost_least_square(theta_opt)
         return theta_opt, cost, bool(opt_result.success and np.isfinite(cost))
-    except (RuntimeError, FitTimeout, ValueError) as err:
+    except (RuntimeError, ValueError) as err:
         logger.error(
             "'%s': the scan of '%s' failed at '%s': %s",
             problem.opid,
@@ -1062,7 +1045,7 @@ def _scan_direction(
     direction: int,
     settings: ProfileSettings,
     first_step: float | None = None,
-    jacobian: ResidualsEvaluator | None = None,
+    deadline: float | None = None,
 ) -> list[ProfilePoint]:
     """Scan a parameter from the optimum in one direction.
 
@@ -1083,15 +1066,16 @@ def _scan_direction(
         first_step: the step the scan starts at, the scale of the parameter
             where the analysis knows it (`first_steps`); `initial_step` of the
             settings without.
-        jacobian: evaluates the jacobian of every point on the workers of the
-            fit, see `_evaluate_point`.
+        deadline: the time of `time.monotonic` after which the scan is given
+            up, checked before every point; no limit without.
 
     Returns:
         The points of the scan, from the optimum outward, without the optimum.
+
+    Raises:
+        TimeoutError: if the scan passed its deadline.
     """
-    # the points of a scan which runs in this process, see `sbmlsim.progress`;
-    # a scan which runs in a worker of the fit reports nothing, its task is a
-    # step of the activity of the analysis
+    # the points of a scan, see `sbmlsim.progress`
     with progress_activity(
         "scan",
         f"{problem.pids[index]} {'up' if direction > 0 else 'down'}",
@@ -1112,6 +1096,10 @@ def _scan_direction(
                 break
 
             while True:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        f"the scan passed its time after {len(points)} points"
+                    )
                 value = theta_prev[index] + direction * step
                 if (direction > 0 and value >= bound) or (
                     direction < 0 and value <= bound
@@ -1120,7 +1108,7 @@ def _scan_direction(
                 theta_start = theta_prev.copy()
                 theta_start[index] = value
                 theta, cost, converged = _evaluate_point(
-                    problem, theta_start, index, settings, jacobian=jacobian
+                    problem, theta_start, index, settings
                 )
                 rise = cost - cost_prev
                 if converged and rise > max_rise and step > settings.min_step:
@@ -1155,7 +1143,7 @@ def _scan_direction(
 def _scan_task(
     problem: OptimizationProblem,
     task: Mapping[str, Any],
-    jacobian: ResidualsEvaluator | None = None,
+    deadline: float | None = None,
 ) -> list[ProfilePoint]:
     """Run the scan of a task, see `_scan_direction`."""
     return _scan_direction(
@@ -1166,25 +1154,8 @@ def _scan_task(
         direction=int(task["direction"]),
         settings=task["settings"],
         first_step=task.get("first_step"),
-        jacobian=jacobian,
+        deadline=deadline,
     )
-
-
-def _worker_scan(
-    token: str,
-    problem: OptimizationProblem,
-    settings: FitSettings,
-    task: dict[str, Any],
-) -> tuple[int, int, list[ProfilePoint]]:
-    """Run a scan in a worker process of the pool of the fit.
-
-    Returns:
-        The index of the parameter, the direction and the points of the scan.
-    """
-    initialized = runner.worker_problem(token, problem, settings)
-    with runner.worker_progress():
-        points = _scan_task(initialized, task)
-    return int(task["index"]), int(task["direction"]), points
 
 
 def _assemble_profile(
@@ -1309,13 +1280,11 @@ def profile_likelihood(
             elements of a network by default. The elements of a network are
             profiled when they are named: one scan per element is impractical
             for hundreds of elements.
-        n_cores: number of worker processes, the scans of the parameters run
-            in parallel, or, for fewer scans than one re-optimization spreads
-            over, the scans run one after another and the points of the
-            jacobian of every re-optimization run on all workers, see
-            `sbmlsim.fit.runner.split_cores`. A parallel analysis needs the
-            `if __name__ == "__main__":` guard like a parallel fit.
-        serial: run the scans in this process, whatever `n_cores` says.
+        n_cores: the threads of sbmlsim-core an analysis of the engine walks
+            on, see `sbmlsim.fit.runner.resolve_n_cores`, and the threads of
+            the Fisher information of the first steps; scans in python run one
+            after another in this process.
+        serial: walk on one thread, whatever `n_cores` says.
         show_progress: show the progress of the scans on the console.
         on_profile: called in the calling process with the result of one
             profile as soon as both scans of its parameter finished, e.g. to
@@ -1438,21 +1407,6 @@ def profile_likelihood(
         for pid, step in zip(pids, steps, strict=True)
         for direction in (-1, +1)
     ]
-    # a worker cannot start workers of its own, so the workers go either to the
-    # scans or to the jacobian of the re-optimization of one point: one
-    # parameter is fixed, the others are optimized, see `split_cores`
-    scan_workers, jacobian_workers = runner.split_cores(
-        OptimizationAlgorithmType.LEAST_SQUARE,
-        size=len(tasks),
-        n_cores=1 if serial else runner.resolve_n_cores(n_cores),
-        kwargs=profile_settings.optimizer_kwargs,
-        n_parameters=(
-            max(len(problem.parameters) - 1, 1) if profile_settings.reoptimize else 1
-        ),
-    )
-    parallel = scan_workers > 1
-    parallel_jacobian = jacobian_workers > 1
-
     # the engine walks the sides of every profile next to each other on the
     # threads of one batch, where the scans in python are a process each
     in_the_engine = False
@@ -1489,12 +1443,7 @@ def profile_likelihood(
             "scans": (
                 f"{len(tasks)} on {threads} thread(s) of the engine"
                 if in_the_engine
-                else (
-                    f"{len(tasks)} one after another, the jacobian of a point on "
-                    f"{jacobian_workers} core(s)"
-                    if parallel_jacobian
-                    else f"{len(tasks)} on {scan_workers} core(s)"
-                )
+                else f"{len(tasks)} one after another in python"
             ),
         }
     )
@@ -1575,7 +1524,7 @@ def profile_likelihood(
         len(tasks),
         show_progress,
         unit="scans",
-        workers=scan_workers,
+        workers=threads if in_the_engine else 1,
         kind="identifiability",
     ) as progress:
         if in_the_engine:
@@ -1592,58 +1541,42 @@ def profile_likelihood(
                 for direction, points in ((-1, below), (+1, above)):
                     runner._advance(progress)
                     collect(index, direction, points)
-        elif parallel:
-            with runner.worker_pool(problem, settings, scan_workers) as pool:
-                for key, outcome in pool.run(
-                    _worker_scan,
-                    dict(enumerate(tasks)),
-                    timeout=profile_settings.scan_timeout,
-                    deadline=deadline,
-                ):
-                    if isinstance(outcome, TimeoutError | PoolError):
-                        _give_up(tasks[key], outcome)
-                        runner._advance(progress)
-                        continue
-                    if isinstance(outcome, Exception):
-                        raise outcome
-                    index, direction, points = outcome
-                    runner._advance(progress)
-                    collect(index, direction, points)
         else:
-            with ExitStack() as stack:
-                jacobian: runner.JacobianPool | None = None
-                if parallel_jacobian:
-                    # the scans run here, their re-optimizations on the
-                    # workers; sbmlsim-core simulates the points of a
-                    # jacobian at once on the threads of one worker, see
-                    # `runner.FitPool.threads`
-                    batched = problem.engine is Engine.CORE
-                    jacobian = runner.JacobianPool(
-                        stack.enter_context(
-                            runner.worker_pool(
-                                problem,
-                                settings,
-                                1 if batched else jacobian_workers,
-                                threads=jacobian_workers if batched else 1,
-                            )
-                        )
+            for task in tasks:
+                now = time.monotonic()
+                if deadline is not None and now >= deadline:
+                    _give_up(
+                        task,
+                        TimeoutError(
+                            f"the analysis reached its timeout of "
+                            f"{profile_settings.timeout} s before this scan "
+                            f"started"
+                        ),
                     )
-                    jacobian.start()
-                for task in tasks:
-                    if deadline is not None and time.monotonic() >= deadline:
-                        _give_up(
-                            task,
-                            TimeoutError(
-                                f"the analysis reached its timeout of "
-                                f"{profile_settings.timeout} s before this scan "
-                                f"started"
-                            ),
-                        )
-                        runner._advance(progress)
-                        continue
-                    points = _scan_task(problem, task, jacobian=jacobian)
                     runner._advance(progress)
-                    collect(task["index"], task["direction"], points)
+                    continue
+                # a scan which finishes no point within `scan_timeout` is given
+                # up, as is one which passes the timeout of the analysis
+                limits = [
+                    limit
+                    for limit in (
+                        deadline,
+                        None
+                        if profile_settings.scan_timeout is None
+                        else now + profile_settings.scan_timeout,
+                    )
+                    if limit is not None
+                ]
+                try:
+                    points = _scan_task(
+                        problem, task, deadline=min(limits) if limits else None
+                    )
+                except TimeoutError as err:
+                    _give_up(task, err)
+                    runner._advance(progress)
+                    continue
+                runner._advance(progress)
+                collect(task["index"], task["direction"], points)
 
     result = IdentifiabilityResult(
         opid=problem.opid,

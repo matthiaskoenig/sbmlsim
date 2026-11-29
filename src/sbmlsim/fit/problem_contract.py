@@ -269,7 +269,8 @@ def _parameter(
 def _own_scale(problem: OptimizationProblem, parameter: Any) -> dict[str, Any]:
     """Get the field `own_scale` of a parameter, where it changes its start values.
 
-    `create_samples` draws a parameter of a logarithmic sampling uniformly when
+    The sampling of the starts of sbmlsim-core (`create_samples` of sbmlsim
+    0.57, bit for bit) draws a parameter of a logarithmic sampling uniformly when
     its scale of its own is linear (`FitParameter.scale`), and log-uniformly
     when it follows the default scale of the settings. The resolved `scale` of
     the document tells the two apart but for a linear scale of its own under a

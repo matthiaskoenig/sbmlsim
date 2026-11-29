@@ -223,7 +223,7 @@ def test_report_cli_reads_the_records_of_the_fit(
     )
     for name in ["optimization_result.json", "identifiability.json", "fisher.json"]:
         assert (results_dir / name).exists(), name
-    assert (results_dir / "plots" / "traces.svg").exists()
+    assert (results_dir / "plots" / "waterfall.svg").exists()
     assert (results_dir / "plots" / "profiles.svg").exists()
 
     html = (results_dir / "index.html").read_text(encoding="utf-8")

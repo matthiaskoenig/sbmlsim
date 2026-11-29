@@ -1,16 +1,11 @@
 """Optimization of parameter fitting problem."""
 
-import functools
-import inspect
 import logging
 import numbers
-import time
 from collections import defaultdict
 from collections.abc import (
     Callable,
     Generator,
-    Iterable,
-    Iterator,
     Mapping,
     Sequence,
 )
@@ -19,16 +14,17 @@ from copy import copy, deepcopy
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
 import scipy
 
 from sbmlsim.console import console
 from sbmlsim.engine import (
     DEFAULT_ENGINE,
     Engine,
+    core_module,
+    import_core,
     resolve_engine,
 )
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
@@ -63,14 +59,15 @@ from sbmlsim.fit.options import (
     OptimizationAlgorithmType,
     ParameterScaleType,
     ResidualType,
+    SamplingType,
     WeightingCurvesType,
     WeightingPointsType,
 )
 from sbmlsim.fit.parameter_mapping import ParameterMapping
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.priors import JointPrior, check_prior_correlation
+from sbmlsim.fit.problem_contract import fit_problem
 from sbmlsim.fit.provenance import data_files
-from sbmlsim.fit.sampling import SamplingType, create_samples
 from sbmlsim.model import SBMLModel
 from sbmlsim.model.model_roadrunner import JitOptimization, resolve_jit_optimization
 from sbmlsim.model.model_sbml import IntegratorSetting
@@ -89,78 +86,11 @@ from sbmlsim.simulator.plan import (
 from sbmlsim.simulator.plans import compile_scan, simulation_plan
 from sbmlsim.simulator.simulator import scan_point_plans
 from sbmlsim.units import DimensionalityError, Quantity, UndefinedUnitError
-from sbmlsim.utils import timeit
 
 if TYPE_CHECKING:
     from sbmlsim.uncertainty.covariance import Covariance
 
 logger = logging.getLogger(__name__)
-
-
-def apply_loss_function(
-    residuals: np.ndarray, loss_function: LossFunctionType
-) -> np.ndarray:
-    """Apply the loss function to the residuals.
-
-    The cost of the optimization is `0.5 * sum(rho(residuals**2))` with `rho` the
-    loss function. The optimizers minimize `0.5 * sum(f**2)`, so the residuals are
-    transformed to `sign(r) * sqrt(rho(r**2))`, which gives exactly this cost and
-    keeps the sign of the residual. The loss functions are the loss functions of
-    `scipy.optimize.least_squares`.
-
-    Args:
-        residuals: weighted residuals of a fit mapping.
-        loss_function: loss function to apply.
-
-    Returns:
-        Transformed residuals.
-
-    Raises:
-        ValueError: if the loss function is not supported.
-    """
-    if loss_function == LossFunctionType.LINEAR:
-        return residuals
-    if loss_function == LossFunctionType.SOFT_L1:
-        # Rationalize sqrt(1 + r^2) - 1 and avoid squaring r: small
-        # residuals retain their gradient and large finite ones do not overflow.
-        # An infinite residual stays infinite, the limit of sign(r) sqrt(2 |r|),
-        # and a NaN stays NaN.
-        transformed = np.array(residuals, dtype=float)
-        finite = np.isfinite(transformed)
-        transformed[finite] *= np.sqrt(2.0 / (np.hypot(1.0, transformed[finite]) + 1.0))
-        return transformed
-
-    # z = r^2 >= 0, so all loss functions are well defined
-    z = np.square(residuals)
-    rho: np.ndarray
-    if loss_function == LossFunctionType.CAUCHY:
-        rho = np.log1p(z)
-    elif loss_function == LossFunctionType.ARCTAN:
-        rho = np.arctan(z)
-    else:
-        raise ValueError(f"LossFunctionType not supported: '{loss_function}'")
-
-    return np.sign(residuals) * np.sqrt(rho)
-
-
-#: keys of an optimization result which are kept: the parameters and the cost,
-#: which the reports and the metrics are made from, plus the scalars which say
-#: how the run went. The optimizers also return the residuals `fun`, the
-#: jacobian `jac`, the gradient and the active mask of the last step, which are
-#: as large as the data and which nothing reads; they are dropped
-RESULT_KEYS: tuple[str, ...] = (
-    "x",
-    "x0",
-    "cost",
-    "success",
-    "status",
-    "message",
-    "duration",
-    "optimality",
-    "nfev",
-    "algorithm",
-    "optimizer_kwargs",
-)
 
 
 def _option_metadata(value: Any) -> Any:
@@ -214,9 +144,72 @@ LEAST_SQUARES_TOLERANCE = 1e-8
 DE_POPSIZE = 5
 
 #: `polish` of differential evolution: the best member is polished by a least
-#: squares optimization of the residuals, the default of a fit; `True` is the
-#: polishing of scipy, L-BFGS-B on the cost
+#: squares optimization of the residuals, the default of a fit and the polish
+#: sbmlsim-core runs (`False` is none)
 LEAST_SQUARES_POLISH = "least_squares"
+
+#: the status of a run of sbmlsim-core which the caller stopped, e.g. an
+#: interrupt of the fit: the run did not finish and is no run of the fit
+STOPPED = "UserRequested"
+
+#: the defaults of the optimizers of sbmlsim-core which `optimizer_arguments`
+#: does not set, the ones of scipy it runs, which a run records
+OPTIMIZER_DEFAULTS: dict[OptimizationAlgorithmType, dict[str, Any]] = {
+    OptimizationAlgorithmType.LEAST_SQUARE: {
+        "method": "trf",
+        "jac": "2-point",
+        "loss": "linear",
+        "x_scale": 1.0,
+    },
+    OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION: {
+        "strategy": "best1bin",
+        "maxiter": 1000,
+        "tol": 0.01,
+        "atol": 0.0,
+        "mutation": [0.5, 1.0],
+        "recombination": 0.7,
+        "init": "latinhypercube",
+    },
+}
+
+
+def fit_seed(seed: int | None) -> int:
+    """Get the seed of a fit, a seed of 64 bits drawn for `None`.
+
+    sbmlsim-core draws the start values and the populations of a fit from the
+    streams of one seed, so a fit without a seed draws one, which is not
+    reproducible.
+    """
+    if seed is None:
+        return int(np.random.SeedSequence().generate_state(1, dtype=np.uint64)[0])
+    if isinstance(seed, bool) or not isinstance(seed, numbers.Integral) or seed < 0:
+        raise ValueError(f"The seed of a fit is a non-negative integer, not {seed!r}.")
+    return int(seed)
+
+
+def optimizer_options(
+    algorithm: OptimizationAlgorithmType, kwargs: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Get the arguments of the optimizer of a fit as sbmlsim-core takes them.
+
+    The arguments of scipy by their names as values of JSON: an array, e.g.
+    the `x_scale` of every parameter, is a list, and a number of numpy a
+    number. An argument which is a function of python, e.g. a `jac` or a
+    `polish` of the caller, is none an optimizer of sbmlsim-core runs.
+
+    Raises:
+        ValueError: for an argument which is a function, naming it.
+    """
+    options: dict[str, Any] = {}
+    for name, value in kwargs.items():
+        if callable(value):
+            raise ValueError(
+                f"The arguments of the optimizer of the {algorithm.name} fit are "
+                f"invalid: the argument '{name}' is a function of python, which "
+                f"the optimizers of sbmlsim-core do not run."
+            )
+        options[str(name)] = _option_metadata(value)
+    return options
 
 
 def default_tolerance(relative_tolerance: float) -> float:
@@ -250,8 +243,8 @@ def run_indices(size: int, indices: Sequence[int] | None = None) -> list[int]:
         indices: the repeats which run, all if `None`.
 
     Returns:
-        The indices of the repeats which run, ascending: a serial and a
-        parallel fit return their repeats in the order of their index.
+        The indices of the repeats which run, ascending: a fit returns its
+        repeats in the order of their index.
 
     Raises:
         ValueError: if no index is given, if an index is no integer (a bool is
@@ -281,41 +274,6 @@ def run_indices(size: int, indices: Sequence[int] | None = None) -> list[int]:
     if repeated:
         raise ValueError(f"The indices {repeated} are given more than once.")
     return sorted(selected)
-
-
-def _optimizer_metadata(
-    algorithm: OptimizationAlgorithmType, kwargs: dict[str, Any]
-) -> dict[str, Any]:
-    """Record supplied options and the defaults of the installed optimizer."""
-    if algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
-        optimizer = scipy.optimize.least_squares
-    elif algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
-        optimizer = scipy.optimize.differential_evolution
-    else:
-        return _option_metadata(kwargs)
-    defaults = {
-        key: parameter.default
-        for key, parameter in inspect.signature(optimizer).parameters.items()
-        if parameter.default is not inspect.Parameter.empty
-        and key not in {"x0", "bounds"}
-    }
-    return _option_metadata({**defaults, **kwargs})
-
-
-def minimal_result(
-    opt_result: scipy.optimize.OptimizeResult,
-) -> scipy.optimize.OptimizeResult:
-    """Reduce the result of an optimization to what is reported.
-
-    Args:
-        opt_result: result of one of the optimizers of scipy.
-
-    Returns:
-        A result with the keys of `RESULT_KEYS` which are present.
-    """
-    return scipy.optimize.OptimizeResult(
-        {key: opt_result[key] for key in RESULT_KEYS if key in opt_result}
-    )
 
 
 def _check_symbols(model: SBMLModel, observable: ObservableModel, name: str) -> None:
@@ -473,142 +431,6 @@ def _engine_refused(opid: str, engine: Engine) -> str:
     )
 
 
-class FitTimeout(Exception):
-    """A single optimization ran longer than its budget.
-
-    The optimizers of scipy cannot be interrupted, so the objective raises this
-    once the budget is spent, which ends the optimization. The runs which
-    finished are kept, see `OptimizationProblem.optimize`.
-    """
-
-
-class PoolError(RuntimeError):
-    """The workers which evaluate the points of a run failed.
-
-    E.g. a worker could not initialize the problem, the pool could not be
-    started again, or workers died while several points were in flight once
-    the restarts of a generation or of a jacobian were spent, see
-    `sbmlsim.fit.runner.FitPool`. The run ends and keeps the best parameters
-    it reached.
-    """
-
-
-class PopulationEvaluator(Protocol):
-    """Evaluates the members of a population of differential evolution.
-
-    A fit which evaluates the population of differential evolution on its
-    workers hands one to the run, see `sbmlsim.fit.runner.PopulationPool`.
-    The run records the costs it returns in its trajectory, see
-    `OptimizationProblem.optimize_run`.
-    """
-
-    def start(self) -> None:
-        """Prepare the workers before the budget of a run starts.
-
-        E.g. start the workers and initialize the problem in them, so the
-        timeout of a run is not spent on the start of its workers.
-        """
-        ...
-
-    def __call__(
-        self, members: Sequence[np.ndarray], deadline: float | None
-    ) -> Iterator[tuple[int, float]]:
-        """Evaluate the cost of every member, `cost_least_square`.
-
-        Args:
-            members: the parameter vectors in the space the optimizer searches.
-            deadline: the time of `time.monotonic` at which the members which
-                are not evaluated are given up, no limit if `None`.
-
-        Yields:
-            The index of a member and its cost, in any order, as they finish.
-
-        Raises:
-            FitTimeout: if the deadline passed before every member was evaluated.
-        """
-        ...
-
-
-class ResidualsEvaluator(Protocol):
-    """Evaluates the points of the jacobian of a least squares run.
-
-    A fit which evaluates the finite differences of a run on its workers hands
-    one to the run, see `sbmlsim.fit.runner.JacobianPool`. The points of a
-    jacobian are independent evaluations of the residuals at the same step,
-    so the jacobian of the workers is the jacobian of a serial run bitwise;
-    the run records the costs of the points in its trajectory in the order of
-    the points, see `OptimizationProblem.jacobian_map`.
-    """
-
-    def start(self) -> None:
-        """Prepare the workers before the budget of a run starts.
-
-        E.g. start the workers and initialize the problem in them, so the
-        timeout of a run is not spent on the start of its workers.
-        """
-        ...
-
-    def __call__(
-        self, points: Sequence[np.ndarray], deadline: float | None
-    ) -> Iterator[tuple[int, tuple[np.ndarray, float]]]:
-        """Evaluate the residuals and the cost of every point.
-
-        Args:
-            points: the parameter vectors in the space the optimizer searches.
-            deadline: the time of `time.monotonic` at which the points which
-                are not evaluated are given up, no limit if `None`.
-
-        Yields:
-            The index of a point with its residuals and its cost, in any
-            order, as they finish.
-
-        Raises:
-            FitTimeout: if the deadline passed before every point was evaluated.
-            PoolError: if the workers failed; a jacobian cannot be built
-                without one of its points.
-        """
-        ...
-
-
-class RuntimeErrorOptimizeResult(scipy.optimize.OptimizeResult):
-    """Result of an optimization which did not finish.
-
-    An optimization fails with an error of the integrator, with a timeout or
-    with any other error of the objective. This *is* a
-    `scipy.optimize.OptimizeResult`, i.e., a dictionary with attribute access,
-    so that a failed run is stored, serialized and reported like a successful
-    one and a fit keeps the runs which worked.
-    """
-
-    def __init__(
-        self,
-        x: np.ndarray | None = None,
-        x0: np.ndarray | None = None,
-        cost: float = np.inf,
-        message: str = "RuntimeError in ODE integration.",
-        duration: float = -1.0,
-    ):
-        """Initialize the result of an optimization which did not finish.
-
-        Args:
-            x: parameters the optimization reached.
-            x0: parameters it started from.
-            cost: cost of `x`.
-            message: what went wrong.
-            duration: seconds the optimization ran.
-        """
-        super().__init__(
-            status=-1,
-            success=False,
-            duration=duration,
-            cost=cost,
-            optimality=np.inf,
-            x=x,
-            x0=x0,
-            message=message,
-        )
-
-
 def _sd_of_se(
     se: np.ndarray, counts: np.ndarray | None, y: np.ndarray, mapping: str
 ) -> np.ndarray:
@@ -760,7 +582,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 it.
             jit_optimization: the optimization level the models are compiled
                 with, see `RoadrunnerSBMLModel`. It is resolved here, so the
-                workers of a parallel fit compile at the level of the parent.
+                workers of a pool compile at the level of the parent.
             engine: the engine or its name which the problem simulates with:
                 a fit evaluates in the engine core, `Engine.CORE`, which is the
                 default, and another engine is refused; a simulation of
@@ -854,18 +676,16 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: the problem of sbmlsim-core which every evaluation runs on, built by
         #: `initialize`, see `core`
         self._core: Any = None
+        #: the document `fitproblem/1` of the initialized problem, see `document`
+        self._document: dict[str, Any] | None = None
+        #: the problems of sbmlsim-core a fit runs on, by their threads and the
+        #: start values of the parameters, see `_fit_handle`
+        self._fit_handles: dict[tuple[Any, ...], Any] = {}
 
         # set in initialization
         self.runner: ExperimentRunner | None = None
         self.settings: FitSettings | None = None
 
-        # cost of every step of the running optimization, for the trace plot
-        self._trajectory: list[float] = []
-        # best step of the running optimization, which a run that is
-        # interrupted keeps; the trajectory does not store the parameters
-        self._best: tuple[np.ndarray, float] | None = None
-        # deadline of the running optimization, set by `_optimize_single`
-        self._deadline: float | None = None
         # whether the last evaluation of `residuals` failed
         self._last_evaluation_failed = False
         # the constant of the cost of the last evaluation of `residuals`, of a
@@ -1273,7 +1093,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         whose reference x are values of the target of the dimension, which
         the values of the dimension must cover. The groups, the plans of the
         points of a scan and the observables are built here, also in every
-        worker of a parallel fit, which initializes the pickled definition.
+        worker of a pool, which initializes the pickled definition.
 
         Args:
             settings: settings of the fit, they decide how the residuals and
@@ -1842,7 +1662,10 @@ class OptimizationProblem(ObjectJSONEncoder):
         self._apply_integrator_settings(simulator)
         self._compile_plans()
         # every evaluation runs in sbmlsim-core, which refuses here what it
-        # does not fit
+        # does not fit; the document is built once, every problem of the
+        # engine of this initialization is built from it
+        self._document = fit_problem(self)
+        self._fit_handles = {}
         self._core = document_problem(self)
 
     def _simulator(self, settings: FitSettings) -> Simulator:
@@ -1915,7 +1738,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.runner_initialized  # noqa: B018
         models = list({id(m): m for m in self.models}.values())
         states = [model.integrator_state() for model in models]
-        before = (self.settings, self._core)
+        before = (self.settings, self._core, self._document, self._fit_handles)
         integrator = {**self._simulator(settings).integrator_settings, **extra}
         try:
             for model in models:
@@ -1925,12 +1748,16 @@ class OptimizationProblem(ObjectJSONEncoder):
                 absolute_tolerance=settings.absolute_tolerance,
                 relative_tolerance=settings.relative_tolerance,
             )
+            # the settings of the integrator are part of the document, of its
+            # settings and of the request of every group
+            self._document = fit_problem(self)
+            self._fit_handles = {}
             self._core = document_problem(self)
             yield
         finally:
             for model, state in zip(models, states, strict=True):
                 model.set_integrator_state(state)
-            self.settings, self._core = before
+            self.settings, self._core, self._document, self._fit_handles = before
 
     @property
     def parameter_scale(self) -> ParameterScaleType:
@@ -2773,68 +2600,202 @@ class OptimizationProblem(ObjectJSONEncoder):
         on_run_finished: (
             Callable[[int, scipy.optimize.OptimizeResult, list[float]], None] | None
         ) = None,
-        population: PopulationEvaluator | None = None,
-        jacobian: ResidualsEvaluator | None = None,
         indices: Sequence[int] | None = None,
+        threads: int | None = None,
         **kwargs: Any,
     ) -> tuple[list[scipy.optimize.OptimizeResult], list[list[float]]]:
-        """Run parameter optimization.
+        """Run the parameter optimization in sbmlsim-core.
 
         The problem must be initialized, i.e., the settings of the fit are the
-        settings it was initialized with.
+        settings it was initialized with. sbmlsim-core fits the document of
+        the problem (`DocumentProblem.fit`): it draws the start values of the
+        runs from the seed (`start_values`), runs the optimizer of every run,
+        the trust region reflective of `scipy.optimize.least_squares` or the
+        differential evolution of `scipy.optimize.differential_evolution` with
+        the least squares polish of its best member, next to each other on its
+        threads, and reports every run as soon as it finished. A run of
+        differential evolution draws its population from the stream of the
+        seed of the fit advanced by its index. The optima agree with the ones
+        of scipy within the tolerances of the optimizer, and a seed gives the
+        same runs for any number of threads.
+
+        A run converged when its status is one of `sbmlsim_core.FIT_CONVERGED`
+        (of differential evolution the status of its population, a run
+        stopped at its `maxiter` did not; the status of its polish is the
+        `polish_status` of the run), and when its optimum is no failed
+        evaluation: the residuals of a failed simulation are a finite penalty,
+        whose plateau can meet the tolerances of the optimizer, so the optimum
+        of every run is evaluated again and a failed one has an infinite cost.
 
         Args:
             size: number of optimizations, every one starts from its own sample.
             algorithm: optimization algorithm.
-            sampling: sampling of the start values of the local optimizer.
-            seed: seed of the sampling.
+            sampling: sampling of the start values of least squares.
+            seed: seed of the start values and of the populations; `None`
+                draws one.
             timeout: seconds a single optimization may run, no limit if `None`.
-                A run which is out of time keeps the parameters it reached.
+                A run which is out of time keeps the parameters it reached and
+                did not converge.
             on_run_finished: called with the index, the fit and the trajectory
-                of every finished optimization, i.e., to report the progress of
-                a fit and to store the runs while it runs.
-            population: evaluates the population of differential evolution,
-                e.g. on the workers of a fit, see `optimize_run`.
-            jacobian: evaluates the points of the jacobian of a least squares
-                run, e.g. on the workers of a fit, see `optimize_run`.
-            indices: the runs which run, all `size` runs if `None`. The start
-                values and the seeds are drawn for all runs, every given run
-                keeps its index, so the runs are the ones of the whole fit.
-            **kwargs: additional arguments of the optimizer.
+                (empty, the engine answers with the cost of a run and not of
+                its steps) of every finished optimization, as soon as it
+                finished, i.e., to report the progress of a fit and to store
+                the runs while it runs; a run which an interrupt stopped is not
+                reported.
+            indices: the runs which run, all `size` runs if `None`. Every given
+                run keeps its index, its start values and its stream of a
+                differential evolution, so the runs are the ones of the whole
+                fit.
+            threads: the threads of sbmlsim-core the runs run on, the CPUs of
+                the process without (`sbmlsim.fit.core_problem.threads`).
+            **kwargs: the arguments of the optimizer, see
+                `check_optimizer_arguments`.
 
         Returns:
-            The fits and the trajectories of the optimizations, in the order
-            of their index. A run which failed is a `RuntimeErrorOptimizeResult`
-            with its message, the other runs are unaffected.
+            The fits and the trajectories of the optimizations, in the order of
+            their index.
 
         Raises:
-            ValueError: if the indices are invalid, see `run_indices`.
+            ValueError: if the indices are invalid, see `run_indices`, a bound
+                does not suit the algorithm, or an argument of the optimizer
+                is none sbmlsim-core runs, naming it.
+            KeyboardInterrupt: if the fit is interrupted (Ctrl-C); the runs
+                which finished were reported to `on_run_finished`.
         """
+        if not isinstance(algorithm, OptimizationAlgorithmType):
+            raise ValueError(f"optimizer is not supported: {algorithm!r}")
         selected = run_indices(size, indices)
-        starts = self.start_values(
-            size=size, algorithm=algorithm, sampling=sampling, seed=seed
-        )
-        seeds = self.run_seeds(size=size, algorithm=algorithm, seed=seed)
+        self._validate_parameters(algorithm)
+        arguments = optimizer_options(algorithm, kwargs)
+        seed = fit_seed(seed)
+        options: dict[str, Any] = {
+            "algorithm": algorithm.name,
+            "size": int(size),
+            "sampling": sampling.name,
+            "arguments": arguments,
+        }
+        if timeout is not None:
+            options["max_seconds"] = float(timeout)
+        if indices is not None:
+            options["indices"] = selected
+        handle = self._fit_handle(threads)
+        recorded = _option_metadata(self.optimizer_metadata(algorithm, kwargs))
+        fits: dict[int, scipy.optimize.OptimizeResult] = {}
 
-        fits: list[scipy.optimize.OptimizeResult] = []
-        trajectories: list[list[float]] = []
-        for k in selected:
-            fit, trajectory = self.optimize_run(
-                x0=starts[k],
-                algorithm=algorithm,
-                timeout=timeout,
-                run=k,
-                size=size,
-                run_seed=seeds[k],
-                population=population,
-                jacobian=jacobian,
-                **kwargs,
-            )
-            fits.append(fit)
-            trajectories.append(trajectory)
+        def report(k: int, run: Mapping[str, Any]) -> None:
+            """Keep a run which the engine reported and pass it on."""
+            if run["status"] == STOPPED:
+                # a run the interrupt stopped is no run of the fit
+                return
+            fit = self._fit_of(run, algorithm, recorded)
+            fits[k] = fit
             if on_run_finished is not None:
-                on_run_finished(k, fit, trajectory)
-        return fits, trajectories
+                on_run_finished(k, fit, [])
+
+        core_call(
+            self.opid,
+            lambda: handle.fit(seed=seed, on_run=report, **options),
+            handle,
+        )
+        ordered = [fits[k] for k in selected if k in fits]
+        return ordered, [[] for _ in ordered]
+
+    def _fit_of(
+        self,
+        run: Mapping[str, Any],
+        algorithm: OptimizationAlgorithmType,
+        recorded: Mapping[str, Any],
+    ) -> scipy.optimize.OptimizeResult:
+        """Get a run of sbmlsim-core as the run of a fit, see `optimize`.
+
+        The values of a run of the engine are the values of the entities of
+        the model, which the factors of the units of the parameters carry
+        into the units of the parameters (`fit_core._factors_of`), and its
+        cost is the half sum of the squares of the rows of its request, which
+        `fit_core.likelihood_constant` carries onto the cost of the problem.
+        The optimum is evaluated again: a failed evaluation has an infinite
+        cost and did not converge, see `optimize`. A run of differential
+        evolution starts from no point of its own, as a run of scipy, so its
+        start is `None`.
+        """
+        from sbmlsim.fit import fit_core
+
+        factors = np.asarray(fit_core._factors_of(self), dtype=float)
+        x = np.asarray(run["values"], dtype=float) / factors
+        status = str(run["status"])
+        cost = float(run["cost"]) + fit_core.likelihood_constant(self)
+        success = status in import_core().FIT_CONVERGED
+        _, failed = _sanitized(
+            *core_call(
+                self.opid, lambda: self.core.residuals(self.to_scale(x)), self.core
+            )
+        )
+        message = status
+        if failed or not np.isfinite(cost):
+            cost, success = float("inf"), False
+            message = f"{status}: the optimum is a failed simulation or a cost which is not finite"
+        fit = scipy.optimize.OptimizeResult(
+            x=x,
+            x0=None
+            if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION
+            else np.asarray(run["start"], dtype=float) / factors,
+            cost=cost,
+            success=success,
+            status=status,
+            message=message,
+            duration=float(run["seconds"]),
+            nfev=int(run["evaluations"]),
+            algorithm=algorithm.name,
+            optimizer_kwargs={
+                **recorded,
+                "engine": "sbmlsim-core",
+                "jacobian": str(run["jacobian"]),
+            },
+        )
+        if run.get("polish_status") is not None:
+            fit.polish_status = str(run["polish_status"])
+        return fit
+
+    def _fit_handle(self, threads: int | None) -> Any:
+        """Get the problem of sbmlsim-core a fit of some threads runs on.
+
+        A fit runs on a problem of its own, built once per number of threads
+        and start values of the parameters from the document of the problem
+        (`_fit_document`), and not on the one the evaluations run on (`core`):
+        the engine reports a run of a fit while the fit runs on, and the
+        optimum of the run is evaluated again on `core` meanwhile, see
+        `_fit_of`.
+        """
+        from sbmlsim.fit import core_problem
+
+        n = core_problem.threads() if threads is None else max(1, int(threads))
+        document = self._fit_document()
+        key = (n, tuple(p["start_value"] for p in document["parameters"]))
+        handle = self._fit_handles.get(key)
+        if handle is None:
+            handle = core_problem.build(self, document, n_threads=n)
+            self._fit_handles[key] = handle
+        return handle
+
+    def _fit_document(self) -> dict[str, Any]:
+        """Get the document of a fit, with the start values the parameters have now.
+
+        The start values of the parameters are what a fit starts from with
+        `SamplingType.START` and what a parameter of an infinite bound starts
+        from, and a caller sets them after `initialize` (`x0`), so the
+        document of a fit carries the ones the parameters have when it runs.
+        """
+        document = self.document
+        starts = [
+            None if p.start_value is None else float(p.start_value)
+            for p in self.parameters
+        ]
+        if starts == [p["start_value"] for p in document["parameters"]]:
+            return document
+        document = deepcopy(document)
+        for parameter, start in zip(document["parameters"], starts, strict=True):
+            parameter["start_value"] = start
+        return document
 
     def start_values(
         self,
@@ -2843,147 +2804,96 @@ class OptimizationProblem(ObjectJSONEncoder):
         sampling: SamplingType = SamplingType.LOGUNIFORM_LHS,
         seed: int | None = None,
     ) -> list[np.ndarray | None]:
-        """Create the start values of the optimization runs.
+        """Get the start values of the runs of a fit, the ones sbmlsim-core draws.
 
-        The start values are created for all runs at once, so that they only
-        depend on the seed and the number of runs and not on how the runs are
-        distributed over the workers of a parallel fit.
+        `sbmlsim_core.fitproblem.starts` of the document of the problem: the
+        start values of all runs at once, so that they only depend on the seed
+        and the number of runs, the ones `optimize` starts from, see
+        `SamplingType`. The problem must be initialized.
 
         Args:
             size: number of optimizations.
             algorithm: optimization algorithm. The global optimizer draws its
-                own samples, its runs start from `None`.
+                own population, its runs start from `None`.
             sampling: sampling of the start values of the local optimizer.
-            seed: seed of the sampling.
+            seed: seed of the sampling; `None` draws one.
 
         Returns:
-            One start vector per run, `None` for the global optimizer.
+            One start vector per run, in the units of the parameters, `None`
+            for the global optimizer.
         """
-        if algorithm != OptimizationAlgorithmType.LEAST_SQUARE:
+        if algorithm is not OptimizationAlgorithmType.LEAST_SQUARE:
             return [None] * size
-        x_samples: pd.DataFrame = create_samples(
-            parameters=self.parameters,
-            size=size,
-            sampling=sampling,
-            seed=seed,
+        fitproblem = core_module("fitproblem")
+        starts = core_call(
+            self.opid,
+            lambda: fitproblem.starts(
+                self._fit_document(),
+                size=int(size),
+                seed=fit_seed(seed),
+                sampling=sampling.name,
+            ),
         )
-        return [x_samples.values[k, :] for k in range(size)]
-
-    @staticmethod
-    def run_seeds(
-        size: int,
-        algorithm: OptimizationAlgorithmType = OptimizationAlgorithmType.LEAST_SQUARE,
-        seed: int | None = None,
-    ) -> list[int | None]:
-        """Create the seed of every optimization run.
-
-        The global optimizer draws its own population, so every run needs its
-        own seed: with one seed for all runs they all return the same result.
-        The local optimizer is deterministic, its runs differ in the start
-        values and do not need a seed.
-
-        Args:
-            size: number of optimizations.
-            algorithm: optimization algorithm.
-            seed: seed of the fit, `None` for runs which are not reproducible.
-
-        Returns:
-            One seed per run, `None` if the runs do not need one.
-        """
-        if algorithm == OptimizationAlgorithmType.LEAST_SQUARE or seed is None:
-            return [None] * size
-        return [
-            int(s) for s in np.random.SeedSequence(seed).generate_state(max(size, 1))
-        ]
+        return [np.asarray(start, dtype=float) for start in starts]
 
     @staticmethod
     def check_optimizer_arguments(
         algorithm: OptimizationAlgorithmType,
-        arguments: Iterable[str] | Mapping[str, Any],
+        arguments: Mapping[str, Any],
     ) -> None:
-        """Check that the optimizer of the algorithm accepts the arguments.
+        """Check that sbmlsim-core runs the arguments of the optimizer of a fit.
 
-        The additional arguments of a fit are handed to `scipy.optimize.least_squares`
-        or `scipy.optimize.differential_evolution` in every run. An argument they
-        do not accept would fail every run, so it is found before the first run.
-        What the problem passes itself, i.e., the objective, the start values and
-        the bounds, is not an additional argument.
+        The arguments of a fit are the ones of `scipy.optimize.least_squares`
+        or `scipy.optimize.differential_evolution` which the optimizers of
+        sbmlsim-core run (`sbmlsim_core.fitproblem.check_options`): of least
+        squares `method="trf"`, `jac="2-point"`, `x_scale`, `diff_step`,
+        `ftol`, `xtol`, `gtol` and `max_nfev`, of differential evolution
+        `maxiter`, `popsize`, `tol`, `atol`, `mutation`, `recombination` and
+        `polish` (`"least_squares"` or `False`), with the strategy, the
+        initialization and the updating sbmlsim-core runs. Any other argument
+        is refused by its name, e.g. `method="lm"`, a robust `loss` of scipy
+        (the loss of a fit is `FitSettings.loss_function`) or `workers`
+        (sbmlsim-core runs the fit on its threads).
 
         Args:
             algorithm: optimization algorithm.
-            arguments: names of the additional arguments of the optimizer.
+            arguments: the arguments of the optimizer by their names.
 
         Raises:
-            TypeError: if an argument is not an argument of the optimizer.
+            ValueError: if the algorithm is none of `OptimizationAlgorithmType`
+                or an argument is none sbmlsim-core runs, naming it.
         """
-        optimizer: Callable[..., Any]
-        if algorithm == OptimizationAlgorithmType.LEAST_SQUARE:
-            optimizer = scipy.optimize.least_squares
-        elif algorithm == OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
-            optimizer = scipy.optimize.differential_evolution
-        else:
-            # the run reports an algorithm which is not supported
-            return
-        if (
-            isinstance(arguments, Mapping)
-            and (
-                arguments.get("loss", "linear") != "linear"
-                or arguments.get("f_scale", 1.0) != 1.0
-            )
-            and algorithm is OptimizationAlgorithmType.LEAST_SQUARE
-        ):
-            raise ValueError(
-                "Optimizer 'loss' and 'f_scale' cannot change the fit objective. "
-                "Configure the loss with FitSettings.loss_function instead."
-            )
-        if isinstance(arguments, Mapping) and arguments.get("workers", 1) not in (
-            1,
-            None,
-        ):
-            raise ValueError(
-                "Optimizer 'workers' is set by the fit: it evaluates the population "
-                "of differential evolution, or the jacobian of a least squares run, "
-                "on the workers of 'n_cores' when it has fewer runs than workers, "
-                "see sbmlsim.fit.runner.split_cores."
-            )
-        arguments = tuple(arguments)
-        accepted = set(inspect.signature(optimizer).parameters) - {
-            "fun",
-            "func",
-            "x0",
-            "bounds",
+        if not isinstance(algorithm, OptimizationAlgorithmType):
+            raise ValueError(f"optimizer is not supported: {algorithm!r}")
+        fitproblem = core_module("fitproblem")
+        options = {
+            "seed": 0,
+            "algorithm": algorithm.name,
+            "arguments": optimizer_options(algorithm, arguments),
         }
-        unknown = sorted(set(arguments) - accepted)
-        if unknown:
-            raise TypeError(
-                f"Unexpected keyword argument(s) {unknown} for the optimization "
-                f"with '{algorithm.name}', which are passed on to "
-                f"scipy.optimize.{optimizer.__name__} and not accepted by it."
-            )
+        try:
+            fitproblem.check_options(options)
+        except fitproblem.FitProblemError as err:
+            raise ValueError(
+                f"The arguments of the optimizer of the {algorithm.name} fit are "
+                f"invalid: {err}"
+            ) from err
 
     def optimizer_arguments(
         self, algorithm: OptimizationAlgorithmType, kwargs: Mapping[str, Any]
     ) -> dict[str, Any]:
         """Get the arguments of the optimizer with the defaults of the problem.
 
-        A least squares optimization with a jacobian of finite differences
-        gets the step `default_diff_step` of the relative tolerance of the
-        integrator of the settings, unless `diff_step` is given, and the
-        tolerances `ftol`, `xtol` and `gtol` of `default_tolerance`, unless
-        given. Its `workers=1` or `workers=None`, the default of scipy, is
-        dropped; the fit sets the workers of the jacobian, see
-        `sbmlsim.fit.runner.split_cores`. Differential evolution updates its
-        population once per
-        generation, `updating="deferred"`, unless `updating` is given: the
-        members of a generation are evaluated together, serially or on
-        workers, so the result of a seed does not depend on the number of
-        workers. Its `workers=1`, the default of scipy, is dropped; the fit
-        sets the workers. Its population is `DE_POPSIZE` members per parameter
-        and its best member is polished by least squares
-        (`LEAST_SQUARES_POLISH`), unless `popsize` or `polish` is given: on
-        the fits of the HCTZ example this found the optimum of every seed at a
-        quarter of the evaluations of scipy's defaults, whose polishing by
-        L-BFGS-B on the cost did not improve it.
+        The defaults which follow the relative tolerance of the integrator of
+        the settings, as sbmlsim-core applies them: a least squares
+        optimization gets the step `default_diff_step` and the tolerances
+        `ftol`, `xtol` and `gtol` of `default_tolerance`, unless given, and
+        differential evolution its population of `DE_POPSIZE` members per
+        parameter, updated once per generation (`updating="deferred"`), and
+        the least squares polish of its best member (`LEAST_SQUARES_POLISH`),
+        unless given. They are the arguments a run records, and the ones the
+        re-optimization of a point of a profile in python gets, see
+        `sbmlsim.fit.identifiability`.
 
         Args:
             algorithm: optimization algorithm.
@@ -2994,309 +2904,30 @@ class OptimizationProblem(ObjectJSONEncoder):
         """
         arguments = dict(kwargs)
         relative_tolerance = self.settings_initialized.relative_tolerance
-        if algorithm == OptimizationAlgorithmType.LEAST_SQUARE:
-            if "diff_step" not in arguments and isinstance(
-                arguments.get("jac", "2-point"), str
-            ):
-                arguments["diff_step"] = default_diff_step(relative_tolerance)
+        if algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
+            arguments.setdefault("diff_step", default_diff_step(relative_tolerance))
             for name in ("ftol", "xtol", "gtol"):
                 arguments.setdefault(name, default_tolerance(relative_tolerance))
-            if arguments.get("workers", 1) in (1, None):
-                # `None` is the default of scipy; the fit sets the workers of
-                # the jacobian, see `sbmlsim.fit.runner.split_cores`
-                arguments.pop("workers", None)
-        if algorithm == OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
+        if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
             arguments.setdefault("updating", "deferred")
             arguments.setdefault("popsize", DE_POPSIZE)
             arguments.setdefault("polish", LEAST_SQUARES_POLISH)
-            if arguments.get("workers", 1) == 1:
-                arguments.pop("workers", None)
         return arguments
 
-    def optimize_run(
-        self,
-        x0: np.ndarray | None = None,
-        algorithm: OptimizationAlgorithmType = OptimizationAlgorithmType.LEAST_SQUARE,
-        timeout: float | None = None,
-        run: int = 0,
-        size: int = 1,
-        run_seed: int | None = None,
-        population: PopulationEvaluator | None = None,
-        jacobian: ResidualsEvaluator | None = None,
-        **kwargs: Any,
-    ) -> tuple[scipy.optimize.OptimizeResult, list[float]]:
-        """Run a single optimization, which never raises.
+    def optimizer_metadata(
+        self, algorithm: OptimizationAlgorithmType, kwargs: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """Get the arguments of the optimizer a run records, every default included.
 
-        This is one repeat of a fit, i.e., what the serial runner loops over and
-        what a worker of a parallel fit executes. An optimization which fails is
-        a `RuntimeErrorOptimizeResult` with its message, so that the repeat is
-        stored and reported like a successful one and the other repeats are
-        unaffected.
-
-        Args:
-            x0: start values of the run, `None` for the global optimizer.
-            algorithm: optimization algorithm.
-            timeout: seconds the optimization may run, no limit if `None`.
-            run: index of the run, for the log messages.
-            size: number of runs, for the log messages.
-            run_seed: seed of the run, `None` if it does not need one.
-            population: evaluates the members of the population of
-                differential evolution, e.g. on the workers of a fit, instead
-                of the calling process; it is the `workers` of scipy. The run
-                records the cost of every member in its trajectory and keeps
-                the best parameters, its timeout gives up the members which are
-                not evaluated. The population needs `updating="deferred"`, the
-                default, which makes the result independent of the workers.
-            jacobian: evaluates the points of the finite differences of the
-                jacobian of a least squares run, e.g. on the workers of a fit,
-                instead of the calling process; it is the `workers` of scipy.
-                The run records the cost of every point in its trajectory, as
-                a serial run does, and the jacobian is the serial one bitwise.
-            **kwargs: additional arguments of the optimizer.
-
-        Returns:
-            The fit and the cost of every step of the optimization.
+        `optimizer_arguments` with the defaults of the optimizers of
+        sbmlsim-core for the arguments it does not set (`OPTIMIZER_DEFAULTS`,
+        of least squares `max_nfev` 100 per parameter), which the methods of a
+        report describe the optimizer by.
         """
-        if run_seed is not None:
-            kwargs["rng"] = run_seed
-        kwargs = self.optimizer_arguments(algorithm, kwargs)
-        metadata = _optimizer_metadata(algorithm, kwargs)
-        algorithm_name = (
-            algorithm.name
-            if isinstance(algorithm, OptimizationAlgorithmType)
-            else str(algorithm)
-        )
-        logger.debug("[%s/%s] x0=%s", run + 1, size, x0)
-        try:
-            fit, trajectory = self._optimize_single(
-                x0=x0,
-                algorithm=algorithm,
-                timeout=timeout,
-                population=population,
-                jacobian=jacobian,
-                **kwargs,
-            )
-        except Exception as err:
-            # one run must not lose the results of the other runs
-            logger.error(
-                "%s: optimization %s/%s failed: %s: %s",
-                self.opid,
-                run + 1,
-                size,
-                type(err).__name__,
-                err,
-            )
-            failed = RuntimeErrorOptimizeResult(
-                x=np.asarray(x0, dtype=float) if x0 is not None else None,
-                x0=np.asarray(x0, dtype=float) if x0 is not None else None,
-                message=f"{type(err).__name__}: {err}",
-            )
-            failed.algorithm = algorithm_name
-            failed.optimizer_kwargs = metadata
-            return failed, []
-        fit.algorithm = algorithm_name
-        fit.optimizer_kwargs = metadata
-        logger.debug("	%s [s]", format(fit.duration, "8.4f"))
-        return fit, trajectory
-
-    @timeit
-    def _optimize_single(
-        self,
-        x0: np.ndarray | None = None,
-        algorithm: OptimizationAlgorithmType = OptimizationAlgorithmType.LEAST_SQUARE,
-        timeout: float | None = None,
-        population: PopulationEvaluator | None = None,
-        jacobian: ResidualsEvaluator | None = None,
-        **kwargs: Any,
-    ) -> tuple[scipy.optimize.OptimizeResult, list]:
-        """Run single optimization with x0 start values.
-
-        Args:
-            x0: parameter start vector (important for deterministic optimizers).
-            algorithm: optimization algorithm and method.
-            timeout: seconds the optimization may run, no limit if `None`.
-            population: evaluates the population of differential evolution, see
-                `optimize_run`.
-            jacobian: evaluates the jacobian of a least squares run, see
-                `optimize_run`.
-            **kwargs: additional arguments of the optimizer.
-
-        Returns:
-            The fit and the trajectory of the optimization.
-
-        Raises:
-            ValueError: if the algorithm is not supported or start values are
-                required and missing.
-        """
-        # before the budget: the start of the workers is no part of the run
-        if population is not None:
-            population.start()
-        if jacobian is not None:
-            jacobian.start()
-        self._deadline = None if timeout is None else time.monotonic() + timeout
-        self._trajectory = []
-        self._best = None
-        try:
-            return self._optimize_single_run(
-                x0=x0,
-                algorithm=algorithm,
-                population=population,
-                jacobian=jacobian,
-                **kwargs,
-            )
-        finally:
-            # the deadline is the budget of this run, the residuals are
-            # evaluated again when the fit is reported
-            self._deadline = None
-
-    def _optimize_single_run(
-        self,
-        x0: np.ndarray | None = None,
-        algorithm: OptimizationAlgorithmType = OptimizationAlgorithmType.LEAST_SQUARE,
-        population: PopulationEvaluator | None = None,
-        jacobian: ResidualsEvaluator | None = None,
-        **kwargs: Any,
-    ) -> tuple[scipy.optimize.OptimizeResult, list]:
-        """Run a single optimization, see `_optimize_single`.
-
-        Raises:
-            ValueError: if the algorithm is not supported, start values are
-                required and missing, a population evaluator is given for
-                another algorithm than differential evolution or for a
-                population which is updated after every member, or a jacobian
-                evaluator is given for another algorithm than least squares or
-                for a jacobian which is not one of finite differences.
-        """
-        self.check_optimizer_arguments(algorithm, kwargs)
-        kwargs = self.optimizer_arguments(algorithm, kwargs)
-        if population is not None and (
-            algorithm != OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION
-            or kwargs.get("updating") != "deferred"
-        ):
-            raise ValueError(
-                f"{self.opid}: a population evaluator is for differential evolution "
-                f"with updating='deferred', not for '{algorithm}' with "
-                f"{kwargs.get('updating')!r}."
-            )
-        if jacobian is not None and (
-            algorithm != OptimizationAlgorithmType.LEAST_SQUARE
-            or not isinstance(kwargs.get("jac", "2-point"), str)
-        ):
-            raise ValueError(
-                f"{self.opid}: a jacobian evaluator is for least squares with a "
-                f"jacobian of finite differences, not for '{algorithm}' with "
-                f"{kwargs.get('jac')!r}."
-            )
-        if x0 is None:
-            if algorithm == OptimizationAlgorithmType.LEAST_SQUARE and any(
-                value is None for value in self.x0
-            ):
-                raise ValueError(
-                    f"{self.opid}: an optimization without start values requires a "
-                    f"'start_value' on every FitParameter: '{self.parameters}'."
-                )
-            if all(value is not None for value in self.x0):
-                x0 = np.array(self.x0, dtype=float)
-
-        # the optimizer searches the scaled space, see `ParameterScaleType`
-        x0log = None if x0 is None else self.to_scale(x0)
-        self._validate_parameters(algorithm)
-
-        if algorithm == OptimizationAlgorithmType.LEAST_SQUARE:
-            assert x0log is not None
-            if jacobian is not None:
-                # the points of the finite differences on the workers of the fit
-                kwargs["workers"] = self.jacobian_map(jacobian)
-            # scipy least square optimizer
-            # https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html
-            ts = time.time()
-            try:
-                boundslog = [
-                    self.to_scale([p.lower_bound for p in self.parameters]),
-                    self.to_scale([p.upper_bound for p in self.parameters]),
-                ]
-                if "method" in kwargs and kwargs["method"] == "lm":
-                    # no bounds supported on lm
-                    logger.warning("No bounds on Levenberg-Marquardt optimizations")
-                    opt_result = scipy.optimize.least_squares(
-                        fun=self.residuals, x0=x0log, **kwargs
-                    )
-                else:
-                    opt_result = scipy.optimize.least_squares(
-                        fun=self.residuals, x0=x0log, bounds=boundslog, **kwargs
-                    )
-                # the cost of scipy is the half sum of squares, which holds the
-                # offsets of the residuals of a likelihood, see `ObjectiveType`
-                opt_result.cost = self._validate_optimum(opt_result)
-            except PoolError as err:
-                logger.error(
-                    "%s: the workers of the jacobian failed, the run keeps the "
-                    "best parameters it reached: %s",
-                    self.opid,
-                    err,
-                )
-                opt_result = self._interrupted_result(err, x0log)
-            except (RuntimeError, FitTimeout) as err:
-                logger.error(
-                    "%s in ODE integration (optimize) for '%s = %s': \n%s",
-                    type(err).__name__,
-                    self.pids,
-                    x0,
-                    err,
-                )
-                opt_result = self._interrupted_result(err, x0log)
-            te = time.time()
-            opt_result.x0 = x0  # store start value
-            opt_result.duration = te - ts
-            if opt_result.x is not None:
-                opt_result.x = self.from_scale(opt_result.x)
-            return minimal_result(opt_result), list(self._trajectory)
-
-        if algorithm == OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
-            # scipy differential evolution
-            # https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.differential_evolution.html#scipy.optimize.differential_evolution
-            ts = time.time()
-            try:
-                de_bounds_log = list(
-                    zip(
-                        self.to_scale([p.lower_bound for p in self.parameters]),
-                        self.to_scale([p.upper_bound for p in self.parameters]),
-                        strict=True,
-                    )
-                )
-                if population is not None:
-                    self._population_arguments(population, kwargs)
-                if kwargs.get("polish") == LEAST_SQUARES_POLISH:
-                    kwargs["polish"] = self._least_squares_polish
-                opt_result = scipy.optimize.differential_evolution(
-                    func=self.cost_least_square, bounds=de_bounds_log, **kwargs
-                )
-                opt_result.cost = self._validate_optimum(opt_result)
-            except PoolError as err:
-                logger.error(
-                    "%s: the workers of the population failed, the run keeps the "
-                    "best parameters it reached: %s",
-                    self.opid,
-                    err,
-                )
-                opt_result = self._interrupted_result(err, x0log)
-            except (RuntimeError, FitTimeout) as err:
-                logger.error(
-                    "%s in ODE integration (optimize) for '%s = %s': \n%s",
-                    type(err).__name__,
-                    self.pids,
-                    x0,
-                    err,
-                )
-                opt_result = self._interrupted_result(err, x0log)
-            te = time.time()
-            opt_result.x0 = x0  # store start value
-            opt_result.duration = te - ts
-            if opt_result.x is not None:
-                opt_result.x = self.from_scale(opt_result.x)
-            return minimal_result(opt_result), list(self._trajectory)
-
-        raise ValueError(f"optimizer is not supported: {algorithm}")
+        defaults = dict(OPTIMIZER_DEFAULTS[algorithm])
+        if algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
+            defaults["max_nfev"] = 100 * len(self.parameters)
+        return {**defaults, **self.optimizer_arguments(algorithm, kwargs)}
 
     def predictions(
         self,
@@ -3494,21 +3125,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         """Get `<experiment>.<mapping>` of a fit mapping."""
         return f"{self.experiment_keys[k]}.{self.mapping_keys[k]}"
 
-    def _interrupted_result(
-        self, err: Exception, x0log: np.ndarray | None
-    ) -> RuntimeErrorOptimizeResult:
-        """Get the result of a run which did not finish.
-
-        The best parameters the optimizer reached are kept, so a run which ran
-        out of time still contributes what it found.
-        """
-        best = self._best
-        return RuntimeErrorOptimizeResult(
-            x=self.to_scale(best[0]) if best is not None else x0log,
-            cost=best[1] if best is not None else np.inf,
-            message=f"{type(err).__name__}: {err}",
-        )
-
     def cost_least_square(self, xlog: np.ndarray) -> float:
         """Get the cost of parameters, `0.5 * sum(r**2)` of the residuals.
 
@@ -3556,12 +3172,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         return self.prior.log_density(np.asarray(x, dtype=float))
 
     def evaluate_cost(self, xlog: np.ndarray) -> float:
-        """Get the cost of parameters without recording it, `cost_least_square`.
-
-        This is what a worker evaluates for a member of the population of
-        differential evolution, the run in the parent records the cost, see
-        `_population_map`. The trajectory and the best parameters of the
-        problem are left as they are.
+        """Get the cost of parameters, `cost_least_square`, of one evaluation.
 
         Args:
             xlog: the parameters in the space the optimizer searches.
@@ -3572,12 +3183,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         return self.evaluate_residuals(xlog)[1]
 
     def evaluate_residuals(self, xlog: np.ndarray) -> tuple[np.ndarray, float]:
-        """Get the residuals and the cost of parameters without recording them.
-
-        This is what a worker evaluates for a point of the jacobian of a least
-        squares run, the run in the parent records the cost, see
-        `jacobian_map`. The trajectory and the best parameters of the problem
-        are left as they are.
+        """Get the residuals and the cost of parameters, one evaluation.
 
         Args:
             xlog: the parameters in the space the optimizer searches.
@@ -3595,9 +3201,7 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         What `evaluate_residuals` is for one vector: the vectors of a batch
         are one batch of sbmlsim-core, which runs their simulations on its
-        threads (`sbmlsim.fit.core_problem.threads`). The points of the
-        jacobian of a step of a least squares run are such a batch, see
-        `sbmlsim.fit.runner.JacobianPool`.
+        threads (`sbmlsim.fit.core_problem.threads`).
 
         The value of a vector is the one of its own evaluation: the engine
         holds no state between two requests and every thread simulates on an
@@ -3619,9 +3223,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         self, vectors: Sequence[np.ndarray], threads: int | None = None
     ) -> list[float]:
         """Get the cost of a batch of parameter vectors, see `evaluate_residuals_many`.
-
-        The members of a population of differential evolution are such a
-        batch, see `sbmlsim.fit.runner.PopulationPool`.
 
         Args:
             vectors: the parameter vectors in the space the optimizer
@@ -3662,221 +3263,25 @@ class OptimizationProblem(ObjectJSONEncoder):
             for residuals, failed in evaluated
         ]
 
-    def _record(self, x: np.ndarray, cost: float) -> None:
-        """Record the cost of an evaluation and keep the best parameters.
+    @property
+    def document(self) -> dict[str, Any]:
+        """Get the document `fitproblem/1` of the initialized problem.
 
-        Args:
-            x: the parameters in the units of the parameters.
-            cost: the cost of the evaluation; a cost which is not finite is
-                recorded as infinite, the cost of a failed simulation.
+        Built once by `initialize` (`sbmlsim.fit.problem_contract.fit_problem`),
+        the document every problem of sbmlsim-core of the problem is built
+        from: the one of the evaluations (`core`), the ones of a fit
+        (`_fit_handle`), the request of the profiles of the engine and the
+        likelihood of a problem of least squares. A copy is changed, never
+        the document.
+
+        Raises:
+            ValueError: if the problem is not initialized.
         """
-        if not np.isfinite(cost):
-            cost = float("inf")
-        self._trajectory.append(cost)
-        if np.isfinite(cost) and (self._best is None or cost < self._best[1]):
-            # the parameters of the best step, kept for a run which is
-            # interrupted; storing them for every step is what a trajectory
-            # used to do and no report reads them
-            self._best = (np.array(x, dtype=float), cost)
-
-    def _check_deadline(self) -> None:
-        """Raise `FitTimeout` if the budget of the run is spent."""
-        if self._deadline is not None and time.monotonic() > self._deadline:
-            raise FitTimeout(
-                f"'{self.opid}': the optimization did not finish in its budget."
+        if self._document is None:
+            raise ValueError(
+                f"OptimizationProblem '{self.opid}' must be initialized first."
             )
-
-    def _population_arguments(
-        self, population: PopulationEvaluator, kwargs: dict[str, Any]
-    ) -> None:
-        """Set the arguments of differential evolution for a population evaluator.
-
-        The map of the evaluator is the `workers` of scipy, which evaluates the
-        members of every generation. The polishing by L-BFGS-B, scipy's with
-        `polish=True` without constraints, gets the map as the `workers` of
-        its finite differences, so the points of a gradient are evaluated
-        together; its line search evaluates in the calling process. Both
-        evaluate the same points as a serial run, in the same order, so the
-        result does not change. The polishing by least squares, the default
-        of a fit (`LEAST_SQUARES_POLISH`), evaluates the residuals in the
-        calling process, see `_least_squares_polish`; a polishing function of
-        the caller, or with constraints, is left to scipy, which evaluates it
-        on the map one point at a time.
-
-        Args:
-            population: evaluates the costs of the members.
-            kwargs: the arguments of `scipy.optimize.differential_evolution`,
-                which are changed.
-        """
-        population_map = self._population_map(population)
-        kwargs["workers"] = population_map
-        if kwargs.get("polish", True) is True and not kwargs.get("constraints"):
-            kwargs["polish"] = functools.partial(
-                scipy.optimize.minimize,
-                method="L-BFGS-B",
-                options={"workers": population_map},
-            )
-
-    def _least_squares_polish(
-        self,
-        func: Callable[[np.ndarray], float],
-        x0: np.ndarray,
-        bounds: scipy.optimize.Bounds,
-        constraints: Any = (),
-    ) -> scipy.optimize.OptimizeResult:
-        """Polish the best member of differential evolution by least squares.
-
-        The polishing of `scipy.optimize.differential_evolution` with the
-        signature of `polish_func(func, x0, **kwds)`: a least squares
-        optimization of the residuals from the best member, with the arguments
-        of `optimizer_arguments`, in the calling process, uses the structure
-        of the cost which L-BFGS-B on the cost does not see. scipy keeps the
-        polished parameters if their cost, evaluated by `func`, is lower. With
-        constraints the polishing is scipy's, trust-constr on the cost.
-
-        Args:
-            func: the cost of differential evolution, `cost_least_square`.
-            x0: the best member, in the space of the optimizer.
-            bounds: the bounds of the parameters in that space.
-            constraints: the constraints of differential evolution.
-
-        Returns:
-            The polished parameters, their cost and the evaluations.
-        """
-        if constraints:
-            return scipy.optimize.minimize(
-                func,
-                x0,
-                method="trust-constr",
-                bounds=bounds,
-                constraints=constraints,
-            )
-        evaluations = 0
-
-        def residuals(xlog: np.ndarray) -> np.ndarray:
-            nonlocal evaluations
-            evaluations += 1
-            return self.residuals(xlog)  # ty: ignore[invalid-return-type]
-
-        result = scipy.optimize.least_squares(
-            residuals,
-            x0,
-            bounds=(bounds.lb, bounds.ub),
-            **self.optimizer_arguments(OptimizationAlgorithmType.LEAST_SQUARE, {}),
-        )
-        cost = float(func(result.x))
-        return scipy.optimize.OptimizeResult(
-            x=result.x,
-            fun=cost,
-            success=bool(result.success),
-            nfev=evaluations + 1,
-            message=result.message,
-        )
-
-    def _population_map(
-        self, population: PopulationEvaluator
-    ) -> Callable[[Any, Iterable[np.ndarray]], list[float]]:
-        """Get the map of scipy which evaluates members with a population evaluator.
-
-        The map of `scipy.optimize.differential_evolution` (its `workers`) gets
-        the objective and the members of a generation, or a step of the
-        polishing. The objective is `cost_least_square` of this problem, which
-        the evaluator evaluates instead, e.g. on the workers of a fit. The
-        costs are returned in the order of the members, so the result does not
-        depend on the order in which they finish, and recorded in that order,
-        like the evaluations of a serial run. A generation which starts after
-        the deadline of the run raises `FitTimeout`, like a serial evaluation,
-        and the evaluator gives up the members which are not evaluated at the
-        deadline; the members which were evaluated are recorded.
-
-        Args:
-            population: evaluates the costs of the members.
-
-        Returns:
-            The map, `map(func, members)` with the costs of the members.
-        """
-
-        def evaluate(func: Any, members: Iterable[np.ndarray]) -> list[float]:
-            vectors = [np.asarray(member, dtype=float) for member in members]
-            self._check_deadline()
-            costs: dict[int, float] = {}
-            try:
-                for k, cost in population(vectors, self._deadline):
-                    costs[k] = float(cost)
-            finally:
-                for k in sorted(costs):
-                    self._record(self.from_scale(vectors[k]), costs[k])
-            return [costs[k] for k in range(len(vectors))]
-
-        return evaluate
-
-    def jacobian_map(
-        self,
-        jacobian: ResidualsEvaluator,
-        embed: Callable[[np.ndarray], np.ndarray] | None = None,
-    ) -> Callable[[Any, Iterable[np.ndarray]], list[np.ndarray]]:
-        """Get the map of scipy which evaluates a jacobian with an evaluator.
-
-        The map of `scipy.optimize.least_squares` (its `workers`) gets the
-        objective and the points of the finite differences of one jacobian,
-        one point per parameter for a forward difference and two for a central
-        one. The objective is `residuals` of this problem, which the evaluator
-        evaluates instead, e.g. on the workers of a fit. The residuals come
-        back in the order of the points, which is the order scipy builds the
-        columns of the jacobian from, so the jacobian is the jacobian of a
-        serial run bitwise, and their costs are recorded in that order, like
-        the evaluations of a serial run. A jacobian which starts after the
-        deadline of the run raises `FitTimeout`, like a serial evaluation, and
-        the evaluator gives up the points which are not evaluated at the
-        deadline; the points which were evaluated are recorded.
-
-        Args:
-            jacobian: evaluates the residuals of the points.
-            embed: turns a point of the optimizer into the parameter vector of
-                the problem, for an optimization of some of the parameters,
-                e.g. a scan of a profile which fixes one of them; the points
-                are the parameters of the problem if `None`.
-
-        Returns:
-            The map, `map(fun, points)` with the residuals of the points.
-        """
-
-        def evaluate(fun: Any, points: Iterable[np.ndarray]) -> list[np.ndarray]:
-            vectors = [
-                np.asarray(point if embed is None else embed(point), dtype=float)
-                for point in points
-            ]
-            self._check_deadline()
-            values: dict[int, np.ndarray] = {}
-            costs: dict[int, float] = {}
-            try:
-                for k, (residuals, cost) in jacobian(vectors, self._deadline):
-                    values[k], costs[k] = residuals, float(cost)
-            finally:
-                for k in sorted(costs):
-                    self._record(self.from_scale(vectors[k]), costs[k])
-            return [values[k] for k in range(len(vectors))]
-
-        return evaluate
-
-    def _validate_optimum(self, result: scipy.optimize.OptimizeResult) -> float:
-        """Check the final parameters before reporting optimizer convergence.
-
-        A finite failure residual lets least squares continue, but a constant
-        penalty can satisfy its convergence criteria without a valid simulation.
-        The check runs without the deadline of the run: an optimum which the
-        optimizer reached within the timeout is no interrupted run.
-        """
-        self._deadline = None
-        cost = self.cost_least_square(np.asarray(result.x, dtype=float))
-        if not np.isfinite(cost):
-            result.success = False
-            result.status = -2
-            result.cost = float("inf")
-            result.message = (
-                "Final parameters produce a failed simulation or non-finite cost."
-            )
-        return cost
+        return self._document
 
     @property
     def core(self) -> Any:
@@ -3986,7 +3391,6 @@ class OptimizationProblem(ObjectJSONEncoder):
             ValueError: if the problem is not initialized, or the complete
                 data of a failed simulation is asked for.
         """
-        self._check_deadline()
         if complete_data:
             return self._complete_data(np.asarray(xlog, dtype=float))
         ((values, failed),) = core_call(
@@ -3997,9 +3401,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         residuals, failed = _sanitized(values, failed)
         self._last_evaluation_failed = failed
         self._cost_offset = self.core.offset
-        # the cost of the step, the trace plot is the only thing which uses it;
-        # the cost of a likelihood is the negative log-likelihood or posterior
-        self._record(self.from_scale(xlog), self._cost_of(residuals, failed))
         return residuals
 
     def _complete_data(self, xlog: np.ndarray) -> dict[str, list[Any]]:

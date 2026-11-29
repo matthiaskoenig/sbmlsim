@@ -16,7 +16,7 @@ import pytest
 
 from sbmlsim import run
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import RUN_IN_PYTHON
+from sbmlsim.fit.options import RUN_IN_PYTHON, RUN_IN_THE_ENGINE
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
 from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ProfileSpec
@@ -104,25 +104,28 @@ def test_fit_writes_the_records(fit_out: Path) -> None:
 
 
 def test_the_records_of_a_fit_say_where_its_optimizer_ran(fit_out: Path) -> None:
-    """The fit of the fixture has `max_nfev`, a gap, so python optimizes it."""
+    """A fit runs in sbmlsim-core, which its records say."""
     records = fit_out / "IV"
-    assert _json(fit_out / "summary.json")["optimizer_of"] == RUN_IN_PYTHON
-    assert _json(records / "optimization_result.json")["optimizer_of"] == RUN_IN_PYTHON
-    assert _json(records / "runs" / "IV_run_0.json")["optimizer_of"] == RUN_IN_PYTHON
-    assert _result(fit_out).optimizer_of == RUN_IN_PYTHON
+    assert _json(fit_out / "summary.json")["optimizer_of"] == RUN_IN_THE_ENGINE
+    assert (
+        _json(records / "optimization_result.json")["optimizer_of"] == RUN_IN_THE_ENGINE
+    )
+    assert (
+        _json(records / "runs" / "IV_run_0.json")["optimizer_of"] == RUN_IN_THE_ENGINE
+    )
+    assert _result(fit_out).optimizer_of == RUN_IN_THE_ENGINE
 
 
-def test_a_fit_which_must_run_in_the_engine_fails_with_its_gaps(
-    tmp_path: Path,
-) -> None:
-    """`engine_fit` requires the fit of the engine, which `max_nfev` keeps out."""
-    with pytest.raises(ValueError, match="cannot run in the engine"):
-        run.execute(
-            "fit",
-            {**FIT, "repeats": 1, "engine_fit": True},
-            tmp_path / "out",
-            workers=1,
-        )
+def test_a_fit_in_python_is_refused_by_the_plan(tmp_path: Path) -> None:
+    """`engine_fit: false` asks for the optimizer of python, which was removed."""
+    with pytest.raises(ConfigurationError, match="optimizer of python was removed"):
+        run.plan("fit", {**FIT, "repeats": 1, "engine_fit": False})
+
+
+def test_an_argument_the_engine_does_not_run_is_refused_by_the_plan() -> None:
+    """An argument of scipy which sbmlsim-core does not run is named by the plan."""
+    with pytest.raises(ConfigurationError, match="'method'"):
+        run.plan("fit", {**FIT, "optimizer": {"method": "lm"}})
 
 
 def test_fit_plan_draws_a_seed() -> None:
@@ -166,17 +169,17 @@ def test_fit_resume_runs_the_missing_repeats(
     out = tmp_path / "out"
     shutil.copytree(fit_out, out)
     (out / "IV" / "runs" / "IV_run_2.json").unlink()
-    calls: list[int] = []
-    optimize_run = OptimizationProblem.optimize_run
+    calls: list[list[int]] = []
+    optimize = OptimizationProblem.optimize
 
     def counted(self: OptimizationProblem, *args: Any, **kwargs: Any) -> Any:
-        calls.append(kwargs.get("run", -1))
-        return optimize_run(self, *args, **kwargs)
+        calls.append(list(kwargs.get("indices") or []))
+        return optimize(self, *args, **kwargs)
 
-    monkeypatch.setattr(OptimizationProblem, "optimize_run", counted)
+    monkeypatch.setattr(OptimizationProblem, "optimize", counted)
     run.execute("fit", FIT, out, workers=1, resume=True)
 
-    assert calls == [2]
+    assert calls == [[2]]
     _assert_same_fits(_result(out), _result(fit_out))
 
 
@@ -483,15 +486,21 @@ def test_fit_plan_refuses_an_unknown_sampling(sampling: Any) -> None:
 def test_an_interrupted_fit_is_interrupted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ctrl-C after some repeats finished keeps them and ends the run."""
-    optimize_run = OptimizationProblem.optimize_run
+    """Ctrl-C after some repeats finished keeps them and ends the run.
+
+    The engine reports the repeats of a fit of one thread in their order, and
+    the second one is interrupted when it is reported.
+    """
+    fit_of = OptimizationProblem._fit_of
+    reported: list[int] = []
 
     def interrupted(self: OptimizationProblem, *args: Any, **kwargs: Any) -> Any:
-        if kwargs.get("run") == 1:
+        reported.append(1)
+        if len(reported) == 2:
             raise KeyboardInterrupt
-        return optimize_run(self, *args, **kwargs)
+        return fit_of(self, *args, **kwargs)
 
-    monkeypatch.setattr(OptimizationProblem, "optimize_run", interrupted)
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", interrupted)
     out = tmp_path / "out"
     with pytest.raises(KeyboardInterrupt):
         run.execute("fit", FIT, out, workers=1)
