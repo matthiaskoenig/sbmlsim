@@ -22,6 +22,7 @@ from sbmlsim.fit.cli import (
     report_from_records,
     run_fit,
 )
+from sbmlsim.fit.core_problem import CoreProblemError
 from sbmlsim.fit.evaluation import Grouping
 from sbmlsim.fit.methods import ReportContext
 from sbmlsim.fit.objects import MappingKind
@@ -474,52 +475,23 @@ def test_the_route_parameters_of_the_example_are_versioned() -> None:
     assert {p.pid for p in versioned} == {"Ka_dis_hctz_po"}
 
 
-def test_the_route_parameters_of_the_example_leave_iv_uncovered(
+def test_the_route_parameters_of_the_example_are_refused(
     definition_hctz_pk: FitDefinition, fit_settings: FitSettings
 ) -> None:
-    """The coverage table the feature exists to produce is not empty.
+    """A parameter of a part of the data is no parameter of sbmlsim-core.
 
-    `Ka_dis_hctz_po` only applies to the oral data, so the intravenous
-    simulations must show up as a coverage gap rather than as a second,
-    unconstrained version of the parameter.
+    `Ka_dis_hctz_po` only applies to the oral data, it writes its entity in
+    the oral simulations and none in the intravenous ones, which a parameter
+    of a request of the engine cannot: the problem is refused when it is
+    initialized, naming the parameter.
     """
     from examples.hctz_fitting.fitting.parameters import PARAMETERS_BY_ROUTE
 
     definition = dataclasses.replace(definition_hctz_pk, parameters=PARAMETERS_BY_ROUTE)
     problem = definition.problem(opid="route_coverage")
-    problem.initialize(fit_settings)
-
-    mapping = problem.parameter_mapping
-    assert mapping is not None
-    (row,) = [row for row in mapping.coverage() if row.pid == "Ka_dis_hctz_po"]
-    assert 0 < row.n_covered < row.n_groups
-    assert row.uncovered_groups
-
-
-def test_a_versioned_fit_is_not_worse_than_the_shared_one(
-    definition_hctz_pk: FitDefinition, fit_settings: FitSettings
-) -> None:
-    """Estimating one entity per route can only lower the cost.
-
-    Two versions are a superset of one shared value, so the optimum of the
-    versioned problem is at most the optimum of the shared one. Both are run
-    from the values of the model, so this compares like with like.
-    """
-    from examples.hctz_fitting.fitting.parameters import PARAMETERS, PARAMETERS_BY_ROUTE
-
-    def _cost(parameters: list) -> float:
-        # a fresh problem per parameter list, not a patched one: `__init__` is
-        # what derives `pids`, `punits`, `bounds`, `x0` and `xmodel` from the
-        # parameters consistently, and patching them on a built problem leaves
-        # some of that stale
-        definition = dataclasses.replace(definition_hctz_pk, parameters=parameters)
-        problem = definition.problem(opid="cost")
+    with pytest.raises(CoreProblemError, match="Ka_dis_hctz_po") as raised:
         problem.initialize(fit_settings)
-        return problem.cost_least_square(problem.to_scale(problem.xmodel))
-
-    # at the values of the model the two are the same fit, which is the check
-    # that the versions were bound and nothing else moved
-    assert _cost(PARAMETERS_BY_ROUTE) == pytest.approx(_cost(PARAMETERS), rel=1e-6)
+    assert {code for code, _ in raised.value.gaps} == {"parameter"}
 
 
 def test_group_by_on_the_command_line(
@@ -630,14 +602,12 @@ def test_report_from_records_of_a_fit_of_some_studies(
 def test_the_definition_names_the_engine_of_its_problem(
     definition_hctz_pk: FitDefinition,
 ) -> None:
-    """A definition with an engine creates problems which optimize on it."""
+    """A fit evaluates in the engine core: a definition of another one is refused."""
     assert definition_hctz_pk.engine is None
     assert definition_hctz_pk.problem(opid="default").engine is DEFAULT_ENGINE
-    # an engine which is not the default, so the assertion is about the
-    # definition and not about the default
-    definition = dataclasses.replace(definition_hctz_pk, engine="roadrunner")
-    assert definition.engine is Engine.ROADRUNNER
-    assert definition.problem(opid="rr").engine is Engine.ROADRUNNER
+    assert dataclasses.replace(definition_hctz_pk, engine="core").engine is Engine.CORE
+    with pytest.raises(ValueError, match="engine core, not with 'roadrunner'"):
+        dataclasses.replace(definition_hctz_pk, engine="roadrunner")
 
 
 def test_the_definition_refuses_an_unknown_engine(
@@ -648,8 +618,8 @@ def test_the_definition_refuses_an_unknown_engine(
         dataclasses.replace(definition_hctz_pk, engine="nonexistent")
 
 
-def test_the_fits_of_a_project_run_on_its_engine() -> None:
-    """A definition without an engine takes the engine of the project."""
+def test_the_fits_of_a_project_run_on_the_engine_core() -> None:
+    """A fit evaluates in the engine core, whatever engine the project simulates on."""
     from sbmlsim.project import SimulatorSettings
     from tests.project_toy import PROJECT
 
@@ -657,27 +627,18 @@ def test_the_fits_of_a_project_run_on_its_engine() -> None:
     assert base
     assert {d.problem(opid="x").engine for d in base.values()} == {DEFAULT_ENGINE}
 
-    # an engine which is not the default, so the project and not the default
-    # is what reaches the definitions
     project = PROJECT.replace(simulator=SimulatorSettings(engine="roadrunner"))
     definitions = project.load_fit_definitions()
-    assert {d.problem(opid="x").engine for d in definitions.values()} == {
-        Engine.ROADRUNNER
-    }
+    assert {d.problem(opid="x").engine for d in definitions.values()} == {Engine.CORE}
 
 
-def test_the_engine_of_a_definition_wins_over_the_one_of_the_project() -> None:
-    """The engine a definition states is kept by the project."""
-    from sbmlsim.project import SimulatorSettings
+def test_a_definition_of_another_engine_is_refused() -> None:
+    """The engine a definition states is the engine core or refused."""
     from tests.project_toy import PROJECT
 
-    stated = {
-        subset: dataclasses.replace(definition, engine=Engine.COPASI)
-        for subset, definition in PROJECT.load_fit_definitions().items()
-    }
-    project = PROJECT.replace(fits=stated, simulator=SimulatorSettings(engine="core"))
-    definitions = project.load_fit_definitions()
-    assert {d.problem(opid="x").engine for d in definitions.values()} == {Engine.COPASI}
+    for definition in PROJECT.load_fit_definitions().values():
+        with pytest.raises(ValueError, match="engine core, not with 'copasi'"):
+            dataclasses.replace(definition, engine=Engine.COPASI)
 
 
 @pytest.mark.parametrize("n_cores", [1, 2])

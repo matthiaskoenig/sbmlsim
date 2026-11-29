@@ -597,7 +597,7 @@ def _python_simulations(
     timings["simulate"] = time.perf_counter() - start
 
     start = time.perf_counter()
-    llh = log_likelihood(problem, nominal, evaluations=evaluations)
+    llh = log_likelihood(problem, nominal)
     timings["llh"] = time.perf_counter() - start
 
     index = {key: k for k, key in enumerate(problem.mapping_keys)}

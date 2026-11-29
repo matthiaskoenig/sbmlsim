@@ -9,8 +9,6 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from sbmlsim import progress
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.fisher import (
     CENTRAL_DIFFERENCES,
@@ -19,9 +17,7 @@ from sbmlsim.fit.fisher import (
     FisherInformation,
     decomposition,
     default_step,
-    evaluator,
     fisher_information,
-    jacobian,
 )
 from sbmlsim.fit.metrics import aic, bic, bic_from_mse
 from sbmlsim.fit.optimization import OptimizationProblem
@@ -118,7 +114,7 @@ def test_the_jacobian_has_a_column_per_parameter(
     problem.initialize(fit_settings)
     x = problem.to_scale(np.asarray(problem.x0, dtype=float))
 
-    jac = jacobian(problem, x)
+    jac, _, _ = problem.jacobian(x)
     residuals = np.asarray(problem.residuals(x), dtype=float)
     assert jac.shape == (residuals.size, len(problem.pids))
     assert np.all(np.isfinite(jac))
@@ -131,37 +127,35 @@ def test_the_jacobian_has_a_column_per_parameter(
     assert sensitivity["KI__HCTZEX_k"] > 0.0
 
 
-def test_the_information_of_another_engine_takes_the_differences(
+def test_the_information_takes_the_differences_of_a_step(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """A problem of roadrunner has no sensitivities, so python differentiates (#556)."""
+    """A given step asks for the central differences of sbmlsim-core (#556)."""
     problem = op_hctz_pk
-    # the differences are the python path, which a problem of sbmlsim-core
-    # does not take: it integrates the sensitivities with its states
-    problem.engine = Engine.ROADRUNNER
     problem.initialize(fit_settings)
+    step = default_step(fit_settings.relative_tolerance)
 
-    fim = fisher_information(problem, fit_settings, problem.parameter_set_model())
+    fim = fisher_information(
+        problem, fit_settings, problem.parameter_set_model(), step=step
+    )
 
     assert fim.jacobian_of == CENTRAL_DIFFERENCES
-    assert fim.step == pytest.approx(default_step(fit_settings.relative_tolerance))
+    assert fim.step == pytest.approx(step)
 
 
-def test_the_sensitivities_of_the_engine_can_be_required(
+def test_the_jacobian_of_python_is_refused(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """A required jacobian of the engine names what keeps the problem from it."""
+    """The central differences of python were removed: `False` is refused."""
     problem = op_hctz_pk
-    # a problem of another engine than the core, so there is a gap to name
-    problem.engine = Engine.ROADRUNNER
     problem.initialize(fit_settings)
 
-    with pytest.raises(ValueError, match="engine: the problem simulates with"):
+    with pytest.raises(ValueError, match="central differences of python were removed"):
         fisher_information(
             problem,
             fit_settings,
             problem.parameter_set_model(),
-            engine_jacobian=True,
+            engine_jacobian=False,
         )
 
 
@@ -173,8 +167,8 @@ def test_the_fisher_information_of_the_example(
     The problem runs on `sbmlsim.engine.DEFAULT_ENGINE`, sbmlsim-core,
     which integrates the forward sensitivities of the residuals with their
     states: they are the jacobian of the information, exactly and without a
-    step, where the central differences of python take a step of the noise of
-    the integrator (`test_the_information_of_another_engine_takes_the_differences`).
+    step, where the central differences take a step of the noise of the
+    integrator (`test_the_information_takes_the_differences_of_a_step`).
     """
     problem = op_hctz_pk
     problem.initialize(fit_settings)
@@ -363,82 +357,6 @@ def test_the_step_balances_the_noise_of_the_integrator() -> None:
     """A central difference divides the noise of the integrator by its step."""
     assert default_step(1e-6) == pytest.approx(1e-2)
     assert default_step(1e-9) == pytest.approx(1e-3)
-
-
-def test_the_jacobian_on_workers_is_the_jacobian_of_this_process(
-    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """The points of a jacobian on a pool give the values of this process.
-
-    The two points of every parameter are independent, so they are evaluated
-    on the workers of a fit; the step of a point is the same either way, so
-    the jacobian is the same bitwise.
-    """
-    problem = op_hctz_iv
-    problem.initialize(fit_settings)
-    x = problem.to_scale(np.asarray(problem.x0, dtype=float))
-
-    serial = jacobian(problem, x)
-    with evaluator(problem, fit_settings, n_cores=2) as evaluate:
-        assert evaluate is not None
-        on_workers = jacobian(problem, x, evaluate=evaluate)
-    assert np.array_equal(serial, on_workers)
-
-
-def test_the_jacobian_of_the_engine_core_is_one_batch_in_this_process(
-    op_hctz_iv: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The points of a jacobian of sbmlsim-core run on threads of this process.
-
-    The engine simulates them at once, so the cores of the jacobian are its
-    threads, and no worker is started and initialized for one batch
-    (sbmlsim#664); the jacobian is the one of the serial evaluation.
-    """
-    from sbmlsim.fit import runner
-
-    problem = OptimizationProblem(
-        opid=op_hctz_iv.opid,
-        mapping_collections=op_hctz_iv.mapping_collections,
-        fit_parameters=op_hctz_iv.parameters,
-        base_path=op_hctz_iv.base_path,
-        data_path=op_hctz_iv.data_path,
-        engine=Engine.CORE,
-    )
-    problem.initialize(fit_settings)
-    x = problem.to_scale(np.asarray(problem.x0, dtype=float))
-    serial = jacobian(problem, x)
-    sized: list[tuple[int, int]] = []
-    real = runner.worker_pool
-
-    def worker_pool(problem: Any, settings: Any, n_cores: int, threads: int = 1) -> Any:
-        sized.append((n_cores, threads))
-        return real(problem, settings, n_cores, threads)
-
-    monkeypatch.setattr(runner, "worker_pool", worker_pool)
-    with evaluator(problem, fit_settings, n_cores=2) as evaluate:
-        assert evaluate is not None
-        batched = jacobian(problem, x, evaluate=evaluate)
-
-    assert sized == []
-    assert np.array_equal(serial, batched)
-
-
-def test_the_points_of_a_jacobian_report_their_progress(
-    recorder, op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """The points of a jacobian in this process are the steps of an activity."""
-    problem = op_hctz_iv
-    problem.initialize(fit_settings)
-    x = problem.to_scale(np.asarray(problem.x0, dtype=float))
-
-    with progress.reporter(recorder):
-        jacobian(problem, x)
-    jacobians = [event for event in recorder.events if event.kind == "jacobian"]
-    assert jacobians[0].total == 2 * len(problem.pids)
-    assert jacobians[0].label == "Fisher information"
-    assert jacobians[-1].completed == 2 * len(problem.pids)
 
 
 def _information(matrix: np.ndarray) -> FisherInformation:

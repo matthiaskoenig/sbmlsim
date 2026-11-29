@@ -204,11 +204,12 @@ def test_the_priors_and_their_correlation(tmp_path: Path) -> None:
 
 
 def test_a_problem_with_a_gap_has_a_document(tmp_path: Path) -> None:
-    """A gap of the engine is no gap of the document, which carries the problem."""
-    from sbmlsim.fit.fit_core import gaps_of
+    """A gap of sbmlsim 0.57 is no gap of the document, which carries the problem.
 
+    The change of a formula which is no linear form, `Aurine * Aurine`, was
+    fitted in python, and sbmlsim-core evaluates it from the document.
+    """
     problem = _initialized("gap_change_value", tmp_path)
-    assert [gap.code for gap in gaps_of(problem)] == ["change_value"]
 
     document = fit_problem(problem)
 
@@ -223,20 +224,17 @@ def test_a_problem_which_is_not_initialized_has_no_document(
         fit_problem(op_hctz_pk)
 
 
-def test_a_problem_of_another_engine_has_no_document() -> None:
-    """The settings of `scan/1` are the ones of the engine core."""
+def test_a_problem_of_another_engine_is_refused() -> None:
+    """A fit evaluates in the engine core, which the document is a problem of."""
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
     definition = FIT_DEFINITIONS["DECAY"]
-    problem = OptimizationProblem(
-        "roadrunner",
-        definition.collections(),
-        definition.parameters,
-        base_path=definition.base_path,
-        data_path=definition.data_path,
-        engine=Engine.ROADRUNNER,
-    )
-    problem.initialize(FitSettings())
-
     with pytest.raises(ValueError, match="engine core"):
-        fit_problem(problem)
+        OptimizationProblem(
+            "roadrunner",
+            definition.collections(),
+            definition.parameters,
+            base_path=definition.base_path,
+            data_path=definition.data_path,
+            engine=Engine.ROADRUNNER,
+        )

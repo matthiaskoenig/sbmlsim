@@ -1,0 +1,181 @@
+"""The problem of a fit in sbmlsim-core, built once from its document.
+
+Every evaluation of an `OptimizationProblem` runs in sbmlsim-core, on the
+problem `initialize` builds from the document `fitproblem/1` of the problem
+(`sbmlsim.fit.core_problem`): a fit evaluates in the engine core only, a
+problem the engine does not fit is refused when it is initialized, and the
+derived values of the hybridizations are answered by the host.
+"""
+
+import pickle
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from sbmlsim.engine import Engine
+from sbmlsim.fit import FitSettings
+from sbmlsim.fit.core_problem import CoreProblemError, derive_of, observe_of
+from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.simulator import Simulator
+from tests.fit.core_studies import mapping_weighting, zero_problem
+from tests.fit.hooks import Squared, derived_answers
+from tests.project_toy.fitting import FIT_DEFINITIONS
+
+
+def _toy(**kwargs: object) -> OptimizationProblem:
+    """Get the problem of the decay of the toy project."""
+    definition = FIT_DEFINITIONS["DECAY"]
+    return OptimizationProblem(
+        "decay",
+        definition.collections(),
+        definition.parameters,
+        base_path=definition.base_path,
+        data_path=definition.data_path,
+        **kwargs,  # ty: ignore[invalid-argument-type]
+    )
+
+
+@pytest.mark.parametrize("engine", [Engine.ROADRUNNER, "copasi", "amici"])
+def test_a_problem_of_another_engine_is_refused(engine: Engine | str) -> None:
+    """A fit evaluates in the engine core, naming the engine it was given."""
+    with pytest.raises(ValueError, match="evaluates in the engine core, not with"):
+        _toy(engine=engine)
+
+
+def test_a_simulator_of_another_engine_is_refused() -> None:
+    """The simulator of the experiments of a fit is one of the engine core."""
+    problem = _toy()
+    problem.initialize(FitSettings())
+
+    problem.set_simulator(Simulator(n_workers=1, engine=Engine.CORE))
+    with pytest.raises(ValueError, match="not with 'roadrunner'"):
+        problem.set_simulator(Simulator(n_workers=1, engine=Engine.ROADRUNNER))
+    simulator = problem.runner_initialized.simulator
+    assert simulator is not None
+    assert simulator.engine is Engine.CORE
+
+
+def test_a_problem_the_engine_does_not_fit_is_refused_when_it_is_initialized(
+    tmp_path: Path,
+) -> None:
+    """The refusal names the gaps and keeps the document and the resolved problem."""
+    problem = zero_problem(tmp_path, "fm_urine", weights=float("inf"))
+
+    with pytest.raises(CoreProblemError) as raised:
+        problem.initialize(mapping_weighting())
+
+    refusal = raised.value
+    assert refusal.kind == "gap"
+    assert [code for code, _ in refusal.gaps] == ["weights"]
+    assert "'inf'" in str(refusal)
+    assert refusal.document is not None
+    assert refusal.document["contract"] == "fitproblem/1"
+    assert refusal.problem is not None
+    assert not problem.is_initialized
+
+
+def test_the_problem_of_the_engine_is_built_by_initialize() -> None:
+    """`core` is the problem of sbmlsim-core, which a pickled problem builds again."""
+    problem = _toy()
+    with pytest.raises(ValueError, match="must be initialized"):
+        _ = problem.core
+    problem.initialize(FitSettings())
+    x = problem.to_scale(problem.xmodel)
+    residuals = np.asarray(problem.residuals(x))
+    assert problem.core.n_residuals == residuals.size
+
+    restored = pickle.loads(pickle.dumps(problem))
+    assert restored._core is None
+    restored.initialize(FitSettings())
+    np.testing.assert_array_equal(np.asarray(restored.residuals(x)), residuals)
+
+
+def test_a_problem_without_hosts_asks_none() -> None:
+    """A problem without `Custom` observables and hybridizations answers nothing."""
+    problem = _toy()
+    problem.initialize(FitSettings())
+
+    assert observe_of(problem) is None
+    assert derive_of(problem) is None
+
+
+def test_the_complete_data_has_every_mapping() -> None:
+    """The complete data of an evaluation has a value of every key per mapping."""
+    problem = _toy()
+    problem.initialize(FitSettings())
+
+    data = problem.residuals(problem.to_scale(problem.xmodel), complete_data=True)
+
+    assert isinstance(data, dict)
+    n = len(problem.mapping_keys)
+    assert set(data) == {
+        "x_obs",
+        "y_obs",
+        "y_obsip",
+        "residuals",
+        "weights_curve",
+        "residuals_weighted",
+        "res_abs",
+        "res_norm",
+        "cost",
+    }
+    assert all(len(values) == n for values in data.values())
+    for k in range(n):
+        assert len(data["y_obsip"][k]) == len(problem.y_references[k])
+    # the curve of a report is the output of the simulation, not the data
+    assert len(data["x_obs"][0]) > len(problem.x_references[0])
+
+
+def _derived(tmp_path: Path) -> OptimizationProblem:
+    """Get the problem whose rate is a function of python of an external parameter."""
+    from scripts import fit_fixtures
+
+    case = next(c for c in fit_fixtures.CASES if c.name == "gap_derived")
+    problem, settings = case.build(tmp_path)
+    problem.initialize(settings)
+    return problem
+
+
+def test_the_derived_values_are_answered_by_the_host(tmp_path: Path) -> None:
+    """The engine asks the hook for the rate, which reads the external parameter."""
+    problem = _derived(tmp_path)
+    (hook,) = problem.hybridizations
+    assert isinstance(hook, Squared)
+    theta = 1.3
+
+    asked = derived_answers(problem, np.array([theta]))
+
+    assert asked
+    for point in asked:
+        assert point["values"][hook.factor] == pytest.approx(theta)
+        assert set(point["derived"]) == set(hook.targets())
+
+
+def test_a_problem_of_derived_values_has_the_differences_as_its_jacobian(
+    tmp_path: Path,
+) -> None:
+    """The sensitivities of a host are no derivatives: they are refused by name."""
+    problem = _derived(tmp_path)
+    x = problem.to_scale(problem.xmodel)
+
+    assert "the host derives" in (problem.refused_jacobian or "")
+    jacobian, of, step = problem.jacobian(x)
+    assert of == "central_differences"
+    assert step > 0.0
+    assert jacobian.shape == (len(problem.y_references[0]), 1)
+    with pytest.raises(ValueError, match="the host derives"):
+        problem.jacobian(x, of="sensitivities")
+
+
+def test_the_optimizer_jacobian_is_one_of_the_whole_vector() -> None:
+    """The jacobian an optimizer steps with has a row per residual."""
+    problem = _toy()
+    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LOG10))
+    x = problem.to_scale(problem.xmodel)
+
+    jacobian = problem.optimizer_jacobian(x)
+
+    assert jacobian.shape == (len(problem.residuals(x)), len(problem.pids))
+    assert np.all(np.isfinite(jacobian))

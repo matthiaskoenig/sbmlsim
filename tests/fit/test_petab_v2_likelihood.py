@@ -11,11 +11,11 @@ from scipy import stats
 
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import FitDefinition
-from sbmlsim.fit.fisher import jacobian
 from sbmlsim.fit.objects import NoiseDistribution, NoiseModel, NoiseParameter
-from sbmlsim.fit.optimization import MappingEvaluation, OptimizationProblem
+from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType, ResidualType
 from sbmlsim.fit.parameters import ParameterSet
+from sbmlsim.fit.petab_v2 import likelihood
 from sbmlsim.fit.petab_v2.likelihood import (
     chi2,
     default_noise_model,
@@ -497,7 +497,10 @@ def test_gradient_of_a_unit_noise_is_the_gradient_of_the_cost(
     x = nominal.x(problem.pids)
 
     residuals = np.asarray(problem.residuals(problem.to_scale(x)), dtype=float)
-    expected = -jacobian(problem, problem.to_scale(x)).T @ residuals
+    jacobian, _, _ = problem.jacobian(
+        problem.to_scale(x), step=1e-6, of="central_differences"
+    )
+    expected = -jacobian.T @ residuals
 
     grad = gradient(problem, nominal)
     assert list(grad.index) == problem.pids
@@ -577,7 +580,7 @@ def test_log_likelihood_of_a_log_distribution_requires_positive_data(
     problem.noise_models[k] = NoiseModel(
         formula="0.5", distribution=NoiseDistribution.LOG_NORMAL
     )
-    with pytest.raises(ValueError, match="positive") as excinfo:
+    with pytest.raises(ValueError, match="logarithmic density") as excinfo:
         log_likelihood(problem)
     assert problem.mapping_keys[k] in str(excinfo.value)
 
@@ -585,34 +588,42 @@ def test_log_likelihood_of_a_log_distribution_requires_positive_data(
 def test_gradient_of_a_failed_simulation_raises(
     op_unit_noise: OptimizationProblem, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A step which the model cannot simulate is an error and not a `nan`."""
+    """A step which the model cannot simulate is an error and not a `nan`.
 
-    def fail(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("CVODE failed")
+    A failed simulation of sbmlsim-core has an infinite cost, which the
+    log-likelihood refuses, naming the parameters it failed at.
+    """
+    twin = likelihood._twin
 
-    monkeypatch.setattr("sbmlsim.fit.optimization.execute_plan", fail)
+    class Failing:
+        """The problem of the likelihood of a simulation which fails."""
+
+        def cost(self, x: object) -> float:
+            return float("inf")
+
+    def failing(problem: OptimizationProblem, pset: ParameterSet) -> tuple:
+        return Failing(), twin(problem, pset)[1]
+
+    monkeypatch.setattr(likelihood, "_twin", failing)
     with pytest.raises(ValueError, match="failed") as excinfo:
         gradient(op_unit_noise)
-    # the first mapping which is simulated, at the values of every parameter
-    k = op_unit_noise.training_indices[0]
-    assert op_unit_noise.mapping_keys[k] in str(excinfo.value)
     assert all(pid in str(excinfo.value) for pid in op_unit_noise.pids)
 
 
 def _record_predictions(
     problem: OptimizationProblem, monkeypatch: pytest.MonkeyPatch
 ) -> list[np.ndarray]:
-    """Record the parameters every simulation of the problem is run at."""
+    """Record the parameters every log-likelihood of the gradient is evaluated at."""
     evaluated: list[np.ndarray] = []
-    evaluations = problem.evaluations
+    log_likelihood_of = likelihood.log_likelihood
 
-    def record(
-        x: np.ndarray, indices: list[int] | None = None
-    ) -> dict[int, MappingEvaluation]:
-        evaluated.append(np.asarray(x, dtype=float).copy())
-        return evaluations(x, indices=indices)
+    def record(at: OptimizationProblem, parameters: ParameterSet) -> float:
+        evaluated.append(
+            np.asarray(at.bind_parameter_set(parameters).x(at.pids), dtype=float)
+        )
+        return log_likelihood_of(at, parameters)
 
-    monkeypatch.setattr(problem, "evaluations", record)
+    monkeypatch.setattr(likelihood, "log_likelihood", record)
     return evaluated
 
 
@@ -777,7 +788,14 @@ def test_the_gradient_of_the_fourth_order(op_unit_noise: OptimizationProblem) ->
     second = gradient(problem)
     fourth = gradient(problem, order=4)
     assert list(fourth.index) == problem.pids
-    np.testing.assert_allclose(fourth.to_numpy(), second.to_numpy(), rtol=1e-3)
+    # a difference of two log-likelihoods has the rounding error of their size,
+    # which is not relative to a small derivative
+    np.testing.assert_allclose(
+        fourth.to_numpy(),
+        second.to_numpy(),
+        rtol=1e-3,
+        atol=1e-6 * float(np.max(np.abs(second.to_numpy()))),
+    )
     with pytest.raises(ValueError, match=r"order of the difference is one of \(2, 4\)"):
         gradient(problem, order=3)
 
@@ -932,21 +950,3 @@ def test_the_secant_warns(caplog: pytest.LogCaptureFixture) -> None:
     assert [p for p, _ in points] == [0.0, 1.0]
     assert "'p1'" in caplog.text
     assert "secant" in caplog.text
-
-
-def test_log_likelihood_of_given_evaluations(
-    op_unit_noise: OptimizationProblem, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The evaluations of the problem are not simulated again."""
-    problem = op_unit_noise
-    nominal = nominal_parameters(problem)
-    evaluations = problem.evaluations(nominal.x(problem.pids))
-    llh = log_likelihood(problem, nominal)
-    value = chi2(problem, nominal)
-
-    def no_simulation(*args: object, **kwargs: object) -> None:
-        raise AssertionError("the problem is simulated again")
-
-    monkeypatch.setattr(problem, "evaluations", no_simulation)
-    assert log_likelihood(problem, nominal, evaluations=evaluations) == llh
-    assert chi2(problem, nominal, evaluations=evaluations) == value

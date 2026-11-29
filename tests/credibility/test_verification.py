@@ -476,6 +476,7 @@ def test_an_alternative_is_the_problem_initialized_with_its_settings(
     checks evaluated them before they evaluated the problem of the report
     within `OptimizationProblem.integrating`; the report evaluates as before.
     """
+    from sbmlsim.fit.core_problem import document_problem
     from sbmlsim.fit.report import FitReport, evaluate_metrics
 
     fits = evaluate_fits(credibility_project)
@@ -491,6 +492,9 @@ def test_an_alternative_is_the_problem_initialized_with_its_settings(
     if check == INTEGRATOR:
         for model in {id(m): m for m in fresh.problem.models}.values():
             model.set_integrator_settings(maximum_bdf_order=SECOND_METHOD_ORDER)
+        # the problem of sbmlsim-core is built from the document of the
+        # settings of the models, which `initialize` read before the method
+        fresh.problem._core = document_problem(fresh.problem)
     expected = fresh.metrics(fresh.reference_set).datapoints_df()
 
     points = _alternative_points(report, check, TIGHTENING)

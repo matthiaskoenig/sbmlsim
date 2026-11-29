@@ -8,6 +8,7 @@ import it when they unpickle the problem.
 
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -115,3 +116,43 @@ class Squared(Scaling):
         self.calls.append(condition)
         variables = {**self.constants, **values}
         return {self.target: variables[self.factor] ** 2 * variables[self.target]}
+
+
+def derived_answers(problem: Any, x: Any) -> list[dict[str, Any]]:
+    """Get what the hooks of a problem answer sbmlsim-core for the parameters.
+
+    The problem of the engine of the document of the problem with a host which
+    records every point the engine asks for in an evaluation of the residuals
+    at `x`, in the units of the parameters: its group, its condition, what it
+    sets before the initialization and the derived values the hooks answer.
+    """
+    from sbmlsim.engine import core_module
+    from sbmlsim.fit import core_problem
+    from sbmlsim.fit.problem_contract import fit_problem
+
+    derive = core_problem.derive_of(problem)
+    assert derive is not None
+    asked: list[dict[str, Any]] = []
+
+    def recording(question: dict[str, Any]) -> Mapping[str, Any]:
+        answer = derive(question)
+        for point, values in zip(question["points"], answer["values"], strict=True):
+            asked.append(
+                {
+                    "group": point["group"],
+                    "condition": point["condition"],
+                    "values": dict(point["values"]),
+                    "derived": dict(zip(point["targets"], values, strict=True)),
+                }
+            )
+        return answer
+
+    handle = core_module("fitproblem").document_problem(
+        fit_problem(problem),
+        core_problem.model_sources(problem),
+        threads=1,
+        derive=recording,
+    )
+    asked.clear()
+    handle.residuals(list(problem.to_scale(x)))
+    return asked

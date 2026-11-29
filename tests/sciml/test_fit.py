@@ -29,15 +29,26 @@ from sbmlsim.sciml import (
     nominal_parameters,
 )
 from sbmlsim.sciml.hybridization import ALL_CONDITIONS
+from tests.fit.hooks import derived_answers
 from tests.sciml.experiment import LotkaVolterra, collections
 from tests.sciml.hybrid import MODEL_PATH, feed_forward, two_inputs
 
 
 def _changes(problem: OptimizationProblem, k: int) -> dict[str, float]:
-    """Get the values the simulation of a fit mapping starts with at `x0`."""
+    """Get the values the simulation of a fit mapping starts with at `x0`.
+
+    What its condition sets before the initialization and the derived values
+    of the hybridizations, as sbmlsim-core asks for them; a parameter of the
+    fit which is no entity of the model is none of them.
+    """
     group = next(g for g, ks in enumerate(problem.mapping_groups) if k in ks)
-    plan = problem.evaluated_plan(group, np.asarray(problem.x0, dtype=float))
-    return {a.target: float(a.value) for a in plan.preinit if a.value is not None}
+    external = {p.pid for p in problem.parameters if p.is_external}
+    values: dict[str, float] = {}
+    for point in derived_answers(problem, np.asarray(problem.x0, dtype=float)):
+        if point["group"] == group:
+            values.update(point["values"])
+            values.update(point["derived"])
+    return {key: value for key, value in values.items() if key not in external}
 
 
 PRE = NetworkPattern.PRE_INITIALIZATION
@@ -357,13 +368,14 @@ def test_a_compiled_model_with_other_values_than_the_network(
     )
     frozen = set(network.parameter_ids()) - {p.pid for p in elements}
     problem = _problem([_rhs(changed, frozen=frozen)], elements, experiment=Compiled)
-    problem.initialize(SETTINGS)
+    # sbmlsim-core asks the hybridization for the start of the fit when the
+    # problem is initialized
     with pytest.raises(
         ValueError,
         match=r"Network 'net1': the model carries other values of the frozen "
         r"elements \['net1__layer1__bias__0', .*compile the network again",
     ):
-        problem.residuals(np.asarray(problem.x0, dtype=float))
+        problem.initialize(SETTINGS)
 
     # the network which was compiled runs
     same = _problem([_rhs(network, frozen=frozen)], elements, experiment=Compiled)

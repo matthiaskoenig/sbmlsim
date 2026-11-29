@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
+from sbmlsim.engine import DEFAULT_ENGINE
 from sbmlsim.fit import methods
 from sbmlsim.fit.derived import HookSummary
 from sbmlsim.fit.fisher import DEFAULT_STEP, FisherInformation
@@ -167,14 +167,7 @@ def test_text_follows_the_settings(fitted: Fitted) -> None:
     assert "seed 1234" in html
 
 
-def test_only_what_the_fit_used(
-    fitted: Fitted, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    problem, _ = fitted
-    # the variable step size is a setting of libRoadRunner, which the text
-    # names only for a problem of that engine; the problem is the one of the
-    # session, so monkeypatch puts its engine back
-    monkeypatch.setattr(problem, "engine", Engine.ROADRUNNER)
+def test_only_what_the_fit_used(fitted: Fitted) -> None:
     html = _html(_section(fitted, FitSettings()))
     assert "standard least squares problem" in html
     assert "coefficient of variation" not in html
@@ -206,7 +199,9 @@ def test_only_what_the_fit_used(
     assert "first data point" in html
     assert "weight 0" in html
     assert "natural log space" in html
-    assert "without the variable step size" in html
+    # the variable step size is a setting of libRoadRunner, which no problem
+    # of the engine core simulates with
+    assert "variable step size" not in html
     assert "1 state of its own" in html
     assert "state after the change" in html
 

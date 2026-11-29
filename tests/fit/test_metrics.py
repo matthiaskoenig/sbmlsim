@@ -34,7 +34,7 @@ def test_metrics_report_simulates_once_and_tracks_changed_parameters(
     op_hctz_pk.initialize(fit_settings)
     metrics = FitMetrics(op_hctz_pk, op_hctz_pk.parameter_set_model())
     with patch.object(
-        op_hctz_pk, "_simulate_groups", wraps=op_hctz_pk._simulate_groups
+        op_hctz_pk, "_complete_data", wraps=op_hctz_pk._complete_data
     ) as simulations:
         original = metrics.report()
         assert simulations.call_count == 1

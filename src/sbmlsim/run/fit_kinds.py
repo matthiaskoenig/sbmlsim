@@ -153,10 +153,10 @@ class JacobianSpec(Spec):
     Attributes:
         engine_jacobian: whether the jacobian is the forward sensitivities of
             sbmlsim-core (`sbmlsim.fit.fisher.fisher_information`): without it
-            the sensitivities are taken where the problem has no gap of a
-            jacobian and the central differences of python otherwise, `true`
-            requires them and fails naming the gaps, `false` takes the
-            differences.
+            the sensitivities are taken where the problem has them and the
+            central differences of sbmlsim-core otherwise, `true` requires
+            them and fails naming why the problem has none, `false` is
+            refused, the central differences of python were removed.
     """
 
     engine_jacobian: bool | None = None

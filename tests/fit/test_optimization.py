@@ -17,7 +17,6 @@ import scipy
 from pint.errors import UndefinedUnitError
 
 from sbmlsim.data import DataSet
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings, MappingKind
 from sbmlsim.fit.cli import FitDefinition
 from sbmlsim.fit.optimization import (
@@ -202,7 +201,11 @@ def test_zero_mean_normalized_data_is_rejected(tmp_path: Path) -> None:
 
 
 def test_zero_mean_data_which_is_not_fitted_is_accepted(tmp_path: Path) -> None:
-    """Only the training data enters the cost, validation data may have a zero mean."""
+    """Only the training data enters the cost, validation data may have a zero mean.
+
+    The normalized residuals of such data have no standard deviation, which
+    sbmlsim-core refuses for the evaluation of every mapping, naming it.
+    """
     problem = OptimizationProblem(
         "zero_validation",
         [
@@ -227,9 +230,8 @@ def test_zero_mean_data_which_is_not_fitted_is_accepted(tmp_path: Path) -> None:
     assert problem.cost_least_square(np.array([TRUE_V])) == pytest.approx(
         0.0, abs=1e-12
     )
-    data = problem.residuals(np.array([TRUE_V]), complete_data=True)
-    assert isinstance(data, dict)
-    assert np.isnan(data["residuals"][1]).all()
+    with pytest.raises(ValueError, match="standard deviation 0"):
+        problem.residuals(np.array([TRUE_V]), complete_data=True)
 
 
 @pytest.mark.parametrize("variable_step_size", [True, False])
@@ -250,20 +252,6 @@ def test_the_residuals_do_not_depend_on_earlier_evaluations(
     residuals = [np.asarray(problem.residuals(x0), dtype=float) for _ in range(3)]
     np.testing.assert_array_equal(residuals[0], residuals[1])
     np.testing.assert_array_equal(residuals[1], residuals[2])
-
-
-def test_the_initial_time_step_reaches_the_models(
-    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """The initial time step of the settings is the one of every model of a fit."""
-    problem = op_hctz_pk
-    # the integrator of an instance of roadrunner is what carries the setting;
-    # sbmlsim-core has no instance and takes it as a field of its request
-    problem.engine = Engine.ROADRUNNER
-    problem.initialize(replace(fit_settings, initial_time_step=1e-9))
-    for model in problem.models:
-        integrator = model.r_loaded.getIntegrator()
-        assert integrator.getValue("initial_time_step") == pytest.approx(1e-9)
 
 
 def test_a_parameter_whose_target_is_not_an_entity(

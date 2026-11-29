@@ -243,7 +243,7 @@ def run_core(
         points=points,
         models=models,
     )
-    observe = _observer(observables or ())
+    observe = observer(observables or ())
     with parallel.threads():
         threads = core_threads(n_workers, n_points)
         show = threads > 1 if progress is None else progress
@@ -301,12 +301,13 @@ def run_core(
     )
 
 
-def _observer(
+def observer(
     observables: Sequence[Observable],
 ) -> Callable[[dict[str, Any]], dict[str, Any]] | None:
-    """Get the `observe` of the `Custom` observables of a run, `None` without one.
+    """Get the `observe` of the `Custom` observables of a scan or of a fit.
 
-    The planner asks for them once the points of a batch ran: per point its
+    `None` without such an observable. The planner of a scan and the problem
+    of a fit (`sbmlsim.fit.core_problem`) ask for them once the points of a batch ran: per point its
     finite time points and the columns of the symbols the functions read, and
     the symbols which are a value per simulation (`scalars`). A function is
     called once per point with the time and its symbols, in their order, a

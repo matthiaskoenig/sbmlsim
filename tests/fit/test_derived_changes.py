@@ -15,21 +15,23 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitParameter, FitSettings
 from sbmlsim.fit.cli import FitDefinition, run_fit
 from sbmlsim.fit.derived import DerivedChanges
 from sbmlsim.fit.objects import EXTERNAL_PREFIX
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
-from tests.fit.hooks import FACTOR, TARGET, Scaling
+from tests.fit.hooks import FACTOR, TARGET, Scaling, derived_answers
 from tests.fit.hooks import factor_parameter as _factor
 
 
 def _preinit(problem: OptimizationProblem, k_group: int, x: np.ndarray) -> dict:
-    """Get the pre-initialization values of a group for the parameters."""
-    plan = problem.evaluated_plan(k_group, x)
-    return {a.target: a.value for a in plan.preinit}
+    """Get the derived values of a group for the parameters, as sbmlsim-core asks."""
+    derived: dict[str, float] = {}
+    for point in derived_answers(problem, x):
+        if point["group"] == k_group:
+            derived.update(point["derived"])
+    return derived
 
 
 def _problem(
@@ -44,19 +46,6 @@ def _problem(
         data_path=definition.data_path,
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
-
-
-def _roadrunner_problem(
-    definition: FitDefinition, parameters: list[FitParameter], **kwargs: object
-) -> OptimizationProblem:
-    """Build that problem on roadrunner, whatever the default engine is.
-
-    A test which reads the values of the instance of roadrunner
-    (`RoadrunnerSBMLModel.r`), which the stateless model of sbmlsim-core
-    does not have, names roadrunner here instead of relying on the default
-    engine of the package (#607).
-    """
-    return _problem(definition, parameters, engine=Engine.ROADRUNNER, **kwargs)
 
 
 def test_the_hook_is_the_protocol() -> None:
@@ -77,23 +66,21 @@ def test_an_external_parameter_writes_no_change_and_the_hook_reads_it(
 ) -> None:
     """The prediction with the factor is the prediction with the scaled entity."""
     scaling = Scaling()
-    problem = _roadrunner_problem(
-        definition_hctz_iv, [_factor(2.0)], hybridizations=[scaling]
-    )
+    problem = _problem(definition_hctz_iv, [_factor(2.0)], hybridizations=[scaling])
     problem.initialize(fit_settings)
     assert problem.pids == [FACTOR]
     assert problem.parameter_mapping_initialized.changes_for(0, [1.0]) == {}
-    nominal = float(problem.models[0].r[TARGET])
+    nominal = problem.models[0].loaded_value(TARGET)
     assert problem.xmodel[0] == 2.0
 
     predictions = problem.predictions(np.array([2.0]))
-    # once per simulation, with the id of the simulation
-    assert scaling.calls == ["hctz_iv1", "hctz_iv35"]
+    # per simulation, with the id of the simulation
+    assert set(scaling.calls) == {"hctz_iv1", "hctz_iv35"}
     # the target of the hook was written, its value follows from the factor
     changes = _preinit(problem, 0, np.array([2.0]))
     assert changes[TARGET] == pytest.approx(2.0 * nominal)
 
-    plain = _roadrunner_problem(
+    plain = _problem(
         definition_hctz_iv,
         [FitParameter(TARGET, 2.0 * nominal, 1e-10, 1.0, unit="1/ml")],
     )
@@ -111,17 +98,16 @@ def test_the_hook_reads_the_changes_of_the_fit(
     definition_hctz_iv: FitDefinition, fit_settings: FitSettings
 ) -> None:
     """A value of the fit has precedence over the value of the model."""
-    problem = _roadrunner_problem(
+    problem = _problem(
         definition_hctz_iv,
         [FitParameter(TARGET, 1e-4, 1e-10, 1.0, unit="1/ml")],
         hybridizations=[Scaling(target="Ka_dis_hctz", factor=TARGET)],
     )
     problem.initialize(fit_settings)
     model = problem.models[0]
-    # the value of the model as it was loaded: a simulation changes the state
-    nominal = float(model.r["Ka_dis_hctz"])
+    # the value of the model as it was loaded
+    nominal = model.loaded_value("Ka_dis_hctz")
     problem.predictions(np.array([1e-4]))
-    assert float(model.r["Ka_dis_hctz"]) != nominal
     changes = _preinit(problem, 0, np.array([1e-4]))
     # the values of the fit reach the hook in the units of the model
     factor = Q(1e-4, "1/ml").to(model.uinfo[TARGET])
@@ -140,13 +126,13 @@ def test_a_parameter_in_a_unit_id_of_the_model_reaches_the_hook(
     `per_min_l` of the HCTZ model is `1/(l * min)`, so `per_min_l*min` is `1/l`
     and the value reaches the hook in the `1/ml` of the model.
     """
-    problem = _roadrunner_problem(
+    problem = _problem(
         definition_hctz_iv,
         [FitParameter(TARGET, 1e-4, 1e-10, 1.0, unit="per_min_l*min")],
         hybridizations=[Scaling(target="Ka_dis_hctz", factor=TARGET)],
     )
     problem.initialize(fit_settings)
-    nominal = float(problem.models[0].r["Ka_dis_hctz"])
+    nominal = problem.models[0].loaded_value("Ka_dis_hctz")
     changes = _preinit(problem, 0, np.array([1e-4]))
     assert changes["Ka_dis_hctz"] == pytest.approx(1e-7 * nominal)
 
@@ -325,7 +311,7 @@ def test_a_hook_reads_its_constants(
     definition_hctz_iv: FitDefinition, fit_settings: FitSettings
 ) -> None:
     """A symbol which is neither an entity nor a parameter is a constant."""
-    problem = _roadrunner_problem(
+    problem = _problem(
         definition_hctz_iv,
         [FitParameter(TARGET, 1e-4, 1e-10, 1.0, unit="1/ml")],
         hybridizations=[
@@ -333,7 +319,7 @@ def test_a_hook_reads_its_constants(
         ],
     )
     problem.initialize(fit_settings)
-    nominal = float(problem.models[0].r["Ka_dis_hctz"])
+    nominal = problem.models[0].loaded_value("Ka_dis_hctz")
     problem.predictions(np.array([1e-4]))
     changes = _preinit(problem, 0, np.array([1e-4]))
     assert changes["Ka_dis_hctz"] == pytest.approx(3.0 * nominal)
@@ -343,15 +329,15 @@ def test_a_change_of_the_simulation_has_precedence_over_the_model(
     definition_hctz_iv: FitDefinition, fit_settings: FitSettings
 ) -> None:
     """The hook reads the dose of the simulation, not the dose of the model."""
-    problem = _roadrunner_problem(
+    problem = _problem(
         definition_hctz_iv,
         [FitParameter(TARGET, 1e-4, 1e-10, 1.0, unit="1/ml")],
         hybridizations=[Scaling(target="Ka_dis_hctz", factor="IVDOSE_hctz")],
     )
     problem.initialize(fit_settings)
     model = problem.models[0]
-    nominal = float(model.r["Ka_dis_hctz"])
-    assert float(model.r["IVDOSE_hctz"]) == 0.0
+    nominal = model.loaded_value("Ka_dis_hctz")
+    assert model.loaded_value("IVDOSE_hctz") == 0.0
     problem.predictions(np.array([1e-4]))
     for k, dose in ((0, 1.0), (1, 35.0)):
         value = Q(dose, "mg").to(model.uinfo["IVDOSE_hctz"]).magnitude
@@ -372,15 +358,18 @@ class Extra(Scaling):
 def test_a_hook_which_sets_more_than_its_targets(
     definition_hctz_iv: FitDefinition, fit_settings: FitSettings
 ) -> None:
-    """The changes of a hook are its targets."""
+    """The changes of a hook are its targets.
+
+    sbmlsim-core asks the hooks for the start of the fit when the problem is
+    initialized, so a hook which answers with other changes raises there.
+    """
     problem = _problem(definition_hctz_iv, [_factor()], hybridizations=[Extra()])
-    problem.initialize(fit_settings)
     with pytest.raises(
         ValueError,
         match=r"'Beermann1976\|fm_hctz_iv1_5_feces'.*\['Ka_dis_hctz'\].*not its "
         r"targets\.$",
     ):
-        problem.predictions(np.array([1.0]))
+        problem.initialize(fit_settings)
 
 
 @dataclass(frozen=True)
@@ -398,11 +387,10 @@ def test_a_hook_which_sets_less_than_its_targets(
 ) -> None:
     """The message names what is missing and nothing else."""
     problem = _problem(definition_hctz_iv, [_factor()], hybridizations=[Missing()])
-    problem.initialize(fit_settings)
     with pytest.raises(
         ValueError, match=r"answers without its targets \['KI__HCTZEX_k'\]\.$"
     ):
-        problem.predictions(np.array([1.0]))
+        problem.initialize(fit_settings)
 
 
 def test_a_problem_with_hooks_is_a_dict(

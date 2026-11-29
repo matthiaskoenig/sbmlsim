@@ -134,12 +134,10 @@ class FitDefinition:
         prior_correlation: the correlation of the normal scores of the priors
             of some parameters, `Covariance.correlation` by their pids, see
             `sbmlsim.fit.priors`; the priors are independent without.
-        engine: the engine the problems of the definition optimize on, an
-            `Engine` or its name, e.g. `"core"`; `None` if the definition does
-            not state one. A project gives the definitions of its fits the
-            engine of its simulator, see
-            `sbmlsim.project.Project.load_fit_definitions`, and a problem
-            without either runs on `sbmlsim.engine.DEFAULT_ENGINE`.
+        engine: the engine the problems of the definition evaluate on, an
+            `Engine` or its name; `None` if the definition does not state one.
+            A fit evaluates in the engine core (`sbmlsim.fit.core_problem`),
+            so another engine is refused.
     """
 
     mapping_collections: Callable[[], dict[str, list[FitMappingCollection]]]
@@ -159,12 +157,18 @@ class FitDefinition:
 
         Raises:
             ValueError: if the level is no `JitOptimization` or the engine
-                is no `Engine`.
+                is no `Engine` or another engine than the engine core.
         """
         if self.jit_optimization is not None:
             self.jit_optimization = resolve_jit_optimization(self.jit_optimization)
         if self.engine is not None:
             self.engine = resolve_engine(self.engine)
+            if self.engine is not Engine.CORE:
+                raise ValueError(
+                    f"A fit evaluates in the engine core, not with "
+                    f"'{self.engine.value}'; verify a simulation with another "
+                    f"engine with the runs of `Simulator`."
+                )
 
     def collections(
         self, study_ids: Sequence[str] | None = None

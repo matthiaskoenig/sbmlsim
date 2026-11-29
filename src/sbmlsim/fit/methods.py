@@ -22,7 +22,6 @@ from typing import Any
 
 import libsbml
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
 from sbmlsim.fit.derived import hook_summaries
 from sbmlsim.fit.fisher import FisherInformation
 from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
@@ -892,7 +891,7 @@ def _optimization(
     if result is not None and result.fits:
         blocks.extend(_runs(problem, result))
 
-    blocks.append(_integrator(settings, problem.engine))
+    blocks.append(_integrator(settings))
     if problem.hybridizations:
         summaries = hook_summaries(problem.hybridizations)
         blocks.append(
@@ -1155,51 +1154,27 @@ def _tolerance(tolerance: AbsoluteTolerance) -> list[Part]:
     return parts
 
 
-def _integrator(settings: FitSettings, engine: Engine = DEFAULT_ENGINE) -> Paragraph:
-    """Write the simulator and its integrator.
+def _integrator(settings: FitSettings) -> Paragraph:
+    """Write the simulator and its integrator, sbmlsim-core, see `_integrator_core`.
 
     Args:
         settings: the settings of the fit, with the settings of the integrator.
-        engine: the engine the problem simulates with, see
-            `OptimizationProblem.engine`.
 
     Returns:
         The paragraph.
     """
-    if engine is Engine.COPASI:
-        return _integrator_copasi(settings)
-    if engine is Engine.AMICI:
-        return _integrator_amici(settings)
-    if engine is Engine.CORE:
-        return _integrator_core(settings)
-    step = (
-        " It ran with the variable step size of libRoadRunner, i.e. with an output "
-        "at every step of the integrator."
-        if settings.variable_step_size
-        else " It ran without the variable step size of libRoadRunner, i.e. with "
-        "the output at the time points of the simulation."
-    )
-    parts: list[Part] = [
-        "The models were simulated with libRoadRunner ",
-        Cite(("Welsh2023",)),
-        " and its integrator CVODE ",
-        Cite(("Hindmarsh2005",)),
-        *_cvode_settings(settings, step),
-    ]
-    return p(*parts)
+    return _integrator_core(settings)
 
 
-def _cvode_settings(settings: FitSettings, step: str = "") -> list[Part]:
-    """Write the settings of CVODE which roadrunner and sbmlsim-core share.
+def _cvode_settings(settings: FitSettings) -> list[Part]:
+    """Write the settings of CVODE of sbmlsim-core.
 
-    The relative tolerance and the absolute tolerance of every state, which
-    both integrate with (`sbmlsim.model.tolerances`), the output of the
-    simulation (`step`, the variable step size of roadrunner, which the engine
-    core has not), the first step of the integrator and the data at a change.
+    The relative tolerance and the absolute tolerance of every state
+    (`sbmlsim.model.tolerances`), the first step of the integrator and the
+    data at a change.
 
     Args:
         settings: the settings of the fit, with the settings of the integrator.
-        step: the sentence of the output of the simulation, empty for none.
 
     Returns:
         The parts after the integrator of the paragraph.
@@ -1211,8 +1186,6 @@ def _cvode_settings(settings: FitSettings, step: str = "") -> list[Part]:
         *_tolerance(AbsoluteTolerance.of(settings.absolute_tolerance)),
         ".",
     ]
-    if step:
-        parts.append(step)
     if settings.initial_time_step > 0:
         parts.extend(
             [
@@ -1232,68 +1205,13 @@ def _integrator_core(settings: FitSettings) -> Paragraph:
 
     sbmlsim-core integrates with the absolute tolerance of every state of
     roadrunner, computed from the same kinds and overrides, see
-    `sbmlsim.model.model_core.CoreSBMLModel.request_settings`, so it has no
-    factor of one tolerance as COPASI and AMICI have; the output of a
+    `sbmlsim.model.model_core.CoreSBMLModel.request_settings`; the output of a
     simulation is a field of its request and not a variable step size.
     """
     return p(
         "The models were simulated with sbmlsim-core and its integrator CVODE ",
         Cite(("Hindmarsh2005",)),
         *_cvode_settings(settings),
-    )
-
-
-def _integrator_copasi(settings: FitSettings) -> Paragraph:
-    """Write the simulator COPASI and its integrator LSODA.
-
-    COPASI has one absolute tolerance, the smallest of the tolerances of the
-    kinds and of the states times `COPASI_ATOL_FACTOR`, see
-    `sbmlsim.model.model_copasi.CopasiSBMLModel.set_integrator_settings`; it
-    has no variable step size and no initial time step of CVODE.
-    """
-    # a problem of the engine COPASI has imported COPASI already
-    from sbmlsim.model.model_copasi import COPASI_ATOL_FACTOR
-
-    smallest = AbsoluteTolerance.of(settings.absolute_tolerance).smallest()
-    return p(
-        "The models were simulated with COPASI ",
-        Cite(("Hoops2006",)),
-        " and its integrator LSODA ",
-        Cite(("Petzold1983",)),
-        " with the relative tolerance ",
-        _number(settings.relative_tolerance),
-        " and the absolute tolerance ",
-        _number(smallest * COPASI_ATOL_FACTOR),
-        f", the smallest absolute tolerance of the fit times {COPASI_ATOL_FACTOR:g}, "
-        "which COPASI scales for every state. ",
-        _text(DATA_AT_CHANGE_TEXT, settings.data_at_change, "data at a change"),
-    )
-
-
-def _integrator_amici(settings: FitSettings) -> Paragraph:
-    """Write the simulator AMICI and its integrator CVODES.
-
-    AMICI has one absolute tolerance of every state, the smallest of the
-    tolerances of the kinds and of the states times `AMICI_ATOL_FACTOR`, see
-    `sbmlsim.model.model_amici.AmiciSBMLModel.set_integrator_settings`; it has
-    no variable step size and no initial time step of roadrunner.
-    """
-    # the module of the model of AMICI does not import AMICI
-    from sbmlsim.model.model_amici import AMICI_ATOL_FACTOR
-
-    smallest = AbsoluteTolerance.of(settings.absolute_tolerance).smallest()
-    return p(
-        "The models were compiled and simulated with AMICI ",
-        Cite(("Froehlich2021",)),
-        " and its integrator CVODES ",
-        Cite(("Hindmarsh2005",)),
-        " with the relative tolerance ",
-        _number(settings.relative_tolerance),
-        " and the absolute tolerance ",
-        _number(smallest * AMICI_ATOL_FACTOR),
-        f", the smallest absolute tolerance of the fit times {AMICI_ATOL_FACTOR:g}, "
-        "which AMICI applies to every state. ",
-        _text(DATA_AT_CHANGE_TEXT, settings.data_at_change, "data at a change"),
     )
 
 

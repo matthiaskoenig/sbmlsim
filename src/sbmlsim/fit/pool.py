@@ -270,12 +270,12 @@ def evaluates_on_threads(problem: OptimizationProblem) -> bool:
     """Whether an evaluation of a problem runs its simulations on threads.
 
     The engine core simulates the groups of fit mappings of one evaluation as
-    one batch on threads of its own (`OptimizationProblem._batched_evaluation`),
+    one batch on threads of its own (`OptimizationProblem.core`),
     so the evaluations of a problem in this process use the CPUs of the
     process, and a pool would only add the start of its workers, each of
     which initializes the problem, i.e. loads its experiments and models
-    again. The other engines simulate one plan per call, and a pool is what
-    makes their evaluations parallel.
+    again. A problem evaluates in the engine core only, so this is true of
+    every problem which could be constructed.
 
     Args:
         problem: the problem.

@@ -23,9 +23,9 @@ from sbmlsim.simulation import (
     Simulation,
     SteadyState,
 )
+from tests.fit.core_studies import FoldedChangeStudy, ReductionStudy
 from tests.fit.scalar_experiment import ScalarStudy
 from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
-from tests.fit.test_fit_core import FoldedChangeStudy, ReductionStudy
 from tests.fit.test_geometric_sd import GmeanStudy
 from tests.fit.test_scalar_mappings import CustomStudy
 

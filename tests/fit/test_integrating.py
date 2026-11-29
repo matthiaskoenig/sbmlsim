@@ -14,9 +14,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitSettings
+from sbmlsim.fit.core_problem import document_problem
 from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.problem_contract import fit_problem
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 
@@ -55,11 +56,9 @@ def _tightened(settings: FitSettings) -> FitSettings:
     )
 
 
-@pytest.mark.parametrize("engine", [Engine.CORE, Engine.ROADRUNNER])
 def test_integrating_is_the_problem_initialized_with_the_settings(
-    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings, engine: Engine
+    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    op_hctz_iv.engine = engine
     definition = copy.deepcopy(op_hctz_iv)
     op_hctz_iv.initialize(fit_settings)
     models = list({id(m): m for m in op_hctz_iv.models}.values())
@@ -69,10 +68,15 @@ def test_integrating_is_the_problem_initialized_with_the_settings(
 
     with op_hctz_iv.integrating(tightened, maximum_bdf_order=2):
         alternative = _evaluation(op_hctz_iv)
+        document = fit_problem(op_hctz_iv)
     fresh = copy.deepcopy(definition)
     fresh.initialize(tightened)
     for model in {id(m): m for m in fresh.models}.values():
         model.set_integrator_settings(maximum_bdf_order=2)
+    # the problem of sbmlsim-core is built from the document of the settings of
+    # the models, which `initialize` reads before the extra settings are set
+    assert fit_problem(fresh) == document
+    fresh._core = document_problem(fresh)
     _assert_equal(alternative, _evaluation(fresh))
     # the second method changes the numbers, so the comparison compares
     with pytest.raises(AssertionError):

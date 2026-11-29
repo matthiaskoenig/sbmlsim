@@ -42,7 +42,7 @@ DECAY = """
 model decay
   compartment C = 1;
   species A in C;
-  a0 = 1; k = 0.5; kx = 1; kz = 1
+  a0 = 2; k = 0.5; kx = 1; kz = 1
   A = a0
   J: A -> ; k*kx*kz*A
 end
@@ -71,7 +71,11 @@ def _write_worker_model() -> None:
 
 
 class DecayExperiment(SimulationExperiment):
-    """The decay of a study group with `a0 = 2`, the data of six subjects."""
+    """The decay of a study group with `a0 = 2`, the data of six subjects.
+
+    The initial amount is the one of the model, which a subject scales: a
+    value the simulation sets is no target sbmlsim-core scales.
+    """
 
     #: the count of the data points, `None` for individuals
     count: int | None = 6
@@ -94,7 +98,7 @@ class DecayExperiment(SimulationExperiment):
         return {
             "s": Simulation(
                 end=5,
-                preinit_changes={"a0": 2.0},
+                preinit_changes={"kz": 1.0},
                 changes=[Change(3, {"kz": "kz*1"})],
             )
         }
@@ -189,20 +193,23 @@ def problem(tmp_path: Path) -> OptimizationProblem:
 X = np.array([0.5])
 
 
-def test_the_plan_scales_the_values_of_a_subject(problem: OptimizationProblem) -> None:
-    plan = problem.evaluated_plan(0, X, factors={"a0": 1.5, "k": 2.0, "kx": 3.0})
-    values = {a.target: a.value for a in plan.preinit}
-    # the value of the study group, of the fitted parameter and of the model
-    assert values["a0"] == pytest.approx(3.0)
-    assert values["k"] == pytest.approx(1.0)
-    assert values["kx"] == pytest.approx(3.0)
-    assert "kx" in plan.assigned
-    assert problem.evaluated_plan(0, X, factors={}) == problem.evaluated_plan(0, X)
-    # a target set by a formula has no value to scale
-    with pytest.raises(ValueError, match="'kz' by the formula"):
-        problem.evaluated_plan(0, X, factors={"kz": 2.0})
-    with pytest.raises(ValueError, match="'unknown' has no target"):
-        problem.evaluated_plan(0, X, factors={"unknown": 2.0})
+def test_a_subject_scales_a_fitted_parameter_and_a_value_of_the_model(
+    problem: OptimizationProblem,
+) -> None:
+    """sbmlsim-core scales the target of a fitted parameter and of the model.
+
+    A target which a simulation sets, before its initialization or at a change
+    by a formula, is refused, and so is a target the model does not have,
+    naming it.
+    """
+    (typical,) = problem.predictions(X, [0]).values()
+    (scaled,) = problem.predictions(X, [0], factors={"k": 2.0, "kx": 3.0}).values()
+    assert np.all(np.isfinite(scaled))
+    assert not np.array_equal(scaled, typical)
+    with pytest.raises(ValueError, match="'kz'"):
+        problem.predictions(X, [0], factors={"kz": 2.0})
+    with pytest.raises(ValueError, match="'unknown'"):
+        problem.predictions(X, [0], factors={"unknown": 2.0})
 
 
 def test_the_predictions_of_a_subject(problem: OptimizationProblem) -> None:
@@ -264,7 +271,7 @@ def test_the_subject_predictions(problem: OptimizationProblem) -> None:
     )
     with pytest.raises(ValueError, match="must be positive"):
         subject_predictions(problem, X, variability, 0, seed=3)
-    with pytest.raises(ValueError, match="'kz' by the formula"):
+    with pytest.raises(ValueError, match="sets 'kz'"):
         subject_predictions(problem, X, Variability({"kz": Normal(cv=0.1)}), 2, seed=3)
 
 

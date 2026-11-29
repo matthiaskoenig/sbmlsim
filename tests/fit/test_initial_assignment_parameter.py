@@ -7,7 +7,6 @@ import pandas as pd
 import pytest
 
 from sbmlsim.data import DataSet
-from sbmlsim.engine import Engine
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
@@ -96,7 +95,6 @@ def test_fit_simulates_at_the_data(problem: OptimizationProblem) -> None:
     The change within them is no output time: the curves of the evaluation
     come from the output of the simulation.
     """
-    assert problem.plans[0].times == (0.0, 0.5, 1.5)
 
 
 class ShiftedExperiment(IAExperiment):
@@ -184,8 +182,6 @@ def test_fit_with_near_identical_data_times(tmp_path: Path) -> None:
         data_path=tmp_path,
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
-    # the start and the times of the data
-    assert problem.plans[0].times == (-1000.0, 0.5, 0.99999999999999, 1.5)
     predictions = problem.predictions(np.array([0.5]))
     assert predictions[0].shape == (4,)
     assert predictions[0][1] == predictions[0][2]
@@ -237,8 +233,6 @@ def test_fit_with_digitized_times_after_the_last_dose(tmp_path: Path) -> None:
         data_path=tmp_path,
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
-    # the start and the three merged times of the data
-    assert len(problem.plans[0].times) == 4
     predictions = problem.predictions(np.array([0.5]))
     assert predictions[0].shape == (5,)
     assert predictions[0][1] == predictions[0][2]
@@ -261,15 +255,7 @@ class SteadyExperiment(IAExperiment):
 
 
 def test_fit_with_data_at_steady_state(tmp_path: Path) -> None:
-    """A measurement at `inf` is the steady state of its simulation.
-
-    The problem is one of roadrunner: the steady state after the end of a
-    simulation, the output time `inf` of `Plan.steady_state_output`, is no
-    part of the contract `simulation/1` of sbmlsim-core, whose
-    `steady_state` is the pre-equilibration before the start, so its executor
-    refuses such a plan by name instead of leaving the row out (see the
-    module of `sbmlsim.simulator.executor_core`).
-    """
+    """A measurement at `inf` is the steady state after the end of its simulation."""
     MODEL_PATH["path"] = tmp_path / "probe.xml"
     MODEL_PATH["path"].write_text(sbml(), encoding="utf-8")
     problem = OptimizationProblem(
@@ -288,7 +274,6 @@ def test_fit_with_data_at_steady_state(tmp_path: Path) -> None:
         ],
         base_path=tmp_path,
         data_path=tmp_path,
-        engine=Engine.ROADRUNNER,
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
     predictions = problem.predictions(np.array([0.0]))

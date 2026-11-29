@@ -106,23 +106,6 @@ def fail_always(token: str, problem: Any, settings: Any, task: dict[str, Any]) -
 
 
 @pytest.fixture
-def op_hctz_pk(op_hctz_pk: OptimizationProblem) -> OptimizationProblem:
-    """Get the problem of the pharmacokinetics data on roadrunner.
-
-    The module overrides the problem of the conftest, which runs on
-    `sbmlsim.engine.DEFAULT_ENGINE`: a fit of a problem without a gap of
-    `sbmlsim.fit.fit_core` hands the points of a jacobian to sbmlsim-core
-    as one batch on its threads (`_worker_residuals_many`, see
-    `test_a_jacobian_of_the_engine_core_on_threads_equals_the_serial_fit`),
-    not one point per worker. The points on the workers are the python path,
-    which every test of this module is about, so the module names roadrunner;
-    `_core` is the problem of the engine where a test wants it.
-    """
-    op_hctz_pk.engine = Engine.ROADRUNNER
-    return op_hctz_pk
-
-
-@pytest.fixture
 def fit_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Give the next fit a token which is a path in `tmp_path`."""
     token = str(tmp_path / "fit")
@@ -175,21 +158,6 @@ def _assert_same_fits(pooled: OptimizationResult, serial: OptimizationResult) ->
     assert pooled.trajectories == serial.trajectories
 
 
-def test_a_jacobian_on_workers_equals_the_serial_fit(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    fit_token: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """One run on two workers takes the path of the serial run of the start."""
-    serial = _lsq(op_hctz_pk, fit_settings, n_cores=1)
-    monkeypatch.setattr(runner, "_worker_residuals", residuals_with_pid)
-    pooled = _lsq(op_hctz_pk, fit_settings, n_cores=2)
-    _assert_same_fits(pooled, serial)
-    assert len(_processes(fit_token)) == 2
-    assert not multiprocessing.active_children()
-
-
 def test_the_trajectory_has_every_evaluation(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
@@ -228,86 +196,6 @@ def test_a_serial_fit_starts_no_workers(
     assert calls == []
 
 
-@pytest.mark.skipif(
-    cgroup.available_cpus() < 3, reason="needs three available CPUs for three workers"
-)
-def test_runs_one_after_another_with_a_jacobian_on_workers(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    fit_token: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two runs on three workers run one after another, on one pool."""
-    serial = _lsq(op_hctz_pk, fit_settings, size=2, n_cores=1)
-    calls: list[int] = []
-    real = runner.worker_pool
-
-    def worker_pool(*args: Any, **kwargs: Any) -> Any:
-        calls.append(1)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(runner, "worker_pool", worker_pool)
-    monkeypatch.setattr(runner, "_worker_residuals", residuals_with_pid)
-    pooled = _lsq(op_hctz_pk, fit_settings, size=2, n_cores=3)
-    _assert_same_fits(pooled, serial)
-    assert len(_processes(fit_token)) > 1
-    assert calls == [1]
-    assert not multiprocessing.active_children()
-
-
-@pytest.mark.usefixtures("fit_token")
-def test_a_worker_which_died_loses_no_point(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The pool is started again and the points which were running run again."""
-    serial = _lsq(op_hctz_pk, fit_settings, n_cores=1)
-    monkeypatch.setattr(runner, "_worker_residuals", die_once)
-    pooled = _lsq(op_hctz_pk, fit_settings, n_cores=2)
-    _assert_same_fits(pooled, serial)
-    assert caplog.text.count("restarting the pool") == 1
-    assert not multiprocessing.active_children()
-
-
-@pytest.mark.usefixtures("fit_token")
-def test_a_point_which_kills_its_worker_alone_ends_the_run(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A column of the jacobian cannot be built without its point.
-
-    The run ends with a `PoolError` and keeps the best parameters it reached,
-    unlike a member of a population, whose cost is infinite.
-    """
-    monkeypatch.setattr(runner, "_worker_residuals", kill_the_last_point)
-    result = _lsq(op_hctz_pk, fit_settings, n_cores=2)
-    fit = result.fits[0]
-    assert not fit.success
-    assert "cannot be evaluated without it" in fit.message
-    # the evaluation at the start values, which the run keeps
-    assert np.isfinite(fit.cost)
-    assert not multiprocessing.active_children()
-
-
-def test_a_jacobian_on_workers_keeps_the_timeout(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The run ends at its timeout, the workers which still run are stopped."""
-    monkeypatch.setattr(runner, "_worker_residuals", sleep_long)
-    start = time.monotonic()
-    result = _lsq(op_hctz_pk, fit_settings, n_cores=2, timeout=1.0)
-    assert time.monotonic() - start < NEVER / 5
-    fit = result.fits[0]
-    assert not fit.success
-    assert "FitTimeout" in fit.message
-    assert not multiprocessing.active_children()
-
-
 def test_the_start_of_the_workers_is_not_charged_to_the_timeout(
     op_hctz_pk: OptimizationProblem,
     fit_settings: FitSettings,
@@ -319,20 +207,6 @@ def test_the_start_of_the_workers_is_not_charged_to_the_timeout(
     fit = result.fits[0]
     assert "FitTimeout" not in fit.message
     assert np.isfinite(fit.cost)
-
-
-def test_a_jacobian_on_workers_which_fail_fails_the_run(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The error of a worker ends the run with its message, as it would serially."""
-    monkeypatch.setattr(runner, "_worker_residuals", fail_always)
-    result = _lsq(op_hctz_pk, fit_settings, n_cores=2)
-    fit = result.fits[0]
-    assert not fit.success
-    assert "could not initialize the problem: broken" in fit.message
-    assert not multiprocessing.active_children()
 
 
 def test_the_workers_of_the_jacobian_belong_to_the_fit(

@@ -352,7 +352,9 @@ def case_analyses() -> dict[str, Any]:
     cases = []
     for case in CASES:
         record = json.loads(
-            (ROOT / "tests" / "data" / "fit_fixtures" / f"{case}.json").read_text()
+            (ROOT / "tests" / "data" / "fit_fixtures" / f"{case}.json").read_text(
+                encoding="utf-8"
+            )
         )
         with tempfile.TemporaryDirectory() as directory:
             problem, settings = _problem(case, Path(directory))
@@ -428,7 +430,9 @@ def curves() -> dict[str, Any]:
     cases = []
     for case in CURVE_CASES:
         record = json.loads(
-            (ROOT / "tests" / "data" / "fit_fixtures" / f"{case}.json").read_text()
+            (ROOT / "tests" / "data" / "fit_fixtures" / f"{case}.json").read_text(
+                encoding="utf-8"
+            )
         )
         with tempfile.TemporaryDirectory() as directory:
             problem, _ = _problem(case, Path(directory))

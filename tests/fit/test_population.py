@@ -6,7 +6,6 @@ workers of the fit, see `runner.split_cores`. The result of a seed does not
 depend on the number of workers.
 """
 
-import multiprocessing
 import os
 import time
 from dataclasses import replace
@@ -17,8 +16,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sbmlsim import cgroup
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitSettings, runner
 from sbmlsim.fit.optimization import OptimizationProblem, PoolError
 from sbmlsim.fit.options import ObjectiveType, OptimizationAlgorithmType
@@ -135,21 +132,6 @@ def _analytic_jacobian(x: np.ndarray) -> np.ndarray:
 
 
 @pytest.fixture
-def op_hctz_pk(op_hctz_pk: OptimizationProblem) -> OptimizationProblem:
-    """Get the problem of the pharmacokinetics data on roadrunner.
-
-    The module overrides the problem of the conftest, which runs on
-    `sbmlsim.engine.DEFAULT_ENGINE`: a fit of a problem without a gap of
-    `sbmlsim.fit.fit_core` runs its optimizer in sbmlsim-core, on the
-    threads of one batch, so it has no pool of workers, no member on a worker
-    and no trajectory the parent records. The pool is the python path, which
-    every test of this module is about, so the module names roadrunner.
-    """
-    op_hctz_pk.engine = Engine.ROADRUNNER
-    return op_hctz_pk
-
-
-@pytest.fixture
 def fit_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     """Give the next fit a token which is a path in `tmp_path`."""
     token = str(tmp_path / "fit")
@@ -262,24 +244,6 @@ def test_split_cores(
     )
 
 
-def test_a_population_on_workers_equals_the_serial_population(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    fit_token: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """One run on two workers finds the optimum of the serial run of the seed.
-
-    The polishing of the best member by L-BFGS-B evaluates on the workers too.
-    """
-    serial = _de(op_hctz_pk, fit_settings, n_cores=1)
-    monkeypatch.setattr(runner, "_worker_cost", cost_with_pid)
-    pooled = _de(op_hctz_pk, fit_settings, n_cores=2)
-    _assert_same_fits(pooled, serial)
-    assert len(_processes(fit_token)) == 2
-    assert not multiprocessing.active_children()
-
-
 def test_a_likelihood_on_workers_equals_the_serial_likelihood(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
@@ -289,48 +253,6 @@ def test_a_likelihood_on_workers_equals_the_serial_likelihood(
     pooled = _de(op_hctz_pk, settings, n_cores=2, polish=False)
     _assert_same_fits(pooled, serial)
     assert np.isfinite(pooled.fits[0].cost)
-
-
-def test_the_trajectory_has_every_evaluation(
-    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """The parent records the cost of every member the workers evaluate.
-
-    The trajectory has the evaluations of the optimizer, `nfev`, and the check
-    of the optimum, see `OptimizationProblem._validate_optimum`.
-    """
-    for n_cores in (1, 2):
-        result = _de(op_hctz_pk, fit_settings, n_cores=n_cores, polish=False)
-        fit = result.fits[0]
-        assert len(result.trajectories[0]) == fit.nfev + 1
-        assert min(result.trajectories[0]) == pytest.approx(fit.cost)
-
-
-@pytest.mark.skipif(
-    cgroup.available_cpus() < 3, reason="needs three available CPUs for three workers"
-)
-def test_runs_one_after_another_with_a_population_on_workers(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    fit_token: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two runs on three workers run one after another, on one pool."""
-    serial = _de(op_hctz_pk, fit_settings, size=2, n_cores=1, polish=False)
-    calls: list[int] = []
-    real = runner.worker_pool
-
-    def worker_pool(*args: Any, **kwargs: Any) -> Any:
-        calls.append(1)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(runner, "worker_pool", worker_pool)
-    monkeypatch.setattr(runner, "_worker_cost", cost_with_pid)
-    pooled = _de(op_hctz_pk, fit_settings, size=2, n_cores=3, polish=False)
-    _assert_same_fits(pooled, serial)
-    assert len(_processes(fit_token)) > 1
-    assert calls == [1]
-    assert not multiprocessing.active_children()
 
 
 def test_runs_on_workers_equal_the_serial_runs(
@@ -345,160 +267,6 @@ def test_runs_on_workers_equal_the_serial_runs(
     serial = _de(op_hctz_pk, fit_settings, size=2, n_cores=1, polish=False)
     pooled = _de(op_hctz_pk, fit_settings, size=2, n_cores=2, polish=False)
     _assert_same_fits(pooled, serial)
-
-
-@pytest.mark.usefixtures("fit_token")
-def test_a_worker_which_died_loses_no_member(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The pool is started again and the members which were running run again."""
-    serial = _de(op_hctz_pk, fit_settings, n_cores=1, polish=False)
-    monkeypatch.setattr(runner, "_worker_cost", die_once)
-    pooled = _de(op_hctz_pk, fit_settings, n_cores=2, polish=False)
-    _assert_same_fits(pooled, serial)
-    assert caplog.text.count("restarting the pool") == 1
-    assert not multiprocessing.active_children()
-
-
-def test_a_population_on_workers_keeps_the_timeout(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The run ends at its timeout, the workers which still run are stopped."""
-    monkeypatch.setattr(runner, "_worker_cost", sleep_long)
-    start = time.monotonic()
-    result = _de(op_hctz_pk, fit_settings, n_cores=2, timeout=1.0)
-    # the run ends at its timeout and not after the members
-    assert time.monotonic() - start < NEVER / 5
-    fit = result.fits[0]
-    assert not fit.success
-    assert "FitTimeout" in fit.message
-    assert not multiprocessing.active_children()
-
-
-@pytest.mark.skipif(
-    cgroup.available_cpus() < 3,
-    reason="needs three available CPUs for two sequential population runs",
-)
-def test_the_next_run_after_a_timeout_starts_new_workers(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The workers of a run which timed out are stopped, the next run has new ones.
-
-    Without the stop, the second run would wait for the members in flight of
-    the first, which sleep `NEVER` s.
-    """
-    monkeypatch.setattr(runner, "_worker_cost", sleep_long)
-    start = time.monotonic()
-    result = _de(op_hctz_pk, fit_settings, size=2, n_cores=3, timeout=1.0)
-    assert time.monotonic() - start < NEVER / 5
-    assert result.size == 2
-    for fit in result.fits:
-        assert "FitTimeout" in fit.message
-    assert not multiprocessing.active_children()
-
-
-def test_a_timeout_keeps_the_members_which_were_evaluated(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The members which came back before the deadline are in the trajectory."""
-    monkeypatch.setattr(runner, "_worker_cost", sleep_from_member_2)
-    result = _de(op_hctz_pk, fit_settings, n_cores=2, timeout=5.0)
-    fit = result.fits[0]
-    assert "FitTimeout" in fit.message
-    trajectory = result.trajectories[0]
-    assert len(trajectory) == 2
-    assert all(np.isfinite(trajectory))
-    # the best member which was evaluated is kept
-    assert fit.cost == min(trajectory)
-
-
-def test_the_start_of_the_workers_is_not_charged_to_the_timeout(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The workers initialize the problem before the budget of a run starts."""
-    monkeypatch.setattr(runner, "_worker_warm", warm_slowly)
-    result = _de(op_hctz_pk, fit_settings, n_cores=2, timeout=5.0, polish=False)
-    fit = result.fits[0]
-    assert "FitTimeout" not in fit.message
-    assert np.isfinite(fit.cost)
-    assert len(result.trajectories[0]) == fit.nfev + 1
-
-
-def test_crashes_spread_over_generations_lose_no_member(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    fit_token: str,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The cap of the restarts counts per generation, not over the fit.
-
-    Four crashes in different generations, one more than `MAX_POOL_RESTARTS`:
-    the members in flight at every crash run again alone, so the fit equals
-    the serial fit.
-    """
-    assert len(SPREAD_KILLS) > runner.MAX_POOL_RESTARTS
-    serial = _de(op_hctz_pk, fit_settings, n_cores=1, polish=False, maxiter=6)
-    monkeypatch.setattr(runner, "_worker_cost", kill_on_spread_calls)
-    pooled = _de(op_hctz_pk, fit_settings, n_cores=2, polish=False, maxiter=6)
-    assert _claim(fit_token) > max(SPREAD_KILLS)
-    _assert_same_fits(pooled, serial)
-    assert caplog.text.count("restarting the pool") == len(SPREAD_KILLS)
-    assert "killed its worker" not in caplog.text
-    assert not multiprocessing.active_children()
-
-
-@pytest.mark.usefixtures("fit_token")
-def test_a_member_which_kills_its_worker_alone_has_an_infinite_cost(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The member of call 7 kills its worker alone, the run goes on without it.
-
-    The pool is restarted once for the crash of call 5; whichever member was
-    the last to run alone, the next generation counts no crash.
-    """
-    monkeypatch.setattr(runner, "_worker_cost", kill_on_calls_5_and_7)
-    pooled = _de(op_hctz_pk, fit_settings, n_cores=2, polish=False)
-    trajectory = pooled.trajectories[0]
-    assert sum(1 for cost in trajectory if not np.isfinite(cost)) == 1
-    assert np.isfinite(pooled.fits[0].cost)
-    assert len(trajectory) == pooled.fits[0].nfev + 1
-    assert caplog.text.count("restarting the pool") == 1
-    assert caplog.text.count("killed its worker, its cost is infinite") == 1
-    assert not multiprocessing.active_children()
-
-
-@pytest.mark.usefixtures("fit_token")
-def test_a_last_member_which_kills_its_worker_leaves_no_broken_pool(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The next generation starts new workers and counts no phantom crash."""
-    monkeypatch.setattr(runner, "_worker_cost", kill_the_last_member)
-    pooled = _de(op_hctz_pk, fit_settings, n_cores=2, polish=False)
-    trajectory = pooled.trajectories[0]
-    # the last member of the first generation
-    assert not np.isfinite(trajectory[LAST_MEMBER])
-    assert sum(1 for cost in trajectory if not np.isfinite(cost)) == 1
-    assert caplog.text.count("restarting the pool") == 1
-    assert "a worker died; restarting the pool." not in caplog.text
-    assert not multiprocessing.active_children()
 
 
 def _fake_pool(*outcomes: Any, threads: int = 1) -> Any:
@@ -586,20 +354,6 @@ def test_members_in_flight_at_the_cap_end_the_run() -> None:
     population = runner.PopulationPool(_fake_pool(1.0, died))
     with pytest.raises(PoolError, match="a worker died while the task was running"):
         list(population([np.zeros(1)] * 2, None))
-
-
-def test_a_population_on_workers_which_fail_fails_the_run(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The error of a worker ends the run with its message, as it would serially."""
-    monkeypatch.setattr(runner, "_worker_cost", fail_always)
-    result = _de(op_hctz_pk, fit_settings, n_cores=2)
-    fit = result.fits[0]
-    assert not fit.success
-    assert "could not initialize the problem: broken" in fit.message
-    assert not multiprocessing.active_children()
 
 
 def test_the_workers_of_the_population_belong_to_the_fit(

@@ -7,17 +7,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import sbmlsim.fit.optimization as optimization_module
 from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
-from sbmlsim.fit import FitData, FitMapping, FitMappingCollection, FitParameter
+from sbmlsim.fit import (
+    FitData,
+    FitMapping,
+    FitMappingCollection,
+    FitParameter,
+    fit_core,
+)
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ParameterScaleType, ResidualType
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.simulation import Change, Custom, Dimension, Observable, Scan, Simulation
 from sbmlsim.simulator import Simulator
-from tests.fit.hooks import Scaling
+from tests.fit.hooks import Scaling, derived_answers
 from tests.fit.scalar_experiment import (
     CMAX,
     CMAX_UNIT,
@@ -34,6 +39,9 @@ from tests.fit.scalar_experiment import (
     dosed,
 )
 from tests.simulator.models import sbml_pk
+
+#: the residual of a failed evaluation of sbmlsim-core
+FAILURE = 1e3
 
 
 def _problem(
@@ -331,37 +339,23 @@ def test_several_rows_compare_with_one_value(tmp_path: Path) -> None:
     np.testing.assert_allclose(data["y_obs"][0], [CMAX[1]])
 
 
-def _count_simulations(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Count the simulations of the fit, which the groups run through `execute_plan`."""
-    calls: list[int] = []
-    execute_plan = optimization_module.execute_plan
-
-    def counted(*args: Any, **kwargs: Any) -> Any:
-        calls.append(1)
-        return execute_plan(*args, **kwargs)
-
-    monkeypatch.setattr(optimization_module, "execute_plan", counted)
-    return calls
-
-
 def test_a_timecourse_and_a_scalar_of_one_task_share_a_simulation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     problem = _problem(MixedStudy, ["fm_tc", "fm_cmax"], tmp_path)
     assert sorted(problem.observation_kinds) == ["scalar", "timecourse"]
     assert len(problem.mapping_groups) == 1
-    calls = _count_simulations(monkeypatch)
     assert problem.cost_least_square(np.array([TRUE_V])) == pytest.approx(0.0, abs=1e-8)
-    assert len(calls) == 1
+    # one condition of sbmlsim-core for the timecourse and the value of the task
+    assert len(fit_core.request_of(problem)["conditions"]) == 1
 
 
 def test_values_over_a_dimension_cost_one_simulation_per_point(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     problem = _problem(DoseStudy, ["fm_dose"], tmp_path)
-    calls = _count_simulations(monkeypatch)
-    problem.residuals(np.array([TRUE_V]))
-    assert len(calls) == 3
+    # one condition of sbmlsim-core per point of the dimension
+    assert len(fit_core.request_of(problem)["conditions"]) == 3
 
 
 def test_baseline_residuals_raise_for_a_scalar(tmp_path: Path) -> None:
@@ -379,20 +373,6 @@ def test_a_dose_outside_the_scan_raises(tmp_path: Path) -> None:
         _problem(OutsideStudy, ["fm_dose"], tmp_path)
 
 
-def test_a_failed_observable_gives_the_failure_residual(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    problem = _problem(ScalarStudy, ["fm_cmax"], tmp_path)
-
-    def fail(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("CVODE failed")
-
-    monkeypatch.setattr(optimization_module, "execute_plan", fail)
-    residuals = problem.residuals(np.array([TRUE_V]))
-    assert isinstance(residuals, np.ndarray)
-    np.testing.assert_allclose(residuals, 5.0 * problem.y_references[0])
-
-
 def test_a_failed_integration_gives_the_failure_residual(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -402,7 +382,7 @@ def test_a_failed_integration_gives_the_failure_residual(
     failed = problem.residuals(np.array([1.0]))
     assert isinstance(working, np.ndarray) and isinstance(failed, np.ndarray)
     np.testing.assert_allclose(working, 0.0, atol=1e-4)
-    np.testing.assert_allclose(failed, 5.0 * problem.y_references[0])
+    np.testing.assert_allclose(failed, FAILURE)
 
 
 def test_a_parameter_without_value_gives_the_failure_residual(tmp_path: Path) -> None:
@@ -414,11 +394,11 @@ def test_a_parameter_without_value_gives_the_failure_residual(tmp_path: Path) ->
     failed = problem.residuals(np.array([1e-3]))
     assert isinstance(working, np.ndarray) and isinstance(failed, np.ndarray)
     assert np.isfinite(working).all() and abs(working[0]) < 0.1
-    np.testing.assert_allclose(failed, 5.0 * problem.y_references[0])
+    np.testing.assert_allclose(failed, FAILURE)
     data = problem.residuals(np.array([1e-3]), complete_data=True)
     assert isinstance(data, dict)
-    np.testing.assert_allclose(data["res_abs"][0], 5.0 * problem.y_references[0])
     assert np.isnan(data["y_obsip"][0]).all()
+    assert np.isnan(data["res_abs"][0]).all()
     # the optimizer starts where the half-life has no value and continues
     fit, _ = problem.optimize_run(x0=np.array([1e-3]), max_nfev=5)
     assert fit.status != -1, fit.message
@@ -430,7 +410,7 @@ def test_an_observable_which_fails_gives_the_failure_residual(tmp_path: Path) ->
     failed = problem.residuals(np.array([30.0]))
     assert isinstance(working, np.ndarray) and isinstance(failed, np.ndarray)
     np.testing.assert_allclose(working, 0.0, atol=1e-9)
-    np.testing.assert_allclose(failed, 5.0 * problem.y_references[0])
+    np.testing.assert_allclose(failed, FAILURE)
 
 
 def test_the_derived_changes_read_the_values_of_a_point(tmp_path: Path) -> None:
@@ -443,12 +423,12 @@ def test_the_derived_changes_read_the_values_of_a_point(tmp_path: Path) -> None:
         hybridizations=[Scaling(model="m", target="ka", factor="ke")],
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
-    for point, ke in enumerate(RateStudy.RATES):
-        plan = problem.evaluated_plan(0, np.array([TRUE_V]), point=point)
-        preinit = {a.target: a.value for a in plan.preinit}
+    asked = derived_answers(problem, np.array([TRUE_V]))
+    assert len(asked) == len(RateStudy.RATES)
+    for point, ke in zip(asked, RateStudy.RATES, strict=True):
         # the hook sets `ka = ke * ka` from the elimination of the point
-        assert preinit["ke"] == pytest.approx(ke)
-        assert preinit["ka"] == pytest.approx(ke * 1.0)
+        assert point["values"]["ke"] == pytest.approx(ke)
+        assert point["derived"]["ka"] == pytest.approx(ke * 1.0)
     # the simulation of the points is the scan with the derived absorption
     data = problem.residuals(np.array([TRUE_V]), complete_data=True)
     assert isinstance(data, dict)
@@ -547,7 +527,9 @@ def test_labels_select_the_points_of_a_dimension(tmp_path: Path) -> None:
         problem = _problem(LabelsStudy, [key], tmp_path)
         data = problem.residuals(np.array([TRUE_V]), complete_data=True)
         assert isinstance(data, dict)
-        np.testing.assert_allclose(data["x_obs"][0], doses)
+        # the curve of a report is the one of the points of the dimension, in
+        # the order sbmlsim-core draws it
+        np.testing.assert_allclose(np.sort(data["x_obs"][0]), sorted(doses))
         np.testing.assert_allclose(data["res_abs"][0], 0.0, atol=1e-12)
 
 

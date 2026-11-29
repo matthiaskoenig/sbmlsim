@@ -1,12 +1,13 @@
 """Tests of the predictions and the noise models of a resolved problem."""
 
 import dataclasses
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from examples.hctz_fitting.experiments.studies import Beermann1976
-from sbmlsim.fit import FitMapping, FitSettings
+from sbmlsim.fit import FitMapping, FitParameter, FitSettings
 from sbmlsim.fit.objects import NoiseDistribution, NoiseModel
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ResidualType
@@ -176,17 +177,13 @@ def test_predictions_require_an_initialized_problem(
         op_hctz_iv.predictions(np.asarray(op_hctz_iv.x0, dtype=float))
 
 
-def test_predictions_of_a_failed_simulation_raise(
-    op_hctz_iv: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_predictions_of_a_failed_simulation_raise(tmp_path: Path) -> None:
     """A simulation which failed has no prediction, and the error says so."""
-    op_hctz_iv.initialize(fit_settings)
+    from tests.fit.scalar_experiment import BlowupStudy
+    from tests.fit.test_scalar_mappings import _problem
 
-    def fail(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("CVODE failed")
-
-    monkeypatch.setattr("sbmlsim.fit.optimization.execute_plan", fail)
+    kb = FitParameter(pid="kb", lower_bound=0.0, upper_bound=2.0, start_value=0.5)
+    problem = _problem(BlowupStudy, ["fm_cmax"], tmp_path, parameter=kb)
+    assert np.all(np.isfinite(problem.predictions(np.array([0.0]))[0]))
     with pytest.raises(ValueError, match="failed"):
-        op_hctz_iv.predictions(np.asarray(op_hctz_iv.x0, dtype=float))
+        problem.predictions(np.array([1.0]))

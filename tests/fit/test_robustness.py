@@ -7,7 +7,7 @@ from uuid import uuid4
 import numpy as np
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
+from sbmlsim.engine import DEFAULT_ENGINE
 from sbmlsim.fit import FitSettings, runner
 from sbmlsim.fit.optimization import (
     FitTimeout,
@@ -67,10 +67,10 @@ def test_timeout_keeps_what_a_run_reached(
 ) -> None:
     """A run which is out of time contributes the best point it found.
 
-    `FitTimeout` is raised by the objective in python, the budget of a run on
-    sbmlsim-core is one of its own, so the test names roadrunner.
+    `FitTimeout` is raised by the objective of the optimizer of python, the
+    budget of a run of the engine is one of its own, so the test holds the fit
+    out of the engine.
     """
-    op_hctz_pk.engine = Engine.ROADRUNNER
     opt_result = run_optimization(
         problem=op_hctz_pk,
         settings=fit_settings,
@@ -80,6 +80,7 @@ def test_timeout_keeps_what_a_run_reached(
         seed=1234,
         timeout=1e-9,
         show_progress=False,
+        engine_fit=False,
     )
     assert opt_result.size == 2
     assert not any(fit.success for fit in opt_result.fits)

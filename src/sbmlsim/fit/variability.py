@@ -8,8 +8,8 @@ coefficient of variation of 30 %. A subject has every target at its factor
 times the value its simulation gives the target (the value the experiment
 sets for the study group, the value of a fitted parameter or the value of the
 model), so the inputs of the study groups stay what they are and the subjects
-vary around them (`OptimizationProblem.evaluations(..., factors=)`, see
-`sbmlsim.simulator.plan.Plan.scaled`). The factors are correlated by
+vary around them (`OptimizationProblem.subject_predictions`, which
+sbmlsim-core simulates). The factors are correlated by
 `Covariance`s of the targets: a correlation of their normal scores, or the
 covariance of the logarithms of log-normal factors (`scale="log"`, the omega
 matrix of a population analysis), see `sbmlsim.uncertainty.draws`. The
@@ -230,14 +230,17 @@ def _check_factors(
 ) -> None:
     """Check that every group of the mappings can scale the targets.
 
+    sbmlsim-core prepares the subjects of the targets and the mappings once
+    (`OptimizationProblem.subject_predictions`), which refuses a target it
+    cannot scale before a subject is drawn.
+
     Raises:
-        ValueError: see `OptimizationProblem.evaluated_plan`.
+        ValueError: if sbmlsim-core refuses a target, see
+            `OptimizationProblem.subject_predictions`.
     """
-    ones = dict.fromkeys(targets, 1.0)
-    wanted = set(indices)
-    for k_group, group in enumerate(problem.mapping_groups):
-        if not wanted.isdisjoint(group):
-            problem.evaluated_plan(k_group, x, factors=ones)
+    problem.subject_predictions(
+        x, list(targets), np.ones((1, len(targets))), list(indices)
+    )
 
 
 def subject_predictions(
@@ -272,7 +275,7 @@ def subject_predictions(
     Raises:
         ValueError: if `n` is not positive, or a target of the variability
             cannot be scaled in a simulation of the mappings, see
-            `sbmlsim.simulator.plan.Plan.scaled`.
+            `OptimizationProblem.subject_predictions`.
     """
     return _subject_range(
         problem,
@@ -340,13 +343,11 @@ def _subject_range(
     sizes = {k: len(problem.y_references[k]) for k in chosen}
     predictions = {k: np.full((m, sizes[k]), np.nan) for k in chosen}
     failed = 0
-    for row, i in enumerate(subjects):
-        subject = {target: float(factors[row, j]) for j, target in enumerate(targets)}
-        try:
-            evaluated = problem.predictions(values, chosen, factors=subject)
-        except ValueError as err:
-            # a failed integration of a subject, the factors were checked
-            logger.warning("The subject %s failed: %s", i, err)
+    # every subject is one batch of sbmlsim-core, the factors were checked
+    answers = problem.subject_predictions(values, list(targets), factors, chosen)
+    for row, (i, (evaluated, fails)) in enumerate(zip(subjects, answers, strict=True)):
+        if fails:
+            logger.warning("The subject %s failed: its simulation failed.", i)
             failed += 1
             continue
         for k, prediction in evaluated.items():

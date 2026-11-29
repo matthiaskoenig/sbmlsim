@@ -17,15 +17,16 @@ task with the changes of its model and the fixed values of the problem as the
 defaults of its pre-initialization (`OptimizationProblem.simulations`), the
 dimensions of its scan, the observables its mappings read and the selections
 they keep. The models are named by the id their conditions name them by
-(`fit_core.model_ids`) and are no part of the document, as the models of a
-request `scan/1` are not.
+(`model_ids`) and are no part of the document, as the models of a request
+`scan/1` are not.
 
 A group whose simulation has derived changes (the hybridizations of a neural
 network, `sbmlsim.fit.derived`) names the entities they set (`derived`): a
 derived change is a function of python, whose values the host answers for the
-parameters at every evaluation. A problem of another engine than the engine
-core has no such document: the settings of a request `scan/1` are the ones of
-the engine core.
+parameters at every evaluation.
+
+The engine core builds everything a fit evaluates from the document, see
+`sbmlsim.fit.core_problem`.
 """
 
 from __future__ import annotations
@@ -34,7 +35,6 @@ from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
-from sbmlsim.engine import Engine
 from sbmlsim.fit.objects import NoiseModel, ObservableModel
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.simulation import Scan, Simulation
@@ -42,9 +42,56 @@ from sbmlsim.simulator.plans import jsonable, with_host_units
 
 if TYPE_CHECKING:
     from sbmlsim.fit.optimization import OptimizationProblem
+    from sbmlsim.model import SBMLModel
 
 #: the name and the version of the contract
 CONTRACT: Final = "fitproblem/1"
+
+#: the scale of a parameter in the document, by the scale of the fit
+SCALES: Final[dict[ParameterScaleType, str]] = {
+    ParameterScaleType.LINEAR: "lin",
+    ParameterScaleType.LOG: "log",
+    ParameterScaleType.LOG10: "log10",
+}
+
+
+def models_of(problem: OptimizationProblem) -> list[SBMLModel]:
+    """Get the models of the fit mappings of a problem, every one of them once.
+
+    Args:
+        problem: the initialized problem.
+
+    Returns:
+        The models in the order of the mappings which first read them.
+    """
+    return list({id(model): model for model in problem.models}.values())
+
+
+def model_ids(problem: OptimizationProblem) -> list[str]:
+    """Get the id of every model of a problem, which its groups name it by.
+
+    The id of a model is the key of the task which reads it
+    (`OptimizationProblem.model_keys`, the id of the model in its simulation
+    experiment), and the position of the model among the models of the problem
+    where two experiments of one fit read different models under one key, so
+    that the ids of a document are distinct whatever the experiments are
+    called.
+
+    Args:
+        problem: the initialized problem.
+
+    Returns:
+        The ids, one per model of `models_of` in its order.
+    """
+    models = models_of(problem)
+    first: dict[int, str] = {}
+    for model, key in zip(problem.models, problem.model_keys, strict=True):
+        first.setdefault(id(model), key)
+    ids: list[str] = []
+    for at, model in enumerate(models):
+        key = first.get(id(model), f"model{at}")
+        ids.append(key if key not in ids else f"{key}-{at}")
+    return ids
 
 
 def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
@@ -58,23 +105,14 @@ def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
         the problem resolved them in, see the module.
 
     Raises:
-        ValueError: if the problem is not initialized or simulates with
-            another engine than the engine core.
+        ValueError: if the problem is not initialized.
     """
-    from sbmlsim.fit.fit_core import SCALES, model_ids
-
     if not problem.is_initialized:
         raise ValueError(
             f"'{problem.opid}': the document '{CONTRACT}' is what 'initialize' "
             f"resolved, and the problem is not initialized."
         )
-    if problem.engine is not Engine.CORE:
-        raise ValueError(
-            f"'{problem.opid}': the document '{CONTRACT}' is a problem of the "
-            f"engine core, and the problem simulates with "
-            f"'{problem.engine.value}'."
-        )
-    models = list({id(model): model for model in problem.models}.values())
+    models = models_of(problem)
     ids = model_ids(problem)
     model_of = {id(model): ids[at] for at, model in enumerate(models)}
     group_of = {
@@ -222,7 +260,7 @@ def _derived(problem: OptimizationProblem, group: int) -> dict[str, Any]:
 
     The entities the hooks of the group set, by hook in the order of the
     hybridizations and sorted within a hook, whose values the host derives
-    from the parameters (`sbmlsim.fit.derived.evaluate_derived_changes`); the
+    from the parameters (`sbmlsim.fit.derived.derived_values`); the
     field is absent for a group without derived changes.
     """
     derived = problem.group_derived[group]

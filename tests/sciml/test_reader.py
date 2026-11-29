@@ -32,15 +32,26 @@ from sbmlsim.sciml import (
     NetworkPattern,
 )
 from sbmlsim.sciml.hybridization import ALL_CONDITIONS
+from tests.fit.hooks import derived_answers
 from tests.sciml.hybrid import convolution, feed_forward, two_inputs
 from tests.sciml.petab import write_problem, write_table
 
 
 def _changes(problem: OptimizationProblem, k: int) -> dict[str, float]:
-    """Get the values the simulation of a fit mapping starts with at `x0`."""
+    """Get the values the simulation of a fit mapping starts with at `x0`.
+
+    What its condition sets before the initialization and the derived values
+    of the hybridizations, as sbmlsim-core asks for them; a parameter of the
+    fit which is no entity of the model is none of them.
+    """
     group = next(g for g, ks in enumerate(problem.mapping_groups) if k in ks)
-    plan = problem.evaluated_plan(group, np.asarray(problem.x0, dtype=float))
-    return {a.target: float(a.value) for a in plan.preinit if a.value is not None}
+    external = {p.pid for p in problem.parameters if p.is_external}
+    values: dict[str, float] = {}
+    for point in derived_answers(problem, np.asarray(problem.x0, dtype=float)):
+        if point["group"] == group:
+            values.update(point["values"])
+            values.update(point["derived"])
+    return {key: value for key, value in values.items() if key not in external}
 
 
 PRE = NetworkPattern.PRE_INITIALIZATION

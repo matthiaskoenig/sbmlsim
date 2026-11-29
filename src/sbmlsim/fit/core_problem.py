@@ -1,0 +1,301 @@
+"""The problem of a fit in sbmlsim-core, built once from its document.
+
+Every evaluation of an `OptimizationProblem` runs in sbmlsim-core: the
+document `fitproblem/1` of the initialized problem
+(`sbmlsim.fit.problem_contract.fit_problem`) and the SBML of its models are
+handed to `sbmlsim_core.fitproblem.document_problem`, which plans the
+requests of the fit, compiles the models of the fit and keeps the problems of
+the engine, so the residuals, the cost, the jacobians, the evaluation of every
+mapping, the curves of a report and the predictions of subjects come from one
+handle which `initialize` builds and the problem keeps
+(`OptimizationProblem.core`). A problem the engine does not fit raises
+`CoreProblemError` there, with the codes and the words of its gaps.
+
+What the engine asks the host of the fit is answered here: the values of the
+`Custom` observables of the experiments, functions of python of the
+simulation (`observe`), and the derived changes of the hybridizations,
+functions of python of the parameters (`derive`, `sbmlsim.fit.derived`).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Any
+
+from sbmlsim import cgroup, parallel
+from sbmlsim.engine import core_module
+from sbmlsim.fit.derived import derived_values
+from sbmlsim.fit.problem_contract import fit_problem, model_ids, models_of
+from sbmlsim.simulation.observables import Custom
+from sbmlsim.simulator.scan_core import observer
+
+if TYPE_CHECKING:
+    from sbmlsim.fit.optimization import OptimizationProblem
+
+logger = logging.getLogger(__name__)
+
+#: a function of the host which the engine asks, `observe` or `derive`
+Host = Callable[[dict[str, Any]], Mapping[str, Any]]
+
+#: the attribute of the problem of the engine which holds its host of the
+#: derived changes, see `core_call`
+DERIVE = "sbmlsim_derive"
+
+
+class CoreProblemError(ValueError):
+    """A problem which sbmlsim-core does not fit, with the gaps it names.
+
+    Attributes:
+        kind: the kind of the refusal of sbmlsim-core: `gap`, `document`,
+            `model` or `unsupported`.
+        gaps: the code and the words of every gap of the kind `gap`, empty
+            for another kind.
+        document: the document `fitproblem/1` sbmlsim-core refused, `None`
+            for the refusal of a call of a problem it built.
+        problem: the problem as it was resolved up to the refusal of its
+            document, whose `initialize` failed, `None` with `document`.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        kind: str,
+        gaps: list[tuple[str, str]],
+        document: Mapping[str, Any] | None = None,
+        problem: OptimizationProblem | None = None,
+    ) -> None:
+        """Create the error, see the class."""
+        super().__init__(message)
+        self.kind = kind
+        self.gaps = gaps
+        self.document = document
+        self.problem = problem
+
+
+def core_call[T](opid: str, call: Callable[[], T], handle: Any = None) -> T:
+    """Call the problem of the engine, its refusals as `CoreProblemError`.
+
+    Args:
+        opid: the id of the problem, for the message.
+        call: the call of the problem of the engine.
+        handle: the problem of the engine which is called, whose host of the
+            derived changes may have raised (`Derive`).
+
+    Returns:
+        What the call answers.
+
+    Raises:
+        CoreProblemError: if sbmlsim-core refuses the call, e.g. the complete
+            data of a failed simulation or a target of the factors of a
+            subject which a simulation sets.
+        Exception: the error a hook of the derived changes raised in the call.
+    """
+    fitproblem = core_module("fitproblem")
+    try:
+        return call()
+    except fitproblem.FitProblemError as err:
+        derive = getattr(handle, DERIVE, None)
+        if isinstance(derive, Derive) and derive.error is not None:
+            error, derive.error = derive.error, None
+            raise error from err
+        raise _refusal(opid, err) from err
+
+
+def _refusal(opid: str, err: Any) -> CoreProblemError:
+    """Get the refusal of sbmlsim-core as a `CoreProblemError`."""
+    gaps = [(str(code), str(message)) for code, message in err.gaps]
+    words = "; ".join(f"{code}: {message}" for code, message in gaps) or str(err)
+    return CoreProblemError(
+        f"'{opid}': sbmlsim-core does not fit the problem: {words}",
+        kind=str(err.kind),
+        gaps=gaps,
+    )
+
+
+def threads() -> int:
+    """Get the threads of the engine an evaluation runs on.
+
+    Every CPU of the process, `sbmlsim.cgroup.available_cpus`, and one in a
+    worker of a pool, whose processes already use the CPUs of the machine.
+    """
+    return 1 if parallel.in_worker() else cgroup.available_cpus()
+
+
+def model_sources(problem: OptimizationProblem) -> dict[str, Any]:
+    """Get the models of the document of a problem by their ids.
+
+    A model is given as the SBML the engine loads (`SBMLModel.engine_sbml`)
+    with the model the engine core loaded from it, so the document is planned
+    without compiling the models again.
+
+    Args:
+        problem: the initialized problem.
+
+    Returns:
+        The model id of `model_ids` -> its SBML and its loaded model.
+    """
+    sources: dict[str, Any] = {}
+    for name, model in zip(model_ids(problem), models_of(problem), strict=True):
+        loaded = getattr(model, "loaded", None)
+        sbml = model.engine_sbml()
+        sources[name] = sbml if loaded is None else (sbml, loaded)
+    return sources
+
+
+def document_problem(problem: OptimizationProblem) -> Any:
+    """Build the problem of the engine of an initialized problem.
+
+    Args:
+        problem: the initialized problem.
+
+    Returns:
+        The `sbmlsim_core.fitproblem.DocumentProblem` of the problem.
+
+    Raises:
+        CoreProblemError: if sbmlsim-core does not fit the problem, naming
+            what it refuses.
+    """
+    handle = build(problem, fit_problem(problem))
+    _check_hooks(problem)
+    return handle
+
+
+def _check_hooks(problem: OptimizationProblem) -> None:
+    """Ask the hooks of a group which derive no value once.
+
+    The engine asks the hybridizations of a group for the values of their
+    targets; a hook without a target, e.g. a network compiled into the model,
+    is never asked, while it checks the values of the model it reads, e.g. the
+    frozen elements of the network the model was compiled from, which it does
+    here when the problem is initialized.
+
+    Raises:
+        Exception: the error of such a hook.
+    """
+    for k_group, derived in enumerate(problem.group_derived):
+        if derived and not any(hook.targets() for hook, _ in derived):
+            derived_values(problem, k_group, {})
+
+
+def build(problem: OptimizationProblem, document: Mapping[str, Any]) -> Any:
+    """Build the problem of the engine of a document of a problem.
+
+    The document of `fit_problem`, or one derived from it, e.g. the one of the
+    likelihood of a problem of least squares, see `log_likelihood`.
+
+    Args:
+        problem: the initialized problem, whose models and hosts the document
+            reads.
+        document: the document.
+
+    Returns:
+        The `sbmlsim_core.fitproblem.DocumentProblem` of the document.
+
+    Raises:
+        CoreProblemError: if sbmlsim-core does not fit the document.
+    """
+    fitproblem = core_module("fitproblem")
+    derive = derive_of(problem)
+    try:
+        handle = fitproblem.document_problem(
+            dict(document),
+            model_sources(problem),
+            threads=threads(),
+            observe=observe_of(problem),
+            derive=derive,
+        )
+    except fitproblem.FitProblemError as err:
+        if derive is not None and derive.error is not None:
+            # a hook raised when the engine asked for the start of the fit
+            error, derive.error = derive.error, None
+            raise error from err
+        refusal = _refusal(problem.opid, err)
+        refusal.document = document
+        refusal.problem = problem
+        raise refusal from err
+    setattr(handle, DERIVE, derive)
+    return handle
+
+
+def observe_of(problem: OptimizationProblem) -> Host | None:
+    """Get the `observe` of the `Custom` observables of a problem, `None` without one.
+
+    The functions of the observables of the experiments of the problem by
+    their ids, answered as the observables of a scan of the engine are, see
+    `sbmlsim.simulator.scan_core.observer`.
+
+    Raises:
+        ValueError: if two experiments of the problem define a `Custom`
+            observable of one id differently.
+    """
+    customs: dict[str, Custom] = {}
+    runner = problem.runner_initialized
+    for group in problem.mapping_groups:
+        k0 = group[0]
+        experiment = runner.experiments[problem.experiment_keys[k0]]
+        observed = [problem.yid_observable[k] for k in group if problem._observed[k]]
+        if not observed:
+            continue
+        for observable in experiment._needed_observables(observed):
+            if not isinstance(observable, Custom):
+                continue
+            known = customs.setdefault(observable.id, observable)
+            if known.to_dict() != observable.to_dict():
+                raise ValueError(
+                    f"'{problem.opid}': the experiments define the Custom "
+                    f"observable '{observable.id}' differently, which the engine "
+                    f"asks for by its id."
+                )
+    return observer(list(customs.values()))
+
+
+class Derive:
+    """The `derive` of the derived changes of a problem, which the engine asks.
+
+    The engine asks for the values of the derived targets of every condition
+    of a group with derived changes, with what the condition sets before the
+    initialization (the parameters of the fit among it, a parameter which is
+    no entity of the model by its id), and the hybridizations of the group
+    answer, see `sbmlsim.fit.derived.derived_values`. A hook which raises
+    raises out of the call of the problem of the engine which asked, with its
+    own error (`core_call`), as it raised out of an evaluation of sbmlsim
+    0.57: the engine ends the call, and the error is kept here until the call
+    raises it.
+
+    Attributes:
+        problem: the problem of the hooks.
+        error: the error a hook raised in the call which asks, `None` without.
+    """
+
+    def __init__(self, problem: OptimizationProblem) -> None:
+        """Create the host of the derived changes of a problem."""
+        self.problem = problem
+        self.error: BaseException | None = None
+
+    def __call__(self, question: dict[str, Any]) -> dict[str, Any]:
+        """Answer the question of the engine, the values of every point."""
+        values: list[list[float]] = []
+        for point in question["points"]:
+            targets = [str(target) for target in point["targets"]]
+            try:
+                derived = derived_values(
+                    self.problem,
+                    int(point["group"]),
+                    {str(key): float(v) for key, v in point["values"].items()},
+                )
+            except BaseException as err:
+                self.error = err
+                raise
+            values.append([float(derived[target]) for target in targets])
+        return {"values": values, "errors": []}
+
+
+def derive_of(problem: OptimizationProblem) -> Derive | None:
+    """Get the `derive` of the derived changes of a problem, `None` without one.
+
+    See `Derive`.
+    """
+    if not any(problem.group_derived):
+        return None
+    return Derive(problem)

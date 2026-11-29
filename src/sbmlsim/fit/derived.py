@@ -15,8 +15,9 @@ parameters of the fit.
 
 `resolve_derived_changes` binds the hooks to the simulation groups of a
 problem when it is initialized and refuses what would make the objective flat
-or wrong, `evaluate_derived_changes` calculates the changes of a group before
-its simulation. `OptimizationProblem` calls both.
+or wrong, `derived_values` calculates the changes of a group before its
+simulation, which sbmlsim-core asks for at every evaluation, see
+`sbmlsim.fit.core_problem`.
 """
 
 from __future__ import annotations
@@ -33,7 +34,6 @@ if TYPE_CHECKING:
     from sbmlsim.fit.objects import FitParameter
     from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.model import SBMLModel
-    from sbmlsim.units import UnitsInformation
 
 logger = logging.getLogger(__name__)
 
@@ -518,29 +518,27 @@ def model_values(model: SBMLModel, symbols: Collection[str]) -> dict[str, float]
     return values
 
 
-def evaluate_derived_changes(
+def derived_values(
     problem: OptimizationProblem,
     k_group: int,
-    defined: Mapping[str, float],
-    uinfo: UnitsInformation,
-    quantities: Sequence[Quantity],
-) -> dict[str, Quantity]:
+    given: Mapping[str, float],
+) -> dict[str, float]:
     """Get the derived changes of the simulation of a group.
 
-    The values the hooks calculate from are the values of the parameters of
-    the fit, the changes of the first timecourse of the simulation and the
+    The values the hooks calculate from are the values the simulation sets
+    before its initialization with the values of the parameters of the fit, as
+    sbmlsim-core asks for them (`sbmlsim.fit.core_problem.derive_of`), and the
     values of the model, in this order of precedence and in the units of the
-    model.
+    model; a parameter of the fit which is no entity of the model is given by
+    its id, in its own unit, and read by the hooks by the id of what it sets
+    (`FitParameter.entity_id`).
 
     Args:
         problem: the initialized problem.
         k_group: index of the simulation group.
-        defined: the values of the pre-initialization changes of the plan of
-            the group with the values of the parameters, in the units of the
-            model.
-        uinfo: the units of the model of the group.
-        quantities: the quantity of every parameter, in the order of the
-            parameter vector.
+        given: id -> value of what the simulation sets before its
+            initialization, the parameters of the fit among it, without the
+            targets of the hooks.
 
     Returns:
         The changes by entity of the model, in the unit of the entity.
@@ -551,27 +549,26 @@ def evaluate_derived_changes(
     """
     mapping = problem.parameter_mapping_initialized
     k0 = problem.mapping_groups[k_group][0]
+    uinfo = problem.models[k0].uinfo
     derived = problem.group_derived[k_group]
     written = {target for h, _ in derived for target in h.targets()}
-
-    changes: dict[str, float] = {
+    changes = {
         key: float(value)
-        for key, value in defined.items()
+        for key, value in given.items()
         # a derived change is calculated here, it is not a value
         if key not in written
     }
-    fitted: dict[str, float] = {}
+    # a parameter which is no entity of the model is given by its id and read
+    # by the hooks by the id of what it sets, e.g. one version of an element
+    # of a network
     for index in mapping.indices_for(k_group).values():
         parameter = problem.parameters[index]
-        quantity = quantities[index]
-        if not parameter.is_external and parameter.target_id in uinfo:
-            quantity = quantity.to(uinfo[parameter.target_id])
-        fitted[parameter.entity_id] = float(quantity.magnitude)
-
+        if parameter.is_external and parameter.pid in changes:
+            changes[parameter.entity_id] = changes.pop(parameter.pid)
     condition = problem.simulation_keys[k0]
-    result: dict[str, Quantity] = {}
+    result: dict[str, float] = {}
     for hook, model_values_ in derived:
-        values: Mapping[str, float] = {**model_values_, **changes, **fitted}
+        values: Mapping[str, float] = {**model_values_, **changes}
         hook_changes = hook.derived_changes(values, condition=condition)
         targets = set(hook.targets())
         if set(hook_changes) != targets:
@@ -588,5 +585,6 @@ def evaluate_derived_changes(
                 f"'{hook.model}' answers {' and '.join(clauses)}."
             )
         for target, value in hook_changes.items():
-            result[target] = Q(value, uinfo[target])
+            quantity = Q(value, uinfo[target])
+            result[target] = float(quantity.magnitude)
     return result

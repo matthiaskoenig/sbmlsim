@@ -21,9 +21,9 @@ information is the one of the data: the residuals of the priors of a fit of
 the posterior are no part of it, the Laplace approximation of the posterior,
 `sbmlsim.fit.posterior`, adds the curvature of the priors.
 
-The jacobian is the forward sensitivities of sbmlsim-core where the problem
-is one the engine fits (`sbmlsim.fit.fit_core`, #556) and its conditions carry
-them, and the central differences of the residuals in python otherwise, see
+The jacobian is the one of sbmlsim-core (`OptimizationProblem.jacobian`, #556):
+the forward sensitivities where the conditions of the problem carry them, and
+the central differences of the residuals of the engine otherwise, see
 `_jacobian_of`; `FisherInformation.jacobian_of` says which of the two a matrix
 came from.
 
@@ -37,27 +37,22 @@ the optimum, which is what the profile is for.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import logging
-from collections.abc import Callable, Generator, Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, TypedDict
 
 import numpy as np
 import pandas as pd
 
-from sbmlsim.engine import Engine, core_module
+from sbmlsim.engine import core_module
+from sbmlsim.fit.core_problem import core_call
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ObjectiveType, ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
-from sbmlsim.progress import activity as progress_activity
 
 logger = logging.getLogger(__name__)
-
-#: what evaluates the points of the central differences of a jacobian, in the
-#: order of the points, see `evaluator`
-Evaluate = Callable[[Sequence[np.ndarray]], Sequence[np.ndarray]]
 
 #: relative step of the finite differences of a record which does not store
 #: its step, the step of the information before it followed the tolerance of
@@ -65,9 +60,8 @@ Evaluate = Callable[[Sequence[np.ndarray]], Sequence[np.ndarray]]
 DEFAULT_STEP = 1e-6
 
 #: where the jacobian of an information comes from: the central differences of
-#: the residuals in python, which is what every engine can do, or the forward
-#: sensitivities of sbmlsim-core, which are the derivatives themselves
-#: (`sbmlsim.fit.fit_core.SENSITIVITIES`, #556)
+#: the residuals, or the forward sensitivities, which are the derivatives
+#: themselves, both of sbmlsim-core (#556)
 CENTRAL_DIFFERENCES = "central_differences"
 SENSITIVITIES = "sensitivities"
 
@@ -673,157 +667,13 @@ class FisherInformation:
         }
 
 
-def _points(x: np.ndarray, step: float) -> tuple[list[np.ndarray], list[float]]:
-    """Get the points of the central differences of a jacobian and their steps.
-
-    The points are the pairs of one parameter after another, `x + h` before
-    `x - h`, which is the order the columns are built from.
-
-    Args:
-        x: parameters in the space the optimizer searches.
-        step: relative step of the differences.
-
-    Returns:
-        The points and the step of every parameter.
-    """
-    points: list[np.ndarray] = []
-    steps: list[float] = []
-    for k in range(len(x)):
-        h = step * max(abs(float(x[k])), 1.0)
-        x_plus, x_minus = np.array(x, dtype=float), np.array(x, dtype=float)
-        x_plus[k] += h
-        x_minus[k] -= h
-        points += [x_plus, x_minus]
-        steps.append(h)
-    return points, steps
-
-
-def _residuals_serial(
-    problem: OptimizationProblem, points: Sequence[np.ndarray]
-) -> list[np.ndarray]:
-    """Evaluate the residuals of the points in this process, with its progress."""
-    rows: list[np.ndarray] = []
-    with progress_activity(
-        "jacobian", "Fisher information", total=len(points)
-    ) as evaluated:
-        for point in points:
-            rows.append(np.asarray(problem.residuals(point), dtype=float))
-            if evaluated is not None:
-                evaluated.advance()
-    return rows
-
-
-@contextlib.contextmanager
-def evaluator(
-    problem: OptimizationProblem, settings: FitSettings, n_cores: int = 1
-) -> Generator[Evaluate | None]:
-    """Get what evaluates the residuals of the points of a jacobian.
-
-    The points of the central differences are independent of each other.
-    sbmlsim-core evaluates them as one batch on threads of its own in this
-    process (`OptimizationProblem.evaluate_residuals_many`); any other engine
-    on a pool of workers, the pool of a fit with the problem initialized in
-    every worker (`sbmlsim.fit.runner.JacobianPool`, what the jacobian of
-    least squares uses). The values are the values of this process bitwise,
-    see `JacobianPool`.
-
-    Args:
-        problem: initialized optimization problem.
-        settings: the settings the problem was initialized with, which the
-            workers initialize it with.
-        n_cores: the number of workers, one for the evaluation in this
-            process.
-
-    Yields:
-        What evaluates the points, `None` for the evaluation in this process.
-    """
-    # imported here, so that the fisher information of a module which does not
-    # fit (a report, a record) does not pull in the runner of the fits
-    from sbmlsim.fit.runner import JacobianPool, resolve_n_cores, worker_pool
-
-    cores = resolve_n_cores(n_cores)
-    if cores <= 1:
-        yield None
-        return
-    if problem.engine is Engine.CORE:
-        # sbmlsim-core simulates the points of a jacobian at once on threads
-        # of its own: one batch in this process, which is the batch a worker
-        # of a pool would evaluate (`runner._worker_residuals_many`). A pool
-        # started a process and initialized the problem in it again for this
-        # one batch, ten seconds of the Fisher information of the HCTZ PK fit
-        # for half a second of simulations (sbmlsim#664)
-
-        def batch(points: Sequence[np.ndarray]) -> list[np.ndarray]:
-            """Evaluate the points as one batch of the engine, in their order."""
-            with progress_activity(
-                "jacobian", "Fisher information", total=len(points)
-            ) as evaluated:
-                rows = [
-                    np.asarray(residuals, dtype=float)
-                    for residuals, _ in problem.evaluate_residuals_many(
-                        points, threads=cores
-                    )
-                ]
-                if evaluated is not None:
-                    evaluated.advance(len(points))
-            return rows
-
-        yield batch
-        return
-    with worker_pool(problem, settings, cores, threads=1) as pool:
-        points_pool = JacobianPool(pool)
-        points_pool.start()
-
-        def evaluate(points: Sequence[np.ndarray]) -> list[np.ndarray]:
-            """Evaluate the points on the workers, in the order of the points."""
-            rows: list[np.ndarray | None] = [None] * len(points)
-            for index, (residuals, _) in points_pool(points, None):
-                rows[index] = np.asarray(residuals, dtype=float)
-            missing = [k for k, row in enumerate(rows) if row is None]
-            if missing:
-                raise RuntimeError(
-                    f"the points {missing} of the jacobian were not evaluated."
-                )
-            return [row for row in rows if row is not None]
-
-        yield evaluate
-
-
-def jacobian(
-    problem: OptimizationProblem,
-    x: np.ndarray,
-    step: float = DEFAULT_STEP,
-    evaluate: Evaluate | None = None,
-) -> np.ndarray:
-    """Get the jacobian of the weighted residuals by central differences.
-
-    Args:
-        problem: initialized optimization problem.
-        x: parameters in the space the optimizer searches.
-        step: relative step of the differences.
-        evaluate: what evaluates the points of the differences, see
-            `evaluator`; the evaluation in this process by default.
-
-    Returns:
-        The jacobian with one row per residual and one column per parameter.
-    """
-    points, steps = _points(x, step)
-    rows = _residuals_serial(problem, points) if evaluate is None else evaluate(points)
-    columns = [
-        (rows[2 * k] - rows[2 * k + 1]) / (2.0 * steps[k]) for k in range(len(steps))
-    ]
-    return np.column_stack(columns)
-
-
 def _jacobian_of(
     problem: OptimizationProblem,
-    settings: FitSettings,
     x: np.ndarray,
     rows: int,
     *,
     step: float | None,
     engine: bool | None,
-    n_cores: int,
 ) -> tuple[np.ndarray, str, float]:
     """Get the jacobian of the residuals of the data, and where it comes from.
 
@@ -835,26 +685,20 @@ def _jacobian_of(
     off the sensitivities over the step which balances that noise
     (`default_step`), and the sensitivities of that tolerance are the ones of
     a tolerance of `1e-10` to `1e-5`, which the differences reach only there.
-    So the information takes them where the engine has them.
-
-    The finite differences of the engine are not taken: their step is a fixed
-    `1e-3` of the parameter, the `diff_step` of an optimizer, and does not
-    follow the tolerance of the integrator, so they are a worse estimate than
-    the central differences of `default_step` in python.
+    So the information takes them where the problem has them, and the
+    central differences of sbmlsim-core at `default_step` otherwise, see
+    `OptimizationProblem.jacobian`.
 
     Args:
         problem: the initialized problem.
-        settings: the settings the problem was initialized with.
         x: the point, in the space the problem searches.
-        rows: the number of residuals of the data, which the jacobian of the
-            differences is cut to: the residuals of the priors of a fit of the
-            posterior are no part of the information.
+        rows: the number of residuals of the data: the residuals of the priors
+            of a fit of the posterior are no part of the information.
         step: the relative step of the differences, `None` for the step of the
             tolerance of the integrator; a step which is given asks for the
             differences.
-        engine: whether the jacobian is the one of the engine, see
+        engine: whether the jacobian is the forward sensitivities, see
             `fisher_information`.
-        n_cores: the workers of the differences, the threads of the engine.
 
     Returns:
         The jacobian, where it comes from (`SENSITIVITIES` or
@@ -862,58 +706,35 @@ def _jacobian_of(
         sensitivities.
 
     Raises:
-        ValueError: if the jacobian of the engine is required and the engine
-            cannot compute it.
+        ValueError: if the jacobian of python is asked for, which is removed,
+            or the sensitivities are required and the problem has none.
     """
-    from sbmlsim.fit import fit_core
-
-    asked = engine or (engine is None and step is None)
-    if asked:
-        gaps = fit_core.gaps_of_a_jacobian(problem)
-        reason = "; ".join(f"{gap.code}: {gap.message}" for gap in gaps)
-        if engine and gaps:
-            raise ValueError(
-                f"'{problem.opid}': the jacobian of the Fisher information cannot "
-                f"come from the engine: {reason}."
-            )
-        if not gaps:
-            from sbmlsim.fit.runner import resolve_n_cores
-
-            try:
-                jac = fit_core.residual_jacobian(
-                    problem, x, threads=resolve_n_cores(n_cores)
-                )
-            except ValueError as err:
-                # a condition which carries no forward sensitivities (an event
-                # of the model, a delay; the changes and the steady state of a
-                # request since sbmlsim-core 0.29.0) is refused by the engine,
-                # and the differences answer instead
-                if engine:
-                    raise
-                reason = f"sensitivities: {err}"
-            else:
-                if jac.shape[0] == rows:
-                    return jac, SENSITIVITIES, 0.0
-                reason = (
-                    f"residuals: the engine computes {jac.shape[0]} residuals of "
-                    f"the data, the problem {rows}"
-                )
-                if engine:
-                    raise ValueError(
-                        f"'{problem.opid}': the jacobian of the Fisher information "
-                        f"cannot come from the engine: {reason}."
-                    )
-        logger.info(
-            "'%s': the jacobian of the Fisher information is the central "
-            "differences of python: %s.",
-            problem.opid,
-            reason,
+    if engine is False:
+        raise ValueError(
+            f"'{problem.opid}': the jacobian of the Fisher information is the one "
+            f"of sbmlsim-core; the central differences of python were removed, "
+            f"so the jacobian of python cannot be asked for (engine_jacobian=False)."
         )
-    if step is None:
-        step = default_step(settings.relative_tolerance)
-    with evaluator(problem, settings, n_cores) as evaluate:
-        jac = jacobian(problem, x, step=step, evaluate=evaluate)[:rows]
-    return jac, CENTRAL_DIFFERENCES, step
+    if engine:
+        of = SENSITIVITIES
+    elif step is None:
+        of = "auto"
+    else:
+        of = CENTRAL_DIFFERENCES
+    # the differences of `auto` are the ones of the step of the tolerance of
+    # the integrator, which sbmlsim-core takes without a step: a step asks
+    # for the differences
+    values, jacobian_of, taken = problem.jacobian(
+        x,
+        step=step if of == CENTRAL_DIFFERENCES else None,
+        of=of,
+    )
+    if values.shape[0] != rows:
+        raise ValueError(
+            f"'{problem.opid}': the jacobian has {values.shape[0]} rows of the "
+            f"residuals of the data, the problem {rows}."
+        )
+    return values, jacobian_of, taken
 
 
 def fisher_information(
@@ -930,7 +751,7 @@ def fisher_information(
 
     The jacobian is the forward sensitivities of sbmlsim-core where the
     problem and its conditions carry them, and the central differences of the
-    residuals in python otherwise, see `_jacobian_of`.
+    residuals of sbmlsim-core otherwise, see `_jacobian_of`.
 
     Args:
         problem: optimization problem, initialized with the settings.
@@ -940,28 +761,25 @@ def fisher_information(
         alpha: confidence level of the intervals.
         step: relative step of the finite differences of the jacobian,
             `default_step` of the relative tolerance of the settings by
-            default; a step which is given asks for the differences, so the
-            jacobian of such a call comes from the engine only with
-            `engine_jacobian=True`.
+            default; a step which is given asks for the differences, unless
+            `engine_jacobian=True` asks for the sensitivities.
         rank_tolerance: eigenvalues below this fraction of the largest one are
             a direction the data does not constrain.
-        n_cores: the workers which evaluate the points of the jacobian, the
-            two points of every parameter, see `evaluator`; one evaluates them
-            in this process, which is `2 k` simulations of the experiments one
-            after another. It is the threads of the batch of a jacobian of the
-            engine.
+        n_cores: not used, sbmlsim-core evaluates the jacobian on the
+            threads of the problem, see `sbmlsim.fit.core_problem.threads`.
         engine_jacobian: whether the jacobian is the forward sensitivities of
-            the engine: `None` takes them where the engine has them, `True`
-            requires them and names what keeps the problem from them, `False`
-            takes the central differences in python.
+            sbmlsim-core: `None` takes them where the problem has them and the
+            central differences of sbmlsim-core otherwise, `True` requires
+            them and names what keeps the problem from them, and `False`, the
+            central differences of python, is refused: they were removed.
 
     Returns:
         The Fisher information with the errors, the correlations and the
         directions the data does not constrain.
 
     Raises:
-        ValueError: if `engine_jacobian` is required and the engine cannot
-            compute the jacobian of the problem.
+        ValueError: if `engine_jacobian` is `False`, or is required and the
+            problem has no forward sensitivities.
     """
     problem.initialize(settings)
     values = problem.bind_parameter_set(parameter_set).x(problem.pids)
@@ -969,13 +787,7 @@ def fisher_information(
 
     residuals, cost, n = data_residuals(problem, x)
     jac, jacobian_of, step = _jacobian_of(
-        problem,
-        settings,
-        x,
-        residuals.size,
-        step=step,
-        engine=engine_jacobian,
-        n_cores=n_cores,
+        problem, x, residuals.size, step=step, engine=engine_jacobian
     )
     stats = core_module("stats")
 
@@ -1016,16 +828,12 @@ def data_residuals(
         cost of the data (half their sum of squares minus the offset of a
         likelihood, i.e. the negative log-likelihood) and the number of data
         points: a residual per point for least squares, two (of the data and
-        of the scale of its noise) for a likelihood.
+        of the scale of its noise) for a likelihood; of sbmlsim-core,
+        `DocumentProblem.data_residuals`.
     """
-    residuals = np.asarray(problem.residuals(x), dtype=float)
-    offset = problem._cost_offset
-    n_prior = problem.prior_residual_count
-    if n_prior:
-        offset -= problem.prior.residuals(problem.from_scale(x))[1]
-        residuals = residuals[:-n_prior]
-    cost = float(0.5 * np.sum(np.square(residuals))) - offset
-    n = residuals.size
-    if problem.objective is not ObjectiveType.LEAST_SQUARES:
-        n //= 2
-    return residuals, cost, int(n)
+    residuals, cost, n, _ = core_call(
+        problem.opid,
+        lambda: problem.core.data_residuals(np.asarray(x, dtype=float)),
+        problem.core,
+    )
+    return np.asarray(residuals, dtype=float), float(cost), int(n)
