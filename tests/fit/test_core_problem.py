@@ -15,12 +15,18 @@ import numpy as np
 import pytest
 
 from sbmlsim.engine import Engine
-from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings
+from sbmlsim.fit import (
+    FitData,
+    FitMapping,
+    FitMappingCollection,
+    FitParameter,
+    FitSettings,
+)
 from sbmlsim.fit.core_problem import CoreProblemError, derive_of, observe_of
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
-from sbmlsim.fit.problem_contract import fit_problem
-from sbmlsim.simulation.observables import Custom, Observable
+from sbmlsim.fit.problem_contract import fit_problem, group_customs
+from sbmlsim.simulation.observables import Custom, Formula, Observable
 from sbmlsim.simulator import Simulator
 from tests.fit.core_studies import mapping_weighting, zero_problem
 from tests.fit.hooks import Squared, derived_answers
@@ -191,27 +197,44 @@ def doubled_peak(time: np.ndarray, values: dict[str, Any]) -> float:
 
 
 class DoubledPeakStudy(CustomStudy):
-    """`CustomStudy` whose `Custom` observable of the id `peak` is twice its peak."""
+    """`CustomStudy` whose `Custom` observable of the id `peak` is twice its peak.
+
+    It reads the observable by a `Formula` of its own, `half_peak`, and defines
+    an observable `peak__0`, the name a renamed `peak` of the first group would
+    take.
+    """
 
     @override
     def observables(self) -> dict[str, Observable]:
         peak = Custom("peak", doubled_peak, "mg/l", symbols=["[C]", "V"])
-        return {**super().observables(), "peak": peak}
+        half = Formula("half_peak", "peak / 2", unit="mg/l")
+        taken = Formula("peak__0", "[C]", unit="mg/l")
+        return {
+            **super().observables(),
+            "peak": peak,
+            "half_peak": half,
+            "peak__0": taken,
+        }
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        half = FitMapping(
+            self,
+            reference=FitData(
+                self, dataset="tab", xid=None, yid="cmax", yid_sd="cmax_sd"
+            ),
+            observable=FitData(self, task="task_single", xid=None, yid="half_peak"),
+        )
+        return {**super().fit_mappings(), "fm_half": half}
 
 
-def test_two_experiments_define_a_custom_observable_of_one_id_alike_or_not(
-    tmp_path: Path,
-) -> None:
-    """Every group is answered with the `Custom` observable of its own experiment.
-
-    The two experiments define `peak` differently, so the observable of each
-    is the one of its group in the document, `peak__<group>`.
-    """
-    problem = OptimizationProblem(
+def _peaks(tmp_path: Path, doubled: list[str]) -> OptimizationProblem:
+    """Get the problem of the peaks of `CustomStudy` and of `DoubledPeakStudy`."""
+    return OptimizationProblem(
         "two_peaks",
         [
             FitMappingCollection(experiment=CustomStudy, mappings=["fm_peak"]),
-            FitMappingCollection(experiment=DoubledPeakStudy, mappings=["fm_peak"]),
+            FitMappingCollection(experiment=DoubledPeakStudy, mappings=doubled),
         ],
         [
             FitParameter(
@@ -221,13 +244,53 @@ def test_two_experiments_define_a_custom_observable_of_one_id_alike_or_not(
         base_path=tmp_path,
         data_path=tmp_path,
     )
+
+
+def test_two_experiments_define_a_custom_observable_of_one_id_alike_or_not(
+    tmp_path: Path,
+) -> None:
+    """Every group is answered with the `Custom` observable of its own experiment.
+
+    The two experiments define `peak` differently, so the observable of each
+    is the one of its group in the document: `peak__1` in the second one and,
+    since the second experiment defines an observable `peak__0`, `peak__0_` in
+    the first one. The ids are computed once per problem.
+    """
+    problem = _peaks(tmp_path, ["fm_peak"])
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+    assert group_customs(problem) is group_customs(problem)
     document = fit_problem(problem)
-    ids = [mapping["y"]["id"] for mapping in document["mappings"]]
-    assert ids == ["peak__0", "peak__1"]
+    keys = [(m["experiment"], m["mapping"], m["y"]["id"]) for m in document["mappings"]]
+    assert keys == [
+        ("CustomStudy", "fm_peak", "peak__0_"),
+        ("DoubledPeakStudy", "fm_peak", "peak__1"),
+    ]
     predictions = problem.predictions(np.array([10.0]), problem.indices())
     single, doubled = (predictions[k] for k in problem.indices())
     np.testing.assert_allclose(doubled, 2.0 * single, rtol=1e-12)
+
+
+def test_a_formula_reads_a_renamed_custom_observable_by_its_new_id(
+    tmp_path: Path,
+) -> None:
+    """The `Formula` `half_peak` of the second experiment reads its `peak` as `peak__1`.
+
+    A formula which reads a `Custom` observable is no observable sbmlsim-core
+    reads (the gap `observable`), so the problem is refused; the document of
+    the refusal is the one sbmlsim writes, with the formula of the new id.
+    """
+    problem = _peaks(tmp_path, ["fm_peak", "fm_half"])
+    with pytest.raises(CoreProblemError, match="peak__1") as raised:
+        problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+    document = raised.value.document
+    assert document is not None
+    (formula,) = [
+        o
+        for g in document["groups"]
+        for o in g["scan"]["observables"]
+        if o.get("id") == "half_peak"
+    ]
+    assert formula["formula"] == "peak__1 / 2"
 
 
 def test_the_predictions_are_the_ones_of_the_complete_data() -> None:

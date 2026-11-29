@@ -530,8 +530,9 @@ def derived_values(
     values of the model, in this order of precedence (as in sbmlsim 0.57) and
     in the units of the model, as sbmlsim-core asks for them
     (`sbmlsim.fit.core_problem.derive_of`): the engine sets the value of a
-    parameter over the value of its target the simulation sets; a parameter of the fit which is no entity of the model is given by
-    its id, in its own unit, and read by the hooks by the id of what it sets
+    parameter over the value of its target the simulation sets; a parameter
+    of the fit which is no entity of the model is given by its id, in its own
+    unit, and read by the hooks by the id of what it sets
     (`FitParameter.entity_id`).
 
     Args:

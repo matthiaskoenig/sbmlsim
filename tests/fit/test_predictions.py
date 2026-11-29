@@ -11,6 +11,7 @@ from sbmlsim.fit import FitMapping, FitParameter, FitSettings
 from sbmlsim.fit.objects import NoiseDistribution, NoiseModel
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ResidualType
+from tests.fit.scalar_experiment import BlowupStudy
 
 
 @pytest.fixture
@@ -187,3 +188,54 @@ def test_predictions_of_a_failed_simulation_raise(tmp_path: Path) -> None:
     assert np.all(np.isfinite(problem.predictions(np.array([0.0]))[0]))
     with pytest.raises(ValueError, match="failed"):
         problem.predictions(np.array([1.0]))
+
+
+class CalmStudy(BlowupStudy):
+    """`BlowupStudy` at the `kb` of its model, which no version of `kb` reaches."""
+
+
+def _is_blowup(key: str, fit_mapping: FitMapping) -> bool:
+    """Select the mapping of the model which blows up, the version of `kb`."""
+    return type(fit_mapping.experiment) is BlowupStudy
+
+
+def test_the_predictions_of_some_mappings_simulate_their_groups_only(
+    tmp_path: Path,
+) -> None:
+    """A failure of a group of no chosen mapping does not raise, as in 0.57.
+
+    `kb = 1` blows up the simulation of `BlowupStudy`, whose version of `kb`
+    the parameter is; the predictions of the mapping of `CalmStudy`, the same
+    model at its own `kb`, alone simulate its group and no other.
+    """
+    from sbmlsim.fit import FitMappingCollection
+    from sbmlsim.fit.optimization import OptimizationProblem
+    from sbmlsim.fit.options import ParameterScaleType
+
+    problem = OptimizationProblem(
+        "some",
+        [
+            FitMappingCollection(experiment=CalmStudy, mappings=["fm_cmax"]),
+            FitMappingCollection(experiment=BlowupStudy, mappings=["fm_cmax"]),
+        ],
+        [
+            FitParameter(
+                pid="kb",
+                lower_bound=0.0,
+                upper_bound=2.0,
+                start_value=0.5,
+                mappings=_is_blowup,
+            )
+        ],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+    scalar, blowup = problem.indices()
+    x = np.array([1.0])
+    (prediction,) = problem.predictions(x, [scalar]).values()
+    assert np.all(np.isfinite(prediction))
+    with pytest.raises(ValueError, match="failed"):
+        problem.predictions(x, [blowup])
+    with pytest.raises(ValueError, match="failed"):
+        problem.predictions(x, [scalar, blowup])

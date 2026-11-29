@@ -32,7 +32,7 @@ from sbmlsim.engine import (
     resolve_engine,
 )
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.fit.core_problem import CoreProblemError, core_call, document_problem
+from sbmlsim.fit.core_problem import core_call, document_problem
 from sbmlsim.fit.derived import (
     DerivedChanges,
     GroupDerivedChanges,
@@ -3386,8 +3386,10 @@ class OptimizationProblem(ObjectJSONEncoder):
     ) -> dict[int, MappingEvaluation]:
         """Get the evaluations of fit mappings of no subject, see `evaluations`.
 
-        The simulated values of the evaluation of sbmlsim-core, the ones of
-        the complete data (`residuals(complete_data=True)`) bit for bit.
+        The predictions of sbmlsim-core of the chosen mappings, which simulates
+        their groups and no other, so a failure of another group does not
+        raise: the simulated values of the complete data
+        (`residuals(complete_data=True)`) bit for bit.
         """
         values = np.asarray(x, dtype=float)
         if values.shape != (len(self.pids),):
@@ -3405,19 +3407,18 @@ class OptimizationProblem(ObjectJSONEncoder):
                 f"'{len(self.mapping_keys) - 1}'."
             )
         xlog = self.to_scale(values)
-        try:
-            evaluated = core_call(
-                self.opid, lambda: self.core.evaluate(xlog), self.core
-            )
-        except CoreProblemError as err:
+        # the groups of the chosen mappings and no other, as sbmlsim 0.57 simulated them
+        predictions, failed = core_call(
+            self.opid, lambda: self.core.predictions(xlog, chosen), self.core
+        )
+        if failed:
             raise ValueError(
                 f"'{self.opid}': the simulation of the fit mappings "
                 f"{[self._name(k) for k in chosen]} failed for the parameters "
-                f"'{dict(zip(self.pids, values, strict=True))}': {err}"
-            ) from err
-        of = {int(e["mapping"]): e for e in evaluated}
+                f"'{dict(zip(self.pids, values, strict=True))}'."
+            )
         return {
-            k: MappingEvaluation(prediction=np.asarray(of[k]["simulated"], dtype=float))
+            k: MappingEvaluation(prediction=np.asarray(predictions[k], dtype=float))
             for k in chosen
         }
 

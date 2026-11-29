@@ -233,9 +233,16 @@ def observe_of(problem: OptimizationProblem) -> Host | None:
     `sbmlsim.simulator.scan_core.observer`.
     """
     customs: dict[str, Custom] = {}
-    for of_group in group_customs(problem):
-        for custom in of_group.values():
-            customs.setdefault(custom.id, custom)
+    runner = problem.runner_initialized
+    renamed = group_customs(problem)
+    for g, group in enumerate(problem.mapping_groups):
+        k0 = group[0]
+        experiment = runner.experiments[problem.experiment_keys[k0]]
+        observed = [problem.yid_observable[k] for k in group if problem._observed[k]]
+        for observable in experiment._needed_observables(observed) if observed else []:
+            written = renamed[g].get(observable.id, observable)
+            if isinstance(written, Custom):
+                customs.setdefault(written.id, written)
     return observer(list(customs.values()))
 
 

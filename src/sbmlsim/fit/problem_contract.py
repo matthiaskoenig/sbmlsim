@@ -31,6 +31,7 @@ The engine core builds everything a fit evaluates from the document, see
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -43,7 +44,7 @@ from sbmlsim.simulator.plans import jsonable, with_host_units
 if TYPE_CHECKING:
     from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.model import SBMLModel
-    from sbmlsim.simulation.observables import Custom
+    from sbmlsim.simulation.observables import Observable
 
 #: the name and the version of the contract
 CONTRACT: Final = "fitproblem/1"
@@ -56,45 +57,86 @@ SCALES: Final[dict[ParameterScaleType, str]] = {
 }
 
 
-def group_customs(problem: OptimizationProblem) -> list[dict[str, Custom]]:
-    """Get the `Custom` observables of every group, by their id in the experiment.
+#: the attribute of a problem which keeps its `group_customs`, with the runner it
+#: was computed for
+_CUSTOMS = "_group_customs"
+
+
+def group_customs(problem: OptimizationProblem) -> list[dict[str, Observable]]:
+    """Get the observables of every group which the document writes otherwise.
 
     The `Custom` observables of the experiment of a group which its mappings
-    read, each with its id in the document: an id which two experiments of
-    the problem define differently is `<id>__<group>` in every group which
-    reads it, so the host answers every group with the function of its own
+    read have an id in the document: an id which two experiments of the
+    problem define differently is `<id>__<group>` in every group which reads
+    it (with more `_` where the name is an id of an observable of the problem
+    already), so the host answers every group with the function of its own
     experiment, as sbmlsim 0.57 evaluated every group with its own
-    observables; any other keeps its id.
+    observables, and a `Formula` of the group which reads such an observable
+    reads it by that id; every other observable keeps its id. Computed once
+    per problem and runner (`initialize` makes a new runner).
 
     Returns:
-        Per group its `Custom` observables by their id in the experiment, each
-        carrying its id in the document.
+        Per group the observables it reads which the document writes otherwise,
+        by their id in the experiment: a renamed `Custom` and a `Formula` which
+        reads one.
     """
     from dataclasses import replace
 
-    from sbmlsim.simulation.observables import Custom
+    from sbmlsim.simulation.observables import Custom, Formula
 
     runner = problem.runner_initialized
-    of_groups: list[dict[str, Custom]] = []
+    cached = problem.__dict__.get(_CUSTOMS)
+    if cached is not None and cached[0] is runner:
+        return cached[1]
+    needed_of: list[list[Observable]] = []
     for group in problem.mapping_groups:
         k0 = group[0]
         experiment = runner.experiments[problem.experiment_keys[k0]]
         observed = [problem.yid_observable[k] for k in group if problem._observed[k]]
-        needed = experiment._needed_observables(observed) if observed else []
-        of_groups.append({o.id: o for o in needed if isinstance(o, Custom)})
+        needed_of.append(experiment._needed_observables(observed) if observed else [])
     definitions: dict[str, set[str]] = {}
-    for customs in of_groups:
-        for oid, custom in customs.items():
-            definitions.setdefault(oid, set()).add(repr(custom.to_dict()))
-    return [
-        {
-            oid: replace(custom, id=f"{oid}__{g}")
-            if len(definitions[oid]) > 1
-            else custom
-            for oid, custom in customs.items()
-        }
-        for g, customs in enumerate(of_groups)
-    ]
+    for needed in needed_of:
+        for o in needed:
+            if isinstance(o, Custom):
+                definitions.setdefault(o.id, set()).add(repr(o.to_dict()))
+    conflicting = {oid for oid, defined in definitions.items() if len(defined) > 1}
+    taken = {o.id for needed in needed_of for o in needed}
+    taken |= {
+        oid
+        for experiment in runner.experiments.values()
+        for oid in getattr(experiment, "_observables", {})
+    }
+    result: list[dict[str, Observable]] = []
+    for g, needed in enumerate(needed_of):
+        renamed: dict[str, str] = {}
+        for o in needed:
+            if isinstance(o, Custom) and o.id in conflicting:
+                name = f"{o.id}__{g}"
+                while name in taken:
+                    name += "_"
+                taken.add(name)
+                renamed[o.id] = name
+        of_group: dict[str, Observable] = {}
+        for o in needed:
+            if o.id in renamed:
+                of_group[o.id] = replace(o, id=renamed[o.id])
+            elif isinstance(o, Formula) and any(r in o.reads for r in renamed):
+                of_group[o.id] = replace(o, formula=_renamed(o.formula, renamed))
+        result.append(of_group)
+    problem.__dict__[_CUSTOMS] = (runner, result)
+    return result
+
+
+def _renamed(formula: str, renamed: Mapping[str, str]) -> str:
+    """Get a formula with every whole identifier of `renamed` written by its new name."""
+    import re
+
+    if not renamed:
+        return formula
+    pattern = re.compile(
+        r"(?<![\w.\[])(" + "|".join(re.escape(k) for k in renamed) + r")(?![\w.\]])"
+    )
+    return pattern.sub(lambda m: renamed[m.group(1)], formula)
 
 
 def models_of(problem: OptimizationProblem) -> list[SBMLModel]:

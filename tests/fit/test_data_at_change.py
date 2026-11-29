@@ -7,6 +7,7 @@ fit compares with the state before the change (`data_at_change="before"`),
 while the results of a run keep the state after it, `0`.
 """
 
+import dataclasses
 import logging
 from pathlib import Path
 from typing import Any
@@ -26,10 +27,14 @@ from sbmlsim.fit import (
     FitParameter,
     NoiseModel,
 )
-from sbmlsim.fit.core_problem import CoreProblemError
 from sbmlsim.fit.objects import ObservableModel
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import DataAtChangeType, FitSettings, ParameterScaleType
+from sbmlsim.fit.options import (
+    DataAtChangeType,
+    FitSettings,
+    ObjectiveType,
+    ParameterScaleType,
+)
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.petab_v2 import EXTENSION_VERSION, to_petab
 from sbmlsim.fit.petab_v2.gaps import gaps_of_problem, measurements_at_changes
@@ -670,18 +675,55 @@ def test_a_group_with_observables_sees_the_state_before(tmp_path: Path) -> None:
         np.testing.assert_array_equal(before[key][[0, 2, 3]], after[key][[0, 2, 3]])
 
 
-def test_a_grid_without_the_time_of_the_change_is_refused(tmp_path: Path) -> None:
+def test_a_grid_without_the_time_of_the_change(tmp_path: Path) -> None:
     """The output of the simulation does not have the time of the reset.
 
-    A group which keeps the explicit output times of its simulation and has a
-    change between them needs the time of the change in the output of its
-    timecourses, which sbmlsim-core does not add: the problem is refused when
-    it is initialized, naming it, and no evaluation interpolates across the
-    reset.
+    The fit adds it for the timecourse, the value per simulation is the one
+    of a run of the grid, which misses the urine before the reset.
     """
+    problem = _problem(["fm_coarse", "fm_coarse_max"], tmp_path)
     assert 24.0 not in COARSE
-    with pytest.raises(CoreProblemError, match="changes between them"):
-        _problem(["fm_coarse", "fm_coarse_max"], tmp_path)
+    before = _predictions(problem)
+    after = _predictions(
+        _problem(["fm_coarse", "fm_coarse_max"], tmp_path, DataAtChangeType.AFTER)
+    )
+    assert before["fm_coarse"][1] == pytest.approx(TRUTH["urine"][1], rel=1e-5)
+    np.testing.assert_array_equal(
+        before["fm_coarse"][[0, 2, 3]], after["fm_coarse"][[0, 2, 3]]
+    )
+    assert before["fm_coarse_max"] == pytest.approx(after["fm_coarse_max"], rel=1e-12)
+    assert before["fm_coarse_max"][0] == pytest.approx(TRUTH["coarse_max"], rel=1e-12)
+    assert TRUTH["coarse_max"] < TRUTH["urine"][1]
+    # the state after the reset at its time, which the output does not have
+    assert after["fm_coarse"][1] == pytest.approx(0.0, abs=1e-8)
+
+
+@pytest.mark.parametrize("data_at_change", list(DataAtChangeType))
+def test_a_grid_without_the_time_of_the_change_jumps(
+    tmp_path: Path, data_at_change: DataAtChangeType
+) -> None:
+    """The curve of a grid without the time of the reset jumps at the reset.
+
+    The data at 23.95 h between the output at 20.6 h and the reset is
+    interpolated toward the urine before the reset.
+    """
+    mappings = ["fm_coarse", "fm_coarse_late", "fm_coarse_max"]
+    problem = _problem(mappings, tmp_path, data_at_change)
+    assert 24.0 not in COARSE
+    k = problem.mapping_keys.index("fm_coarse")
+    data = problem.residuals(np.array([TRUE_KE]), complete_data=True)
+    assert isinstance(data, dict)
+    x, y = np.asarray(data["x_obs"][k]), np.asarray(data["y_obs"][k])
+    assert np.all(np.diff(x) >= 0)
+    at = np.flatnonzero(x == 24.0)
+    assert at.size == 2
+    assert y[at[0]] == pytest.approx(TRUTH["urine"][1], rel=1e-5)
+    assert y[at[1]] == pytest.approx(0.0, abs=1e-8)
+    # the output before the reset and the state before it
+    previous = int(np.flatnonzero(x < 24.0)[-1])
+    expected = np.interp(LATE[1], [x[previous], 24.0], [y[previous], y[at[0]]])
+    late = _predictions(problem)["fm_coarse_late"]
+    assert late[1] == pytest.approx(expected, rel=1e-12)
 
 
 @pytest.mark.parametrize("dense", [False, True])
@@ -867,15 +909,9 @@ def test_a_group_with_data_at_a_change_and_without(tmp_path: Path, dense: bool) 
 def test_an_observable_model_and_a_noise_model_at_a_change(
     tmp_path: Path, dense: bool
 ) -> None:
-    """The symbols of an observable model take the state before."""
+    """The symbols of an observable model and of a noise model take the state before."""
     mappings = ["fm_model", "fm_noise", "fm_depot_noise"]
-    if dense:
-        # an observable model of a group which keeps its output is no curve of
-        # sbmlsim-core, which refuses the problem
-        with pytest.raises(CoreProblemError, match="observable model"):
-            _problem([*mappings, "fm_cmax"], tmp_path)
-        return
-    problem = _problem(mappings, tmp_path)
+    problem = _problem(mappings + (["fm_cmax"] if dense else []), tmp_path)
     assert len(problem.mapping_groups) == 1
     x = np.array([TRUE_KE])
     evaluations = problem.evaluations(x, problem.indices())
@@ -883,22 +919,45 @@ def test_an_observable_model_and_a_noise_model_at_a_change(
     assert by_key["fm_model"].prediction[1] == pytest.approx(
         2 * TRUTH["urine"][1], rel=STEPS_RTOL
     )
+    assert by_key["fm_noise"].prediction[1] == pytest.approx(
+        TRUTH["urine"][1], rel=STEPS_RTOL
+    )
+    assert by_key["fm_depot_noise"].prediction == pytest.approx([100.0])
+    # the noise models are columns of the simulation, read at the state before the
+    # reset as their observables are (the likelihood of the group)
+    likelihood = _problem(mappings + (["fm_cmax"] if dense else []), tmp_path)
+    likelihood.initialize(
+        dataclasses.replace(
+            likelihood.settings_initialized, objective=ObjectiveType.LIKELIHOOD
+        )
+    )
+    assert np.isfinite(likelihood.cost_least_square(x))
 
 
-def test_a_timecourse_which_reads_a_value_per_simulation_is_refused(
+def test_a_timecourse_reads_the_values_per_simulation_of_the_run(
     tmp_path: Path,
 ) -> None:
-    """A timecourse which reads a value per simulation of the run is no curve.
+    """A value per simulation which a timecourse reads is the one of the run.
 
-    `Aurine / urine_max` reads the maximum of the urine of the run, an
-    observable which is no formula of the values at a time and so no column of
-    the model of the fit: sbmlsim-core refuses the problem when it is
-    initialized, naming the observable.
+    The output of the steps of the integrator has the state before the
+    reset, the maximum of the urine: `Aurine / urine_max` at the reset is
+    one. The grid without the reset misses it, its maximum is below the
+    collected amount, so the ratio is above one on the output with the time
+    of the reset, which the fit adds; a reduction inside the formula of the
+    timecourse, `Aurine / max(Aurine)`, is evaluated on that output, whose
+    maximum is the state before the reset: the ratio is one.
     """
-    with pytest.raises(CoreProblemError, match="urine_max"):
-        _problem(["fm_ratio", "fm_share", "fm_cmax"], tmp_path)
-    with pytest.raises(CoreProblemError, match="changes between them"):
-        _problem(["fm_coarse_ratio", "fm_coarse_share"], tmp_path)
+    problem = _problem(["fm_ratio", "fm_share", "fm_cmax"], tmp_path)
+    predictions = _predictions(problem)
+    assert predictions["fm_ratio"][1] == pytest.approx(1.0, rel=STEPS_RTOL)
+    assert predictions["fm_share"][1] == pytest.approx(1.0, rel=1e-12)
+    coarse = _predictions(_problem(["fm_coarse_ratio", "fm_coarse_share"], tmp_path))
+    ratio = coarse["fm_coarse_ratio"][1]
+    assert ratio == pytest.approx(
+        TRUTH["urine"][1] / TRUTH["coarse_max"], rel=STEPS_RTOL
+    )
+    assert ratio > 1.0
+    assert coarse["fm_coarse_share"][1] == pytest.approx(1.0, rel=1e-12)
 
 
 def test_the_settings_compare_the_data_before_a_change_by_default() -> None:
