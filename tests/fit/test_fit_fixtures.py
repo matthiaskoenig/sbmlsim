@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from scripts import fit_fixtures
+from tests.native import GLIBC
 
 FIXTURES = fit_fixtures.FIXTURES
 CASES = {case.name: case for case in fit_fixtures.CASES}
@@ -121,3 +122,36 @@ def test_a_difference_of_a_number_is_found(tmp_path: Path) -> None:
     found = fit_fixtures.compare(got, want)
     assert len(found) == 1
     assert found[0].startswith("problem.points[0].residuals[1]")
+
+
+def test_the_scale_of_a_field_is_the_one_of_its_own_key() -> None:
+    """A small number is held to itself, not to a large neighbour of its record."""
+    want = _committed("toy_decay")
+    got = json.loads(json.dumps(want))
+    got["problem"] = None
+    got["fits"] = None
+    # the cost of the information is 1.9e-6, its matrix about 2, whose
+    # magnitude would hide a change of the cost of 1e-4 relative
+    got["analyses"]["fisher"]["cost"] *= 1.0 + 1e-4
+
+    found = fit_fixtures.compare(got, want)
+
+    assert [line.split(":")[0] for line in found] == ["analyses.fisher.cost"]
+
+
+@pytest.mark.skipif(not GLIBC, reason="the bits of a request are the ones of glibc")
+def test_a_request_is_compared_by_its_bits() -> None:
+    """A number of the request which moved by one unit in the last place is found."""
+    import math
+
+    want = _committed("toy_decay")
+    got = json.loads(json.dumps(want))
+    got["fits"] = None
+    got["analyses"] = None
+    noise = got["problem"]["request"]["curves"][0]["noise"]
+    noise[1] = math.nextafter(noise[1], math.inf)
+
+    found = fit_fixtures.compare(got, want)
+
+    assert len(found) == 1
+    assert "request.curves[0].noise[1]" in found[0]

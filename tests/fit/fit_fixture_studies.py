@@ -13,7 +13,9 @@ import pandas as pd
 from sbmlsim.data import DataSet
 from sbmlsim.fit import FitData, FitMapping
 from sbmlsim.model import AbstractModel
+from sbmlsim.simulation import Formula, Observable
 from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
+from tests.fit.test_fit_core import ReductionStudy
 
 
 class OtherKeyStudy(UrineStudy):
@@ -58,6 +60,29 @@ class NanStudy(UrineStudy):
                 ),
                 observable=FitData(
                     self, task="task_collected", xid="time", yid="Aurine"
+                ),
+            ),
+        }
+
+
+class TwoReductionsStudy(ReductionStudy):
+    """`ReductionStudy` with a value per simulation of a formula of two reductions."""
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        observables = super().observables()
+        observables["urine_range"] = Formula("urine_range", "max(Aurine) - min(Aurine)")
+        return observables
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            **super().fit_mappings(),
+            "fm_range": FitMapping(
+                self,
+                reference=FitData(self, dataset="values", xid=None, yid="urine_max"),
+                observable=FitData(
+                    self, task="task_collected", xid=None, yid="urine_range"
                 ),
             ),
         }

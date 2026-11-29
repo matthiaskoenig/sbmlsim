@@ -86,10 +86,14 @@ WORKDIR: Final = "{workdir}"
 
 # --- the rules of the comparison ----------------------------------------------
 
-#: the units in the last place two numbers of a case may differ by with
-#: glibc: the inputs are computed with the transcendental functions of numpy,
-#: which numpy dispatches by the CPU (`10.0**x`, `log10`), see the README
+#: the units in the last place a point of a case (the `log10` of numpy of a
+#: value of the model), the start of a fit and its arguments may differ by
+#: with glibc: numpy dispatches its transcendental functions by the CPU
 ULPS: Final = 8
+#: the units in the last place of a residual, a cost or a jacobian of
+#: sensitivities with glibc: the values of the engine are its bits, and
+#: numpy computes the residuals from them with the operations of the problem
+RESIDUAL_ULPS: Final = 4
 #: the relative difference of an integrated value with another C library than
 #: glibc, `tests/native.py`
 NATIVE_RTOL: Final = 1e-7
@@ -199,6 +203,9 @@ class Case:
         analyses: the parameter set the analyses are computed at, by pid;
             no analyses without.
         profile: the parameter whose profile is computed.
+        fit_x: whether the optima of the fits are compared besides their
+            cost: not for fits which end on a ridge of the cost, whose point
+            on the ridge depends on the steps of the optimizer.
     """
 
     name: str
@@ -207,6 +214,7 @@ class Case:
     fits: tuple[Fit, ...] = ()
     analyses: Mapping[str, float] | None = None
     profile: str | None = None
+    fit_x: bool = True
 
 
 def _hctz(subset: str) -> Callable[[Path], Any]:
@@ -420,6 +428,74 @@ def _unbounded(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return _urine(path, "unbounded", collections, parameter), _linear()
 
 
+def _two_reductions(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from tests.fit.fit_fixture_studies import TwoReductionsStudy
+
+    collections = [
+        FitMappingCollection(experiment=TwoReductionsStudy, mappings=["fm_range"])
+    ]
+    parameter = FitParameter(
+        pid="ke", lower_bound=0.01, upper_bound=1.0, start_value=0.5, unit="1/hr"
+    )
+    return _urine(path, "two_reductions", collections, parameter), _linear()
+
+
+def _fitted_dose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from tests.fit.test_fit_core import ReductionStudy
+
+    collections = [
+        FitMappingCollection(experiment=ReductionStudy, mappings=["fm_cmax"])
+    ]
+    parameter = FitParameter(
+        pid="PODOSE", lower_bound=10.0, upper_bound=1000.0, start_value=100.0, unit="mg"
+    )
+    return _urine(path, "fitted_dose", collections, parameter), _linear()
+
+
+def _equal_bounds(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from tests.fit.test_data_at_change import UrineStudy
+
+    collections = [FitMappingCollection(experiment=UrineStudy, mappings=["fm_urine"])]
+    parameter = FitParameter(
+        pid="ke", lower_bound=0.2, upper_bound=0.2, start_value=0.2, unit="1/hr"
+    )
+    return _urine(path, "equal_bounds", collections, parameter), _linear()
+
+
+def _prior(
+    prior: tuple[str, tuple[float, ...]],
+    lower: float = 0.1,
+    unit: str = "dimensionless",
+    model: str = "MODEL",
+) -> Callable[[Path], Any]:
+    """Get a posterior of one parameter of `tests.fit.test_posterior` and a prior."""
+
+    def build(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+        from sbmlsim.fit.objects import Prior, PriorDistribution
+        from tests.fit import test_posterior as posterior
+
+        distribution = Prior(PriorDistribution(prior[0]), prior[1])
+        parameter = posterior._parameter("p1", distribution, lb=lower, unit=unit)
+        return posterior._problem(
+            path, [parameter], ["y"], model=getattr(posterior, model)
+        )
+
+    return build
+
+
+def _log_measurement(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """A measurement of zero under a log-normal noise."""
+    from sbmlsim.fit.petab_v2.reader import PetabReader
+    from tests.fit.test_likelihood_objective import LIKELIHOOD, _reader
+
+    _reader(path, "0.1", "log-normal")
+    measurements = pd.read_csv(path / "measurements.tsv", sep="\t")
+    measurements.loc[0, "measurement"] = 0.0
+    measurements.to_csv(path / "measurements.tsv", sep="\t", index=False)
+    reader = PetabReader.from_yaml(path / "problem.yaml")
+    return reader.to_optimization_problem(), LIKELIHOOD
+
+
 def _with_settings(
     build: Callable[[Path], Any], **changes: str
 ) -> Callable[[Path], Any]:
@@ -464,6 +540,10 @@ CASES: Final[tuple[Case, ...]] = (
         ),
         analyses=HCTZ_PK_SET,
         profile="KI__HCTZEX_k",
+        # the cost is flat along `Ka_dis_hctz * GU__HCTZABS_k` (two runs of
+        # one fit end at Ka 1.10 and 0.35 with the same product), so where a
+        # run ends on that ridge depends on the steps of the optimizer
+        fit_x=False,
     ),
     Case(
         "hctz_iv",
@@ -613,6 +693,46 @@ CASES: Final[tuple[Case, ...]] = (
         "gap_weights",
         "a mapping of an infinite weight",
         _zero("fm_urine", "mapping_weighting", weights=float("inf")),
+    ),
+    Case(
+        "gap_weights_nan",
+        "a mapping of a weight which is no number",
+        _zero("fm_urine", "mapping_weighting", weights=float("nan")),
+    ),
+    Case(
+        "gap_parameter_equal_bounds",
+        "a parameter whose bounds are not increasing",
+        _equal_bounds,
+    ),
+    Case(
+        "gap_observable_two_reductions",
+        "a value per simulation of a formula of two reductions",
+        _two_reductions,
+    ),
+    Case(
+        "gap_observable_fitted_dose",
+        "the cmax of a PK observable whose dose is the parameter of the fit",
+        _fitted_dose,
+    ),
+    Case(
+        "gap_objective_prior_kind",
+        "a gamma prior, a kind the engine does not evaluate",
+        _prior(("gamma", (2.0, 1.0))),
+    ),
+    Case(
+        "gap_objective_prior_support",
+        "a uniform prior narrower than the bounds of its parameter",
+        _prior(("uniform", (1.0, 2.0))),
+    ),
+    Case(
+        "gap_objective_prior_unit",
+        "a prior of a parameter whose unit factor into its target is not 1",
+        _prior(("normal", (1.3, 0.2)), unit="1/minute", model="UNIT_MODEL"),
+    ),
+    Case(
+        "gap_objective_log_measurement",
+        "a measurement of zero under a log-normal noise",
+        _log_measurement,
     ),
     Case(
         "gap_observable_reduction",
@@ -997,11 +1117,19 @@ SKIP: Final[Rule] = {"rule": "skip"}
 
 
 def _rules(glibc: bool) -> dict[str, Rule]:
-    """Get the rules of the fields of a record, see the README."""
+    """Get the rules of the fields of a record, see the README.
+
+    A rule `relative_to: field` is relative to the largest magnitude of the
+    value of the innermost key a number is under (a whole matrix or array,
+    one number of its own), a column of a table of the metrics.
+    """
+    exact: Rule = {"rule": "ulps", "ulps": 0}
     if glibc:
+        document: Rule = exact
+        request: Rule = exact
+        native: Rule = {"rule": "ulps", "ulps": RESIDUAL_ULPS}
         plain: Rule = {"rule": "ulps", "ulps": ULPS}
-        native: Rule = plain
-        sensitivities: Rule = plain
+        sensitivities: Rule = native
         differences: Rule = {
             "rule": "rtol",
             "rtol": DIFFERENCES_RTOL,
@@ -1010,6 +1138,8 @@ def _rules(glibc: bool) -> dict[str, Rule]:
         analyses: Rule = {"rule": "rtol", "rtol": 1e-9, "relative_to": "field"}
     else:
         plain = {"rule": "rtol", "rtol": NATIVE_RTOL, "relative_to": "value"}
+        document = exact
+        request = plain
         native = plain
         sensitivities = {"rule": "rtol", "rtol": 1e-6, "relative_to": "field"}
         differences = {
@@ -1019,6 +1149,8 @@ def _rules(glibc: bool) -> dict[str, Rule]:
         }
         analyses = {"rule": "rtol", "rtol": 1e-5, "relative_to": "field"}
     return {
+        "document": document,
+        "request": request,
         "plain": plain,
         "native": native,
         "sensitivities": sensitivities,
@@ -1081,7 +1213,8 @@ def differences(
             ]
         found: list[str] = []
         for key in want:
-            found += differences(got[key], want[key], rule, f"{path}.{key}", scale)
+            # the scale of a field is the one of the innermost key it is under
+            found += differences(got[key], want[key], rule, f"{path}.{key}")
         return found
     if isinstance(want, list):
         if not isinstance(got, list) or len(got) != len(want):
@@ -1126,7 +1259,9 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     if got["problem"] is not None:
         found += _compare_problem(got["problem"], want["problem"], rules)
     if got["fits"] is not None:
-        found += _compare_fits(got["fits"], want["fits"], rules)
+        case = next((c for c in CASES if c.name == want["case"]), None)
+        compare_x = case is None or case.fit_x
+        found += _compare_fits(got["fits"], want["fits"], rules, compare_x)
     if got["analyses"] is not None:
         found += _compare_analyses(got["analyses"], want["analyses"], rules)
     return found
@@ -1145,9 +1280,16 @@ def _compare_problem(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str
                 found += _compare_point(ours, theirs, rules, f"problem.points[{k}]")
         elif key == "evaluation":
             found += differences(got[key], want[key], rules["native"], f"problem.{key}")
+        elif key == "problem":
+            found += differences(
+                got[key], want[key], rules["document"], f"problem.{key}"
+            )
         else:
-            # the request folds integrated values into its numbers
-            found += differences(got[key], want[key], rules["native"], f"problem.{key}")
+            # the request folds integrated values into its numbers, which are
+            # bits with glibc (`tests/native.py`)
+            found += differences(
+                got[key], want[key], rules["request"], f"problem.{key}"
+            )
     return found
 
 
@@ -1163,12 +1305,15 @@ def _compare_point(
         elif key in ("residuals", "cost"):
             rule = rules["native"]
         else:
+            # the point is the scale (`log10`) of a value of the model
             rule = rules["plain"]
         found += differences(got[key], want[key], rule, f"{path}.{key}")
     return found
 
 
-def _compare_fits(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
+def _compare_fits(
+    got: Any, want: Any, rules: Mapping[str, Rule], compare_x: bool
+) -> list[str]:
     if want is None or len(got) != len(want):
         return ["fits: other fits"]
     found: list[str] = []
@@ -1183,13 +1328,15 @@ def _compare_fits(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
             continue
         for k, (a, b) in enumerate(zip(ours["runs"], theirs["runs"], strict=True)):
             at = f"{path}.runs[{k}]"
-            for key, rule in (
+            compared = [
                 ("start", rules["plain"]),
                 ("seed", rules["plain"]),
                 ("arguments", rules["plain"]),
-                ("x", rules["fit_x"]),
                 ("cost", rules["fit_cost"]),
-            ):
+            ]
+            if compare_x:
+                compared.append(("x", rules["fit_x"]))
+            for key, rule in compared:
                 found += differences(a[key], b[key], rule, f"{at}.{key}")
     return found
 
@@ -1202,16 +1349,25 @@ def _compare_analyses(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[st
         rule = rules["profile"] if key == "profile" else rules["analyses"]
         if key == "metrics":
             for table in got[key]:
-                for part in ("columns", "rows"):
-                    found += differences(
-                        got[key][table][part],
-                        want[key][table][part],
-                        rule,
-                        f"analyses.metrics.{table}.{part}",
-                    )
+                found += differences(
+                    _columns(got[key][table]),
+                    _columns(want[key][table]),
+                    rule,
+                    f"analyses.metrics.{table}",
+                )
             continue
         found += differences(got[key], want[key], rule, f"analyses.{key}")
     return found
+
+
+def _columns(table: Mapping[str, Any]) -> dict[str, list[Any]]:
+    """Get a table of the metrics by its columns, each compared on its own scale."""
+    columns = list(table["columns"])
+    if len(set(columns)) != len(columns):
+        raise ValueError(f"a table of the metrics has a column twice: {columns}")
+    return {
+        column: [row[k] for row in table["rows"]] for k, column in enumerate(columns)
+    }
 
 
 def check(out: Path, names: Sequence[str] | None = None) -> list[str]:

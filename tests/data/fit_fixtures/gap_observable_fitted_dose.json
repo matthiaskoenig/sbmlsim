@@ -1,0 +1,365 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "gap_observable_fitted_dose",
+ "description": "the cmax of a PK observable whose dose is the parameter of the fit",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "fitted_dose",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "PODOSE",
+     "target": "PODOSE",
+     "external": false,
+     "versioned": false,
+     "unit": "mg",
+     "resolved_unit": "mg",
+     "lower": 10.0,
+     "upper": 1000.0,
+     "start": 0.0,
+     "start_value": 100.0,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "ReductionStudy|fm_cmax",
+     "experiment": "ReductionStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "collected",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "PODOSE",
+       "target": "PODOSE",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           24
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [
+       {
+        "type": "PK",
+        "id": "pk",
+        "selection": "[C]",
+        "dose": "PODOSE",
+        "route": "oral",
+        "options": null,
+        "parameters": null
+       }
+      ],
+      "keep": [
+       "pk.cmax"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ReductionStudy.fm_cmax",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_cmax",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "pk.cmax",
+      "unit": "milligram / liter"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       6.686893288556521
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [
+   {
+    "code": "parameter_value",
+    "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time 0.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+   },
+   {
+    "code": "observable",
+    "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the dose 'PODOSE' of the PK observable 'pk' is a parameter of the fit, which the batch of a request holds at a value"
+   }
+  ],
+  "gaps_of_a_jacobian": [
+   {
+    "code": "parameter_value",
+    "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time 0.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+   },
+   {
+    "code": "observable",
+    "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the dose 'PODOSE' of the PK observable 'pk' is a parameter of the fit, which the batch of a request holds at a value"
+   }
+  ],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [
+     {
+      "code": "parameter_value",
+      "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time 0.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+     },
+     {
+      "code": "observable",
+      "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the dose 'PODOSE' of the PK observable 'pk' is a parameter of the fit, which the batch of a request holds at a value"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "parameter_value",
+      "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time 0.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+     },
+     {
+      "code": "observable",
+      "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the dose 'PODOSE' of the PK observable 'pk' is a parameter of the fit, which the batch of a request holds at a value"
+     },
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameter_value",
+     "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time 0.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+    },
+    {
+     "code": "observable",
+     "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the dose 'PODOSE' of the PK observable 'pk' is a parameter of the fit, which the batch of a request holds at a value"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameter_value",
+     "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time 0.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+    },
+    {
+     "code": "observable",
+     "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the dose 'PODOSE' of the PK observable 'pk' is a parameter of the fit, which the batch of a request holds at a value"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": null,
+  "residual_rows": null,
+  "points": [
+   {
+    "x": [
+     10.0
+    ],
+    "residuals": [
+     -6.018161034091364
+    ],
+    "cost": 18.109131116127816,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      0.06683481944937064
+     ]
+    ]
+   },
+   {
+    "x": [
+     11.0
+    ],
+    "residuals": [
+     -5.9513598834771955
+    ],
+    "cost": 17.709342231330847,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      0.0667768952414201
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      0.6687322544651576
+     ],
+     "residuals_weighted": [
+      -6.018161034091364
+     ],
+     "cost": 18.109131116127816
+    }
+   ]
+  }
+ },
+ "fits": null,
+ "analyses": null
+}
