@@ -331,7 +331,7 @@ KI__HCTZEX_k     KI__HCTZEX_k   2 of 2        -
 
 The coverage table shows that `Ka_dis_hctz_po` reaches one of the two simulations and leaves out the intravenous one. The fit and its report print the same table. The problem checks the parameters when it is initialized: two parameters must not write the same target in one simulation, a filter must select either all or none of the mappings which share a simulation, and the parameters of one target must have the same unit. A filter which selects nothing only warns.
 
-A filter must be a function defined at the top level of a module, not a lambda: a problem is pickled with it, e.g. into the workers of the predictive checks of a credibility assessment. The PEtab export writes the selected mappings, not the filter, see [PEtab](petab.md).
+A filter must be a function defined at the top level of a module, not a lambda: a problem is pickled with it. The PEtab export writes the selected mappings, not the filter, see [PEtab](petab.md).
 
 ## Settings
 
@@ -472,7 +472,7 @@ To report a stored fit, `report_from_records(definition, directory, opid=...)` o
 
 ## Metrics
 
-`FitMetrics(problem, parameter_set)` computes the metrics of a parameter set on an initialized problem, and `report.metrics(parameter_set)` does the same for a set of a report. The table of the data points uses the names of population pharmacokinetics: `DV` is the measured value, `IPRED` the prediction, `IRES` the residual `DV - IPRED`, `NRES` the residual divided by the mean of its curve, and `IWRES` the weighted residual of the cost.
+`FitMetrics(problem, parameter_set)` computes the metrics of a parameter set on an initialized problem, and `report.metrics(parameter_set)` does the same for a set of a report; sbmlsim-core computes the tables of the data points, of the mappings and of the kinds from the document of the problem, once per set, and refuses the metrics of a set whose evaluation fails, naming it. The table of the data points uses the names of population pharmacokinetics: `DV` is the measured value, `IPRED` the prediction, `IRES` the residual `DV - IPRED`, `NRES` the residual divided by the mean of its curve, and `IWRES` the weighted residual of the cost.
 
 ```python
 columns = ["mapping", "kind", "n", "NRMSE", "GMFE", "AFE", "within_2fold"]
@@ -531,7 +531,7 @@ print(check.coverage_by_mapping().round(2))
 3  Patel1984  fm_50_tab_urine  10      0.50
 ```
 
-The subjects alone give the mean of 12 subjects a band of about a third of the one of a single subject, the variability between the studies widens it. Here the bands hold 91 % of the points of the plasma and 60 % of the points of the urine; the first point of the plasma lies below its band. The scatter of the means of the studies is the variability of their subjects and between them plus the error of the measurements and of the model, so a low coverage says that the declared variability does not explain the data, or that the typical predictions are biased. The subjects of a vector are evaluated one after the other, so a check costs `n_subjects` times the vectors evaluations of the mappings. `check.points` has a row per data point with its band, the prediction `PRED` of the typical subject and whether the point is inside, `check.subjects` the factors and the predictions of every subject.
+The subjects alone give the mean of 12 subjects a band of about a third of the one of a single subject, the variability between the studies widens it. Here the bands hold 91 % of the points of the plasma and 60 % of the points of the urine; the first point of the plasma lies below its band. The scatter of the means of the studies is the variability of their subjects and between them plus the error of the measurements and of the model, so a low coverage says that the declared variability does not explain the data, or that the typical predictions are biased. sbmlsim-core runs the check from the document of the problem: the subjects of every vector are one batch of the simulations of the chosen mappings (`indices`, and of no other mapping) on the threads of the engine (`workers`), so a check costs `n_subjects` times the vectors evaluations of those mappings and does not depend on the number of threads. A subject whose simulation fails is counted in `check.failed` and has no prediction, and a typical subject which fails is refused. `check.points` has a row per data point with its band, the prediction `PRED` of the typical subject and whether the point is inside; the predictions of the subjects themselves are no part of the answer of sbmlsim-core.
 
 ## Identifiability
 

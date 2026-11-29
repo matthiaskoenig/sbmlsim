@@ -122,7 +122,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `record_adopted` | `true` | keep the adopted fits of the other subsets fixed at the values of their records, which the problem of the fit simulates as pre-initialization changes whatever its models hold (so a fit right after an adoption, before the factory rebuilt the models, simulates the adopted values; a model which holds other values is named in a warning), record the fits and the values in the provenance of the fit and name them in its report; without, the fit simulates the values of the models and records none |
 | `fixed_fits`, `fixed_values` | set by the plan | the adopted fits of the other subsets and the values of their parameters which the fit does not fit, read once by the plan with `record_adopted`, so every unit simulates and records the same |
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
-| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) and `engine_profiles` whether the engine walks them |
+| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without); the plan refuses `engine_profiles: false` and a `scan_timeout`, as for the kind `identifiability` |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
 | `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian of that Fisher information is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
@@ -143,11 +143,13 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `max_points` | 50 | the largest number of points of a scan in one direction |
 | `reoptimize` | `true` | optimize the other parameters at every point |
 | `optimizer` | `{}` | arguments of the least squares optimizer of the other parameters |
-| `engine_profiles` | the engine where it can | whether the profiles are walked in the engine: `true` requires it and fails naming the gaps, `false` scans in python, which evaluates the points through the engine |
+| `timeout` | none | the seconds after which the scans which have not begun are given up, counted from the start of the scans; their parameters have no profile and are named in the result |
+| `scan_timeout` | none | refused by the plan: sbmlsim-core has no time of a single scan |
+| `engine_profiles` | the engine | the profiles are walked in sbmlsim-core, without it and with `true`; `false`, the scans of python, is refused by the plan, they were removed |
 | `fisher` | `true` | compute the Fisher information as well |
 | `engine_jacobian` | the sensitivities where the problem has them | whether its jacobian is the forward sensitivities of sbmlsim-core, as for the kind `fit` |
 
-The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood). A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
+The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood), which sbmlsim-core walks on the threads of the run (`--workers`), one thread for a unit. A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
 ### fisher, report and petab
 
