@@ -124,7 +124,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
 | `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) and `engine_profiles` whether the engine walks them |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
-| `engine_jacobian` | the sensitivities where the engine has them | whether the jacobian of that Fisher information is the forward sensitivities of the engine: `true` requires them and fails naming the gaps, `false` takes the central differences of python |
+| `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian of that Fisher information is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
 | `report` | `false`, with `adopt` `true` | write the report of the fit into `<opid>`, with the title of the project and the fixed adopted fits |
 | `mapping_figures` | `true` | draw the figure of every fit mapping in the report |
@@ -145,7 +145,7 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `optimizer` | `{}` | arguments of the least squares optimizer of the other parameters |
 | `engine_profiles` | the engine where it can | whether the profiles are walked in the engine: `true` requires it and fails naming the gaps, `false` scans in python, which evaluates the points through the engine |
 | `fisher` | `true` | compute the Fisher information as well |
-| `engine_jacobian` | the sensitivities where the engine has them | whether its jacobian is the forward sensitivities of the engine, as for the kind `fit` |
+| `engine_jacobian` | the sensitivities where the problem has them | whether its jacobian is the forward sensitivities of sbmlsim-core, as for the kind `fit` |
 
 The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood). A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
@@ -153,8 +153,8 @@ The settings are the ones of the [profile likelihood](identifiability.md#profile
 
 | kind | field | default | meaning |
 | --- | --- | --- | --- |
-| `fisher` | `step` | of `fisher_information` | the relative step of the finite differences; a given step takes the differences and not the forward sensitivities of the engine |
-| `fisher` | `engine_jacobian` | the sensitivities where the engine has them | whether the jacobian is the forward sensitivities of the engine: `true` requires them and fails naming the gaps, `false` takes the central differences of python |
+| `fisher` | `step` | of `fisher_information` | the relative step of the central differences of sbmlsim-core; a given step takes the differences and not the forward sensitivities |
+| `fisher` | `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed |
 | `fisher` | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) from the Fisher information as well, `posterior.json` |
 | `report` | `mapping_figures` | `true` | draw the figure of every fit mapping |
 | `report` | `group_by` | the groupings of the problem | the groupings of the report, the columns of one grouping per list |
