@@ -303,7 +303,9 @@ def test_a_fit_with_a_parameter_without_bounds(
     fits, _ = problem.optimize(size=1, seed=1, max_nfev=3)
     assert np.all(np.isfinite(fits[0].x))
     assert np.isfinite(fits[0].cost)
-    assert fits[0].cost <= problem.cost_least_square(problem.to_scale(starts[0]))
+    # the start of the one repeat, a sample of one point of the seed
+    (start,) = problem.start_values(size=1, seed=1)
+    assert fits[0].cost <= problem.cost_least_square(problem.to_scale(start))
 
     fits, _ = problem.optimize(
         size=1, seed=1, algorithm=OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION

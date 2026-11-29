@@ -1415,7 +1415,8 @@ def _fit_design_cases() -> list[dict[str, Any]]:
         posterior_parameters,
         profile_parameters,
     )
-    from sbmlsim.simulation.sampling.fit import _density, _draw_profile
+    from sbmlsim.simulation.sampling.distributions import core_sampling
+    from sbmlsim.simulation.sampling.fit import profile_entry
 
     log10, linear = ParameterScaleType.LOG10, ParameterScaleType.LINEAR
     cases: list[dict[str, Any]] = []
@@ -1644,11 +1645,14 @@ def _fit_design_cases() -> list[dict[str, Any]]:
             parameter: FitParameter = parameter,
             scale: ParameterScaleType = scale,
         ) -> dict[str, Any]:
-            points, density = _density(prof, parameter, scale)
+            sampling = core_sampling()
+            points, density = sampling.profile_density(
+                profile_entry(prof, parameter, scale)
+            )
             return {
                 "x": hexs(points),
                 "density": hexs(density),
-                "draws_at_u": hexs(_draw_profile(points, density, u)),
+                "draws_at_u": hexs(sampling.draw_profile(points, density, u)),
                 **_dimension(profile_parameters(result, 5, seed=2)),
             }
 

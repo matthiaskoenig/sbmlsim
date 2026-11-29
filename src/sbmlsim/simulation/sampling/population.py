@@ -1,7 +1,7 @@
 """Virtual populations: covariates drawn and mapped to the values of targets.
 
-The covariates (e.g. the body weight, the age) are drawn by `random` or
-`lhs`, and a function of a module maps them to the values of targets of the
+The covariates (e.g. the body weight, the age) are drawn as by `random` or
+`lhs`, by sbmlsim-core (the design `population` of `design/1`), and a function of a module maps them to the values of targets of the
 model, `function(covariates) -> {target: values}`, vectorized over the points.
 The covariates are coordinates of the dimension, which the result carries and
 no model sees, so an observable can be plotted against them.
@@ -16,13 +16,16 @@ import numpy as np
 
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.observables import _check_function
-from sbmlsim.simulation.sampling.designs import lhs, random
+from sbmlsim.simulation.sampling.designs import (
+    _check,
+    _distributions,
+    _resolve,
+    design_answer,
+    encode_references,
+)
 from sbmlsim.simulation.sampling.distributions import Distribution
-from sbmlsim.simulation.scan import Design, Dimension
+from sbmlsim.simulation.scan import Dimension
 from sbmlsim.simulator.simulator import ModelLike
-
-#: the designs which draw the covariates of a population
-METHODS = {"random": random, "lhs": lhs}
 
 
 def population(
@@ -59,14 +62,20 @@ def population(
             method is unknown.
     """
     _check_function(function, id)
-    if method not in METHODS:
-        raise ValueError(
-            f"The method of a population is one of {sorted(METHODS)}, not '{method}'."
-        )
-    drawn = METHODS[method](
-        covariates, n, seed=seed, model=model, simulation=simulation, id=id
+    _check(covariates)
+    name = (
+        f"{getattr(function, '__module__', '')}:{getattr(function, '__qualname__', '')}"
     )
-    values = dict(drawn.values)
+    request = {
+        "method": "population",
+        "distributions": _distributions(covariates),
+        "options": {"n": n, "method": method, "function": name},
+        "seed": seed,
+    }
+    refs = _resolve(covariates, model, simulation, request, id)
+    drawn = design_answer({**request, "references": encode_references(refs)}, id)
+    values: dict[str, Any] = drawn["coordinates"]
+    size = int(drawn["record"].options["n"])
     targets = function(values)
     if not isinstance(targets, Mapping):
         raise ValueError(
@@ -80,27 +89,12 @@ def population(
                 f"'{target}' as a target; a covariate is never set on a model."
             )
         length = len(np.atleast_1d(getattr(column, "magnitude", column)))
-        if length != len(drawn):
+        if length != size:
             raise ValueError(
                 f"The function of the population '{id}' returns {length} values of "
-                f"'{target}' for {len(drawn)} individuals; the values must have the "
+                f"'{target}' for {size} individuals; the values must have the "
                 f"length of the population."
             )
-    record = drawn.design
-    if record is None:
-        raise ValueError(f"The covariates of the population '{id}' have no record.")
-    name = (
-        f"{getattr(function, '__module__', '')}:{getattr(function, '__qualname__', '')}"
+    return Dimension(
+        id, values=dict(targets), coordinates=values, design=drawn["record"]
     )
-    design = Design(
-        method="population",
-        distributions=record.distributions,
-        options={
-            **record.options,
-            "method": method,
-            "function": name,
-            "covariates": list(covariates),
-        },
-        references=record.references,
-    )
-    return Dimension(id, values=dict(targets), coordinates=values, design=design)

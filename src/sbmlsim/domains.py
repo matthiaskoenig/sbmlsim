@@ -26,16 +26,22 @@ A model which states no domain says nothing about its quantities: `domain_of`
 gives `None`, `domains` leaves the quantity out, and there is no default. What
 reads a domain is the sampler, which keeps the values of a design inside it
 (`sbmlsim.simulation.sampling.local` clamps the steps of a local design).
+
+The checks of a domain, `clip`, `contains`, its text and `domains` are the ones
+of sbmlsim-core (`sbmlsim_core.sampling`), which reads the SBML with its own
+reader; the import of this module loads neither roadrunner nor the bindings.
+`domain_of` reads the domain of an element of libsbml.
 """
 
 from __future__ import annotations
 
-import logging
+import importlib
 import math
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import overload
+from types import ModuleType
+from typing import Any, overload
 
 import libsbml
 
@@ -47,8 +53,6 @@ __all__ = [
     "domain_of",
     "domains",
 ]
-
-logger = logging.getLogger(__name__)
 
 DOMAIN = "domain"
 """The name of the uncertainty which carries a domain."""
@@ -78,9 +82,11 @@ VALUE_SET_URL: dict[Values, str] = {
 `CONTINUOUS` has none, a continuous domain states no such child."""
 
 
-def _bound(x: float) -> str:
-    """Render a bound: an integral value without the trailing `.0`, else its text."""
-    return str(int(x)) if math.isfinite(x) and x == int(x) else str(x)
+def _sampling() -> ModuleType:
+    """Get the sampling of sbmlsim-core, `sbmlsim_core.sampling`."""
+    from sbmlsim.engine import import_core
+
+    return importlib.import_module(f"{import_core().__name__}.sampling")
 
 
 @dataclass(frozen=True)
@@ -110,15 +116,15 @@ class Domain:
             ValueError: if no integer lies in the interval of an integer or
                 boolean domain.
         """
-        if self.values is Values.CONTINUOUS:
-            return
-        lowest = math.ceil(self.lower) if math.isfinite(self.lower) else self.lower
-        highest = math.floor(self.upper) if math.isfinite(self.upper) else self.upper
-        if lowest > highest:
-            raise ValueError(
-                f"the interval [{_bound(self.lower)}, {_bound(self.upper)}] "
-                f"holds no integer, so no {self.values.value} domain has a value"
-            )
+        _sampling().domain(self.lower, self.upper, Values(self.values).value)
+
+    def _dict(self) -> dict[str, Any]:
+        """Get the domain as sbmlsim-core takes it."""
+        return {
+            "lower": self.lower,
+            "upper": self.upper,
+            "values": Values(self.values).value,
+        }
 
     @overload
     def clip(self, lower: float, upper: float) -> tuple[float, float]: ...
@@ -138,11 +144,11 @@ class Domain:
         value on purpose and `sampling.distributions` refuses it by name
         later). An interval of an integer or boolean domain which is not
         reversed has each finite bound widened onto a value the domain
-        contains, the lower one down and the upper one up, which is logged: a
-        fractional span of a switch or of a count is a modelling error, not a
-        rounding one. A single value is limited to the interval and, for an
-        integer or boolean domain, rounded to the nearest integer the domain
-        contains.
+        contains, the lower one down and the upper one up, which is logged
+        (by the logger `sbmlsim_core.sampling`): a fractional span of a switch
+        or of a count is a modelling error, not a rounding one. A single
+        value is limited to the interval and, for an integer or boolean
+        domain, rounded to the nearest integer the domain contains.
 
         Args:
             lower: the value, or the lower bound of an interval.
@@ -157,61 +163,9 @@ class Domain:
         Raises:
             ValueError: if a single value is not a number.
         """
-        if upper is not None:
-            low, high = max(lower, self.lower), min(upper, self.upper)
-            if self.values is Values.CONTINUOUS or low > high:
-                return low, high
-            return self._onto_values(low, high)
-        if math.isnan(lower):
-            raise ValueError("a value which is not a number cannot be clipped")
-        x = min(max(lower, self.lower), self.upper)
-        if self.values is Values.CONTINUOUS or not math.isfinite(x):
-            return x
-        x = float(round(x))
-        if x < self.lower:
-            x = float(math.ceil(self.lower))
-        if x > self.upper:
-            x = float(math.floor(self.upper))
-        return x
-
-    def _onto_values(self, low: float, high: float) -> tuple[float, float]:
-        """Widen the bounds of an interval onto the values this domain holds.
-
-        The lower bound moves down and the upper bound moves up, so the
-        interval which was asked for stays inside the one which is returned
-        and the result is never empty, and neither bound leaves the interval
-        of the domain. A bound which is not finite stays as it is, since no
-        integral value lies nearer to it than it does itself.
-
-        Args:
-            low: the lower bound, inside the domain.
-            high: the upper bound, inside the domain and not below `low`.
-
-        Returns:
-            The bounds, each on a value of the domain.
-        """
-        wide_low, wide_high = low, high
-        if math.isfinite(low):
-            wide_low = float(math.floor(low))
-            if wide_low < self.lower:
-                wide_low = float(math.ceil(self.lower))
-        if math.isfinite(high):
-            wide_high = float(math.ceil(high))
-            if wide_high > self.upper:
-                wide_high = float(math.floor(self.upper))
-        if (wide_low, wide_high) != (low, high):
-            logger.warning(
-                "The domain %s holds integral values only, so the interval "
-                "(%s, %s) is widened to (%s, %s). A fractional span of a "
-                "switch or of a count is a modelling error, not a rounding "
-                "one.",
-                self,
-                low,
-                high,
-                wide_low,
-                wide_high,
-            )
-        return wide_low, wide_high
+        if upper is None:
+            return _sampling().clip(self._dict(), float(lower))
+        return _sampling().clip(self._dict(), float(lower), float(upper))
 
     def contains(self, value: float) -> bool:
         """Get whether a value is one the domain accepts, the bounds included.
@@ -226,21 +180,14 @@ class Domain:
         Returns:
             Whether the domain accepts it.
         """
-        if not math.isfinite(value) or not self.lower <= value <= self.upper:
-            return False
-        return self.values is Values.CONTINUOUS or value == int(value)
+        return bool(_sampling().contains(self._dict(), float(value)))
 
     def __str__(self) -> str:
         """Get the interval notation; a finite bound is inclusive, an infinite one open.
 
         The value set follows when it is not continuous: `[0, 3] integer`.
         """
-        left = "[" if math.isfinite(self.lower) else "("
-        right = "]" if math.isfinite(self.upper) else ")"
-        text = f"{left}{_bound(self.lower)}, {_bound(self.upper)}{right}"
-        if self.values is Values.CONTINUOUS:
-            return text
-        return f"{text} {self.values.value}"
+        return str(_sampling().domain_text(self._dict()))
 
 
 def _values_of(uncertainty: libsbml.Uncertainty) -> Values:
@@ -312,26 +259,7 @@ def domains(sbml: str | Path) -> dict[str, Domain]:
         FileNotFoundError: for a path which is no file.
         ValueError: for an SBML which is no model.
     """
-    content = sbml if isinstance(sbml, str) and sbml.lstrip().startswith("<") else None
-    if content is None and not Path(sbml).is_file():
-        raise FileNotFoundError(f"The SBML file '{sbml}' does not exist.")
-    document: libsbml.SBMLDocument = (
-        libsbml.readSBMLFromString(content)
-        if content is not None
-        else libsbml.readSBMLFromFile(str(sbml))
-    )
-    model: libsbml.Model | None = document.getModel()
-    if model is None:
-        where = "The SBML" if content is not None else f"'{sbml}'"
-        raise ValueError(f"{where} is no SBML model, it states no domains.")
-    result: dict[str, Domain] = {}
-    for elements in (
-        model.getListOfParameters(),
-        model.getListOfCompartments(),
-        model.getListOfSpecies(),
-    ):
-        for element in elements:
-            domain = domain_of(element)
-            if domain is not None:
-                result[element.getId()] = domain
-    return result
+    return {
+        sid: Domain(float(d["lower"]), float(d["upper"]), Values(d["values"]))
+        for sid, d in _sampling().domains(sbml).items()
+    }

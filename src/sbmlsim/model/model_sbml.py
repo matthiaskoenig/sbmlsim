@@ -14,6 +14,7 @@ import logging
 import math
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
@@ -74,6 +75,19 @@ class IntegratorSettings(TypedDict, total=False):
 #: suffix of the parameter whose assignment rule is the math of an initial
 #: assignment, see `RoadrunnerSBMLModel.initialize`
 INITIAL_SUFFIX = "__initial"
+
+
+@dataclass(frozen=True)
+class SBMLIds:
+    """The ids of the SBML of a model, see `SBMLModel.sbml_ids`.
+
+    Attributes:
+        constant_parameters: the parameters which are constant.
+        species: the species.
+    """
+
+    constant_parameters: tuple[str, ...]
+    species: tuple[str, ...]
 
 
 class SBMLModel(AbstractModel, ABC):
@@ -207,6 +221,33 @@ class SBMLModel(AbstractModel, ABC):
             raise RuntimeError("The SBML of the engine was taken already.")
         self._engine_sbml = None
         return sbml
+
+    def sbml_ids(self) -> SBMLIds:
+        """Get the constant parameters and the species of the SBML of the model.
+
+        They are read from `sbml`, the SBML the engine simulates without the
+        added parameters, once per model and kept: parsing the SBML on every
+        call took 4.8 s of the 8.6 s of the initialization of the experiments
+        of the acetaminophen model of pkdb_models (403 kB of SBML), which call
+        `sampling.parameters_of` for 133 simulations (#332). They are the same
+        for every engine.
+
+        Returns:
+            The ids, in the order of the SBML.
+        """
+        return self._sbml_ids
+
+    @cached_property
+    def _sbml_ids(self) -> SBMLIds:
+        """Read the ids of `sbml_ids`, once."""
+        doc: libsbml.SBMLDocument = read_document(self.sbml)
+        sbml_model: libsbml.Model = doc.getModel()
+        return SBMLIds(
+            constant_parameters=tuple(
+                p.getId() for p in sbml_model.getListOfParameters() if p.getConstant()
+            ),
+            species=tuple(s.getId() for s in sbml_model.getListOfSpecies()),
+        )
 
     @property
     def label(self) -> str:

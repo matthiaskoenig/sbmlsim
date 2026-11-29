@@ -1,5 +1,7 @@
 """The designs local, random and lhs."""
 
+from typing import Any
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -16,7 +18,7 @@ from sbmlsim.simulation.sampling import (
     local,
     random,
 )
-from sbmlsim.simulation.sampling.designs import _iman_conover, unit_cube
+from sbmlsim.simulation.sampling.designs import unit_cube
 from sbmlsim.simulation.scan import Design
 from sbmlsim.simulator import Simulator
 from tests.simulator.models import (
@@ -151,19 +153,15 @@ def test_random_draws_from_every_marginal() -> None:
     )
 
 
-def test_random_and_lhs_use_the_draws_of_numpy_and_scipy() -> None:
-    u = np.random.default_rng(5).random((4, 2))
-    dimension = random({"a": Uniform(0.0, 1.0), "b": Uniform(0.0, 1.0)}, 4, seed=5)
-    np.testing.assert_array_equal(
-        np.column_stack([dimension.values["a"], dimension.values["b"]]), u
-    )
-    from scipy.stats import qmc
-
-    v = qmc.LatinHypercube(d=2, rng=np.random.default_rng(5)).random(n=4)
-    dimension = lhs({"a": Uniform(0.0, 1.0), "b": Uniform(0.0, 1.0)}, 4, seed=5)
-    np.testing.assert_array_equal(
-        np.column_stack([dimension.values["a"], dimension.values["b"]]), v
-    )
+def test_random_and_lhs_map_the_points_of_sbmlsim_core() -> None:
+    """The points come from the streams of sbmlsim-core, which the record recreates."""
+    for design in (random, lhs):
+        dimension = design({"a": Uniform(0.0, 1.0), "b": Uniform(0.0, 1.0)}, 4, seed=5)
+        assert record(dimension).generator == "sbmlsim-core"
+        np.testing.assert_array_equal(
+            np.column_stack([dimension.values["a"], dimension.values["b"]]),
+            unit_cube(record(dimension), 2),
+        )
 
 
 def test_lhs_has_one_point_per_stratum() -> None:
@@ -174,15 +172,26 @@ def test_lhs_has_one_point_per_stratum() -> None:
 
 
 def test_a_weak_rank_correlation_is_reached() -> None:
-    for design in (random, lhs):
+    """The rank correlation of the draws is the asked one.
+
+    The sample correlation of 2000 random draws has a standard deviation of
+    about 0.03, so the mean of 20 seeds is compared; the reordering of a Latin
+    hypercube reaches it in every sample.
+    """
+
+    def rho(design: Any, seed: int) -> float:
         dimension = design(
             {"a": LogNormal(1.0, 0.3), "b": Uniform(0.0, 1.0)},
             2000,
-            seed=2,
+            seed=seed,
             correlation=[[1.0, 0.3], [0.3, 1.0]],
         )
-        rho = stats.spearmanr(dimension.values["a"], dimension.values["b"]).statistic
-        assert rho == pytest.approx(0.3, abs=0.02)
+        return stats.spearmanr(dimension.values["a"], dimension.values["b"]).statistic
+
+    assert np.mean([rho(random, seed) for seed in range(20)]) == pytest.approx(
+        0.3, abs=0.02
+    )
+    assert rho(lhs, 2) == pytest.approx(0.3, abs=0.02)
 
 
 def test_a_correlation_is_reached() -> None:
@@ -263,21 +272,6 @@ def test_a_correlated_lhs_with_few_points_never_raises_a_linalg_error() -> None:
     assert len(dimension) == 4
     for seed in range(50):
         lhs(distributions, 4, seed=seed, correlation=correlation)
-
-
-def test_a_collinear_hypercube_raises_a_value_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def singular(_: object) -> object:
-        raise np.linalg.LinAlgError("singular")
-
-    monkeypatch.setattr(np.linalg, "cholesky", singular)
-    with pytest.raises(ValueError, match="too few"):
-        _iman_conover(
-            np.random.default_rng(0).random((4, 2)),
-            np.eye(2),
-            np.random.default_rng(1),
-        )
 
 
 def test_a_negative_seed_raises_a_value_error() -> None:

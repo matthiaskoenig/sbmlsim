@@ -4,11 +4,12 @@ import logging
 
 import numpy as np
 import pytest
-from scipy.stats import qmc
 
 from sbmlsim.fit import FitParameter
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.sampling import SamplingType, create_samples
+from sbmlsim.simulation.sampling.designs import unit_cube
+from sbmlsim.simulation.scan import Design
 
 SIZE = 7
 SEED = 1234
@@ -33,18 +34,26 @@ def _unbounded() -> list[FitParameter]:
     ]
 
 
+def _cube(d: int, n: int, sampling: SamplingType, seed: int) -> np.ndarray:
+    """Get the unit hypercube of a sampling, the one of the streams of sbmlsim-core."""
+    record = Design(
+        method="lhs" if sampling.is_lhs else "random",
+        options={"n": n, "seed": seed, "correlation": None},
+        generator="sbmlsim-core",
+    )
+    return np.array(unit_cube(record, d))
+
+
 def _expected(parameters: list[FitParameter], sampling: SamplingType) -> np.ndarray:
     """Get the samples as they were drawn before parameters could be unbounded.
 
     This is the sampling of `create_samples` of the release 0.7.2 for bounded
     parameters, written down once more: the unit hypercube of all parameters
     is drawn, and every column is stretched to the bounds of its parameter.
+    The hypercube is the one of sbmlsim-core since sbmlsim 0.57 (it was the
+    one of numpy and scipy before), the stretching is unchanged.
     """
-    rng = np.random.default_rng(SEED)
-    if sampling.is_lhs:
-        x = qmc.LatinHypercube(d=len(parameters), rng=rng).random(n=SIZE)
-    else:
-        x = rng.random(size=(SIZE, len(parameters)))
+    x = _cube(len(parameters), SIZE, sampling, SEED)
     for k, p in enumerate(parameters):
         lb, ub = float(p.lower_bound), float(p.upper_bound)
         if sampling.is_log:
@@ -189,12 +198,11 @@ def test_the_start_sampling_is_not_random() -> None:
 def _reference_samples(
     parameters: list[FitParameter], size: int, sampling: SamplingType, seed: int
 ) -> np.ndarray:
-    """The start values of fit/sampling.py before the sampler (344e43ee)."""
-    rng = np.random.default_rng(seed)
-    if sampling.is_lhs:
-        x = qmc.LatinHypercube(d=len(parameters), rng=rng).random(n=size)
-    else:
-        x = rng.random(size=(size, len(parameters)))
+    """The start values of fit/sampling.py before the sampler (344e43ee).
+
+    On the hypercube of sbmlsim-core, see `_expected`.
+    """
+    x = _cube(len(parameters), size, sampling, seed)
     for k, p in enumerate(parameters):
         if np.isinf(p.lower_bound) or np.isinf(p.upper_bound):
             x[:, k] = p.start_value
@@ -221,7 +229,8 @@ def test_the_start_values_did_not_change(sampling: SamplingType) -> None:
         FitParameter("d", 0.0, lower_bound=-1.0, upper_bound=1.0, scale="LINEAR"),
     ]
     df = create_samples(parameters, size=7, sampling=sampling, seed=11)
-    np.testing.assert_array_equal(
-        df.values, _reference_samples(parameters, 7, sampling, 11)
+    # the power of ten of numpy and of sbmlsim-core differ in the last bits
+    np.testing.assert_allclose(
+        df.values, _reference_samples(parameters, 7, sampling, 11), rtol=1e-14
     )
     assert list(df.columns) == ["a", "b", "c", "d"]

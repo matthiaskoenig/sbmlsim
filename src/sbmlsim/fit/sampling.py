@@ -1,6 +1,8 @@
 """Sampling of the start values of a fit, on the designs of `sbmlsim.simulation.sampling`.
 
-The values for a seed are the ones of the sampling before it.
+The values are drawn by sbmlsim-core from the streams of the seed, the same on
+every platform; up to sbmlsim 0.56 the designs drew with numpy and scipy, so a
+seed gives other start values than in those releases.
 """
 
 import logging

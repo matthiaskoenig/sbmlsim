@@ -21,7 +21,9 @@ magnitude of the top-level field, `field`). A number is a double written as
 `0x` and its 16 hex digits of bits or a plain JSON number, `null` a NaN of a
 plain number and `"inf"`/`"-inf"` its infinities; an integer is compared as
 it is. A field a case names generator dependent is not compared: it pins the
-draws of a generator which the crates replace. With another C library than
+draws of a generator which the crates replace. The record of a design drawn by
+sbmlsim-core carries `generator: "sbmlsim-core"`, which the records of sbmlsim
+0.56 have not; the field is left out of the comparison. With another C library than
 glibc a case whose numbers come from a simulation (`integrated`) has every
 number compared within the relative tolerance of `tests/native.py` and its
 messages by `native_text`.
@@ -43,6 +45,17 @@ FILES = list(sampling_fixtures.FILES)
 #: how the fixtures of the current code are written for a look at them; the
 #: committed record is never written again
 COMMAND = "uv run python scripts/sampling_fixtures.py --out /tmp/sampling_fixtures"
+#: the rules a field of the cases whose names start with a prefix is compared
+#: under instead of its recorded rule: the draws of a profile at given
+#: probabilities (`draws_at_u` of `profile_parameters_*`) invert the density of
+#: sbmlsim-core, which is within 4 units in the last place of the one numpy
+#: computed, and the inversion amplifies these bits near a zero of the scale
+#: (16 units in the last place, 1.4e-17 absolute); the inversion itself is
+#: compared bitwise on the recorded density in
+#: `tests/simulation/sampling/test_core_sampling.py`
+RELAXED: dict[str, dict[str, Any]] = {
+    "profile": {"draws_at_u": {"rule": "rtol", "rtol": 1e-14, "relative_to": "field"}},
+}
 #: the hint of a failure
 STALE = (
     "the code no longer gives what the frozen record pins; fix the code, the "
@@ -150,6 +163,19 @@ def _without(value: Any, paths: list[str]) -> Any:
     return out
 
 
+def _without_generator(got: Any, want: Any) -> Any:
+    """Get a value without the `generator` of the records of sbmlsim-core which `want` has not."""
+    if isinstance(got, dict) and isinstance(want, dict):
+        return {
+            key: _without_generator(value, want.get(key))
+            for key, value in got.items()
+            if not (key == "generator" and key not in want and value == "sbmlsim-core")
+        }
+    if isinstance(got, list) and isinstance(want, list) and len(got) == len(want):
+        return [_without_generator(a, b) for a, b in zip(got, want, strict=True)]
+    return got
+
+
 def case_differences(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
     """List where a case written again differs from its record, see the module."""
     if list(got) != list(want):
@@ -161,15 +187,22 @@ def case_differences(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
     ]
     native = bool(want.get("integrated")) and not GLIBC
     bits = {"rule": "native"} if native else {"rule": "bits"}
-    found += differences(got["input"], want["input"], bits, 0.0, "input")
+    found += differences(
+        _without_generator(got["input"], want["input"]),
+        want["input"],
+        bits,
+        0.0,
+        "input",
+    )
     found += differences(got["error"], want["error"], bits, 0.0, "error")
     skip = [p.removeprefix("output.") for p in want.get("generator_dependent", [])]
-    ours, theirs = _without(got["output"], skip), _without(want["output"], skip)
+    ours = _without(_without_generator(got["output"], want["output"]), skip)
+    theirs = _without(want["output"], skip)
     if not isinstance(theirs, dict) or not isinstance(ours, dict):
         return found + differences(ours, theirs, bits, 0.0, "output")
     if list(ours) != list(theirs):
         return [*found, "the keys of the output"]
-    rules = want["compare"]
+    rules = {**want["compare"], **RELAXED.get(want["case"].split("_")[0], {})}
     for key in theirs:
         rule = {"rule": "native"} if native else rules.get(key, rules["default"])
         found += differences(

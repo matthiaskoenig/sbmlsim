@@ -18,7 +18,6 @@ takes as the rank correlation of a Gaussian copula.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,15 +26,13 @@ from typing import TYPE_CHECKING
 import libsbml
 import numpy as np
 
-from sbmlsim import distrib
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
+from sbmlsim.engine import import_core
 from sbmlsim.simulation.sampling.designs import lhs
 from sbmlsim.simulation.sampling.distributions import (
     Distribution,
-    LogNormal,
-    Normal,
-    Truncated,
-    Uniform,
+    core_sampling,
+    distribution_from_dict,
 )
 from sbmlsim.simulation.scan import Dimension
 
@@ -62,6 +59,9 @@ MAX_SIGMA = 26.0
 def distribution_from_formula(formula: str) -> Distribution:
     """Get the distribution of a formula of distrib.
 
+    The formula is read by sbmlsim-core (`sbmlsim_core.sampling`), the one
+    grammar of `sbmlsim.distrib`.
+
     Args:
         formula: `lognormal(mu, sigma[, lower, upper])` (mu and sigma of the
             natural logarithm), `normal(mean, sd[, lower, upper])` or
@@ -69,33 +69,14 @@ def distribution_from_formula(formula: str) -> Distribution:
             `sbmlsim.distrib`).
 
     Returns:
-        The distribution, truncated if the formula has bounds.
+        The distribution, truncated if the formula has bounds: a lognormal is
+        `LogNormal(exp(mu), sqrt(expm1(sigma^2)))`.
 
     Raises:
         ValueError: for another formula, or for a lognormal whose sigma is so
             large that its variance is no number (`MAX_SIGMA`).
     """
-    parsed = distrib.parse(formula)
-    args = parsed.args
-    if parsed.name == "uniform":
-        return Uniform(args[0], args[1])
-    inner: Distribution
-    if parsed.name == "lognormal":
-        mu, sigma = args[0], args[1]
-        if sigma >= MAX_SIGMA:
-            raise ValueError(
-                f"the sigma of a lognormal must be below {MAX_SIGMA}, got "
-                f"'{sigma}' in '{formula}'; a parameter which the data do not "
-                f"constrain is a uniform over its bounds, see "
-                f"`sbmlsim.fit.records`."
-            )
-        inner = LogNormal(math.exp(mu), math.sqrt(math.expm1(sigma**2)))
-    else:
-        inner = Normal(args[0], args[1])
-    bounds = parsed.bounds
-    if bounds is not None:
-        return Truncated(inner, *bounds)
-    return inner
+    return distribution_from_dict(core_sampling().distribution_from_formula(formula))
 
 
 def parameter_distributions(sbml_path: Path) -> dict[str, Distribution]:
@@ -358,10 +339,13 @@ def _dimension(
         for i, a in positions:
             for j, b in positions:
                 if a != b:
-                    r = float(c.matrix[i, j])
-                    matrix[a, b] = (
-                        6.0 / math.pi * math.asin(max(-1.0, min(1.0, r)) / 2.0)
-                    )
+                    matrix[a, b] = np.clip(float(c.matrix[i, j]), -1.0, 1.0)
     if not np.any(matrix != np.eye(len(index))):
         return lhs(distributions, draws, seed=seed, id=id)
-    return lhs(distributions, draws, seed=seed, id=id, correlation=matrix)
+    # the Spearman rank correlation of the normal scores, 6 / pi asin(r / 2)
+    import_core()
+    from sbmlsim_core import stats
+
+    rank = np.asarray(stats.rank_correlation(matrix), dtype=float)
+    np.fill_diagonal(rank, 1.0)
+    return lhs(distributions, draws, seed=seed, id=id, correlation=rank)
