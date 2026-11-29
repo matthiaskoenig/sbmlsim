@@ -738,8 +738,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         """Pickle the definition of the problem, not its resolved data.
 
         An initialized problem holds the experiment runner with the models and
-        the unit registry, which cannot be pickled. The workers of a pool
-        initialize the problem themselves, so what they need is the
+        the unit registry, which cannot be pickled. A problem which is
+        unpickled initializes itself again, so what it needs is the
         definition: a pickled problem is uninitialized, whether the original
         was initialized or not.
         """
@@ -1092,8 +1092,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         the one simulated value; or values over one dimension of a scan,
         whose reference x are values of the target of the dimension, which
         the values of the dimension must cover. The groups, the plans of the
-        points of a scan and the observables are built here, also in every
-        worker of a pool, which initializes the pickled definition.
+        points of a scan and the observables are built here, also for a
+        problem which was pickled, which initializes its definition again.
 
         Args:
             settings: settings of the fit, they decide how the residuals and
@@ -2935,8 +2935,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         differential evolution its population of `DE_POPSIZE` members per
         parameter, updated once per generation (`updating="deferred"`), and
         the least squares polish of its best member (`LEAST_SQUARES_POLISH`),
-        unless given. They are the arguments a run records, and the ones the
-        re-optimization of a point of a profile in python gets, see
+        unless given. They are the arguments a run records, and the ones
+        sbmlsim-core re-optimizes a point of a profile with, see
         `sbmlsim.fit.identifiability`.
 
         Args:

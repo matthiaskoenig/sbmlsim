@@ -6,7 +6,7 @@ the model and every quantity in the unit of its target, the kind of every
 target, the changes merged into one event per time, every formula checked and
 the output times, see `sbmlsim.simulator.plans`; `Plan.from_dict` reads its
 plans `plan/1`. A `Plan` holds numbers, strings and the symbols of the model,
-no quantity and no libsbml object, so it is pickled for the workers of a fit
+no quantity and no libsbml object, so it is pickled for the workers of a scan
 and an evaluation never touches pint; the values of a point, of a fit or of
 a subject replace the values of its targets as numbers in the units of the
 model (`with_values`), which needs no compiler.

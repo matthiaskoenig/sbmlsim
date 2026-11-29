@@ -116,6 +116,8 @@ Parameter fitting, see [Parameter fitting](../fitting.md).
 | --- | --- |
 | [fit.objects](fit.objects.md) | `FitParameter`, `FitMapping`, `FitData` and `FitMappingCollection`, the objects of a fit problem |
 | [fit.optimization](fit.optimization.md) | `OptimizationProblem`, the residuals and cost of a fit problem |
+| [fit.problem_contract](fit.problem_contract.md) | the document `fitproblem/1` of an initialized problem, which sbmlsim-core plans the requests of a fit from |
+| [fit.core_problem](fit.core_problem.md) | the problem of a fit in sbmlsim-core, built once from its document: the residuals, the fits and the analyses of a problem, and the refusals of the core |
 | [fit.options](fit.options.md) | `FitSettings` and the options of the optimization, i.e., algorithms, residuals, weighting and loss functions |
 | [fit.parameters](fit.parameters.md) | `ParameterSet` and `ParameterSets`, the fitted parameters a report is created from |
 | [fit.parameter_mapping](fit.parameter_mapping.md) | which parameter writes which entity in which simulation, the coverage of versioned parameters |

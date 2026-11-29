@@ -7,8 +7,9 @@ Every pool of the package comes from here:
 - `pool(n)` is a pool kept per process and number of workers, so that the
   start of the workers (the imports, roadrunner) is paid once per process and
   not once per run; `start_pool(n)` is a new pool which the caller stops, e.g.
-  the pool of the predictive checks of a credibility assessment, whose workers
-  keep the initialized problems;
+  the pool of a run of experiments, whose workers keep the loaded models, and
+  the one worker of a compilation of the battery of a credibility assessment
+  which a deadline may stop;
   `start_pool_soon(n)` starts one in a thread while the caller goes on, e.g.
   the pool of a run of experiments while they are initialized;
 - `resolve_workers` turns `n_workers` into the number of processes;
@@ -653,8 +654,8 @@ def start_pool(
         # probe per worker starts every worker now and they start together:
         # one probe would start one worker and the others only with the
         # tasks, after the first had run the initializer, e.g. received the
-        # problems of a pool of evaluations. The first answer shows that the
-        # workers start.
+        # queue of the progress of a run of experiments. The first answer shows
+        # that the workers start.
         probes = [executor.submit(_alive) for _ in range(n_workers)]
         next(as_completed(probes, timeout=WORKER_STARTUP_TIMEOUT)).result()
     except BrokenProcessPool as err:

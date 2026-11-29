@@ -36,7 +36,7 @@ def is_oral(fit_mapping_key: str, fit_mapping: FitMapping) -> bool:
 
 
 #: the dissolution estimated for the oral data only. A selector must be a
-#: module level function: the workers of a parallel fit unpickle it.
+#: module level function: a pickled problem unpickles it by its name.
 #:
 #: There is no intravenous version: `Ka_dis_hctz` is the dissolution rate of
 #: the oral dose, and an intravenous dose has nothing to dissolve, so it has
