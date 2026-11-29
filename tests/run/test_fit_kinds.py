@@ -339,6 +339,32 @@ def test_what_sbmlsim_core_does_not_walk_is_refused_by_the_plan(
         )
 
 
+def test_the_jacobian_of_python_is_refused_by_the_plan(tmp_path: Path) -> None:
+    """`engine_jacobian: false` of a fit, an analysis and a Fisher information.
+
+    A spec of sbmlsim 0.58 still parses, and is refused before any repeat or profile runs,
+    not by the merge after them.
+    """
+    refusal = "central differences of python were removed"
+    for kind, spec in [
+        ("fit", {**FIT, "repeats": 1, "fisher": True}),
+        ("identifiability", IDENTIFIABILITY),
+        ("fisher", {"project": PROJECT, "subset": "IV"}),
+    ]:
+        with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+            run.plan(kind, {**spec, "engine_jacobian": False})
+    # the run is refused by its plan as well, with nothing written into its out
+    out = tmp_path / "out"
+    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+        run.execute(
+            "fit",
+            {**FIT, "repeats": 1, "fisher": True, "engine_jacobian": False},
+            out,
+            workers=1,
+        )
+    assert not out.exists() or not any(out.iterdir())
+
+
 def test_identifiability_plan_profiles_every_parameter() -> None:
     planned = run.plan("identifiability", {"project": PROJECT, "subset": "IV"})
     assert isinstance(planned, IdentifiabilitySpec)

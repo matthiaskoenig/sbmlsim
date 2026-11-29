@@ -668,6 +668,14 @@ class FisherInformation:
         }
 
 
+#: why `engine_jacobian=False` is refused
+PYTHON_JACOBIAN_REMOVED = (
+    "the jacobian of the Fisher information is the one of sbmlsim-core; the central "
+    "differences of python were removed, so the jacobian of python cannot be asked for "
+    "(engine_jacobian=False)"
+)
+
+
 def fisher_information(
     problem: OptimizationProblem,
     settings: FitSettings,
@@ -724,11 +732,7 @@ def fisher_information(
             parameter set fails, naming it.
     """
     if engine_jacobian is False:
-        raise ValueError(
-            f"'{problem.opid}': the jacobian of the Fisher information is the one "
-            f"of sbmlsim-core; the central differences of python were removed, "
-            f"so the jacobian of python cannot be asked for (engine_jacobian=False)."
-        )
+        raise ValueError(f"'{problem.opid}': {PYTHON_JACOBIAN_REMOVED}.")
     problem.initialize(settings)
     answer = analyses(
         problem,

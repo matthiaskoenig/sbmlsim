@@ -692,6 +692,31 @@ def _optimizer_arguments(spec: FitSpec) -> dict[str, Any]:
     return arguments
 
 
+def _check_jacobian(spec: JacobianSpec) -> None:
+    """Check the jacobian of the Fisher information of a spec.
+
+    Raises:
+        ConfigurationError: for the jacobian of python (`engine_jacobian:
+            false`), which was removed, before any work of the run is done.
+    """
+    from sbmlsim.fit.fisher import PYTHON_JACOBIAN_REMOVED
+
+    if spec.engine_jacobian is False:
+        raise ConfigurationError(
+            f"The Fisher information is invalid: {PYTHON_JACOBIAN_REMOVED}."
+        )
+
+
+def _plan_fisher(spec: FisherSpec) -> FisherSpec:
+    """Plan the Fisher information of a fit.
+
+    Raises:
+        ConfigurationError: for the jacobian of python.
+    """
+    _check_jacobian(spec)
+    return spec
+
+
 def _check_fit_arguments(spec: FitSpec, definition: FitDefinition) -> None:
     """Check the studies and the arguments of the optimizer of a fit.
 
@@ -891,9 +916,11 @@ def _plan_fit(spec: FitSpec) -> FitSpec:
     Raises:
         ConfigurationError: for an unknown problem or study, an id which is
             no name of a directory, invalid arguments of the optimizer, an
-            invalid start or profile settings, an adopted fit without its
-            identifiability and a remainder which can become negative.
+            invalid start or profile settings, the jacobian of python, an
+            adopted fit without its identifiability and a remainder which can
+            become negative.
     """
+    _check_jacobian(spec)
     definition = _definition(spec)
     opid = _plan_opid(spec)
     _check_fit_arguments(spec, definition)
@@ -1264,9 +1291,15 @@ def _profile_settings(spec: ProfileSpec) -> ProfileSettings:
 
 
 def _plan_identifiability(spec: IdentifiabilitySpec) -> IdentifiabilitySpec:
-    """Plan the profiles: the parameters, one unit each."""
+    """Plan the profiles: the parameters, one unit each.
+
+    Raises:
+        ConfigurationError: for invalid profile settings, the jacobian of python
+            and parameters which are no distinct parameters of the problem.
+    """
     from sbmlsim.fit.derived import group_parameters, hook_summaries
 
+    _check_jacobian(spec)
     definition = _definition(spec)
     _profile_settings(spec)
     pids = spec.pids
@@ -1645,6 +1678,7 @@ FISHER: Kind[FisherSpec] = Kind(
     name="fisher",
     spec=FisherSpec,
     run=_run_fisher,
+    plan=_plan_fisher,
     inputs=("fit",),
     uses_cores=False,
     description="Fisher information of a fit",
