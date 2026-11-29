@@ -420,3 +420,31 @@ def test_a_span_of_blocks_has_as_many_blocks_as_workers(
     # a block given twice runs once
     propagation.run_blocks([*blocks, blocks[0]])
     assert calls == runs
+
+
+class _SkippingDriver:
+    """A driver which asks for draws past the ones it asked for before."""
+
+    def __init__(self) -> None:
+        self.warnings: list[str] = []
+
+    def ask(self) -> dict[str, Any]:
+        return {
+            "kind": "draws",
+            "scenario": "control",
+            "start": 4,
+            "stop": 6,
+            "values": {"ke": {"values": np.ones(2), "unit": None}},
+        }
+
+
+def test_draws_which_do_not_continue_the_asked_ones_are_refused() -> None:
+    propagation = Propagation(**_arguments(n=24, block_size=10))
+    propagation._driver = _SkippingDriver()
+    propagation._asked = {}
+    message = (
+        "The draws 4-6 of 'ke' in the scenario 'control' do not continue the 0 "
+        "draws asked before."
+    )
+    with pytest.raises(RuntimeError, match=re.escape(message)):
+        propagation._ask()

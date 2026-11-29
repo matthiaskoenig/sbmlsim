@@ -864,17 +864,27 @@ class Propagation:
 
         Returns:
             The blocks the driver waits for, none once it is done.
+
+        Raises:
+            RuntimeError: if the driver asks for draws which do not continue the
+                draws of the scenario asked before, which the kept draws could
+                not hold in their order.
         """
         while True:
             ask = self._driver.ask()
             if ask["kind"] == "draws":
-                drawn = self._asked.setdefault(ask["scenario"], {})
+                scenario, start, stop = ask["scenario"], ask["start"], ask["stop"]
+                drawn = self._asked.setdefault(scenario, {})
                 for key, values in ask["values"].items():
                     before = drawn.get(key, (np.empty(0), None))[0]
-                    drawn[key] = (
-                        np.concatenate([before, np.asarray(values["values"])]),
-                        values["unit"],
-                    )
+                    added = np.asarray(values["values"])
+                    if start != before.size or stop - start != added.size:
+                        raise RuntimeError(
+                            f"The draws {start}-{stop} of '{key}' in the scenario "
+                            f"'{scenario}' do not continue the {before.size} "
+                            "draws asked before."
+                        )
+                    drawn[key] = (np.concatenate([before, added]), values["unit"])
                 continue
             if ask["kind"] == "pending":
                 pending = [range(start, stop) for start, stop in ask["blocks"]]
