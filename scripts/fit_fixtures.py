@@ -345,6 +345,43 @@ def _custom(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return problem, problem.settings_initialized
 
 
+def _custom_validation(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from sbmlsim.fit.objects import MappingKind
+    from tests.fit.fit_fixture_studies import CustomValidationStudy
+
+    problem = OptimizationProblem(
+        "custom_validation",
+        [
+            FitMappingCollection(
+                experiment=CustomValidationStudy, mappings=["fm_cmax"]
+            ),
+            FitMappingCollection(
+                experiment=CustomValidationStudy,
+                mappings=["fm_peak"],
+                kind=MappingKind.VALIDATION,
+            ),
+        ],
+        [
+            FitParameter(
+                pid="V", lower_bound=1.0, upper_bound=19.0, start_value=10.0, unit="l"
+            )
+        ],
+        base_path=path,
+        data_path=path,
+        engine=Engine.CORE,
+    )
+    return problem, _linear()
+
+
+def _constant_fold(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from tests.fit import fit_fixture_studies, test_fit_core
+
+    problem = test_fit_core.shifted_problem(
+        path, "fm_folded", fit_fixture_studies.ConstantFoldStudy
+    )
+    return problem, _linear()
+
+
 def _petab(
     noise_formula: str = "0.05",
     distribution: str = "normal",
@@ -573,6 +610,18 @@ CASES: Final[tuple[Case, ...]] = (
         "change_form_parameter",
         "a change of a linear formula over a parameter of the fit",
         _shifted("fm_folded", "ParameterChangeStudy"),
+    ),
+    Case(
+        "change_fold_constant",
+        "a change of a formula of constants of the simulation which is no linear "
+        "form, folded into its number",
+        _constant_fold,
+    ),
+    Case(
+        "validation_custom",
+        "a PK cmax of training data and a Custom observable of validation data in "
+        "one group, which no curve of a request carries",
+        _custom_validation,
     ),
     Case(
         "zero_measurement",

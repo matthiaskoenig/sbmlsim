@@ -10,12 +10,15 @@ from typing import override
 import numpy as np
 import pandas as pd
 
+from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.fit import FitData, FitMapping
 from sbmlsim.model import AbstractModel
-from sbmlsim.simulation import Formula, Observable
+from sbmlsim.simulation import Change, Formula, Observable, Simulation
+from tests.fit.scalar_experiment import ScalarStudy
 from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
-from tests.fit.test_fit_core import ReductionStudy
+from tests.fit.test_fit_core import FoldedChangeStudy, ReductionStudy
+from tests.fit.test_scalar_mappings import CustomStudy
 
 
 class OtherKeyStudy(UrineStudy):
@@ -86,3 +89,37 @@ class TwoReductionsStudy(ReductionStudy):
                 ),
             ),
         }
+
+
+class ConstantFoldStudy(FoldedChangeStudy):
+    """`FoldedChangeStudy` whose change is no linear form of constants of the simulation.
+
+    `10 * ka / (ka + 1)` reads the constant parameter `ka` alone, which is the
+    same number at every point of the search, so the executor folds it into
+    that number and the engine fits the problem.
+    """
+
+    @override
+    def simulations(self) -> dict[str, Simulation]:
+        return {
+            **super().simulations(),
+            "folded": Simulation(
+                end=48,
+                changes=[
+                    Change(0, {"PODOSE": Q(100, "mg")}),
+                    Change(24, {"Aurine": "10 * ka / (ka + 1)"}),
+                ],
+            ),
+        }
+
+
+class CustomValidationStudy(CustomStudy):
+    """The cmax of a PK observable and a `Custom` observable of the same simulation.
+
+    The cmax is the training data; the `Custom` observable is no curve of a
+    request and is the validation data, which a fit evaluates in python.
+    """
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {**ScalarStudy.fit_mappings(self), **super().fit_mappings()}

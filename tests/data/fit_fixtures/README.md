@@ -212,6 +212,8 @@ The files end with a newline and carry no time and no absolute path: a text of a
 | `toy_decay` | the fit of the toy project, one parameter; seeded fits and analyses |
 | `urine_shifted` | a simulation from a negative start with a reset of the urine and a time shift |
 | `change_form`, `change_form_parameter` | a change of a linear formula of a state, and of one over a parameter of the fit (forms of the engine) |
+| `change_fold_constant` | a change of a formula of constants of the simulation which is no linear form (`10 * ka / (ka + 1)`), which the executor folds into its number |
+| `validation_custom` | a PK cmax of training data and a `Custom` observable of validation data in one group: the validation data is evaluated in python and is no curve of a request |
 | `zero_measurement`, `zero_mapping_weight` | a weight of zero of a measurement and of a mapping (an infinite noise of the request) |
 | `two_models`, `models_under_one_key` | two models under two keys, and two experiments which read two models under one key (`m`, `m-1`) |
 | `observables_pointwise` | timecourse observables which read each other and declare a unit (columns of the model of the fit) |
