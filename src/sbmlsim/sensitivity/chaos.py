@@ -220,9 +220,11 @@ def supported(n: int, terms: int) -> bool:
 
     Returns:
         Whether the basis has `POINTS_PER_TERM` points per term and leaves a
-        degree of freedom for the correction of the leave-one-out error.
+        degree of freedom for the correction of the leave-one-out error, the
+        rule of the candidate degrees of the fit of sbmlsim-core
+        (`sbmlsim_core.chaos.supported`).
     """
-    return n >= POINTS_PER_TERM * terms and n > terms + 1
+    return bool(core_module("chaos").supported(n, terms))
 
 
 @dataclass(frozen=True)
