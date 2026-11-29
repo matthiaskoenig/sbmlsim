@@ -7,7 +7,8 @@ results/<step>`, and copies the generated models, figures, simulation reports,
 fit reports and the assessment of the credibility to their places in the
 repository. The specs of the steps (`BuildStep`, `build_steps`) are files of
 the release, so a user of the release runs the same analyses with the same
-commands. The exported package is never imported: the project of the source
+commands, and so is the workflow of simrun of the same steps
+(`WORKFLOW_FILE`, `workflow`), which runs them in one command. The exported package is never imported: the project of the source
 package only gives the paths of the model relative to its package folder, its
 analyses and the adopted fits.
 """
@@ -20,6 +21,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
+
+import yaml
 
 from sbmlsim.release.source import ReleaseError, Runner, package_dirs, run, stage
 from sbmlsim.run.context import (
@@ -38,6 +41,7 @@ if TYPE_CHECKING:
 __all__ = [
     "RUN_RECORDS",
     "SPECS_DIR",
+    "WORKFLOW_FILE",
     "BuildPaths",
     "BuildResult",
     "BuildStep",
@@ -47,6 +51,8 @@ __all__ = [
     "has_distributions",
     "is_experiment_folder",
     "skipped_steps",
+    "workflow",
+    "workflow_text",
 ]
 
 logger = logging.getLogger(__name__)
@@ -60,6 +66,14 @@ _LICENSES = ("mit.txt", "cc-by-sa-4.0.txt")
 
 #: the folder of the specs of the steps in the release repository
 SPECS_DIR = "specs"
+
+#: the workflow of simrun of the steps in the release repository, beside their
+#: specs
+WORKFLOW_FILE = PurePosixPath(SPECS_DIR, "analysis.yaml")
+
+#: the task type of simrun of a kind of the run layer, `sbmlsim.<kind>`, the
+#: entry points of `sbmlsim.simrun`
+_TASK_TYPE = "sbmlsim.{kind}"
 
 
 class BuildPaths:
@@ -331,6 +345,81 @@ def _require(path: Path, step: str) -> Path:
     return path
 
 
+def workflow(steps: list[BuildStep], name: str) -> dict[str, Any]:
+    """Get the workflow of simrun of the steps of a build.
+
+    Every step is a task of the task type of its kind, `sbmlsim.<kind>` (see
+    `sbmlsim.simrun`), with the id of its name and its spec as settings, so
+    the workflow runs the analyses of the specs. No step reads the output of
+    another one: the analyses of a release read its package, whose models are
+    the ones of the factory already, so the tasks have no inputs and run side
+    by side.
+
+    Args:
+        steps: the steps, see `build_steps`.
+        name: the name of the workflow, e.g. the name of the release
+            repository.
+
+    Returns:
+        The workflow, as simrun reads it from YAML.
+    """
+    return {
+        "name": name,
+        "tasks": [
+            {
+                "id": step.name,
+                "type": _TASK_TYPE.format(kind=step.kind),
+                "settings": step.spec,
+            }
+            for step in steps
+        ],
+    }
+
+
+class _IndentedDumper(yaml.SafeDumper):
+    """The safe dumper which indents a sequence below its key, as simrun writes it."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> None:
+        """Indent every block, also a sequence which PyYAML would leave indentless."""
+        super().increase_indent(flow, False)
+
+
+def workflow_text(steps: list[BuildStep], name: str) -> str:
+    """Get the YAML of the workflow of simrun of the steps, see `workflow`.
+
+    Args:
+        steps: the steps.
+        name: the name of the workflow.
+
+    Returns:
+        The text of `WORKFLOW_FILE`, with a header which names its command.
+    """
+    header = (
+        "# The analyses of the release as a workflow of simrun, the same analyses\n"
+        "# as the specs beside this file; run them on this machine with\n"
+        "#\n"
+        f"#   uv run --group simrun simrun submit {WORKFLOW_FILE} --source model=. "
+        "--local\n"
+        "#\n"
+        "# see docs/running.md.\n"
+    )
+    body = yaml.dump(
+        workflow(steps, name),
+        Dumper=_IndentedDumper,
+        sort_keys=False,
+        allow_unicode=True,
+    )
+    return header + body
+
+
+def _write_workflow(steps: list[BuildStep], name: str, release_path: Path) -> Path:
+    """Write the workflow of simrun of the steps into `WORKFLOW_FILE`."""
+    path = release_path / WORKFLOW_FILE
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(workflow_text(steps, name), encoding="utf-8", newline="\n")
+    return Path(WORKFLOW_FILE)
+
+
 def _write_specs(steps: list[BuildStep], release_path: Path) -> list[Path]:
     """Write the specs of the steps into `specs/`."""
     folder = release_path / SPECS_DIR
@@ -478,7 +567,8 @@ def build(
     All commands run with `release_path` as working directory: `uv lock`, `uv
     sync --locked` and the steps of `build_steps`, each an analysis of the run
     layer of sbmlsim with its spec file in `specs/` into `results/<step>`
-    (ignored by git, removed before the steps). The factory runs first and
+    (ignored by git, removed before the steps), and the workflow of simrun of
+    the steps (`WORKFLOW_FILE`). The factory runs first and
     its rebuild is copied over the exported package (`_apply_factory`), so
     the package of the release, its models, its archive and every analysis
     agree; then the steps are decided on that package (`build_steps`,
@@ -507,8 +597,8 @@ def build(
             built from, recorded by the assessment of the contexts of use.
 
     Returns:
-        What the build wrote (with the new `uv.lock` and the specs of the
-        steps), the steps, the outputs the factory changed and the skipped
+        What the build wrote (with the new `uv.lock`, the specs of the steps
+        and their workflow), the steps, the outputs the factory changed and the skipped
         steps.
 
     Raises:
@@ -548,6 +638,8 @@ def build(
         )
     by_name = {step.name: step for step in steps}
     written = [Path("uv.lock"), *_write_specs(steps, release_path)]
+    if steps:
+        written.append(_write_workflow(steps, project.name, release_path))
     for step in steps:
         if step.name != "factory":
             stage(step.title)

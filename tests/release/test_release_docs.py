@@ -233,6 +233,33 @@ def test_running_recreates_the_fit_reports(
     )
 
 
+def test_running_and_the_readme_name_the_workflow_of_simrun(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """The analyses run as one workflow of simrun, documented in both places."""
+    context, path = release
+    write_docs(context, path)
+    command = (
+        "uv run --group simrun simrun submit specs/analysis.yaml --source model=. "
+        "--local\n"
+    )
+    page = (path / "docs" / "running.md").read_text(encoding="utf-8")
+    assert "## simrun\n" in page
+    assert command in page
+    assert "uv run --group simrun simrun serve --local --stop\n" in page
+    first = context.steps[0].name
+    assert (
+        f"uv run --group simrun simrun outputs <run> {first} --local --to "
+        f"results/{first}\n" in page
+    )
+    readme = (path / "README.md").read_text(encoding="utf-8")
+    assert command in readme
+    assert f"({SETTINGS.site_url}running.html#simrun)" in readme
+    write_docs(dataclasses.replace(context, built_steps=()), path)
+    assert "simrun" not in (path / "docs" / "running.md").read_text(encoding="utf-8")
+    assert "simrun" not in (path / "README.md").read_text(encoding="utf-8")
+
+
 def test_without_fits_no_confidence_interval(
     release: tuple[ProjectContext, Path],
 ) -> None:

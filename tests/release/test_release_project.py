@@ -150,6 +150,8 @@ def test_pyproject_parses(context: ProjectContext) -> None:
         "src/tests"
     ]
     assert data["dependency-groups"]["docs"] == ["zensical"]
+    # simrun, which runs the workflow of the analyses
+    assert data["dependency-groups"]["simrun"] == ["sbmlsim[simrun]"]
 
 
 def test_pyproject_local_framework(source: SourceRepo) -> None:
@@ -376,9 +378,21 @@ def test_workflows_are_yaml(context: ProjectContext) -> None:
         "results/factory" in runs
     )
     assert f"uv run python -m sbmlsim.run list {REFERENCE} --experiments" in runs
+    assert (
+        "uv run --group simrun simrun estimate specs/analysis.yaml --source model=. "
+        "--local\nuv run --group simrun simrun serve --local --stop\n" in runs
+    )
     assert "deploy" in docs["jobs"]
     # a tag push does not run the tests again (YAML 1.1 reads the key `on` as True)
     assert ci[True]["push"] == {"branches": ["main"]}
+
+
+def test_a_release_without_steps_has_no_workflow(context: ProjectContext) -> None:
+    """Without analyses there is no workflow of simrun and no group for it."""
+    empty = dataclasses.replace(context, built_steps=())
+    data = tomllib.loads(render("pyproject.toml.j2", empty))
+    assert "simrun" not in data["dependency-groups"]
+    assert "simrun" not in render("workflows/ci.yml.j2", empty)
 
 
 def test_uv_version(context: ProjectContext) -> None:

@@ -39,6 +39,14 @@ uv run python -m sbmlsim.run simulate {{ steps.simulate.spec_file }} --out {{ st
 uv run python -m sbmlsim.run list {{ reference }}
 {% endif %}
 ```
+{% if steps %}
+
+All analyses of the release in one workflow of [simrun](https://github.com/matthiaskoenig/simrun) on this machine (Linux), see [Running the model]({{ settings.site_url }}running.html#simrun):
+
+```bash
+uv run --group simrun simrun submit {{ workflow_file }} --source model=. --local
+```
+{% endif %}
 
 ## How to cite
 

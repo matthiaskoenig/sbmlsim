@@ -32,6 +32,32 @@ The simulations with the confidence interval of the adopted fits are `{{ steps.u
 The reports of the adopted fits are recreated from their records, one folder per fit in `{{ steps.report.out }}` (`{{ steps.report.spec_file }}`).
 {% endif %}
 
+{% if steps %}
+## simrun
+
+The analyses are also one workflow of [simrun](https://github.com/matthiaskoenig/simrun), `{{ workflow_file }}`, with a task per spec of `specs/`. simrun runs the tasks side by side on the cores of this machine (Linux) and keeps the outputs, the logs and the provenance of every run in `.simrun/` of the repository. The group `simrun` of the project installs it:
+
+```bash
+uv run --group simrun simrun submit {{ workflow_file }} --source model=. --local
+```
+
+`submit` starts the local service of simrun in the background, prints the id of the run and follows it with a line per task until every task is done. The state of a run, the outputs of a task and their copy into a folder:
+
+```bash
+uv run --group simrun simrun status <run> --local
+uv run --group simrun simrun outputs <run> {{ (steps.values() | first).name }} --local
+uv run --group simrun simrun outputs <run> {{ (steps.values() | first).name }} --local --to results/{{ (steps.values() | first).name }}
+```
+
+`simrun submit ... --no-wait` returns at once and `simrun wait <run> --local` waits for the run. The service stops by itself after 30 minutes without a request, or with:
+
+```bash
+uv run --group simrun simrun serve --local --stop
+```
+
+The web app of the service shows the runs live, at `/ui/` of the address in `.simrun/service.json`, see the [local mode](https://matthiaskoenig.github.io/simrun/local/) of simrun.
+
+{% endif %}
 ## pip
 
 If you use pip install the package via

@@ -50,6 +50,15 @@ jobs:
 {% endif %}
       - name: List the analyses and the experiments
         run: uv run python -m sbmlsim.run list {{ reference }} --experiments
+{% if steps %}
+
+      - name: Plan the workflow of simrun
+        # every task of the workflow of the analyses is planned by its task type,
+        # which checks its settings, without running it
+        run: |
+          uv run --group simrun simrun estimate {{ workflow_file }} --source model=. --local
+          uv run --group simrun simrun serve --local --stop
+{% endif %}
 
   docker:
     runs-on: ubuntu-latest
