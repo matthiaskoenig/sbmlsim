@@ -316,6 +316,48 @@ def _dose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return dose_problem(path), _linear()
 
 
+def _redose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """The dose of the fit, set at two changes of the plan."""
+    from sbmlsim.engine import Engine
+    from sbmlsim.fit import FitMappingCollection, FitParameter
+    from sbmlsim.fit.optimization import OptimizationProblem
+    from tests.fit import fit_fixture_studies as studies
+    from tests.fit.test_data_at_change import MODEL_FILE
+    from tests.simulator.models import sbml_pk
+
+    (path / MODEL_FILE).write_text(sbml_pk(urine=True), encoding="utf-8")
+    problem = OptimizationProblem(
+        "redose",
+        [FitMappingCollection(experiment=studies.RedoseStudy, mappings=["fm_folded"])],
+        [
+            FitParameter(
+                pid="PODOSE",
+                lower_bound=10.0,
+                upper_bound=1000.0,
+                start_value=100.0,
+                unit="mg",
+            )
+        ],
+        base_path=path,
+        data_path=path,
+        engine=Engine.CORE,
+    )
+    return problem, _linear()
+
+
+def _study(mapping: str, study: str) -> Callable[[Path], Any]:
+    """`_shifted` of a study of `tests.fit.fit_fixture_studies`."""
+
+    def build(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+        from tests.fit import fit_fixture_studies as studies
+        from tests.fit import test_fit_core
+
+        experiment = getattr(studies, study)
+        return test_fit_core.shifted_problem(path, mapping, experiment), _linear()
+
+    return build
+
+
 def _scan(study: str, mappings: Sequence[str], parameters: str | None = None) -> Any:
     def build(path: Path) -> tuple[OptimizationProblem, FitSettings]:
         from tests.fit import test_fit_core_scans as scans
@@ -838,6 +880,28 @@ CASES: Final[tuple[Case, ...]] = (
         "gap_parameter_value_change",
         "a parameter of the fit which a change of the plan sets, the dose",
         _dose,
+    ),
+    Case(
+        "gap_change_value_parameter",
+        "a change of a formula of the state and of the parameter of the fit which is no "
+        "linear form",
+        _study("fm_folded", "ParameterExpressionStudy"),
+    ),
+    Case(
+        "gap_parameter_value_fold",
+        "a change of a formula of the parameter of the fit alone which is no linear form",
+        _study("fm_folded", "ParameterFoldStudy"),
+    ),
+    Case(
+        "gap_parameter_value_steady_state_product",
+        "a steady state whose pre-initialization is no linear form of the parameter of the "
+        "fit",
+        _study("fm_folded", "SteadyStateProductStudy"),
+    ),
+    Case(
+        "gap_parameter_value_redose",
+        "a parameter of the fit which two changes of the plan set, a repeated dose",
+        _redose,
     ),
     Case(
         "gap_objective_placeholder",

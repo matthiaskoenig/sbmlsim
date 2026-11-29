@@ -14,7 +14,7 @@ from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.fit import FitData, FitMapping
 from sbmlsim.model import AbstractModel
-from sbmlsim.simulation import Change, Formula, Observable, Simulation
+from sbmlsim.simulation import Change, Formula, Observable, Simulation, SteadyState
 from tests.fit.scalar_experiment import ScalarStudy
 from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
 from tests.fit.test_fit_core import FoldedChangeStudy, ReductionStudy
@@ -123,3 +123,80 @@ class CustomValidationStudy(CustomStudy):
     @override
     def fit_mappings(self) -> dict[str, FitMapping]:
         return {**ScalarStudy.fit_mappings(self), **super().fit_mappings()}
+
+
+class ParameterExpressionStudy(FoldedChangeStudy):
+    """`FoldedChangeStudy` whose change reads the state and the parameter of the fit.
+
+    `Aurine * ke` is no linear form of the entities of the model and reads
+    `ke`, which the fit moves.
+    """
+
+    @override
+    def simulations(self) -> dict[str, Simulation]:
+        return {
+            **super().simulations(),
+            "folded": Simulation(
+                end=48,
+                changes=[
+                    Change(0, {"PODOSE": Q(100, "mg")}),
+                    Change(24, {"Aurine": "Aurine * ke"}),
+                ],
+            ),
+        }
+
+
+class ParameterFoldStudy(FoldedChangeStudy):
+    """`FoldedChangeStudy` whose change is no linear form of the parameter of the fit.
+
+    `10 * ke / (ke + 1)` reads `ke` alone, which the fit moves, so its value
+    is no number of the start.
+    """
+
+    @override
+    def simulations(self) -> dict[str, Simulation]:
+        return {
+            **super().simulations(),
+            "folded": Simulation(
+                end=48,
+                changes=[
+                    Change(0, {"PODOSE": Q(100, "mg")}),
+                    Change(24, {"Aurine": "10 * ke / (ke + 1)"}),
+                ],
+            ),
+        }
+
+
+class SteadyStateProductStudy(FoldedChangeStudy):
+    """`FoldedChangeStudy` whose steady state sets `ka` to `ke * ke`, no linear form."""
+
+    @override
+    def simulations(self) -> dict[str, Simulation]:
+        return {
+            **super().simulations(),
+            "folded": Simulation(
+                end=48,
+                presimulation=SteadyState(preinit_changes={"ka": "ke * ke"}),
+                changes=[
+                    Change(0, {"PODOSE": Q(100, "mg")}),
+                    Change(24, {"Aurine": "0.5 * Aurine"}),
+                ],
+            ),
+        }
+
+
+class RedoseStudy(FoldedChangeStudy):
+    """`FoldedChangeStudy` dosed twice, at 0 h and at 24 h, by the fitted dose."""
+
+    @override
+    def simulations(self) -> dict[str, Simulation]:
+        return {
+            **super().simulations(),
+            "folded": Simulation(
+                end=48,
+                changes=[
+                    Change(0, {"PODOSE": Q(100, "mg")}),
+                    Change(24, {"PODOSE": Q(100, "mg"), "Aurine": "0.5 * Aurine"}),
+                ],
+            ),
+        }
