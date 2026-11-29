@@ -2,6 +2,8 @@
 
     uv run --no-sync python scripts/analysis_oracles.py --core ~/git/sbmlsim-core
     uv run --no-sync python scripts/analysis_oracles.py --core ~/git/sbmlsim-core --check
+    uv run --no-sync python scripts/analysis_oracles.py --core ~/git/sbmlsim-core \
+        testdata/fit/analyses/curves.json
 
 The analyses of a fit move into sbmlsim-core; the fit fixtures
 (`tests/data/fit_fixtures`) record the Fisher information, the posterior, the
@@ -27,6 +29,14 @@ given by `--core`:
   other parameters end on the ridge of
   `Ka_dis_hctz * GU__HCTZABS_k`, where their values at a point depend on the
   noise of the steps of the fits, which these profiles measure.
+
+- `testdata/fit/analyses/curves.json`: the curves of a report of the cases
+  `CURVE_CASES` at the first point of their record, the `x_obs` and `y_obs`
+  of every evaluated mapping of `OptimizationProblem.residuals(x,
+  complete_data=True)`: the own output of the simulation of every group,
+  timecourses of columns, of formulas of reductions, over another column and
+  of a `Custom` observable, values per simulation and the points of a
+  dimension.
 
 `--check` writes the oracles into a temporary tree and compares them with the
 files of `--core` by their bytes. The files end with a newline; a double is
@@ -392,11 +402,70 @@ def _table(frame: Any) -> dict[str, Any]:
     }
 
 
+#: the cases of the fixtures whose curves of a report `curves.json` records
+CURVE_CASES = (
+    "toy_decay",
+    "gap_derived",
+    "urine_shifted",
+    "gap_change_value",
+    "observables_pointwise",
+    "kept_reductions",
+    "gap_observable_x",
+    "gap_observable_reduction",
+    "gap_observable_custom_timecourse",
+    "validation_custom",
+    "scan_doses",
+    "scan_between",
+    "likelihood_laplace",
+    "likelihood_formula",
+)
+
+
+def curves() -> dict[str, Any]:
+    """The curves of a report of the cases of `CURVE_CASES` at the first point of their record."""
+    import tempfile
+
+    cases = []
+    for case in CURVE_CASES:
+        record = json.loads(
+            (ROOT / "tests" / "data" / "fit_fixtures" / f"{case}.json").read_text()
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            problem, _ = _problem(case, Path(directory))
+            x = np.asarray(record["problem"]["points"][0]["x"], dtype=float)
+            data = problem.residuals(x, complete_data=True)
+            # the complete data has every mapping of the problem, in their order
+            evaluated = range(len(problem.mapping_keys))
+            cases.append(
+                {
+                    "case": case,
+                    "x": _jsonable(x),
+                    "mappings": [
+                        {
+                            "mapping": int(k),
+                            "key": f"{problem.experiment_keys[k]}.{problem.mapping_keys[k]}",
+                            "x": _jsonable(
+                                np.atleast_1d(np.asarray(x_obs, dtype=float))
+                            ),
+                            "y": _jsonable(
+                                np.atleast_1d(np.asarray(y_obs, dtype=float))
+                            ),
+                        }
+                        for k, x_obs, y_obs in zip(
+                            evaluated, data["x_obs"], data["y_obs"], strict=True
+                        )
+                    ],
+                }
+            )
+    return {"format": "curves/1", "cases": cases}
+
+
 #: the oracles by their path in the tree of sbmlsim-core
 ORACLES: dict[str, Any] = {
     "testdata/fit/analyses/predictive_check.json": predictive_checks,
     "testdata/fit/analyses/cases.json": case_analyses,
     "testdata/fit/analyses/hctz_pk_profile_nudged.json": hctz_profile_nudged,
+    "testdata/fit/analyses/curves.json": curves,
 }
 
 
@@ -407,17 +476,30 @@ def main() -> int:
         "--core", type=Path, required=True, help="the tree of sbmlsim-core"
     )
     parser.add_argument("--check", action="store_true", help="compare, write nothing")
+    parser.add_argument(
+        "oracles",
+        nargs="*",
+        help="the paths of the oracles of `ORACLES`, every one without",
+    )
     args = parser.parse_args()
     core = args.core.expanduser()
+    unknown = sorted(set(args.oracles) - set(ORACLES))
+    if unknown:
+        parser.error(f"no oracles {unknown}")
+    chosen = {
+        path: oracle
+        for path, oracle in ORACLES.items()
+        if not args.oracles or path in args.oracles
+    }
     if not args.check:
-        for path, oracle in ORACLES.items():
+        for path, oracle in chosen.items():
             write(core / path, oracle())
         return 0
     import tempfile
 
     differ = []
     with tempfile.TemporaryDirectory() as directory:
-        for path, oracle in ORACLES.items():
+        for path, oracle in chosen.items():
             fresh = Path(directory) / path
             write(fresh, oracle())
             committed = core / path
