@@ -1,0 +1,404 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "gap_derived",
+ "description": "a rate which a function of python derives from an external parameter of the fit, `k = theta ** 2 * k` of the model (a hybridization without a network)",
+ "core_version": "0.46.0",
+ "models": {
+  "model": {
+   "file": "toy-127df29798f6.xml",
+   "sha256": "127df29798f6a448997c49cb1bb2a3d139ad8e9e10e0d8245113450e6f4dd445"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "derived",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LOG10",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "model"
+   ],
+   "parameters": [
+    {
+     "id": "theta",
+     "target": "sciml:theta",
+     "external": true,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.5,
+     "upper": 2.0,
+     "start": 1.2,
+     "start_value": 1.2,
+     "scale": "log10",
+     "prior": null,
+     "groups": []
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "ToyDecay|fm_decay_A",
+     "experiment": "ToyDecay",
+     "model": "model",
+     "task_model": "model",
+     "simulation": "decay",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [],
+     "derived": [
+      "k"
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 10,
+        "preinit_changes": {},
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": 50,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "[A]",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "A",
+       "k",
+       "DECAY",
+       "Vc",
+       "[A]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ToyDecay.fm_decay_A",
+     "experiment": "ToyDecay",
+     "mapping": "fm_decay_A",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "min",
+      "dimension": null
+     },
+     "y": {
+      "id": "[A]",
+      "unit": "mmol/litre"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "[A]",
+      "time"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       2.0,
+       4.0,
+       6.0,
+       8.0
+      ],
+      "y": [
+       1.0,
+       0.67,
+       0.45,
+       0.3,
+       0.2
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [
+   {
+    "code": "parameter",
+    "message": "the parameter 'theta' writes 'sciml:theta', which is no entity of the model"
+   },
+   {
+    "code": "derived",
+    "message": "the simulation of the group 0 has derived changes, which read the values of the parameters"
+   }
+  ],
+  "gaps_of_a_jacobian": [
+   {
+    "code": "parameter",
+    "message": "the parameter 'theta' writes 'sciml:theta', which is no entity of the model"
+   },
+   {
+    "code": "derived",
+    "message": "the simulation of the group 0 has derived changes, which read the values of the parameters"
+   }
+  ],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [
+     {
+      "code": "parameter",
+      "message": "the parameter 'theta' writes 'sciml:theta', which is no entity of the model"
+     },
+     {
+      "code": "derived",
+      "message": "the simulation of the group 0 has derived changes, which read the values of the parameters"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "parameter",
+      "message": "the parameter 'theta' writes 'sciml:theta', which is no entity of the model"
+     },
+     {
+      "code": "derived",
+      "message": "the simulation of the group 0 has derived changes, which read the values of the parameters"
+     },
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameter",
+     "message": "the parameter 'theta' writes 'sciml:theta', which is no entity of the model"
+    },
+    {
+     "code": "derived",
+     "message": "the simulation of the group 0 has derived changes, which read the values of the parameters"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameter",
+     "message": "the parameter 'theta' writes 'sciml:theta', which is no entity of the model"
+    },
+    {
+     "code": "derived",
+     "message": "the simulation of the group 0 has derived changes, which read the values of the parameters"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": null,
+  "residual_rows": null,
+  "points": [
+   {
+    "x": [
+     0.07918124604762482
+    ],
+    "residuals": [
+     0.0,
+     -0.10785825082947575,
+     -0.1339965577128588,
+     -0.12236068913868323,
+     -0.10014117211308889
+    ],
+    "cost": 0.027294436174783183,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      0.0
+     ],
+     [
+      -1.4909200849702264
+     ],
+     [
+      -1.6757846973726147
+     ],
+     [
+      -1.413004979029661
+     ],
+     [
+      -1.0593037679495056
+     ]
+    ]
+   },
+   {
+    "x": [
+     0.1791812460476248
+    ],
+    "residuals": [
+     0.0,
+     -0.2686414898781652,
+     -0.28891078709036433,
+     -0.23534509480625287,
+     -0.1740500642373921
+    ],
+    "cost": 0.12065921574576932,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      0.0
+     ],
+     [
+      -1.6867908861545349
+     ],
+     [
+      -1.3539049618372183
+     ],
+     [
+      -0.8155160607318453
+     ],
+     [
+      -0.4368984847304136
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      1.0,
+      0.5621417491705243,
+      0.3160034422871412,
+      0.17763931086131676,
+      0.09985882788691113
+     ],
+     "residuals_weighted": [
+      0.0,
+      -0.10785825082947575,
+      -0.1339965577128588,
+      -0.12236068913868323,
+      -0.10014117211308889
+     ],
+     "cost": 0.027294436174783183
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      2.0,
+      4.0,
+      6.0,
+      8.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 8.0
+   }
+  ],
+  "fit_models": null
+ },
+ "fits": null,
+ "analyses": null
+}

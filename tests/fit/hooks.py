@@ -90,3 +90,28 @@ def factor_parameter(start: float = 1.0, pid: str = FACTOR) -> FitParameter:
         target=f"{EXTERNAL_PREFIX}{pid}",
         scale=ParameterScaleType.LINEAR,
     )
+
+
+@dataclass(frozen=True)
+class Squared(Scaling):
+    """The change `target = factor ** 2 * value of the model`.
+
+    The value of the target is no linear form of the factor, so no engine
+    evaluates it without the function of the host.
+    """
+
+    def summary(self) -> HookSummary:
+        return HookSummary(
+            name="squared",
+            kind="squared",
+            description=f"{self.target} = {self.factor} ** 2 * {self.target}",
+            targets=(self.target,),
+            groups=(),
+        )
+
+    def derived_changes(
+        self, values: Mapping[str, float], condition: str
+    ) -> dict[str, float]:
+        self.calls.append(condition)
+        variables = {**self.constants, **values}
+        return {self.target: variables[self.factor] ** 2 * variables[self.target]}

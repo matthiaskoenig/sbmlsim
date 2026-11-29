@@ -20,11 +20,12 @@ they keep. The models are named by the id their conditions name them by
 (`fit_core.model_ids`) and are no part of the document, as the models of a
 request `scan/1` are not.
 
-A problem of another engine than the engine core and a problem whose groups
-have derived changes (the hybridizations of a neural network,
-`sbmlsim.fit.derived`) have no such document: the settings of a request
-`scan/1` are the ones of the engine core, and a derived change is a function
-of python.
+A group whose simulation has derived changes (the hybridizations of a neural
+network, `sbmlsim.fit.derived`) names the entities they set (`derived`): a
+derived change is a function of python, whose values the host answers for the
+parameters at every evaluation. A problem of another engine than the engine
+core has no such document: the settings of a request `scan/1` are the ones of
+the engine core.
 """
 
 from __future__ import annotations
@@ -57,8 +58,8 @@ def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
         the problem resolved them in, see the module.
 
     Raises:
-        ValueError: if the problem is not initialized, simulates with another
-            engine than the engine core or has derived changes.
+        ValueError: if the problem is not initialized or simulates with
+            another engine than the engine core.
     """
     from sbmlsim.fit.fit_core import SCALES, model_ids
 
@@ -72,11 +73,6 @@ def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
             f"'{problem.opid}': the document '{CONTRACT}' is a problem of the "
             f"engine core, and the problem simulates with "
             f"'{problem.engine.value}'."
-        )
-    if any(problem.group_derived):
-        raise ValueError(
-            f"'{problem.opid}': the document '{CONTRACT}' has no derived changes, "
-            f"which are functions of python, and the problem has some."
         )
     models = list({id(model): model for model in problem.models}.values())
     ids = model_ids(problem)
@@ -216,7 +212,24 @@ def _group(problem: OptimizationProblem, group: int, model: str) -> dict[str, An
             }
             for target, index, factor in problem._group_targets[group]
         ],
+        **_derived(problem, group),
         "scan": request,
+    }
+
+
+def _derived(problem: OptimizationProblem, group: int) -> dict[str, Any]:
+    """Get the field `derived` of a group, where its simulation has derived changes.
+
+    The entities the hooks of the group set, by hook in the order of the
+    hybridizations and sorted within a hook, whose values the host derives
+    from the parameters (`sbmlsim.fit.derived.evaluate_derived_changes`); the
+    field is absent for a group without derived changes.
+    """
+    derived = problem.group_derived[group]
+    if not derived:
+        return {}
+    return {
+        "derived": [target for hook, _ in derived for target in sorted(hook.targets())]
     }
 
 

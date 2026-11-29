@@ -37,6 +37,7 @@ STALE = (
 #: the kinds of gaps of `gaps_of` the corpus has a problem of, see the README
 GAP_CODES = {
     "change_value",
+    "derived",
     "loss_function",
     "objective",
     "observable",

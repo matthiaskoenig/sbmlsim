@@ -260,6 +260,38 @@ def _own_linear(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return definition.problem(opid="own_linear_scale"), _linear()
 
 
+def _derived(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """The decay of the toy project at a rate a host derives from a parameter.
+
+    The rate is `theta ** 2` times the rate of the model, a function of python
+    of the external parameter `theta`, which no entity of the model is.
+    """
+    from sbmlsim.fit.cli import FitDefinition
+    from sbmlsim.fit.objects import EXTERNAL_PREFIX
+    from tests.fit.hooks import Squared
+    from tests.project_toy import TOY_PATH
+    from tests.project_toy.fitting import collections_decay
+
+    definition = FitDefinition(
+        mapping_collections=collections_decay,
+        parameters=[
+            FitParameter(
+                pid="theta",
+                start_value=1.2,
+                lower_bound=0.5,
+                upper_bound=2.0,
+                unit="dimensionless",
+                target=f"{EXTERNAL_PREFIX}theta",
+            )
+        ],
+        base_path=TOY_PATH,
+        data_path=TOY_PATH,
+        description="the rate of the decay derived from theta by a function of python",
+        hybridizations=(Squared(target="k", factor="theta"),),
+    )
+    return definition.problem(opid="derived"), FitSettings()
+
+
 def _linear(**changes: Any) -> FitSettings:
     return FitSettings(parameter_scale=ParameterScaleType.LINEAR, **changes)
 
@@ -1011,6 +1043,12 @@ CASES: Final[tuple[Case, ...]] = (
         fits=(Fit("lsq_linear", "LEAST_SQUARE", 2),),
         # the volume is no parameter the data of the concentration determines
         fit_x=False,
+    ),
+    Case(
+        "gap_derived",
+        "a rate which a function of python derives from an external parameter of the "
+        "fit, `k = theta ** 2 * k` of the model (a hybridization without a network)",
+        _derived,
     ),
 )
 
