@@ -1940,6 +1940,10 @@ def _chaos_cases() -> list[dict[str, Any]]:
         inputs = {"points": u, "values": y, **kwargs}
 
         def run() -> dict[str, Any]:
+            # the committed chaos cases are the frozen numbers of the fit of
+            # sbmlsim 0.56 (numpy's least squares), the oracle of the fit of
+            # sbmlsim-core which `fit_chaos` runs now: they are never recorded
+            # again from the code under test, which this run only compares
             chaos = fit_chaos(u, y, **kwargs)
             # the corrected leave-one-out error of every candidate and the terms
             # of their bases, which the fit of sbmlsim-core reports
@@ -2532,80 +2536,53 @@ def _replay(
     settings: Mapping[str, Any],
     simulator: Any,
 ) -> dict[str, Any]:
-    """Run a propagation and record what it asked for, was told and decided."""
+    """Run a propagation and record what it asked for, was told and decided.
+
+    The blocks, their draws and the rounds are the ones the driver of
+    sbmlsim-core asks for and decides, which sbmlsim drives.
+    """
     from sbmlsim.uncertainty import propagation as module
-    from sbmlsim.uncertainty.testing import family_level
 
     hypotheses = list(settings.get("hypotheses", ()))
     propagation = module.Propagation(
         model, dict(scenarios), uq, observables, simulator=simulator, **settings
     )
-    rounds: list[dict[str, Any]] = []
-    judge = propagation._judge
-
-    def recording(results: dict[str, Any], total: int) -> dict[str, Any]:
-        entry = judge(results, total)
-        result = module.UncertaintyResult(results)
-        names = settings.get("outputs") or ([] if hypotheses else result.outputs())
-        checks = []
-        for scenario, scenario_result in results.items():
-            for output in names:
-                values = module._per_draw(scenario_result.ds[output])
-                ok, precision = module._precise(values, propagation._rel_tol)
-                checks.append(
-                    {
-                        "scenario": scenario,
-                        "output": output,
-                        "precise": bool(ok),
-                        "precision": hexs(precision),
-                    }
-                )
-        m = sum(h.at_least is not None for h in hypotheses)
-        decisions = []
-        for h in hypotheses:
-            level = (
-                family_level(h.level, m, "bonferroni")
-                if h.at_least is not None
-                else h.level
-            )
-            test = h.evaluate(result.hypothesis_values(h), level)
-            decisions.append(
-                {
-                    "hypothesis": test.hypothesis,
-                    "decision": test.decision,
-                    "k": test.k,
-                    "n": test.n,
-                    "n_failed": test.n_failed,
-                    "level": hexs(level),
-                }
-            )
-        rounds.append(
-            {
-                "n": total,
-                "converged": bool(entry["converged"]),
-                "precision": None
-                if "precision" not in entry
-                else hexs(entry["precision"]),
-                "undecided": entry.get("undecided"),
-                "checks": checks,
-                "decisions": decisions,
-            }
-        )
-        return entry
-
-    propagation._judge = recording
     with _quiet():
         result = propagation.run()
     n = result.record["n"]
-    if propagation.n is not None:
-        asked = propagation.blocks()
-    else:
-        asked, start = [], 0
-        for entry in rounds:
-            asked.append(range(start, entry["n"]))
-            start = entry["n"]
+    rounds = [
+        {
+            "n": entry["n"],
+            "converged": bool(entry["converged"]),
+            "precision": None
+            if entry["precision"] is None
+            else hexs(entry["precision"]),
+            "undecided": entry["undecided"],
+            "checks": [
+                {
+                    "scenario": check["scenario"],
+                    "output": check["output"],
+                    "precise": bool(check["precise"]),
+                    "precision": hexs(check["precision"]),
+                }
+                for check in entry["checks"]
+            ],
+            "decisions": [
+                {
+                    "hypothesis": decision["hypothesis"],
+                    "decision": decision["decision"],
+                    "k": decision["k"],
+                    "n": decision["n"],
+                    "n_failed": decision["n_failed"],
+                    "level": hexs(decision["level"]),
+                }
+                for decision in entry["decisions"]
+            ],
+        }
+        for entry in propagation._driver.rounds()
+    ]
     blocks = []
-    for block in asked:
+    for block in propagation._told:
         for scenario in propagation.scenarios:
             draws = propagation._draws(block, scenario)
             blocks.append(

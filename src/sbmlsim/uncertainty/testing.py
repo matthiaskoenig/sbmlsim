@@ -286,8 +286,8 @@ def _statement(
     )
 
 
-def _magnitude(value: Any, unit: str) -> float:
-    """Get a bound in the unit of the values.
+def bound_in_unit(value: Any, unit: str) -> float:
+    """Get a bound of a hypothesis as a number in the unit of the values.
 
     Raises:
         ValueError: for a bound whose unit does not fit.
@@ -373,16 +373,16 @@ def probability(
     short = short_unit(unit)
     shown = f" {short}" if short else ""
     if greater is not None:
-        bound = _magnitude(greater, unit)
+        bound = bound_in_unit(greater, unit)
         satisfied = x > bound
         hypothesis = f"{name} > {bound:g}{shown}"
     elif less is not None:
-        bound = _magnitude(less, unit)
+        bound = bound_in_unit(less, unit)
         satisfied = x < bound
         hypothesis = f"{name} < {bound:g}{shown}"
     else:
         assert between is not None
-        low_bound, high_bound = (_magnitude(b, unit) for b in between)
+        low_bound, high_bound = (bound_in_unit(b, unit) for b in between)
         satisfied = (x >= low_bound) & (x <= high_bound)
         hypothesis = f"{low_bound:g} <= {name} <= {high_bound:g}{shown}"
     if at_least is not None:

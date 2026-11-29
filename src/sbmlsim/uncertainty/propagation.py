@@ -13,23 +13,27 @@ than with independent draws (Glasserman 2003). An input variable is applied
 to the scenarios which declare it, at the same quantile of the distribution
 of every scenario, a parameter to every scenario.
 
-**Adaptive number of draws.** Without `n` the propagation draws batches of
-quasi-random points, doubling their number (powers of two keep the balance of
-the Sobol points), until the half widths of the 95 % intervals of the mean,
-the standard deviation and the 5 % and 95 % quantiles of every output are at
-most `rel_tol` times the standard deviation of the output (0.1 by default,
-which takes about 2000 draws of a normal output and more of a skewed one,
-whose tail quantiles are less precise), after the adaptive Monte Carlo procedure of
-the GUM (JCGM 101:2008, 7.9), with the errors of
-`sbmlsim.uncertainty.statistics`, which are conservative for quasi-random
-draws; with `hypotheses` it draws until every hypothesis is decided after the
-adjustment for their multiplicity, which the anytime-valid statements of
-`sbmlsim.uncertainty.testing` allow (more draws never reverse a decision). At
-`n_max` (the last batch is cut to it) a warning says that the tolerance was
-not reached or which hypotheses are undecided. The history of the batches is
-recorded, and the result of the batches is the one of a single scan of all
-the draws: the same draws of Sobol or random points, the labels, the values
-and the errors of every batch.
+**The driver.** What to draw and when to stop is decided by the driver of
+sbmlsim-core (`sbmlsim_core.uncertainty.Propagation`, the contract
+`propagation/1`), which asks for blocks of draws of every scenario and is told
+the outputs of their simulations, a value per draw (a failed draw `NaN`,
+excluded and counted); the scans, their results and the checkpoints stay
+here. Without `n` the driver draws batches of quasi-random points, doubling
+their number (powers of two keep the balance of the Sobol points), until the
+half widths of the 95 % intervals of the mean, the standard deviation and the
+5 % and 95 % quantiles of every output are at most `rel_tol` times the
+standard deviation of the output (0.1 by default, which takes about 2000 draws
+of a normal output and more of a skewed one, whose tail quantiles are less
+precise), after the adaptive Monte Carlo procedure of the GUM (JCGM 101:2008,
+7.9), with the errors of `sbmlsim.uncertainty.statistics`, which are
+conservative for quasi-random draws; with `hypotheses` it draws until every
+hypothesis is decided after the adjustment for their multiplicity, which the
+anytime-valid statements of `sbmlsim.uncertainty.testing` allow (more draws
+never reverse a decision). At `n_max` (the last batch is cut to it) a warning
+says that the tolerance was not reached or which hypotheses are undecided.
+The history of the batches is recorded, and the result of the batches is the
+one of a single scan of all the draws: the same draws of Sobol or random
+points, the labels, the values and the errors of every batch.
 
 **Blocks and checkpoints.** A `Propagation` of a given number of draws runs
 in blocks of draws (`block_size`), which run separately, e.g. as units on
@@ -40,12 +44,14 @@ every batch of the adaptive number of draws, is written as netCDF
 (`<checkpoint>/<scenario>/draws-<start>-<stop>.nc`, the name of the scenario
 percent-encoded) and read instead of simulated when it exists, so the blocks
 of separate instances merge and an interrupted propagation resumes with the
-same result; a block of another propagation (another model, engine,
-integrator settings, observables, kept timecourses, grid of times or draws)
-is refused. A ragged timecourse is padded to the longest block, as a run pads
-it to its longest point. Consecutive blocks of one instance run in spans of a
-block per worker of its simulator (`Propagation.run_blocks`), whose result is
-cut into the results of the blocks, each the one a block run alone gives.
+same result: the driver asks for the blocks a fresh propagation asks for and
+is told the outputs of the blocks which are read as of the ones which are
+simulated. A block of another propagation (another model, engine, integrator
+settings, observables, kept timecourses, grid of times or draws) is refused.
+A ragged timecourse is padded to the longest block, as a run pads it to its
+longest point. Consecutive blocks of one instance run in spans of a block per
+worker of its simulator (`Propagation.run_blocks`), whose result is cut into
+the results of the blocks, each the one a block run alone gives.
 
 The `UncertaintyResult` has the results of the scenarios, the variables and
 the record (seed, design, number of draws, history, covariances), and gives
@@ -62,11 +68,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import importlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -76,9 +84,9 @@ import xarray as xr
 
 from sbmlsim import parallel
 from sbmlsim.atomic import atomic_path
-from sbmlsim.engine import Engine, import_core
+from sbmlsim.engine import import_core
 from sbmlsim.events import emit
-from sbmlsim.model.model_sbml import SBMLModel, load_model
+from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.result.netcdf import json_attributes
 from sbmlsim.result.scan import (
     POINT,
@@ -90,10 +98,11 @@ from sbmlsim.result.scan import (
     trim_points,
 )
 from sbmlsim.simulation.definition import Simulation
+from sbmlsim.simulation.sampling.distributions import encode_number, with_unit
+from sbmlsim.simulation.sampling.references import references
 from sbmlsim.simulation.scan import Design, Dimension, Scan
 from sbmlsim.simulator.simulator import Simulator, settings_record
 from sbmlsim.simulator.worker import MAX_ERRORS
-from sbmlsim.uncertainty.draws import draw
 from sbmlsim.uncertainty.sources import UncertaintyModel, Variable
 from sbmlsim.uncertainty.statistics import (
     first_order_given_data,
@@ -105,10 +114,10 @@ from sbmlsim.uncertainty.testing import (
     Hypothesis,
     TestReport,
     TestResult,
-    family_level,
+    bound_in_unit,
     probability,
 )
-from sbmlsim.units import Quantity
+from sbmlsim.units import Quantity, host_units, short_unit
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +132,11 @@ QUANTILES: tuple[float, ...] = (0.025, 0.05, 0.5, 0.95, 0.975)
 
 #: the attribute of a checkpoint file with the configuration of its block
 CHECKPOINT: str = "propagation"
+
+
+def _core_uncertainty() -> ModuleType:
+    """Get the uncertainty of sbmlsim-core, the module `sbmlsim_core.uncertainty`."""
+    return importlib.import_module(f"{import_core().__name__}.uncertainty")
 
 
 class CheckpointMismatch(ValueError):
@@ -493,21 +507,39 @@ def _scenario_values(
     return values
 
 
-def _precise(values: np.ndarray, rel_tol: float) -> tuple[bool, float]:
-    """Check whether the statistics of the draws of an output are precise enough.
+def _hypothesis_dict(
+    hypothesis: Hypothesis, units: Mapping[str, str]
+) -> dict[str, Any]:
+    """Get a hypothesis as the driver reads it, its bounds numbers in the unit of its values.
 
-    The half widths of the 95 % intervals of the mean, the standard deviation
-    and the 5 % and 95 % quantiles must be at most `rel_tol` times the
-    standard deviation of the output, see the module.
+    The values of a ratio of scenarios have no unit, those of a scenario or a
+    difference the unit of the output; a bound of an output of no known unit
+    is its magnitude, the driver refuses the output when it is told.
 
-    Returns:
-        Whether they are and the largest half width relative to the standard
-        deviation; not precise with fewer than 8 draws which are not `NaN`.
+    Raises:
+        ValueError: for a bound whose unit does not fit.
     """
-    import_core()
-    from sbmlsim_core import stats
+    if hypothesis.contrast is not None and hypothesis.kind == "ratio":
+        unit: str | None = ""
+    else:
+        unit = units.get(hypothesis.output)
 
-    return stats.precise(values, rel_tol)
+    def bound(value: Any) -> float | None:
+        if value is None:
+            return None
+        if unit is None:
+            return float(_magnitudes(value))
+        return bound_in_unit(value, unit)
+
+    return hypothesis.to_dict() | {
+        "greater": bound(hypothesis.greater),
+        "less": bound(hypothesis.less),
+        "between": (
+            None
+            if hypothesis.between is None
+            else [bound(b) for b in hypothesis.between]
+        ),
+    }
 
 
 def _merged_attrs(dss: Sequence[xr.Dataset], n: int) -> dict[str, Any]:
@@ -618,7 +650,9 @@ class Propagation:
     `n` points of the design, so a Latin hypercube stays one hypercube, and the
     result of the blocks is the one of a single block of all the draws. The
     adaptive number of draws runs its rounds one after the other, every round
-    a block of the continued sequence.
+    a block of the continued sequence. The blocks, their draws and the rounds
+    are the ones the driver of sbmlsim-core asks for, which is told the
+    outputs of every block, see the module.
 
     With a `checkpoint` directory every block is written as
     `<checkpoint>/<scenario>/draws-<start>-<stop>.nc` once it ran, atomically,
@@ -694,68 +728,48 @@ class Propagation:
             if isinstance(simulation, Simulation)
             else dict(simulation)
         )
-        if design is None:
-            design = "random" if hypotheses else "sobol"
-        if n is not None and n < 1:
-            raise ValueError(f"The number of draws `n` {n} must be positive.")
-        if n_start < 1:
-            raise ValueError(f"The first round `n_start` {n_start} must be positive.")
-        if n_max < 1:
-            raise ValueError(f"The most draws `n_max` {n_max} must be positive.")
-        if n is None and design == "lhs":
-            raise ValueError(
-                "A Latin hypercube has no continuation, its points of more draws "
-                "are another hypercube: give the number of draws `n`, or use "
-                "'sobol' or 'random' for the adaptive number of draws."
-            )
-        if block_size is not None:
-            if block_size < 1:
-                raise ValueError(f"The block size {block_size} must be positive.")
-            if n is None:
-                raise ValueError(
-                    "A block size needs the number of draws `n`: the blocks of the "
-                    "adaptive number of draws are its rounds."
-                )
         self._directories = (
             _directories(list(scenarios)) if checkpoint is not None else {}
         )
-        for hypothesis in hypotheses:
-            names = (
-                hypothesis.contrast
-                if hypothesis.contrast is not None
-                else ([hypothesis.scenario] if hypothesis.scenario is not None else [])
-            )
-            unknown = [name for name in names if name not in scenarios]
-            if unknown:
-                raise ValueError(
-                    f"The hypothesis about '{hypothesis.output}' names the scenarios "
-                    f"{unknown}, which are none of {list(scenarios)}."
-                )
-        variables = uq.variables(scenarios)
-        if not variables:
-            raise ValueError(
-                "The analysis has no uncertain values: declare inputs as `Uncertain` "
-                "or give parameters with their distributions."
-            )
         self.scenarios: dict[str, Simulation] = scenarios
-        self.variables: list[Variable] = list(variables)
-        self.design: Literal["sobol", "lhs", "random"] = design
+        self.variables: list[Variable] = list(uq.variables(scenarios))
         self.n: int | None = n
         self.block_size: int | None = block_size
         self.checkpoint: Path | None = (
             Path(checkpoint) if checkpoint is not None else None
         )
+        self.seed: int = (
+            seed if seed is not None else int(np.random.default_rng().integers(2**31))
+        )
         self._uq = uq
         self._observables = list(observables)
         self._outputs = list(outputs) if outputs is not None else None
         self._hypotheses = list(hypotheses)
-        self._adjust: Literal["bonferroni", "none"] = adjust
-        self._rel_tol = rel_tol
-        self._n_start = n_start
-        self._n_max = n_max
         self._keep = keep
         self._time = time
         self._on_error: Literal["raise", "flag"] = on_error
+        self._settings: dict[str, Any] = {
+            "design": design,
+            "seed": self.seed,
+            "n": n,
+            "block_size": block_size,
+            "rel_tol": rel_tol,
+            "n_start": n_start,
+            "n_max": n_max,
+            "outputs": self._outputs,
+            "adjust": adjust,
+        }
+        # the driver checks the propagation before the model is loaded and the
+        # references are read, with references and bounds of no unit
+        self._open(
+            {
+                name: {
+                    v.key: 1.0 for v in self.variables if v.marginal(name).is_relative
+                }
+                for name in scenarios
+            },
+            {},
+        )
         self._simulator = simulator if simulator is not None else Simulator()
         self._loaded = self._simulator.load(model)
         # what a checkpoint of a block was run with besides its scan, see
@@ -774,26 +788,115 @@ class Propagation:
                 "on_error": on_error,
             }
         )
-        # the references of the relative distributions are read with
-        # roadrunner, see `sbmlsim.simulation.sampling.references`: a model of
-        # another engine is loaded in roadrunner once, not once per block and
-        # scenario, and only for a relative distribution
-        relative = any(
-            v.marginal(name).is_relative for v in self.variables for name in scenarios
+        # the units of the outputs give the bounds of the hypotheses
+        units = (
+            self._simulator.output_units(
+                self._loaded,
+                next(iter(scenarios.values())),
+                self._observables or None,
+                time=time,
+                keep=keep,
+            )
+            if self._hypotheses
+            else {}
         )
-        self._reference_model = (
-            load_model(self._loaded, Engine.ROADRUNNER) if relative else self._loaded
-        )
-        self.seed: int = (
-            seed if seed is not None else int(np.random.default_rng().integers(2**31))
-        )
-        # the `n` points of the design per scenario, drawn once
-        self._points: dict[str, dict[str, Any]] = {}
+        self._driver = self._open(self._references(), units)
+        self.design: Literal["sobol", "lhs", "random"] = self._driver.record()["design"]
+        # the draws the driver asked for, per scenario and variable, from 0
+        self._asked: dict[str, dict[str, tuple[np.ndarray, str | None]]] = {}
+        # the blocks of `n`, asked for at once, `None` before they are
+        self._blocks: list[range] | None = None
+        # the blocks the driver was told, in their order, and whether it is done
+        self._told: list[range] = []
+        self._done = False
         # the results of the blocks which ran or were read, per scenario
         self._results: dict[tuple[int, int], dict[str, xr.Dataset]] = {}
 
+    def _open(
+        self, refs: Mapping[str, Mapping[str, Any]], units: Mapping[str, str]
+    ) -> Any:
+        """Open the driver of sbmlsim-core of the propagation, see the module.
+
+        Args:
+            refs: scenario -> variable -> the reference of a relative
+                distribution.
+            units: output -> its unit, which the bounds of the hypotheses are
+                numbers in.
+
+        Returns:
+            The driver, a `sbmlsim_core.uncertainty.Propagation`.
+
+        Raises:
+            ValueError: for a propagation the driver refuses, see `propagate`.
+        """
+        request: dict[str, Any] = {
+            "scenarios": list(self.scenarios),
+            "variables": [_variable_dict(v) for v in self.variables],
+            "covariance": [c.to_dict() for c in self._uq.covariance],
+            "references": {name: dict(r) for name, r in refs.items() if r},
+            **self._settings,
+            "hypotheses": [_hypothesis_dict(h, units) for h in self._hypotheses],
+            "units": dict(units),
+            "short_units": {output: short_unit(u) for output, u in units.items()},
+        }
+        definitions = host_units(json.dumps(request, default=repr))
+        if definitions:
+            request["unit_definitions"] = definitions
+        return _core_uncertainty().Propagation(request)
+
+    def _references(self) -> dict[str, dict[str, Any]]:
+        """Get the references of the relative distributions of every scenario.
+
+        The value of the target of a relative distribution after the
+        pre-initialization of the scenario, see
+        `sbmlsim.simulation.sampling.references`.
+        """
+        refs: dict[str, dict[str, Any]] = {}
+        for name, simulation in self.scenarios.items():
+            relative = [v for v in self.variables if v.marginal(name).is_relative]
+            if relative:
+                found = references(
+                    self._loaded, [v.targets[0] for v in relative], simulation
+                )
+                refs[name] = {
+                    v.key: encode_number(found[v.targets[0]]) for v in relative
+                }
+        return refs
+
+    def _ask(self) -> list[range]:
+        """Ask the driver for draws until it waits for the outputs of blocks.
+
+        The draws are kept per scenario and variable; the blocks of `n` are
+        the ones the driver waits for first.
+
+        Returns:
+            The blocks the driver waits for, none once it is done.
+        """
+        while True:
+            ask = self._driver.ask()
+            if ask["kind"] == "draws":
+                drawn = self._asked.setdefault(ask["scenario"], {})
+                for key, values in ask["values"].items():
+                    before = drawn.get(key, (np.empty(0), None))[0]
+                    drawn[key] = (
+                        np.concatenate([before, np.asarray(values["values"])]),
+                        values["unit"],
+                    )
+                continue
+            if ask["kind"] == "pending":
+                pending = [range(start, stop) for start, stop in ask["blocks"]]
+                if self.n is not None and self._blocks is None:
+                    # the driver asks for every block of `n` before it is told any
+                    self._blocks = pending
+                return pending
+            if not self._done:
+                self._done = True
+                for warning in self._driver.warnings:
+                    logger.warning("%s", warning)
+            return []
+
     def blocks(self) -> list[range]:
-        """Get the blocks of the draws of `n`.
+        """Get the blocks of the draws of `n`, which the driver asks for.
 
         Returns:
             The draws `[k * block_size, min(n, (k + 1) * block_size))`, one
@@ -808,8 +911,9 @@ class Propagation:
                 "rounds of the adaptive number of draws are not known before "
                 "they run."
             )
-        size = self.block_size if self.block_size is not None else self.n
-        return [range(k, min(self.n, k + size)) for k in range(0, self.n, size)]
+        if self._blocks is None:
+            self._ask()
+        return list(self._blocks or [])
 
     def _check_block(self, block: range) -> None:
         """Check that a block is consecutive draws of the propagation.
@@ -829,36 +933,27 @@ class Propagation:
             )
 
     def _draws(self, block: range, name: str) -> dict[str, Any]:
-        """Get the draws of a block of a scenario.
+        """Get the draws of a block of a scenario, the ones the driver asked for.
 
-        With `n` the rows of the `n` points of the design, which are drawn
-        once, so a Latin hypercube is one hypercube in every block; without
-        `n` the points of the block continue the sequence.
+        With `n` the rows of the `n` points of the design, which the driver
+        draws once, so a Latin hypercube is one hypercube in every block;
+        without `n` the points of the rounds continue the sequence.
+
+        Raises:
+            ValueError: for draws the driver did not ask for.
         """
-        arguments = {
-            "design": self.design,
-            "seed": self.seed,
-            "model": self._reference_model,
-            "simulation": self.scenarios[name],
-            "scenario": name,
-        }
-        if self.n is None:
-            return draw(
-                self.variables,
-                self._uq.covariance,
-                len(block),
-                start=block.start,
-                **arguments,
-            )
-        if name not in self._points:
-            # the same points in every scenario, each with its own marginals
-            # and the references of its own pre-initialization
-            self._points[name] = draw(
-                self.variables, self._uq.covariance, self.n, start=0, **arguments
+        if self.n is not None:
+            self.blocks()
+        drawn = self._asked.get(name, {})
+        asked = min((len(values) for values, _ in drawn.values()), default=0)
+        if block.stop > asked:
+            raise ValueError(
+                f"The draws {block.start}-{block.stop} of the scenario '{name}' "
+                f"were not asked for, the propagation asked for {asked} draws."
             )
         return {
-            key: values[block.start : block.stop]
-            for key, values in self._points[name].items()
+            key: with_unit(values[block.start : block.stop], unit)
+            for key, (values, unit) in drawn.items()
         }
 
     def _scan(self, block: range, name: str) -> Scan:
@@ -1143,8 +1238,37 @@ class Propagation:
         for name in self._outputs:
             _per_draw(first[name])
 
+    def _tell(self, block: range) -> None:
+        """Tell the driver the outputs of a block in every scenario, a value per draw.
+
+        The outputs are the variables of the results which are a value per
+        draw, a failed draw `NaN`; the outputs of the propagation are checked
+        on the first block.
+
+        Raises:
+            ValueError: see `_check_outputs`, and the errors of the driver,
+                e.g. for an output of the adaptive number of draws without a
+                draw which did not fail or with infinite draws.
+        """
+        if not self._told:
+            self._check_outputs(block)
+        outputs = {
+            name: {
+                str(output): np.asarray(values.values, dtype=float)
+                for output, values in ds.data_vars.items()
+                if values.dims == (DRAW,) and str(output) != STATUS
+            }
+            for name, ds in self._results[(block.start, block.stop)].items()
+        }
+        self._driver.tell(block.start, block.stop, outputs)
+        self._told.append(block)
+
     def run(self) -> UncertaintyResult:
-        """Run the propagation: every block of `n` or the adaptive rounds.
+        """Run the propagation: the blocks of `n` or the rounds the driver asks for.
+
+        The driver asks for blocks of draws until it is done, every block runs
+        (or is read from its checkpoint) and the driver is told its outputs,
+        see the module. A propagation which ran is not run again.
 
         Returns:
             The result, see `propagate`.
@@ -1152,111 +1276,18 @@ class Propagation:
         Raises:
             ValueError: see `propagate`.
         """
-        history: list[dict[str, Any]] = []
-        if self.n is not None:
-            blocks = self.blocks()
-            self.run_blocks(blocks)
-            self._check_outputs(blocks[0])
-        else:
-            blocks = [range(min(self._n_start, self._n_max))]
-            self.run_block(blocks[0])
-            self._check_outputs(blocks[0])
-            while True:
-                total = blocks[-1].stop
-                entry = self._judge(self._combined(blocks), total)
-                history.append(entry)
-                if entry["converged"]:
-                    break
-                if total >= self._n_max:
-                    logger.warning(
-                        "The propagation reached %s draws without its tolerance %s "
-                        "or with %s undecided hypotheses, the largest half width "
-                        "of an interval is %s standard deviations.",
-                        total,
-                        self._rel_tol,
-                        entry.get("undecided", 0),
-                        entry.get("precision"),
-                    )
-                    break
-                blocks.append(range(total, total + min(total, self._n_max - total)))
-                self.run_block(blocks[-1])
-        record = {
-            "seed": self.seed,
-            "design": self.design,
-            "n": blocks[-1].stop,
-            "rel_tol": self._rel_tol if self.n is None else None,
-            "history": history,
-            "variables": [_variable_dict(v) for v in self.variables],
-            "covariance": [c.to_dict() for c in self._uq.covariance],
-            "scenarios": list(self.scenarios),
-            "hypotheses": [h.to_dict() for h in self._hypotheses],
-            "adjust": self._adjust,
+        while not self._done:
+            pending = self._ask()
+            if not pending:
+                break
+            self.run_blocks(pending)
+            for block in pending:
+                self._tell(block)
+        blocks = sorted(self._told, key=lambda block: block.start)
+        record = self._driver.record() | {
+            "hypotheses": [h.to_dict() for h in self._hypotheses]
         }
         return UncertaintyResult(self._combined(blocks), list(self.variables), record)
-
-    def _judge(self, results: dict[str, ScanResult], total: int) -> dict[str, Any]:
-        """Judge the draws of a round of the adaptive stopping.
-
-        Returns:
-            The entry of the history: the draws, whether the statistics are
-            precise and the hypotheses decided, the largest relative half
-            width and the number of undecided hypotheses.
-
-        Raises:
-            ValueError: without outputs and hypotheses, for an output without a
-                draw which did not fail or with infinite draws.
-        """
-        result = UncertaintyResult(results)
-        names = (
-            self._outputs
-            if self._outputs is not None
-            else ([] if self._hypotheses else result.outputs())
-        )
-        if not names and not self._hypotheses:
-            raise ValueError(
-                "The adaptive propagation needs outputs which are a value per "
-                "simulation, e.g. of a `PK` observable, or hypotheses; give "
-                "`outputs`, `hypotheses` or `n`."
-            )
-        checks = []
-        for scenario, scenario_result in results.items():
-            for name in names:
-                values = _per_draw(scenario_result.ds[name])
-                if np.isnan(values).all():
-                    raise ValueError(
-                        f"The output '{name}' of the scenario '{scenario}' has no "
-                        f"draw which did not fail, see the attribute 'errors' of "
-                        f"its result."
-                    )
-                if np.isinf(values).any():
-                    raise ValueError(
-                        f"The output '{name}' of the scenario '{scenario}' has "
-                        f"infinite draws, whose mean and standard deviation the "
-                        f"adaptive stopping cannot judge: give `n` or hypotheses "
-                        f"about it."
-                    )
-                checks.append(_precise(values, self._rel_tol))
-        # the hypotheses at the levels of their report, evaluated once
-        m = sum(h.at_least is not None for h in self._hypotheses)
-        undecided = sum(
-            h.evaluate(
-                result.hypothesis_values(h),
-                family_level(h.level, m, self._adjust)
-                if h.at_least is not None
-                else h.level,
-            ).decision
-            == "undecided"
-            for h in self._hypotheses
-        )
-        entry: dict[str, Any] = {
-            "n": total,
-            "converged": all(ok for ok, _ in checks) and undecided == 0,
-        }
-        if checks:
-            entry["precision"] = max(d for _, d in checks)
-        if self._hypotheses:
-            entry["undecided"] = undecided
-        return entry
 
 
 def propagate(
