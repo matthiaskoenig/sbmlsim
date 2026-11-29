@@ -3241,8 +3241,8 @@ requires-dist = [
     { name = "sbmlsim-core", specifier = ">=0.46.0" },
     { name = "sbmlutils", specifier = ">=0.19.1" },
     { name = "scipy", specifier = ">=1.18.1" },
-    { name = "simrun", marker = "extra == 'dev'", specifier = ">=0.4.1" },
-    { name = "simrun", marker = "extra == 'simrun'", specifier = ">=0.4.1" },
+    { name = "simrun", marker = "extra == 'dev'", specifier = ">=0.5.0" },
+    { name = "simrun", marker = "extra == 'simrun'", specifier = ">=0.5.0" },
     { name = "starlette", marker = "extra == 'dev'", specifier = ">=1.10.0" },
     { name = "starlette", marker = "extra == 'web'", specifier = ">=1.10.0" },
     { name = "sympy", specifier = ">=1.14.0" },
@@ -3385,7 +3385,7 @@ wheels = [
 
 [[package]]
 name = "simrun"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
@@ -3402,21 +3402,21 @@ dependencies = [
     { name = "typer" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c9/f5/9f9a6938b715c3943322aed71b183e155145a8df48141137e05839dbf065/simrun-0.4.1.tar.gz", hash = "sha256:4c98bc4bd784f84bd0c14e2b5db1f907b2ab30927a57cb5b0af464940406c0d5", size = 4514462, upload-time = "2026-11-29T17:31:54Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/26/3d/3e890771aaa26bb2382e97de7318ff61a1c6c7518be479962d7eb8a1affd/simrun-0.5.0.tar.gz", hash = "sha256:276f952609d7367bba4820ae2e215d8090acc8ca8103e0bf36483b0ad6956bc9", size = 4586497, upload-time = "2026-11-29T21:43:34.834Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/62/3c/efb65de1474d093345b68c4ed48a723aa455e5d378e9f8f93baad30d31c7/simrun-0.4.1-py3-none-any.whl", hash = "sha256:9602553dd96ba1257f9acc4cd063531f40a0be1de92fd6f84b09012664c970da", size = 925887, upload-time = "2026-11-29T17:31:52.633Z" },
+    { url = "https://files.pythonhosted.org/packages/64/89/640139f4197031b189b11f9bf573ce826393a368c502c07179ccbeef9546/simrun-0.5.0-py3-none-any.whl", hash = "sha256:dfb1cf71281422f8a23061a9cc55cdf5365599270e3c4da2d77da38c47b35e97", size = 944948, upload-time = "2026-11-29T21:43:33.349Z" },
 ]
 
 [[package]]
 name = "simrun-bin"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/9b/70/0c1fb8a34735fc21f2ae1633c3f1d3cb41ad72e88e66824dc7a190ca7893/simrun_bin-0.4.1.tar.gz", hash = "sha256:b839ee516452a536a3b5280af4359c9c882835e17a002d58215dab63df14cdac", size = 534106, upload-time = "2026-11-29T17:31:45.807Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6c/b2/be010c90700fdf0801430167ee6725663c2c7381b2fe4ec9f9dc77fea793/simrun_bin-0.5.0.tar.gz", hash = "sha256:1984294a806b6d5a72f577add4fdcd8149614b5d148de885072dbb45723cd6f1", size = 878889, upload-time = "2026-11-29T21:43:27.075Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5b/70/22301a05020ae20f0d4f2da628a88e853561d7cd198cf602f3a3aefa7b58/simrun_bin-0.4.1-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:ca628894b412f7dc7c8a0b803d91527e819578132779d602f66e26d79471bc8e", size = 23413282, upload-time = "2026-11-29T17:31:35.448Z" },
-    { url = "https://files.pythonhosted.org/packages/68/5d/bc8477db2e832539699e24fd2ee0a09400d15286f5803c4e73d590ccb9fc/simrun_bin-0.4.1-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:ff1ca0e81fc387a95d806a65b3e4d24a5d39affcf5d4a128fd83878c6d6dd5ea", size = 26904546, upload-time = "2026-11-29T17:31:37.978Z" },
-    { url = "https://files.pythonhosted.org/packages/4d/f0/30439d5a739bb5af20d66a5236beee346279038a0bf3c27f6c95e969302e/simrun_bin-0.4.1-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:e65a8c789e04d16ab72bfa0f7489c1da306d8f3bc6890113bc05eb8545006875", size = 23323184, upload-time = "2026-11-29T17:31:40.691Z" },
-    { url = "https://files.pythonhosted.org/packages/3b/18/204a421e97155b8152ae310740874c9efdfba7ca7e4905bf8531336de5e9/simrun_bin-0.4.1-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:95511c436c749080f135164d9e9a76c255882cad4f2d8ee1a1af60646b27d4f7", size = 26764101, upload-time = "2026-11-29T17:31:43.498Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/83/f34c0a33ad08e07aecacc35db609caa2c43e0c854d6f2296295732b67a4a/simrun_bin-0.5.0-py3-none-manylinux_2_28_aarch64.whl", hash = "sha256:694e91cba8b4aa332a59dc69a3452b62f6baee04bcb49b4f44d505eca0e616bd", size = 49347093, upload-time = "2026-11-29T21:43:12.098Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/5f/c3e04084357c402376a9dbafd1559036eedaf288686a716dfd53bedd2f90/simrun_bin-0.5.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:62b42e1b153abd434f903c5caef9e68893cd1bbca1dac1ffcefbdd57216bab45", size = 56163650, upload-time = "2026-11-29T21:43:16.665Z" },
+    { url = "https://files.pythonhosted.org/packages/cd/19/3afafe1eae511297d3057208f70c91c7f324cadcde76cbe5d2b54cc305e2/simrun_bin-0.5.0-py3-none-musllinux_1_2_aarch64.whl", hash = "sha256:13732efe5080cae2d7ccd33a58244562811e6678fc26c84601149cc15920e623", size = 49134718, upload-time = "2026-11-29T21:43:20.446Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/ff/9f71deb7dbc30de205696c4e4ec6ed1f8ff07213e10616fa1f9d54a00406/simrun_bin-0.5.0-py3-none-musllinux_1_2_x86_64.whl", hash = "sha256:296c9d07f7d910e8b83f76d0e0fcc6dff9452a743956b7405ef3abfc1f073940", size = 55866914, upload-time = "2026-11-29T21:43:24.789Z" },
 ]
 
 [[package]]
