@@ -48,6 +48,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
@@ -263,6 +264,68 @@ def _same_output(a: Path, b: Path) -> bool:
         except UnicodeDecodeError:
             pass
     return a.read_bytes() == b.read_bytes()
+
+
+#: the variables of git which name another repository, index or work tree than
+#: the one of the current directory, e.g. set by git for the hooks it runs; a
+#: hook which lists the tracked files then reads the index of the checkout, not
+#: the one of a commit in progress
+_GIT_LOCATION_VARIABLES = frozenset(
+    {"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+)
+
+
+def _tracked_files(root: Path) -> frozenset[Path] | None:
+    """Get the files of a directory which its git checkout tracks.
+
+    The tracked files are the ones of the index of the checkout (`git
+    ls-files`), so a file added and not yet committed is tracked, an ignored
+    or untracked one is not, and neither is a file a sparse checkout leaves
+    out of the work tree (`skip-worktree`, tag `S` of `git ls-files -t`). A
+    directory which is no part of a git checkout (an installed package, a
+    folder exported from its repository), one of which the checkout tracks no
+    file (e.g. an ignored virtual environment in a checkout) or a system
+    without git has none; a failure of git other than a directory outside of
+    a checkout, e.g. a checkout of another user which `safe.directory` does not
+    allow, is logged as a warning.
+
+    Args:
+        root: the directory.
+
+    Returns:
+        The tracked files relative to `root`, `None` if git tracks none.
+    """
+    git = shutil.which("git")
+    if git is None or not root.is_dir():
+        return None
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARIABLES}
+    try:
+        listed = subprocess.run(
+            [git, "-C", str(root), "ls-files", "-z", "-t", "--cached", "--", "."],
+            capture_output=True,
+            check=False,
+            env=env,
+        )
+    except OSError as err:
+        logger.debug("git ls-files failed in '%s': %s", root, err)
+        return None
+    if listed.returncode != 0:
+        error = os.fsdecode(listed.stderr).strip()
+        log = logger.debug if "not a git repository" in error else logger.warning
+        log(
+            "git ls-files failed in '%s', every file of the package counts as "
+            "tracked: %s",
+            root,
+            error,
+        )
+        return None
+    # every entry is `<tag> <path>`, `S` a file outside of a sparse checkout
+    files = frozenset(
+        Path(entry[2:])
+        for entry in os.fsdecode(listed.stdout).split("\0")
+        if entry and not entry.startswith("S ")
+    )
+    return files or None
 
 
 def resolve(reference: str, package: str | None = None) -> Any:
@@ -1554,9 +1617,15 @@ class Project(BaseModel):
 
         These are the `factory_outputs`. A project which declares none
         compares what the rebuild wrote: the variants of the model and every
-        file the factory wrote into its directory which the package has as
-        well (a file the package does not have, e.g. an ignored one, is left
-        out), so a rebuild is never compared on nothing.
+        file the factory wrote into its directory which the package tracks,
+        the files of the git checkout of the root (`_tracked_files`), so a
+        file which is ignored or untracked, e.g. an archive of an earlier run
+        of the factory, is left out. A package which is no git checkout (an
+        installed package, a folder exported from its repository) tracks the
+        files it has, so a leftover there is compared; a checkout which tracks
+        files of the package but none the factory writes compares the variants
+        alone. The list can be empty, which the callers refuse (the kind
+        `factory`, the rebuild check of `sbmlsim.credibility.battery`).
 
         Args:
             out: the root of a rebuild, see `create_models`.
@@ -1572,11 +1641,17 @@ class Project(BaseModel):
             relative = self.factory_dir.relative_to(self.root)
             rebuilt = Path(out) / relative
             if rebuilt.is_dir():
-                outputs |= {
+                written = {
                     path.relative_to(out)
                     for path in rebuilt.rglob("*")
-                    if path.is_file() and (self.root / path.relative_to(out)).is_file()
+                    if path.is_file()
                 }
+                tracked = _tracked_files(self.root)
+                outputs |= (
+                    {path for path in written if (self.root / path).is_file()}
+                    if tracked is None
+                    else written & tracked
+                )
         return sorted(outputs)
 
     def changed_outputs(self, out: Path) -> list[Path]:

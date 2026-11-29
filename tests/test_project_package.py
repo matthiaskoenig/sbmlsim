@@ -5,7 +5,9 @@ The tests run the project of the toy package `tests.project_toy`.
 
 import ast
 import dataclasses
+import os
 import pickle
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -384,6 +386,82 @@ def test_a_rebuild_ignores_the_dates_of_the_antimony(tmp_path: Path) -> None:
         out = tmp_path / f"changed{len(outputs)}"
         project.create_models(out)
         assert project.changed_outputs(out) == [Path("models/toy.ant")]
+
+
+def _leftover_factory(directory: Path) -> None:
+    """Write a model, an archive and a note, each with the content of this run."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "toy.ant").write_text(
+        ANTIMONY.format(k=0.2, date="2026-11-29T10:00:00Z"), encoding="utf-8"
+    )
+    (directory / "toy.omex").write_bytes(b"archive of the rebuild")
+    (directory / "notes.txt").write_text("notes of the rebuild", encoding="utf-8")
+
+
+def _leftover_package(root: Path) -> Project:
+    """A package with its model and an archive and a note of an earlier run."""
+    (root / "models").mkdir(parents=True)
+    (root / "models" / "toy.ant").write_text(
+        ANTIMONY.format(k=0.2, date="2026-10-17T19:35:15Z"), encoding="utf-8"
+    )
+    (root / "models" / "toy.omex").write_bytes(b"archive of an earlier run")
+    (root / "models" / "notes.txt").write_text(
+        "notes of an earlier run", encoding="utf-8"
+    )
+    (root / ".gitignore").write_text("*.omex\n", encoding="utf-8")
+    return Project(
+        name="toy", root=root, factory=_leftover_factory, factory_dir=Path("models")
+    )
+
+
+def _git(root: Path, *arguments: str) -> None:
+    """Run git in a directory, not in a repository the environment names."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    subprocess.run(
+        ["git", "-C", str(root), *arguments], check=True, capture_output=True, env=env
+    )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_rebuild_compares_only_the_tracked_files(tmp_path: Path) -> None:
+    """An ignored or untracked leftover of an earlier run is no output of the package.
+
+    The archive of a factory is ignored by git and its leftover of an earlier
+    run differs from the one of every rebuild, as does a file a sparse checkout
+    leaves out.
+    """
+    root = tmp_path / "package"
+    project = _leftover_package(root)
+    _git(root, "init", "-q")
+    _git(root, "add", ".gitignore", "models/toy.ant", "models/notes.txt")
+    # a file a sparse checkout leaves out of the work tree is not compared
+    _git(root, "update-index", "--skip-worktree", "models/notes.txt")
+    out = tmp_path / "rebuild"
+    project.create_models(out)
+    assert project.compared_outputs(out) == [Path("models/toy.ant")]
+    assert project.changed_outputs(out) == []
+    # a tracked output the package lost differs
+    (root / "models" / "toy.ant").unlink()
+    assert project.compared_outputs(out) == [Path("models/toy.ant")]
+    assert project.changed_outputs(out) == [Path("models/toy.ant")]
+
+
+def test_a_rebuild_outside_of_git_compares_the_files_of_the_package(
+    tmp_path: Path,
+) -> None:
+    """A package outside of a checkout (installed, exported) tracks what it has."""
+    project = _leftover_package(tmp_path / "package")
+    out = tmp_path / "rebuild"
+    project.create_models(out)
+    assert project.compared_outputs(out) == [
+        Path("models/notes.txt"),
+        Path("models/toy.ant"),
+        Path("models/toy.omex"),
+    ]
+    assert project.changed_outputs(out) == [
+        Path("models/notes.txt"),
+        Path("models/toy.omex"),
+    ]
 
 
 def test_the_factory_directory_is_inside_the_root(tmp_path: Path) -> None:
