@@ -779,6 +779,37 @@ CASES: Final[tuple[Case, ...]] = (
         _prior(("normal", (1.3, 0.2)), unit="1/minute", model="UNIT_MODEL"),
     ),
     Case(
+        "gap_objective_prior_unit_inside",
+        "a prior of a parameter whose unit factor into its target is not 1, at a density "
+        "which does not underflow",
+        _prior(("normal", (9.0, 2.0)), unit="1/minute", model="UNIT_MODEL"),
+    ),
+    Case(
+        "gap_objective_prior_unit_chisquare",
+        "a chi-squared prior of a parameter whose unit factor into its target is not 1",
+        _prior(("chisquare", (12.0,)), unit="1/minute", model="UNIT_MODEL"),
+    ),
+    Case(
+        "gap_objective_prior_cauchy",
+        "a Cauchy prior, a kind sbmlsim 0.57 does not send to the engine",
+        _prior(("cauchy", (1.0, 0.5))),
+    ),
+    Case(
+        "gap_objective_prior_chisquare",
+        "a chi-squared prior, a kind sbmlsim 0.57 does not send to the engine",
+        _prior(("chisquare", (3.0,))),
+    ),
+    Case(
+        "gap_objective_prior_exponential",
+        "an exponential prior, a kind sbmlsim 0.57 does not send to the engine",
+        _prior(("exponential", (2.0,))),
+    ),
+    Case(
+        "gap_objective_prior_rayleigh",
+        "a Rayleigh prior, a kind sbmlsim 0.57 does not send to the engine",
+        _prior(("rayleigh", (1.5,))),
+    ),
+    Case(
         "gap_objective_log_measurement",
         "a measurement of zero under a log-normal noise",
         _log_measurement,
