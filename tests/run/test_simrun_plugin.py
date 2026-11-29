@@ -133,6 +133,7 @@ def test_entry_points_register_every_kind() -> None:
         assert (task_type.command is None) == kind.splittable
 
 
+@posix
 def test_the_resources_of_simulations_with_and_without_draws_are_learned_apart() -> (
     None
 ):
