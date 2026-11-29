@@ -120,7 +120,8 @@ def _run_factory(spec: FactorySpec, ctx: RunContext) -> dict[str, Any]:
 
     Raises:
         RuntimeError: if the rebuild has nothing to compare, neither declared
-            outputs, variants nor a file of the package.
+            outputs, variants nor a file of the package (a tracked one in
+            a git checkout) the factory wrote.
     """
     project = _factory_project(spec)
     directory = project.create_models(ctx.out)
@@ -136,7 +137,7 @@ def _run_factory(spec: FactorySpec, ctx: RunContext) -> dict[str, Any]:
         raise RuntimeError(
             f"The rebuild of '{spec.project}' has nothing to compare: the project "
             "declares no factory_outputs and no variants, and the factory wrote no "
-            "file of the package."
+            "file the package tracks (has, outside of a git checkout)."
         )
     changed = [path.as_posix() for path in project.changed_outputs(ctx.out)]
     for path in changed:

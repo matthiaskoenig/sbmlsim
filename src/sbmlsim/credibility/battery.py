@@ -1106,7 +1106,8 @@ def _rebuild(project: Project) -> BatteryResult:
         if not compared:
             collector.problems.append(
                 "the rebuild has nothing to compare: no factory_outputs, no "
-                "variants and no file of the package"
+                "variants and no file of the package the factory wrote (a "
+                "tracked one in a git checkout)"
             )
         for path in project.changed_outputs(out):
             if not is_web_asset(path):

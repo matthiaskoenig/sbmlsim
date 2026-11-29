@@ -7,6 +7,7 @@ import ast
 import dataclasses
 import os
 import pickle
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -421,16 +422,20 @@ def _git(root: Path, *arguments: str) -> None:
     )
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 def test_a_rebuild_compares_only_the_tracked_files(tmp_path: Path) -> None:
     """An ignored or untracked leftover of an earlier run is no output of the package.
 
     The archive of a factory is ignored by git and its leftover of an earlier
-    run differs from the one of every rebuild, as does a file nobody added.
+    run differs from the one of every rebuild, as does a file a sparse checkout
+    leaves out.
     """
     root = tmp_path / "package"
     project = _leftover_package(root)
     _git(root, "init", "-q")
-    _git(root, "add", ".gitignore", "models/toy.ant")
+    _git(root, "add", ".gitignore", "models/toy.ant", "models/notes.txt")
+    # a file a sparse checkout leaves out of the work tree is not compared
+    _git(root, "update-index", "--skip-worktree", "models/notes.txt")
     out = tmp_path / "rebuild"
     project.create_models(out)
     assert project.compared_outputs(out) == [Path("models/toy.ant")]
