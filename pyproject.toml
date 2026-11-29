@@ -171,9 +171,10 @@ amici = [
 	"ninja",
 ]
 # the task types of simrun, which runs the analyses of `python -m sbmlsim.run` on
-# a cluster, see sbmlsim.simrun; simrun needs python 3.14
+# a cluster or on this machine (Rust harness and local service since 0.4.0), see
+# sbmlsim.simrun; simrun needs python 3.14
 simrun = [
-	"simrun>=0.3.2",
+	"simrun>=0.4.0",
 ]
 # the HTTP service which serves the interactive panels of a model and their
 # simulations, see sbmlsim.serve: the ASGI application, the server which runs
