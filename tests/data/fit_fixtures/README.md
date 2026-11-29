@@ -68,7 +68,7 @@ The request `scan/1` of a group is the one `sbmlsim.simulator.scan_core.scan_req
 
 - `scan`: the simulation of the task with the changes of its model and the fixed values of the problem as the defaults of its pre-initialization (`Simulation.with_preinit_defaults`, defaults first, then the own pre-initialization of the simulation, a target the simulation sets itself is no default), as a scan without dimensions, or the scan of the task with that simulation and its dimensions (every dimension of a fit is one of values). The changes of the model are folded in this way, so the request has no `changes`.
 - `observables`: the observables of the experiment which the observed `y` of the mappings of the group need, with the observables they read, in the order of the experiment (`to_dict()` of each: `Formula`, `PK`, `Custom`).
-- `keep`: the sorted union of the `selections` of the mappings of the group and then every observed `y` in the order of the mappings, each once.
+- `keep`: the sorted union of the `selections` of the mappings of the group and then every observed `y` in the order of the mappings, each once; `time` is among them, which is an output of every simulation and no observable or selection to keep, so a planner of the scans reads `keep` without it.
 - `time` (`null`), `on_error` (`"raise"`), `points` (`null`), `settings` (the integrator of the engine core with the settings of the fit applied), `selections` (the selections of the model), `units` (only when needed), as in `scan/1`.
 
 The plan of a group is the plan `scan/1` gives for its simulation (and for a point of a scan the plan of that point), from which the conditions of the request are built, see "From the document to `fit/1`" below.
