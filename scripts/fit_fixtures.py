@@ -295,6 +295,20 @@ def _urine_noise(mappings: list[str]) -> Callable[[Path], Any]:
     return build
 
 
+def _shifted_change(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """The urine on a grid from a negative start with a change at 1/3 h between them."""
+    from tests.fit.shifted_change_study import shifted_change_problem
+
+    return shifted_change_problem(path)
+
+
+def _placeholder_rows(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """The urine of an observable model of two rows in a group which keeps its output."""
+    from tests.fit.shifted_change_study import placeholder_problem
+
+    return placeholder_problem(path)
+
+
 def _toy(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
@@ -836,6 +850,21 @@ CASES: Final[tuple[Case, ...]] = (
         "simulation, in a group which keeps the output of its simulation for the "
         "maximum of the urine",
         _urine_noise(["fm_noise", "fm_depot_noise", "fm_urine_max"]),
+    ),
+    Case(
+        "gap_kept_shifted_change",
+        "a group of explicit output times from a negative start, shifted by 24 h, with "
+        "the reset of the urine at 1/3 h between them, a time which does not come "
+        "back from the time of the plan shifted: its timecourse and the maximum and "
+        "the mean of the run",
+        _shifted_change,
+    ),
+    Case(
+        "gap_kept_placeholder_rows",
+        "an observable model of two rows of placeholders, a scale of the urine per "
+        "measurement, in a group which keeps the output of its simulation for the "
+        "maximum of the urine",
+        _placeholder_rows,
     ),
     Case(
         "hctz_iv",
