@@ -1,0 +1,1529 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "hctz_iv",
+ "description": "the HCTZ fit of the intravenous data of Beermann1976, four training mappings, which the parameters of the absorption do not move",
+ "core_version": "0.46.0",
+ "models": {
+  "model": {
+   "file": "hctz_body_flat-e47e40b60ff2.xml",
+   "sha256": "e47e40b60ff28f8d3a12b0b99d09482ed3cba8e239dcb5cd9cc14cadae48f82c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "hctz_iv",
+   "settings": {
+    "residual": "NORMALIZED",
+    "parameter_scale": "LOG10",
+    "loss_function": "LINEAR",
+    "weighting_curves": [
+     "MAPPING",
+     "POINTS"
+    ],
+    "weighting_points": "ERROR_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-06,
+     "concentration": 1e-06,
+     "other": 1e-06,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "model"
+   ],
+   "parameters": [
+    {
+     "id": "Ka_dis_hctz",
+     "target": "Ka_dis_hctz",
+     "external": false,
+     "versioned": false,
+     "unit": "1/hr",
+     "resolved_unit": "1/hr",
+     "lower": 0.0001,
+     "upper": 10.0,
+     "start": 0.351813311553606,
+     "start_value": 1.0,
+     "scale": "log10",
+     "prior": null,
+     "groups": [
+      0,
+      1
+     ]
+    },
+    {
+     "id": "GU__HCTZABS_k",
+     "target": "GU__HCTZABS_k",
+     "external": false,
+     "versioned": false,
+     "unit": "1/min",
+     "resolved_unit": "1/min",
+     "lower": 0.0001,
+     "upper": 10.0,
+     "start": 0.0204137687168812,
+     "start_value": 0.02,
+     "scale": "log10",
+     "prior": null,
+     "groups": [
+      0,
+      1
+     ]
+    },
+    {
+     "id": "KI__HCTZEX_k",
+     "target": "KI__HCTZEX_k",
+     "external": false,
+     "versioned": false,
+     "unit": "1/ml",
+     "resolved_unit": "1/ml",
+     "lower": 1e-10,
+     "upper": 1.0,
+     "start": 0.00371089047925543,
+     "start_value": 1e-06,
+     "scale": "log10",
+     "prior": null,
+     "groups": [
+      0,
+      1
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "Beermann1976|fm_hctz_iv1_5_feces",
+     "experiment": "Beermann1976",
+     "model": "model",
+     "task_model": "model",
+     "simulation": "hctz_iv1",
+     "mappings": [
+      0,
+      2
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "Ka_dis_hctz",
+       "target": "Ka_dis_hctz",
+       "factor": 1.0
+      },
+      {
+       "parameter": "GU__HCTZABS_k",
+       "target": "GU__HCTZABS_k",
+       "factor": 1.0
+      },
+      {
+       "parameter": "KI__HCTZEX_k",
+       "target": "KI__HCTZEX_k",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": "hr",
+        "start": 0.0,
+        "end": 180,
+        "preinit_changes": {
+         "IVDOSE_hctz": {
+          "value": 1,
+          "unit": "milligram"
+         }
+        },
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": 1000,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "Afeces_hctz",
+       "Aurine_hctz",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         3.234e-09,
+         1.5435000000000002e-08,
+         5.585999999999999e-09,
+         1.25685e-08,
+         6.41508e-07,
+         1.46605e-06,
+         2.9321e-06,
+         2.8192964601769903e-08,
+         2.8192964601769903e-08,
+         1.5435000000000001e-06,
+         5.585999999999999e-07,
+         6.41508e-05,
+         1e-06,
+         1e-06,
+         1.2825e-06
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "na",
+       "na_loop",
+       "na_urine",
+       "cl",
+       "cl_loop",
+       "cl_urine",
+       "Cki_plasma_hctz",
+       "Cli_plasma_hctz",
+       "Clu_plasma_hctz",
+       "Cgu_plasma_hctz",
+       "Cre_plasma_hctz",
+       "Car_hctz",
+       "Cve_hctz",
+       "Cpo_hctz",
+       "Chv_hctz",
+       "Cli_hctz",
+       "Clu_hctz",
+       "Cre_hctz",
+       "Aurine_hctz",
+       "Afeces_hctz",
+       "Cgu_hctz",
+       "hctz",
+       "GU__hctz_stomach",
+       "f_TBW",
+       "f_ECF",
+       "Psys_ref",
+       "Pdia_ref",
+       "Mr_nacl",
+       "Mr_na",
+       "Mr_cl",
+       "vin_h2o",
+       "k_na",
+       "k_cl",
+       "k_h2o",
+       "counter_gamma",
+       "E50_hctz_nacl",
+       "gamma_hctz_nacl",
+       "Emax_hctz_na",
+       "Emax_hctz_cl",
+       "na_ref",
+       "cl_ref",
+       "BW",
+       "HEIGHT",
+       "HR",
+       "map",
+       "f_renal_function",
+       "f_GFR_Qki",
+       "f_cardiac_function",
+       "COBW",
+       "Fblood",
+       "HCT",
+       "FVgu",
+       "FVki",
+       "FVli",
+       "FVlu",
+       "FVve",
+       "FVar",
+       "FVpo",
+       "FVhv",
+       "FQgu",
+       "FQki",
+       "FQh",
+       "FQlu",
+       "conversion_min_per_day",
+       "f_cirrhosis",
+       "Ka_dis_hctz",
+       "Mr_hctz",
+       "ftissue_hctz",
+       "Kp_hctz",
+       "ti_hctz",
+       "Ri_hctz",
+       "KI__urine_volume",
+       "KI__HCTZEX_k",
+       "GU__F_hctz_abs",
+       "GU__HCTZABS_k",
+       "GU__Ka_application_hctz",
+       "ECF_ref",
+       "bp_systolic",
+       "bp_diastolic",
+       "vin_na",
+       "vin_cl",
+       "h2o_reabsorption",
+       "diuresis",
+       "GFR_base",
+       "BSA",
+       "CO",
+       "QC",
+       "FVre",
+       "FQre",
+       "f_shunts",
+       "f_tissue_loss",
+       "PODOSE_hctz",
+       "v_HCTZEX",
+       "IVDOSE_hctz",
+       "Ki_hctz",
+       "cum_dose_hctz",
+       "GFR",
+       "vout_na",
+       "vout_cl",
+       "H2O_UPTAKE",
+       "Qgu",
+       "Qki",
+       "Qh",
+       "Qha",
+       "Qlu",
+       "Qre",
+       "Qpo",
+       "hctz_urine_excretion",
+       "KI__GFR",
+       "GU__POSTOMACH_hctz",
+       "GU__absorption",
+       "NA_UPTAKE",
+       "CL_UPTAKE",
+       "NA_FILTRATION",
+       "NA_EXCRETION",
+       "NA_REABSORPTION",
+       "CL_FILTRATION",
+       "CL_EXCRETION",
+       "CL_REABSORPTION",
+       "transport_li_hctz",
+       "transport_lu_hctz",
+       "transport_re_hctz",
+       "iv_hctz",
+       "Flow_ar_ki_hctz",
+       "Flow_ki_ve_hctz",
+       "Flow_arli_li_hctz",
+       "Flow_arli_hv_hctz",
+       "Flow_po_li_hctz",
+       "Flow_po_hv_hctz",
+       "Flow_li_hv_hctz",
+       "Flow_hv_ve_hctz",
+       "Flow_ve_lu_hctz",
+       "Flow_lu_ar_hctz",
+       "Flow_ar_gu_hctz",
+       "Flow_gu_po_hctz",
+       "Flow_ar_re_hctz",
+       "Flow_re_ve_hctz",
+       "KI__HCTZEX",
+       "GU__HCTZABS",
+       "GU__HCTZEXC",
+       "GU__application_hctz",
+       "GU__dissolution_hctz",
+       "Vfeces",
+       "Vstomach",
+       "GU__Vlumen",
+       "ECF",
+       "Vloop",
+       "Vre",
+       "Vgu",
+       "Vki",
+       "Vli",
+       "Vlu",
+       "Vve",
+       "Var",
+       "Vurine",
+       "Vpo",
+       "Vhv",
+       "Vki_tissue",
+       "Vki_plasma",
+       "Vli_tissue",
+       "Vli_plasma",
+       "Vlu_tissue",
+       "Vlu_plasma",
+       "Vgu_tissue",
+       "Vgu_plasma",
+       "Vre_tissue",
+       "Vre_plasma",
+       "[na]",
+       "[na_loop]",
+       "[na_urine]",
+       "[cl]",
+       "[cl_loop]",
+       "[cl_urine]",
+       "[Cki_plasma_hctz]",
+       "[Cli_plasma_hctz]",
+       "[Clu_plasma_hctz]",
+       "[Cgu_plasma_hctz]",
+       "[Cre_plasma_hctz]",
+       "[Car_hctz]",
+       "[Cve_hctz]",
+       "[Cpo_hctz]",
+       "[Chv_hctz]",
+       "[Cli_hctz]",
+       "[Clu_hctz]",
+       "[Cre_hctz]",
+       "[Aurine_hctz]",
+       "[Afeces_hctz]",
+       "[Cgu_hctz]",
+       "[hctz]",
+       "[GU__hctz_stomach]"
+      ]
+     }
+    },
+    {
+     "id": "Beermann1976|fm_hctz_iv35_4_feces",
+     "experiment": "Beermann1976",
+     "model": "model",
+     "task_model": "model",
+     "simulation": "hctz_iv35",
+     "mappings": [
+      1,
+      3
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "Ka_dis_hctz",
+       "target": "Ka_dis_hctz",
+       "factor": 1.0
+      },
+      {
+       "parameter": "GU__HCTZABS_k",
+       "target": "GU__HCTZABS_k",
+       "factor": 1.0
+      },
+      {
+       "parameter": "KI__HCTZEX_k",
+       "target": "KI__HCTZEX_k",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": "hr",
+        "start": 0.0,
+        "end": 180,
+        "preinit_changes": {
+         "IVDOSE_hctz": {
+          "value": 35,
+          "unit": "milligram"
+         }
+        },
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": 1000,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "Afeces_hctz",
+       "Aurine_hctz",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         3.234e-09,
+         1.5435000000000002e-08,
+         5.585999999999999e-09,
+         1.25685e-08,
+         6.41508e-07,
+         1.46605e-06,
+         2.9321e-06,
+         2.8192964601769903e-08,
+         2.8192964601769903e-08,
+         1.5435000000000001e-06,
+         5.585999999999999e-07,
+         6.41508e-05,
+         1e-06,
+         1e-06,
+         1.2825e-06
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "na",
+       "na_loop",
+       "na_urine",
+       "cl",
+       "cl_loop",
+       "cl_urine",
+       "Cki_plasma_hctz",
+       "Cli_plasma_hctz",
+       "Clu_plasma_hctz",
+       "Cgu_plasma_hctz",
+       "Cre_plasma_hctz",
+       "Car_hctz",
+       "Cve_hctz",
+       "Cpo_hctz",
+       "Chv_hctz",
+       "Cli_hctz",
+       "Clu_hctz",
+       "Cre_hctz",
+       "Aurine_hctz",
+       "Afeces_hctz",
+       "Cgu_hctz",
+       "hctz",
+       "GU__hctz_stomach",
+       "f_TBW",
+       "f_ECF",
+       "Psys_ref",
+       "Pdia_ref",
+       "Mr_nacl",
+       "Mr_na",
+       "Mr_cl",
+       "vin_h2o",
+       "k_na",
+       "k_cl",
+       "k_h2o",
+       "counter_gamma",
+       "E50_hctz_nacl",
+       "gamma_hctz_nacl",
+       "Emax_hctz_na",
+       "Emax_hctz_cl",
+       "na_ref",
+       "cl_ref",
+       "BW",
+       "HEIGHT",
+       "HR",
+       "map",
+       "f_renal_function",
+       "f_GFR_Qki",
+       "f_cardiac_function",
+       "COBW",
+       "Fblood",
+       "HCT",
+       "FVgu",
+       "FVki",
+       "FVli",
+       "FVlu",
+       "FVve",
+       "FVar",
+       "FVpo",
+       "FVhv",
+       "FQgu",
+       "FQki",
+       "FQh",
+       "FQlu",
+       "conversion_min_per_day",
+       "f_cirrhosis",
+       "Ka_dis_hctz",
+       "Mr_hctz",
+       "ftissue_hctz",
+       "Kp_hctz",
+       "ti_hctz",
+       "Ri_hctz",
+       "KI__urine_volume",
+       "KI__HCTZEX_k",
+       "GU__F_hctz_abs",
+       "GU__HCTZABS_k",
+       "GU__Ka_application_hctz",
+       "ECF_ref",
+       "bp_systolic",
+       "bp_diastolic",
+       "vin_na",
+       "vin_cl",
+       "h2o_reabsorption",
+       "diuresis",
+       "GFR_base",
+       "BSA",
+       "CO",
+       "QC",
+       "FVre",
+       "FQre",
+       "f_shunts",
+       "f_tissue_loss",
+       "PODOSE_hctz",
+       "v_HCTZEX",
+       "IVDOSE_hctz",
+       "Ki_hctz",
+       "cum_dose_hctz",
+       "GFR",
+       "vout_na",
+       "vout_cl",
+       "H2O_UPTAKE",
+       "Qgu",
+       "Qki",
+       "Qh",
+       "Qha",
+       "Qlu",
+       "Qre",
+       "Qpo",
+       "hctz_urine_excretion",
+       "KI__GFR",
+       "GU__POSTOMACH_hctz",
+       "GU__absorption",
+       "NA_UPTAKE",
+       "CL_UPTAKE",
+       "NA_FILTRATION",
+       "NA_EXCRETION",
+       "NA_REABSORPTION",
+       "CL_FILTRATION",
+       "CL_EXCRETION",
+       "CL_REABSORPTION",
+       "transport_li_hctz",
+       "transport_lu_hctz",
+       "transport_re_hctz",
+       "iv_hctz",
+       "Flow_ar_ki_hctz",
+       "Flow_ki_ve_hctz",
+       "Flow_arli_li_hctz",
+       "Flow_arli_hv_hctz",
+       "Flow_po_li_hctz",
+       "Flow_po_hv_hctz",
+       "Flow_li_hv_hctz",
+       "Flow_hv_ve_hctz",
+       "Flow_ve_lu_hctz",
+       "Flow_lu_ar_hctz",
+       "Flow_ar_gu_hctz",
+       "Flow_gu_po_hctz",
+       "Flow_ar_re_hctz",
+       "Flow_re_ve_hctz",
+       "KI__HCTZEX",
+       "GU__HCTZABS",
+       "GU__HCTZEXC",
+       "GU__application_hctz",
+       "GU__dissolution_hctz",
+       "Vfeces",
+       "Vstomach",
+       "GU__Vlumen",
+       "ECF",
+       "Vloop",
+       "Vre",
+       "Vgu",
+       "Vki",
+       "Vli",
+       "Vlu",
+       "Vve",
+       "Var",
+       "Vurine",
+       "Vpo",
+       "Vhv",
+       "Vki_tissue",
+       "Vki_plasma",
+       "Vli_tissue",
+       "Vli_plasma",
+       "Vlu_tissue",
+       "Vlu_plasma",
+       "Vgu_tissue",
+       "Vgu_plasma",
+       "Vre_tissue",
+       "Vre_plasma",
+       "[na]",
+       "[na_loop]",
+       "[na_urine]",
+       "[cl]",
+       "[cl_loop]",
+       "[cl_urine]",
+       "[Cki_plasma_hctz]",
+       "[Cli_plasma_hctz]",
+       "[Clu_plasma_hctz]",
+       "[Cgu_plasma_hctz]",
+       "[Cre_plasma_hctz]",
+       "[Car_hctz]",
+       "[Cve_hctz]",
+       "[Cpo_hctz]",
+       "[Chv_hctz]",
+       "[Cli_hctz]",
+       "[Clu_hctz]",
+       "[Cre_hctz]",
+       "[Aurine_hctz]",
+       "[Afeces_hctz]",
+       "[Cgu_hctz]",
+       "[hctz]",
+       "[GU__hctz_stomach]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "Beermann1976.fm_hctz_iv1_5_feces",
+     "experiment": "Beermann1976",
+     "mapping": "fm_hctz_iv1_5_feces",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "min",
+      "dimension": null
+     },
+     "y": {
+      "id": "Afeces_hctz",
+      "unit": "mmol"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Afeces_hctz",
+      "time"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       10080.0
+      ],
+      "y": [
+       0.0,
+       0.00014444071212630163
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": [
+       1.0,
+       1.0
+      ],
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       2.0,
+       2.0
+      ],
+      "curve": 0.5
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {
+      "tissue": "FECES",
+      "route": "IV",
+      "application_form": "SOLUTION",
+      "dosing": "SINGLE",
+      "health": "HEALTHY",
+      "fasting": "FASTED",
+      "coadministration": "NONE"
+     }
+    },
+    {
+     "id": "Beermann1976.fm_hctz_iv35_4_feces",
+     "experiment": "Beermann1976",
+     "mapping": "fm_hctz_iv35_4_feces",
+     "group": 1,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "min",
+      "dimension": null
+     },
+     "y": {
+      "id": "Afeces_hctz",
+      "unit": "mmol"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Afeces_hctz",
+      "time"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       10080.0
+      ],
+      "y": [
+       0.0,
+       0.0011756802149815251
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": [
+       1.0,
+       1.0
+      ],
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       2.0,
+       2.0
+      ],
+      "curve": 0.5
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {
+      "tissue": "FECES",
+      "route": "IV",
+      "application_form": "SOLUTION",
+      "dosing": "SINGLE",
+      "health": "HEALTHY",
+      "fasting": "FASTED",
+      "coadministration": "NONE"
+     }
+    },
+    {
+     "id": "Beermann1976.fm_hctz_iv1_5_urine",
+     "experiment": "Beermann1976",
+     "mapping": "fm_hctz_iv1_5_urine",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "min",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine_hctz",
+      "unit": "mmol"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine_hctz",
+      "time"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       720.0,
+       5760.0
+      ],
+      "y": [
+       0.0,
+       0.0024890829694323145,
+       0.0030265367819952973
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": [
+       1.0,
+       1.0,
+       1.0
+      ],
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       2.0,
+       2.0,
+       2.0
+      ],
+      "curve": 0.3333333333333333
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {
+      "tissue": "URINE",
+      "route": "IV",
+      "application_form": "SOLUTION",
+      "dosing": "SINGLE",
+      "health": "HEALTHY",
+      "fasting": "FASTED",
+      "coadministration": "NONE"
+     }
+    },
+    {
+     "id": "Beermann1976.fm_hctz_iv35_4_urine",
+     "experiment": "Beermann1976",
+     "mapping": "fm_hctz_iv35_4_urine",
+     "group": 1,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "min",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine_hctz",
+      "unit": "mmol"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine_hctz",
+      "time"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       720.0,
+       5760.0,
+       10080.0
+      ],
+      "y": [
+       0.0,
+       0.08500167954316426,
+       0.10980853207927445,
+       0.10980853207927445
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       2.0,
+       2.0,
+       2.0,
+       2.0
+      ],
+      "curve": 0.25
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {
+      "tissue": "URINE",
+      "route": "IV",
+      "application_form": "SOLUTION",
+      "dosing": "SINGLE",
+      "health": "HEALTHY",
+      "fasting": "FASTED",
+      "coadministration": "NONE"
+     }
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [],
+   "fixed": [
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "Ka_dis_hctz",
+     "start": 0.351813311553606,
+     "lower": 0.0001,
+     "upper": 10.0,
+     "scale": "log10"
+    },
+    {
+     "id": "GU__HCTZABS_k",
+     "start": 0.0204137687168812,
+     "lower": 0.0001,
+     "upper": 10.0,
+     "scale": "log10"
+    },
+    {
+     "id": "KI__HCTZEX_k",
+     "start": 0.00371089047925543,
+     "lower": 1e-10,
+     "upper": 1.0,
+     "scale": "log10"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "Beermann1976|hctz_iv1|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 10080.0,
+      "output": {
+       "times": [
+        0.0,
+        720.0,
+        5760.0,
+        10080.0
+       ]
+      },
+      "preinit": [
+       [
+        "IVDOSE_hctz",
+        1.0
+       ],
+       [
+        "Ka_dis_hctz",
+        0.351813311553606
+       ],
+       [
+        "GU__HCTZABS_k",
+        0.0204137687168812
+       ],
+       [
+        "KI__HCTZEX_k",
+        0.00371089047925543
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Afeces_hctz",
+       "Aurine_hctz",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         3.234e-09,
+         1.5435000000000002e-08,
+         5.585999999999999e-09,
+         1.25685e-08,
+         6.41508e-07,
+         1.46605e-06,
+         2.9321e-06,
+         2.8192964601769903e-08,
+         2.8192964601769903e-08,
+         1.5435000000000001e-06,
+         5.585999999999999e-07,
+         6.41508e-05,
+         1e-06,
+         1e-06,
+         1.2825e-06
+        ]
+       }
+      }
+     }
+    },
+    {
+     "id": "Beermann1976|hctz_iv35|1",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 10080.0,
+      "output": {
+       "times": [
+        0.0,
+        720.0,
+        5760.0,
+        10080.0
+       ]
+      },
+      "preinit": [
+       [
+        "IVDOSE_hctz",
+        35.0
+       ],
+       [
+        "Ka_dis_hctz",
+        0.351813311553606
+       ],
+       [
+        "GU__HCTZABS_k",
+        0.0204137687168812
+       ],
+       [
+        "KI__HCTZEX_k",
+        0.00371089047925543
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Afeces_hctz",
+       "Aurine_hctz",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         1.3612500000000002e-05,
+         6.806250000000002e-07,
+         1e-06,
+         3.234e-09,
+         1.5435000000000002e-08,
+         5.585999999999999e-09,
+         1.25685e-08,
+         6.41508e-07,
+         1.46605e-06,
+         2.9321e-06,
+         2.8192964601769903e-08,
+         2.8192964601769903e-08,
+         1.5435000000000001e-06,
+         5.585999999999999e-07,
+         6.41508e-05,
+         1e-06,
+         1e-06,
+         1.2825e-06
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_hctz_iv1_5_feces",
+     "condition": "Beermann1976|hctz_iv1|0",
+     "column": "Afeces_hctz",
+     "times": [
+      0.0,
+      10080.0
+     ],
+     "values": [
+      0.0,
+      0.00014444071212630163
+     ],
+     "noise": [
+      7.222035606315082e-05,
+      7.222035606315082e-05
+     ]
+    },
+    {
+     "id": "fm_hctz_iv35_4_feces",
+     "condition": "Beermann1976|hctz_iv35|1",
+     "column": "Afeces_hctz",
+     "times": [
+      0.0,
+      10080.0
+     ],
+     "values": [
+      0.0,
+      0.0011756802149815251
+     ],
+     "noise": [
+      0.0005878401074907626,
+      0.0005878401074907626
+     ]
+    },
+    {
+     "id": "fm_hctz_iv1_5_urine",
+     "condition": "Beermann1976|hctz_iv1|0",
+     "column": "Aurine_hctz",
+     "times": [
+      0.0,
+      720.0,
+      5760.0
+     ],
+     "values": [
+      0.0,
+      0.0024890829694323145,
+      0.0030265367819952973
+     ],
+     "noise": [
+      0.0022517423343690396,
+      0.0022517423343690396,
+      0.0022517423343690396
+     ]
+    },
+    {
+     "id": "fm_hctz_iv35_4_urine",
+     "condition": "Beermann1976|hctz_iv35|1",
+     "column": "Aurine_hctz",
+     "times": [
+      0.0,
+      720.0,
+      5760.0,
+      10080.0
+     ],
+     "values": [
+      0.0,
+      0.08500167954316426,
+      0.10980853207927445,
+      0.10980853207927445
+     ],
+     "noise": [
+      0.10769898967400414,
+      0.10769898967400414,
+      0.10769898967400414,
+      0.10769898967400414
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10
+  ],
+  "points": [
+   {
+    "x": [
+     -0.4536877321755873,
+     -1.6900768099898493,
+     -2.430521862939523
+    ],
+    "residuals": [
+     0.0,
+     -2.0,
+     0.0,
+     -2.0,
+     0.0,
+     0.1272885740671589,
+     0.14761541967044078,
+     0.0,
+     0.11279983448973113,
+     0.07199991605024707,
+     0.07204764974932606
+    ],
+    "cost": 4.030545673809543,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.5670313083515425
+     ],
+     [
+      0.0,
+      0.0,
+      0.0006669043665893044
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.41492887916651267
+     ],
+     [
+      0.0,
+      0.0,
+      0.0005524891624839834
+     ],
+     [
+      0.0,
+      0.0,
+      2.222594107228069e-06
+     ]
+    ]
+   },
+   {
+    "x": [
+     -0.35368773217558724,
+     -1.5900768099898492,
+     -2.330521862939523
+    ],
+    "residuals": [
+     0.0,
+     -2.0,
+     0.0,
+     -2.0,
+     0.0,
+     0.17843762166492866,
+     0.14775853809710174,
+     0.0,
+     0.15034338743560596,
+     0.07202314788932791,
+     0.07204618594861961
+    ],
+    "cost": 4.043326845646636,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.46031501503326766
+     ],
+     [
+      0.0,
+      0.0,
+      7.161975871714348e-05
+     ],
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.3370663402412731
+     ],
+     [
+      0.0,
+      0.0,
+      0.0002015501447410598
+     ],
+     [
+      0.0,
+      0.0,
+      6.810460235597727e-06
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      0.0,
+      0.0
+     ],
+     "residuals_weighted": [
+      0.0,
+      -2.0
+     ],
+     "cost": 2.0
+    },
+    {
+     "prediction": [
+      0.0,
+      0.0
+     ],
+     "residuals_weighted": [
+      0.0,
+      -2.0
+     ],
+     "cost": 2.0
+    },
+    {
+     "prediction": [
+      0.0,
+      0.0027757040403408053,
+      0.003358928671672881
+     ],
+     "residuals_weighted": [
+      0.0,
+      0.1272885740671589,
+      0.14761541967044078
+     ],
+     "cost": 0.01899634660626548
+    },
+    {
+     "prediction": [
+      0.0,
+      0.09715010775310319,
+      0.11756285029449917,
+      0.11756799116566338
+     ],
+     "residuals_weighted": [
+      0.0,
+      0.11279983448973113,
+      0.07199991605024707,
+      0.07204764974932606
+     ],
+     "cost": 0.011549327203277462
+    }
+   ]
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

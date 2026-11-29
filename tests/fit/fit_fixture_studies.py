@@ -1,0 +1,63 @@
+"""The studies of the oracle fixtures of the fits which no test defines.
+
+`scripts/fit_fixtures.py` builds the problems of its corpus from the studies
+of the tests; these are the variants it needs besides them.
+"""
+
+from pathlib import Path
+from typing import override
+
+import numpy as np
+import pandas as pd
+
+from sbmlsim.data import DataSet
+from sbmlsim.fit import FitData, FitMapping
+from sbmlsim.model import AbstractModel
+from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
+
+
+class OtherKeyStudy(UrineStudy):
+    """`UrineStudy` whose model of the key `m` has a change of its own.
+
+    Two experiments read two models under one key, which the conditions of a
+    request name `m` and `m-1`.
+    """
+
+    @override
+    def models(self) -> dict[str, AbstractModel | Path]:
+        source = Path(self.base_path or ".") / MODEL_FILE
+        return {"m": AbstractModel(source=source, changes={"ke": 0.3})}
+
+
+class NanStudy(UrineStudy):
+    """The urine with a missing measurement and a missing error."""
+
+    @override
+    def datasets(self) -> dict[str, DataSet]:
+        urine = [*TRUTH["urine"][:2], np.nan, TRUTH["urine"][3]]
+        df = pd.DataFrame(
+            {"time": TIMES, "Aurine": urine, "Aurine_sd": [0.5, np.nan, 0.5, 1.0]}
+        )
+        return {
+            **super().datasets(),
+            "nan": DataSet.from_df(
+                df,
+                udict={"time": "hr", "Aurine": "mg", "Aurine_sd": "mg"},
+                ureg=self.ureg,
+            ),
+        }
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            **super().fit_mappings(),
+            "fm_nan": FitMapping(
+                self,
+                reference=FitData(
+                    self, dataset="nan", xid="time", yid="Aurine", yid_sd="Aurine_sd"
+                ),
+                observable=FitData(
+                    self, task="task_collected", xid="time", yid="Aurine"
+                ),
+            ),
+        }

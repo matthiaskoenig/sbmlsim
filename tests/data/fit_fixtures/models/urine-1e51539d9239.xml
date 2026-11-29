@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">
+  <model metaid="onecomp" id="onecomp" substanceUnits="mg" timeUnits="hr" volumeUnits="litre" extentUnits="mg">
+    <listOfUnitDefinitions>
+      <unitDefinition id="hr">
+        <listOfUnits>
+          <unit kind="second" exponent="1" scale="0" multiplier="3600"/>
+        </listOfUnits>
+      </unitDefinition>
+      <unitDefinition id="mg">
+        <listOfUnits>
+          <unit kind="gram" exponent="1" scale="-3" multiplier="1"/>
+        </listOfUnits>
+      </unitDefinition>
+      <unitDefinition id="per_hr">
+        <listOfUnits>
+          <unit kind="second" exponent="-1" scale="0" multiplier="3600"/>
+        </listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+    <listOfCompartments>
+      <compartment id="V" spatialDimensions="3" size="10" units="litre" constant="true"/>
+    </listOfCompartments>
+    <listOfSpecies>
+      <species id="C" compartment="V" initialConcentration="0" substanceUnits="mg" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"/>
+    </listOfSpecies>
+    <listOfParameters>
+      <parameter id="ka" value="1" units="per_hr" constant="true"/>
+      <parameter id="ke" value="0.2" units="per_hr" constant="true"/>
+      <parameter id="PODOSE" value="0" units="mg" constant="false"/>
+      <parameter id="Aurine" value="0" units="mg" constant="false"/>
+      <parameter id="Aelim" value="0" units="mg" constant="false"/>
+    </listOfParameters>
+    <listOfRules>
+      <rateRule variable="PODOSE">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <apply>
+            <times/>
+            <apply>
+              <minus/>
+              <ci> ka </ci>
+            </apply>
+            <ci> PODOSE </ci>
+          </apply>
+        </math>
+      </rateRule>
+      <rateRule variable="Aurine">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <apply>
+            <times/>
+            <ci> ke </ci>
+            <ci> C </ci>
+            <ci> V </ci>
+          </apply>
+        </math>
+      </rateRule>
+      <rateRule variable="Aelim">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <apply>
+            <times/>
+            <ci> ke </ci>
+            <ci> C </ci>
+            <ci> V </ci>
+          </apply>
+        </math>
+      </rateRule>
+    </listOfRules>
+    <listOfReactions>
+      <reaction id="absorption" reversible="true">
+        <listOfProducts>
+          <speciesReference species="C" stoichiometry="1" constant="true"/>
+        </listOfProducts>
+        <kineticLaw>
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply>
+              <times/>
+              <ci> ka </ci>
+              <ci> PODOSE </ci>
+            </apply>
+          </math>
+        </kineticLaw>
+      </reaction>
+      <reaction id="elimination" reversible="true">
+        <listOfReactants>
+          <speciesReference species="C" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <kineticLaw>
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply>
+              <times/>
+              <ci> ke </ci>
+              <ci> C </ci>
+              <ci> V </ci>
+            </apply>
+          </math>
+        </kineticLaw>
+      </reaction>
+    </listOfReactions>
+  </model>
+</sbml>

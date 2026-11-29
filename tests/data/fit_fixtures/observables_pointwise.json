@@ -1,0 +1,764 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "observables_pointwise",
+ "description": "timecourse observables which read each other and declare a unit",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "observables",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "ke",
+     "target": "ke",
+     "external": false,
+     "versioned": false,
+     "unit": "1/hr",
+     "resolved_unit": "1/hr",
+     "lower": 0.01,
+     "upper": 1.0,
+     "start": 0.2,
+     "start_value": 0.5,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "PointwiseStudy|fm_twice",
+     "experiment": "PointwiseStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "collected",
+     "mappings": [
+      0,
+      1,
+      2
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "ke",
+       "target": "ke",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           24
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [
+       {
+        "type": "Formula",
+        "id": "urine_twice",
+        "formula": "2 * Aurine",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_four",
+        "formula": "2 * urine_twice",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_grams",
+        "formula": "2 * Aurine",
+        "unit": "g"
+       }
+      ],
+      "keep": [
+       "time",
+       "urine_twice",
+       "urine_four",
+       "urine_grams"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "PointwiseStudy.fm_twice",
+     "experiment": "PointwiseStudy",
+     "mapping": "fm_twice",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "urine_twice",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       177.32081886761966,
+       197.94256067532007,
+       1.8707893206915756,
+       2.040506174456127
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "PointwiseStudy.fm_four",
+     "experiment": "PointwiseStudy",
+     "mapping": "fm_four",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "urine_four",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       354.6416377352393,
+       395.88512135064013,
+       3.741578641383151,
+       4.081012348912254
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "PointwiseStudy.fm_grams",
+     "experiment": "PointwiseStudy",
+     "mapping": "fm_grams",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "urine_grams",
+      "unit": "gram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       0.17732081886761966,
+       0.19794256067532007,
+       0.0018707893206915756,
+       0.002040506174456127
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "ke",
+     "start": 0.2,
+     "lower": 0.01,
+     "upper": 1.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "PointwiseStudy|collected|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 48.0,
+      "output": {
+       "times": [
+        0.0,
+        12.0,
+        24.0,
+        36.0,
+        48.0
+       ]
+      },
+      "preinit": [
+       [
+        "ke",
+        0.2
+       ]
+      ],
+      "changes": [
+       {
+        "time": 0.0,
+        "values": [
+         [
+          "PODOSE",
+          100.0
+         ]
+        ]
+       },
+       {
+        "time": 24.0,
+        "values": [
+         [
+          "Aurine",
+          0.0
+         ]
+        ]
+       }
+      ],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Aurine",
+       "sbmlsim_observable__g0__urine_twice",
+       "sbmlsim_observable__g0__urine_four",
+       "sbmlsim_observable__g0__urine_grams"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_twice",
+     "condition": "PointwiseStudy|collected|0",
+     "column": "sbmlsim_observable__g0__urine_twice",
+     "times": [
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "values": [
+      177.32081886761966,
+      197.94256067532007,
+      1.8707893206915756,
+      2.040506174456127
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_four",
+     "condition": "PointwiseStudy|collected|0",
+     "column": "sbmlsim_observable__g0__urine_four",
+     "times": [
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "values": [
+      354.6416377352393,
+      395.88512135064013,
+      3.741578641383151,
+      4.081012348912254
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_grams",
+     "condition": "PointwiseStudy|collected|0",
+     "column": "sbmlsim_observable__g0__urine_grams",
+     "times": [
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "values": [
+      0.17732081886761966,
+      0.19794256067532007,
+      0.0018707893206915756,
+      0.002040506174456127
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "points": [
+   {
+    "x": [
+     0.2
+    ],
+    "residuals": [
+     0.0,
+     4.2065173033734027e-07,
+     8.207097001999841e-09,
+     8.941628770742227e-09,
+     0.0,
+     8.413034606746805e-07,
+     1.6414194003999683e-08,
+     1.7883257541484454e-08,
+     0.0,
+     4.206517356664108e-10,
+     8.207096894446986e-12,
+     8.9416286874755e-12
+    ],
+    "cost": 4.4273805705277705e-13,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      243.8064193725586
+     ],
+     [
+      46.80666732788086
+     ],
+     [
+      -40.32069277763367
+     ],
+     [
+      -46.01508003473282
+     ],
+     [
+      487.6128387451172
+     ],
+     [
+      93.61333465576172
+     ],
+     [
+      -80.64138555526733
+     ],
+     [
+      -92.03016006946564
+     ],
+     [
+      0.24380641989409924
+     ],
+     [
+      0.04680666700005531
+     ],
+     [
+      -0.04032069277309347
+     ],
+     [
+      -0.04601508003543131
+     ]
+    ]
+   },
+   {
+    "x": [
+     0.22000000000000003
+    ],
+    "residuals": [
+     4.381766255228314,
+     0.7516867598760371,
+     -0.6582167801467542,
+     -0.7414031013690758,
+     8.763532510456628,
+     1.5033735197520741,
+     -1.3164335602935084,
+     -1.4828062027381517,
+     0.00438176625522832,
+     0.0007516867598760524,
+     -0.0006582167801467542,
+     -0.000741403101369076
+    ],
+    "cost": 51.86960134596054,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      196.11648750305176
+     ],
+     [
+      29.663990020751953
+     ],
+     [
+      -26.42897067964077
+     ],
+     [
+      -29.353340178728104
+     ],
+     [
+      392.2329750061035
+     ],
+     [
+      59.327980041503906
+     ],
+     [
+      -52.85794135928154
+     ],
+     [
+      -58.70668035745621
+     ],
+     [
+      0.19611648842692375
+     ],
+     [
+      0.029663989320397377
+     ],
+     [
+      -0.0264289706829004
+     ],
+     [
+      -0.029353340170928277
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      177.32081886761966,
+      197.9425610959718,
+      1.8707893288986726,
+      2.040506183397756
+     ],
+     "residuals_weighted": [
+      0.0,
+      4.2065173033734027e-07,
+      8.207097001999841e-09,
+      8.941628770742227e-09
+     ],
+     "cost": 8.854759370103621e-14
+    },
+    {
+     "prediction": [
+      354.6416377352393,
+      395.8851221919436,
+      3.741578657797345,
+      4.081012366795512
+     ],
+     "residuals_weighted": [
+      0.0,
+      8.413034606746805e-07,
+      1.6414194003999683e-08,
+      1.7883257541484454e-08
+     ],
+     "cost": 3.5419037480414484e-13
+    },
+    {
+     "prediction": [
+      0.17732081886761966,
+      0.1979425610959718,
+      0.0018707893288986725,
+      0.002040506183397756
+     ],
+     "residuals_weighted": [
+      0.0,
+      4.206517356664108e-10,
+      8.207096894446986e-12,
+      8.9416286874755e-12
+     ],
+     "cost": 8.854759594109174e-20
+    }
+   ]
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

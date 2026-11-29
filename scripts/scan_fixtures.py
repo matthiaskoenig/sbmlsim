@@ -805,16 +805,22 @@ def model_units_sources() -> list[Path]:
         REPRESSILATOR_SBML,
     )
 
-    # the models of the sampling fixtures came after the record, which they
-    # are no part of (`scripts/sampling_fixtures.py`)
-    sampling = ROOT / "tests" / "data" / "sampling_fixtures"
+    # the models of the sampling and the fit fixtures came after the record,
+    # which they are no part of (`scripts/sampling_fixtures.py`,
+    # `scripts/fit_fixtures.py`)
+    later = [
+        ROOT / "tests" / "data" / "sampling_fixtures",
+        ROOT / "tests" / "data" / "fit_fixtures",
+    ]
     return [
         DEMO_SBML,
         HCTZ_SBML,
         MIDAZOLAM_SBML,
         REPRESSILATOR_SBML,
         *sorted(
-            p for p in (ROOT / "tests").rglob("*.xml") if not p.is_relative_to(sampling)
+            p
+            for p in (ROOT / "tests").rglob("*.xml")
+            if not any(p.is_relative_to(directory) for directory in later)
         ),
         *sorted((ROOT / "examples").rglob("*.xml")),
     ]

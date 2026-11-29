@@ -1,0 +1,308 @@
+"""The contract `fitproblem/1`: an initialized optimization problem as JSON types.
+
+`OptimizationProblem.initialize` resolves a fit from its definition: the
+experiments are run up to their tasks, the fit mappings are read, their data
+is converted into the units of the model, the errors become standard
+deviations, the weights are computed, the mappings which share a simulation
+are grouped and the selectors of the parameters are resolved to the targets
+they write in every group. `fit_problem` writes what it resolved, and only
+that, as one declarative document of JSON types, from which a host without
+python (sbmlsim-core) builds the request of `fit/1`, the residuals and the
+analyses of the fit. The text of the contract, every field with its JSON type,
+its unit and its order, is `tests/data/fit_fixtures/README.md`.
+
+The simulation of every group is a request `scan/1` as
+`sbmlsim.simulator.scan_core.scan_request` writes it: the simulation of the
+task with the changes of its model and the fixed values of the problem as the
+defaults of its pre-initialization (`OptimizationProblem.simulations`), the
+dimensions of its scan, the observables its mappings read and the selections
+they keep. The models are named by the id their conditions name them by
+(`fit_core.model_ids`) and are no part of the document, as the models of a
+request `scan/1` are not.
+
+A problem of another engine than the engine core and a problem whose groups
+have derived changes (the hybridizations of a neural network,
+`sbmlsim.fit.derived`) have no such document: the settings of a request
+`scan/1` are the ones of the engine core, and a derived change is a function
+of python.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final
+
+import numpy as np
+
+from sbmlsim.engine import Engine
+from sbmlsim.fit.objects import NoiseModel, ObservableModel
+from sbmlsim.simulation import Scan, Simulation
+from sbmlsim.simulator.plans import jsonable, with_host_units
+
+if TYPE_CHECKING:
+    from sbmlsim.fit.optimization import OptimizationProblem
+
+#: the name and the version of the contract
+CONTRACT: Final = "fitproblem/1"
+
+
+def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
+    """Get the document `fitproblem/1` of an initialized problem.
+
+    Args:
+        problem: the initialized problem.
+
+    Returns:
+        The document, a dictionary of JSON types whose mappings keep the order
+        the problem resolved them in, see the module.
+
+    Raises:
+        ValueError: if the problem is not initialized, simulates with another
+            engine than the engine core or has derived changes.
+    """
+    from sbmlsim.fit.fit_core import SCALES, model_ids
+
+    if not problem.is_initialized:
+        raise ValueError(
+            f"'{problem.opid}': the document '{CONTRACT}' is what 'initialize' "
+            f"resolved, and the problem is not initialized."
+        )
+    if problem.engine is not Engine.CORE:
+        raise ValueError(
+            f"'{problem.opid}': the document '{CONTRACT}' is a problem of the "
+            f"engine core, and the problem simulates with "
+            f"'{problem.engine.value}'."
+        )
+    if any(problem.group_derived):
+        raise ValueError(
+            f"'{problem.opid}': the document '{CONTRACT}' has no derived changes, "
+            f"which are functions of python, and the problem has some."
+        )
+    models = list({id(model): model for model in problem.models}.values())
+    ids = model_ids(problem)
+    model_of = {id(model): ids[at] for at, model in enumerate(models)}
+    group_of = {
+        k: group
+        for group, mappings in enumerate(problem.mapping_groups)
+        for k in mappings
+    }
+    scales = problem.scales_initialized
+    units = problem.parameter_units
+    document: dict[str, Any] = {
+        "contract": CONTRACT,
+        "id": problem.opid,
+        "settings": jsonable(problem.settings_initialized.to_dict()),
+        "models": ids,
+        "parameters": [
+            _parameter(problem, k, SCALES[scales[k]], units[parameter.pid])
+            for k, parameter in enumerate(problem.parameters)
+        ],
+        "fixed_values": jsonable(dict(problem.fixed_values)),
+        "prior_correlation": None
+        if problem.prior_correlation is None
+        else jsonable(problem.prior_correlation.to_dict()),
+        "groups": [
+            _group(problem, group, model_of[id(problem.models[mappings[0]])])
+            for group, mappings in enumerate(problem.mapping_groups)
+        ],
+        "mappings": [
+            _mapping(problem, k, group_of[k]) for k in range(len(problem.mapping_keys))
+        ],
+    }
+    return with_host_units(document)
+
+
+def _parameter(
+    problem: OptimizationProblem, k: int, scale: str, unit: str | None
+) -> dict[str, Any]:
+    """Get a parameter of the document."""
+    parameter = problem.parameters[k]
+    groups = [
+        group
+        for group, targets in enumerate(problem._group_targets)
+        if any(index == k for _, index, _ in targets)
+    ]
+    return {
+        "id": parameter.pid,
+        "target": parameter.target_id,
+        "external": parameter.is_external,
+        "versioned": parameter.is_versioned,
+        "unit": parameter.unit,
+        "resolved_unit": None if unit is None else str(unit),
+        "lower": jsonable(float(parameter.lower_bound)),
+        "upper": jsonable(float(parameter.upper_bound)),
+        "start": jsonable(float(problem.xmodel[k])),
+        "start_value": None
+        if parameter.start_value is None
+        else jsonable(float(parameter.start_value)),
+        "scale": scale,
+        "prior": None
+        if parameter.prior is None
+        else jsonable(parameter.prior.to_dict()),
+        "groups": groups,
+    }
+
+
+def _group(problem: OptimizationProblem, group: int, model: str) -> dict[str, Any]:
+    """Get a simulation group of the document with its request `scan/1`."""
+    from sbmlsim.simulator.scan_core import scan_request
+
+    mappings = problem.mapping_groups[group]
+    k0 = mappings[0]
+    experiment = problem.runner_initialized.experiments[problem.experiment_keys[k0]]
+    observed: list[str] = []
+    for k in mappings:
+        y = problem.yid_observable[k]
+        if problem._observed[k] and y not in observed:
+            observed.append(y)
+    selections = sorted({s for k in mappings for s in problem.selections[k]})
+    keep = [*selections, *(y for y in observed if y not in selections)]
+    simulation = problem.simulations[k0]
+    scan = problem.scans[k0]
+    planned: Scan | Simulation = (
+        simulation if scan is None else Scan(simulation, list(scan.dimensions))
+    )
+    request = scan_request(
+        problem.models[k0],
+        planned,
+        experiment._needed_observables(observed) if observed else [],
+        keep=keep,
+    )
+    # the changes of the model are the defaults of the pre-initialization of
+    # the simulation already, see `OptimizationProblem._simulation_of`
+    request.pop("changes", None)
+    points: list[int] | None = None
+    positions = problem._positions[k0]
+    if scan is not None and positions is not None:
+        points = [
+            int(point)
+            for point in np.ravel_multi_index(
+                tuple(np.asarray(positions).T), scan.shape
+            )
+        ]
+    return {
+        "id": f"{problem.experiment_keys[k0]}|{problem.mapping_keys[k0]}",
+        "experiment": problem.experiment_keys[k0],
+        "model": model,
+        "task_model": problem.model_keys[k0],
+        "simulation": problem.simulation_keys[k0],
+        "mappings": list(mappings),
+        "points": points,
+        "targets": [
+            {
+                "parameter": problem.parameters[index].pid,
+                "target": target,
+                "factor": jsonable(float(factor)),
+            }
+            for target, index, factor in problem._group_targets[group]
+        ],
+        "scan": request,
+    }
+
+
+def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]:
+    """Get a fit mapping of the document with its resolved data."""
+    kind = problem.observation_kinds[k]
+    observable_model = problem.observable_models[k]
+    if observable_model is not None:
+        source = "formula"
+    elif problem._observed[k]:
+        source = "observable"
+    else:
+        source = "selection"
+    x_id = problem.xid_observable[k]
+    x: dict[str, Any] | None = None
+    if x_id is not None:
+        x = {
+            "id": x_id,
+            "unit": problem.x_units[k],
+            "dimension": problem.observation_dims[k],
+        }
+    return {
+        "id": f"{problem.experiment_keys[k]}.{problem.mapping_keys[k]}",
+        "experiment": problem.experiment_keys[k],
+        "mapping": problem.mapping_keys[k],
+        "group": group,
+        "kind": problem.mapping_kinds[k].value,
+        "observation": kind.value,
+        "x": x,
+        "y": {"id": problem.yid_observable[k], "unit": problem.y_units[k]},
+        "source": source,
+        "observable_model": None
+        if observable_model is None
+        else _observable_model(observable_model),
+        "selections": sorted(problem.selections[k]),
+        "data": _data(problem, k),
+        "dimension_values": _numbers(problem._dimension_values[k]),
+        "weights": {
+            "points": _numbers(problem.weights_points[k]),
+            "curve": jsonable(float(problem.weights_curves[k])),
+        },
+        "noise": _noise(problem, k),
+        "metadata": dict(problem.mapping_metadata[k]),
+    }
+
+
+def _data(problem: OptimizationProblem, k: int) -> dict[str, Any]:
+    """Get the data of a mapping in the units of its model."""
+    scalar = problem.x_units[k] is None
+    measured = problem.y_errors_measured[k]
+    return {
+        "x": None if scalar else _numbers(problem.x_references[k]),
+        "y": _numbers(problem.y_references[k]),
+        "sd": _numbers(problem.y_errors[k]),
+        "error": problem.y_errors_type[k],
+        "log_sd": _numbers(problem.y_errors_log[k]),
+        "count": _numbers(problem.y_counts[k]),
+        "measured": None if measured is None else [bool(m) for m in measured],
+    }
+
+
+def _noise(problem: OptimizationProblem, k: int) -> dict[str, Any]:
+    """Get the noise model of a mapping with the selections it reads.
+
+    The noise model of a mapping which declares none is the one of its
+    errors, `likelihood.default_noise_model`, which a likelihood evaluates.
+    """
+    from sbmlsim.fit.petab_v2.likelihood import noise_model_of
+
+    noise: NoiseModel = noise_model_of(problem, k)
+    return {
+        "declared": problem.noise_models[k] is not None,
+        "formula": noise.formula,
+        "distribution": noise.distribution.value,
+        "observable": noise.observable,
+        "placeholders": list(noise.placeholders),
+        "placeholder_values": jsonable([list(v) for v in noise.placeholder_values]),
+        "parameters": [
+            {
+                "id": parameter.pid,
+                "value": jsonable(float(parameter.value)),
+                "estimate": parameter.estimate,
+                "lower": None
+                if parameter.lower_bound is None
+                else jsonable(float(parameter.lower_bound)),
+                "upper": None
+                if parameter.upper_bound is None
+                else jsonable(float(parameter.upper_bound)),
+            }
+            for parameter in noise.parameters
+        ],
+        "selections": list(problem.noise_selections[k]),
+    }
+
+
+def _observable_model(model: ObservableModel) -> dict[str, Any]:
+    """Get the observable model of a mapping."""
+    return {
+        "formula": model.formula,
+        "placeholders": list(model.placeholders),
+        "placeholder_values": jsonable([list(v) for v in model.placeholder_values]),
+        "unit": model.unit,
+    }
+
+
+def _numbers(values: Any) -> list[Any] | None:
+    """Get an array as a list of numbers of JSON, `None` for no array."""
+    if values is None:
+        return None
+    return jsonable(np.asarray(values, dtype=float).ravel())
