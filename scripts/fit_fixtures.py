@@ -531,6 +531,20 @@ def _fitted_dose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return _urine(path, "fitted_dose", collections, parameter), _linear()
 
 
+def _fitted_dose_parameters(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from tests.fit.fit_fixture_studies import FittedDoseStudy
+
+    collections = [
+        FitMappingCollection(
+            experiment=FittedDoseStudy, mappings=["fm_cl_f", "fm_cmax_dn"]
+        )
+    ]
+    parameter = FitParameter(
+        pid="PODOSE", lower_bound=10.0, upper_bound=1000.0, start_value=100.0, unit="mg"
+    )
+    return _urine(path, "fitted_dose_parameters", collections, parameter), _linear()
+
+
 def _equal_bounds(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     from tests.fit.test_data_at_change import UrineStudy
 
@@ -907,6 +921,12 @@ CASES: Final[tuple[Case, ...]] = (
         "gap_objective_placeholder",
         "a noise placeholder which is one of two estimated parameters per measurement",
         _petab_placeholders,
+    ),
+    Case(
+        "gap_observable_fitted_dose_parameters",
+        "the parameters of a PK observable which divide by its dose, the parameter of the "
+        "fit",
+        _fitted_dose_parameters,
     ),
 )
 

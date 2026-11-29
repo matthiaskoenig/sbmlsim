@@ -200,3 +200,35 @@ class RedoseStudy(FoldedChangeStudy):
                 ],
             ),
         }
+
+
+class FittedDoseStudy(UrineStudy):
+    """`UrineStudy` with the parameters of its PK observable which read the dose.
+
+    The apparent clearance `cl_f` and the dose normalized `cmax_dn` divide by
+    the dose, which a fit of the dose moves with the simulation.
+    """
+
+    @override
+    def datasets(self) -> dict[str, DataSet]:
+        return {
+            **super().datasets(),
+            "dosed": DataSet.from_df(
+                pd.DataFrame({"cl_f": [1.5], "cmax_dn": [0.06]}),
+                udict={"cl_f": "l/hr", "cmax_dn": "1/l"},
+                ureg=self.ureg,
+            ),
+        }
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            key: FitMapping(
+                self,
+                reference=FitData(self, dataset="dosed", xid=None, yid=yid),
+                observable=FitData(
+                    self, task="task_collected", xid=None, yid=f"pk.{yid}"
+                ),
+            )
+            for key, yid in (("fm_cl_f", "cl_f"), ("fm_cmax_dn", "cmax_dn"))
+        }
