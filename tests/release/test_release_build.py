@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -229,6 +230,9 @@ def test_build_writes_the_workflow_of_the_steps(tmp_path: Path) -> None:
     assert tasks["credibility"]["settings"]["source_commit"] == "abc123"
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="simrun's client imports its worker, POSIX only"
+)
 def test_the_workflow_is_planned_by_the_task_types_of_simrun(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
