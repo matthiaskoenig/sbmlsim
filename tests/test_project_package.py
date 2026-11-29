@@ -464,6 +464,38 @@ def test_a_rebuild_outside_of_git_compares_the_files_of_the_package(
     ]
 
 
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_a_rebuild_names_the_tracked_files_the_factory_did_not_write(
+    tmp_path: Path,
+) -> None:
+    """A tracked file the factory no longer writes is named, an ignored one is not."""
+    root = tmp_path / "package"
+    project = _leftover_package(root)
+    (root / "models" / "old.ant").write_text("model of an earlier code\n", "utf-8")
+    (root / "models" / "untracked.txt").write_text("never added\n", "utf-8")
+    _git(root, "init", "-q")
+    _git(root, "add", ".gitignore", "models/toy.ant", "models/old.ant")
+    out = tmp_path / "rebuild"
+    project.create_models(out)
+    assert project.unwritten_outputs(out) == [Path("models/old.ant")]
+    # declared outputs name what is compared, a missing one differs instead
+    declared = project.replace(factory_outputs=[Path("models/toy.ant")])
+    assert declared.unwritten_outputs(out) == []
+
+
+def test_a_rebuild_outside_of_git_names_the_files_the_factory_did_not_write(
+    tmp_path: Path,
+) -> None:
+    """A package outside of a checkout names every file it has which was not written."""
+    root = tmp_path / "package"
+    project = _leftover_package(root)
+    out = tmp_path / "rebuild"
+    project.create_models(out)
+    assert project.unwritten_outputs(out) == []
+    (root / "models" / "old.ant").write_text("model of an earlier code\n", "utf-8")
+    assert project.unwritten_outputs(out) == [Path("models/old.ant")]
+
+
 def test_the_factory_directory_is_inside_the_root(tmp_path: Path) -> None:
     with pytest.raises(ValidationError, match="outside of the root"):
         PROJECT.replace(factory_dir=tmp_path)

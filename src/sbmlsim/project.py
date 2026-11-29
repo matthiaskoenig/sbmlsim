@@ -1654,6 +1654,38 @@ class Project(BaseModel):
                 )
         return sorted(outputs)
 
+    def unwritten_outputs(self, out: Path) -> list[Path]:
+        """Get the files of the package the factory did not write in a rebuild.
+
+        A project which declares no `factory_outputs` compares what the rebuild
+        wrote (`compared_outputs`), so a file of the directory of its factory
+        which the factory no longer writes, e.g. a model of an earlier version
+        of the code, is compared by nothing. These are such files: the ones of
+        `factory_dir` which the package tracks in its git checkout
+        (`_tracked_files`), outside of a checkout the ones it has, which the
+        rebuild into `out` did not write. A project with declared outputs has
+        none, since a declared output which the rebuild misses differs
+        (`changed_outputs`).
+
+        Args:
+            out: the root of a rebuild, see `create_models`.
+
+        Returns:
+            The files relative to the root, sorted.
+        """
+        if self.factory_outputs or self.factory_dir is None:
+            return []
+        if not self.factory_dir.is_dir():
+            return []
+        present = {
+            path.relative_to(self.root)
+            for path in self.factory_dir.rglob("*")
+            if path.is_file()
+        }
+        tracked = _tracked_files(self.root)
+        package = present if tracked is None else present & tracked
+        return sorted(path for path in package if not (Path(out) / path).is_file())
+
     def changed_outputs(self, out: Path) -> list[Path]:
         """Get the outputs of the factory whose rebuild differs from the package.
 
