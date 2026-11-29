@@ -1043,7 +1043,7 @@ def _start_values(
 def _differential_evolution(
     kwargs: Mapping[str, Any], n: int, provenance: FitProvenance | None
 ) -> Paragraph:
-    """Write the options of the differential evolution of sbmlsim-core, scipy's arguments."""
+    """Write the options of the differential evolution of sbmlsim-core."""
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with differential "
         "evolution ",
@@ -1105,10 +1105,18 @@ def _differential_evolution(
         parts.append(" The initial population of a run was drawn ")
         parts.extend(_text(POPULATION_TEXT, init, "initial population"))
         if provenance is not None and provenance.seed is not None:
-            parts.append(
-                f", every run from the stream of the seed {provenance.seed} of "
-                "the fit advanced by the index of the run"
-            )
+            if any(seed is not None for seed in provenance.run_seeds):
+                # a record of sbmlsim 0.57 or earlier, whose runs of scipy
+                # drew from seeds of their own
+                parts.append(
+                    f", with a seed of every run derived from the seed "
+                    f"{provenance.seed} of the fit"
+                )
+            else:
+                parts.append(
+                    f", every run from the stream of the seed {provenance.seed} "
+                    "of the fit advanced by the index of the run"
+                )
         parts.append(".")
     polish = kwargs.get("polish")
     if polish == LEAST_SQUARES_POLISH:

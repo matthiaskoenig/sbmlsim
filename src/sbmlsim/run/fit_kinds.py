@@ -182,10 +182,10 @@ class ProfileSpec(Spec):
             distance between the minimal cost and the threshold, on both
             sides, is flat.
         reoptimize: optimize the other parameters at every point.
-        scan_timeout: the seconds without any scan finishing after which the
-            scans which run or wait are given up, no limit without; the
-            parameters of the scans which were given up have no profile and
-            are named in the result (#522).
+        scan_timeout: the seconds a scan in python may take from its start,
+            checked before every point of it, after which the scan is given
+            up, no limit without; the parameters of the scans which were given
+            up have no profile and are named in the result (#522).
         timeout: the seconds after which the whole analysis is given up, no
             limit without, so that a long run is bounded and writes what it
             has.

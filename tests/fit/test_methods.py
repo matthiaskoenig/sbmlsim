@@ -349,7 +349,14 @@ def test_differential_evolution(fitted: Fitted) -> None:
     for fit in result.fits:
         fit.algorithm = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION.name
         fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
+    assert result.provenance is not None
+    # the runs of scipy drew from seeds of their own, which the record has
+    result.provenance = replace(
+        result.provenance, seed=1234, run_seeds=[11 + k for k in range(result.size)]
+    )
     html = _html(_section(fitted))
+    assert "a seed of every run derived from the seed 1234 of the fit" in html
+    assert "advanced by the index of the run" not in html
     assert "differential evolution" in html
     assert "best1bin" in html
     assert "trust region reflective" not in html
@@ -367,7 +374,14 @@ def test_differential_evolution_once_per_generation(fitted: Fitted) -> None:
     for fit in result.fits:
         fit.algorithm = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION.name
         fit.optimizer_kwargs = metadata
+    assert result.provenance is not None
+    # a run of sbmlsim-core has no seed of its own
+    result.provenance = replace(
+        result.provenance, seed=1234, run_seeds=[None] * result.size
+    )
     html = _html(_section(fitted))
+    assert "the stream of the seed 1234 of the fit advanced by the index" in html
+    assert "a seed of every run derived" not in html
     assert "updated once per generation" in html
     assert "after every trial vector" not in html
     assert "polished with the least squares optimizer of the fit" in html

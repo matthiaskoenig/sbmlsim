@@ -415,3 +415,92 @@ def test_the_fit_of_a_definition_records_no_seed_of_a_run(tmp_path: Path) -> Non
         run_fit(FIT_DEFINITIONS["DECAY"], opid="toy", size=1, engine_fit=False)
     with pytest.raises(ValueError, match="'method'"):
         run_fit(FIT_DEFINITIONS["DECAY"], opid="toy", size=1, method="lm")
+
+
+def test_validation_and_outlier_data_never_enter_the_cost(
+    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """The cost of a run of a problem with validation and outliers is the training data's."""
+    problem = on_core(op_hctz_pk, fit_settings)
+    assert problem.validation_indices and problem.outlier_indices
+    (fit,) = _fit(problem, size=1, max_nfev=3).fits
+    x = problem.to_scale(fit.x)
+    assert fit.cost == pytest.approx(problem.cost_least_square(x), rel=1e-9)
+    training = sum(len(problem.y_references[k]) for k in problem.training_indices)
+    residuals = np.asarray(problem.residuals(x), dtype=float)
+    assert residuals.size == training
+
+
+def test_a_fit_of_two_models_runs_in_the_engine(tmp_path: Path) -> None:
+    """A problem of two models under two keys is fitted by the optimizer of the core."""
+    from tests.fit.core_studies import two_model_problem
+
+    problem = on_core(two_model_problem(tmp_path), linear_settings())
+    assert len({id(model) for model in problem.models}) == 2
+    result = _fit(problem, size=2, n_cores=2)
+    assert result.optimizer_of == RUN_IN_THE_ENGINE
+    best = result.fits[int(np.argmin([fit.cost for fit in result.fits]))]
+    assert best.success, best.message
+    assert best.cost == pytest.approx(
+        problem.cost_least_square(problem.to_scale(best.x)), rel=1e-9
+    )
+
+
+def test_a_fit_of_three_parameters_does_not_depend_on_the_threads(
+    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """The runs of a seed of the iv fit of HCTZ are the same on 1, 2 and 8 threads."""
+    problem = on_core(op_hctz_iv, fit_settings)
+    assert len(problem.parameters) == 3
+    one = _runs(_fit(problem, size=3, max_nfev=6, n_cores=1))
+    assert _runs(_fit(problem, size=3, max_nfev=6, n_cores=2)) == one
+    assert _runs(_fit(problem, size=3, max_nfev=6, n_cores=8)) == one
+
+
+def test_the_recorded_defaults_are_the_ones_the_engine_applies(
+    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """`optimizer_metadata` records the settings sbmlsim-core translates the arguments to.
+
+    The optimizer of the request of the cost of a fit (`fitproblem.build` with
+    the options of the fit) is what the engine runs; the recorded arguments of
+    a run of three parameters name the same steps, tolerances, budgets and
+    population.
+    """
+    from sbmlsim.engine import core_module
+    from sbmlsim.fit.core_problem import model_sources
+
+    problem = on_core(op_hctz_iv, fit_settings)
+    fitproblem = core_module("fitproblem")
+    n = len(problem.parameters)
+
+    def applied(algorithm: OptimizationAlgorithmType) -> dict[str, Any]:
+        built = fitproblem.build(
+            problem.document,
+            model_sources(problem),
+            fit={"seed": 1, "algorithm": algorithm.name, "size": 1},
+        )
+        return built["cost"]["request"]["optimizer"]
+
+    lsq = OptimizationAlgorithmType.LEAST_SQUARE
+    recorded = problem.optimizer_metadata(lsq, {})
+    engine = applied(lsq)
+    assert engine["algorithm"] == "trust_region" and recorded["method"] == "trf"
+    assert engine["diff_step"] == recorded["diff_step"]
+    assert engine["gradient_tolerance"] == recorded["gtol"]
+    assert engine["step_tolerance"] == recorded["xtol"]
+    assert engine["cost_tolerance"] == recorded["ftol"]
+    assert engine["max_evaluations"] == recorded["max_nfev"] == 100 * n
+
+    recorded = problem.optimizer_metadata(DE, {})
+    engine = applied(DE)
+    evolution = engine["algorithm"]["differential_evolution"]
+    assert evolution["population"] == recorded["popsize"] * n
+    assert engine["max_iterations"] == recorded["maxiter"]
+    assert evolution["cr"] == recorded["recombination"]
+    assert evolution["polish"] is (recorded["polish"] == "least_squares")
+    assert recorded["updating"] == "deferred"
+    # the polish is the least squares of the defaults above
+    polish = applied(lsq)
+    assert engine["diff_step"] == polish["diff_step"]
+    assert engine["max_evaluations"] == polish["max_evaluations"]

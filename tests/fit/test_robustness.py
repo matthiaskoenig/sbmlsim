@@ -1,6 +1,7 @@
 """Test that a fit survives runs which fail or run out of time."""
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -13,6 +14,111 @@ from sbmlsim.fit.optimization import (
 from sbmlsim.fit.options import OptimizationAlgorithmType
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.fit.runner import run_optimization
+
+
+def _derived_problem() -> OptimizationProblem:
+    """Get the decay of the toy project at a rate a hook derives from `theta`."""
+    from sbmlsim.fit import FitParameter
+    from sbmlsim.fit.cli import FitDefinition
+    from sbmlsim.fit.objects import EXTERNAL_PREFIX
+    from tests.fit.hooks import Squared
+    from tests.project_toy import TOY_PATH
+    from tests.project_toy.fitting import collections_decay
+
+    definition = FitDefinition(
+        mapping_collections=collections_decay,
+        parameters=[
+            FitParameter(
+                pid="theta",
+                start_value=1.2,
+                lower_bound=0.5,
+                upper_bound=2.0,
+                unit="dimensionless",
+                target=f"{EXTERNAL_PREFIX}theta",
+            )
+        ],
+        base_path=TOY_PATH,
+        data_path=TOY_PATH,
+        hybridizations=(Squared(target="k", factor="theta"),),
+    )
+    problem = definition.problem(opid="derived")
+    problem.initialize(FitSettings())
+    return problem
+
+
+def test_a_failing_run_keeps_the_other_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """One optimization which raises does not lose the others.
+
+    A hook of a hybridization raises at the first evaluation of the first run
+    (one thread, the runs in their order): that run fails with the error as
+    its message and is stored as every run is, the others go on.
+    """
+    from sbmlsim.fit import core_problem
+
+    problem = _derived_problem()
+    # the problem of the fit asks the hook when it is built, before the runs
+    problem._fit_handle(1)
+    real = core_problem.derived_values
+    armed = {"raise": True}
+
+    def flaky(*args: Any, **kwargs: Any) -> Any:
+        if armed["raise"]:
+            armed["raise"] = False
+            raise ValueError("the first run explodes")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(core_problem, "derived_values", flaky)
+    result = run_optimization(
+        problem,
+        problem.settings_initialized,
+        size=3,
+        seed=1234,
+        n_cores=1,
+        show_progress=False,
+        runs_dir=tmp_path,
+    )
+
+    fits = result.fits
+    assert len(fits) == 3
+    assert [fit.success for fit in fits].count(False) >= 1
+    assert any(fit.success for fit in fits)
+    failed = next(fit for fit in fits if not fit.success)
+    assert "the first run explodes" in failed.message
+    assert failed.status == "Failed" and failed.cost == np.inf
+    np.testing.assert_array_equal(failed.x, failed.x0)
+    # every run is a file, the failed one as well, and reads back
+    assert len(list(tmp_path.glob("*.json"))) == 3
+    stored = OptimizationResult.from_directory(tmp_path)
+    assert sum(not fit.success for fit in stored.fits) == 1
+    # the problem evaluates after the fit, the error of the hook was its run's
+    assert np.isfinite(problem.cost_least_square(problem.to_scale([1.0])))
+
+
+def test_an_optimum_which_cannot_be_evaluated_fails_its_run_alone(
+    op_hctz_pk: OptimizationProblem,
+    fit_settings: FitSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error of the evaluation of the optimum of a run is the failure of that run."""
+    op_hctz_pk.initialize(fit_settings)
+    real = op_hctz_pk.core.residuals
+    calls = {"n": 0}
+
+    def flaky(x: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("the evaluation explodes")
+        return real(x)
+
+    monkeypatch.setattr(op_hctz_pk.core, "residuals", flaky)
+    fits, trajectories = op_hctz_pk.optimize(size=3, seed=1234, threads=1, max_nfev=3)
+
+    assert len(fits) == 3 and len(trajectories) == 3
+    failed = [fit for fit in fits if "the evaluation explodes" in fit.message]
+    assert len(failed) == 1
+    assert not failed[0].success and failed[0].cost == np.inf
 
 
 def test_a_run_which_is_out_of_time_keeps_what_it_reached(

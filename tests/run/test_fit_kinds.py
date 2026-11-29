@@ -183,6 +183,56 @@ def test_fit_resume_runs_the_missing_repeats(
     _assert_same_fits(_result(out), _result(fit_out))
 
 
+def test_a_fit_with_a_failing_repeat_completes_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repeat which fails is a repeat of the fit: written, merged and kept on resume.
+
+    The first repeat the engine reports is failed as sbmlsim-core fails a run
+    with an error of its own (the status `Failed` and its message).
+    """
+    fit_of = OptimizationProblem._fit_of
+    reported: list[int] = []
+
+    def failing(
+        self: OptimizationProblem, run: dict[str, Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        reported.append(1)
+        if len(reported) == 1:
+            run = {
+                **run,
+                "status": "Failed",
+                "message": "the repeat explodes",
+                "values": run["start"],
+                "cost": float("inf"),
+            }
+        return fit_of(self, run, *args, **kwargs)
+
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", failing)
+    out = tmp_path / "out"
+    run.execute("fit", FIT, out, workers=1)
+    runs = out / "IV" / "runs"
+    assert len(list(runs.glob("*.json"))) == 3
+    result = _result(out)
+    assert result.size == 3
+    failed = [fit for fit in result.fits if not fit.success]
+    assert any("the repeat explodes" in fit.message for fit in failed)
+    assert _json(out / "run.json")["status"] == "done"
+
+    # a resume runs the repeat whose file is missing and keeps the failed one
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", fit_of)
+    good = next(
+        path
+        for path in sorted(runs.glob("*.json"))
+        if "the repeat explodes" not in path.read_text(encoding="utf-8")
+    )
+    good.unlink()
+    run.execute("fit", FIT, out, workers=1, resume=True)
+    resumed = _result(out)
+    assert resumed.size == 3
+    assert any("the repeat explodes" in fit.message for fit in resumed.fits)
+
+
 def test_fit_adopt_needs_the_identifiability() -> None:
     """An adopted fit carries the uncertainty of its parameters.
 

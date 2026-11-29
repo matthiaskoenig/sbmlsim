@@ -206,7 +206,9 @@ def run_optimization(
             e.g. `xtol`, see `OptimizationProblem.check_optimizer_arguments`.
 
     Returns:
-        OptimizationResult with the fits of the repeats. A fit which is
+        OptimizationResult with the fits of the repeats. A repeat which failed
+        is part of the result and carries its message, its file is written as
+        the one of every repeat, and the other repeats go on. A fit which is
         interrupted (Ctrl-C) after some repeats finished returns these and
         carries `interrupted`.
 

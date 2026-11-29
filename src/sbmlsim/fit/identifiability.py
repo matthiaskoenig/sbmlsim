@@ -1555,8 +1555,8 @@ def profile_likelihood(
                     )
                     runner._advance(progress)
                     continue
-                # a scan which finishes no point within `scan_timeout` is given
-                # up, as is one which passes the timeout of the analysis
+                # a scan has `scan_timeout` from its start, checked before every
+                # point of it, and the timeout of the analysis
                 limits = [
                     limit
                     for limit in (

@@ -28,7 +28,7 @@ from sbmlsim.engine import (
     resolve_engine,
 )
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.fit.core_problem import core_call, document_problem
+from sbmlsim.fit.core_problem import DERIVE, core_call, document_problem
 from sbmlsim.fit.derived import (
     DerivedChanges,
     GroupDerivedChanges,
@@ -151,6 +151,11 @@ LEAST_SQUARES_POLISH = "least_squares"
 #: the status of a run of sbmlsim-core which the caller stopped, e.g. an
 #: interrupt of the fit: the run did not finish and is no run of the fit
 STOPPED = "UserRequested"
+
+#: the status of a run of sbmlsim-core which failed with an error of its own,
+#: `sbmlsim_fit::FAILED_RUN`: the run is kept with its message and the other
+#: runs go on
+FAILED_RUN = "Failed"
 
 #: the defaults of the optimizers of sbmlsim-core which `optimizer_arguments`
 #: does not set, the ones of scipy it runs, which a run records
@@ -2651,9 +2656,15 @@ class OptimizationProblem(ObjectJSONEncoder):
             **kwargs: the arguments of the optimizer, see
                 `check_optimizer_arguments`.
 
+        A run which fails with an error of its own, of its optimizer or of the
+        evaluations it asks for (e.g. a hook of a hybridization which raises),
+        or whose optimum cannot be evaluated again, is a run of the status
+        `FAILED_RUN` with its message and an infinite cost, reported and kept
+        as every run is, and the other runs go on.
+
         Returns:
             The fits and the trajectories of the optimizations, in the order of
-            their index.
+            their index; a run which failed is part of them with its message.
 
         Raises:
             ValueError: if the indices are invalid, see `run_indices`, a bound
@@ -2692,11 +2703,18 @@ class OptimizationProblem(ObjectJSONEncoder):
             if on_run_finished is not None:
                 on_run_finished(k, fit, [])
 
-        core_call(
-            self.opid,
-            lambda: handle.fit(seed=seed, on_run=report, **options),
-            handle,
-        )
+        try:
+            core_call(
+                self.opid,
+                lambda: handle.fit(seed=seed, on_run=report, **options),
+                handle,
+            )
+        finally:
+            # the error of a hook a failed run raised is the failure of that run
+            # and of no later call of the problem of the fit
+            derive = getattr(handle, DERIVE, None)
+            if derive is not None:
+                derive.error = None
         ordered = [fits[k] for k in selected if k in fits]
         return ordered, [[] for _ in ordered]
 
@@ -2714,7 +2732,11 @@ class OptimizationProblem(ObjectJSONEncoder):
         cost is the half sum of the squares of the rows of its request, which
         `fit_core.likelihood_constant` carries onto the cost of the problem.
         The optimum is evaluated again: a failed evaluation has an infinite
-        cost and did not converge, see `optimize`. A run of differential
+        cost and did not converge, see `optimize`, and an error of that
+        evaluation fails the run alone. A run which failed with an error of
+        its own (`FAILED_RUN`, e.g. a hook of a hybridization which raised)
+        stays at its start with an infinite cost and the error as its message,
+        as a run of sbmlsim 0.57 which raised did. A run of differential
         evolution starts from no point of its own, as a run of scipy, so its
         start is `None`.
         """
@@ -2725,15 +2747,35 @@ class OptimizationProblem(ObjectJSONEncoder):
         status = str(run["status"])
         cost = float(run["cost"]) + fit_core.likelihood_constant(self)
         success = status in import_core().FIT_CONVERGED
-        _, failed = _sanitized(
-            *core_call(
-                self.opid, lambda: self.core.residuals(self.to_scale(x)), self.core
-            )
-        )
         message = status
-        if failed or not np.isfinite(cost):
+        if status == FAILED_RUN:
             cost, success = float("inf"), False
-            message = f"{status}: the optimum is a failed simulation or a cost which is not finite"
+            message = f"{status}: {run.get('message') or 'the run failed'}"
+            logger.error("%s: a run of the fit failed: %s", self.opid, message)
+        else:
+            try:
+                _, failed = _sanitized(
+                    *core_call(
+                        self.opid,
+                        lambda: self.core.residuals(self.to_scale(x)),
+                        self.core,
+                    )
+                )
+            except Exception as err:
+                # an error of the evaluation of the optimum fails the run alone
+                failed = True
+                message = (
+                    f"{FAILED_RUN}: the evaluation of the optimum failed: "
+                    f"{type(err).__name__}: {err}"
+                )
+                logger.error("%s: a run of the fit failed: %s", self.opid, message)
+            if failed or not np.isfinite(cost):
+                cost, success = float("inf"), False
+                if message == status:
+                    message = (
+                        f"{status}: the optimum is a failed simulation or a cost "
+                        f"which is not finite"
+                    )
         fit = scipy.optimize.OptimizeResult(
             x=x,
             x0=None
@@ -2759,9 +2801,10 @@ class OptimizationProblem(ObjectJSONEncoder):
     def _fit_handle(self, threads: int | None) -> Any:
         """Get the problem of sbmlsim-core a fit of some threads runs on.
 
-        A fit runs on a problem of its own, built once per number of threads
-        and start values of the parameters from the document of the problem
-        (`_fit_document`), and not on the one the evaluations run on (`core`):
+        A fit runs on a problem of its own, built from the document of the
+        problem (`_fit_document`) for its number of threads and the start
+        values of the parameters, the one of the last fit kept, and not on the
+        one the evaluations run on (`core`):
         the engine reports a run of a fit while the fit runs on, and the
         optimum of the run is evaluated again on `core` meanwhile, see
         `_fit_of`.
@@ -2774,7 +2817,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         handle = self._fit_handles.get(key)
         if handle is None:
             handle = core_problem.build(self, document, n_threads=n)
-            self._fit_handles[key] = handle
+            # the problem of the last fit is kept, so a problem whose start
+            # values change between its fits holds one and no more
+            self._fit_handles = {key: handle}
         return handle
 
     def _fit_document(self) -> dict[str, Any]:
