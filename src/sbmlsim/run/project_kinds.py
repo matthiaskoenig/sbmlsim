@@ -8,13 +8,16 @@ Every spec names a project, `project` (`module:attribute` of a
   the factory writes into `out / factory_dir.relative_to(root)`), and compares
   every output of the factory (`Project.compared_outputs`: the declared
   `factory_outputs`, else the variants and every file the factory wrote which
-  the package tracks in its git checkout, or has outside of one, with a
-  warning) with the one of the package, an SBML file without the dates of its
-  model history (`Project.changed_outputs`). The
-  files of the package are never written; the summary names the number of the
-  compared outputs, whether they are declared and the outputs which differ,
-  `changed`, so a run shows whether the committed models are the ones the
-  factory builds; a rebuild with nothing to compare fails.
+  the package tracks in its git checkout, or has outside of one) with the one
+  of the package, an SBML file without the dates of its model history
+  (`Project.changed_outputs`). The files of the package are never written; the
+  summary names the number of the compared outputs, whether they are declared,
+  the outputs which differ, `changed`, and, without declared outputs, the
+  files of the directory of the factory which the package tracks (has) and the
+  rebuild did not write, `unwritten` (`Project.unwritten_outputs`), each with
+  a warning, so a run shows whether the committed models are the ones the
+  factory builds and no file of the package escapes the comparison; a rebuild
+  with nothing to compare fails.
 - `action` (`ActionSpec`) runs an action of the project (`Project.actions`),
   an analysis of its own, with the arguments of the spec as keywords, see
   `sbmlsim.project.ActionFunction`; its summary is the mapping the action
@@ -126,12 +129,6 @@ def _run_factory(spec: FactorySpec, ctx: RunContext) -> dict[str, Any]:
     project = _factory_project(spec)
     directory = project.create_models(ctx.out)
     declared = bool(project.factory_outputs)
-    if not declared:
-        logger.warning(
-            "The project '%s' declares no factory_outputs: the rebuild compares "
-            "the variants and the files the factory wrote which the package tracks.",
-            spec.project,
-        )
     compared = project.compared_outputs(ctx.out)
     if not compared:
         raise RuntimeError(
@@ -142,11 +139,19 @@ def _run_factory(spec: FactorySpec, ctx: RunContext) -> dict[str, Any]:
     changed = [path.as_posix() for path in project.changed_outputs(ctx.out)]
     for path in changed:
         logger.warning("The output '%s' of the factory differs from the package.", path)
+    unwritten = [path.as_posix() for path in project.unwritten_outputs(ctx.out)]
+    for path in unwritten:
+        logger.warning(
+            "The file '%s' of the package is no output of the factory: the rebuild "
+            "did not write it, so nothing compares it.",
+            path,
+        )
     return {
         "directory": directory.relative_to(ctx.out).as_posix(),
         "outputs": len(compared),
         "declared": declared,
         "changed": changed,
+        "unwritten": unwritten,
     }
 
 

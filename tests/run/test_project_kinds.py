@@ -35,6 +35,7 @@ def test_the_factory_builds_the_models_into_the_out(tmp_path: Path) -> None:
         "outputs": 2,
         "declared": True,
         "changed": [],
+        "unwritten": [],
     }
     for rebuilt, committed in zip(
         PROJECT.factory_paths(out), PROJECT.factory_paths(), strict=True
@@ -89,13 +90,21 @@ def test_the_factory_without_declared_outputs_compares_what_it_wrote(
     monkeypatch.setattr(sys.modules[__name__], "UNDECLARED", project)
     spec = {"project": f"{__name__}:UNDECLARED"}
     summary = run.execute("factory", spec, tmp_path / "same")
+    # the note the factory does not write is no output: it is named, and nothing else
+    # warns of the outputs which are not declared, since the default compares them
     assert summary == {
         "directory": "models",
         "outputs": 2,
         "declared": False,
         "changed": [],
+        "unwritten": ["models/notes.txt"],
     }
-    assert "declares no factory_outputs" in caplog.text
+    kind = [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelname == "WARNING" and r.name == "sbmlsim.run.project_kinds"
+    ]
+    assert len(kind) == 1 and "'models/notes.txt'" in kind[0], kind
     slow = root / "models" / "toy_slow.xml"
     slow.write_text(
         slow.read_text(encoding="utf-8").replace("0.1", "0.3"), encoding="utf-8"
