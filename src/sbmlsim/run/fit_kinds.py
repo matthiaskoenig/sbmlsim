@@ -603,7 +603,14 @@ def _write_fisher(
     }
     if posterior:
         summary.update(
-            _write_posterior(directory, problem, settings, parameter_set, fisher)
+            _write_posterior(
+                directory,
+                problem,
+                settings,
+                parameter_set,
+                fisher,
+                n_cores=kwargs.get("n_cores"),
+            )
         )
     return summary
 
@@ -614,11 +621,18 @@ def _write_posterior(
     settings: FitSettings,
     parameter_set: ParameterSet,
     fisher: FisherInformation | None = None,
+    n_cores: int | None = None,
 ) -> dict[str, Any]:
-    """Compute the Laplace posterior, write `posterior.json` and summarize it."""
+    """Compute the Laplace posterior, write `posterior.json` and summarize it.
+
+    `n_cores` are the threads of sbmlsim-core which evaluate it, the workers of
+    the run.
+    """
     from sbmlsim.fit.posterior import posterior_laplace
 
-    posterior = posterior_laplace(problem, settings, parameter_set, fisher=fisher)
+    posterior = posterior_laplace(
+        problem, settings, parameter_set, fisher=fisher, n_cores=n_cores
+    )
     posterior.write(directory / POSTERIOR_FILE)
     return {"posterior_problems": len(posterior.problems)}
 
@@ -1169,7 +1183,14 @@ def _fit_posterior(spec: FitSpec, records: Path, ctx: RunContext) -> dict[str, A
         if spec.identifiability and spec.fisher and fisher_path.exists()
         else None
     )
-    return _write_posterior(records, problem, settings, parameter_set, fisher)
+    return _write_posterior(
+        records,
+        problem,
+        settings,
+        parameter_set,
+        fisher,
+        n_cores=ctx.workers or available_cpus(),
+    )
 
 
 def _fit_report(spec: FitSpec, opid: str, records: Path, ctx: RunContext) -> None:
@@ -1355,7 +1376,12 @@ def _profile_file(ctx: RunContext, pid: str) -> Path:
 def _profile(
     spec: IdentifiabilitySpec, ctx: RunContext, pids: list[str], n_cores: int
 ) -> None:
-    """Profile parameters, every profile written to its file once it finished."""
+    """Profile parameters, every profile written to its file.
+
+    sbmlsim-core walks the profiles of `pids` in one analysis and answers with
+    all of them, so the files are written once the analysis answered, one per
+    profile; a resumed run walks the profiles which have no file.
+    """
     from sbmlsim.fit.identifiability import IdentifiabilityResult, profile_likelihood
 
     problem, settings, parameter_set = _stored_fit(spec, _records_dir(spec.fit))

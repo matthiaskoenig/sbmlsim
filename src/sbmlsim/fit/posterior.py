@@ -88,10 +88,6 @@ POSTERIOR_FILE = "posterior.json"
 #: priors are no simulation and have no noise
 PRIOR_STEP = 1e-4
 
-#: a parameter within this fraction of the width of its bounds, in the space
-#: of the optimizer, from a bound is at the bound, see `posterior_laplace`
-BOUND_TOLERANCE = 1e-3
-
 
 @dataclass
 class ParameterPosterior:

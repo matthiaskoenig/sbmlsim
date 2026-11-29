@@ -1,9 +1,11 @@
 """Test the profile likelihood analysis of the parameters of a fit."""
 
+import json
 import re
 import shutil
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -467,6 +469,53 @@ def test_profile_with_reoptimization(
     # the profile is never above the plain scan at the same points, the other
     # parameters can only lower the cost
     assert profile.cost_min <= result.cost + 1e-9
+
+
+def test_the_arguments_of_the_optimizer_of_a_profile_reach_sbmlsim_core(
+    op_hctz_pk: OptimizationProblem,
+    fit_settings: FitSettings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The arguments of the re-optimizations are the ones the core walks the profile with.
+
+    The request of the analyses carries them, and a budget of evaluations changes the walk:
+    a setting dropped on the way would change the profiles without an error.
+    """
+    from sbmlsim.fit import identifiability
+
+    requests: list[dict[str, Any]] = []
+    analyses = identifiability.analyses
+
+    def recording(problem: Any, request: Any, threads: Any = None) -> Any:
+        requests.append(json.loads(json.dumps(request)))
+        return analyses(problem, request, threads)
+
+    monkeypatch.setattr(identifiability, "analyses", recording)
+    op_hctz_pk.initialize(fit_settings)
+
+    def walked(kwargs: dict[str, Any]) -> Any:
+        return profile_likelihood(
+            problem=op_hctz_pk,
+            settings=fit_settings,
+            parameter_set=op_hctz_pk.parameter_set_model(),
+            profile_settings=ProfileSettings(
+                initial_step=0.5,
+                min_step=0.1,
+                max_step=2.0,
+                max_points=2,
+                optimizer_kwargs=kwargs,
+            ),
+            pids=["KI__HCTZEX_k"],
+            serial=True,
+            show_progress=False,
+        ).profiles["KI__HCTZEX_k"]
+
+    budget = {"diff_step": 0.05, "max_nfev": 2}
+    short = walked(budget)
+    assert requests[-1]["profile"]["settings"]["optimizer_kwargs"] == budget
+    default = walked({})
+    assert requests[-1]["profile"]["settings"]["optimizer_kwargs"] == {}
+    assert not np.array_equal(short.costs, default.costs)
 
 
 def test_the_profiles_do_not_depend_on_the_threads(
