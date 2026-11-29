@@ -317,10 +317,10 @@ KI__HCTZEX_k   -       1e-05   1       1/ml
 runs                5
 workers             1 (threads of the engine, one fit)
 converged           5/5 runs
-best cost           425.864
+best cost           425.863
 optimizer time      0.1 s
 Ka_dis_hctz   0.297 / h
-KI__HCTZEX_k  0.00511 / ml
+KI__HCTZEX_k  0.00512 / ml
 ```
 
 To compare the fitted model with the data, set the fitted values before the start of the simulation. The data become quantities as well, so they share the axes with the simulation:
@@ -405,8 +405,8 @@ print(uncertainty.contributions("pk.auc_inf_obs", scenario="healthy").round(2))
 
 ```text title="Output"
    scenario      mean       sd    q0.05     q0.95
-0   healthy   66294.0  26230.0  33929.0  115246.0
-1  impaired  193205.0  84710.0  90007.0  350816.0
+0   healthy   66288.0  26227.0  33925.0  115234.0
+1  impaired  193184.0  84699.0  89997.0  350776.0
        variable  index  correlated
 0            BW   0.53       False
 1  KI__HCTZEX_k   0.36       False

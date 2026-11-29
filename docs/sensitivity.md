@@ -193,12 +193,12 @@ print(chaos.index("degree").to_pandas())
 ```text title="Output"
 observable  px_max  px_mean
 parameter
-n            0.979    0.962
-tau_prot     0.008    0.044
+n            0.979    0.960
+tau_prot     0.007    0.047
 ps_a         0.029    0.029
 observable
-px_max     0.003
-px_mean    0.002
+px_max     0.0025
+px_mean    0.0024
 Name: px_max.loo, dtype: float64
 observable
 px_max     4.0
