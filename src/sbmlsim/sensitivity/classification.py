@@ -2,11 +2,30 @@
 
 The classes are the ones of the IPCS guidance for physiologically based
 pharmacokinetic models; an undefined value (`NaN`) has no class (`None`), so
-one undefined index does not stop the classification of the others.
+one undefined index does not stop the classification of the others. The
+thresholds and the symbols are the ones of sbmlsim-core
+(`sbmlsim_core.sensitivity.classify`, `classification_symbols` and their
+lower bounds `CLASSES`), which classifies an array of values in one call
+(`classify`, `classification_symbols`).
+
+References:
+    International Programme on Chemical Safety (IPCS). Characterization and
+    application of physiologically based pharmacokinetic models in risk
+    assessment. World Health Organization; 2010. Contract No.: 9.
 """
 
-import math
+import importlib
 from enum import StrEnum
+from types import ModuleType
+from typing import Literal
+
+import numpy.typing as npt
+
+from sbmlsim.engine import import_core
+
+#: the kinds of a classification: of a normalized sensitivity or of an
+#: uncertainty
+type Kind = Literal["sensitivity", "uncertainty"]
 
 
 class SensitivityClassification(StrEnum):
@@ -16,6 +35,50 @@ class SensitivityClassification(StrEnum):
     MEDIUM = "medium"
     LOW = "low"
     NEGLIGIBLE = "negligible"
+
+
+class UncertaintyClassification(StrEnum):
+    """Uncertainty classification."""
+
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+
+def _sensitivity() -> ModuleType:
+    """Get the sensitivity of sbmlsim-core, the module `sbmlsim_core.sensitivity`."""
+    return importlib.import_module(f"{import_core().__name__}.sensitivity")
+
+
+def classify(values: npt.ArrayLike, kind: Kind = "sensitivity") -> list[str | None]:
+    """Classify every value of an array.
+
+    Args:
+        values: the values, of any shape.
+        kind: `sensitivity` or `uncertainty`.
+
+    Returns:
+        The class of every value in the order of `numpy.ravel`, `None` for an
+        undefined value (`NaN`).
+    """
+    return _sensitivity().classify(values, kind)
+
+
+def classification_symbols(
+    values: npt.ArrayLike, kind: Kind = "sensitivity"
+) -> list[str]:
+    """Get the symbol of the class of every value of an array.
+
+    Args:
+        values: the values, of any shape.
+        kind: `sensitivity` or `uncertainty`.
+
+    Returns:
+        The symbol of every value in the order of `numpy.ravel`, see
+        `sensitivity_classification_symbol` and
+        `uncertainty_classification_symbol`.
+    """
+    return _sensitivity().classification_symbols(values, kind)
 
 
 def sensitivity_classification(s: float) -> SensitivityClassification | None:
@@ -33,22 +96,9 @@ def sensitivity_classification(s: float) -> SensitivityClassification | None:
 
     Returns:
         The class, `None` for an undefined value (`NaN`).
-
-    References:
-        International Programme on Chemical Safety (IPCS). Characterization and
-        application of physiologically based pharmacokinetic models in risk assessment.
-        World Health Organization; 2010. Contract No.: 9.
     """
-    s_abs = abs(float(s))
-    if math.isnan(s_abs):
-        return None
-    if s_abs >= 0.5:
-        return SensitivityClassification.HIGH
-    if s_abs >= 0.2:
-        return SensitivityClassification.MEDIUM
-    if s_abs >= 0.1:
-        return SensitivityClassification.LOW
-    return SensitivityClassification.NEGLIGIBLE
+    (found,) = classify([float(s)], "sensitivity")
+    return None if found is None else SensitivityClassification(found)
 
 
 def sensitivity_classification_symbol(s: float) -> str:
@@ -62,21 +112,8 @@ def sensitivity_classification_symbol(s: float) -> str:
         for a high positive and `-` for a low negative sensitivity, empty for
         a negligible or an undefined one.
     """
-    classification = sensitivity_classification(s)
-    n = {
-        SensitivityClassification.HIGH: 3,
-        SensitivityClassification.MEDIUM: 2,
-        SensitivityClassification.LOW: 1,
-    }.get(classification, 0)
-    return ("+" if s >= 0 else "-") * n
-
-
-class UncertaintyClassification(StrEnum):
-    """Uncertainty classification."""
-
-    HIGH = "high"
-    MEDIUM = "medium"
-    LOW = "low"
+    (symbol,) = classification_symbols([float(s)], "sensitivity")
+    return symbol
 
 
 def uncertainty_classification(u: float) -> UncertaintyClassification | None:
@@ -96,19 +133,9 @@ def uncertainty_classification(u: float) -> UncertaintyClassification | None:
     Returns:
         The class, `None` for an undefined value (`NaN`); an infinite value,
         e.g. of an output whose median is 0, is `HIGH`.
-
-    References:
-        International Programme on Chemical Safety (IPCS). Characterization and application of physiologically based pharmacokinetic models in risk assessment.
-        World Health Organization; 2010. Contract No.: 9.
     """
-    u_abs = abs(float(u))
-    if math.isnan(u_abs):
-        return None
-    if u_abs >= 2.0:
-        return UncertaintyClassification.HIGH
-    if u_abs >= 0.3:
-        return UncertaintyClassification.MEDIUM
-    return UncertaintyClassification.LOW
+    (found,) = classify([float(u)], "uncertainty")
+    return None if found is None else UncertaintyClassification(found)
 
 
 def uncertainty_classification_symbol(u: float) -> str:
@@ -121,12 +148,5 @@ def uncertainty_classification_symbol(u: float) -> str:
         A star per class in angle brackets, `<***>` for a high and `<*>` for
         a low uncertainty, empty for an undefined one.
     """
-    classification = uncertainty_classification(u)
-    if classification is None:
-        return ""
-    n = {
-        UncertaintyClassification.HIGH: 3,
-        UncertaintyClassification.MEDIUM: 2,
-        UncertaintyClassification.LOW: 1,
-    }[classification]
-    return f"<{'*' * n}>"
+    (symbol,) = classification_symbols([float(u)], "uncertainty")
+    return symbol

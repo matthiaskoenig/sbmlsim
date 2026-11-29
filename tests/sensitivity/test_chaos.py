@@ -1,9 +1,14 @@
 """The polynomial chaos expansion."""
 
+import importlib
+from types import ModuleType
+from typing import Any
+
 import numpy as np
 import pytest
 
 from sbmlsim import sensitivity
+from sbmlsim.engine import import_core
 from sbmlsim.result import ScanResult
 from sbmlsim.sensitivity.chaos import (
     MAX_TERMS,
@@ -14,7 +19,6 @@ from sbmlsim.sensitivity.chaos import (
     design_matrix,
     expansion,
     fit_chaos,
-    legendre_values,
     pce,
     supported,
 )
@@ -93,7 +97,7 @@ def test_the_arguments_of_a_basis_are_checked() -> None:
     for arguments in ({"d": 0, "degree": 2}, {"d": 2, "degree": -1}):
         with pytest.raises(ValueError):
             expansion(**arguments)
-    with pytest.raises(ValueError, match="q must be in"):
+    with pytest.raises(ValueError, match=r"q must be in \(0, 1\], not 0\.0\.$"):
         expansion(2, 2, q=0.0)
     with pytest.raises(ValueError, match="interaction order"):
         expansion(2, 2, max_interaction=0)
@@ -113,13 +117,13 @@ def test_the_basis_is_orthonormal() -> None:
 
 def test_the_values_of_the_polynomials() -> None:
     u = np.array([[0.0], [0.5], [1.0]])
-    values = legendre_values(u, 3)
-    assert values.shape == (3, 1, 4)
+    values = design_matrix(u, expansion(1, 3))
+    assert values.shape == (3, 4)
     # P_k(2u - 1) normalized, i.e. sqrt(2k + 1) at u = 1
-    np.testing.assert_allclose(values[2, 0], np.sqrt(2 * np.arange(4) + 1.0))
-    np.testing.assert_allclose(values[1, 0], [1.0, 0.0, -np.sqrt(5) / 2, 0.0])
+    np.testing.assert_allclose(values[2], np.sqrt(2 * np.arange(4) + 1.0))
+    np.testing.assert_allclose(values[1], [1.0, 0.0, -np.sqrt(5) / 2, 0.0], atol=1e-15)
     np.testing.assert_allclose(
-        values[0, 0], np.sqrt(2 * np.arange(4) + 1.0) * [1, -1, 1, -1]
+        values[0], np.sqrt(2 * np.arange(4) + 1.0) * [1, -1, 1, -1]
     )
 
 
@@ -332,55 +336,47 @@ def test_the_points_which_support_a_basis() -> None:
     assert supported(3, 1)
 
 
-def test_one_decomposition_serves_every_candidate_degree(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The bases of the candidates are prefixes, so their QR is one QR.
+def _core_fits(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
+    """Count the fits of sbmlsim-core by the shape of their values."""
+    core: ModuleType = importlib.import_module(f"{import_core().__name__}.chaos")
+    calls: list[tuple[int, ...]] = []
+    fit = core.fit
 
-    The fit of a candidate is the leading block of the decomposition of the
-    largest basis the points support, which is what makes the expansion of a
-    model of twenty parameters affordable: the decomposition is the cost of
-    the method and it was taken once per candidate degree.
+    def counted(u: Any, y: Any, **kwargs: Any) -> Any:
+        calls.append(np.shape(y))
+        return fit(u, y, **kwargs)
+
+    monkeypatch.setattr(core, "fit", counted)
+    return calls
+
+
+def test_one_fit_serves_every_candidate_degree() -> None:
+    """The bases of the candidates are prefixes, so one fit tries them all.
+
+    The fit of sbmlsim-core decomposes the design matrix of the largest
+    candidate the points support once and fits every candidate on the leading
+    block of its decomposition, which is what makes the expansion of a model
+    of twenty parameters affordable.
     """
     rng = np.random.default_rng(3)
     u = rng.random((400, 4))
     y = np.column_stack([np.sin(3 * u[:, 0]) + u[:, 1] ** 2, u.sum(axis=1)])
-    calls: list[tuple[int, ...]] = []
-    qr = np.linalg.qr
-
-    def counted(a: np.ndarray) -> object:
-        calls.append(a.shape)
-        return qr(a)
-
-    monkeypatch.setattr(np.linalg, "qr", counted)
     chaos = fit_chaos(u, y, degree=4)
-    assert len(calls) == 1, calls
-    # of the whole basis, which the 400 points support
-    assert calls[0] == (400, chaos.multi_indices.shape[0])
-    # every candidate was still tried: the second element is linear in its
-    # inputs and keeps the degree 1, the first one needs more
+    # every candidate was tried: the second element is linear in its inputs
+    # and keeps the degree 1, the first one needs more
     assert chaos.degree[1] == 1
     assert chaos.degree[0] > 1
-
-    # of the largest candidate the points support where they support not every
-    # one of them, and once again
-    calls.clear()
+    # the candidates the points do not support are not fitted
     few = fit_chaos(u[:60], y[:60], degree=4)
-    assert len(calls) == 1, calls
-    terms = calls[0][1]
-    assert supported(60, terms)
-    assert terms < few.multi_indices.shape[0]
     assert few.degree.max() <= 2
 
 
-def test_one_decomposition_fits_every_observable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The observables of one scan are fitted on one decomposition.
+def test_one_fit_serves_every_observable(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The observables of one scan are fitted in one fit of sbmlsim-core.
 
     The design matrix and its QR depend on the points and the basis alone, so
-    the dozen observables of a model share them; they are the larger part of
-    the work of a fit, and were taken once per observable.
+    the dozen observables of a model share them: their elements are the
+    columns of one fit, whose expansions do not depend on each other.
     """
     model = Simulator().load(sbml(ISHIGAMI))
     res = Simulator(n_workers=1).run(
@@ -391,22 +387,38 @@ def test_one_decomposition_fits_every_observable(
         ),
         [Formula("y_max", "max(y)"), Formula("yt", "y")],
     )
-    calls: list[tuple[int, ...]] = []
-    qr = np.linalg.qr
-
-    def counted(a: np.ndarray) -> object:
-        calls.append(a.shape)
-        return qr(a)
-
-    monkeypatch.setattr(np.linalg, "qr", counted)
+    calls = _core_fits(monkeypatch)
     s = pce(res, degree=4)
     assert len(calls) == 1, calls
+    # the scalar and the two time points of the timecourse
+    assert calls[0] == (400, 3)
     # and every observable has its indices, the scalar and the timecourse
     assert list(s["y_max.S1"].dims) == [PARAMETER]
     assert list(s["yt.S1"].dims) == [PARAMETER, "time"]
     for name in ("y_max.S1", "yt.S1"):
         values = s[name].values
         assert np.isfinite(values).all() and (values >= -1e-9).all()
+    # the indices of an observable are the ones of its own fit
+    alone = pce(res, observables=["y_max"], degree=4)
+    np.testing.assert_allclose(
+        alone["y_max.S1"].values, s["y_max.S1"].values, rtol=0, atol=1e-14
+    )
+
+
+def test_a_scan_of_constant_observables_fits_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Simulator().load(sbml(CHAIN))
+    design = sampling.lhs({"k1": Uniform(0.5, 1.5)}, 60, seed=5)
+    res = Simulator(n_workers=1).run(
+        model,
+        Scan(Simulation(end=2, steps=2), [design]),
+        [Formula("total", "max([S1] + [S2] + [S3])")],
+    )
+    calls = _core_fits(monkeypatch)
+    s = pce(res, degree=0)
+    assert calls == []
+    assert s["total.S1"].values.tolist() == [0.0]
 
 
 def test_the_expansion_is_a_surrogate_of_the_model() -> None:

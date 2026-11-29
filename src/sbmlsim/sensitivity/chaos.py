@@ -39,8 +39,11 @@ Bengio 2002; Blatman and Sudret 2010), which needs no simulation beyond the
 ones of the fit and which the result reports as the variable `<observable>.loo`
 of every element, so a fit which the points do not support is visible rather
 than silent. The expansions of the candidate degrees share the design matrix
-and every element of an observable is fitted at once, one decomposition per
-degree.
+and every element of every observable of a scan is fitted at once, on one
+decomposition. The fit, the indices and the surrogate are the ones of
+sbmlsim-core (`sbmlsim_core.chaos`, a QR of Householder in Rust), whose
+coefficients agree with the ones of the QR of LAPACK which sbmlsim 0.56 took
+to its rounding and are the same bits on every platform and in JavaScript.
 
 References:
     Sudret B. Global sensitivity analysis using polynomial chaos expansions.
@@ -56,15 +59,17 @@ References:
 
 from __future__ import annotations
 
-import itertools
+import importlib
 import logging
 import math
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from types import ModuleType
+from typing import Any
 
 import numpy as np
-from scipy.linalg import solve_triangular
 
+from sbmlsim.engine import import_core
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.sensitivity.indices import (
     _assemble,
@@ -87,16 +92,14 @@ logger = logging.getLogger(__name__)
 METHODS: frozenset[str] = frozenset({"random", "lhs", "sobol"})
 
 #: the largest basis a fit builds, a guard against a degree of a high
-#: dimension which no number of points supports
+#: dimension which no number of points supports; the `MAX_TERMS` of
+#: `sbmlsim_core.chaos`
 MAX_TERMS: int = 20000
 
-#: the smallest number of points per term of the basis of a candidate degree;
-#: the leave-one-out error of a fit with fewer points is not informative
+#: the smallest number of points per term of the basis of a candidate degree,
+#: below which the leave-one-out error of a fit is not informative; the
+#: `POINTS_PER_TERM` of `sbmlsim_core.chaos`
 POINTS_PER_TERM: float = 2.0
-
-#: the relative tolerance of the rank of a design matrix, below which a
-#: candidate degree is not fitted
-RANK_TOLERANCE: float = 1e-10
 
 #: the truncations `choose_truncation` tries, in order: the exponent of the
 #: hyperbolic truncation and the cap on the number of inputs of a term. The
@@ -111,6 +114,11 @@ TRUNCATIONS: tuple[tuple[float, int | None], ...] = (
     (0.5, 2),
     (1.0, 1),
 )
+
+
+def _chaos() -> ModuleType:
+    """Get the chaos expansion of sbmlsim-core, the module `sbmlsim_core.chaos`."""
+    return importlib.import_module(f"{import_core().__name__}.chaos")
 
 
 def expansion(
@@ -135,35 +143,7 @@ def expansion(
         ValueError: if the arguments are out of range or the basis is larger
             than `MAX_TERMS`.
     """
-    if d < 1:
-        raise ValueError(f"The basis needs at least one input, not {d}.")
-    if degree < 0:
-        raise ValueError(f"The degree must not be negative, not {degree}.")
-    if not 0.0 < q <= 1.0:
-        raise ValueError(f"The hyperbolic truncation q must be in (0, 1], not {q}.")
-    if max_interaction is not None and max_interaction < 1:
-        raise ValueError(
-            f"The interaction order must be at least 1, not {max_interaction}."
-        )
-    rows: list[np.ndarray] = []
-    for total in range(degree + 1):
-        for combination in itertools.combinations_with_replacement(range(d), total):
-            alpha = np.bincount(combination, minlength=d)
-            inputs = int(np.count_nonzero(alpha))
-            if max_interaction is not None and inputs > max_interaction:
-                continue
-            if q < 1.0 and total > 1:
-                norm = float(np.sum(alpha.astype(float) ** q) ** (1.0 / q))
-                if norm > degree * (1.0 + 1e-12):
-                    continue
-            rows.append(alpha)
-            if len(rows) > MAX_TERMS:
-                raise ValueError(
-                    f"The basis of the degree {degree} over {d} inputs has more than "
-                    f"{MAX_TERMS} terms; lower the degree, lower q or cap "
-                    f"max_interaction."
-                )
-    return np.asarray(rows, dtype=int)
+    return _chaos().expansion(d, degree, q=q, max_interaction=max_interaction)
 
 
 def choose_truncation(d: int, n: int, degree: int) -> tuple[float, int | None]:
@@ -216,35 +196,11 @@ def choose_truncation(d: int, n: int, degree: int) -> tuple[float, int | None]:
     )
 
 
-def legendre_values(u: np.ndarray, max_degree: int) -> np.ndarray:
-    """Evaluate the orthonormal Legendre polynomials of the unit interval.
-
-    The polynomials are `sqrt(2k + 1) P_k(2u - 1)` of the Legendre
-    polynomials `P_k`, which are orthonormal on `[0, 1]` under the uniform
-    distribution, computed with their recurrence.
-
-    Args:
-        u: the points, a row per point and a column per input.
-        max_degree: the largest degree, not negative.
-
-    Returns:
-        The values over `(point, input, degree)`.
-    """
-    points = np.asarray(u, dtype=float)
-    t = 2.0 * points - 1.0
-    out = np.empty((*points.shape, max_degree + 1))
-    out[..., 0] = 1.0
-    if max_degree >= 1:
-        out[..., 1] = t
-    for k in range(1, max_degree):
-        out[..., k + 1] = ((2 * k + 1) * t * out[..., k] - k * out[..., k - 1]) / (
-            k + 1
-        )
-    return out * np.sqrt(2.0 * np.arange(max_degree + 1) + 1.0)
-
-
 def design_matrix(u: np.ndarray, multi_indices: np.ndarray) -> np.ndarray:
     """Evaluate the basis at the points.
+
+    The terms are products of the orthonormal shifted Legendre polynomials of
+    the unit interval, `sqrt(2k + 1) P_k(2u - 1)`.
 
     Args:
         u: the points, a row per point and a column per input.
@@ -257,20 +213,7 @@ def design_matrix(u: np.ndarray, multi_indices: np.ndarray) -> np.ndarray:
         ValueError: if the points and the multi-indices have different numbers
             of inputs.
     """
-    points = np.asarray(u, dtype=float)
-    indices = np.asarray(multi_indices, dtype=int)
-    if points.ndim != 2 or indices.ndim != 2:
-        raise ValueError("The points and the multi-indices are two-dimensional.")
-    if points.shape[1] != indices.shape[1]:
-        raise ValueError(
-            f"The points have {points.shape[1]} inputs, the multi-indices "
-            f"{indices.shape[1]}."
-        )
-    values = legendre_values(points, int(indices.max(initial=0)))
-    out = np.ones((points.shape[0], indices.shape[0]))
-    for i in range(points.shape[1]):
-        out *= values[:, i, :][:, indices[:, i]]
-    return out
+    return _chaos().design_matrix(u, multi_indices)
 
 
 def supported(n: int, terms: int) -> bool:
@@ -287,62 +230,14 @@ def supported(n: int, terms: int) -> bool:
     return n >= POINTS_PER_TERM * terms and n > terms + 1
 
 
-def _fit_least_squares(
-    q: np.ndarray, r: np.ndarray, z: np.ndarray, y: np.ndarray, terms: int
-) -> tuple[np.ndarray, np.ndarray] | None:
-    """Fit the first terms of a decomposed design matrix to every element.
-
-    The basis of a candidate degree is a prefix of the basis of the largest
-    one, and the thin QR of the first `terms` columns of a matrix is the first
-    `terms` columns of its `Q` and the leading block of its `R`, so one
-    decomposition serves every candidate.
-
-    Args:
-        q: the `Q` of the design matrix of the largest candidate.
-        r: its `R`.
-        z: `Q' y`, a row per term and a column per element.
-        y: the values, a row per point and a column per element.
-        terms: the terms of the candidate, the columns of the prefix.
-
-    Returns:
-        The coefficients over `(term, element)` and the corrected
-        leave-one-out error of every element, or `None` when the points do not
-        support the terms (too few points or a prefix without full rank).
-    """
-    n = q.shape[0]
-    if not supported(n, terms):
-        return None
-    block = r[:terms, :terms]
-    diagonal = np.abs(np.diag(block))
-    if diagonal.min(initial=np.inf) <= RANK_TOLERANCE * diagonal.max(initial=0.0):
-        return None
-    coefficients = solve_triangular(block, z[:terms])
-    # the leverages of the points, the diagonal of the hat matrix `Q Q'`
-    columns = q[:, :terms]
-    leverage = np.einsum("ij,ij->i", columns, columns)
-    residuals = y - columns @ z[:terms]
-    held = residuals / np.maximum(1.0 - leverage, np.finfo(float).eps)[:, None]
-    error = np.mean(held**2, axis=0)
-    variance = y.var(axis=0)
-    # the correction of the error of a fit of many terms, whose trace is about
-    # `p / n` for a basis which is orthonormal under the distribution
-    inverse = solve_triangular(block, np.eye(terms))
-    factor = (n / (n - terms)) * (1.0 + float(np.sum(inverse**2)))
-    return coefficients, np.divide(
-        factor * error,
-        variance,
-        out=np.full(error.shape, np.inf),
-        where=variance > 0.0,
-    )
-
-
 @dataclass(frozen=True)
 class PolynomialChaos:
     """A polynomial chaos expansion of the elements of an output.
 
     The expansion of every element shares the basis `multi_indices`, in which
     the coefficients of the terms above the degree of an element are zero, so
-    `coefficients` is one array whatever the degrees are.
+    `coefficients` is one array whatever the degrees are. The indices and the
+    moments are the ones sbmlsim-core reads off the coefficients of its fit.
 
     Attributes:
         parameters: the inputs, in the order of the columns of the
@@ -352,6 +247,9 @@ class PolynomialChaos:
         loo: the corrected leave-one-out error of every element, the share of
             the variance of its values the expansion does not predict.
         degree: the total degree of the basis of every element.
+        indices: the indices and moments of the fit of sbmlsim-core,
+            `first_order`, `total_order`, `second_order`, `mean` and
+            `variance`.
     """
 
     parameters: tuple[str, ...]
@@ -359,6 +257,27 @@ class PolynomialChaos:
     coefficients: np.ndarray
     loo: np.ndarray
     degree: np.ndarray
+    indices: Mapping[str, np.ndarray] = field(repr=False, compare=False)
+
+    @staticmethod
+    def of(fit: Mapping[str, Any]) -> PolynomialChaos:
+        """Get the expansion of a fit of `sbmlsim_core.chaos.fit`.
+
+        Args:
+            fit: the answer of the fit.
+
+        Returns:
+            The expansion.
+        """
+        keys = ("first_order", "total_order", "second_order", "mean", "variance")
+        return PolynomialChaos(
+            parameters=tuple(str(p) for p in fit["parameters"]),
+            multi_indices=np.asarray(fit["multi_indices"]),
+            coefficients=np.asarray(fit["coefficients"], dtype=float),
+            loo=np.asarray(fit["loo"], dtype=float),
+            degree=np.asarray(fit["degree"]),
+            indices={key: np.asarray(fit[key], dtype=float) for key in keys},
+        )
 
     @property
     def d(self) -> int:
@@ -368,42 +287,28 @@ class PolynomialChaos:
     @property
     def mean(self) -> np.ndarray:
         """Get the mean of every element, the coefficient of the constant term."""
-        return np.asarray(self.coefficients[0], dtype=float)
+        return self.indices["mean"].copy()
 
     @property
     def variance(self) -> np.ndarray:
         """Get the variance of every element, the squares of the other coefficients."""
-        return np.sum(self.coefficients[1:] ** 2, axis=0)
-
-    def _shares(self, mask: np.ndarray) -> np.ndarray:
-        """Get the share of the variance of the terms of a mask, 0 without variance.
-
-        Args:
-            mask: a row per input and a column per term.
-
-        Returns:
-            The shares over `(input, element)`.
-        """
-        squares = self.coefficients**2
-        squares[0] = 0.0
-        numerator = mask.astype(float) @ squares
-        variance = self.variance
-        return np.divide(
-            numerator,
-            variance,
-            out=np.zeros_like(numerator),
-            where=variance > 0.0,
-        )
+        return self.indices["variance"].copy()
 
     def first_order(self) -> np.ndarray:
-        """Get the first order index of every input, over `(input, element)`."""
-        reads = self.multi_indices > 0
-        alone = reads & (np.count_nonzero(reads, axis=1) == 1)[:, None]
-        return self._shares(alone.T)
+        """Get the first order index of every input, over `(input, element)`.
+
+        The share of the variance of the terms of the input alone, 0 of an
+        element without variance.
+        """
+        return self.indices["first_order"].copy()
 
     def total_order(self) -> np.ndarray:
-        """Get the total index of every input, over `(input, element)`."""
-        return self._shares((self.multi_indices > 0).T)
+        """Get the total index of every input, over `(input, element)`.
+
+        The share of the variance of every term which reads the input, 0 of an
+        element without variance.
+        """
+        return self.indices["total_order"].copy()
 
     def second_order(self) -> np.ndarray:
         """Get the interaction of every pair of inputs.
@@ -413,23 +318,7 @@ class PolynomialChaos:
             `NaN` on and below the diagonal, as the second order indices of a
             Sobol analysis.
         """
-        reads = self.multi_indices > 0
-        pairs = np.flatnonzero(np.count_nonzero(reads, axis=1) == 2)
-        out = np.full((self.d, self.d, self.coefficients.shape[1]), np.nan)
-        rows, columns = np.triu_indices(self.d, k=1)
-        out[rows, columns] = 0.0
-        squares = self.coefficients**2
-        variance = self.variance
-        for term in pairs:
-            i, j = np.flatnonzero(reads[term])
-            out[i, j] += squares[term]
-        out[rows, columns] = np.divide(
-            out[rows, columns],
-            variance,
-            out=np.zeros_like(out[rows, columns]),
-            where=variance > 0.0,
-        )
-        return out
+        return self.indices["second_order"].copy()
 
     def predict(self, u: np.ndarray) -> np.ndarray:
         """Evaluate the expansion of every element at points of the unit cube.
@@ -440,145 +329,7 @@ class PolynomialChaos:
         Returns:
             The values, a row per point and a column per element.
         """
-        return design_matrix(u, self.multi_indices) @ self.coefficients
-
-
-@dataclass(frozen=True)
-class _Decomposition:
-    """The design matrix of a basis on a sample, decomposed once.
-
-    The decomposition depends on the points and the basis alone, never on the
-    values, so every output of one sample is fitted with the same one: `pce`
-    builds it once and fits every observable of a scan with it, where the
-    design matrix and its QR are the largest part of the work.
-    """
-
-    names: tuple[str, ...]
-    """The names of the inputs."""
-    multi_indices: np.ndarray
-    """The multi-indices of the basis, a row per term."""
-    counts: tuple[int, ...]
-    """The terms of the basis of every candidate degree `1..degree`."""
-    q_matrix: np.ndarray
-    """The `Q` of the design matrix of the largest supported candidate."""
-    r_matrix: np.ndarray
-    """Its `R`."""
-
-    @staticmethod
-    def of(
-        u: np.ndarray,
-        *,
-        degree: int = 5,
-        q: float = 1.0,
-        max_interaction: int | None = None,
-        parameters: Sequence[str] | None = None,
-    ) -> _Decomposition:
-        """Decompose the design matrix of a basis on the points.
-
-        Args:
-            u: the points of the unit cube, a row per point and a column per
-                input.
-            degree: the largest total degree of the basis.
-            q: the exponent of the hyperbolic truncation, see `expansion`.
-            max_interaction: the largest number of inputs of a term.
-            parameters: the names of the inputs, `x0..xd-1` by default.
-
-        Returns:
-            The decomposition.
-
-        Raises:
-            ValueError: if the points or the degree are out of shape, or no
-                candidate degree is supported by the points.
-        """
-        points = np.asarray(u, dtype=float)
-        if points.ndim != 2:
-            raise ValueError("The points and the values are two-dimensional.")
-        if degree < 1:
-            raise ValueError(f"The degree of an expansion is at least 1, not {degree}.")
-        d = points.shape[1]
-        names = (
-            tuple(parameters)
-            if parameters is not None
-            else tuple(f"x{k}" for k in range(d))
-        )
-        if len(names) != d:
-            raise ValueError(
-                f"The points have {d} inputs, the parameters are {list(names)}."
-            )
-        multi_indices = expansion(d, degree, q=q, max_interaction=max_interaction)
-        totals = multi_indices.sum(axis=1)
-        n = points.shape[0]
-        counts = tuple(
-            int(np.count_nonzero(totals <= candidate))
-            for candidate in range(1, degree + 1)
-        )
-        # one decomposition for every candidate degree, of the largest basis the
-        # points support: the candidates after it are refused by the same budget
-        largest = max((terms for terms in counts if supported(n, terms)), default=0)
-        if largest == 0:
-            raise ValueError(
-                f"No degree of the basis is supported by {n} points: a basis needs "
-                f"{POINTS_PER_TERM} points per term. Add points, lower the degree, "
-                f"lower q or cap max_interaction."
-            )
-        x = design_matrix(points, multi_indices[:largest])
-        q_matrix, r_matrix = np.linalg.qr(x)
-        return _Decomposition(
-            names=names,
-            multi_indices=multi_indices,
-            counts=counts,
-            q_matrix=q_matrix,
-            r_matrix=r_matrix,
-        )
-
-    def fit(self, y: np.ndarray) -> PolynomialChaos:
-        """Fit every element of an output with this decomposition.
-
-        Args:
-            y: the values, a row per point and a column per element.
-
-        Returns:
-            The expansion.
-
-        Raises:
-            ValueError: if the values do not match the points.
-        """
-        values = np.asarray(y, dtype=float)
-        n = self.q_matrix.shape[0]
-        if values.ndim != 2:
-            raise ValueError("The points and the values are two-dimensional.")
-        if values.shape[0] != n:
-            raise ValueError(f"The points have {n} rows, the values {values.shape[0]}.")
-        elements = values.shape[1]
-        z = self.q_matrix.T @ values
-        coefficients = np.zeros((self.multi_indices.shape[0], elements))
-        loo = np.full(elements, np.inf)
-        chosen = np.zeros(elements, dtype=int)
-        for candidate, terms in enumerate(self.counts, start=1):
-            fit = _fit_least_squares(self.q_matrix, self.r_matrix, z, values, terms)
-            if fit is None:
-                break
-            found, error = fit
-            better = error < loo
-            if not better.any():
-                continue
-            coefficients[:, better] = 0.0
-            coefficients[:terms, better] = found[:, better]
-            loo[better] = error[better]
-            chosen[better] = candidate
-        if not np.isfinite(loo).any():
-            raise ValueError(
-                f"No degree of the basis is supported by {n} points: a basis needs "
-                f"{POINTS_PER_TERM} points per term. Add points, lower the degree, "
-                f"lower q or cap max_interaction."
-            )
-        return PolynomialChaos(
-            parameters=self.names,
-            multi_indices=self.multi_indices,
-            coefficients=coefficients,
-            loo=loo,
-            degree=chosen,
-        )
+        return _chaos().predict(u, self.multi_indices, self.coefficients)
 
 
 def fit_chaos(
@@ -595,7 +346,11 @@ def fit_chaos(
     The candidate degrees are `1..degree`; every element keeps the one of the
     smallest corrected leave-one-out error, the bases of the candidates being
     the prefixes of the basis of `degree`, which are ordered by their total
-    degree.
+    degree, so one QR decomposition of the design matrix of the largest
+    candidate the points support serves every candidate and every element.
+    The fit is the one of sbmlsim-core (`sbmlsim_core.chaos.fit`, a QR of
+    Householder), whose coefficients agree with the ones of the QR of LAPACK
+    to its rounding and are the same bits on every platform.
 
     Args:
         u: the points of the unit cube, a row per point and a column per input.
@@ -613,9 +368,16 @@ def fit_chaos(
             degree is supported by the points (`POINTS_PER_TERM` points per
             term of its basis).
     """
-    return _Decomposition.of(
-        u, degree=degree, q=q, max_interaction=max_interaction, parameters=parameters
-    ).fit(y)
+    return PolynomialChaos.of(
+        _chaos().fit(
+            u,
+            y,
+            degree=degree,
+            q=q,
+            max_interaction=max_interaction,
+            parameters=None if parameters is None else [str(p) for p in parameters],
+        )
+    )
 
 
 def pce(
@@ -678,9 +440,11 @@ def pce(
     units: dict[str, str] = {}
     failed = 0
     order = np.argsort(np.asarray(result.ds[dim].values))
-    # the points and the basis are those of every observable, so one
-    # decomposition of the design matrix fits them all
-    basis: _Decomposition | None = None
+    # the points and the basis are those of every observable, so the elements
+    # of every observable are fitted together, on one decomposition of the
+    # design matrix: the expansions of the elements do not depend on each other
+    fitted: list[tuple[dict[str, np.ndarray], np.ndarray, np.ndarray]] = []
+    shapes: list[tuple[str, list[str], tuple[int, ...]]] = []
     for name in _observables(result, observables):
         values, others = _moved(result, name, dim)
         flat = values[order].reshape(values.shape[0], -1)
@@ -688,46 +452,58 @@ def pce(
             key: np.full((d, flat.shape[1]), np.nan) for key in ("S1", "ST")
         }
         out.update({key: np.full((d, d, flat.shape[1]), np.nan) for key in pairs})
-        quality: dict[str, np.ndarray] = {
-            key: np.full(flat.shape[1], np.nan)
-            for key in ("loo", "degree", "mean", "sd")
-        }
+        out.update(
+            {
+                key: np.full(flat.shape[1], np.nan)
+                for key in ("loo", "degree", "mean", "sd")
+            }
+        )
         usable, varying = _elements(flat, tolerance)
         failed += int(flat.shape[1] - usable.size)
         constant = usable[~varying]
-        for key in out:
+        for key in ("S1", "ST", *pairs, "loo", "sd"):
             out[key][..., constant] = 0.0
-        quality["loo"][constant] = 0.0
-        quality["degree"][constant] = 0
-        quality["sd"][constant] = 0.0
-        quality["mean"][constant] = flat[0, constant]
+        out["degree"][constant] = 0
+        out["mean"][constant] = flat[0, constant]
         estimated = usable[varying]
-        if estimated.size:
-            if basis is None:
-                basis = _Decomposition.of(
-                    cube,
-                    degree=degree,
-                    q=q,
-                    max_interaction=max_interaction,
-                    parameters=parameters,
-                )
-            chaos = basis.fit(flat[:, estimated])
-            out["S1"][..., estimated] = chaos.first_order()
-            out["ST"][..., estimated] = chaos.total_order()
-            if pairs:
-                out["S2"][..., estimated] = chaos.second_order()
-            quality["loo"][estimated] = chaos.loo
-            quality["degree"][estimated] = chaos.degree
-            quality["mean"][estimated] = chaos.mean
-            quality["sd"][estimated] = np.sqrt(chaos.variance)
+        fitted.append((out, estimated, flat[:, estimated]))
+        shapes.append((name, others, values.shape[1:]))
+    columns = [block for _, _, block in fitted]
+    if sum(block.shape[1] for block in columns):
+        chaos = fit_chaos(
+            cube,
+            np.concatenate(columns, axis=1),
+            degree=degree,
+            q=q,
+            max_interaction=max_interaction,
+            parameters=parameters,
+        )
+        found = {
+            "S1": chaos.first_order(),
+            "ST": chaos.total_order(),
+            "loo": chaos.loo,
+            "degree": chaos.degree,
+            "mean": chaos.mean,
+            "sd": np.sqrt(chaos.variance),
+        }
+        if pairs:
+            found["S2"] = chaos.second_order()
+        start = 0
+        for out, estimated, block in fitted:
+            part = slice(start, start + block.shape[1])
+            start = part.stop
+            for key, array in found.items():
+                out[key][..., estimated] = array[..., part]
+    for (name, others, shape), (out, _, _) in zip(shapes, fitted, strict=True):
         unit = result.units.get(name, "")
-        for key, array in out.items():
+        for key in ("S1", "ST", *pairs):
             lead = [PARAMETER, PARAMETER_2] if key in pairs else [PARAMETER]
-            shape = array.shape[: len(lead)] + values.shape[1:]
-            indices[f"{name}.{key}"] = ([*lead, *others], array.reshape(shape))
+            array = out[key]
+            reshaped = array.reshape(array.shape[: len(lead)] + shape)
+            indices[f"{name}.{key}"] = ([*lead, *others], reshaped)
             units[f"{name}.{key}"] = "dimensionless"
-        for key, array in quality.items():
-            indices[f"{name}.{key}"] = (others, array.reshape(values.shape[1:]))
+        for key in ("loo", "degree", "mean", "sd"):
+            indices[f"{name}.{key}"] = (others, out[key].reshape(shape))
             units[f"{name}.{key}"] = unit if key in ("mean", "sd") else "dimensionless"
     _warn_failed(failed)
     options = {

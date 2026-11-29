@@ -1912,12 +1912,7 @@ def _unit_points(d: int, n: int, seed: int) -> np.ndarray:
 
 def _chaos_cases() -> list[dict[str, Any]]:
     """Get the cases of the chaos expansion."""
-    from sbmlsim.sensitivity.chaos import (
-        _Decomposition,
-        _fit_least_squares,
-        expansion,
-        fit_chaos,
-    )
+    from sbmlsim.sensitivity.chaos import _chaos, expansion, fit_chaos
 
     cases: list[dict[str, Any]] = []
     for d, degree, q, cap in (
@@ -1946,28 +1941,15 @@ def _chaos_cases() -> list[dict[str, Any]]:
 
         def run() -> dict[str, Any]:
             chaos = fit_chaos(u, y, **kwargs)
-            basis = _Decomposition.of(
-                u,
-                degree=kwargs.get("degree", 5),
-                q=kwargs.get("q", 1.0),
-                max_interaction=kwargs.get("max_interaction"),
-            )
-            values = np.asarray(y, dtype=float)
-            z = basis.q_matrix.T @ values
-            candidates = []
-            for terms in basis.counts:
-                fit = _fit_least_squares(
-                    basis.q_matrix, basis.r_matrix, z, values, terms
-                )
-                if fit is None:
-                    break
-                candidates.append(fit[1])
-            errors = np.asarray(candidates)
+            # the corrected leave-one-out error of every candidate and the terms
+            # of their bases, which the fit of sbmlsim-core reports
+            fitted = _chaos().fit(u, y, **kwargs)
+            errors = np.asarray(fitted["candidate_loo"])
             _check_margins(name, errors)
             probe = _unit_points(u.shape[1], 5, seed=99)
             return {
                 "multi_indices": chaos.multi_indices.tolist(),
-                "counts": list(basis.counts),
+                "counts": [int(c) for c in fitted["counts"]],
                 "degree": chaos.degree.tolist(),
                 "loo": hexs(chaos.loo),
                 "candidate_loo": hexs(errors),
