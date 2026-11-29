@@ -266,6 +266,35 @@ def is_intravenous(key: str, fit_mapping: Any) -> bool:
     return fit_mapping.metadata.route == Route.IV
 
 
+def _urine_at_change(mappings: list[str]) -> Callable[[Path], Any]:
+    """The urine of `tests.fit.test_data_at_change` with the mappings of a case."""
+
+    def build(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+        from tests.fit.test_data_at_change import _problem
+
+        problem = _problem(mappings, path)
+        return problem, problem.settings_initialized
+
+    return build
+
+
+def _urine_noise(mappings: list[str]) -> Callable[[Path], Any]:
+    """The urine of `tests.fit.test_data_at_change` fitted with its likelihood."""
+
+    def build(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+        from sbmlsim.fit.options import ObjectiveType
+        from tests.fit.test_data_at_change import _problem
+
+        problem = _problem(mappings, path)
+        settings = replace(
+            problem.settings_initialized, objective=ObjectiveType.LIKELIHOOD
+        )
+        problem.initialize(settings)
+        return problem, settings
+
+    return build
+
+
 def _toy(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
@@ -774,6 +803,39 @@ CASES: Final[tuple[Case, ...]] = (
         "version of the oral and one of the intravenous data, parameters which write "
         "their target in the simulations of a part of the data",
         _versioned,
+    ),
+    Case(
+        "gap_kept_change_times",
+        "a group which keeps the explicit output times of its simulation, a grid "
+        "without the time of the reset of the urine at 24 h, with a timecourse "
+        "and a value per simulation of the run",
+        _urine_at_change(["fm_coarse", "fm_coarse_late", "fm_coarse_max"]),
+    ),
+    Case(
+        "gap_kept_value_per_simulation",
+        "timecourses which read a value per simulation of the run, the urine over "
+        "its maximum, by the observable and by the reduction in the formula, on the "
+        "steps of the integrator",
+        _urine_at_change(["fm_ratio", "fm_share"]),
+    ),
+    Case(
+        "gap_kept_value_per_simulation_coarse",
+        "the timecourses which read a value per simulation on a grid without the "
+        "time of the reset",
+        _urine_at_change(["fm_coarse_ratio", "fm_coarse_share"]),
+    ),
+    Case(
+        "gap_kept_observable_model",
+        "an observable model and noise models of the state at a change in a group "
+        "which keeps the output of its simulation for the maximum of the urine",
+        _urine_at_change(["fm_model", "fm_noise", "fm_depot_noise", "fm_urine_max"]),
+    ),
+    Case(
+        "gap_kept_noise_model",
+        "the likelihood of noise models of the state at a change, columns of the "
+        "simulation, in a group which keeps the output of its simulation for the "
+        "maximum of the urine",
+        _urine_noise(["fm_noise", "fm_depot_noise", "fm_urine_max"]),
     ),
     Case(
         "hctz_iv",
@@ -1975,8 +2037,8 @@ def _compare_fits(
 #: the oracles of the ridge of `hctz_pk`, copies of the ones of sbmlsim-core
 #: (`crates/fitproblem/tests/data/hctz_pk_second_start.json` and
 #: `testdata/fit/analyses/hctz_pk_profile_nudged.json`): scipy's runs of the
-#: second start of `lsq_linear` and `lsq_soft_l1` and the profiles of
-#: `KI__HCTZEX_k` from the start and the parameter set moved by small offsets
+#: second start of `lsq_linear`, `lsq_soft_l1` and `lsq_arctan` and the profiles
+#: of `KI__HCTZEX_k` from the start and the parameter set moved by small offsets
 RIDGE_DIR: Final = FIXTURES / "ridge"
 
 
