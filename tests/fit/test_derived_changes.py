@@ -67,7 +67,9 @@ def test_an_external_parameter_writes_no_change_and_the_hook_reads_it(
     """The prediction with the factor is the prediction with the scaled entity."""
     scaling = Scaling()
     problem = _problem(definition_hctz_iv, [_factor(2.0)], hybridizations=[scaling])
-    problem.initialize(fit_settings)
+    # on the linear scale, so the factor of the point is `2` exactly, see below
+    linear = replace(fit_settings, parameter_scale=ParameterScaleType.LINEAR)
+    problem.initialize(linear)
     assert problem.pids == [FACTOR]
     assert problem.parameter_mapping_initialized.changes_for(0, [1.0]) == {}
     nominal = problem.models[0].loaded_value(TARGET)
@@ -84,7 +86,10 @@ def test_an_external_parameter_writes_no_change_and_the_hook_reads_it(
         definition_hctz_iv,
         [FitParameter(TARGET, 2.0 * nominal, 1e-10, 1.0, unit="1/ml")],
     )
-    plain.initialize(fit_settings)
+    # on the linear scale, so the value of the parameter is `2 * nominal` as the
+    # hook computes it, which the logarithm of the search space moves in its
+    # last bit (the evaluation is the one of the point of the search space)
+    plain.initialize(linear)
     expected = plain.predictions(np.array([2.0 * nominal]))
     for k, values in predictions.items():
         np.testing.assert_allclose(values, expected[k], rtol=1e-10)
@@ -342,6 +347,30 @@ def test_a_change_of_the_simulation_has_precedence_over_the_model(
     for k, dose in ((0, 1.0), (1, 35.0)):
         value = Q(dose, "mg").to(model.uinfo["IVDOSE_hctz"]).magnitude
         changes = _preinit(problem, k, np.array([1e-4]))
+        assert changes["Ka_dis_hctz"] == pytest.approx(value * nominal)
+
+
+def test_a_value_of_the_fit_has_precedence_over_a_change_of_the_simulation(
+    definition_hctz_iv: FitDefinition, fit_settings: FitSettings
+) -> None:
+    """The hook reads the fitted dose, not the dose the simulation sets.
+
+    The simulations of the iv data set `IVDOSE_hctz` before their
+    initialization (1 and 35 mg); a parameter of the fit which writes it wins
+    over them, as the values of the fit won over the changes of the plan in
+    sbmlsim 0.57.
+    """
+    problem = _problem(
+        definition_hctz_iv,
+        [FitParameter("IVDOSE_hctz", 2.0, 0.1, 100.0, unit="mg")],
+        hybridizations=[Scaling(target="Ka_dis_hctz", factor="IVDOSE_hctz")],
+    )
+    problem.initialize(fit_settings)
+    model = problem.models[0]
+    nominal = model.loaded_value("Ka_dis_hctz")
+    value = Q(2.0, "mg").to(model.uinfo["IVDOSE_hctz"]).magnitude
+    for k in (0, 1):
+        changes = _preinit(problem, k, np.array([2.0]))
         assert changes["Ka_dis_hctz"] == pytest.approx(value * nominal)
 
 

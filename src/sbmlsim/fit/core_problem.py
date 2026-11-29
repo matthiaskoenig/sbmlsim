@@ -26,7 +26,12 @@ from typing import TYPE_CHECKING, Any
 from sbmlsim import cgroup, parallel
 from sbmlsim.engine import core_module
 from sbmlsim.fit.derived import derived_values
-from sbmlsim.fit.problem_contract import fit_problem, model_ids, models_of
+from sbmlsim.fit.problem_contract import (
+    fit_problem,
+    group_customs,
+    model_ids,
+    models_of,
+)
 from sbmlsim.simulation.observables import Custom
 from sbmlsim.simulator.scan_core import observer
 
@@ -222,31 +227,15 @@ def observe_of(problem: OptimizationProblem) -> Host | None:
     """Get the `observe` of the `Custom` observables of a problem, `None` without one.
 
     The functions of the observables of the experiments of the problem by
-    their ids, answered as the observables of a scan of the engine are, see
+    their ids in the document (`sbmlsim.fit.problem_contract.group_customs`,
+    an id which two experiments define differently an id of every group),
+    answered as the observables of a scan of the engine are, see
     `sbmlsim.simulator.scan_core.observer`.
-
-    Raises:
-        ValueError: if two experiments of the problem define a `Custom`
-            observable of one id differently.
     """
     customs: dict[str, Custom] = {}
-    runner = problem.runner_initialized
-    for group in problem.mapping_groups:
-        k0 = group[0]
-        experiment = runner.experiments[problem.experiment_keys[k0]]
-        observed = [problem.yid_observable[k] for k in group if problem._observed[k]]
-        if not observed:
-            continue
-        for observable in experiment._needed_observables(observed):
-            if not isinstance(observable, Custom):
-                continue
-            known = customs.setdefault(observable.id, observable)
-            if known.to_dict() != observable.to_dict():
-                raise ValueError(
-                    f"'{problem.opid}': the experiments define the Custom "
-                    f"observable '{observable.id}' differently, which the engine "
-                    f"asks for by its id."
-                )
+    for of_group in group_customs(problem):
+        for custom in of_group.values():
+            customs.setdefault(custom.id, custom)
     return observer(list(customs.values()))
 
 

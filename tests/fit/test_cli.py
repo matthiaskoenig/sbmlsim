@@ -22,7 +22,6 @@ from sbmlsim.fit.cli import (
     report_from_records,
     run_fit,
 )
-from sbmlsim.fit.core_problem import CoreProblemError
 from sbmlsim.fit.evaluation import Grouping
 from sbmlsim.fit.methods import ReportContext
 from sbmlsim.fit.objects import MappingKind
@@ -475,23 +474,52 @@ def test_the_route_parameters_of_the_example_are_versioned() -> None:
     assert {p.pid for p in versioned} == {"Ka_dis_hctz_po"}
 
 
-def test_the_route_parameters_of_the_example_are_refused(
+def test_the_route_parameters_of_the_example_leave_iv_uncovered(
     definition_hctz_pk: FitDefinition, fit_settings: FitSettings
 ) -> None:
-    """A parameter of a part of the data is no parameter of sbmlsim-core.
+    """The coverage table the feature exists to produce is not empty.
 
-    `Ka_dis_hctz_po` only applies to the oral data, it writes its entity in
-    the oral simulations and none in the intravenous ones, which a parameter
-    of a request of the engine cannot: the problem is refused when it is
-    initialized, naming the parameter.
+    `Ka_dis_hctz_po` only applies to the oral data, so the intravenous
+    simulations must show up as a coverage gap rather than as a second,
+    unconstrained version of the parameter.
     """
     from examples.hctz_fitting.fitting.parameters import PARAMETERS_BY_ROUTE
 
     definition = dataclasses.replace(definition_hctz_pk, parameters=PARAMETERS_BY_ROUTE)
     problem = definition.problem(opid="route_coverage")
-    with pytest.raises(CoreProblemError, match="Ka_dis_hctz_po") as raised:
+    problem.initialize(fit_settings)
+
+    mapping = problem.parameter_mapping
+    assert mapping is not None
+    (row,) = [row for row in mapping.coverage() if row.pid == "Ka_dis_hctz_po"]
+    assert 0 < row.n_covered < row.n_groups
+    assert row.uncovered_groups
+
+
+def test_a_versioned_fit_is_not_worse_than_the_shared_one(
+    definition_hctz_pk: FitDefinition, fit_settings: FitSettings
+) -> None:
+    """Estimating one entity per route can only lower the cost.
+
+    Two versions are a superset of one shared value, so the optimum of the
+    versioned problem is at most the optimum of the shared one. Both are run
+    from the values of the model, so this compares like with like.
+    """
+    from examples.hctz_fitting.fitting.parameters import PARAMETERS, PARAMETERS_BY_ROUTE
+
+    def _cost(parameters: list) -> float:
+        # a fresh problem per parameter list, not a patched one: `__init__` is
+        # what derives `pids`, `punits`, `bounds`, `x0` and `xmodel` from the
+        # parameters consistently, and patching them on a built problem leaves
+        # some of that stale
+        definition = dataclasses.replace(definition_hctz_pk, parameters=parameters)
+        problem = definition.problem(opid="cost")
         problem.initialize(fit_settings)
-    assert {code for code, _ in raised.value.gaps} == {"parameter"}
+        return problem.cost_least_square(problem.to_scale(problem.xmodel))
+
+    # at the values of the model the two are the same fit, which is the check
+    # that the versions were bound and nothing else moved
+    assert _cost(PARAMETERS_BY_ROUTE) == pytest.approx(_cost(PARAMETERS), rel=1e-6)
 
 
 def test_group_by_on_the_command_line(

@@ -12,7 +12,6 @@ from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import FitDefinition
-from sbmlsim.fit.core_problem import CoreProblemError
 from sbmlsim.fit.objects import FitParameter, MappingKind
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
@@ -413,16 +412,27 @@ def test_a_selector_without_its_own_target_is_refused(
         to_petab(problem, tmp_path, settings=fit_settings)
 
 
-def test_a_versioned_parameter_is_no_problem_of_sbmlsim_core(
+def test_the_round_trip_keeps_a_versioned_parameter(
     tmp_path: Path,
     definition_hctz_pk: FitDefinition,
     fit_settings: FitSettings,
 ) -> None:
-    """A version of a part of the data is refused when the problem is initialized.
+    """A version survives being written and read, as a set of ids.
 
-    `Ka_iv` writes `Ka_dis_hctz` in the intravenous simulations and nothing in
-    the oral ones, which no parameter of a request of sbmlsim-core does, so
-    the problem is refused and has no PEtab problem either.
+    A selector is a callable and cannot be written to a TSV, so PEtab stores
+    the resolution. The parameter which comes back selects the same mappings
+    by their id, which is the same fit.
+
+    `is_intravenous` selects only training data of one route, none of it
+    shares a simulation with an outlier: a simulation whose mappings are of
+    several kinds is written as one PEtab experiment per kind, because
+    `select_mapping_collections` gives an experiment one `FitMappingCollection`
+    per kind it holds and `PetabExporter._add_experiments` writes one PEtab
+    experiment per collection (see the `experiment-split` gap). A selector
+    reaching across such a split would count more covered simulation groups
+    after the round trip than before, which is that unrelated gap and not a
+    versioning concern; the binding itself is unaffected by the split, since
+    every experiment it produces carries the same version.
     """
     definition = dataclasses.replace(
         definition_hctz_pk,
@@ -439,8 +449,28 @@ def test_a_versioned_parameter_is_no_problem_of_sbmlsim_core(
         ],
     )
     problem = definition.problem(opid="hctz_pk_versioned_rt")
-    with pytest.raises(CoreProblemError, match="Ka_iv"):
-        problem.initialize(fit_settings)
+    problem.initialize(fit_settings)
+    to_petab(problem, tmp_path, settings=fit_settings)
+
+    read_problem, settings = from_petab(tmp_path / "problem.yaml", opid="read")
+    read_problem.initialize(settings)
+
+    (parameter,) = read_problem.parameters
+    assert parameter.pid == "Ka_iv"
+    assert parameter.target_id == "Ka_dis_hctz"
+    assert parameter.is_versioned
+
+    # the same simulations are covered as before
+    before = problem.parameter_mapping_initialized.coverage()[0]
+    after = read_problem.parameter_mapping_initialized.coverage()[0]
+    assert after.n_covered == before.n_covered
+
+    # and it is the same fit: the cost of the model values agrees
+    x_before = problem.to_scale(problem.xmodel)
+    x_after = read_problem.to_scale(read_problem.xmodel)
+    assert read_problem.cost_least_square(x_after) == pytest.approx(
+        problem.cost_least_square(x_before), rel=1e-4
+    )
 
 
 def test_a_condition_of_a_formula_is_a_formula(petab_dir: Path) -> None:

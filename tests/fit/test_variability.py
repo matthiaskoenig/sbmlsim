@@ -42,7 +42,7 @@ DECAY = """
 model decay
   compartment C = 1;
   species A in C;
-  a0 = 2; k = 0.5; kx = 1; kz = 1
+  a0 = 1; k = 0.5; kx = 1; kz = 1
   A = a0
   J: A -> ; k*kx*kz*A
 end
@@ -71,11 +71,7 @@ def _write_worker_model() -> None:
 
 
 class DecayExperiment(SimulationExperiment):
-    """The decay of a study group with `a0 = 2`, the data of six subjects.
-
-    The initial amount is the one of the model, which a subject scales: a
-    value the simulation sets is no target sbmlsim-core scales.
-    """
+    """The decay of a study group with `a0 = 2`, the data of six subjects."""
 
     #: the count of the data points, `None` for individuals
     count: int | None = 6
@@ -98,7 +94,7 @@ class DecayExperiment(SimulationExperiment):
         return {
             "s": Simulation(
                 end=5,
-                preinit_changes={"kz": 1.0},
+                preinit_changes={"a0": 2.0},
                 changes=[Change(3, {"kz": "kz*1"})],
             )
         }
@@ -193,19 +189,23 @@ def problem(tmp_path: Path) -> OptimizationProblem:
 X = np.array([0.5])
 
 
-def test_a_subject_scales_a_fitted_parameter_and_a_value_of_the_model(
+def test_a_subject_scales_the_values_of_its_simulation(
     problem: OptimizationProblem,
 ) -> None:
-    """sbmlsim-core scales the target of a fitted parameter and of the model.
+    """A subject scales the value of the study group, a fitted parameter and the model.
 
-    A target which a simulation sets, before its initialization or at a change
-    by a formula, is refused, and so is a target the model does not have,
-    naming it.
+    `a0` is the value the simulation sets before its initialization, 2, which a
+    factor of 1.5 makes 3 (`Plan.scaled` of sbmlsim 0.57): the same prediction
+    as the simulation of a study group of 3. A target which the simulation sets
+    by a formula has no value to scale and is refused, and so is a target the
+    model does not have, naming them.
     """
     (typical,) = problem.predictions(X, [0]).values()
-    (scaled,) = problem.predictions(X, [0], factors={"k": 2.0, "kx": 3.0}).values()
-    assert np.all(np.isfinite(scaled))
-    assert not np.array_equal(scaled, typical)
+    (scaled,) = problem.predictions(X, [0], factors={"a0": 1.5}).values()
+    np.testing.assert_allclose(scaled, 1.5 * typical, rtol=1e-6)
+    (both,) = problem.predictions(X, [0], factors={"k": 2.0, "kx": 3.0}).values()
+    assert np.all(np.isfinite(both))
+    assert not np.array_equal(both, typical)
     with pytest.raises(ValueError, match="'kz'"):
         problem.predictions(X, [0], factors={"kz": 2.0})
     with pytest.raises(ValueError, match="'unknown'"):

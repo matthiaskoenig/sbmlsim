@@ -591,7 +591,8 @@ def test_gradient_of_a_failed_simulation_raises(
     """A step which the model cannot simulate is an error and not a `nan`.
 
     A failed simulation of sbmlsim-core has an infinite cost, which the
-    log-likelihood refuses, naming the parameters it failed at.
+    log-likelihood refuses, naming the mappings of the training data and the
+    parameters it failed at.
     """
     twin = likelihood._twin
 
@@ -607,6 +608,8 @@ def test_gradient_of_a_failed_simulation_raises(
     monkeypatch.setattr(likelihood, "_twin", failing)
     with pytest.raises(ValueError, match="failed") as excinfo:
         gradient(op_unit_noise)
+    k = op_unit_noise.training_indices[0]
+    assert op_unit_noise.mapping_keys[k] in str(excinfo.value)
     assert all(pid in str(excinfo.value) for pid in op_unit_noise.pids)
 
 
@@ -788,13 +791,16 @@ def test_the_gradient_of_the_fourth_order(op_unit_noise: OptimizationProblem) ->
     second = gradient(problem)
     fourth = gradient(problem, order=4)
     assert list(fourth.index) == problem.pids
-    # a difference of two log-likelihoods has the rounding error of their size,
-    # which is not relative to a small derivative
+    # the derivative of `Ka_dis_hctz` is seven orders below the one of
+    # `KI__HCTZEX_k` (on the ridge of the problem): a difference quotient of the
+    # log-likelihood has the error of the log-likelihood over the step, which
+    # is not relative to a small derivative, so it is compared within `1e-9` of
+    # the largest one (here `1.2e-6`; the two orders differ by `1.5e-7` there)
     np.testing.assert_allclose(
         fourth.to_numpy(),
         second.to_numpy(),
         rtol=1e-3,
-        atol=1e-6 * float(np.max(np.abs(second.to_numpy()))),
+        atol=1e-9 * float(np.max(np.abs(second.to_numpy()))),
     )
     with pytest.raises(ValueError, match=r"order of the difference is one of \(2, 4\)"):
         gradient(problem, order=3)

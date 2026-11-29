@@ -637,9 +637,11 @@ def log_likelihood(
 
     cost = float(core_call(problem.opid, lambda: twin.cost(x), twin))
     if not np.isfinite(cost):
+        mappings = [problem.mapping_keys[k] for k in problem.training_indices]
         raise ValueError(
-            f"'{problem.opid}': the simulation of the training data failed for "
-            f"the parameters '{pset.values}', so it has no log-likelihood."
+            f"'{problem.opid}': the simulation of the training data {mappings} "
+            f"failed for the parameters '{pset.values}', so it has no "
+            f"log-likelihood."
         )
     return -cost
 
@@ -1016,11 +1018,10 @@ def gradient(
     per fall back and call.
 
     A difference divides the error of a simulation by the step, so the
-    problem is initialized with `FitSettings` of tight tolerances and
-    `variable_step_size=False`: with a variable step size the data is
-    interpolated on the steps of the integrator, which differ between two
-    simulations, and the simulations of one problem differ by `1e-6` however
-    tight the tolerances are. The gradient logs a warning in this case.
+    problem is initialized with `FitSettings` of tight tolerances. A group
+    which keeps the output of its simulation reads the data on the steps of
+    the integrator, which differ between two simulations, so its simulations
+    differ by the tolerance of the integrator however small the step is.
 
     The error of the central difference of three points grows with the
     square of the step and the third derivative. The log-likelihood of a

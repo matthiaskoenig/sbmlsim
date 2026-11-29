@@ -2828,6 +2828,10 @@ class FitReport:
             data = res_data[pset.sid]
             color = self.color(pset)
             marker = self.set_marker(pset)
+            if not len(data["y_obs"][k]):
+                # sbmlsim-core draws no curve of the mapping, see
+                # `OptimizationProblem.residuals(complete_data=True)`
+                continue
             if scalar:
                 # the one simulated value, next to every row of the data
                 plot.curve(

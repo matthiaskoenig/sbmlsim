@@ -344,7 +344,11 @@ class FitSettings:
         loss_function: loss function applied to the squared residuals.
         weighting_curves: weighting of the curves (fit mappings).
         weighting_points: weighting of the data points within a curve.
-        variable_step_size: use a variable step size in the solver.
+        variable_step_size: kept with the settings of a fit and in its
+            records, no setting of the integrator: CVODE takes variable steps
+            and the output of a simulation is the one of its plan, the steps
+            of the integrator or the times of its data, as the executor of
+            roadrunner set it from the plan in sbmlsim 0.57.
         relative_tolerance: relative tolerance of the simulator.
         absolute_tolerance: absolute tolerance of the simulator, one per kind
             of state, see `sbmlsim.model.tolerances`; a float is the same for

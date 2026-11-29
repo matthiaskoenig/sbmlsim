@@ -43,6 +43,7 @@ from sbmlsim.simulator.plans import jsonable, with_host_units
 if TYPE_CHECKING:
     from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.model import SBMLModel
+    from sbmlsim.simulation.observables import Custom
 
 #: the name and the version of the contract
 CONTRACT: Final = "fitproblem/1"
@@ -53,6 +54,47 @@ SCALES: Final[dict[ParameterScaleType, str]] = {
     ParameterScaleType.LOG: "log",
     ParameterScaleType.LOG10: "log10",
 }
+
+
+def group_customs(problem: OptimizationProblem) -> list[dict[str, Custom]]:
+    """Get the `Custom` observables of every group, by their id in the experiment.
+
+    The `Custom` observables of the experiment of a group which its mappings
+    read, each with its id in the document: an id which two experiments of
+    the problem define differently is `<id>__<group>` in every group which
+    reads it, so the host answers every group with the function of its own
+    experiment, as sbmlsim 0.57 evaluated every group with its own
+    observables; any other keeps its id.
+
+    Returns:
+        Per group its `Custom` observables by their id in the experiment, each
+        carrying its id in the document.
+    """
+    from dataclasses import replace
+
+    from sbmlsim.simulation.observables import Custom
+
+    runner = problem.runner_initialized
+    of_groups: list[dict[str, Custom]] = []
+    for group in problem.mapping_groups:
+        k0 = group[0]
+        experiment = runner.experiments[problem.experiment_keys[k0]]
+        observed = [problem.yid_observable[k] for k in group if problem._observed[k]]
+        needed = experiment._needed_observables(observed) if observed else []
+        of_groups.append({o.id: o for o in needed if isinstance(o, Custom)})
+    definitions: dict[str, set[str]] = {}
+    for customs in of_groups:
+        for oid, custom in customs.items():
+            definitions.setdefault(oid, set()).add(repr(custom.to_dict()))
+    return [
+        {
+            oid: replace(custom, id=f"{oid}__{g}")
+            if len(definitions[oid]) > 1
+            else custom
+            for oid, custom in customs.items()
+        }
+        for g, customs in enumerate(of_groups)
+    ]
 
 
 def models_of(problem: OptimizationProblem) -> list[SBMLModel]:
@@ -210,7 +252,15 @@ def _group(problem: OptimizationProblem, group: int, model: str) -> dict[str, An
         if problem._observed[k] and y not in observed:
             observed.append(y)
     selections = sorted({s for k in mappings for s in problem.selections[k]})
-    keep = [*selections, *(y for y in observed if y not in selections)]
+    customs = group_customs(problem)[group]
+    keep = [
+        *selections,
+        *(
+            customs[y].id if y in customs else y
+            for y in observed
+            if y not in selections
+        ),
+    ]
     simulation = problem.simulations[k0]
     scan = problem.scans[k0]
     planned: Scan | Simulation = (
@@ -219,7 +269,10 @@ def _group(problem: OptimizationProblem, group: int, model: str) -> dict[str, An
     request = scan_request(
         problem.models[k0],
         planned,
-        experiment._needed_observables(observed) if observed else [],
+        [
+            customs.get(o.id, o)
+            for o in (experiment._needed_observables(observed) if observed else [])
+        ],
         keep=keep,
     )
     # the changes of the model are the defaults of the pre-initialization of
@@ -271,6 +324,13 @@ def _derived(problem: OptimizationProblem, group: int) -> dict[str, Any]:
     }
 
 
+def _y_id(problem: OptimizationProblem, k: int, group: int) -> str:
+    """Get the id of the observable of a mapping in the document, see `group_customs`."""
+    y = problem.yid_observable[k]
+    custom = group_customs(problem)[group].get(y) if problem._observed[k] else None
+    return y if custom is None else custom.id
+
+
 def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]:
     """Get a fit mapping of the document with its resolved data."""
     kind = problem.observation_kinds[k]
@@ -297,7 +357,7 @@ def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]
         "kind": problem.mapping_kinds[k].value,
         "observation": kind.value,
         "x": x,
-        "y": {"id": problem.yid_observable[k], "unit": problem.y_units[k]},
+        "y": {"id": _y_id(problem, k, group), "unit": problem.y_units[k]},
         "source": source,
         "observable_model": None
         if observable_model is None

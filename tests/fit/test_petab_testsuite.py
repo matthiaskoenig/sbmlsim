@@ -163,10 +163,12 @@ def test_the_cost_of_the_likelihood_of_a_case_is_its_negative_log_likelihood(
     """The likelihood of a case is the objective PEtab defines (#613).
 
     A problem read without the `sbmlsim` extension is fitted with it, and its
-    cost is the negative log-likelihood of the training data at every point.
+    cost at the nominal parameters is the negative log-likelihood of the
+    solution of the case, within the tolerance of the solution.
     """
     require_core_fit()
-    reader = PetabReader.from_yaml(suite.case(cid, SBML).problem_file)
+    case = suite.case(cid, SBML)
+    reader = PetabReader.from_yaml(case.problem_file)
     problem = reader.to_optimization_problem(opid=f"case_{cid}")
     problem.initialize(
         dataclasses.replace(CASE_SETTINGS, objective=ObjectiveType.LIKELIHOOD)
@@ -176,4 +178,6 @@ def test_the_cost_of_the_likelihood_of_a_case_is_its_negative_log_likelihood(
 
     cost = problem.cost_least_square(x)
 
+    solution = case.solution
+    assert abs(cost + solution["llh"]) <= solution["tol_llh"], (cost, solution["llh"])
     assert cost == pytest.approx(-log_likelihood(problem, nominal), rel=1e-12)

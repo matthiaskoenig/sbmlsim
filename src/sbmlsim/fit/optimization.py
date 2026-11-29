@@ -32,7 +32,7 @@ from sbmlsim.engine import (
     resolve_engine,
 )
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.fit.core_problem import core_call, document_problem
+from sbmlsim.fit.core_problem import CoreProblemError, core_call, document_problem
 from sbmlsim.fit.derived import (
     DerivedChanges,
     GroupDerivedChanges,
@@ -1848,17 +1848,24 @@ class OptimizationProblem(ObjectJSONEncoder):
     def _simulator(self, settings: FitSettings) -> Simulator:
         """Get the simulator of the experiments of the problem.
 
-        The engine core with the integrator settings of the fit, serial: the
-        experiments are run up to their tasks with it, which loads their
-        models, and the settings of the integrator of every model are the
-        settings of the requests of the document, see `_apply_integrator_settings`.
+        The engine core with the integrator settings of the fit (its
+        tolerances and its initial time step), serial: the experiments are run
+        up to their tasks with it, which loads their models, and the settings
+        of the integrator of every model are the settings of the requests of
+        the document, see `_apply_integrator_settings`. `variable_step_size`
+        is no setting of a request: the output of a simulation is the one of
+        its plan, the steps of the integrator or its times, as the executor of
+        roadrunner set the variable step size from the plan in sbmlsim 0.57.
         """
-        return Simulator(
-            n_workers=1,
-            engine=Engine.CORE,
-            absolute_tolerance=settings.absolute_tolerance,
-            relative_tolerance=settings.relative_tolerance,
-        )
+        integrator: dict[str, Any] = {
+            "absolute_tolerance": settings.absolute_tolerance,
+            "relative_tolerance": settings.relative_tolerance,
+        }
+        # the first step of the integrator, a field of the requests of the
+        # engine core; zero, its default, is the step CVODE chooses
+        if settings.initial_time_step:
+            integrator["initial_time_step"] = settings.initial_time_step
+        return Simulator(n_workers=1, engine=Engine.CORE, **integrator)
 
     def _apply_integrator_settings(self, simulator: Simulator) -> None:
         """Set the integrator settings of a simulator on every model of the fit.
@@ -2011,10 +2018,19 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         Raises:
             ValueError: if a bound or a start value does not suit the scale
-                or the algorithm.
+                or the algorithm, or, for an optimization, if the bounds of a
+                parameter are equal.
         """
         for p, scale in zip(self.parameters, self.scales_initialized, strict=True):
             space = f"'{scale.name}' parameter space"
+            if algorithm is not None and p.lower_bound == p.upper_bound:
+                # a problem of equal bounds evaluates stored parameters, e.g. for
+                # a report, and has nothing to search
+                raise ValueError(
+                    f"{self.opid}: FitParameter '{p.pid}' has the equal bounds "
+                    f"[{p.lower_bound}, {p.upper_bound}], which no optimizer "
+                    f"searches."
+                )
             for key in ["lower_bound", "upper_bound"]:
                 value = getattr(p, key)
                 if not np.isfinite(value):
@@ -3295,7 +3311,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         value is `NaN`.
 
         Args:
-            x: values of the parameters in the units of the model.
+            x: values of the parameters in the units of the parameters, i.e.
+                on the linear scale, in the order of the parameters.
             indices: indices of the fit mappings, the training data by
                 default.
             factors: the factors of the values of targets of a subject, see
@@ -3324,12 +3341,15 @@ class OptimizationProblem(ObjectJSONEncoder):
         the residual of the settings is. A prediction without a value, e.g. a
         PK parameter of a point without a terminal phase, stays `NaN` here, so
         that a likelihood sees it, while `residuals` gives the failure residual
-        for it, which keeps an optimizer going. sbmlsim-core simulates them,
-        see `subject_predictions`.
+        for it, which keeps an optimizer going. sbmlsim-core simulates them:
+        the evaluation of every mapping without factors, the predictions of
+        the complete data bit for bit, and a subject with them, see
+        `subject_predictions`.
 
         Args:
-            x: values of the parameters in the units of the model, i.e. on the
-                linear scale, in the order of the parameters of the problem.
+            x: values of the parameters in the units of the parameters, i.e.
+                on the linear scale, in the order of the parameters of the
+                problem.
             indices: indices of the fit mappings, the training data by
                 default.
             factors: target -> the factor of its value in every simulation,
@@ -3348,8 +3368,10 @@ class OptimizationProblem(ObjectJSONEncoder):
                 fit mapping, if a simulation failed or a target of the factors
                 cannot be scaled.
         """
-        targets = tuple(factors or {})
-        row = np.array([[float((factors or {})[t]) for t in targets]], dtype=float)
+        if not factors:
+            return self._evaluated(x, indices)
+        targets = tuple(factors)
+        row = np.array([[float(factors[t]) for t in targets]], dtype=float)
         ((evaluated, failed),) = self.subject_predictions(x, targets, row, indices)
         if failed:
             raise ValueError(
@@ -3358,6 +3380,46 @@ class OptimizationProblem(ObjectJSONEncoder):
                 f"parameters '{dict(zip(self.pids, np.asarray(x), strict=True))}'."
             )
         return {k: MappingEvaluation(prediction=v) for k, v in evaluated.items()}
+
+    def _evaluated(
+        self, x: np.ndarray, indices: Sequence[int] | None
+    ) -> dict[int, MappingEvaluation]:
+        """Get the evaluations of fit mappings of no subject, see `evaluations`.
+
+        The simulated values of the evaluation of sbmlsim-core, the ones of
+        the complete data (`residuals(complete_data=True)`) bit for bit.
+        """
+        values = np.asarray(x, dtype=float)
+        if values.shape != (len(self.pids),):
+            raise ValueError(
+                f"'{self.opid}': the predictions require one value per "
+                f"parameter, but '{values.size}' values are given for the "
+                f"'{len(self.pids)}' parameters '{self.pids}'."
+            )
+        chosen = sorted(set(self.training_indices if indices is None else indices))
+        invalid = sorted(set(chosen) - set(self.indices()))
+        if invalid:
+            raise ValueError(
+                f"'{self.opid}': the indices {', '.join(f"'{k}'" for k in invalid)} "
+                f"are not indices of fit mappings, which are '0' to "
+                f"'{len(self.mapping_keys) - 1}'."
+            )
+        xlog = self.to_scale(values)
+        try:
+            evaluated = core_call(
+                self.opid, lambda: self.core.evaluate(xlog), self.core
+            )
+        except CoreProblemError as err:
+            raise ValueError(
+                f"'{self.opid}': the simulation of the fit mappings "
+                f"{[self._name(k) for k in chosen]} failed for the parameters "
+                f"'{dict(zip(self.pids, values, strict=True))}': {err}"
+            ) from err
+        of = {int(e["mapping"]): e for e in evaluated}
+        return {
+            k: MappingEvaluation(prediction=np.asarray(of[k]["simulated"], dtype=float))
+            for k in chosen
+        }
 
     def subject_predictions(
         self,
@@ -3374,7 +3436,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         problem of the engine.
 
         Args:
-            x: values of the parameters in the units of the parameters.
+            x: values of the parameters in the units of the parameters, i.e.
+                on the linear scale, in the order of the parameters.
             targets: the targets of the factors.
             factors: the factors of every subject, a row per subject and a
                 column per target.
@@ -3947,8 +4010,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         (in units of the scale of the noise for a likelihood), its weighted
         residuals, its absolute and normalized residuals and its cost, all of
         sbmlsim-core: the evaluation of every mapping and the curves of a
-        report. A mapping whose curve sbmlsim-core does not draw has its
-        predictions at its data as its curve.
+        report. A mapping whose curve sbmlsim-core does not draw has no curve,
+        empty `x_obs` and `y_obs`, and the reason is logged.
         """
         from sbmlsim.fit.petab_v2.likelihood import noise_model_of, normalized_of_data
 
@@ -3972,17 +4035,29 @@ class OptimizationProblem(ObjectJSONEncoder):
                 squares = np.sum(np.square(weighted)) + np.sum(np.square(scale))
                 cost = 0.5 * float(squares) - float(evaluation["offset"])
             else:
-                residuals = (
-                    res_norm
-                    if self.residual
-                    in {ResidualType.NORMALIZED, ResidualType.NORMALIZED_TO_BASELINE}
-                    else res_abs
-                )
+                normalized = self.residual in {
+                    ResidualType.NORMALIZED,
+                    ResidualType.NORMALIZED_TO_BASELINE,
+                }
+                residuals = res_norm if normalized else res_abs
+                if normalized and not (mean != 0.0 and np.isfinite(mean)):
+                    # data of a zero mean has no normalized residuals, which
+                    # divide by the mean: sbmlsim-core gives such a mapping of
+                    # the evaluation measurements of no information, whose
+                    # weighted residuals and cost are `NaN` here as in 0.57
+                    weighted = np.full_like(weighted, np.nan)
                 cost = 0.5 * float(np.sum(np.power(weighted, 2)))
             curve = curve_of.get(k)
             if curve is None or curve["refused"] is not None:
-                x_obs = np.asarray(self.x_references[k], dtype=float)
-                y_obs = np.asarray(evaluation["simulated"], dtype=float)
+                # a mapping whose curve sbmlsim-core does not draw has none
+                logger.warning(
+                    "%s: the fit mapping '%s' has no curve of its simulation: %s",
+                    self.opid,
+                    self.mapping_keys[k],
+                    "sbmlsim-core draws none" if curve is None else curve["refused"],
+                )
+                x_obs = np.empty(0)
+                y_obs = np.empty(0)
             else:
                 x_obs = np.asarray(curve["x"], dtype=float)
                 y_obs = np.asarray(curve["y"], dtype=float)

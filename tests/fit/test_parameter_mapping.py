@@ -3,13 +3,13 @@
 import dataclasses
 import pickle
 
+import numpy as np
 import pytest
 
 from conftest import is_intravenous, is_oral  # ty: ignore[import-not-found]
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import FitDefinition
-from sbmlsim.fit.core_problem import CoreProblemError
-from sbmlsim.fit.objects import FitParameter
+from sbmlsim.fit.objects import FitParameter, MappingKind
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.parameter_mapping import ParameterMapping, has_renamed_targets
 from sbmlsim.model import JitOptimization
@@ -333,21 +333,96 @@ def _versioned_definition(definition: FitDefinition) -> FitDefinition:
     )
 
 
-def test_versions_of_one_entity_are_refused(
+def test_the_versions_reach_their_own_simulations(
     definition_hctz_pk: FitDefinition, fit_settings: FitSettings
 ) -> None:
-    """Two versions of one entity for two parts of the data are refused.
+    """Two versions of one entity give two different simulations.
 
-    `Ka_po` writes `Ka_dis_hctz` in the oral simulations and `Ka_iv` in the
-    intravenous ones: every version writes its entity in some simulations of
-    the fit and none in the others, which no parameter of a request of
-    sbmlsim-core does, so the problem is refused when it is initialized.
+    `Ka_dis_hctz` is the dissolution rate of the oral tablet: the
+    intravenous route bypasses dissolution, so its simulations do not depend
+    on it. Swapping the two version values must move every oral prediction
+    well beyond solver noise and leave every intravenous one at the level of
+    solver noise, a numeric fact that fails if the request of sbmlsim-core set
+    both versions in every simulation (a check that every mapping is reached
+    would not fail even if no simulated value ever changed).
     """
     problem = _versioned_definition(definition_hctz_pk).problem(opid="versions")
-    with pytest.raises(CoreProblemError, match="Ka_iv") as raised:
-        problem.initialize(fit_settings)
-    assert {code for code, _ in raised.value.gaps} == {"parameter"}
-    assert not problem.is_initialized
+    problem.initialize(fit_settings)
+
+    mapping = problem.parameter_mapping
+    assert mapping is not None
+    group_of_mapping = {
+        k: k_group
+        for k_group, group in enumerate(problem.mapping_groups)
+        for k in group
+    }
+    # Ka_po is pids[0], Ka_iv is pids[1]; group the fit mappings by which of
+    # the two versions ParameterMapping actually bound them to
+    oral = [
+        k
+        for k in range(len(problem.mapping_keys))
+        if mapping.indices_for(group_of_mapping[k]).get("Ka_dis_hctz") == 0
+    ]
+    intravenous = [
+        k
+        for k in range(len(problem.mapping_keys))
+        if mapping.indices_for(group_of_mapping[k]).get("Ka_dis_hctz") == 1
+    ]
+    assert oral and intravenous
+
+    # the two versions with clearly different values, then swapped
+    x_a = problem.to_scale(np.array([0.1, 5.0]))
+    x_b = problem.to_scale(np.array([5.0, 0.1]))
+    res_a = problem.residuals(x_a, complete_data=True)
+    res_b = problem.residuals(x_b, complete_data=True)
+
+    # every mapping was simulated
+    assert len(res_a["y_obs"]) == len(problem.mapping_keys)
+
+    def _relative_change(k: int) -> float:
+        """Get the largest relative change of one mapping's interpolated curve."""
+        a = np.asarray(res_a["y_obsip"][k])
+        b = np.asarray(res_b["y_obsip"][k])
+        scale = np.max(np.abs(a)) or 1.0
+        return float(np.max(np.abs(a - b)) / scale)
+
+    # swapping the versions must move the oral curves well beyond solver noise
+    assert max(_relative_change(k) for k in oral) > 0.1
+    # and must leave the intravenous curves at the level of solver noise,
+    # since they do not depend on Ka_dis_hctz at all
+    assert max(_relative_change(k) for k in intravenous) < 1e-3
+
+
+def test_a_version_counts_as_a_parameter_everywhere(
+    definition_hctz_pk: FitDefinition, fit_settings: FitSettings
+) -> None:
+    """The metrics charge for both versions and the profiles cover both."""
+    from sbmlsim.fit.identifiability import ProfileSettings, profile_likelihood
+    from sbmlsim.fit.metrics import FitMetrics
+
+    problem = _versioned_definition(definition_hctz_pk).problem(opid="versions")
+    problem.initialize(fit_settings)
+
+    metrics = FitMetrics(problem=problem, parameter_set=problem.parameter_set_model())
+    # both versions are fitted parameters, so both are charged for
+    assert metrics.n_parameters == 2
+    assert metrics.summary(kind=MappingKind.TRAINING)["k"] == 2
+
+    result = profile_likelihood(
+        problem=problem,
+        settings=fit_settings,
+        parameter_set=problem.parameter_set_model(),
+        profile_settings=ProfileSettings(
+            reoptimize=False,
+            initial_step=0.5,
+            min_step=0.1,
+            max_step=2.0,
+            max_points=3,
+        ),
+        serial=True,
+        show_progress=False,
+    )
+    assert set(result.profiles) == {"Ka_po", "Ka_iv"}
 
 
 def _units(**unit_ids: str) -> UnitsInformation:

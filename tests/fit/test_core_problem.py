@@ -9,18 +9,22 @@ derived values of the hybridizations are answered by the host.
 
 import pickle
 from pathlib import Path
+from typing import Any, override
 
 import numpy as np
 import pytest
 
 from sbmlsim.engine import Engine
-from sbmlsim.fit import FitSettings
+from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings
 from sbmlsim.fit.core_problem import CoreProblemError, derive_of, observe_of
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.problem_contract import fit_problem
+from sbmlsim.simulation.observables import Custom, Observable
 from sbmlsim.simulator import Simulator
 from tests.fit.core_studies import mapping_weighting, zero_problem
 from tests.fit.hooks import Squared, derived_answers
+from tests.fit.test_scalar_mappings import CustomStudy
 from tests.project_toy.fitting import FIT_DEFINITIONS
 
 
@@ -179,3 +183,118 @@ def test_the_optimizer_jacobian_is_one_of_the_whole_vector() -> None:
 
     assert jacobian.shape == (len(problem.residuals(x)), len(problem.pids))
     assert np.all(np.isfinite(jacobian))
+
+
+def doubled_peak(time: np.ndarray, values: dict[str, Any]) -> float:
+    """Twice the peak of [C], another function of the id `peak`."""
+    return 2.0 * float(np.max(values["[C]"]))
+
+
+class DoubledPeakStudy(CustomStudy):
+    """`CustomStudy` whose `Custom` observable of the id `peak` is twice its peak."""
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        peak = Custom("peak", doubled_peak, "mg/l", symbols=["[C]", "V"])
+        return {**super().observables(), "peak": peak}
+
+
+def test_two_experiments_define_a_custom_observable_of_one_id_alike_or_not(
+    tmp_path: Path,
+) -> None:
+    """Every group is answered with the `Custom` observable of its own experiment.
+
+    The two experiments define `peak` differently, so the observable of each
+    is the one of its group in the document, `peak__<group>`.
+    """
+    problem = OptimizationProblem(
+        "two_peaks",
+        [
+            FitMappingCollection(experiment=CustomStudy, mappings=["fm_peak"]),
+            FitMappingCollection(experiment=DoubledPeakStudy, mappings=["fm_peak"]),
+        ],
+        [
+            FitParameter(
+                pid="V", lower_bound=1.0, upper_bound=19.0, start_value=10.0, unit="l"
+            )
+        ],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+    document = fit_problem(problem)
+    ids = [mapping["y"]["id"] for mapping in document["mappings"]]
+    assert ids == ["peak__0", "peak__1"]
+    predictions = problem.predictions(np.array([10.0]), problem.indices())
+    single, doubled = (predictions[k] for k in problem.indices())
+    np.testing.assert_allclose(doubled, 2.0 * single, rtol=1e-12)
+
+
+def test_the_predictions_are_the_ones_of_the_complete_data() -> None:
+    """`evaluations` are the evaluation of sbmlsim-core, the bits of a report."""
+    problem = _toy()
+    problem.initialize(FitSettings())
+    x = problem.xmodel
+    data = problem.residuals(problem.to_scale(x), complete_data=True)
+    assert isinstance(data, dict)
+
+    predictions = problem.predictions(x, problem.indices())
+
+    for k in problem.indices():
+        np.testing.assert_array_equal(predictions[k], np.asarray(data["y_obsip"][k]))
+
+
+class _RefusingCurves:
+    """The problem of the engine of a problem whose curves sbmlsim-core refuses."""
+
+    def __init__(self, core: Any) -> None:
+        self.core = core
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.core, name)
+
+    def curves(self, x: Any) -> list[dict[str, Any]]:
+        return [
+            {**curve, "refused": "the own output reaches what the model carries not"}
+            for curve in self.core.curves(x)
+        ]
+
+
+def test_a_mapping_whose_curve_is_refused_has_none_and_the_reason_is_logged(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No curve of the data instead of the curve of the simulation, the reason logged."""
+    problem = _toy()
+    problem.initialize(FitSettings())
+    problem._core = _RefusingCurves(problem.core)
+
+    with caplog.at_level("WARNING", logger="sbmlsim.fit.optimization"):
+        data = problem.residuals(problem.to_scale(problem.xmodel), complete_data=True)
+
+    assert isinstance(data, dict)
+    for k in problem.indices():
+        assert data["x_obs"][k].size == 0
+        assert data["y_obs"][k].size == 0
+        assert len(data["y_obsip"][k]) == len(problem.y_references[k])
+    assert "has no curve of its simulation" in caplog.text
+    assert "carries not" in caplog.text
+
+
+def test_a_problem_of_equal_bounds_evaluates_and_refuses_an_optimization(
+    tmp_path: Path,
+) -> None:
+    """Equal bounds hold a parameter at its value: a report evaluates it, a fit refuses it."""
+    from sbmlsim.fit.options import OptimizationAlgorithmType
+    from sbmlsim.fit.runner import run_optimization
+    from scripts import fit_fixtures
+
+    case = next(c for c in fit_fixtures.CASES if c.name == "gap_parameter_equal_bounds")
+    problem, settings = case.build(tmp_path)
+    problem.initialize(settings)
+    x = problem.to_scale(problem.xmodel)
+    assert np.all(np.isfinite(np.asarray(problem.residuals(x))))
+
+    with pytest.raises(ValueError, match="equal bounds"):
+        run_optimization(
+            problem, settings, size=1, algorithm=OptimizationAlgorithmType.LEAST_SQUARE
+        )

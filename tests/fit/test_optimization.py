@@ -203,8 +203,9 @@ def test_zero_mean_normalized_data_is_rejected(tmp_path: Path) -> None:
 def test_zero_mean_data_which_is_not_fitted_is_accepted(tmp_path: Path) -> None:
     """Only the training data enters the cost, validation data may have a zero mean.
 
-    The normalized residuals of such data have no standard deviation, which
-    sbmlsim-core refuses for the evaluation of every mapping, naming it.
+    The normalized residuals of such data divide by its mean, so they are
+    `NaN` in the complete data of a report, as in sbmlsim 0.57, and every
+    other mapping is evaluated as usual.
     """
     problem = OptimizationProblem(
         "zero_validation",
@@ -230,8 +231,14 @@ def test_zero_mean_data_which_is_not_fitted_is_accepted(tmp_path: Path) -> None:
     assert problem.cost_least_square(np.array([TRUE_V])) == pytest.approx(
         0.0, abs=1e-12
     )
-    with pytest.raises(ValueError, match="standard deviation 0"):
-        problem.residuals(np.array([TRUE_V]), complete_data=True)
+    data = problem.residuals(np.array([TRUE_V]), complete_data=True)
+    assert isinstance(data, dict)
+    assert np.isnan(data["residuals"][1]).all()
+    assert np.isnan(data["residuals_weighted"][1]).all()
+    assert np.isnan(data["cost"][1])
+    # the training data is unaffected
+    assert np.all(np.isfinite(data["residuals"][0]))
+    assert data["cost"][0] == pytest.approx(0.0, abs=1e-12)
 
 
 @pytest.mark.parametrize("variable_step_size", [True, False])
@@ -252,6 +259,30 @@ def test_the_residuals_do_not_depend_on_earlier_evaluations(
     residuals = [np.asarray(problem.residuals(x0), dtype=float) for _ in range(3)]
     np.testing.assert_array_equal(residuals[0], residuals[1])
     np.testing.assert_array_equal(residuals[1], residuals[2])
+
+
+def test_the_initial_time_step_reaches_the_models(
+    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """The initial time step of the settings is the one of every request of a fit."""
+    from sbmlsim.fit import fit_core
+    from sbmlsim.fit.problem_contract import fit_problem
+
+    problem = op_hctz_pk
+    problem.initialize(replace(fit_settings, initial_time_step=1e-9))
+    document = fit_problem(problem)
+    assert {g["scan"]["settings"]["initial_time_step"] for g in document["groups"]} == {
+        1e-9
+    }
+    request = fit_core.request_of(problem)
+    for condition in request["conditions"]:
+        assert condition["request"]["settings"]["initial_time_step"] == 1e-9
+    # the default is the step CVODE chooses, which the requests leave at zero
+    problem.initialize(fit_settings)
+    request = fit_core.request_of(problem)
+    assert {
+        c["request"]["settings"]["initial_time_step"] for c in request["conditions"]
+    } == {0.0}
 
 
 def test_a_parameter_whose_target_is_not_an_entity(

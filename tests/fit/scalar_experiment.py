@@ -119,13 +119,14 @@ class ScalarStudy(PKStudy):
 
 
 def scalar_problem(
-    path: Path, engine: Engine | str = Engine.ROADRUNNER
+    path: Path, engine: Engine | str = Engine.CORE
 ) -> OptimizationProblem:
     """Get the problem of the cmax of `ScalarStudy` at the volume 30 l.
 
     Args:
         path: the base path and the data path of the problem.
-        engine: the engine of the problem.
+        engine: the engine of the problem, the engine core, the one engine a
+            fit evaluates in.
     """
     return OptimizationProblem(
         "scalar",

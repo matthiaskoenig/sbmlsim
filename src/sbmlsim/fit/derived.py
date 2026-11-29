@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from sbmlsim.log import some_ids
-from sbmlsim.units import Q, Quantity
+from sbmlsim.units import Quantity
 
 if TYPE_CHECKING:
     from sbmlsim.fit.objects import FitParameter
@@ -525,11 +525,12 @@ def derived_values(
 ) -> dict[str, float]:
     """Get the derived changes of the simulation of a group.
 
-    The values the hooks calculate from are the values the simulation sets
-    before its initialization with the values of the parameters of the fit, as
-    sbmlsim-core asks for them (`sbmlsim.fit.core_problem.derive_of`), and the
-    values of the model, in this order of precedence and in the units of the
-    model; a parameter of the fit which is no entity of the model is given by
+    The values the hooks calculate from are the values of the parameters of
+    the fit, the values the simulation sets before its initialization and the
+    values of the model, in this order of precedence (as in sbmlsim 0.57) and
+    in the units of the model, as sbmlsim-core asks for them
+    (`sbmlsim.fit.core_problem.derive_of`): the engine sets the value of a
+    parameter over the value of its target the simulation sets; a parameter of the fit which is no entity of the model is given by
     its id, in its own unit, and read by the hooks by the id of what it sets
     (`FitParameter.entity_id`).
 
@@ -549,7 +550,6 @@ def derived_values(
     """
     mapping = problem.parameter_mapping_initialized
     k0 = problem.mapping_groups[k_group][0]
-    uinfo = problem.models[k0].uinfo
     derived = problem.group_derived[k_group]
     written = {target for h, _ in derived for target in h.targets()}
     changes = {
@@ -584,7 +584,6 @@ def derived_values(
                 f"'{mapping.group_names[k_group]}' a hybridization of the model "
                 f"'{hook.model}' answers {' and '.join(clauses)}."
             )
-        for target, value in hook_changes.items():
-            quantity = Q(value, uinfo[target])
-            result[target] = float(quantity.magnitude)
+        # the hook answers in the units of the model, which the engine sets
+        result.update({target: float(value) for target, value in hook_changes.items()})
     return result
