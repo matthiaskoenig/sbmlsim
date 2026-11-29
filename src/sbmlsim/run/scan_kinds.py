@@ -1305,12 +1305,15 @@ UNCERTAINTY: Kind[UncertaintySpec] = Kind(
     description="Uncertainty propagation of a project",
 )
 
-#: the simulation experiments of a project and their report
+#: the simulation experiments of a project and their report; a run over the
+#: draws of the fitted parameters costs about its draws times a run without, so
+#: the cost is learned per `uncertainty` (every run without draws one value)
 SIMULATE: Kind[SimulateSpec] = Kind(
     name="simulate",
     spec=SimulateSpec,
     run=_run_simulate,
     plan=_plan_simulate,
+    cost_setting="uncertainty",
     description="Simulation experiments of a project",
 )
 
