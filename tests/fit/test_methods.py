@@ -22,6 +22,9 @@ from sbmlsim.fit.methods import (
 from sbmlsim.fit.objects import MappingKind
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
+    RUN_IN_PYTHON,
+    RUN_IN_THE_ENGINE,
+    RUN_MIXED,
     DataAtChangeType,
     FitSettings,
     LossFunctionType,
@@ -386,6 +389,42 @@ def test_differential_evolution_once_per_generation(fitted: Fitted) -> None:
     assert "after every trial vector" not in html
     assert "polished with the least squares optimizer of the fit" in html
     assert "of sbmlsim-core" in html
+
+
+@pytest.mark.parametrize(
+    "algorithm",
+    [
+        OptimizationAlgorithmType.LEAST_SQUARE,
+        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION,
+    ],
+)
+def test_the_optimizer_is_the_one_of_where_it_ran(
+    fitted: Fitted, algorithm: OptimizationAlgorithmType
+) -> None:
+    """A record of a fit whose optimizer ran in python names SciPy and not sbmlsim-core.
+
+    A report regenerated from the records of sbmlsim 0.57, whose optimizer ran in python,
+    and from a record which did not say where it ran, of sbmlsim 0.27 or earlier, names the
+    optimizer of SciPy, as the overview of its report says, and a result combined of both
+    places names the two.
+    """
+    _, result = fitted
+    for fit in result.fits:
+        fit.algorithm = algorithm.name
+        if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
+            fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
+    texts = {}
+    for place in (RUN_IN_THE_ENGINE, RUN_IN_PYTHON, None, RUN_MIXED):
+        result.optimizer_of = place
+        texts[place] = _html(_section(fitted))
+    engine = "of sbmlsim-core, the algorithm of"
+    assert engine in texts[RUN_IN_THE_ENGINE]
+    for place in (RUN_IN_PYTHON, None):
+        assert engine not in texts[place]
+        assert "sbmlsim-core" not in texts[place].split("SciPy")[0]
+        assert "some runs in python" not in texts[place]
+    assert engine not in texts[RUN_MIXED]
+    assert "some runs in python and the others in sbmlsim-core" in texts[RUN_MIXED]
 
 
 def test_identifiability(fitted: Fitted) -> None:

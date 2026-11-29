@@ -32,6 +32,8 @@ from sbmlsim.fit.optimization import (
     default_diff_step,
 )
 from sbmlsim.fit.options import (
+    RUN_IN_PYTHON,
+    RUN_MIXED,
     DataAtChangeType,
     FitSettings,
     LossFunctionType,
@@ -931,10 +933,12 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
     if algorithm is None:
         blocks.append(p("The optimizer of the runs of this fit was not recorded."))
     elif algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
-        blocks.append(_least_squares(kwargs, n))
+        blocks.append(_least_squares(kwargs, n, result.optimizer_of))
         blocks.append(_start_values(problem, provenance))
     else:
-        blocks.append(_differential_evolution(kwargs, n, provenance))
+        blocks.append(
+            _differential_evolution(kwargs, n, provenance, result.optimizer_of)
+        )
     # a fit in the engine has the cost of its runs, not of their steps
     traced = any(result.trajectories)
     if n > 1 and traced:
@@ -965,15 +969,40 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
     return blocks
 
 
-def _least_squares(kwargs: Mapping[str, Any], n: int) -> Paragraph:
-    """Write the options of the least squares of sbmlsim-core, scipy's arguments."""
+def _optimizer_of(optimizer_of: str | None, of_scipy: str) -> list[Part]:
+    """Write where the optimizer of a fit ran, after the name of its algorithm.
+
+    A fit whose optimizer ran in python ran the one of SciPy (a record of
+    sbmlsim 0.57 or earlier, and one which did not record where it ran, of
+    sbmlsim 0.27 or earlier), a fit of sbmlsim-core its port of it, and a
+    result combined of both names the two.
+
+    Args:
+        optimizer_of: `OptimizationResult.optimizer_of`.
+        of_scipy: the optimizer of SciPy, e.g. "the least squares optimizer of
+            SciPy".
+    """
+    if optimizer_of is None or optimizer_of == RUN_IN_PYTHON:
+        return [f" of {of_scipy} ", SCIPY]
+    if optimizer_of == RUN_MIXED:
+        return [
+            f" of {of_scipy} ",
+            SCIPY,
+            ", some runs in python and the others in sbmlsim-core",
+        ]
+    return [f" of sbmlsim-core, the algorithm of {of_scipy} ", SCIPY]
+
+
+def _least_squares(
+    kwargs: Mapping[str, Any], n: int, optimizer_of: str | None
+) -> Paragraph:
+    """Write the options of the least squares optimizer, scipy's arguments."""
     method = _text(LEAST_SQUARES_TEXT, str(kwargs.get("method", "trf")), "method")
     jac = kwargs.get("jac", "2-point")
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with ",
         *method,
-        " of sbmlsim-core, the algorithm of the least squares optimizer of SciPy ",
-        SCIPY,
+        *_optimizer_of(optimizer_of, "the least squares optimizer of SciPy"),
         ", with a Jacobian of ",
     ]
     if isinstance(jac, str):
@@ -1041,15 +1070,17 @@ def _start_values(
 
 
 def _differential_evolution(
-    kwargs: Mapping[str, Any], n: int, provenance: FitProvenance | None
+    kwargs: Mapping[str, Any],
+    n: int,
+    provenance: FitProvenance | None,
+    optimizer_of: str | None,
 ) -> Paragraph:
-    """Write the options of the differential evolution of sbmlsim-core."""
+    """Write the options of the differential evolution."""
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with differential "
         "evolution ",
         Cite(("Storn1997",)),
-        " of sbmlsim-core, the algorithm of SciPy ",
-        SCIPY,
+        *_optimizer_of(optimizer_of, "SciPy"),
         ", within the bounds of the parameters",
     ]
     options: list[list[Part]] = []
