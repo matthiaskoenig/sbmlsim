@@ -152,11 +152,6 @@ LEAST_SQUARES_POLISH = "least_squares"
 #: interrupt of the fit: the run did not finish and is no run of the fit
 STOPPED = "UserRequested"
 
-#: the status of a run of sbmlsim-core which failed with an error of its own,
-#: `sbmlsim_fit::FAILED_RUN`: the run is kept with its message and the other
-#: runs go on
-FAILED_RUN = "Failed"
-
 #: the defaults of the optimizers of sbmlsim-core which `optimizer_arguments`
 #: does not set, the ones of scipy it runs, which a run records
 OPTIMIZER_DEFAULTS: dict[OptimizationAlgorithmType, dict[str, Any]] = {
@@ -2659,7 +2654,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         A run which fails with an error of its own, of its optimizer or of the
         evaluations it asks for (e.g. a hook of a hybridization which raises),
         or whose optimum cannot be evaluated again, is a run of the status
-        `FAILED_RUN` with its message and an infinite cost, reported and kept
+        `sbmlsim_core.FIT_FAILED_RUN` with its message and an infinite cost,
+        reported and kept
         as every run is, and the other runs go on.
 
         Returns:
@@ -2734,7 +2730,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         The optimum is evaluated again: a failed evaluation has an infinite
         cost and did not converge, see `optimize`, and an error of that
         evaluation fails the run alone. A run which failed with an error of
-        its own (`FAILED_RUN`, e.g. a hook of a hybridization which raised)
+        its own (`sbmlsim_core.FIT_FAILED_RUN`, e.g. a hook of a hybridization
+        which raised)
         stays at its start with an infinite cost and the error as its message,
         as a run of sbmlsim 0.57 which raised did. A run of differential
         evolution starts from no point of its own, as a run of scipy, so its
@@ -2746,9 +2743,11 @@ class OptimizationProblem(ObjectJSONEncoder):
         x = np.asarray(run["values"], dtype=float) / factors
         status = str(run["status"])
         cost = float(run["cost"]) + fit_core.likelihood_constant(self)
-        success = status in import_core().FIT_CONVERGED
+        core = import_core()
+        failed_run = str(core.FIT_FAILED_RUN)
+        success = status in core.FIT_CONVERGED
         message = status
-        if status == FAILED_RUN:
+        if status == failed_run:
             cost, success = float("inf"), False
             message = f"{status}: {run.get('message') or 'the run failed'}"
             logger.error("%s: a run of the fit failed: %s", self.opid, message)
@@ -2765,7 +2764,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 # an error of the evaluation of the optimum fails the run alone
                 failed = True
                 message = (
-                    f"{FAILED_RUN}: the evaluation of the optimum failed: "
+                    f"{failed_run}: the evaluation of the optimum failed: "
                     f"{type(err).__name__}: {err}"
                 )
                 logger.error("%s: a run of the fit failed: %s", self.opid, message)

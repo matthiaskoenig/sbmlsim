@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE
+from sbmlsim.engine import DEFAULT_ENGINE, import_core
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.optimization import (
     OptimizationProblem,
@@ -86,7 +86,7 @@ def test_a_failing_run_keeps_the_other_runs(
     assert any(fit.success for fit in fits)
     failed = next(fit for fit in fits if not fit.success)
     assert "the first run explodes" in failed.message
-    assert failed.status == "Failed" and failed.cost == np.inf
+    assert failed.status == import_core().FIT_FAILED_RUN and failed.cost == np.inf
     np.testing.assert_array_equal(failed.x, failed.x0)
     # every run is a file, the failed one as well, and reads back
     assert len(list(tmp_path.glob("*.json"))) == 3

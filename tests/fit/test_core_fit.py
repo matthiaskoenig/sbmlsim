@@ -24,7 +24,7 @@ from scipy.optimize import OptimizeResult
 from sbmlsim.engine import import_core
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import run_fit
-from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.optimization import OPTIMIZER_DEFAULTS, OptimizationProblem
 from sbmlsim.fit.options import (
     RUN_IN_THE_ENGINE,
     OptimizationAlgorithmType,
@@ -474,12 +474,13 @@ def test_the_recorded_defaults_are_the_ones_the_engine_applies(
     fitproblem = core_module("fitproblem")
     n = len(problem.parameters)
 
-    def applied(algorithm: OptimizationAlgorithmType) -> dict[str, Any]:
-        built = fitproblem.build(
-            problem.document,
-            model_sources(problem),
-            fit={"seed": 1, "algorithm": algorithm.name, "size": 1},
-        )
+    def applied(
+        algorithm: OptimizationAlgorithmType, arguments: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        options: dict[str, Any] = {"seed": 1, "algorithm": algorithm.name, "size": 1}
+        if arguments is not None:
+            options["arguments"] = arguments
+        built = fitproblem.build(problem.document, model_sources(problem), fit=options)
         return built["cost"]["request"]["optimizer"]
 
     lsq = OptimizationAlgorithmType.LEAST_SQUARE
@@ -504,3 +505,26 @@ def test_the_recorded_defaults_are_the_ones_the_engine_applies(
     polish = applied(lsq)
     assert engine["diff_step"] == polish["diff_step"]
     assert engine["max_evaluations"] == polish["max_evaluations"]
+
+    # every recorded default given as an argument is the optimizer of no argument: the
+    # engine writes a setting which is no default of its own (`tol`, `atol`, the dither of
+    # `mutation`, `x_scale`), so a recorded default which is none of the engine's differs
+    for algorithm in (lsq, DE):
+        recorded = problem.optimizer_metadata(algorithm, {})
+        assert applied(algorithm, recorded) == applied(algorithm)
+    defaults = OPTIMIZER_DEFAULTS[DE]
+    assert (defaults["tol"], defaults["atol"]) == (0.01, 0.0)
+    assert defaults["mutation"] == [0.5, 1.0]
+    assert OPTIMIZER_DEFAULTS[lsq]["x_scale"] == 1.0
+    # and a value which is none of the defaults is written by the engine: the pin sees it
+    for algorithm, other in (
+        (DE, {"tol": 0.02}),
+        (DE, {"atol": 1e-3}),
+        (DE, {"mutation": [0.4, 1.0]}),
+        (lsq, {"x_scale": 2.0}),
+    ):
+        assert applied(algorithm, other) != applied(algorithm), other
+    # the engine runs the deferred updating alone, which a fit records
+    OptimizationProblem.check_optimizer_arguments(DE, {"updating": "deferred"})
+    with pytest.raises(ValueError, match="'updating'"):
+        OptimizationProblem.check_optimizer_arguments(DE, {"updating": "immediate"})

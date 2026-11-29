@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 
 from sbmlsim import run
+from sbmlsim.engine import import_core
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import RUN_IN_PYTHON, RUN_IN_THE_ENGINE
 from sbmlsim.fit.result import OptimizationResult
@@ -201,7 +202,7 @@ def test_a_fit_with_a_failing_repeat_completes_and_resumes(
         if len(reported) == 1:
             run = {
                 **run,
-                "status": "Failed",
+                "status": import_core().FIT_FAILED_RUN,
                 "message": "the repeat explodes",
                 "values": run["start"],
                 "cost": float("inf"),
