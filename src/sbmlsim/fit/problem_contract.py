@@ -35,6 +35,7 @@ import numpy as np
 
 from sbmlsim.engine import Engine
 from sbmlsim.fit.objects import NoiseModel, ObservableModel
+from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulator.plans import jsonable, with_host_units
 
@@ -139,7 +140,27 @@ def _parameter(
         if parameter.prior is None
         else jsonable(parameter.prior.to_dict()),
         "groups": groups,
+        **_own_scale(problem, parameter),
     }
+
+
+def _own_scale(problem: OptimizationProblem, parameter: Any) -> dict[str, Any]:
+    """Get the field `own_scale` of a parameter, where it changes its start values.
+
+    `create_samples` draws a parameter of a logarithmic sampling uniformly when
+    its scale of its own is linear (`FitParameter.scale`), and log-uniformly
+    when it follows the default scale of the settings. The resolved `scale` of
+    the document tells the two apart but for a linear scale of its own under a
+    linear default, which is the one parameter that carries `own_scale: true`;
+    the field is absent for every other one, whose starts follow from `scale`.
+    """
+    linear = ParameterScaleType.LINEAR
+    if (
+        parameter.scale is linear
+        and problem.settings_initialized.parameter_scale is linear
+    ):
+        return {"own_scale": True}
+    return {}
 
 
 def _group(problem: OptimizationProblem, group: int, model: str) -> dict[str, Any]:

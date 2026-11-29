@@ -234,6 +234,32 @@ def _toy(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return FIT_DEFINITIONS["DECAY"].problem(opid="toy_decay"), FitSettings()
 
 
+def _own_linear(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """The decay of the toy project with a rate on the linear scale of its own."""
+    from sbmlsim.fit.cli import FitDefinition
+    from tests.project_toy import TOY_PATH
+    from tests.project_toy.fitting import collections_decay
+
+    definition = FitDefinition(
+        mapping_collections=collections_decay,
+        parameters=[
+            FitParameter(
+                pid="k",
+                start_value=0.5,
+                lower_bound=0.01,
+                upper_bound=1.0,
+                unit="1/min",
+                scale=ParameterScaleType.LINEAR,
+            ),
+            FitParameter(pid="Vc", start_value=1.0, lower_bound=0.5, upper_bound=2.0),
+        ],
+        base_path=TOY_PATH,
+        data_path=TOY_PATH,
+        description="the rate of the decay on the linear scale of its own",
+    )
+    return definition.problem(opid="own_linear_scale"), _linear()
+
+
 def _linear(**changes: Any) -> FitSettings:
     return FitSettings(parameter_scale=ParameterScaleType.LINEAR, **changes)
 
@@ -948,6 +974,16 @@ CASES: Final[tuple[Case, ...]] = (
         "fit",
         _fitted_dose_parameters,
     ),
+    Case(
+        "own_linear_scale",
+        "a parameter on the linear scale of its own under a linear default, which a "
+        "logarithmic sampling of the starts draws uniformly, next to one of the default "
+        "scale, which it draws log-uniformly; with the seeded fits",
+        _own_linear,
+        fits=(Fit("lsq_linear", "LEAST_SQUARE", 2),),
+        # the volume is no parameter the data of the concentration determines
+        fit_x=False,
+    ),
 )
 
 
@@ -1556,7 +1592,10 @@ def _compare_problem(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str
             found += differences(got[key], want[key], rules["native"], f"problem.{key}")
         elif key == "problem":
             found += differences(
-                got[key], want[key], rules["document"], f"problem.{key}"
+                _without_newer_fields(got[key], want[key]),
+                want[key],
+                rules["document"],
+                f"problem.{key}",
             )
         else:
             # the request folds integrated values into its numbers, which are
@@ -1565,6 +1604,37 @@ def _compare_problem(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str
                 got[key], want[key], rules["request"], f"problem.{key}"
             )
     return found
+
+
+#: the fields of a parameter of `fitproblem/1` which are newer than the record:
+#: `own_scale` (the linear scale of its own of a parameter under a linear default,
+#: which `create_samples` draws uniformly, `problem_contract._own_scale`), which
+#: the documents `gap_objective_placeholder` and `likelihood_formula` carry now
+#: and their records, written before the field, do not
+NEWER_PARAMETER_FIELDS: Final = ("own_scale",)
+
+
+def _without_newer_fields(got: Any, want: Any) -> Any:
+    """Get a document without the fields of its parameters its record predates.
+
+    A field of `NEWER_PARAMETER_FIELDS` which a parameter of the record has is
+    compared as any other.
+    """
+    parameters = got.get("parameters") if isinstance(got, Mapping) else None
+    if not isinstance(parameters, list) or not isinstance(want, Mapping):
+        return got
+    recorded = want.get("parameters") or []
+    stripped = []
+    for k, parameter in enumerate(parameters):
+        theirs = recorded[k] if k < len(recorded) else {}
+        stripped.append(
+            {
+                key: value
+                for key, value in parameter.items()
+                if key not in NEWER_PARAMETER_FIELDS or key in theirs
+            }
+        )
+    return {**got, "parameters": stripped}
 
 
 def _compare_point(

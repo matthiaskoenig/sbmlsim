@@ -1,0 +1,571 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "own_linear_scale",
+ "description": "a parameter on the linear scale of its own under a linear default, which a logarithmic sampling of the starts draws uniformly, next to one of the default scale, which it draws log-uniformly; with the seeded fits",
+ "core_version": "0.46.0",
+ "models": {
+  "model": {
+   "file": "toy-127df29798f6.xml",
+   "sha256": "127df29798f6a448997c49cb1bb2a3d139ad8e9e10e0d8245113450e6f4dd445"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "own_linear_scale",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "model"
+   ],
+   "parameters": [
+    {
+     "id": "k",
+     "target": "k",
+     "external": false,
+     "versioned": false,
+     "unit": "1/min",
+     "resolved_unit": "1/min",
+     "lower": 0.01,
+     "upper": 1.0,
+     "start": 0.2,
+     "start_value": 0.5,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ],
+     "own_scale": true
+    },
+    {
+     "id": "Vc",
+     "target": "Vc",
+     "external": false,
+     "versioned": false,
+     "unit": null,
+     "resolved_unit": null,
+     "lower": 0.5,
+     "upper": 2.0,
+     "start": 1.0,
+     "start_value": 1.0,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "ToyDecay|fm_decay_A",
+     "experiment": "ToyDecay",
+     "model": "model",
+     "task_model": "model",
+     "simulation": "decay",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "k",
+       "target": "k",
+       "factor": 1.0
+      },
+      {
+       "parameter": "Vc",
+       "target": "Vc",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 10,
+        "preinit_changes": {},
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": 50,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "[A]",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "A",
+       "k",
+       "DECAY",
+       "Vc",
+       "[A]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ToyDecay.fm_decay_A",
+     "experiment": "ToyDecay",
+     "mapping": "fm_decay_A",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "min",
+      "dimension": null
+     },
+     "y": {
+      "id": "[A]",
+      "unit": "mmol/litre"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "[A]",
+      "time"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       2.0,
+       4.0,
+       6.0,
+       8.0
+      ],
+      "y": [
+       1.0,
+       0.67,
+       0.45,
+       0.3,
+       0.2
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [],
+   "fixed": [
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "k",
+     "start": 0.2,
+     "lower": 0.01,
+     "upper": 1.0,
+     "scale": "lin"
+    },
+    {
+     "id": "Vc",
+     "start": 1.0,
+     "lower": 0.5,
+     "upper": 2.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "ToyDecay|decay|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 8.0,
+      "output": {
+       "times": [
+        0.0,
+        2.0,
+        4.0,
+        6.0,
+        8.0
+       ]
+      },
+      "preinit": [
+       [
+        "k",
+        0.2
+       ],
+       [
+        "Vc",
+        1.0
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "[A]",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_decay_A",
+     "condition": "ToyDecay|decay|0",
+     "column": "[A]",
+     "times": [
+      0.0,
+      2.0,
+      4.0,
+      6.0,
+      8.0
+     ],
+     "values": [
+      1.0,
+      0.67,
+      0.45,
+      0.3,
+      0.2
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4
+  ],
+  "points": [
+   {
+    "x": [
+     0.2,
+     1.0
+    ],
+    "residuals": [
+     0.0,
+     0.0003193979237099409,
+     -0.0006719060959541334,
+     0.0011935201601863121,
+     0.0018962821759396231
+    ],
+    "cost": 2.786924649504009e-06,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      -1.34064631909132,
+      -8.940696716308594e-08
+     ],
+     [
+      -1.7973280549049377,
+      -4.842877388000488e-08
+     ],
+     [
+      -1.8071721568703651,
+      -1.4901161193847656e-08
+     ],
+     [
+      -1.6151558551937342,
+      9.499490261077881e-08
+     ]
+    ]
+   },
+   {
+    "x": [
+     0.22000000000000003,
+     1.1
+    ],
+    "residuals": [
+     0.0,
+     -0.025964291017089414,
+     -0.035217826586055156,
+     -0.03286542621747346,
+     -0.027955156701197054
+    ],
+    "cost": 0.0018880333720551188,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      0.0,
+      0.0
+     ],
+     [
+      -1.2880796641111374,
+      -7.450580596923828e-08
+     ],
+     [
+      -1.6591403298079967,
+      -4.4026158072731706e-08
+     ],
+     [
+      -1.6028132252395153,
+      3.386627544056285e-08
+     ],
+     [
+      -1.3763433042913675,
+      6.603923710909757e-08
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      1.0,
+      0.67031939792371,
+      0.4493280939040459,
+      0.3011935201601863,
+      0.20189628217593963
+     ],
+     "residuals_weighted": [
+      0.0,
+      0.0003193979237099409,
+      -0.0006719060959541334,
+      0.0011935201601863121,
+      0.0018962821759396231
+     ],
+     "cost": 2.786924649504009e-06
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      2.0,
+      4.0,
+      6.0,
+      8.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 8.0
+   }
+  ],
+  "fit_models": {
+   "model": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   }
+  }
+ },
+ "fits": [
+  {
+   "name": "lsq_linear",
+   "algorithm": "LEAST_SQUARE",
+   "size": 2,
+   "seed": 1234,
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "runs": [
+    {
+     "start": [
+      0.3847388974035,
+      1.3419258314212135
+     ],
+     "seed": null,
+     "arguments": {
+      "diff_step": 0.001,
+      "ftol": 1e-06,
+      "xtol": 1e-06,
+      "gtol": 1e-06
+     },
+     "x": [
+      0.2004072296667392,
+      1.9998549275078128
+     ],
+     "cost": 1.883564840938567e-06,
+     "nfev": 5,
+     "status": 1,
+     "success": true,
+     "message": "`gtol` termination condition is satisfied."
+    },
+    {
+     "start": [
+      0.9771458511368457,
+      0.5023390698981361
+     ],
+     "seed": null,
+     "arguments": {
+      "diff_step": 0.001,
+      "ftol": 1e-06,
+      "xtol": 1e-06,
+      "gtol": 1e-06
+     },
+     "x": [
+      0.2004072341607482,
+      1.9999996996646643
+     ],
+     "cost": 1.8835648360214358e-06,
+     "nfev": 6,
+     "status": 1,
+     "success": true,
+     "message": "`gtol` termination condition is satisfied."
+    }
+   ]
+  }
+ ],
+ "analyses": null
+}

@@ -347,9 +347,14 @@ POINT_TOLERANCES: Mapping[str, str] = MappingProxyType(
 #: codes of a trust region whose step collapsed (`NumericalNoProgress`, a
 #: rejected trial which changes no parameter, and `SolverFailed`, a step the
 #: solver cannot take), which is what the `xtol` of
-#: `scipy.optimize.least_squares` stops at. A code which is a budget of the
-#: run (its iterations, its time), a stop of the caller or a failure of the
-#: model is none of them, and the code itself is the message of the run.
+#: `scipy.optimize.least_squares` stops at. The trust region of scipy of
+#: sbmlsim-core 0.47 reports the statuses of scipy by these names as well
+#: (`SolverConverged` its `gtol`, `RelativeCostTolerance` its `ftol`,
+#: `RelativeParamTolerance` its `xtol` and `RelativeCostAndParamTolerance`
+#: both) and its differential evolution `PopulationConverged` at the `tol` of
+#: its population. A code which is a budget of the run (its iterations,
+#: `MaxEvaluations`, its time), a stop of the caller or a failure of the model
+#: is none of them, and the code itself is the message of the run.
 CONVERGED: frozenset[str] = frozenset(
     {
         "GradientTolerance",
@@ -359,6 +364,8 @@ CONVERGED: frozenset[str] = frozenset(
         "RelativeParamTolerance",
         "CostTolerance",
         "RelativeCostTolerance",
+        "RelativeCostAndParamTolerance",
+        "PopulationConverged",
         "TargetCost",
         "SolverConverged",
         "NoImprovement",

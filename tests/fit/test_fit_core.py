@@ -781,6 +781,55 @@ def test_a_fit_of_the_engine_which_is_interrupted_before_a_run_is_no_fit(
         run(problem, fit_settings, size=2, max_iterations=2, threads=2)
 
 
+@pytest.mark.parametrize(
+    "status", ["RelativeCostAndParamTolerance", "PopulationConverged"]
+)
+def test_a_status_of_scipy_of_the_engine_is_a_converged_run_and_point(
+    op_hctz_iv: OptimizationProblem,
+    fit_settings: FitSettings,
+    status: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The statuses of the optimizers of scipy of the engine are convergences.
+
+    A run which stops at both the `ftol` and the `xtol` of scipy, and an
+    evolution whose population converged, are a `success`, and so is a point
+    of a profile of that status.
+    """
+    problem = on_core(op_hctz_iv, fit_settings)
+    n = len(problem.pids)
+    values = list(problem.from_scale(np.asarray(problem.to_scale(problem.x0))))
+    run = {
+        "values": values,
+        "start": values,
+        "cost": 1.0,
+        "status": status,
+        "seconds": 0.0,
+        "evaluations": 3,
+    }
+    fit = fit_core._fit_of(problem, run, OptimizationAlgorithmType.LEAST_SQUARE, {})
+    assert fit.success
+    assert fit.message == status
+
+    at = np.asarray(problem.to_scale(np.asarray(values)), dtype=float)
+    point = {
+        "x": float(at[0]) + 0.1,
+        "value": float(problem.from_scale(at + 0.1)[0]),
+        "values": values[1:],
+        "cost": 2.0,
+        "status": status,
+    }
+    answer = {"profiles": [{"id": problem.pids[0], "points": [point]}]}
+    monkeypatch.setattr(fit_core, "engine_fit", lambda *args, **kwargs: answer)
+    walked = fit_core.profile_points(
+        problem, ProfileSettings(), at, [problem.pids[0]], [0.1]
+    )
+    below, above = walked[problem.pids[0]]
+    assert below == []
+    assert [converged for _, _, converged in above] == [True]
+    assert n == len(above[0][0])
+
+
 def test_a_fit_of_bindings_which_report_no_run_reports_them_when_it_answered(
     op_hctz_iv: OptimizationProblem,
     fit_settings: FitSettings,
