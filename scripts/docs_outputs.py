@@ -19,6 +19,10 @@ which differs in the last digits between platforms; run this script after a
 change of a page or of what its code prints. The `documentation` workflow
 runs it before it builds the site, so the published pages are never stale.
 
+A line which prints the wall clock time of a run (`WALL_CLOCK`, the optimizer
+time of the summary of a fit) is left out of an output: it differs from run to
+run, so a page would change with every run of this script.
+
 A figure is a `sbmlsim.plot.Chart` which a name of the namespace holds, or
 which is the value of the last expression of a block, and which no block
 before showed; a chart is drawn by the renderer of sbmlsim-core. The working
@@ -208,10 +212,19 @@ def _execute(code: str, name: str, namespace: dict[str, object]) -> object:
     return last
 
 
+#: the lines of an output which print the wall clock time of a run, which
+#: differs from run to run and is left out of the pages
+WALL_CLOCK: re.Pattern[str] = re.compile(r"^optimizer time\s+\d+(?:\.\d+)? s$")
+
+
 def _clean(stdout: str, workdir: Path) -> str:
-    """Get the printed text without the working directory and blank edges."""
+    """Get the printed text without the working directory, wall clock times and blank edges."""
     text = stdout.replace(str(workdir.resolve()), ".").replace(str(workdir), ".")
-    lines = [line.rstrip() for line in text.splitlines()]
+    lines = [
+        line.rstrip()
+        for line in text.splitlines()
+        if not WALL_CLOCK.match(line.rstrip())
+    ]
     cleaned: list[str] = []
     for line in lines:
         # a progress bar of rich on a console which is no terminal prints

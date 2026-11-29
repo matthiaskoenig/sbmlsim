@@ -318,7 +318,6 @@ runs                5
 workers             1 (threads of sbmlsim-core)
 converged           5/5 runs
 best cost           425.864
-optimizer time      0.0 s
 Ka_dis_hctz   0.297 / h
 KI__HCTZEX_k  0.00511 / ml
 ```
