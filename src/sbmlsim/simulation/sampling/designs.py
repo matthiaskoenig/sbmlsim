@@ -33,6 +33,7 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import numpy as np
 from numpy.typing import ArrayLike
 
 from sbmlsim.domains import Domain
@@ -422,7 +423,7 @@ def unit_problem(d: int) -> dict[str, Any]:
     }
 
 
-def unit_cube(design: Design, d: int) -> Any:
+def unit_cube(design: Design, d: int) -> np.ndarray:
     """Get the points of the unit cube of a recorded design.
 
     The points follow from the method, the options and the seed of the
@@ -436,14 +437,16 @@ def unit_cube(design: Design, d: int) -> Any:
         d: the number of targets.
 
     Returns:
-        The points, a row per point of the dimension.
+        The points, a row per point of the dimension and a column per target.
 
     Raises:
         ValueError: if the record is of another method, or of `random` or
             `lhs` without the generator of sbmlsim-core, written by sbmlsim
             0.56 or earlier with the generators of numpy and scipy.
     """
-    return core_module("sampling").unit_cube(design.to_dict(), d)
+    return np.asarray(
+        core_module("sampling").unit_cube(design.to_dict(), d), dtype=float
+    )
 
 
 def sobol(

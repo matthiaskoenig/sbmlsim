@@ -143,10 +143,10 @@ class Domain:
         later). An interval of an integer or boolean domain which is not
         reversed has each finite bound widened onto a value the domain
         contains, the lower one down and the upper one up, which is logged: a
-        fractional span of a switch
-        or of a count is a modelling error, not a rounding one. A single
-        value is limited to the interval and, for an integer or boolean
-        domain, rounded to the nearest integer the domain contains.
+        fractional span of a switch or of a count is a modelling error, not a
+        rounding one. A single value is limited to the interval and, for an
+        integer or boolean domain, rounded to the nearest integer the domain
+        contains.
 
         Args:
             lower: the value, or the lower bound of an interval.

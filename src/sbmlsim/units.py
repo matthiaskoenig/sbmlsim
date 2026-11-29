@@ -345,10 +345,16 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
 
 
 def _record_host_unit(name: str, expression: str, ureg: UnitRegistry) -> None:
-    """Record a unit defined in the registry of the package for the requests of sbmlsim-core.
+    """Record a unit the package defines for the requests of sbmlsim-core.
 
-    A unit of the registry of another registry is no unit of the requests, which convert
-    with the registry of the package, see `host_units`.
+    Only a unit defined in the registry of the package is recorded: the
+    requests convert their quantities with that registry (`host_units`), so a
+    unit defined in another registry is no unit of them.
+
+    Args:
+        name: the name of the unit.
+        expression: its definition, an expression of units.
+        ureg: the registry it was defined in.
     """
     if ureg is _package_registry():
         _HOST_UNITS.setdefault(name, expression)

@@ -1230,6 +1230,9 @@ class Propagation:
         """
         if self._outputs is None:
             return
+        # checked here and not only by the driver, which is told the values per
+        # draw alone: the message names every variable of the result, and an
+        # output which is a variable but no value per draw is refused as such
         dss = self._results[(block.start, block.stop)]
         known = {str(name) for ds in dss.values() for name in ds.data_vars}
         unknown = [name for name in self._outputs if name not in known]

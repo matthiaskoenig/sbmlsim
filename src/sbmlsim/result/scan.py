@@ -1365,8 +1365,9 @@ def point_band(
     of a figure (`sbmlsim.result.timecourse.plot_times`: a few hundred, dense
     where the draws stepped densely, with the times of the changes), `NaN`
     outside of the times of a draw; a draw whose simulation failed (`NaN`) is
-    left out, and so is an infinite value of a draw. `sbmlsim.sensitivity.uncertainty.plot_bands` draws the bands of a
-    whole scan.
+    left out, and so is an infinite value of a draw.
+    `sbmlsim.sensitivity.uncertainty.plot_bands` draws the bands of a whole
+    scan.
 
     Args:
         res: the result of the scan, positional only.

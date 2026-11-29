@@ -109,9 +109,12 @@ def references(
         raise scan_error(err) from err
     values: dict[str, Number] = {}
     for target in targets:
+        # the unit of the target in the model, as sbmlsim-core reads it of the SBML
         value = found[target]
-        magnitude = float(value["value"] if isinstance(value, dict) else value)
-        unit = loaded.uinfo.get(target, "") or ""
+        if isinstance(value, dict):
+            magnitude, unit = float(value["value"]), value.get("unit") or ""
+        else:
+            magnitude, unit = float(value), ""
         values[target] = ureg.Quantity(magnitude, unit) if unit else magnitude
     return values
 
@@ -145,7 +148,6 @@ def parameters_of(
     if species:
         rules = loaded.symbols.assignment_rules
         ids.extend(sid for sid in sbml_ids.species if sid not in rules)
-    helpers = set(loaded.parameters)
     excluded: Callable[[str], bool]
     if exclude is None:
         excluded = _nothing
@@ -155,7 +157,8 @@ def parameters_of(
         excluded = set(exclude).__contains__
     else:
         excluded = exclude
-    ids = sorted(sid for sid in ids if sid not in helpers and not excluded(sid))
+    # `sbml_ids` reads the SBML without the added parameters, so none is listed
+    ids = sorted(sid for sid in ids if not excluded(sid))
     if exclude_zero:
         refs = references(loaded, ids, simulation)
         ids = [
