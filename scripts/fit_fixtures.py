@@ -387,6 +387,21 @@ def _custom(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return problem, problem.settings_initialized
 
 
+def _custom_timecourse(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    from tests.fit.fit_fixture_studies import CustomTimecourseStudy
+    from tests.fit.test_scalar_mappings import _problem
+
+    problem = _problem(
+        CustomTimecourseStudy,
+        ["fm_twice"],
+        path,
+        FitParameter(
+            pid="V", lower_bound=1.0, upper_bound=19.0, start_value=10.0, unit="l"
+        ),
+    )
+    return problem, problem.settings_initialized
+
+
 def _custom_validation(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     from sbmlsim.fit.objects import MappingKind
     from tests.fit.fit_fixture_studies import CustomValidationStudy
@@ -921,6 +936,11 @@ CASES: Final[tuple[Case, ...]] = (
         "gap_objective_placeholder",
         "a noise placeholder which is one of two estimated parameters per measurement",
         _petab_placeholders,
+    ),
+    Case(
+        "gap_observable_custom_timecourse",
+        "a `Custom` timecourse against the data of a timecourse, interpolated at its times",
+        _custom_timecourse,
     ),
     Case(
         "gap_observable_fitted_dose_parameters",

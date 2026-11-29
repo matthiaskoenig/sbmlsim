@@ -5,7 +5,7 @@ of the tests; these are the variants it needs besides them.
 """
 
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import numpy as np
 import pandas as pd
@@ -14,7 +14,15 @@ from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.fit import FitData, FitMapping
 from sbmlsim.model import AbstractModel
-from sbmlsim.simulation import Change, Formula, Observable, Simulation, SteadyState
+from sbmlsim.simulation import (
+    Change,
+    Custom,
+    Formula,
+    Observable,
+    ObservableKind,
+    Simulation,
+    SteadyState,
+)
 from tests.fit.scalar_experiment import ScalarStudy
 from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
 from tests.fit.test_fit_core import FoldedChangeStudy, ReductionStudy
@@ -231,4 +239,47 @@ class FittedDoseStudy(UrineStudy):
                 ),
             )
             for key, yid in (("fm_cl_f", "cl_f"), ("fm_cmax_dn", "cmax_dn"))
+        }
+
+
+def twice_concentration(time: np.ndarray, values: dict[str, Any]) -> np.ndarray:
+    """Twice the concentration `[C]` at every time point, a `Custom` timecourse."""
+    return 2.0 * np.asarray(values["[C]"], dtype=float)
+
+
+class CustomTimecourseStudy(ScalarStudy):
+    """A `Custom` timecourse against the data of a timecourse, of a group which keeps its
+    output, which the fit interpolates at the times of the data."""
+
+    @override
+    def datasets(self) -> dict[str, DataSet]:
+        df = pd.DataFrame(
+            {"time": [1.0, 2.0, 4.0, 8.0, 24.0], "C": [8.0, 11.0, 10.0, 7.0, 1.5]}
+        )
+        return {
+            **super().datasets(),
+            "timecourse": DataSet.from_df(
+                df, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            ),
+        }
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        twice = Custom(
+            "twice",
+            twice_concentration,
+            "mg/l",
+            symbols=["[C]"],
+            kind=ObservableKind.TIMECOURSE,
+        )
+        return {**super().observables(), "twice": twice}
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            "fm_twice": FitMapping(
+                self,
+                reference=FitData(self, dataset="timecourse", xid="time", yid="C"),
+                observable=FitData(self, task="task_single", xid="time", yid="twice"),
+            )
         }
