@@ -365,10 +365,10 @@ def request_of(
     change, so building the request simulates: the executor asks the engine
     for the symbols the formula reads over the segment which ends at the
     change, one request per such change, each resuming from the state of the
-    segment before it, see `_Fold`. The segments of one plan run one after the
-    other here; the points of a chunk fold their k-th segment as one batch,
-    see `requests_of`. A plan whose changes are numbers and formulas of the
-    time, which every compiled plan without a formula of an
+    segment before it, see `_Fold`: the segments of a plan resume from each
+    other, so they run one after the other, on an instance of the model, as
+    the simulation of the plan does. A plan whose changes are numbers and
+    formulas of the time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
     Args:
@@ -394,126 +394,37 @@ def request_of(
         RuntimeError: if the engine fails to simulate such a segment, see
             `_failed`.
     """
-    request = requests_of([(plan, selections)], model, _one_by_one(model), settings)[0]
+    request_settings = model.request_settings() if settings is None else settings
+    fold = _fold_of(plan, model, output_columns(selections), request_settings)
+    simulate = _segment_simulator(model)
+    while (segment := fold.step()) is not None:
+        fold.take(simulate(segment))
+    request = fold.result()
     if isinstance(request, Exception):
         raise request
     return request
 
 
-def requests_of(
-    points: Sequence[tuple[Plan, Sequence[str]]],
-    model: CoreSBMLModel,
-    simulate: Callable[[list[dict[str, Any]]], Sequence[Any]],
-    settings: dict[str, object] | None = None,
-) -> list[dict[str, Any] | Exception]:
-    """Get the requests of the points of a chunk, their folds batched (#550).
-
-    The plural of `request_of`: the request of every point of a chunk of a
-    scan or of an evaluation of a fit, with the k-th segment of the fold of
-    every point of the chunk simulated as one batch instead of the segments of
-    one point after the other. The k-th segment of a point is independent of
-    the ones of the other points - every point folds its own state, as it does
-    alone - so the folds of a chunk run on the threads of the engine and not
-    in this process one at a time, which is where a relative protocol spends
-    its time: a scan of 20 points of three doses of HCTZ costs 171 ms with the
-    folds of its points one after the other against 84 ms with the doses as
-    numbers (roadrunner: 92 ms).
-
-    The batch of a round is the points which still have a segment to fold, so
-    a chunk pays as many rounds as its longest protocol has changes which read
-    the model, and a point whose changes are numbers is in none of them. The
-    chunk holds the tables of one round, one segment per point of the round,
-    which carry the symbols of the folds and the output times inside the
-    segment and no selection of the result; every one of them is read and
-    released as soon as its round is answered.
-
-    Args:
-        points: the plan of every point and the columns of its output, in
-            their order.
-        model: the model of every point, which gives the settings of the
-            integrator and the values the folds read.
-        simulate: what simulates the segments of a round, the batch of the
-            caller: it answers with the output of every segment in the order
-            of the requests, or with the error of a segment which failed
-            among them (a `PointError` of the engine, or an exception), see
-            `_one_by_one` for the segments of a single plan.
-        settings: the settings of the requests, `model.request_settings()` by
-            default, which computes the absolute tolerance of every state once
-            for every point of the chunk.
-
-    Returns:
-        The request of every point in the order of the points, the exception
-        which failed it instead: a plan the executor refuses, a formula it
-        cannot evaluate or the error of a segment of its fold, which the
-        caller flags as the failure of that point.
-
-    Raises:
-        NotImplementedError: for a plan or a simulation the engine does not
-            support, which fails every point of a chunk alike, see
-            `check_supported` and `point_error`.
-    """
-    request_settings = model.request_settings() if settings is None else settings
-    folds: list[_Fold | Exception] = []
-    for plan, selections in points:
-        try:
-            folds.append(
-                _fold_of(plan, model, output_columns(selections), request_settings)
-            )
-        except NotImplementedError:
-            # a feature the engine does not simulate fails every point
-            raise
-        except Exception as err:  # the point fails alone
-            folds.append(err)
-    while True:
-        segments: list[dict[str, Any]] = []
-        waiting: list[_Fold] = []
-        for fold in folds:
-            if isinstance(fold, Exception):
-                continue
-            segment = fold.step()
-            if segment is not None:
-                segments.append(segment)
-                waiting.append(fold)
-        if not segments:
-            break
-        outputs = list(simulate(segments))
-        del segments
-        for position, fold in enumerate(waiting):
-            output = outputs[position]
-            # the table of a segment is released once its row is read
-            outputs[position] = None
-            fold.take(output)
-    return [fold if isinstance(fold, Exception) else fold.result() for fold in folds]
-
-
-def _one_by_one(
-    model: CoreSBMLModel,
-) -> Callable[[list[dict[str, Any]]], Sequence[Any]]:
-    """Get the `simulate` of a fold which runs its segments one after the other.
-
-    What `request_of` folds a single plan with: the segments of one plan
-    resume from each other, so they are one request after the other anyway
-    and run on an instance of the model, as the simulation of the plan does,
-    and not on the executor of a batch.
+def _segment_simulator(model: CoreSBMLModel) -> Callable[[dict[str, Any]], Any]:
+    """Get what simulates a segment of the fold of a plan, see `request_of`.
 
     Args:
         model: the model the segments run on.
 
     Returns:
-        What simulates the segments of a round, see `requests_of`.
+        A function of the request of a segment, which answers with its output
+        or with the error which failed it (the error of its cause, see
+        `_failed`), which the fold keeps as the failure of the plan.
     """
     core = import_core()
 
-    def simulate(requests: list[dict[str, Any]]) -> Sequence[Any]:
-        outputs: list[Any] = []
-        for request in requests:
-            try:
-                outputs.append(model.instance().simulate(request))
-            except core.SimulationError as err:
-                failure = _failed(err, model, core)
-                failure.__cause__ = err
-                outputs.append(failure)
-        return outputs
+    def simulate(request: dict[str, Any]) -> Any:
+        try:
+            return model.instance().simulate(request)
+        except core.SimulationError as err:
+            failure = _failed(err, model, core)
+            failure.__cause__ = err
+            return failure
 
     return simulate
 
@@ -576,18 +487,15 @@ class _Fold:
     carries the changes before it, already folded, and resumes from the state
     of the segment before it.
 
-    The fold is a step at a time so that the folds of the points of a chunk
-    run as one batch per step (`requests_of`): `step` gives the request of the
-    next segment, which the caller simulates, `take` folds the change that
+    The fold is a step at a time (`request_of`): `step` gives the request of
+    the next segment, which the caller simulates, `take` folds the change that
     segment was simulated for, and `result` is the request of the plan once
     `step` answers with nothing. Every change whose values are numbers or
     formulas of the time is folded by `step` itself, so a plan without a
     formula of an entity asks for no segment at all.
 
-    A failure of the fold is the failure of its point alone and is kept
-    (`error`): the plan of another point of the chunk folds whatever happened
-    here. A feature the engine does not support is raised instead, it fails
-    every point of the chunk alike.
+    A failure of the fold is kept (`error`) and is the error `result` answers
+    with; a feature the engine does not support is raised at once.
     """
 
     def __init__(

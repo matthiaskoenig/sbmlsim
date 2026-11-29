@@ -473,7 +473,7 @@ class BenchmarkProblem:
         if in_core:
             llh, simulated = _core_simulations(yaml_file, settings, timings)
         else:
-            llh, simulated = _python_simulations(
+            llh, simulated = _reader_simulations(
                 yaml_file, self.name, settings, timings
             )
         failures, notes, max_difference, compared = self._compare(simulated)
@@ -569,12 +569,14 @@ class BenchmarkProblem:
         return failures, notes, max_difference, len(rows)
 
 
-def _python_simulations(
+def _reader_simulations(
     yaml_file: Path, name: str, settings: FitSettings, timings: dict[str, float]
 ) -> tuple[float, np.ndarray]:
-    """Read and simulate a problem with `PetabReader`, at its nominal values.
+    """Read a problem with `PetabReader` and evaluate it at its nominal values.
 
-    The path of a problem of `CORE_GAPS`.
+    The path of a problem of `CORE_GAPS`: the `OptimizationProblem` of the
+    reader, which evaluates in sbmlsim-core through its document, where the
+    PEtab planner of sbmlsim-core does not run the problem.
 
     Returns:
         The log-likelihood and the simulation of every measurement, in the
