@@ -100,7 +100,7 @@ A model declares as many `<panel>` elements as it has panels, each with one `<si
 | --- | --- |
 | `id` | the id a request names, required |
 | `title` | the title of the panel, required |
-| `subtitle` | the question the panel answers, empty without |
+| `subtitle` | the question the panel answers, empty without; it names no value a knob of the panel moves, which the knob shows and follows itself |
 | `xLabel` | the label of the time axis, `time` without; a renderer appends the unit the x axis is delivered in (`xUnit`), so the unit is no part of it |
 | `yLabel` | the label of the value axis, e.g. `plasma concentration`, empty without; a renderer names that axis after the curves then, and appends the unit they share in either case, so the unit is no part of it |
 | `yMin`, `yMax` | the limits of the value axis, in the unit the curves of the panel are delivered in, which they then share; none without, which a renderer fits to the curves. `yMin` is below `yMax`, and both are positive on a panel whose curves declare the `log` scale |

@@ -624,7 +624,12 @@ class Panel(BaseModel):
     Attributes:
         id: the id of the panel, the one a request names.
         title: the title of the panel.
-        subtitle: the question the panel answers, shown below the title.
+        subtitle: the question the panel answers, shown below the title. It is
+            text which does not follow the knobs, so it names no value a knob
+            of the panel moves (the dose, the body weight or the renal function
+            the panel starts at): the knob shows its value and follows a
+            reader, a subtitle naming it would keep naming the start after the
+            knob moved on.
         x_label: the label of the time axis without its unit, which a renderer
             appends (the unit of `PanelSimulation.x_unit`), `"time"` by default.
         y_label: the label of the value axis, e.g. `"plasma concentration"`;
