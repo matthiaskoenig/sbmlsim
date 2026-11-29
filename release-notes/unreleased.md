@@ -31,6 +31,7 @@ The sampling, the sensitivity analysis and the propagation of uncertainty run in
 
 ## Fixes
 
+- **The quantiles of a band with an infinite draw.** `sbmlsim.plot.points.nan_quantiles`, the quantiles of the bands of a figure, left out only the `NaN` of the draws, so an infinite draw, `-inf` in particular, shifted the order statistics and gave wrong quantiles with a `RuntimeWarning`; it is left out as a failed draw, the quantiles of finite draws bitwise as before.
 - **A rebuild compares only the files git tracks** (#730). `Project.compared_outputs` of a project without declared `factory_outputs` compares the written files git tracks under the root of the project, so an ignored leftover of an earlier run of the factory (an old COMBINE archive) no longer fails the rebuild check of the credibility and the kind `factory`; outside a git checkout every file of the package is compared as before.
 - **A share of the CPUs keeps the counts it was computed from** (#731, #732). `parallel.worker_share` reads every counter of the pool once and returns the share with the counts it was computed from, which a test of the share of a worker read twice.
 
