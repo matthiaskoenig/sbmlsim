@@ -133,6 +133,27 @@ def test_entry_points_register_every_kind() -> None:
         assert (task_type.command is None) == kind.splittable
 
 
+def test_the_resources_of_simulations_with_and_without_draws_are_learned_apart() -> (
+    None
+):
+    from simrun.resources import resource_key
+
+    plain = {"project": "m:PROJECT"}
+    draws = {**plain, "uncertainty": {"draws": 100, "seed": 1}}
+    key = resource_key(plugin.SIMULATE, plain, "model")
+    assert key == resource_key(
+        plugin.SIMULATE, {**plain, "experiments": ["A"]}, "model"
+    )
+    assert key.variant == "null"
+    other = resource_key(plugin.SIMULATE, draws, "model")
+    assert other != key
+    assert json.loads(other.variant) == {
+        "draws": 100,
+        "seed": 1,
+        "quantiles": [0.05, 0.95],
+    }
+
+
 def test_the_entry_points_are_named_as_their_task_types() -> None:
     entries = [
         entry
