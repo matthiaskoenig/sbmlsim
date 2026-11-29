@@ -10,7 +10,6 @@ next to them, and the quantiles of the band of a scan over draws are the ones
 of `sbmlsim_core.stats.bands`.
 """
 
-import importlib
 import json
 import math
 from pathlib import Path
@@ -22,7 +21,7 @@ import pytest
 import xarray as xr
 
 from sbmlsim import sensitivity
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.result import ScanResult
 from sbmlsim.result.scan import nan_quantiles
 from sbmlsim.sensitivity import chaos
@@ -41,10 +40,6 @@ from tests.sensitivity.test_sampling_fixtures import _scale, differences
 pytest.importorskip("sbmlsim_core")
 
 FIXTURES = Path(__file__).parents[1] / "data" / "sampling_fixtures"
-
-
-def _core(name: str) -> ModuleType:
-    return importlib.import_module(f"{import_core().__name__}.{name}")
 
 
 def _cases(name: str) -> list[dict[str, Any]]:
@@ -152,7 +147,7 @@ def test_a_chaos_fit_is_the_one_of_sbmlsim_core(case: dict[str, Any]) -> None:
     """The fit of sbmlsim is the fit of sbmlsim-core, bit for bit."""
     points, values, options = _fit_arguments(case)
     fitted = chaos.fit_chaos(np.asarray(points), np.asarray(values), **options)
-    core = _core("chaos").fit(np.asarray(points), np.asarray(values), **options)
+    core = core_module("chaos").fit(np.asarray(points), np.asarray(values), **options)
     assert fitted.parameters == tuple(core["parameters"])
     for key in ("coefficients", "loo", "degree", "multi_indices"):
         assert _hex(getattr(fitted, key)) == _hex(core[key]), key
@@ -162,22 +157,22 @@ def test_a_chaos_fit_is_the_one_of_sbmlsim_core(case: dict[str, Any]) -> None:
         assert _hex(getattr(fitted, key)) == _hex(core[key]), key
     probe = _array(case["output"]["probe"])
     assert _hex(fitted.predict(probe)) == _hex(
-        _core("chaos").predict(probe, core["multi_indices"], core["coefficients"])
+        core_module("chaos").predict(probe, core["multi_indices"], core["coefficients"])
     )
 
 
 def test_the_basis_is_the_one_of_sbmlsim_core() -> None:
     u = np.random.default_rng(1).random((30, 3))
     terms = chaos.expansion(3, 4, q=0.75)
-    assert terms.tolist() == _core("chaos").expansion(3, 4, q=0.75).tolist()
+    assert terms.tolist() == core_module("chaos").expansion(3, 4, q=0.75).tolist()
     assert _hex(chaos.design_matrix(u, terms)) == _hex(
-        _core("chaos").design_matrix(u, terms)
+        core_module("chaos").design_matrix(u, terms)
     )
 
 
 def test_the_constants_of_a_fit_are_the_ones_of_sbmlsim_core() -> None:
-    assert chaos.POINTS_PER_TERM == _core("chaos").POINTS_PER_TERM
-    assert chaos.MAX_TERMS == _core("chaos").MAX_TERMS
+    assert chaos.POINTS_PER_TERM == core_module("chaos").POINTS_PER_TERM
+    assert chaos.MAX_TERMS == core_module("chaos").MAX_TERMS
 
 
 def test_the_numerics_of_the_fit_are_gone_from_sbmlsim() -> None:
@@ -220,7 +215,7 @@ def test_the_local_index_gives_the_numbers_of_the_record(
 ) -> None:
     result = _local_result(case["input"])
     names = list(case["input"]["observables"])
-    calls = _spy(monkeypatch, _core("sampling"), "local_index")
+    calls = _spy(monkeypatch, core_module("sampling"), "local_index")
     if case["error"] is not None:
         _raises(case, lambda: sensitivity.local(result, dim="local", observables=names))
         assert calls
@@ -256,7 +251,7 @@ def test_a_classification_gives_the_classes_of_the_record(
     case: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     values = [float(v) for v in _array(case["input"]["values"])]
-    calls = _spy(monkeypatch, _core("sensitivity"), "classify")
+    calls = _spy(monkeypatch, core_module("sensitivity"), "classify")
     if case["case"] == "sensitivity":
         classify, symbol = sensitivity_classification, sensitivity_classification_symbol
         kind: type = SensitivityClassification
@@ -284,7 +279,7 @@ def test_the_classes_of_a_result_are_the_ones_of_sbmlsim_core(
             attrs={"units": {"y.normalized": "dimensionless"}},
         )
     )
-    calls = _spy(monkeypatch, _core("sensitivity"), "classify")
+    calls = _spy(monkeypatch, core_module("sensitivity"), "classify")
     classes = result.classify("y.normalized")
     assert len(calls) == 1
     want = ["" if c is None else c for c in case["output"]["classes"]]
@@ -304,7 +299,7 @@ def test_the_quantiles_of_a_band_are_the_ones_of_sbmlsim_core(
     table[rng.random(table.shape) < 0.05] = np.nan
     table[:, 0] = np.nan
     qs = [0.05, 0.5, 0.95]
-    calls = _spy(monkeypatch, _core("stats"), "bands")
+    calls = _spy(monkeypatch, core_module("stats"), "bands")
     found = nan_quantiles(table, qs)
     assert len(calls) == 1
     with np.errstate(all="ignore"):

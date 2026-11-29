@@ -8,9 +8,10 @@ of the fit when they are given. This module is the one grammar of these
 formulas: the draws of the fitted parameters parse them into the distributions
 of `sbmlsim.simulation.sampling`, and a library which must not import a
 simulator, e.g. the PBPK library of pkpdsim, reads their support to bound a
-fitted fraction. Its import loads only the standard library, neither
-roadrunner nor the sampler; the formulas are read by sbmlsim-core
-(`sbmlsim_core.sampling`), whose bindings `parse` and `support` import.
+fitted fraction. Its import loads `sbmlsim.engine`, which imports only the
+standard library, and neither roadrunner nor the sampler; the formulas are read
+by sbmlsim-core (`sbmlsim_core.sampling`), whose bindings `parse` and `support`
+import at their first call.
 """
 
 from dataclasses import dataclass
