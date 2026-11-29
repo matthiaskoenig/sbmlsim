@@ -108,6 +108,32 @@ def _encoding_kept() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _environment_kept() -> Iterator[None]:
+    """Fail a test after which the environment of the process changed.
+
+    A worker of a pool which is spawned, every worker on windows, starts with
+    the environment of its parent, so a variable which a test leaves set
+    reaches the workers of every later test of the same worker of
+    pytest-xdist, while the parent, which read it before, does not see it.
+    A variable set with `monkeypatch` is restored before this check; the
+    variables `PYTEST_*` are pytest's own.
+    """
+    before = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    yield
+    after = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_")}
+    changed = sorted(
+        k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
+    )
+    for key in changed:
+        if key in before:
+            os.environ[key] = before[key]
+        else:
+            del os.environ[key]
+    if changed:
+        pytest.fail(f"The test changed the environment variables {changed}.")
+
+
+@pytest.fixture(autouse=True)
 def _no_pool_left() -> Iterator[None]:
     """Stop the kept pools a test started, so that no test leaves workers behind.
 
