@@ -901,7 +901,97 @@ def _problem_section(
             _point(problem, settings, _second(problem, first)),
         ],
         "evaluation": _evaluation(problem, first),
+        "plans": _plans(problem),
+        "fit_models": None if gaps else _fit_models(problem),
     }
+
+
+def _assignments(assignments: Sequence[Any]) -> list[dict[str, Any]]:
+    """Get the assignments of a plan as `plan/1` writes them."""
+    out: list[dict[str, Any]] = []
+    for a in assignments:
+        item: dict[str, Any] = {"target": a.target, "kind": a.kind.value}
+        if a.formula is not None:
+            item["formula"] = a.formula
+        else:
+            item["value"] = a.value
+        out.append(item)
+    return out
+
+
+def _steady(steady: Any) -> dict[str, Any] | None:
+    """Get a steady state of a plan as `plan/1` writes it."""
+    if steady is None:
+        return None
+    return {
+        "preinit": _assignments(steady.preinit),
+        "absolute_tolerance": steady.absolute_tolerance,
+        "relative_tolerance": steady.relative_tolerance,
+        "max_time": steady.max_time,
+    }
+
+
+def _plans(problem: OptimizationProblem) -> list[dict[str, Any]]:
+    """Get the plan every group of a problem simulates, in the fields of `plan/1`.
+
+    The plan of a group is the one `_compile_plans` derives from the plan of
+    its simulation (its output times, the steady state after the end), before
+    the values of the parameters or of a point; `end` is the time a group
+    which outputs the times of its data ends at (`Plan.until`), `null` for
+    one which simulates to its end.
+    """
+    plans = []
+    for group, plan in enumerate(problem.plans):
+        end = problem._group_ends[group]
+        plans.append(
+            jsonable(
+                {
+                    "plan": {
+                        "start": plan.start,
+                        "end": plan.end,
+                        "preinit": _assignments(plan.preinit),
+                        "events": [
+                            {
+                                "time": event.time,
+                                "assignments": _assignments(event.assignments),
+                            }
+                            for event in plan.events
+                        ],
+                        "steady_state": _steady(plan.steady_state),
+                        "output": plan.output.value,
+                        "times": list(plan.times),
+                        "time_shift": plan.time_shift,
+                        "steady_state_output": _steady(plan.steady_state_output),
+                    },
+                    "end": end,
+                }
+            )
+        )
+    return plans
+
+
+def _fit_models(problem: OptimizationProblem) -> dict[str, Any]:
+    """Get what the model of the fit of every model of a problem adds to its SBML.
+
+    By the id of the model (`fit_core.model_ids`): the constant helper
+    parameters with their values, and the helper parameters and observables
+    of an assignment rule with its MathML (`observable_sbml.Entities`), in the
+    order `with_observables` adds them.
+    """
+    from sbmlsim.fit import fit_core
+
+    ids = fit_core.model_ids(problem)
+    out: dict[str, Any] = {}
+    for at, name in enumerate(ids):
+        entities = fit_core._observable_entities(problem, at)
+        out[name] = jsonable(
+            {
+                "constants": dict(entities.constants),
+                "rules": dict(entities.rules),
+                "observables": dict(entities.observables),
+            }
+        )
+    return out
 
 
 def _fit_section(

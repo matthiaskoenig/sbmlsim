@@ -1259,7 +1259,60 @@
      "cost": 0.011522508082046827
     }
    ]
-  }
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "IVDOSE_hctz",
+       "kind": "parameter",
+       "value": 1.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      720.0,
+      5760.0,
+      10080.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 10080.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "IVDOSE_hctz",
+       "kind": "parameter",
+       "value": 35.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      720.0,
+      5760.0,
+      10080.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 10080.0
+   }
+  ],
+  "fit_models": null
  },
  "fits": null,
  "analyses": null

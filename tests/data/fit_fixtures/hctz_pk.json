@@ -11644,6 +11644,504 @@
      "cost": 2.583799179932904
     }
    ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "IVDOSE_hctz",
+       "kind": "parameter",
+       "value": 1.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      720.0,
+      5760.0,
+      10080.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 10080.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "IVDOSE_hctz",
+       "kind": "parameter",
+       "value": 35.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      720.0,
+      5760.0,
+      10080.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 10080.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 5.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      14.30323213146384,
+      28.22738519475264,
+      28.6223370317922,
+      43.081495775042335,
+      60.76469398235281,
+      88.1396181198546,
+      90.06956007531781,
+      121.598481193881,
+      149.7409003905942,
+      180.0,
+      207.7147881296586,
+      237.8823858950214,
+      266.84552061125703,
+      297.0803442212226,
+      326.4916512348078,
+      359.3987021677218,
+      386.0033301691536,
+      417.9552138933408,
+      444.82874527318256,
+      480.4528407587808,
+      505.5644947946652,
+      562.7176670142072,
+      600.0,
+      720.0,
+      5760.0,
+      10080.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 10080.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 50.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      720.0,
+      5760.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 5760.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10800.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 75.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      30.0,
+      60.0,
+      90.0,
+      120.0,
+      180.0,
+      240.0,
+      300.0,
+      360.0,
+      420.0,
+      480.0,
+      540.0,
+      720.0,
+      900.0,
+      1080.0,
+      1260.0,
+      1380.0,
+      2160.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 2160.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3000.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 25.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      30.0,
+      60.0,
+      90.0,
+      120.0,
+      180.0,
+      240.0,
+      360.0,
+      480.0,
+      720.0,
+      1440.0,
+      1800.0,
+      2160.0,
+      2880.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 2880.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3000.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 50.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      30.0,
+      60.0,
+      90.0,
+      120.0,
+      180.0,
+      240.0,
+      360.0,
+      480.0,
+      720.0,
+      1440.0,
+      1800.0,
+      2160.0,
+      2880.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 2880.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3000.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 100.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      30.0,
+      60.0,
+      90.0,
+      120.0,
+      180.0,
+      240.0,
+      360.0,
+      480.0,
+      720.0,
+      1440.0,
+      1800.0,
+      2160.0,
+      2880.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 2880.0
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3000.0,
+     "preinit": [
+      {
+       "target": "PODOSE_hctz",
+       "kind": "parameter",
+       "value": 200.0
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      120.0,
+      240.0,
+      360.0,
+      480.0,
+      720.0,
+      1440.0,
+      1800.0,
+      2160.0,
+      2880.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 2880.0
+   },
+   {
+    "plan": {
+     "start": -7200.0,
+     "end": 3600.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": -7200.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        }
+       ]
+      },
+      {
+       "time": -6480.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -5760.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -5040.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -4320.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -3600.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -2880.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -2160.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -1440.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": -720.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      },
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE_hctz",
+         "kind": "parameter",
+         "value": 25.0
+        },
+        {
+         "target": "Aurine_hctz",
+         "kind": "species amount",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      -7200.0,
+      0.0,
+      30.0,
+      60.0,
+      90.0,
+      120.0,
+      180.0,
+      240.0,
+      360.0,
+      480.0,
+      600.0,
+      720.0,
+      1080.0,
+      1440.0,
+      2160.0,
+      2880.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 2880.0
+   }
+  ],
+  "fit_models": {
+   "model": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   }
   }
  },
  "fits": [

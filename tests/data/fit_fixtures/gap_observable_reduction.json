@@ -379,7 +379,45 @@
      "cost": 0.9857654458762677
     }
    ]
-  }
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 48.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 24.0,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "integrator",
+     "times": [],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": null
  },
  "fits": null,
  "analyses": null

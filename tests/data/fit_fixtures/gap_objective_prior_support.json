@@ -409,7 +409,29 @@
      "cost": -0.5345862391574769
     }
    ]
-  }
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": null
  },
  "fits": null,
  "analyses": null

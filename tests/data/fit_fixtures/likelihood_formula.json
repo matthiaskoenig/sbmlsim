@@ -736,6 +736,43 @@
      "cost": 9422.297025317826
     }
    ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "lv": {
+    "constants": {},
+    "rules": {},
+    "observables": {
+     "sbmlsim_observable__both": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><plus/><ci> predator </ci><ci> prey </ci></apply></math>"
+    }
+   }
   }
  },
  "fits": null,
