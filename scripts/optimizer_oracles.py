@@ -1,6 +1,7 @@
 """Write the oracles of the optimizers of a fit for sbmlsim-core.
 
     uv run --no-sync python scripts/optimizer_oracles.py --core ~/git/sbmlsim-core
+    uv run --no-sync python scripts/optimizer_oracles.py --core ~/git/sbmlsim-core --check
 
 The optimizers of a fit move from scipy into sbmlsim-core with scipy's
 semantics, and the start values of a multistart already come from the designs
@@ -16,9 +17,16 @@ the oracle of the tests of sbmlsim-core, into the tree given by `--core`:
 - `crates/fitproblem/tests/data/create_samples.json`: the start values of
   `sbmlsim.fit.sampling.create_samples` for every `SamplingType`, sizes and
   seeds, also with a lower bound of zero (`min_bound`), an infinite bound and
-  a parameter on the linear scale.
+  a parameter on the linear scale;
+- `crates/fitproblem/tests/data/hctz_pk_second_start.json`: the runs of
+  `scipy.optimize.least_squares` of the fits `lsq_linear` and `lsq_soft_l1` of
+  the fixture `hctz_pk` from the second start of the seed 1234, moved by the
+  relative offsets `NUDGES` (`start * (1 + offset)`), their costs, statuses and
+  optima: where a run of that start ends depends on the noise of its steps,
+  which these runs measure.
 
-The files end with a newline; a double is written as the shortest text which
+`--check` writes the oracles into a temporary tree and compares them with the
+files of `--core` by their bytes. The files end with a newline; a double is written as the shortest text which
 reads back as itself, an infinity as `"inf"`/`"-inf"`.
 """
 
@@ -313,28 +321,127 @@ def create_samples_record() -> dict[str, Any]:
     }
 
 
+#: the relative offsets of the second start of the fits of `hctz_pk`, both signs
+#: from 1e-12 to 1e-9, and the start itself
+NUDGES: tuple[float, ...] = (
+    0.0,
+    1e-12,
+    -1e-12,
+    3e-12,
+    -3e-12,
+    1e-11,
+    -1e-11,
+    3e-11,
+    -3e-11,
+    1e-10,
+    -1e-10,
+    3e-10,
+    -3e-10,
+    1e-9,
+    -1e-9,
+)
+
+#: the fits of `hctz_pk` whose second start is moved: name, loss, arguments
+SECOND_START_FITS: tuple[tuple[str, str, dict[str, Any]], ...] = (
+    ("lsq_linear", "LINEAR", {}),
+    ("lsq_soft_l1", "SOFT_L1", {"x_scale": "jac"}),
+)
+
+
+def hctz_second_start() -> dict[str, Any]:
+    """The runs of the fits of `hctz_pk` from its second start, moved by `NUDGES`."""
+    import sys
+    from dataclasses import replace
+
+    import scipy
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS, FIT_SETTINGS
+    from sbmlsim.fit.options import LossFunctionType, OptimizationAlgorithmType
+
+    fits = []
+    for name, loss, given in SECOND_START_FITS:
+        problem = FIT_DEFINITIONS["PK"].problem(opid="hctz_pk")
+        problem.initialize(replace(FIT_SETTINGS, loss_function=LossFunctionType[loss]))
+        algorithm = OptimizationAlgorithmType.LEAST_SQUARE
+        start = problem.start_values(2, algorithm=algorithm, seed=1234)[1]
+        lower = problem.to_scale([p.lower_bound for p in problem.parameters])
+        upper = problem.to_scale([p.upper_bound for p in problem.parameters])
+        arguments = problem.optimizer_arguments(algorithm, given)
+        runs = []
+        for offset in NUDGES:
+            result = least_squares(
+                problem.residuals,
+                problem.to_scale(np.asarray(start) * (1.0 + offset)),
+                bounds=(lower, upper),
+                **arguments,
+            )
+            runs.append(
+                {
+                    "offset": offset,
+                    "cost": _number(result.cost),
+                    "status": int(result.status),
+                    "x": _numbers(problem.from_scale(result.x)),
+                }
+            )
+        fits.append(
+            {
+                "name": name,
+                "loss_function": loss,
+                "start": _numbers(start),
+                "arguments": arguments,
+                "runs": runs,
+            }
+        )
+    return {
+        "format": "hctz-second-start/1",
+        "scipy": scipy.__version__,
+        "seed": 1234,
+        "fits": fits,
+    }
+
+
 def write(path: Path, record: dict[str, Any]) -> None:
     """Write a record as JSON with a final newline."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
 
 
-def main() -> None:
-    """Write the oracles into the tree of sbmlsim-core."""
+#: the oracles by their path in the tree of sbmlsim-core
+ORACLES: dict[str, Any] = {
+    "crates/fit/tests/data/scipy_least_squares.json": scipy_least_squares,
+    "crates/fitproblem/tests/data/create_samples.json": create_samples_record,
+    "crates/fitproblem/tests/data/hctz_pk_second_start.json": hctz_second_start,
+}
+
+
+def main() -> int:
+    """Write the oracles into the tree of sbmlsim-core, or compare them with it."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--core", type=Path, required=True, help="the tree of sbmlsim-core"
     )
+    parser.add_argument("--check", action="store_true", help="compare, write nothing")
     args = parser.parse_args()
-    write(
-        args.core / "crates" / "fit" / "tests" / "data" / "scipy_least_squares.json",
-        scipy_least_squares(),
-    )
-    write(
-        args.core / "crates" / "fitproblem" / "tests" / "data" / "create_samples.json",
-        create_samples_record(),
-    )
+    core = args.core.expanduser()
+    if not args.check:
+        for path, oracle in ORACLES.items():
+            write(core / path, oracle())
+        return 0
+    import tempfile
+
+    differ = []
+    with tempfile.TemporaryDirectory() as directory:
+        for path, oracle in ORACLES.items():
+            fresh = Path(directory) / path
+            write(fresh, oracle())
+            committed = core / path
+            if not committed.exists() or committed.read_bytes() != fresh.read_bytes():
+                differ.append(path)
+    for path in differ:
+        print(f"{path}: differs from the oracle of the current code")
+    return 1 if differ else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

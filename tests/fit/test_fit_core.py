@@ -782,19 +782,27 @@ def test_a_fit_of_the_engine_which_is_interrupted_before_a_run_is_no_fit(
 
 
 @pytest.mark.parametrize(
-    "status", ["RelativeCostAndParamTolerance", "PopulationConverged"]
+    ("status", "polish_status"),
+    [
+        ("RelativeCostAndParamTolerance", None),
+        ("PopulationConverged", None),
+        ("PopulationConverged", "RelativeParamTolerance"),
+    ],
 )
 def test_a_status_of_scipy_of_the_engine_is_a_converged_run_and_point(
     op_hctz_iv: OptimizationProblem,
     fit_settings: FitSettings,
     status: str,
+    polish_status: str | None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The statuses of the optimizers of scipy of the engine are convergences.
 
     A run which stops at both the `ftol` and the `xtol` of scipy, and an
     evolution whose population converged, are a `success`, and so is a point
-    of a profile of that status.
+    of a profile of that status. The status of a run is one name, of an
+    evolution the one of its population; the polish of an evolution answers
+    its status as `polish_status`, which no success reads.
     """
     problem = on_core(op_hctz_iv, fit_settings)
     n = len(problem.pids)
@@ -807,6 +815,8 @@ def test_a_status_of_scipy_of_the_engine_is_a_converged_run_and_point(
         "seconds": 0.0,
         "evaluations": 3,
     }
+    if polish_status is not None:
+        run["polish_status"] = polish_status
     fit = fit_core._fit_of(problem, run, OptimizationAlgorithmType.LEAST_SQUARE, {})
     assert fit.success
     assert fit.message == status

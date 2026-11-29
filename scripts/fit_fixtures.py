@@ -1567,7 +1567,7 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
         if got[key] != want[key]:
             found.append(f"{key}: {got[key]!r} != {want[key]!r}")
     if got["problem"] is not None:
-        found += _compare_problem(got["problem"], want["problem"], rules)
+        found += _compare_problem(got["problem"], want["problem"], rules, want["case"])
     if got["fits"] is not None:
         case = next((c for c in CASES if c.name == want["case"]), None)
         compare_x = case is None or case.fit_x
@@ -1577,7 +1577,9 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     return found
 
 
-def _compare_problem(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
+def _compare_problem(
+    got: Any, want: Any, rules: Mapping[str, Rule], case: str
+) -> list[str]:
     if want is None or list(got) != list(want):
         return ["problem: other keys"]
     found: list[str] = []
@@ -1592,7 +1594,7 @@ def _compare_problem(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str
             found += differences(got[key], want[key], rules["native"], f"problem.{key}")
         elif key == "problem":
             found += differences(
-                _without_newer_fields(got[key], want[key]),
+                _without_newer_fields(case, got[key], want[key]),
                 want[key],
                 rules["document"],
                 f"problem.{key}",
@@ -1606,34 +1608,40 @@ def _compare_problem(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str
     return found
 
 
-#: the fields of a parameter of `fitproblem/1` which are newer than the record:
-#: `own_scale` (the linear scale of its own of a parameter under a linear default,
-#: which `create_samples` draws uniformly, `problem_contract._own_scale`), which
-#: the documents `gap_objective_placeholder` and `likelihood_formula` carry now
-#: and their records, written before the field, do not
-NEWER_PARAMETER_FIELDS: Final = ("own_scale",)
+#: the records written before the field `own_scale` of a parameter of
+#: `fitproblem/1` (`problem_contract._own_scale`), whose documents carry it now:
+#: for these records only, a fresh `own_scale: true` which the recorded parameter
+#: has not is dropped before the comparison. Nothing else is: not in another
+#: record, not a fresh `false` (the writer never writes one), not another field.
+OWN_SCALE_EXEMPT: Final = {
+    "gap_objective_placeholder": "frozen before the field: its parameters alpha "
+    "and beta are on the linear scale of their own under a linear default, and "
+    "the record has no fits and no starts the field would change",
+    "likelihood_formula": "frozen before the field: its parameters alpha and beta "
+    "are on the linear scale of their own under a linear default, and the record "
+    "has no fits and no starts the field would change",
+}
 
 
-def _without_newer_fields(got: Any, want: Any) -> Any:
-    """Get a document without the fields of its parameters its record predates.
+def _without_newer_fields(case: str, got: Any, want: Any) -> Any:
+    """Get the document of a record of `OWN_SCALE_EXEMPT` without its newer field.
 
-    A field of `NEWER_PARAMETER_FIELDS` which a parameter of the record has is
-    compared as any other.
+    Every parameter of the fresh document of such a record loses `own_scale`
+    where it is `true` and the recorded parameter has no `own_scale`; the
+    document of any other record is compared as it is.
     """
-    parameters = got.get("parameters") if isinstance(got, Mapping) else None
-    if not isinstance(parameters, list) or not isinstance(want, Mapping):
+    if case not in OWN_SCALE_EXEMPT or not isinstance(got, Mapping):
         return got
-    recorded = want.get("parameters") or []
+    parameters = got.get("parameters")
+    recorded = want.get("parameters") if isinstance(want, Mapping) else None
+    if not isinstance(parameters, list) or not isinstance(recorded, list):
+        return got
     stripped = []
     for k, parameter in enumerate(parameters):
         theirs = recorded[k] if k < len(recorded) else {}
-        stripped.append(
-            {
-                key: value
-                for key, value in parameter.items()
-                if key not in NEWER_PARAMETER_FIELDS or key in theirs
-            }
-        )
+        if parameter.get("own_scale") is True and "own_scale" not in theirs:
+            parameter = {key: v for key, v in parameter.items() if key != "own_scale"}
+        stripped.append(parameter)
     return {**got, "parameters": stripped}
 
 

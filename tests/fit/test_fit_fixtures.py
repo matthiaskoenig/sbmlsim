@@ -155,3 +155,39 @@ def test_a_request_is_compared_by_its_bits() -> None:
 
     assert len(found) == 1
     assert "request.curves[0].noise[1]" in found[0]
+
+
+def _with_own_scale(record: dict[str, Any], k: int, value: object) -> dict[str, Any]:
+    """Get a copy of a record whose parameter `k` of the document carries `own_scale`."""
+    changed = json.loads(json.dumps(record))
+    changed["problem"]["problem"]["parameters"][k]["own_scale"] = value
+    return changed
+
+
+@pytest.mark.parametrize("name", sorted(fit_fixtures.OWN_SCALE_EXEMPT))
+def test_the_exemption_hides_a_fresh_own_scale_of_an_exempt_record(name: str) -> None:
+    record = _committed(name)
+    assert "own_scale" not in record["problem"]["problem"]["parameters"][0]
+    assert fit_fixtures.compare(_with_own_scale(record, 0, True), record) == []
+
+
+@pytest.mark.parametrize("name", sorted(fit_fixtures.OWN_SCALE_EXEMPT))
+def test_the_exemption_hides_no_other_difference_of_an_exempt_record(name: str) -> None:
+    record = _committed(name)
+    changed = _with_own_scale(record, 0, True)
+    changed["problem"]["problem"]["parameters"][0]["upper"] = 16.0
+    found = fit_fixtures.compare(changed, record)
+    assert found and all("upper" in line for line in found), found
+    # a fresh `false`, which the writer never writes, is a difference
+    assert fit_fixtures.compare(_with_own_scale(record, 0, False), record)
+
+
+def test_the_exemption_does_not_apply_to_another_record() -> None:
+    record = _committed("own_linear_scale")
+    parameters = record["problem"]["problem"]["parameters"]
+    assert parameters[0]["own_scale"] is True
+    assert "own_scale" not in parameters[1]
+    assert "own_linear_scale" not in fit_fixtures.OWN_SCALE_EXEMPT
+    # a spurious `own_scale` of `Vc` is a difference
+    assert fit_fixtures.compare(_with_own_scale(record, 1, True), record)
+    assert fit_fixtures.compare(_with_own_scale(record, 1, False), record)

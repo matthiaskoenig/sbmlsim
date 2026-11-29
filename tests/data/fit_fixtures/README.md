@@ -47,6 +47,7 @@ The fields of `FitSettings.to_dict()`: `residual` (`"ABSOLUTE"`, `"NORMALIZED"`,
 | `scale` | string | the space the optimizer searches: `"lin"`, `"log"` (natural) or `"log10"` |
 | `prior` | object or `null` | the prior of PEtab v2, `{"distribution": <name>, "parameters": [numbers]}` (`Prior.to_dict()`), in the unit of the parameter and truncated at the bounds; `null` is uniform over the bounds |
 | `groups` | array of integers | the groups whose simulation the parameter writes, see `groups[].targets` |
+| `own_scale` | boolean, optional | whether `scale` is the scale of the parameter's own and not the default `parameter_scale` of the settings, which a logarithmic sampling of the starts reads (`create_samples` draws a parameter on the linear scale of its own uniformly, one which follows the default log-uniformly); written only as `true` of a parameter on the linear scale of its own under a linear default, the one case `scale` does not tell (`problem_contract._own_scale`). Absent, a parameter on the linear scale is one of its own under a logarithmic default and one which follows the default under the linear one. The records `gap_objective_placeholder` and `likelihood_formula` were written before the field: their parameters are on the linear scale of their own under a linear default, and they have no fits and no starts, so `scripts/fit_fixtures.py` compares their documents without the `own_scale: true` the writer adds now (`OWN_SCALE_EXEMPT`) |
 
 The parameter vector of a residual call is in the space of `scale`, every value of it `scale.to_scale(value)` of the value in the unit of the parameter (`log10`, natural `log` of numpy).
 
@@ -222,6 +223,7 @@ The files end with a newline and carry no time and no absolute path: a text of a
 | `likelihood_normal`, `likelihood_laplace`, `likelihood_noise_parameter`, `likelihood_formula` | likelihoods of PEtab problems: a fixed normal and Laplace noise, an estimated scale of the noise (a noise column) and an observable formula with noise placeholders of numbers per measurement |
 | `posterior_prior`, `posterior_correlated` | posteriors: a normal prior, and two correlated normal priors with the analyses |
 | `nan_data` | a missing measurement and a missing error under error weighting |
+| `own_linear_scale` | a parameter on the linear scale of its own under a linear default (`own_scale`), which a logarithmic sampling of the starts draws uniformly, next to one of the default scale, which it draws log-uniformly; with the seeded fits |
 | `gap_*` | one problem per kind of gap of `gaps_of` which the bindings of sbmlsim-core 0.46 reach, with the residuals of python, see below; the oracle of the gaps a planner closes |
 
 The gaps of the corpus, by code and by what reaches it:
