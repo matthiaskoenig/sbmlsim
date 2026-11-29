@@ -247,10 +247,9 @@ def test_running_and_the_readme_name_the_workflow_of_simrun(
     assert "## simrun\n" in page
     assert command in page
     assert "uv run --group simrun simrun serve --local --stop\n" in page
-    first = context.steps[0].name
     assert (
-        f"uv run --group simrun simrun outputs <run> {first} --local --to "
-        f"results/{first}\n" in page
+        "uv run --group simrun simrun outputs <run> simulate --local --to "
+        "results/simulate\n" in page
     )
     readme = (path / "README.md").read_text(encoding="utf-8")
     assert command in readme

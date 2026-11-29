@@ -33,6 +33,7 @@ The reports of the adopted fits are recreated from their records, one folder per
 {% endif %}
 
 {% if steps %}
+{% set example = steps.simulate if "simulate" in steps else (steps.values() | first) %}
 ## simrun
 
 The analyses are also one workflow of [simrun](https://github.com/matthiaskoenig/simrun), `{{ workflow_file }}`, with a task per spec of `specs/`. simrun runs the tasks side by side on the cores of this machine (Linux) and keeps the outputs, the logs and the provenance of every run in `.simrun/` of the repository. The group `simrun` of the project installs it:
@@ -45,8 +46,8 @@ uv run --group simrun simrun submit {{ workflow_file }} --source model=. --local
 
 ```bash
 uv run --group simrun simrun status <run> --local
-uv run --group simrun simrun outputs <run> {{ (steps.values() | first).name }} --local
-uv run --group simrun simrun outputs <run> {{ (steps.values() | first).name }} --local --to results/{{ (steps.values() | first).name }}
+uv run --group simrun simrun outputs <run> {{ example.name }} --local
+uv run --group simrun simrun outputs <run> {{ example.name }} --local --to {{ example.out }}
 ```
 
 `simrun submit ... --no-wait` returns at once and `simrun wait <run> --local` waits for the run. The service stops by itself after 30 minutes without a request, or with:
