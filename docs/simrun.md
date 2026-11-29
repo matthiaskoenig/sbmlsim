@@ -313,3 +313,13 @@ simrun outputs <run> report --to results/report
 ```
 
 A project of a model package outside of `sbmlsim` names its source first and `sbmlsim` second, e.g. `--source model=~/git/my_model --source sbmlsim=~/git/sbmlsim`: the pods install the snapshots, which install the package of the model with its project, and import from the root of the model first, so a project at the root of a checkout, such as the examples of `sbmlsim`, is found as well. [simrun](run.md#simrun) in Analyses describes the plan in the client, the provenance and the task types, the documentation of simrun the service, the cluster and the web app.
+
+## The workflow of a released model
+
+A model repository released by `sbmlsim` (see [Release](release.md)) ships the workflow of its analyses, `specs/analysis.yaml`: a task per spec of `specs/` (the models, the simulations, the simulations over the draws of the adopted fits, the reports of the fits, the credibility), which read the released package and none of which reads the output of another. Its project has the group `simrun`, `sbmlsim[simrun]` at the version of its lock, so in a clone of the repository:
+
+```bash
+uv run --group simrun simrun submit specs/analysis.yaml --source model=. --local
+```
+
+The page *Running the model* of the release documents the commands.

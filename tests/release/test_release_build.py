@@ -3,13 +3,22 @@
 import dataclasses
 import json
 import logging
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+import yaml
 
 from sbmlsim.project import Project
-from sbmlsim.release.build import _replace, build, build_steps, has_distributions
+from sbmlsim.release.build import (
+    WORKFLOW_FILE,
+    _replace,
+    build,
+    build_steps,
+    has_distributions,
+    workflow,
+)
 from sbmlsim.release.source import ReleaseError
 from tests.project_toy import PROJECT
 
@@ -160,7 +169,13 @@ def test_build_writes_the_specs_of_the_steps(tmp_path: Path) -> None:
         project_with(tmp_path), REFERENCE, release, runner=FakeRunner()
     ).written
     specs = {p.name for p in (release / "specs").iterdir()}
-    assert specs == {"factory.json", "simulate.json", "uncertainty.json", "report.json"}
+    assert specs == {
+        "factory.json",
+        "simulate.json",
+        "uncertainty.json",
+        "report.json",
+        "analysis.yaml",
+    }
     assert Path("specs/report.json") in written
     report = json.loads((release / "specs" / "report.json").read_text(encoding="utf-8"))
     assert report == {"adopted": True, "project": REFERENCE, "subset": "all"}
@@ -172,6 +187,98 @@ def test_build_writes_the_specs_of_the_steps(tmp_path: Path) -> None:
         "uncertainty": {"draws": 100, "quantiles": [0.05, 0.95], "seed": 1234},
     }
     assert b"\r" not in (release / "specs" / "report.json").read_bytes()
+
+
+def test_build_writes_the_workflow_of_the_steps(tmp_path: Path) -> None:
+    """The workflow of simrun runs the analyses of the specs, a task per spec."""
+    release = tmp_path / "release"
+    release.mkdir()
+    result = build(
+        project_with(tmp_path, credibility=True),
+        REFERENCE,
+        release,
+        runner=FakeRunner(),
+        source_commit="abc123",
+    )
+    assert Path(WORKFLOW_FILE) in result.written
+    text = (release / WORKFLOW_FILE).read_text(encoding="utf-8")
+    assert text.startswith("# The analyses of the release as a workflow of simrun")
+    assert (
+        "uv run --group simrun simrun submit specs/analysis.yaml --source model=. "
+        "--local" in text
+    )
+    assert b"\r" not in (release / WORKFLOW_FILE).read_bytes()
+    data = yaml.safe_load(text)
+    assert data == workflow(result.steps, PROJECT.name)
+    assert data["name"] == PROJECT.name
+    tasks = {task["id"]: task for task in data["tasks"]}
+    assert list(tasks) == [
+        "factory",
+        "simulate",
+        "uncertainty",
+        "report",
+        "credibility",
+    ]
+    for step in result.steps:
+        spec = json.loads((release / step.spec_file).read_text(encoding="utf-8"))
+        assert tasks[step.name] == {
+            "id": step.name,
+            "type": f"sbmlsim.{step.kind}",
+            "settings": spec,
+        }
+    assert tasks["uncertainty"]["type"] == "sbmlsim.simulate"
+    assert tasks["credibility"]["settings"]["source_commit"] == "abc123"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="simrun's client imports its worker, POSIX only"
+)
+def test_the_workflow_is_planned_by_the_task_types_of_simrun(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """simrun reads the workflow and the task types of sbmlsim plan every task.
+
+    The plan reads the toy project of the reference, whose model has no
+    distributions, so the build has no step `uncertainty`.
+    """
+    pytest.importorskip("simrun")
+    monkeypatch.setattr("sbmlsim.release.build.has_distributions", lambda *args: False)
+    from simrun.client import plan_tasks
+    from simrun.plugins import load_task_types
+    from simrun.workflow import load_workflow
+
+    release = tmp_path / "release"
+    release.mkdir()
+    build(
+        project_with(tmp_path, credibility=True),
+        REFERENCE,
+        release,
+        runner=FakeRunner(),
+        source_commit="abc123",
+    )
+    loaded = load_workflow(release / WORKFLOW_FILE)
+    types = load_task_types()
+    assert {task.type for task in loaded.tasks} <= set(types)
+    planned = plan_tasks(loaded, types)
+    assert [task.id for task in planned.order()] == [task.id for task in loaded.tasks]
+    for task in planned.tasks:
+        assert task.settings["project"] == REFERENCE
+        assert not task.inputs
+
+
+def test_a_build_without_steps_writes_no_workflow(tmp_path: Path) -> None:
+    """A project without a factory, experiments, fits and a declaration."""
+    project = project_with(tmp_path, fit_ids=(), factory=False).replace(
+        release=PROJECT.release, experiments=None
+    )
+    release = tmp_path / "release"
+    package = release / "src" / "tests" / "project_toy" / "models"
+    package.mkdir(parents=True)
+    (package / "toy.xml").write_text("<sbml/>", encoding="utf-8")
+    result = build(project, REFERENCE, release, runner=FakeRunner())
+    assert result.steps == []
+    assert not (release / WORKFLOW_FILE).exists()
+    assert Path(WORKFLOW_FILE) not in result.written
 
 
 def test_build_logs_the_stages(

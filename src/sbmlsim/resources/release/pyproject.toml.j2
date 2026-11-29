@@ -37,6 +37,10 @@ Issues = "https://github.com/{{ settings.repository }}/issues"
 
 [dependency-groups]
 docs = ["zensical"]
+{% if steps %}
+# simrun, which runs the workflow of the analyses, {{ workflow_file }}
+simrun = ["sbmlsim[simrun]"]
+{% endif %}
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/{{ top_package }}"]

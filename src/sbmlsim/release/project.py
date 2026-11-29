@@ -26,7 +26,7 @@ from urllib.parse import quote
 
 from jinja2 import Environment, FunctionLoader, StrictUndefined
 
-from sbmlsim.release.build import BuildStep, build_steps
+from sbmlsim.release.build import WORKFLOW_FILE, BuildStep, build_steps
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.settings import ReleaseSettings
 from sbmlsim.release.source import ReleaseError, SourceRepo
@@ -468,6 +468,7 @@ def render(
         "top_package": context.top_package,
         "copyright_years": context.copyright_years,
         "steps": {step.name: step for step in context.steps},
+        "workflow_file": WORKFLOW_FILE.as_posix(),
         **(extra or {}),
     }
     return environment(context.hook).get_template(name).render(**values)
