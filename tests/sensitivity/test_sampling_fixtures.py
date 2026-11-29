@@ -12,8 +12,10 @@ number, an error or a case shows here and is fixed in the code.
 
 What a case records is compared as follows: its keys, its rule (`compare`) and
 the fields its numbers depend on a generator for (`generator_dependent`) as
-they are; its input by the bits of every number; its error by its type and its
-message; its output by the rule of the case, which the top-level key of the
+they are; its input within `INPUT_RULE`, since the script computes inputs with
+the transcendental functions of the machine (the C library and the loops of
+numpy, which numpy dispatches by the CPU), which differ in their last bits
+between machines; its error by its type and its message; its output by the rule of the case, which the top-level key of the
 output names or else `default`: `bits` (the bits of every double), `ulps` (at
 most so many units in the last place apart) or `rtol` (the relative difference
 of every number, to the larger of the two numbers, `value`, or to the largest
@@ -24,9 +26,13 @@ it is. A field a case names generator dependent is not compared: it pins the
 draws of a generator which the crates replace. The record of a design drawn by
 sbmlsim-core carries `generator: "sbmlsim-core"`, which the records of sbmlsim
 0.56 have not; the field is left out of the comparison. With another C library than
-glibc a case whose numbers come from a simulation (`integrated`) has every
+glibc, whose transcendental functions are not the ones the record was written
+with, an output is compared under `OTHER_LIBC` instead of its rule: the inputs
+differ in their last bits there and so do the outputs computed from them (the
+draws of a covariance of log-normal marginals by 5 units in the last place on
+windows). A case whose numbers come from a simulation (`integrated`) has every
 number compared within the relative tolerance of `tests/native.py` and its
-messages by `native_text`.
+messages by `native_text` there.
 """
 
 import json
@@ -53,6 +59,20 @@ COMMAND = "uv run python scripts/sampling_fixtures.py --out /tmp/sampling_fixtur
 #: (16 units in the last place, 1.4e-17 absolute); the inversion itself is
 #: compared bitwise on the recorded density in
 #: `tests/simulation/sampling/test_core_sampling.py`
+#: the rule of the input of a case on glibc: the inputs computed with a
+#: transcendental function of numpy (`10.0**x` of the profiles) differ by up to
+#: 2 units in the last place between the CPUs of the developer and of the
+#: continuous integration
+INPUT_RULE: dict[str, Any] = {"rule": "ulps", "ulps": 8}
+#: the rule of an output of a case which is not integrated with another C
+#: library than glibc: the relative tolerance of `tests/native.py` to the
+#: largest magnitude of its field, so a number near zero of the field is held
+#: to the field and not to itself
+OTHER_LIBC: dict[str, Any] = {
+    "rule": "rtol",
+    "rtol": NATIVE_RTOL,
+    "relative_to": "field",
+}
 RELAXED: dict[str, dict[str, Any]] = {
     "profile_parameters": {
         "draws_at_u": {"rule": "rtol", "rtol": 1e-14, "relative_to": "field"}
@@ -192,7 +212,7 @@ def case_differences(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
     found += differences(
         _without_generator(got["input"], want["input"]),
         want["input"],
-        bits,
+        bits if native else INPUT_RULE,
         0.0,
         "input",
     )
@@ -201,7 +221,8 @@ def case_differences(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
     ours = _without(_without_generator(got["output"], want["output"]), skip)
     theirs = _without(want["output"], skip)
     if not isinstance(theirs, dict) or not isinstance(ours, dict):
-        return found + differences(ours, theirs, bits, 0.0, "output")
+        rule = bits if native or GLIBC else OTHER_LIBC
+        return found + differences(ours, theirs, rule, _scale(theirs), "output")
     if list(ours) != list(theirs):
         return [*found, "the keys of the output"]
     relaxed = [
@@ -209,7 +230,12 @@ def case_differences(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
     ]
     rules = {**want["compare"], **{k: v for r in relaxed for k, v in r.items()}}
     for key in theirs:
-        rule = {"rule": "native"} if native else rules.get(key, rules["default"])
+        if native:
+            rule = {"rule": "native"}
+        elif not GLIBC:
+            rule = OTHER_LIBC
+        else:
+            rule = rules.get(key, rules["default"])
         found += differences(
             ours[key], theirs[key], rule, _scale(theirs[key]), f"output.{key}"
         )
