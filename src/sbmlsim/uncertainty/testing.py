@@ -86,7 +86,7 @@ import xarray as xr
 from numpy.typing import ArrayLike
 from pint.errors import DimensionalityError
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.units import Quantity, short_unit
 
 #: the references of a probability statement
@@ -127,8 +127,7 @@ def confidence_sequence(
         The lower and the upper end, the intersection of the confidence sets
         of every number of draws; `(0, 1)` without draws.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.confidence_sequence(satisfied, level)
 
@@ -232,8 +231,7 @@ def _statement(
     level: float,
 ) -> TestResult:
     """Get the statement of the draws which satisfy a hypothesis, see the module."""
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     n = int(satisfied.size)
     k = int(np.count_nonzero(satisfied))
@@ -487,8 +485,7 @@ def family_level(
     """Get the level of a statement with a threshold in a report of `m` of them."""
     if adjust == "none":
         return level
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.family_level(level, m)
 

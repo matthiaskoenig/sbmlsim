@@ -56,7 +56,6 @@ them.
 from __future__ import annotations
 
 import copy
-import importlib
 import logging
 import math
 import warnings
@@ -69,6 +68,7 @@ import pandas as pd
 import xarray as xr
 from numpy.typing import ArrayLike
 
+from sbmlsim.engine import core_module
 from sbmlsim.result.netcdf import (
     Compression,
     json_attributes,
@@ -1476,9 +1476,7 @@ def nan_quantiles(stacked: np.ndarray, quantiles: Sequence[float]) -> np.ndarray
     Returns:
         The quantiles, a row per quantile.
     """
-    from sbmlsim.engine import import_core
-
-    stats = importlib.import_module(f"{import_core().__name__}.stats")
+    stats = core_module("stats")
     table = np.asarray(stacked, dtype=float)
     columns = table.reshape(table.shape[0], math.prod(table.shape[1:]))
     bands = np.asarray(stats.bands(columns, list(quantiles)), dtype=float)

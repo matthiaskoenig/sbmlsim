@@ -59,17 +59,15 @@ References:
 
 from __future__ import annotations
 
-import importlib
 import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from types import ModuleType
 from typing import Any
 
 import numpy as np
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.sensitivity.indices import (
     _assemble,
@@ -116,11 +114,6 @@ TRUNCATIONS: tuple[tuple[float, int | None], ...] = (
 )
 
 
-def _chaos() -> ModuleType:
-    """Get the chaos expansion of sbmlsim-core, the module `sbmlsim_core.chaos`."""
-    return importlib.import_module(f"{import_core().__name__}.chaos")
-
-
 def expansion(
     d: int, degree: int, *, q: float = 1.0, max_interaction: int | None = None
 ) -> np.ndarray:
@@ -143,7 +136,9 @@ def expansion(
         ValueError: if the arguments are out of range or the basis is larger
             than `MAX_TERMS`.
     """
-    return _chaos().expansion(d, degree, q=q, max_interaction=max_interaction)
+    return core_module("chaos").expansion(
+        d, degree, q=q, max_interaction=max_interaction
+    )
 
 
 def choose_truncation(d: int, n: int, degree: int) -> tuple[float, int | None]:
@@ -213,7 +208,7 @@ def design_matrix(u: np.ndarray, multi_indices: np.ndarray) -> np.ndarray:
         ValueError: if the points and the multi-indices have different numbers
             of inputs.
     """
-    return _chaos().design_matrix(u, multi_indices)
+    return core_module("chaos").design_matrix(u, multi_indices)
 
 
 def supported(n: int, terms: int) -> bool:
@@ -329,7 +324,7 @@ class PolynomialChaos:
         Returns:
             The values, a row per point and a column per element.
         """
-        return _chaos().predict(u, self.multi_indices, self.coefficients)
+        return core_module("chaos").predict(u, self.multi_indices, self.coefficients)
 
 
 def fit_chaos(
@@ -369,7 +364,7 @@ def fit_chaos(
             term of its basis).
     """
     return PolynomialChaos.of(
-        _chaos().fit(
+        core_module("chaos").fit(
             u,
             y,
             degree=degree,

@@ -37,13 +37,13 @@ from numpy.typing import ArrayLike
 
 from sbmlsim.domains import Domain
 from sbmlsim.domains import domains as domains_of
+from sbmlsim.engine import core_module
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling.distributions import (
     Distribution,
     Number,
-    core_sampling,
     encode_number,
     units_of_host,
     with_unit,
@@ -140,7 +140,7 @@ def check_arguments(request: Mapping[str, Any], id: str) -> None:
     if isinstance(targets, list):
         probe["references"] = dict.fromkeys(targets, 1.0)
         probe["domains"] = {}
-    core_sampling().design({**probe, "id": id, **units_of_host(probe)})
+    core_module("sampling").design({**probe, "id": id, **units_of_host(probe)})
 
 
 def encode_references(refs: Mapping[str, Number]) -> dict[str, Any]:
@@ -170,7 +170,9 @@ def design_answer(
         ValueError: for a value sbmlsim refuses.
         TypeError: for an argument of a type a design does not take.
     """
-    answer = core_sampling().design({**request, "id": id, **units_of_host(request)})
+    answer = core_module("sampling").design(
+        {**request, "id": id, **units_of_host(request)}
+    )
     for warning in answer["warnings"]:
         log.warning("%s", warning)
 
@@ -441,7 +443,7 @@ def unit_cube(design: Design, d: int) -> Any:
             `lhs` without the generator of sbmlsim-core, written by sbmlsim
             0.56 or earlier with the generators of numpy and scipy.
     """
-    return core_sampling().unit_cube(design.to_dict(), d)
+    return core_module("sampling").unit_cube(design.to_dict(), d)
 
 
 def sobol(

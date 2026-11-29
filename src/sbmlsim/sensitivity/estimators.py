@@ -62,6 +62,8 @@ from types import ModuleType
 
 import numpy as np
 
+from sbmlsim.engine import core_module
+
 
 def _core() -> ModuleType:
     """Get the estimators of sbmlsim-core, imported when an analysis runs.
@@ -72,12 +74,7 @@ def _core() -> ModuleType:
     Raises:
         ImportError: when the bindings of sbmlsim-core are not installed.
     """
-    from sbmlsim.engine import import_core
-
-    import_core()
-    from sbmlsim_core import sensitivity
-
-    return sensitivity
+    return core_module("sensitivity")
 
 
 def sobol_indices(

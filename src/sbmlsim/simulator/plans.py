@@ -24,7 +24,6 @@ on numbers in the units of the model which needs no compiler.
 from __future__ import annotations
 
 import functools
-import importlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -33,7 +32,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from sbmlsim.engine import UnsupportedModelError, import_core
+from sbmlsim.engine import UnsupportedModelError, core_module, import_core
 from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.simulation.definition import Simulation, _encode
 from sbmlsim.simulation.scan import Scan
@@ -347,7 +346,7 @@ def simulation_plan(
 
 def planner() -> Any:
     """Get the planner of the bindings, the module `sbmlsim_core.scan`."""
-    return importlib.import_module(f"{import_core().__name__}.scan")
+    return core_module("scan")
 
 
 def scan_error(err: Exception) -> Exception:

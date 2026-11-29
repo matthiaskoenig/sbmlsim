@@ -14,14 +14,12 @@ References:
     assessment. World Health Organization; 2010. Contract No.: 9.
 """
 
-import importlib
 from enum import StrEnum
-from types import ModuleType
 from typing import Literal
 
 import numpy.typing as npt
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 
 #: the kinds of a classification: of a normalized sensitivity or of an
 #: uncertainty
@@ -45,11 +43,6 @@ class UncertaintyClassification(StrEnum):
     LOW = "low"
 
 
-def _sensitivity() -> ModuleType:
-    """Get the sensitivity of sbmlsim-core, the module `sbmlsim_core.sensitivity`."""
-    return importlib.import_module(f"{import_core().__name__}.sensitivity")
-
-
 def classify(values: npt.ArrayLike, kind: Kind = "sensitivity") -> list[str | None]:
     """Classify every value of an array.
 
@@ -61,7 +54,7 @@ def classify(values: npt.ArrayLike, kind: Kind = "sensitivity") -> list[str | No
         The class of every value in the order of `numpy.ravel`, `None` for an
         undefined value (`NaN`).
     """
-    return _sensitivity().classify(values, kind)
+    return core_module("sensitivity").classify(values, kind)
 
 
 def classification_symbols(
@@ -78,7 +71,7 @@ def classification_symbols(
         `sensitivity_classification_symbol` and
         `uncertainty_classification_symbol`.
     """
-    return _sensitivity().classification_symbols(values, kind)
+    return core_module("sensitivity").classification_symbols(values, kind)
 
 
 def sensitivity_classification(s: float) -> SensitivityClassification | None:

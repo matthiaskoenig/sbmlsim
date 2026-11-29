@@ -117,6 +117,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from sbmlsim.engine import core_module
+
 if TYPE_CHECKING:
     from sbmlsim.result.scan import ScanResult
 
@@ -1399,6 +1401,7 @@ def wrong_length(covariates: dict[str, Any]) -> dict[str, Any]:
 
 def _fit_design_cases() -> list[dict[str, Any]]:
     """Get the cases of the designs of a fit."""
+    from sbmlsim.engine import core_module
     from sbmlsim.fit.fisher import FisherInformation
     from sbmlsim.fit.identifiability import (
         IdentifiabilityResult,
@@ -1415,7 +1418,6 @@ def _fit_design_cases() -> list[dict[str, Any]]:
         posterior_parameters,
         profile_parameters,
     )
-    from sbmlsim.simulation.sampling.distributions import core_sampling
     from sbmlsim.simulation.sampling.fit import profile_entry
 
     log10, linear = ParameterScaleType.LOG10, ParameterScaleType.LINEAR
@@ -1645,7 +1647,7 @@ def _fit_design_cases() -> list[dict[str, Any]]:
             parameter: FitParameter = parameter,
             scale: ParameterScaleType = scale,
         ) -> dict[str, Any]:
-            sampling = core_sampling()
+            sampling = core_module("sampling")
             points, density = sampling.profile_density(
                 profile_entry(prof, parameter, scale)
             )
@@ -1912,7 +1914,7 @@ def _unit_points(d: int, n: int, seed: int) -> np.ndarray:
 
 def _chaos_cases() -> list[dict[str, Any]]:
     """Get the cases of the chaos expansion."""
-    from sbmlsim.sensitivity.chaos import _chaos, expansion, fit_chaos
+    from sbmlsim.sensitivity.chaos import expansion, fit_chaos
 
     cases: list[dict[str, Any]] = []
     for d, degree, q, cap in (
@@ -1947,7 +1949,7 @@ def _chaos_cases() -> list[dict[str, Any]]:
             chaos = fit_chaos(u, y, **kwargs)
             # the corrected leave-one-out error of every candidate and the terms
             # of their bases, which the fit of sbmlsim-core reports
-            fitted = _chaos().fit(u, y, **kwargs)
+            fitted = core_module("chaos").fit(u, y, **kwargs)
             errors = np.asarray(fitted["candidate_loo"])
             _check_margins(name, errors)
             probe = _unit_points(u.shape[1], 5, seed=99)

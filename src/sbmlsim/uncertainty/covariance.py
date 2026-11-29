@@ -31,7 +31,7 @@ from typing import Any, Literal
 import numpy as np
 from numpy.typing import ArrayLike
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +66,7 @@ def nearest_correlation(
     Returns:
         The nearest correlation matrix.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.nearest_correlation(matrix, max_iterations, tol)
 
@@ -176,8 +175,7 @@ class Covariance:
         Raises:
             ValueError: if it is not valid.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         stats.validate_covariance(
             self.targets, self.matrix, kind=self.kind, units=self.units
@@ -236,7 +234,6 @@ class Covariance:
 
 def _is_psd(matrix: np.ndarray) -> bool:
     """Check whether a symmetric matrix is positive semi-definite."""
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.is_psd(matrix, PSD_RTOL)

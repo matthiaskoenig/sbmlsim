@@ -38,6 +38,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import xarray as xr
 
+from sbmlsim.engine import core_module
 from sbmlsim.result import ScanResult
 from sbmlsim.result.scan import POINT
 from sbmlsim.sensitivity.estimators import (
@@ -51,7 +52,7 @@ from sbmlsim.simulation.sampling.designs import unit_cube
 from sbmlsim.units import ureg
 
 if TYPE_CHECKING:
-    from types import ModuleType
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -208,13 +209,6 @@ def _assemble(
     return SensitivityResult(ds)
 
 
-def _sampling() -> ModuleType:
-    """Get the sampling of sbmlsim-core, the module `sbmlsim_core.sampling`."""
-    from sbmlsim.simulation.sampling.distributions import core_sampling
-
-    return core_sampling()
-
-
 def _unit_ratio(numerator: str, denominator: str) -> str:
     """Get the unit of a ratio of two units in its short form, e.g. `h*mg/l`.
 
@@ -303,7 +297,9 @@ def local(
         or [np.empty((len(labels), 0))],
         axis=1,
     )
-    found = _sampling().local_index(design.to_dict(), labels, table, dim=dim)
+    found = core_module("sampling").local_index(
+        design.to_dict(), labels, table, dim=dim
+    )
     failed = int(found["failed"])
     target_units = {str(design.references[t]["unit"]) for t in targets}
     shared = next(iter(target_units)) if len(target_units) == 1 else ""

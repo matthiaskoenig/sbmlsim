@@ -30,6 +30,7 @@ from sbmlmath import SBMLMathMLParser, TimeSymbol
 from sbmlmath.csymbol import CSymbol
 from sympy.printing.numpy import NumPyPrinter
 
+from sbmlsim.engine import core_module
 from sbmlsim.simulator.formula import CompiledFormula
 
 #: the namespace of MathML
@@ -175,10 +176,7 @@ class _DoublePrinter(NumPyPrinter):
 
 def _factorial(x: Any) -> Any:
     """Get the factorial of SBML, the gamma function of `x + 1`."""
-    from sbmlsim.engine import import_core
-
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.gamma(np.asarray(x, dtype=float) + 1)
 

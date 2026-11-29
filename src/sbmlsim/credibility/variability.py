@@ -36,7 +36,7 @@ import numpy as np
 import pandas as pd
 
 from sbmlsim.credibility.selection import normalize_observable
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.fit.result import fit_subset
 
 if TYPE_CHECKING:
@@ -408,8 +408,7 @@ def predictive_checks(
 
 def _wilson(inside: int, n: int, level: float) -> tuple[float, float]:
     """Get the Wilson interval of a share of `n` at a level."""
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     z = float(stats.norm_ppf(0.5 + level / 2.0))
     share = inside / n

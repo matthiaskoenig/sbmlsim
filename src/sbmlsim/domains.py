@@ -35,16 +35,16 @@ reader; the import of this module loads neither roadrunner nor the bindings.
 
 from __future__ import annotations
 
-import importlib
 import logging
 import math
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from types import ModuleType
 from typing import Any, overload
 
 import libsbml
+
+from sbmlsim.engine import core_module
 
 __all__ = [
     "DOMAIN",
@@ -85,13 +85,6 @@ VALUE_SET_URL: dict[Values, str] = {
 `CONTINUOUS` has none, a continuous domain states no such child."""
 
 
-def _sampling() -> ModuleType:
-    """Get the sampling of sbmlsim-core, `sbmlsim_core.sampling`."""
-    from sbmlsim.engine import import_core
-
-    return importlib.import_module(f"{import_core().__name__}.sampling")
-
-
 @dataclass(frozen=True)
 class Domain:
     """The closed interval of the accepted values of a quantity, a bound may be infinite.
@@ -119,7 +112,9 @@ class Domain:
             ValueError: if no integer lies in the interval of an integer or
                 boolean domain.
         """
-        _sampling().domain(self.lower, self.upper, Values(self.values).value)
+        core_module("sampling").domain(
+            self.lower, self.upper, Values(self.values).value
+        )
 
     def _dict(self) -> dict[str, Any]:
         """Get the domain as sbmlsim-core takes it."""
@@ -167,8 +162,10 @@ class Domain:
             ValueError: if a single value is not a number.
         """
         if upper is None:
-            return _sampling().clip(self._dict(), float(lower))
-        return _sampling().clip(self._dict(), float(lower), float(upper), log=logger)
+            return core_module("sampling").clip(self._dict(), float(lower))
+        return core_module("sampling").clip(
+            self._dict(), float(lower), float(upper), log=logger
+        )
 
     def contains(self, value: float) -> bool:
         """Get whether a value is one the domain accepts, the bounds included.
@@ -183,14 +180,14 @@ class Domain:
         Returns:
             Whether the domain accepts it.
         """
-        return bool(_sampling().contains(self._dict(), float(value)))
+        return bool(core_module("sampling").contains(self._dict(), float(value)))
 
     def __str__(self) -> str:
         """Get the interval notation; a finite bound is inclusive, an infinite one open.
 
         The value set follows when it is not continuous: `[0, 3] integer`.
         """
-        return str(_sampling().domain_text(self._dict()))
+        return str(core_module("sampling").domain_text(self._dict()))
 
 
 def _values_of(uncertainty: libsbml.Uncertainty) -> Values:
@@ -264,5 +261,5 @@ def domains(sbml: str | Path) -> dict[str, Domain]:
     """
     return {
         sid: Domain(float(d["lower"]), float(d["upper"]), Values(d["values"]))
-        for sid, d in _sampling().domains(sbml).items()
+        for sid, d in core_module("sampling").domains(sbml).items()
     }

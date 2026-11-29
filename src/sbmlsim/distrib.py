@@ -13,9 +13,9 @@ roadrunner nor the sampler; the formulas are read by sbmlsim-core
 (`sbmlsim_core.sampling`), whose bindings `parse` and `support` import.
 """
 
-import importlib
 from dataclasses import dataclass
-from types import ModuleType
+
+from sbmlsim.engine import core_module
 
 __all__ = [
     "ARGUMENTS",
@@ -37,13 +37,6 @@ the bounds of a truncation."""
 UNCERTAINTY_DIMENSION = "uncertainty"
 """The id of the dimension of the draws of the fitted parameters of a model, see
 `sbmlsim.simulation.sampling.uncertainty_dimension`."""
-
-
-def _sampling() -> ModuleType:
-    """Get the sampling of sbmlsim-core, `sbmlsim_core.sampling`."""
-    from sbmlsim.engine import import_core
-
-    return importlib.import_module(f"{import_core().__name__}.sampling")
 
 
 @dataclass(frozen=True)
@@ -79,7 +72,7 @@ def parse(formula: str) -> DistribFormula:
         ValueError: if the formula is no function of numbers, or no
             distribution of `ARGUMENTS` with a supported number of arguments.
     """
-    parsed = _sampling().parse_distrib(formula)
+    parsed = core_module("sampling").parse_distrib(formula)
     return DistribFormula(parsed["name"], tuple(parsed["args"]))
 
 
@@ -94,7 +87,7 @@ def support(formula: str) -> tuple[float, float]:
         `normal` is unbounded and `lognormal` positive; a formula which
         `parse` refuses is unbounded (its values cannot be bounded).
     """
-    low, high = _sampling().support(formula)
+    low, high = core_module("sampling").support(formula)
     return float(low), float(high)
 
 

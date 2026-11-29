@@ -121,7 +121,7 @@ import numpy as np
 import pandas as pd
 import scipy.optimize
 
-from sbmlsim.engine import Engine, import_core
+from sbmlsim.engine import Engine, core_module
 from sbmlsim.events import emit
 from sbmlsim.fit import display, fit_core, runner
 from sbmlsim.fit.derived import group_parameters, hook_summaries
@@ -164,8 +164,7 @@ def chi2_ppf(alpha: float, df: int) -> float:
     Returns:
         The quantile, `3.84` at 95% and one degree of freedom.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return float(stats.chi2_ppf(alpha, df))
 

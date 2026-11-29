@@ -40,7 +40,7 @@ from typing import Any, Literal
 
 import numpy as np
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling.distributions import LogNormal, Normal
 from sbmlsim.simulation.sampling.references import references
@@ -110,8 +110,7 @@ def normal_score_correlation(
             variable in two covariances, variances which disagree with the
             marginals, or a correlation which is not positive semi-definite.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     index = {variable.key: k for k, variable in enumerate(variables)}
     r = np.eye(len(variables))
@@ -200,8 +199,7 @@ def copula(u: np.ndarray, r: np.ndarray) -> np.ndarray:
     """
     if np.allclose(r, np.eye(len(r))):
         return u
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.copula(u, r)
 
@@ -242,8 +240,7 @@ def unit_points(
     Raises:
         ValueError: for another design, or a Latin hypercube after `start`.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.unit_points(d, n, design=design, seed=seed, start=start)
 

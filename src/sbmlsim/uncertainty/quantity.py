@@ -36,7 +36,6 @@ sciences: keys and clues. BioScience 51:341-352.
 
 from __future__ import annotations
 
-import importlib
 import logging
 import math
 from dataclasses import dataclass
@@ -44,7 +43,7 @@ from typing import Any, Literal
 
 from pint.errors import DimensionalityError
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.simulation.definition import _decode, _encode
 from sbmlsim.simulation.sampling.distributions import (
     Distribution,
@@ -325,8 +324,7 @@ class Uncertain:
             raise ValueError(
                 f"The log-normal interval [{low}, {high}] must be positive."
             )
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         location, spread = stats.interval_parameters(
             lo, hi, level, lognormal=chosen == "log-normal"
@@ -386,7 +384,7 @@ class Uncertain:
                 value, and a relative distribution.
         """
         d, unit = self.distribution.to_dict(), self.unit
-        core = importlib.import_module(f"{import_core().__name__}.uncertainty")
+        core = core_module("uncertainty")
         return core.uncertain_moments(d, unit, log=logger, **units_of_host(d, unit))
 
     def mean(self) -> Number:

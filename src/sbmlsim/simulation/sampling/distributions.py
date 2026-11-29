@@ -25,18 +25,16 @@ model whose factor is no prefix) is given with every call which names it
 
 from __future__ import annotations
 
-import importlib
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from types import ModuleType
 from typing import Any, override
 
 import numpy as np
 from pint.errors import DimensionalityError
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.simulation.definition import _decode, _encode
 from sbmlsim.units import Quantity, host_units, ureg
 
@@ -45,11 +43,6 @@ EPS: float = 1e-12
 
 #: a number in the unit of a target in the model, or a quantity
 Number = float | Quantity
-
-
-def core_sampling() -> ModuleType:
-    """Get the sampling of sbmlsim-core, the module `sbmlsim_core.sampling`."""
-    return importlib.import_module(f"{import_core().__name__}.sampling")
 
 
 def encode_number(value: Number | None) -> Any:
@@ -100,12 +93,12 @@ class Distribution(ABC):
                 message of sbmlsim.
         """
         d = self.to_dict()
-        return core_sampling().normalize(d, **units_of_host(d))
+        return core_module("sampling").normalize(d, **units_of_host(d))
 
     def _unit(self, reference: Number | None) -> str | None:
         """Get the unit of the values."""
         d, ref = self.to_dict(), encode_number(reference)
-        return core_sampling().unit(d, ref, **units_of_host(d, ref))
+        return core_module("sampling").unit(d, ref, **units_of_host(d, ref))
 
     def ppf(self, u: Any, reference: Number | None = None) -> np.ndarray | Quantity:
         """Get the values at probabilities of the unit interval.
@@ -123,7 +116,7 @@ class Distribution(ABC):
                 reference does not fit.
         """
         d, ref = self.to_dict(), encode_number(reference)
-        values, unit = core_sampling().ppf(
+        values, unit = core_module("sampling").ppf(
             d, np.asarray(u, dtype=float), ref, **units_of_host(d, ref)
         )
         return with_unit(np.asarray(values, dtype=float), unit)
@@ -155,7 +148,7 @@ class Distribution(ABC):
             x = x.magnitude
         d, ref = self.to_dict(), encode_number(reference)
         return np.asarray(
-            core_sampling().cdf(
+            core_module("sampling").cdf(
                 d, np.asarray(x, dtype=float), ref, **units_of_host(d, ref)
             )
         )
@@ -404,7 +397,7 @@ class Empirical(Distribution):
             "type": "Empirical",
             "values": {"value": given, "unit": unit} if unit else given,
         }
-        checked = core_sampling().normalize(d, **units_of_host(unit))["values"]
+        checked = core_module("sampling").normalize(d, **units_of_host(unit))["values"]
         values = checked["value"] if isinstance(checked, dict) else checked
         object.__setattr__(self, "values", tuple(float(v) for v in values))
         object.__setattr__(self, "unit", unit)

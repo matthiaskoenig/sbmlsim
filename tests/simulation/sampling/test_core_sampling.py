@@ -19,7 +19,7 @@ import pytest
 
 from sbmlsim import distrib
 from sbmlsim.domains import Domain, Values, domains
-from sbmlsim.engine import Engine
+from sbmlsim.engine import Engine, core_module
 from sbmlsim.model import RoadrunnerSBMLModel
 from sbmlsim.model.model_sbml import load_model
 from sbmlsim.simulation.definition import Simulation
@@ -41,7 +41,6 @@ from sbmlsim.simulation.sampling import (
 )
 from sbmlsim.simulation.sampling.designs import unit_cube
 from sbmlsim.simulation.sampling.distributions import (
-    core_sampling,
     distribution_from_dict,
 )
 from sbmlsim.simulation.scan import Design
@@ -368,5 +367,5 @@ def test_the_inversion_of_a_profile_is_the_one_of_the_record() -> None:
             np.array([from_bits(b) for b in case["output"][key]])
             for key in ("x", "density")
         )
-        draws = core_sampling().draw_profile(x, density, case["input"]["u"])
+        draws = core_module("sampling").draw_profile(x, density, case["input"]["u"])
         assert _hex(draws) == case["output"]["draws_at_u"], case["case"]

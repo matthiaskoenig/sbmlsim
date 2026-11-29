@@ -56,7 +56,7 @@ from typing import TYPE_CHECKING, Any
 import libsbml
 import numpy as np
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.fit.fisher import FisherInformation
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.posterior import POSTERIOR_FILE, ParameterPosterior
@@ -671,8 +671,7 @@ class AdoptedRecord:
                 f"The record '{directory}' has neither a profile likelihood nor a "
                 f"Fisher information."
             )
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         z = math.sqrt(float(stats.chi2_ppf(alpha, df)))
 

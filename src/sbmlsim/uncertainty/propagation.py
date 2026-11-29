@@ -68,13 +68,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import importlib
 import json
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import ModuleType
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -84,7 +82,7 @@ import xarray as xr
 
 from sbmlsim import parallel
 from sbmlsim.atomic import atomic_path
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.events import emit
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.result.netcdf import json_attributes
@@ -132,11 +130,6 @@ QUANTILES: tuple[float, ...] = (0.025, 0.05, 0.5, 0.95, 0.975)
 
 #: the attribute of a checkpoint file with the configuration of its block
 CHECKPOINT: str = "propagation"
-
-
-def _core_uncertainty() -> ModuleType:
-    """Get the uncertainty of sbmlsim-core, the module `sbmlsim_core.uncertainty`."""
-    return importlib.import_module(f"{import_core().__name__}.uncertainty")
 
 
 class CheckpointMismatch(ValueError):
@@ -842,7 +835,7 @@ class Propagation:
         definitions = host_units(json.dumps(request, default=repr))
         if definitions:
             request["unit_definitions"] = definitions
-        return _core_uncertainty().Propagation(request)
+        return core_module("uncertainty").Propagation(request)
 
     def _references(self) -> dict[str, dict[str, Any]]:
         """Get the references of the relative distributions of every scenario.

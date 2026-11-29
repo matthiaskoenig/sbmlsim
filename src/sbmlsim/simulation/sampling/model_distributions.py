@@ -27,11 +27,10 @@ import libsbml
 import numpy as np
 
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.simulation.sampling.designs import lhs
 from sbmlsim.simulation.sampling.distributions import (
     Distribution,
-    core_sampling,
     distribution_from_dict,
 )
 from sbmlsim.simulation.scan import Dimension
@@ -76,7 +75,9 @@ def distribution_from_formula(formula: str) -> Distribution:
         ValueError: for another formula, or for a lognormal whose sigma is so
             large that its variance is no number (`MAX_SIGMA`).
     """
-    return distribution_from_dict(core_sampling().distribution_from_formula(formula))
+    return distribution_from_dict(
+        core_module("sampling").distribution_from_formula(formula)
+    )
 
 
 def parameter_distributions(sbml_path: Path) -> dict[str, Distribution]:
@@ -343,8 +344,7 @@ def _dimension(
     if not np.any(matrix != np.eye(len(index))):
         return lhs(distributions, draws, seed=seed, id=id)
     # the Spearman rank correlation of the normal scores, 6 / pi asin(r / 2)
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     rank = np.asarray(stats.rank_correlation(matrix), dtype=float)
     np.fill_diagonal(rank, 1.0)

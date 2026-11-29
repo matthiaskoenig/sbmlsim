@@ -15,14 +15,13 @@ the network, and a page without it shows the static figures.
 
 from __future__ import annotations
 
-import importlib
 import re
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from sbmlsim.atomic import write_text_atomic
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 
 if TYPE_CHECKING:
     from sbmlsim.plot.chart import Chart
@@ -151,8 +150,7 @@ def figure_script() -> str:
         host of sbmlsim-core with its renderer, which hydrates every figure
         of a page when it is loaded.
     """
-    import_core()
-    web = importlib.import_module("sbmlsim_core.web")
+    web = core_module("web")
     return str(web.figure_script())
 
 
