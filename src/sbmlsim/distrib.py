@@ -8,13 +8,15 @@ of the fit when they are given. This module is the one grammar of these
 formulas: the draws of the fitted parameters parse them into the distributions
 of `sbmlsim.simulation.sampling`, and a library which must not import a
 simulator, e.g. the PBPK library of pkpdsim, reads their support to bound a
-fitted fraction. It imports only the standard library, so its import loads
-neither roadrunner nor the sampler.
+fitted fraction. Its import loads `sbmlsim.engine`, which imports only the
+standard library, and neither roadrunner nor the sampler; the formulas are read
+by sbmlsim-core (`sbmlsim_core.sampling`), whose bindings `parse` and `support`
+import at their first call.
 """
 
-import math
-import re
 from dataclasses import dataclass
+
+from sbmlsim.engine import core_module
 
 __all__ = [
     "ARGUMENTS",
@@ -36,8 +38,6 @@ the bounds of a truncation."""
 UNCERTAINTY_DIMENSION = "uncertainty"
 """The id of the dimension of the draws of the fitted parameters of a model, see
 `sbmlsim.simulation.sampling.uncertainty_dimension`."""
-
-_CALL = re.compile(r"^\s*(\w+)\s*\((.*)\)\s*$")
 
 
 @dataclass(frozen=True)
@@ -73,22 +73,8 @@ def parse(formula: str) -> DistribFormula:
         ValueError: if the formula is no function of numbers, or no
             distribution of `ARGUMENTS` with a supported number of arguments.
     """
-    match = _CALL.match(formula)
-    if match is None:
-        raise ValueError(f"The distribution '{formula}' is no function of numbers.")
-    try:
-        args = tuple(float(a) for a in match.group(2).split(","))
-    except ValueError:
-        raise ValueError(
-            f"The distribution '{formula}' has arguments which are no numbers."
-        ) from None
-    name = match.group(1)
-    if len(args) not in ARGUMENTS.get(name, ()):
-        raise ValueError(
-            f"The distribution '{formula}' is not supported: lognormal and normal "
-            f"with two or four arguments, uniform with two."
-        )
-    return DistribFormula(name, args)
+    parsed = core_module("sampling").parse_distrib(formula)
+    return DistribFormula(parsed["name"], tuple(parsed["args"]))
 
 
 def support(formula: str) -> tuple[float, float]:
@@ -102,16 +88,8 @@ def support(formula: str) -> tuple[float, float]:
         `normal` is unbounded and `lognormal` positive; a formula which
         `parse` refuses is unbounded (its values cannot be bounded).
     """
-    try:
-        distribution = parse(formula)
-    except ValueError:
-        return -math.inf, math.inf
-    bounds = distribution.bounds
-    if bounds is not None:
-        return bounds
-    if distribution.name == "lognormal":
-        return 0.0, math.inf
-    return -math.inf, math.inf
+    low, high = core_module("sampling").support(formula)
+    return float(low), float(high)
 
 
 def check_band(draws: int, quantiles: tuple[float, ...]) -> tuple[float, float]:

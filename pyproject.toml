@@ -138,7 +138,11 @@ dependencies = [
 	# the other engines); 0.45.1 reads the units of `define_unit` from a request
 	# (`units` of `scan/1`), a molar concentration in the PK of a `Custom`
 	# observable (pkpdutils-core 0.7.1) and the pound and the inch
-	"sbmlsim-core>=0.45.1",
+	# 0.46.0 the sampling (`sbmlsim_core.sampling`: the distributions, distrib,
+	# the domains, the designs and the references of their targets), the chaos
+	# fit, the classes of the IPCS and the propagation of uncertainty
+	# (`sbmlsim_core.uncertainty`)
+	"sbmlsim-core>=0.46.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

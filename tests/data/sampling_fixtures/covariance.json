@@ -1,0 +1,1406 @@
+{
+ "header": {
+  "format": "sampling-fixtures/1",
+  "description": "The correlations of the normal scores of covariances and correlations of the variables of a propagation (`normal_score_correlation`, of the covariances given as the arguments of `Covariance`) and the first 16 draws of a Sobol' design of seed 7 (`draw`) with their units.",
+  "hex": [
+   "output.correlation",
+   "output.draws"
+  ],
+  "numbers": "A field of `hex` holds every double as the string `0x` and the 16 hex digits of its IEEE 754 bits; every other number is a plain JSON number, the shortest text of its double, a NaN `null` and an infinity `\"inf\"`/`\"-inf\"`. An integer is an integer."
+ },
+ "cases": [
+  {
+   "case": "linear_normal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": {
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ],
+      "kind": "covariance",
+      "scale": "linear",
+      "units": null
+     }
+    ],
+    "correlation": [
+     [
+      "0x3ff0000000000000",
+      "0x3fe999999999999a"
+     ],
+     [
+      "0x3fe999999999999a",
+      "0x3ff0000000000000"
+     ]
+    ],
+    "draws": {
+     "a": [
+      "0x3ff373787f0b9f6b",
+      "0x3fd77dc8a9fc9964",
+      "0x3fe97dc4b9ec3f64",
+      "0x3ffa6f1d5b3fee78",
+      "0x3ff6ff5eabeb361b",
+      "0x3feff971cb65910c",
+      "0x3fe24655c32809f8",
+      "0x3ff03c1462d89624",
+      "0x3ff18439277a64a8",
+      "0x3fdd67a01be982a0",
+      "0x3fed2ddf68927f9e",
+      "0x3ff909389507d81c",
+      "0x3ffe57a74bea3fda",
+      "0x3fe66befb353eca4",
+      "0x3fc398a5f11b45dc",
+      "0x3ff4f58759a8ee3b"
+     ],
+     "b": [
+      "0x4004caacdf494601",
+      "0x3fcbc394729826c8",
+      "0x40012e21bd8ae284",
+      "0x4007fdb390f57e4a",
+      "0x400c0c626c78918e",
+      "0x3ffc486a4ea750dc",
+      "0x3ff5c65c604680ba",
+      "0x3ff8fe325dc0f815",
+      "0x40057e4755a51ac9",
+      "0x3fee5be4717abbfa",
+      "0x40014a7447c3e3df",
+      "0x3ff6f3e027276d1e",
+      "0x400c42e8a2cc4145",
+      "0x3feaa3bcfb162782",
+      "0x3ff99a0c2b0f8b36",
+      "0x4000cce5a05cf5bc"
+     ]
+    },
+    "units": {
+     "a": null,
+     "b": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "linear_lognormal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 1.0,
+       "cv": 0.3
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 2.0,
+       "cv": 0.5
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.09809999999999999,
+        0.1750892629489313
+       ],
+       [
+        0.1750892629489313,
+        1.2500000000000002
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": {
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.09809999999999999,
+        0.1750892629489313
+       ],
+       [
+        0.1750892629489313,
+        1.2500000000000002
+       ]
+      ],
+      "kind": "covariance",
+      "scale": "linear",
+      "units": null
+     }
+    ],
+    "correlation": [
+     [
+      "0x3ff0000000000000",
+      "0x3fe0b04f463a1a68"
+     ],
+     [
+      "0x3fe0b04f463a1a68",
+      "0x3ff0000000000000"
+     ]
+    ],
+    "draws": {
+     "a": [
+      "0x3ff228fa987c7efd",
+      "0x3fe6115ac2ef482f",
+      "0x3fec65e03f18435e",
+      "0x3ff776c73c519ff8",
+      "0x3ff4af1f0dddcd15",
+      "0x3feffc26ec1242e9",
+      "0x3fe8e04e938ec985",
+      "0x3ff0236d2387d123",
+      "0x3ff0ea652f7577cf",
+      "0x3fe74c49ef81d738",
+      "0x3fee62cf0216512a",
+      "0x3ff64a65f7c8c1b0",
+      "0x3ffb151767a9adf2",
+      "0x3fead7bfb13e39ae",
+      "0x3fe37674f73e4651",
+      "0x3ff3317e4da9fcf2"
+     ],
+     "b": [
+      "0x40051a3e98261706",
+      "0x3febecc0e820aeef",
+      "0x4003e32c3217d5b5",
+      "0x400569af2d9ceec1",
+      "0x40110e968312611f",
+      "0x3ffb63917dc73b24",
+      "0x3ffabd0e380c5c70",
+      "0x3ff7a441fd83f083",
+      "0x400803dfdb9f1c19",
+      "0x3ff5a1d739ddec4f",
+      "0x4002c5455ef4c30c",
+      "0x3fef8278d4d665bc",
+      "0x400a95f9a672ee91",
+      "0x3ff162eb24907154",
+      "0x4004062d3c523a85",
+      "0x3ffc93294a5c49ec"
+     ]
+    },
+    "units": {
+     "a": null,
+     "b": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "log_scale_lognormal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 1.0,
+       "cv": 0.3
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 2.0,
+       "cv": 0.5
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.08617769624105232,
+        0.08320335922299069
+       ],
+       [
+        0.08320335922299069,
+        0.22314355131420976
+       ]
+      ],
+      "scale": "log"
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": {
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.08617769624105232,
+        0.08320335922299069
+       ],
+       [
+        0.08320335922299069,
+        0.22314355131420976
+       ]
+      ],
+      "kind": "covariance",
+      "scale": "log",
+      "units": null
+     }
+    ],
+    "correlation": [
+     [
+      "0x3ff0000000000000",
+      "0x3fe3333333333333"
+     ],
+     [
+      "0x3fe3333333333333",
+      "0x3ff0000000000000"
+     ]
+    ],
+    "draws": {
+     "a": [
+      "0x3ff228fa987c7efd",
+      "0x3fe6115ac2ef482f",
+      "0x3fec65e03f18435e",
+      "0x3ff776c73c519ff8",
+      "0x3ff4af1f0dddcd15",
+      "0x3feffc26ec1242e9",
+      "0x3fe8e04e938ec985",
+      "0x3ff0236d2387d123",
+      "0x3ff0ea652f7577cf",
+      "0x3fe74c49ef81d738",
+      "0x3fee62cf0216512a",
+      "0x3ff64a65f7c8c1b0",
+      "0x3ffb151767a9adf2",
+      "0x3fead7bfb13e39ae",
+      "0x3fe37674f73e4651",
+      "0x3ff3317e4da9fcf2"
+     ],
+     "b": [
+      "0x4005373bc85048f2",
+      "0x3feb84ddca243035",
+      "0x40033488e8bfe14f",
+      "0x400683fc75458b6c",
+      "0x4011089d39d764d4",
+      "0x3ffba7608670806b",
+      "0x3ff9d9b2eaae560b",
+      "0x3ff82128b3c226c3",
+      "0x4007a5f0986ab737",
+      "0x3ff4f20390d2eb64",
+      "0x400269d752ca2fa8",
+      "0x3ff178ce162e307a",
+      "0x400c4bbc118fea58",
+      "0x3ff180b381b6c487",
+      "0x40021143e80dd573",
+      "0x3ffdba716e731bdd"
+     ]
+    },
+    "units": {
+     "a": null,
+     "b": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "correlation",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Uniform",
+       "lower": 0.0,
+       "upper": 1.0,
+       "relative": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     },
+     {
+      "key": "c",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 2.0,
+       "cv": 0.5
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "c",
+       "a"
+      ],
+      "matrix": [
+       [
+        1.0,
+        -0.7
+       ],
+       [
+        -0.7,
+        1.0
+       ]
+      ],
+      "kind": "correlation"
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": {
+    "covariance": [
+     {
+      "targets": [
+       "c",
+       "a"
+      ],
+      "matrix": [
+       [
+        1.0,
+        -0.7
+       ],
+       [
+        -0.7,
+        1.0
+       ]
+      ],
+      "kind": "correlation",
+      "scale": "linear",
+      "units": null
+     }
+    ],
+    "correlation": [
+     [
+      "0x3ff0000000000000",
+      "0x0000000000000000",
+      "0xbfe6666666666666"
+     ],
+     [
+      "0x0000000000000000",
+      "0x3ff0000000000000",
+      "0x0000000000000000"
+     ],
+     [
+      "0xbfe6666666666666",
+      "0x0000000000000000",
+      "0x3ff0000000000000"
+     ]
+    ],
+    "draws": {
+     "a": [
+      "0x3fe557489e800000",
+      "0x3fba4f7a77fffffc",
+      "0x3fd5e4a0c9000000",
+      "0x3fececf7b5000000",
+      "0x3fe9e4632d000000",
+      "0x3fdff589f9000000",
+      "0x3fc905ef5bfffffe",
+      "0x3fe05fdc06800000",
+      "0x3fe267d308800000",
+      "0x3fc1e5d363ffffff",
+      "0x3fdb8597e5000000",
+      "0x3febdc6c23000000",
+      "0x3feed4f8bb000000",
+      "0x3fd194bed4ffffff",
+      "0x3fa71e040ffffffe",
+      "0x3fe76f4790800000"
+     ],
+     "b": [
+      "0x4003627f756aa01c",
+      "0x3fe6e9c7a26e98f2",
+      "0x40064e5fbff4a49a",
+      "0x3ffed00845327e60",
+      "0x400ac025cf8f551e",
+      "0x3ff9d6c41e8f7008",
+      "0x4000a113ce200f4b",
+      "0x3ff3b21d94aab7c0",
+      "0x4007222aaf6ffbc4",
+      "0x3ffb077e4bf54592",
+      "0x4004082cdc8f7c0b",
+      "0xbfdcb32fdb4cd470",
+      "0x40014ff9ff716cfb",
+      "0x3feb46666eefcac4",
+      "0x400cbc43d108685f",
+      "0x3ff571947cc8b7d5"
+     ],
+     "c": [
+      "0x3ff88953d9fed5b9",
+      "0x401c94be3caf2719",
+      "0x3ffa5c5227138210",
+      "0x3ff5df835a7bbc1d",
+      "0x3fff92c85b70a645",
+      "0x3ffe2b14acf3d2d6",
+      "0x400a1ed0e5796337",
+      "0x3ff57808d6b1e0f6",
+      "0x4001031c520252ff",
+      "0x3ff3d18ec51c7703",
+      "0x400783d18ecb0258",
+      "0x3ff4eb462f8bbc1d",
+      "0x3feac192258ca874",
+      "0x4004a630b85a5865",
+      "0x4006db058e22bd01",
+      "0x4003540872e830a3"
+     ]
+    },
+    "units": {
+     "a": null,
+     "b": null,
+     "c": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "units",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": {
+        "value": 1.0,
+        "unit": "milligram"
+       },
+       "sd": {
+        "value": 0.5,
+        "unit": "milligram"
+       },
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": {
+        "value": 4.0,
+        "unit": "milligram"
+       },
+       "sd": {
+        "value": 1.0,
+        "unit": "milligram"
+       },
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        2.5e-07,
+        -3e-07
+       ],
+       [
+        -3e-07,
+        1e-06
+       ]
+      ],
+      "units": [
+       "g",
+       "g"
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": {
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        2.5e-07,
+        -3e-07
+       ],
+       [
+        -3e-07,
+        1e-06
+       ]
+      ],
+      "kind": "covariance",
+      "scale": "linear",
+      "units": [
+       "g",
+       "g"
+      ]
+     }
+    ],
+    "correlation": [
+     [
+      "0x3ff0000000000000",
+      "0xbfe3333333333333"
+     ],
+     [
+      "0xbfe3333333333333",
+      "0x3ff0000000000000"
+     ]
+    ],
+    "draws": {
+     "a": [
+      "0x3ff373787f0b9f6b",
+      "0x3fd77dc8a9fc9964",
+      "0x3fe97dc4b9ec3f64",
+      "0x3ffa6f1d5b3fee78",
+      "0x3ff6ff5eabeb361b",
+      "0x3feff971cb65910c",
+      "0x3fe24655c32809f8",
+      "0x3ff03c1462d89624",
+      "0x3ff18439277a64a8",
+      "0x3fdd67a01be982a0",
+      "0x3fed2ddf68927f9e",
+      "0x3ff909389507d81c",
+      "0x3ffe57a74bea3fda",
+      "0x3fe66befb353eca4",
+      "0x3fc398a5f11b45dc",
+      "0x3ff4f58759a8ee3b"
+     ],
+     "b": [
+      "0x4010518ed5a729d2",
+      "0x400ddbe36d636dfb",
+      "0x40137faf30e4d1ef",
+      "0x400943be7e877044",
+      "0x40123372b90c5e9d",
+      "0x400d8b12b59ae7b3",
+      "0x40124f7b0ec6d16c",
+      "0x400aefff99c255d0",
+      "0x401265ffed88134f",
+      "0x401199ba0d19241e",
+      "0x401209306ef03813",
+      "0x3ff5d118ee1a6bca",
+      "0x400871ca05349746",
+      "0x400b874c9396c7f6",
+      "0x401928c81a925722",
+      "0x4008cd5095b7ba98"
+     ]
+    },
+    "units": {
+     "a": "milligram",
+     "b": "milligram"
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "two_covariances",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     },
+     {
+      "key": "c",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 1.0,
+       "cv": 0.3
+      }
+     },
+     {
+      "key": "d",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 2.0,
+       "cv": 0.5
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "b",
+       "a"
+      ],
+      "matrix": [
+       [
+        1.0,
+        0.2
+       ],
+       [
+        0.2,
+        0.25
+       ]
+      ]
+     },
+     {
+      "targets": [
+       "c",
+       "d"
+      ],
+      "matrix": [
+       [
+        0.08617769624105232,
+        -0.055468906148660464
+       ],
+       [
+        -0.055468906148660464,
+        0.22314355131420976
+       ]
+      ],
+      "scale": "log"
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": {
+    "covariance": [
+     {
+      "targets": [
+       "b",
+       "a"
+      ],
+      "matrix": [
+       [
+        1.0,
+        0.2
+       ],
+       [
+        0.2,
+        0.25
+       ]
+      ],
+      "kind": "covariance",
+      "scale": "linear",
+      "units": null
+     },
+     {
+      "targets": [
+       "c",
+       "d"
+      ],
+      "matrix": [
+       [
+        0.08617769624105232,
+        -0.055468906148660464
+       ],
+       [
+        -0.055468906148660464,
+        0.22314355131420976
+       ]
+      ],
+      "kind": "covariance",
+      "scale": "log",
+      "units": null
+     }
+    ],
+    "correlation": [
+     [
+      "0x3ff0000000000000",
+      "0x3fd999999999999a",
+      "0x0000000000000000",
+      "0x0000000000000000"
+     ],
+     [
+      "0x3fd999999999999a",
+      "0x3ff0000000000000",
+      "0x0000000000000000",
+      "0x0000000000000000"
+     ],
+     [
+      "0x0000000000000000",
+      "0x0000000000000000",
+      "0x3ff0000000000000",
+      "0xbfd999999999999b"
+     ],
+     [
+      "0x0000000000000000",
+      "0x0000000000000000",
+      "0xbfd999999999999b",
+      "0x3ff0000000000000"
+     ]
+    ],
+    "draws": {
+     "a": [
+      "0x3ff373787f0b9f6b",
+      "0x3fd77dc8a9fc9964",
+      "0x3fe97dc4b9ec3f64",
+      "0x3ffa6f1d5b3fee78",
+      "0x3ff6ff5eabeb361b",
+      "0x3feff971cb65910c",
+      "0x3fe24655c32809f8",
+      "0x3ff03c1462d89624",
+      "0x3ff18439277a64a8",
+      "0x3fdd67a01be982a0",
+      "0x3fed2ddf68927f9e",
+      "0x3ff909389507d81c",
+      "0x3ffe57a74bea3fda",
+      "0x3fe66befb353eca4",
+      "0x3fc398a5f11b45dc",
+      "0x3ff4f58759a8ee3b"
+     ],
+     "b": [
+      "0x40047b8bf4e098ef",
+      "0x3fd4479c6bb9bf84",
+      "0x40047a5a17b5159b",
+      "0x4003a1267ed3b0e8",
+      "0x400ca6eed61ccf6c",
+      "0x3ffa57d1ad3033ac",
+      "0x3ffba9cb2f321192",
+      "0x3ff4e9259cabea4e",
+      "0x400724ffaf293864",
+      "0x3ff4867416cb3de8",
+      "0x400321942a64c915",
+      "0x3fca98432529ed70",
+      "0x4006f096c8a265b8",
+      "0x3fe6ada3f4b5625e",
+      "0x40064083b9f343b0",
+      "0x3ffa4ad06c68d014"
+     ],
+     "c": [
+      "0x3fecc0e4ef0f1d7f",
+      "0x4000d4b33db5266d",
+      "0x3fe80bd9da116884",
+      "0x3ff0b91cc948687c",
+      "0x3ff45716d15c6f21",
+      "0x3fee62d00b8180fc",
+      "0x3ff326320039d1bf",
+      "0x3fe6cd55e8e7d650",
+      "0x3ff1d2ca2a27bf69",
+      "0x3fdee751b0e44d85",
+      "0x3ff5431a0393fb39",
+      "0x3fee9861659d200b",
+      "0x3fe91871d07eb455",
+      "0x3ff0d0caf141705f",
+      "0x3feace9e7700b142",
+      "0x3ff68aeb847380d5"
+     ],
+     "d": [
+      "0x40039df66f457236",
+      "0x3ff119866f337ac0",
+      "0x401c47f91a021614",
+      "0x3ff6d391b9031643",
+      "0x3fe71988c9614ead",
+      "0x40070ed651cc1956",
+      "0x3ff95e0fc41b8631",
+      "0x40077fd4ad373f2d",
+      "0x4006aa1c06f8181c",
+      "0x3ffcd209f2a81d97",
+      "0x4000cc235822ea5b",
+      "0x3fffa99d89f2bdff",
+      "0x3ffe3b70ad60c6b3",
+      "0x400063befc1e95fe",
+      "0x3ff83864b3e73086",
+      "0x4007c58584788229"
+     ]
+    },
+    "units": {
+     "a": null,
+     "b": null,
+     "c": null,
+     "d": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "error_variance",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.3,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The variance 0.3 of 'a' in the covariance differs from the variance 0.25 of its marginal (the standard deviation of the distribution); the marginals define the variances."
+   }
+  },
+  {
+   "case": "error_families",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "LogNormal",
+       "median": 2.0,
+       "cv": 0.5
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.1
+       ],
+       [
+        0.1,
+        1.2500000000000002
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The covariance of ['a', 'b'] mixes normal and log-normal marginals; give a correlation instead."
+   }
+  },
+  {
+   "case": "error_log_scale_normal",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ],
+      "scale": "log"
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The covariance of ['a', 'b'] is on the log scale, its marginals are normal."
+   }
+  },
+  {
+   "case": "error_relative",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": null,
+       "sd": null,
+       "cv": 0.2
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The variable 'a' is relative to the reference of its target; a covariance needs marginals with a location."
+   }
+  },
+  {
+   "case": "error_unknown_target",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "x"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The covariance of ['a', 'x'] names ['x'], which are no variables of the analysis: ['a', 'b']."
+   }
+  },
+  {
+   "case": "error_twice",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     },
+     {
+      "key": "c",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b"
+      ],
+      "matrix": [
+       [
+        0.25,
+        0.4
+       ],
+       [
+        0.4,
+        1.0
+       ]
+      ]
+     },
+     {
+      "targets": [
+       "b",
+       "c"
+      ],
+      "matrix": [
+       [
+        1.0,
+        0.1
+       ],
+       [
+        0.1,
+        1.0
+       ]
+      ]
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The variables ['b'] are in two covariances."
+   }
+  },
+  {
+   "case": "error_not_psd",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "variables": [
+     {
+      "key": "a",
+      "distribution": {
+       "type": "Uniform",
+       "lower": 0.0,
+       "upper": 1.0,
+       "relative": null
+      }
+     },
+     {
+      "key": "b",
+      "distribution": {
+       "type": "Normal",
+       "mean": 2.0,
+       "sd": 1.0,
+       "cv": null
+      }
+     },
+     {
+      "key": "c",
+      "distribution": {
+       "type": "Normal",
+       "mean": 1.0,
+       "sd": 0.5,
+       "cv": null
+      }
+     }
+    ],
+    "covariance": [
+     {
+      "targets": [
+       "a",
+       "b",
+       "c"
+      ],
+      "matrix": [
+       [
+        1.0,
+        0.9,
+        0.9
+       ],
+       [
+        0.9,
+        1.0,
+        -0.9
+       ],
+       [
+        0.9,
+        -0.9,
+        1.0
+       ]
+      ],
+      "kind": "correlation"
+     }
+    ],
+    "n": 16,
+    "design": "sobol",
+    "seed": 7
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The correlation of ['a', 'b', 'c'] is not positive semi-definite: its smallest eigenvalue is -0.8; the largest correlation is 0.9 of ('a', 'b')."
+   }
+  }
+ ]
+}

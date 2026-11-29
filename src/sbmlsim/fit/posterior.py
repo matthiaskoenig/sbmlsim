@@ -65,7 +65,7 @@ import numpy as np
 import pandas as pd
 
 from sbmlsim.atomic import write_text_atomic
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.fit.fisher import (
     DEFAULT_RANK_TOLERANCE,
     FisherInformation,
@@ -215,8 +215,7 @@ class ParameterPosterior:
             The lower and the upper ends in the units of the model, the
             quantiles of the normal in the space of every parameter.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         # the intervals of the normal distribution, as of a likelihood
         return stats.fisher_intervals(
@@ -266,8 +265,7 @@ class ParameterPosterior:
         """
         # the bindings are imported by `import_core`, on a thread which lives
         # as long as the process
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         from sbmlsim.simulation.sampling.distributions import LogNormal, Normal
         from sbmlsim.units import ureg
@@ -311,8 +309,7 @@ class ParameterPosterior:
             The correlation, which with the marginals of `distributions` is
             the posterior, see `sbmlsim.uncertainty.Covariance`.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         from sbmlsim.uncertainty.covariance import Covariance
 
@@ -330,8 +327,7 @@ class ParameterPosterior:
         Returns:
             The matrix in the order of the parameters.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         return stats.rank_correlation(self.correlation_matrix)
 
@@ -578,8 +574,7 @@ def posterior_laplace(
             f"'{problem.opid}': the precision of the posterior is not finite, "
             f"the posterior is not defined."
         )
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     # the inverse of the symmetric part of the precision, which raises for a
     # direction the data and the priors do not constrain (the uniform prior of

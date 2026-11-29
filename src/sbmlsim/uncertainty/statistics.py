@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from numpy.typing import ArrayLike
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 
 
 def mean_se(x: ArrayLike) -> tuple[float, float, int]:
@@ -38,8 +38,7 @@ def mean_se(x: ArrayLike) -> tuple[float, float, int]:
         The mean, its standard error and the number of draws which are not
         `NaN`; `nan` without draws (the error without two of them).
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.mean_se(x)
 
@@ -54,8 +53,7 @@ def sd_se(x: ArrayLike) -> tuple[float, float, int]:
         The standard deviation, its standard error by the delta method and
         the number of draws which are not `NaN`; `nan` without two draws.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.sd_se(x)
 
@@ -81,8 +79,7 @@ def quantile_ci(
         number of draws which are not `NaN`; an end beyond the draws is `nan`,
         e.g. the upper end of the 99 % quantile of 10 draws.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.quantile_ci(x, q, level)
 
@@ -114,7 +111,6 @@ def first_order_given_data(
         The index, between 0 and 1; `nan` with fewer than 8 finite pairs or
         an output without variance.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.first_order_given_data(x, y, n_bins)

@@ -22,6 +22,8 @@ from typing import Any, ClassVar
 import numpy as np
 import sympy
 
+from sbmlsim.engine import core_module
+
 
 class BackendKind(StrEnum):
     """The kinds of backends a layer declares its support for."""
@@ -174,10 +176,7 @@ class NumpyBackend(Backend):
 
     def erf(self, x: np.ndarray) -> np.ndarray:
         """Calculate the error function, the one of sbmlsim-core, `scipy.special.erf`."""
-        from sbmlsim.engine import import_core
-
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         return np.asarray(stats.erf(x), dtype=float)
 

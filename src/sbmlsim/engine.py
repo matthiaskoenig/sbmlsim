@@ -428,6 +428,21 @@ def import_core() -> ModuleType:
     )
 
 
+def core_module(name: str) -> ModuleType:
+    """Import a module of the bindings of sbmlsim-core, `sbmlsim_core.<name>`.
+
+    The one way of the package to the modules of the bindings (`sampling`,
+    `stats`, `sensitivity`, `chaos`, `uncertainty`, `scan`, `web`, ...): the
+    bindings are imported with `import_core`, so a module of them is never
+    imported statically and never at the import of sbmlsim.
+
+    :param name: the name of the module in `sbmlsim_core`
+    :return: the module
+    :raises ImportError: when the bindings are not installed
+    """
+    return importlib.import_module(f"{import_core().__name__}.{name}")
+
+
 def amici_cache(engine: Engine, models: Iterable[object]) -> str | None:
     """Get the directory of the compiled models of AMICI the workers of a pool load from.
 

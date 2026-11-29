@@ -120,12 +120,17 @@ class Design:
         options: the options of the design, e.g. `n` and `seed`.
         references: target -> `{"value": ..., "unit": ...}`, the references
             the design resolved.
+        generator: the generator of the draws, `sbmlsim-core` for a design
+            drawn by sbmlsim-core; `None` for a record of sbmlsim 0.56 or
+            earlier, whose `random` and `lhs` points came from the generators
+            of numpy and scipy and are not recreated from it.
     """
 
     method: str
     distributions: dict[str, dict[str, Any]] = field(default_factory=dict)
     options: dict[str, Any] = field(default_factory=dict)
     references: dict[str, dict[str, Any]] = field(default_factory=dict)
+    generator: str | None = None
 
     def __post_init__(self) -> None:
         """Check that the record is made of JSON types.
@@ -146,13 +151,16 @@ class Design:
         return isinstance(other, Design) and self.to_dict() == other.to_dict()
 
     def to_dict(self) -> dict[str, Any]:
-        """Get the record as a dictionary of JSON types."""
-        return {
+        """Get the record as a dictionary of JSON types, the generator only when set."""
+        record: dict[str, Any] = {
             "method": self.method,
             "distributions": self.distributions,
             "options": self.options,
             "references": self.references,
         }
+        if self.generator is not None:
+            record["generator"] = self.generator
+        return record
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> Design:
@@ -169,6 +177,7 @@ class Design:
             distributions=dict(d.get("distributions") or {}),
             options=dict(d.get("options") or {}),
             references=dict(d.get("references") or {}),
+            generator=None if d.get("generator") is None else str(d["generator"]),
         )
 
 

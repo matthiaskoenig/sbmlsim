@@ -131,6 +131,32 @@ def test_band_quantiles_ignore_nan() -> None:
     np.testing.assert_allclose(band.median, np.nanmedian(values, axis=0))
 
 
+def test_infinite_draws_are_left_out_of_the_quantiles() -> None:
+    """An infinite draw is left out as a failed one, without a warning."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        found = nan_quantiles(np.array([-np.inf, 1.0, 2.0, 3.0, np.nan]), (0, 0.5, 1))
+        assert [float(q) for q in found] == [1.0, 2.0, 3.0]
+        (top,) = nan_quantiles(np.array([1.0, np.inf, 2.0]), (1.0,))
+        assert float(top) == 2.0
+        (none,) = nan_quantiles(np.array([[np.inf, -np.inf]]), (0.5,))
+        assert np.isnan(none).all()
+    # an infinite draw is a failed one bitwise, the quantiles the ones of numpy
+    rng = np.random.default_rng(3)
+    table = rng.lognormal(size=(7, 101))
+    failed = rng.random(table.shape) < 0.1
+    table[failed] = np.nan
+    infinite = table.copy()
+    infinite[failed] = np.where(rng.random(table.shape) < 0.5, np.inf, -np.inf)[failed]
+    qs = (0.05, 0.5, 0.95)
+    found = np.vstack(nan_quantiles(table, qs))
+    np.testing.assert_array_equal(np.vstack(nan_quantiles(infinite, qs)), found)
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        expected = np.nanquantile(table, qs, axis=-1)
+    np.testing.assert_allclose(found, expected, rtol=1e-15)
+
+
 def test_a_time_point_of_only_nan_draws_is_nan_without_a_warning() -> None:
     values = np.array(
         [[1.0, np.nan, 3.0], [2.0, np.nan, 4.0], [3.0, np.nan, 5.0], [4.0, np.nan, 6.0]]

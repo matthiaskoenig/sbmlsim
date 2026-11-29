@@ -1,0 +1,1318 @@
+{
+ "header": {
+  "format": "sampling-fixtures/1",
+  "description": "The grammar of distrib: parse, support and the distribution of a formula.",
+  "hex": [
+   "output.args",
+   "output.bounds",
+   "output.support"
+  ],
+  "numbers": "A field of `hex` holds every double as the string `0x` and the 16 hex digits of its IEEE 754 bits; every other number is a plain JSON number, the shortest text of its double, a NaN `null` and an infinity `\"inf\"`/`\"-inf\"`. An integer is an integer."
+ },
+ "cases": [
+  {
+   "case": "parse_0",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(0.3, 0.05)"
+   },
+   "output": {
+    "name": "normal",
+    "args": [
+     "0x3fd3333333333333",
+     "0x3fa999999999999a"
+    ],
+    "bounds": null
+   },
+   "error": null
+  },
+  {
+   "case": "support_0",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(0.3, 0.05)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_0",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(0.3, 0.05)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "Normal",
+     "mean": 0.3,
+     "sd": 0.05,
+     "cv": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_1",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(0.3, 0.05, 0.01, 0.6)"
+   },
+   "output": {
+    "name": "normal",
+    "args": [
+     "0x3fd3333333333333",
+     "0x3fa999999999999a",
+     "0x3f847ae147ae147b",
+     "0x3fe3333333333333"
+    ],
+    "bounds": [
+     "0x3f847ae147ae147b",
+     "0x3fe3333333333333"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "support_1",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(0.3, 0.05, 0.01, 0.6)"
+   },
+   "output": {
+    "support": [
+     "0x3f847ae147ae147b",
+     "0x3fe3333333333333"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_1",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(0.3, 0.05, 0.01, 0.6)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "Normal",
+      "mean": 0.3,
+      "sd": 0.05,
+      "cv": null
+     },
+     "lower": 0.01,
+     "upper": 0.6
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_2",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(-1.2, 0.3)"
+   },
+   "output": {
+    "name": "lognormal",
+    "args": [
+     "0xbff3333333333333",
+     "0x3fd3333333333333"
+    ],
+    "bounds": null
+   },
+   "error": null
+  },
+  {
+   "case": "support_2",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(-1.2, 0.3)"
+   },
+   "output": {
+    "support": [
+     "0x0000000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_2",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(-1.2, 0.3)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogNormal",
+     "median": 0.30119421191220214,
+     "cv": 0.3068782880967801
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_3",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 1, 0.1, 10)"
+   },
+   "output": {
+    "name": "lognormal",
+    "args": [
+     "0x0000000000000000",
+     "0x3ff0000000000000",
+     "0x3fb999999999999a",
+     "0x4024000000000000"
+    ],
+    "bounds": [
+     "0x3fb999999999999a",
+     "0x4024000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "support_3",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 1, 0.1, 10)"
+   },
+   "output": {
+    "support": [
+     "0x3fb999999999999a",
+     "0x4024000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_3",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 1, 0.1, 10)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "Truncated",
+     "distribution": {
+      "type": "LogNormal",
+      "median": 1.0,
+      "cv": 1.3108324944320862
+     },
+     "lower": 0.1,
+     "upper": 10.0
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_4",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(1, 2)"
+   },
+   "output": {
+    "name": "uniform",
+    "args": [
+     "0x3ff0000000000000",
+     "0x4000000000000000"
+    ],
+    "bounds": [
+     "0x3ff0000000000000",
+     "0x4000000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "support_4",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(1, 2)"
+   },
+   "output": {
+    "support": [
+     "0x3ff0000000000000",
+     "0x4000000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_4",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(1, 2)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": 1.0,
+     "upper": 2.0,
+     "relative": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_5",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "  uniform ( 1e-3 , 2E2 )  "
+   },
+   "output": {
+    "name": "uniform",
+    "args": [
+     "0x3f50624dd2f1a9fc",
+     "0x4069000000000000"
+    ],
+    "bounds": [
+     "0x3f50624dd2f1a9fc",
+     "0x4069000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "support_5",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "  uniform ( 1e-3 , 2E2 )  "
+   },
+   "output": {
+    "support": [
+     "0x3f50624dd2f1a9fc",
+     "0x4069000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_5",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "  uniform ( 1e-3 , 2E2 )  "
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": 0.001,
+     "upper": 200.0,
+     "relative": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_6",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(-inf, inf)"
+   },
+   "output": {
+    "name": "uniform",
+    "args": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ],
+    "bounds": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "support_6",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(-inf, inf)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_6",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(-inf, inf)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "Uniform",
+     "lower": "-inf",
+     "upper": "inf",
+     "relative": null
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_7",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, nan)"
+   },
+   "output": {
+    "name": "normal",
+    "args": [
+     "0x3ff0000000000000",
+     "0x7ff8000000000000"
+    ],
+    "bounds": null
+   },
+   "error": null
+  },
+  {
+   "case": "support_7",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, nan)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_7",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, nan)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "Normal(mean=1.0, sd=nan, cv=None) needs a positive standard deviation."
+   }
+  },
+  {
+   "case": "parse_8",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 25.9)"
+   },
+   "output": {
+    "name": "lognormal",
+    "args": [
+     "0x0000000000000000",
+     "0x4039e66666666666"
+    ],
+    "bounds": null
+   },
+   "error": null
+  },
+  {
+   "case": "support_8",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 25.9)"
+   },
+   "output": {
+    "support": [
+     "0x0000000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_8",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 25.9)"
+   },
+   "output": {
+    "to_dict": {
+     "type": "LogNormal",
+     "median": 1.0,
+     "cv": 4.6189227913576274e+145
+    }
+   },
+   "error": null
+  },
+  {
+   "case": "parse_9",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 26)"
+   },
+   "output": {
+    "name": "lognormal",
+    "args": [
+     "0x0000000000000000",
+     "0x403a000000000000"
+    ],
+    "bounds": null
+   },
+   "error": null
+  },
+  {
+   "case": "support_9",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 26)"
+   },
+   "output": {
+    "support": [
+     "0x0000000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_9",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 26)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "the sigma of a lognormal must be below 26.0, got '26.0' in 'lognormal(0, 26)'; a parameter which the data do not constrain is a uniform over its bounds, see `sbmlsim.fit.records`."
+   }
+  },
+  {
+   "case": "parse_10",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 30, 1, 2)"
+   },
+   "output": {
+    "name": "lognormal",
+    "args": [
+     "0x0000000000000000",
+     "0x403e000000000000",
+     "0x3ff0000000000000",
+     "0x4000000000000000"
+    ],
+    "bounds": [
+     "0x3ff0000000000000",
+     "0x4000000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "support_10",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 30, 1, 2)"
+   },
+   "output": {
+    "support": [
+     "0x3ff0000000000000",
+     "0x4000000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_10",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "lognormal(0, 30, 1, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "the sigma of a lognormal must be below 26.0, got '30.0' in 'lognormal(0, 30, 1, 2)'; a parameter which the data do not constrain is a uniform over its bounds, see `sbmlsim.fit.records`."
+   }
+  },
+  {
+   "case": "parse_11",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, 2, 3)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(1, 2, 3)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "support_11",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, 2, 3)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_11",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, 2, 3)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(1, 2, 3)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "parse_12",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(1, 2, 3, 4)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'uniform(1, 2, 3, 4)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "support_12",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(1, 2, 3, 4)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_12",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "uniform(1, 2, 3, 4)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'uniform(1, 2, 3, 4)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "parse_13",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "gamma(1, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'gamma(1, 2)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "support_13",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "gamma(1, 2)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_13",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "gamma(1, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'gamma(1, 2)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "parse_14",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(a, 1)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(a, 1)' has arguments which are no numbers."
+   }
+  },
+  {
+   "case": "support_14",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(a, 1)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_14",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(a, 1)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(a, 1)' has arguments which are no numbers."
+   }
+  },
+  {
+   "case": "parse_15",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal()"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal()' has arguments which are no numbers."
+   }
+  },
+  {
+   "case": "support_15",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal()"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_15",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal()"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal()' has arguments which are no numbers."
+   }
+  },
+  {
+   "case": "parse_16",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal 1, 2"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal 1, 2' is no function of numbers."
+   }
+  },
+  {
+   "case": "support_16",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal 1, 2"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_16",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal 1, 2"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal 1, 2' is no function of numbers."
+   }
+  },
+  {
+   "case": "parse_17",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, 2)x"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(1, 2)x' is no function of numbers."
+   }
+  },
+  {
+   "case": "support_17",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, 2)x"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_17",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1, 2)x"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(1, 2)x' is no function of numbers."
+   }
+  },
+  {
+   "case": "parse_18",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "Normal(1, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'Normal(1, 2)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "support_18",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "Normal(1, 2)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_18",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "Normal(1, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'Normal(1, 2)' is not supported: lognormal and normal with two or four arguments, uniform with two."
+   }
+  },
+  {
+   "case": "parse_19",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1,, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(1,, 2)' has arguments which are no numbers."
+   }
+  },
+  {
+   "case": "support_19",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1,, 2)"
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_19",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": "normal(1,, 2)"
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution 'normal(1,, 2)' has arguments which are no numbers."
+   }
+  },
+  {
+   "case": "parse_20",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": ""
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution '' is no function of numbers."
+   }
+  },
+  {
+   "case": "support_20",
+   "compare": {
+    "default": {
+     "rule": "bits"
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": ""
+   },
+   "output": {
+    "support": [
+     "0xfff0000000000000",
+     "0x7ff0000000000000"
+    ]
+   },
+   "error": null
+  },
+  {
+   "case": "distribution_20",
+   "compare": {
+    "default": {
+     "rule": "ulps",
+     "ulps": 4
+    }
+   },
+   "integrated": false,
+   "generator_dependent": [],
+   "input": {
+    "formula": ""
+   },
+   "output": null,
+   "error": {
+    "type": "ValueError",
+    "message": "The distribution '' is no function of numbers."
+   }
+  }
+ ]
+}

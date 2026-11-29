@@ -68,6 +68,7 @@ import pandas as pd
 import xarray as xr
 from numpy.typing import ArrayLike
 
+from sbmlsim.engine import core_module
 from sbmlsim.result.netcdf import (
     Compression,
     json_attributes,
@@ -1364,8 +1365,9 @@ def point_band(
     of a figure (`sbmlsim.result.timecourse.plot_times`: a few hundred, dense
     where the draws stepped densely, with the times of the changes), `NaN`
     outside of the times of a draw; a draw whose simulation failed (`NaN`) is
-    ignored. `sbmlsim.sensitivity.uncertainty.plot_bands` draws the bands of a
-    whole scan.
+    left out, and so is an infinite value of a draw.
+    `sbmlsim.sensitivity.uncertainty.plot_bands` draws the bands of a whole
+    scan.
 
     Args:
         res: the result of the scan, positional only.
@@ -1458,15 +1460,15 @@ def _draw_rows(
 
 
 def nan_quantiles(stacked: np.ndarray, quantiles: Sequence[float]) -> np.ndarray:
-    """Get the quantiles of the columns of a table, ignoring `NaN`.
+    """Get the quantiles of the columns of a table of the finite values.
 
-    The result of `np.nanquantile(stacked, quantiles, axis=0)`, value for value:
-    `nanquantile` along an axis computes every column on its own in python
-    (`apply_along_axis`) when the table has a `NaN` anywhere, which is most of
-    the time of the bands of a scan over draws (sbmlsim#664). The columns
-    without a `NaN` are one vectorized `quantile`, which is what `nanquantile`
-    computes for such a column; only the columns with a `NaN` take its path.
-    A column in which every value is `NaN` has no quantile, it is `NaN`.
+    The bands of sbmlsim-core (`sbmlsim_core.stats.bands`): the linear
+    quantiles of numpy of the finite values of every column, bitwise
+    `np.nanquantile(stacked, quantiles, axis=0)` of a table without an
+    infinite value, which `nanquantile` computes column by column in python
+    when the table has a `NaN` anywhere (sbmlsim#664). A failed draw (`NaN`)
+    and an infinite one are left out of a column, and a column without a
+    finite value has no quantile, it is `NaN`.
 
     Args:
         stacked: the values, a row per draw.
@@ -1475,18 +1477,8 @@ def nan_quantiles(stacked: np.ndarray, quantiles: Sequence[float]) -> np.ndarray
     Returns:
         The quantiles, a row per quantile.
     """
+    stats = core_module("stats")
     table = np.asarray(stacked, dtype=float)
-    qs = np.asarray(quantiles, dtype=float)
-    result = np.full((qs.size, *table.shape[1:]), np.nan)
-    if table.shape[0] == 0:
-        return result
-    gaps = np.isnan(table).any(axis=0)
-    if not gaps.any():
-        return np.quantile(table, qs, axis=0)
-    full = ~gaps
-    if full.any():
-        result[:, full] = np.quantile(table[:, full], qs, axis=0)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        result[:, gaps] = np.nanquantile(table[:, gaps], qs, axis=0)
-    return result
+    columns = table.reshape(table.shape[0], math.prod(table.shape[1:]))
+    bands = np.asarray(stats.bands(columns, list(quantiles)), dtype=float)
+    return bands.T.reshape(len(quantiles), *table.shape[1:])

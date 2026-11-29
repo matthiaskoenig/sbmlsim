@@ -41,7 +41,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.fit.objects import EVALUATED_KINDS
 
 if TYPE_CHECKING:
@@ -112,8 +112,7 @@ class Fold:
         a point without a ratio, a positive and finite value and prediction,
         is not applicable.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         values = stats.fold_accepted(points["DV"], points["IPRED"], self.fold)
         return pd.Series(values, index=points.index, dtype=float)
@@ -140,8 +139,7 @@ class Uncertainty:
         A point without a positive and finite standard deviation, or with a
         value or prediction which is not finite, is not applicable.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         values = stats.sd_accepted(
             points["DV"], points["IPRED"], points["DV_SD"], self.k
@@ -168,8 +166,7 @@ def gmfe(points: pd.DataFrame) -> float:
     Returns:
         The fold error of the points with a ratio, `nan` without one.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.gmfe(points["DV"], points["IPRED"])
 
@@ -183,8 +180,7 @@ def afe(points: pd.DataFrame) -> float:
     Returns:
         The fold error of the points with a ratio, `nan` without one.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.afe(points["DV"], points["IPRED"])
 
@@ -229,8 +225,7 @@ def guest_limits(observed: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
         The lower and the upper limit of the predicted ratio of every
         observed ratio.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.guest_limits(observed)
 
@@ -251,8 +246,7 @@ def within_guest(observed: ArrayLike, predicted: ArrayLike) -> float:
         ValueError: if an observed ratio is not positive and finite, or the
             lengths of the ratios differ.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     # a limit is in within a tolerance of a few units in the last place, 1e-12
     return stats.within_guest(observed, predicted)
@@ -418,8 +412,7 @@ def _rms(values: pd.Series) -> float:
     As `sbmlsim.fit.metrics.rmse`: a residual which is not finite, e.g. of a
     failed simulation, makes the metric undefined.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.nrmse(values)
 
@@ -444,8 +437,7 @@ def group_metrics(
         metrics of `criteria_metrics`. There is no RMSE, a group mixes the
         units of its observables; the NRMSE is scale free.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     rows: list[dict[str, Any]] = []
     for label, of_group in grouping.groups(points, fit_mappings):
@@ -501,7 +493,6 @@ def subset_agreement(
         intervals of the bias and of a limit, in decades; `None` for fewer
         than `MIN_POINTS_SUBSET_AGREEMENT` points with a ratio.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.subset_agreement(points["DV"], points["IPRED"])

@@ -37,7 +37,7 @@ print(draws.values["Ka_dis_hctz"][:4].round(3))
 
 ```text title="Output"
 Dimension(lhs[200], values=['Ka_dis_hctz', 'KI__HCTZEX_k'], design=lhs)
-[0.539 0.39 0.412 0.536] / hour
+[0.43 0.361 0.564 0.549] / hour
 ```
 
 `LogNormal(cv=0.3)` has no median of its own, so its median is the value of the parameter in the model. The design needs the model (`model=`) to read these values. The values keep the units of the model.
@@ -70,14 +70,14 @@ print(bands["cmax"].to_pandas().round(1))
 
 ```text title="Output"
 statistic
-mean     136.7
-sd        32.2
+mean     136.6
+sd        31.1
 cv         0.2
-min       75.8
-max      247.5
-q0.05     92.3
-q0.5     135.4
-q0.95    191.5
+min       68.8
+max      215.4
+q0.05     90.7
+q0.5     132.9
+q0.95    192.3
 Name: cmax, dtype: float64
 ```
 
@@ -136,7 +136,7 @@ The lines are the uniform distribution at 0, 0.5 and 1, the 1 %, 50 % and 99 % q
 | `Empirical(values)` | the given values, with equal weights |
 | `Fixed(value)` | one value for every point |
 
-A distribution without a location (`relative=`, `factor=`, or no mean or median) is relative to the reference of its parameter. The reference is the value the model gives the parameter at the start of the simulation, after the changes of the model and of the simulation and the initial assignments. Pass `simulation=` to a design when the simulation changes the parameter before the start. Numbers are in the unit of the parameter in the model, quantities are converted.
+A distribution without a location (`relative=`, `factor=`, or no mean or median) is relative to the reference of its parameter. The reference is the value the model gives the parameter at the start of the simulation, after the changes of the model and of the simulation and the initial assignments. Pass `simulation=` to a design when the simulation changes the parameter before the start. The references are computed by the engine core whatever the engine of the model, so a design draws the same values for every engine. Numbers are in the unit of the parameter in the model, quantities are converted.
 
 ## Designs
 
@@ -186,7 +186,7 @@ print(round(spearmanr(*values).statistic, 2))
 ```
 
 ```text title="Output"
--0.59
+-0.6
 ```
 
 The rank correlation of the drawn values is close to the one asked for.
@@ -208,5 +208,7 @@ print(draws.design.references)
 lhs {'n': 200, 'seed': 1, 'correlation': None}
 {'Ka_dis_hctz': {'value': 0.351813311553606, 'unit': '1 / hour'}, 'KI__HCTZEX_k': {'value': 0.00371089047925543, 'unit': '1 / milliliter'}}
 ```
+
+The distributions, the designs and their draws are computed by sbmlsim-core (`sbmlsim_core.sampling`) from its streams, the same on every platform and in the browser, and the record names the generator, `generator: "sbmlsim-core"`. Up to sbmlsim 0.56 `random`, `lhs`, `population` and the designs of a fit drew their points with numpy and scipy, so a seed gives other draws than in those releases, and the unit cube of a stored `random` or `lhs` design of such a release is not created again (`unit_cube` raises, naming the release which can); `sobol`, `fast` and `morris` give the same points as before.
 
 For the uncertainty of a prediction with uncertain doses, body weights and parameters, Monte Carlo errors and probability statements, see [Uncertainty](uncertainty.md).

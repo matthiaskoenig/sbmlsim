@@ -47,7 +47,7 @@ from typing import Any, TypedDict
 import numpy as np
 import pandas as pd
 
-from sbmlsim.engine import Engine, import_core
+from sbmlsim.engine import Engine, core_module
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ObjectiveType, ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
@@ -145,8 +145,7 @@ def decomposition(matrix: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         ValueError: for a matrix which is not a square, finite and symmetric
             matrix of at least one parameter.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     spectrum, inverse = stats.fisher_decomposition(matrix)
     return np.asarray(spectrum, dtype=float), np.asarray(inverse, dtype=float)
@@ -390,8 +389,7 @@ class FisherInformation:
         stored decomposition of a record or the one of `decomposition`, so a
         record of LAPACK gives the numbers it was written with, to the bit.
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         d = stats.fisher_statistics_of_decomposition(
             self._spectrum(),
@@ -546,8 +544,7 @@ class FisherInformation:
         if self.scaled and self.n - self.k <= 0:
             nan = np.full(self.k, np.nan)
             return nan, nan
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         return stats.fisher_intervals(
             self.values,
@@ -574,8 +571,7 @@ class FisherInformation:
         parameter (the error of a logarithm divided by the logarithm of the
         value did, and was near infinite for a value near 1).
         """
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         return stats.fisher_relative_errors(
             self.values, self.standard_errors, self.parameter_scales
@@ -981,8 +977,7 @@ def fisher_information(
         engine=engine_jacobian,
         n_cores=n_cores,
     )
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     matrix = stats.gram(jac)
 

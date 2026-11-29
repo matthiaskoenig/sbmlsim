@@ -1,7 +1,7 @@
 """The propagation of uncertain values with the engines COPASI, AMICI and core (#219).
 
 The draws of a propagation are inputs of its scans: the references of a
-relative distribution are read with roadrunner whatever the engine of the
+relative distribution are read with the engine core whatever the engine of the
 simulator (`sbmlsim.simulation.sampling.references`), so every engine
 simulates the same points. Every test runs with every engine besides
 roadrunner, see `tests.engines`.
@@ -39,7 +39,7 @@ def _propagate(simulator: Simulator) -> Any:
     return propagate(
         sbml_pk(),
         {"light": _simulation(), "heavy": _simulation(volume=14.0)},
-        # a relative distribution, whose references are read with roadrunner
+        # a relative distribution, whose references are read with the engine core
         UncertaintyModel(parameters={"ke": LogNormal(cv=0.2)}),
         OBSERVABLES,
         outputs=OUTPUTS,
@@ -85,24 +85,27 @@ def test_the_references_of_a_model_of_the_engine_are_the_ones_of_roadrunner(
     assert references(cp, targets, simulation) == references(rr, targets, simulation)
 
 
-def test_propagate_with_the_engine_loads_the_references_model_once(
+def test_propagate_with_the_engine_reads_the_references_once_per_scenario(
     other_engine: Engine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The model of roadrunner of the references is loaded once per propagation.
+    """The references are read once per scenario, not per block, with no roadrunner."""
+    from sbmlsim.uncertainty import propagation
 
-    Not once per batch and scenario.
-    """
-    loads: list[int] = []
-    load = RoadrunnerSBMLModel.from_abstract_model
+    calls: list[str] = []
+    read = propagation.references
 
-    def counted(*args: Any, **kwargs: Any) -> RoadrunnerSBMLModel:
-        loads.append(1)
-        return load(*args, **kwargs)
+    def counted(model: Any, targets: Any, simulation: Any) -> Any:
+        calls.append(model.engine)
+        return read(model, targets, simulation)
 
-    monkeypatch.setattr(RoadrunnerSBMLModel, "from_abstract_model", counted)
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("a model of roadrunner was loaded")
+
+    monkeypatch.setattr(propagation, "references", counted)
+    monkeypatch.setattr(RoadrunnerSBMLModel, "from_abstract_model", refuse)
     result = _propagate(Simulator(n_workers=1, engine=other_engine))
     assert len(result.scenarios) == 2
-    assert len(loads) == 1
+    assert calls == [other_engine] * 2
 
 
 def test_propagate_with_the_engine_without_relative_distributions_loads_no_roadrunner(

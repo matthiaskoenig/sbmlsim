@@ -234,9 +234,11 @@ def test_the_draws_of_correlated_parameters(
     assert np.allclose(
         np.sort(values[:, 0]), np.sort(np.asarray(independent.values["k"]))
     )
+    # the sample rank correlation of 400 independent draws has a standard
+    # deviation of 1 / sqrt(399) = 0.05, the bound is three of them
     assert spearmanr(
         independent.values["k"], independent.values["k2"]
-    ).statistic == pytest.approx(0.0, abs=0.05)
+    ).statistic == pytest.approx(0.0, abs=0.15)
     with pytest.raises(ValueError, match="two correlations"):
         uncertainty_dimension(path, 400, seed=1, correlation=[correlation] * 2)
     covariance = Covariance(["k", "k2"], [[1.0, 0.5], [0.5, 1.0]])

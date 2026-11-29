@@ -135,20 +135,27 @@ def test_coarse_profile_draws_follow_the_interpolated_density() -> None:
 
 
 def test_profile_draws_do_not_depend_on_other_profiles_minima() -> None:
-    """An improved profile cannot underflow the draws of another parameter."""
+    """An improved profile cannot underflow the draws of another parameter.
+
+    The draws of `k1` are the same whether the profile of `k2` has the
+    minimum of the one of `k1` or a much better one.
+    """
     profile = _profile(
         np.array([0.0, 1.0, 2.0]), np.array([1001.0, 1000.0, 1001.0]), None, None
     )
     result = _identifiability(profile, (0.0, 2.0), ParameterScaleType.LINEAR)
     result.cost = 1000.0
-    expected = np.asarray(profile_parameters(result, 1000, seed=1).values["k1"])
-    other = _profile(
-        np.array([0.0, 1.0, 2.0]), np.array([1000.0, 0.0, 1000.0]), None, None
-    )
-    other.pid = "k2"
-    result.profiles["k2"] = other
     result.parameters.append(FitParameter("k2", 1.0, 0.0, 2.0))
     result.parameter_set.values["k2"] = 1.0
+
+    def k2(costs: np.ndarray) -> None:
+        other = _profile(np.array([0.0, 1.0, 2.0]), costs, None, None)
+        other.pid = "k2"
+        result.profiles["k2"] = other
+
+    k2(np.array([1001.0, 1000.0, 1001.0]))
+    expected = np.asarray(profile_parameters(result, 1000, seed=1).values["k1"])
+    k2(np.array([1000.0, 0.0, 1000.0]))
     draws = np.asarray(profile_parameters(result, 1000, seed=1).values["k1"])
     assert np.isfinite(draws).all()
     np.testing.assert_array_equal(draws, expected)

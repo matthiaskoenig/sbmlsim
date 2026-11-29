@@ -61,7 +61,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.fit.evaluation import criteria_metrics
 from sbmlsim.fit.objects import EVALUATED_KINDS, MappingKind, MappingMetaData
 from sbmlsim.fit.parameters import ParameterSet
@@ -166,8 +166,7 @@ def sse(residuals: ArrayLike) -> float:
     Returns:
         Sum of the squared residuals.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.sse(residuals)
 
@@ -184,8 +183,7 @@ def mse(residuals: ArrayLike) -> float:
     Raises:
         ValueError: if no residuals are given.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.mse(residuals)
 
@@ -214,8 +212,7 @@ def rmse_from_mse(mse: float) -> float:
     Raises:
         ValueError: if the mean squared error is negative.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.rmse_from_mse(mse)
 
@@ -255,8 +252,7 @@ def aic_from_mse(mse: float, n: int, k: int) -> float:
         ValueError: if the mean squared error is negative or the number of data
             points is not positive.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.aic_from_mse(mse, n, k)
 
@@ -299,8 +295,7 @@ def bic_from_mse(mse: float, n: int, k: int) -> float:
         ValueError: if the mean squared error is negative or the number of data
             points is not positive.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.bic_from_mse(mse, n, k)
 
@@ -328,8 +323,7 @@ def r_squared(y_observed: ArrayLike, y_predicted: ArrayLike) -> float:
     Raises:
         ValueError: if the data and the prediction have different lengths.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     r2 = stats.r_squared(y_observed, y_predicted)
     y_obs = _as_array(y_observed)
@@ -361,8 +355,7 @@ def fold_counts(
         ValueError: if the data and the prediction have different lengths or
             the fold factor is not larger than 1.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     # the bounds are products, so that twofold is exact in floating point
     return stats.fold_counts(y_observed, y_predicted, fold)

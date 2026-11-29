@@ -86,7 +86,7 @@ import xarray as xr
 from numpy.typing import ArrayLike
 from pint.errors import DimensionalityError
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.units import Quantity, short_unit
 
 #: the references of a probability statement
@@ -127,8 +127,7 @@ def confidence_sequence(
         The lower and the upper end, the intersection of the confidence sets
         of every number of draws; `(0, 1)` without draws.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.confidence_sequence(satisfied, level)
 
@@ -232,8 +231,7 @@ def _statement(
     level: float,
 ) -> TestResult:
     """Get the statement of the draws which satisfy a hypothesis, see the module."""
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     n = int(satisfied.size)
     k = int(np.count_nonzero(satisfied))
@@ -286,8 +284,8 @@ def _statement(
     )
 
 
-def _magnitude(value: Any, unit: str) -> float:
-    """Get a bound in the unit of the values.
+def bound_in_unit(value: Any, unit: str) -> float:
+    """Get a bound of a hypothesis as a number in the unit of the values.
 
     Raises:
         ValueError: for a bound whose unit does not fit.
@@ -373,16 +371,16 @@ def probability(
     short = short_unit(unit)
     shown = f" {short}" if short else ""
     if greater is not None:
-        bound = _magnitude(greater, unit)
+        bound = bound_in_unit(greater, unit)
         satisfied = x > bound
         hypothesis = f"{name} > {bound:g}{shown}"
     elif less is not None:
-        bound = _magnitude(less, unit)
+        bound = bound_in_unit(less, unit)
         satisfied = x < bound
         hypothesis = f"{name} < {bound:g}{shown}"
     else:
         assert between is not None
-        low_bound, high_bound = (_magnitude(b, unit) for b in between)
+        low_bound, high_bound = (bound_in_unit(b, unit) for b in between)
         satisfied = (x >= low_bound) & (x <= high_bound)
         hypothesis = f"{low_bound:g} <= {name} <= {high_bound:g}{shown}"
     if at_least is not None:
@@ -487,8 +485,7 @@ def family_level(
     """Get the level of a statement with a threshold in a report of `m` of them."""
     if adjust == "none":
         return level
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.family_level(level, m)
 

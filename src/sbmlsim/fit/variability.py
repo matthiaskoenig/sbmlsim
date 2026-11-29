@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.fit.pool import chunks, map_evaluations
 from sbmlsim.simulation.sampling.distributions import (
     Distribution,
@@ -484,8 +484,7 @@ def _group_means(
         One row per group and one column per data point, the subjects
         themselves for groups of one.
     """
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     return stats.group_means(
         values, size, groups, geometric=statistic == "gmean", seed=seed
@@ -670,8 +669,7 @@ def predictive_check(
             parts.setdefault(u, []).append(part)
     subjects = tuple(_concatenated(parts[u]) for u in range(len(units)))
     typical = problem.predictions(vectors[0], chosen)
-    import_core()
-    from sbmlsim_core import stats
+    stats = core_module("stats")
 
     columns = [quantile_column(q) for q in qs]
     rows: list[dict[str, object]] = []

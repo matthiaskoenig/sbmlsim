@@ -5,8 +5,7 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.model import RoadrunnerSBMLModel
-from sbmlsim.model.model_roadrunner import load_roadrunner
+from sbmlsim.model import RoadrunnerSBMLModel, model_sbml, symbols
 from sbmlsim.simulation import Scan, Simulation, sampling
 from sbmlsim.simulation.sampling import parameters_of, references
 from sbmlsim.simulator import Simulator
@@ -62,19 +61,19 @@ def test_the_parameters_of_a_model() -> None:
     assert "k2" in parameters_of(zero, exclude_zero=False)
 
 
-def test_the_ids_of_the_sbml_are_read_once_per_instance(
+def test_the_ids_of_the_sbml_are_read_once_per_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The SBML of an instance of roadrunner is parsed once, not per call (#332)."""
-    model = roadrunner_model(roadrunner_simulator().load(sbml()))
+    """The SBML of a model is parsed once for its ids, not per call (#332)."""
+    model = Simulator().load(sbml())
     parsed: list[str] = []
-    read = libsbml.readSBMLFromString
+    read = symbols.read_document
 
     def counted(text: str) -> libsbml.SBMLDocument:
         parsed.append(text)
         return read(text)
 
-    monkeypatch.setattr(libsbml, "readSBMLFromString", counted)
+    monkeypatch.setattr(model_sbml, "read_document", counted)
     first = parameters_of(model, species=True)
     for _ in range(3):
         assert parameters_of(model, species=True) == first
@@ -82,15 +81,15 @@ def test_the_ids_of_the_sbml_are_read_once_per_instance(
     assert model.sbml_ids() is model.sbml_ids()
 
 
-def test_the_ids_of_the_sbml_follow_a_replaced_instance() -> None:
-    """An instance of roadrunner which replaces `r` is read again (#332)."""
-    model = roadrunner_model(roadrunner_simulator().load(sbml()))
-    assert "k1" in model.sbml_ids().constant_parameters
-    assert "ke" not in parameters_of(model)
-    model.r = load_roadrunner(sbml_pk())
-    assert "ke" in model.sbml_ids().constant_parameters
-    assert "k1" not in model.sbml_ids().constant_parameters
-    assert "ke" in parameters_of(model, exclude_zero=False)
+def test_the_ids_of_the_sbml_are_the_same_for_every_engine() -> None:
+    """The ids are read from the SBML of the model, whatever its engine."""
+    rr = roadrunner_model(roadrunner_simulator().load(sbml_pk()))
+    core = Simulator().load(sbml_pk())
+    assert rr.sbml_ids() == core.sbml_ids()
+    assert "ke" in core.sbml_ids().constant_parameters
+    assert parameters_of(rr, exclude_zero=False) == parameters_of(
+        core, exclude_zero=False
+    )
 
 
 def test_a_species_of_an_assignment_rule_is_no_parameter() -> None:

@@ -21,7 +21,7 @@ import xarray as xr
 
 from sbmlsim.result.netcdf import Compression, read_netcdf, write_netcdf
 from sbmlsim.result.scan import TIME
-from sbmlsim.sensitivity.classification import sensitivity_classification
+from sbmlsim.sensitivity.classification import classify
 
 #: the dimension of the parameters of the design
 PARAMETER = "parameter"
@@ -236,7 +236,7 @@ class SensitivityResult:
         return series.to_frame(name)
 
     def classify(self, name: str) -> xr.DataArray:
-        """Classify every value of an index, see `sensitivity_classification`.
+        """Classify every value of an index, see `sensitivity.classification.classify`.
 
         The thresholds are the ones of the IPCS for normalized local
         sensitivities, which need an index without a unit
@@ -260,11 +260,8 @@ class SensitivityResult:
                 f"'{name}' has the unit '{self.units.get(name, '')}'."
             )
         data = self.ds[name]
-        classes = np.vectorize(
-            lambda v: "" if np.isnan(v) else str(sensitivity_classification(float(v))),
-            otypes=[object],
-        )(data.values)
-        return data.copy(data=classes.astype(str))
+        classes = ["" if c is None else c for c in classify(data.values)]
+        return data.copy(data=np.asarray(classes, dtype=str).reshape(data.shape))
 
     def to_netcdf(self, path: str | Path, compression: Compression = "zstd") -> None:
         """Write the result as compressed netCDF4, the attributes as JSON.

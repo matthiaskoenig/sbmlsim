@@ -36,15 +36,14 @@ sciences: keys and clues. BioScience 51:341-352.
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
-import numpy as np
 from pint.errors import DimensionalityError
-from scipy import integrate
 
-from sbmlsim.engine import import_core
+from sbmlsim.engine import core_module
 from sbmlsim.simulation.definition import _decode, _encode
 from sbmlsim.simulation.sampling.distributions import (
     Distribution,
@@ -54,8 +53,11 @@ from sbmlsim.simulation.sampling.distributions import (
     Truncated,
     Uniform,
     distribution_from_dict,
+    units_of_host,
 )
 from sbmlsim.units import Quantity, ureg
+
+logger = logging.getLogger(__name__)
 
 #: the kinds of an uncertain value
 KINDS: tuple[str, ...] = ("uncertainty", "variability")
@@ -322,8 +324,7 @@ class Uncertain:
             raise ValueError(
                 f"The log-normal interval [{low}, {high}] must be positive."
             )
-        import_core()
-        from sbmlsim_core import stats
+        stats = core_module("stats")
 
         location, spread = stats.interval_parameters(
             lo, hi, level, lognormal=chosen == "log-normal"
@@ -370,31 +371,21 @@ class Uncertain:
         return _unit(self.nominal)
 
     def _moments(self) -> tuple[float, float]:
-        """Get the mean and the standard deviation in the unit of the value."""
-        d, unit = self.distribution, self.unit
+        """Get the mean and the standard deviation in the unit of the value.
 
-        def magnitude(x: Any) -> float:
-            return _in_unit(x, unit, "value") if isinstance(x, Quantity) else float(x)
+        Computed by sbmlsim-core (`sbmlsim_core.uncertainty.uncertain_moments`):
+        the closed forms of a normal and a log-normal distribution, the values
+        of an empirical one, else the integrals of its quantile function over
+        the unit interval; an integral which does not reach its tolerance is
+        logged as a warning.
 
-        if isinstance(d, Normal) and d.mean is not None and d.sd is not None:
-            return magnitude(d.mean), magnitude(d.sd)
-        if isinstance(d, LogNormal) and d.median is not None and d.cv is not None:
-            median, sigma2 = magnitude(d.median), math.log1p(d.cv**2)
-            mean = median * math.exp(sigma2 / 2.0)
-            return mean, mean * d.cv
-
-        # the moments of the inverse of the distribution function over (0, 1)
-        def value(u: float) -> float:
-            x = d.ppf(np.array([u]))
-            if isinstance(x, Quantity):
-                return float(
-                    np.asarray(x.to(unit).magnitude if unit else x.magnitude)[0]
-                )
-            return float(np.asarray(x)[0])
-
-        mean = integrate.quad(value, 0.0, 1.0, limit=200)[0]
-        second = integrate.quad(lambda u: value(u) ** 2, 0.0, 1.0, limit=200)[0]
-        return mean, math.sqrt(max(second - mean**2, 0.0))
+        Raises:
+            ValueError: for a quantity which does not fit the unit of the
+                value, and a relative distribution.
+        """
+        d, unit = self.distribution.to_dict(), self.unit
+        core = core_module("uncertainty")
+        return core.uncertain_moments(d, unit, log=logger, **units_of_host(d, unit))
 
     def mean(self) -> Number:
         """Get the mean of the distribution, in the unit of the value."""

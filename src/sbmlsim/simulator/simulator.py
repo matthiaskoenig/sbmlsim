@@ -269,6 +269,36 @@ class Simulator:
         """
         return simulation_plan(model, simulation)
 
+    def output_units(
+        self,
+        model: ModelLike | None,
+        scan: Scan | Simulation,
+        observables: Sequence[Observable] | None = None,
+        *,
+        time: ArrayLike | Quantity | None = None,
+        keep: Sequence[str] | None = None,
+    ) -> dict[str, str]:
+        """Get the units of the outputs of a run without running it.
+
+        The scan is compiled as `run` compiles it, see `_compile`.
+
+        Args:
+            model: the model of the run, see `run`.
+            scan: the scan, a simulation is a scan without dimensions.
+            observables: the observables of the run.
+            time: the grid of times of the run.
+            keep: the observables of the result.
+
+        Returns:
+            Output -> its unit, the timecourses and the values per simulation
+            of the result, `""` for no unit.
+
+        Raises:
+            ValueError: if the scan does not fit its models, see `_compile`.
+        """
+        graph = self._compile(model, Scan.of(scan), time, observables, keep).graph
+        return {name: graph.units[name] for name in graph.keep}
+
     def simulate(
         self, model: ModelLike, simulation: Simulation | Plan
     ) -> TimecourseResult:

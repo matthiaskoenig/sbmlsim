@@ -24,7 +24,6 @@ on numbers in the units of the model which needs no compiler.
 from __future__ import annotations
 
 import functools
-import importlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -33,7 +32,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from sbmlsim.engine import UnsupportedModelError, import_core
+from sbmlsim.engine import UnsupportedModelError, core_module, import_core
 from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.simulation.definition import Simulation, _encode
 from sbmlsim.simulation.scan import Scan
@@ -297,12 +296,14 @@ def changes_of_models(
 
 
 def with_host_units(request: dict[str, Any]) -> dict[str, Any]:
-    """Add the units of `define_unit` which a request names (`units` of `scan/1`).
+    """Add the units sbmlsim defines which a request names (`units` of `scan/1`).
 
     The registry of the planner has the builtin units of pint which sbmlsim
     uses; a unit a model or a study defines in the registry of the package,
-    e.g. the international unit of a substance, is given with the request,
-    see `sbmlsim.units.host_units`.
+    e.g. the international unit of a substance (`define_unit`) or a unit
+    definition of a model whose factor is no prefix (`UnitsInformation._define`,
+    under a name the description `model/2` of the compiler does not have), is
+    given with the request, see `sbmlsim.units.host_units`.
 
     Args:
         request: the request, changed in place.
@@ -345,7 +346,7 @@ def simulation_plan(
 
 def planner() -> Any:
     """Get the planner of the bindings, the module `sbmlsim_core.scan`."""
-    return importlib.import_module(f"{import_core().__name__}.scan")
+    return core_module("scan")
 
 
 def scan_error(err: Exception) -> Exception:

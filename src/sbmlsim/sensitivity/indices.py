@@ -9,7 +9,8 @@ scan (doses, conditions) and every time point of a timecourse on a grid. A
 ragged timecourse has no common time points; run the scan with `time=`.
 
 - `local`: central differences at the reference, `raw` (the change of the
-  observable per change of the parameter) and `normalized` (`d ln y / d ln p`);
+  observable per change of the parameter) and `normalized` (`d ln y / d ln p`),
+  taken by sbmlsim-core;
 - `sobol`: the first order and total Sobol indices `S1`, `ST` (and `S2`)
   with their confidence intervals;
 - `fast`: `S1`, `ST` of the extended FAST;
@@ -32,11 +33,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import xarray as xr
 
+from sbmlsim.engine import core_module
 from sbmlsim.result import ScanResult
 from sbmlsim.result.scan import POINT
 from sbmlsim.sensitivity.estimators import (
@@ -48,6 +50,9 @@ from sbmlsim.sensitivity.result import PARAMETER, PARAMETER_2, SensitivityResult
 from sbmlsim.simulation.sampling import Design
 from sbmlsim.simulation.sampling.designs import unit_cube
 from sbmlsim.units import ureg
+
+if TYPE_CHECKING:
+    pass
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +262,11 @@ def local(
     parameter is the one-sided difference it is; a target which the design
     could not move at all has `NaN` indices.
 
+    The differences are taken by sbmlsim-core
+    (`sbmlsim_core.sampling.local_index`) on the record of the design, every
+    observable in one call; the units and the warnings are the ones of
+    sbmlsim.
+
     Args:
         result: the result of a scan with a `sampling.local` design.
         dim: the dimension of the design, needed when there are several.
@@ -278,53 +288,35 @@ def local(
         for target, span in (design.options.get("clamped") or {}).items()
     }
     labels = [str(label) for label in result.ds[dim].values.tolist()]
-    expected = ["reference", *(f"{t}{sign}" for t in targets for sign in "+-")]
-    if sorted(labels) != sorted(expected):
-        raise ValueError(
-            f"The labels of the dimension '{dim}' must be {expected}, the points of "
-            f"its design, not {labels}; the result was cut or its labels changed."
-        )
-    reference = labels.index("reference")
+    names = _observables(result, observables)
+    moved = [_moved(result, name, dim) for name in names]
+    # the elements of every observable as the columns of one table, a row per
+    # point of the design, whose indices sbmlsim-core computes in one call
+    table = np.concatenate(
+        [values.reshape(len(labels), -1) for values, _ in moved]
+        or [np.empty((len(labels), 0))],
+        axis=1,
+    )
+    found = core_module("sampling").local_index(
+        design.to_dict(), labels, table, dim=dim
+    )
+    failed = int(found["failed"])
     target_units = {str(design.references[t]["unit"]) for t in targets}
+    shared = next(iter(target_units)) if len(target_units) == 1 else ""
     indices: dict[str, tuple[list[str], np.ndarray]] = {}
     units: dict[str, str] = {}
-    failed = 0
-    for name in _observables(result, observables):
-        values, others = _moved(result, name, dim)
-        failed += int((~np.isfinite(values)).any(axis=0).sum())
-        y_ref = values[reference]
-        raw = []
-        normalized = []
-        for target in targets:
-            up = values[labels.index(f"{target}+")]
-            down = values[labels.index(f"{target}-")]
-            p_ref = float(design.references[target]["value"])
-            # the step of a target whose domain clamped it ends at the values
-            # of the record, so the difference is taken over those
-            dp, dy = 2.0 * delta * p_ref, 2.0 * delta * y_ref
-            span = clamped.get(target)
-            if span is not None:
-                dp = span[0] - span[1]
-                dy = dp * y_ref / p_ref if p_ref != 0.0 else 0.0
-            if p_ref == 0.0 or dp == 0.0:
-                # the design does not move a parameter whose reference is zero
-                # and none whose domain clamped both of its steps to one value
-                raw.append(np.full_like(up, np.nan))
-                normalized.append(np.full_like(up, np.nan))
-                continue
-            # a non-finite value at the reference or a moved point is a failed point
-            usable = np.isfinite(up) & np.isfinite(down) & np.isfinite(y_ref)
-            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-                raw.append(np.where(usable, (up - down) / dp, np.nan))
-                normalized.append(
-                    np.where(usable & (y_ref != 0.0), (up - down) / dy, np.nan)
-                )
+    start = 0
+    for name, (values, others) in zip(names, moved, strict=True):
+        part = slice(start, start + values[0].size)
+        start = part.stop
+        shape = (len(targets), *values.shape[1:])
         dims = [PARAMETER, *others]
-        indices[f"{name}.raw"] = (dims, np.stack(raw))
-        indices[f"{name}.normalized"] = (dims, np.stack(normalized))
-        unit = result.units.get(name, "")
-        shared = next(iter(target_units)) if len(target_units) == 1 else ""
-        units[f"{name}.raw"] = _unit_ratio(unit, shared)
+        indices[f"{name}.raw"] = (dims, found["raw"][:, part].reshape(shape))
+        indices[f"{name}.normalized"] = (
+            dims,
+            found["normalized"][:, part].reshape(shape),
+        )
+        units[f"{name}.raw"] = _unit_ratio(result.units.get(name, ""), shared)
         units[f"{name}.normalized"] = "dimensionless"
     _warn_failed(failed)
     options: dict[str, Any] = {"delta": delta, "targets": targets}
