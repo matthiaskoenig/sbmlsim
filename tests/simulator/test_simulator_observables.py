@@ -480,7 +480,7 @@ def test_an_observable_id_must_not_be_a_dimension_id() -> None:
 def test_a_time_at_an_event_of_the_model_sees_the_state_after_it(
     changes: list[Change], trigger: str
 ) -> None:
-    """A grid, `at` and `interpolate` take the reset of the sawtooth as the fit does.
+    """A grid, `at` and `interpolate` take the reset of the sawtooth.
 
     The steps of the integrator have the states before and after the reset
     at 1 at its time, the second case integrates the segment up to the
@@ -490,8 +490,6 @@ def test_a_time_at_an_event_of_the_model_sees_the_state_after_it(
     locates the reset a little after the time, as it always does, and for
     the late reset, which is closer to 1 than the resolution of the time.
     """
-    from sbmlsim.fit.optimization import _interpolate_after_jumps
-    from sbmlsim.simulator.plan import time_tolerance
     from tests.simulator.test_executor import SAWTOOTH
 
     scan = Scan(
@@ -508,13 +506,3 @@ def test_a_time_at_an_event_of_the_model_sees_the_state_after_it(
     np.testing.assert_allclose(
         native.interpolate(grid)["x"].values, gridded["x"].values, atol=1e-12
     )
-    # the fit at the same times of the native timecourse
-    time = native["time"].values[0]
-    finite = np.isfinite(time)
-    fit = _interpolate_after_jumps(
-        grid,
-        time[finite],
-        native["x"].values[0][finite],
-        time_tolerance(0.0, 2.5),
-    )
-    np.testing.assert_allclose(gridded["x"].values[0], fit, atol=1e-12)

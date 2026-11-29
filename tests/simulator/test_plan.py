@@ -2,7 +2,6 @@
 
 import dataclasses
 import pickle
-import re
 import types
 import typing
 from dataclasses import replace
@@ -375,11 +374,7 @@ def _paths_in(cls: Any, prefix: str, seen: frozenset[type]) -> set[str]:
 
 
 def full_plan(probe) -> Plan:
-    """Get a plan with assignments at every place it has.
-
-    The walkers of `sbmlsim.fit.fit_core` are checked against it as well, see
-    `tests/fit/test_fit_core.py` (#629).
-    """
+    """Get a plan with assignments at every place it has (#629)."""
     model = probe
     return simulation_plan(
         model,
@@ -394,24 +389,27 @@ def full_plan(probe) -> Plan:
     )
 
 
-def test_every_field_of_a_plan_which_carries_assignments_is_a_place(probe) -> None:
-    """`Plan.places` is every place of a plan which carries a value (#629).
+def test_every_field_of_a_plan_which_carries_assignments_is_assigned(probe) -> None:
+    """`Plan.assigned` is every target of a place of a plan which carries a value (#629).
 
-    The expected paths are derived from the annotations of `Plan` and of the
+    The places are derived from the annotations of `Plan` and of the
     dataclasses it holds, not from a second hand-written list, so a field
-    which can carry assignments and which `places` does not enumerate fails
-    here. This is what keeps the walkers which read it, `Plan.assigned` and
-    the two of `sbmlsim.fit.fit_core`, from going quiet over a new place.
+    which can carry assignments and which `assigned` does not read fails here.
     """
     plan = full_plan(probe)
 
-    places = {re.sub(r"\[\d+\]", "[]", place.path) for place in plan.places}
-    assert places == {"preinit", "steady_state.preinit", "events[].assignments"}
+    places = _paths_in(Plan, "", frozenset())
+    assert places == {
+        "preinit",
+        "steady_state.preinit",
+        "events[].assignments",
+        "steady_state_output.preinit",
+    }
+    assert plan.assigned == frozenset({"k1", "k2", "f"})
 
     # the one field which can hold assignments and is no place: the steady
     # state after the end continues from the state the timecourse ended in,
     # and the constructor keeps it empty
-    assert _paths_in(Plan, "", frozenset()) - places == {"steady_state_output.preinit"}
     assert plan.steady_state_output is not None
     with pytest.raises(ValueError, match="no executor applies"):
         replace(
@@ -421,28 +419,3 @@ def test_every_field_of_a_plan_which_carries_assignments_is_a_place(probe) -> No
                 preinit=(Assignment("k1", TargetKind.PARAMETER, value=1.0),),
             ),
         )
-
-
-def test_the_places_of_a_plan_carry_its_assignments_in_their_order(probe) -> None:
-    """A place names where it is, for the plan and for a message to a user."""
-    plan = full_plan(probe)
-
-    assert [place.path for place in plan.places] == [
-        "preinit",
-        "steady_state.preinit",
-        "events[0].assignments",
-        "events[1].assignments",
-    ]
-    assert [place.where for place in plan.places] == [
-        "before the initialization",
-        "before the initialization of its steady state",
-        "at the time 0.5",
-        "at the time 1.0",
-    ]
-    assert [a.target for place in plan.places for a in place.assignments] == [
-        "k1",
-        "k2",
-        "f",
-        "f",
-    ]
-    assert plan.assigned == frozenset({"k1", "k2", "f"})

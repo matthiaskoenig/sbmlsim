@@ -9,7 +9,7 @@ plans `plan/1`. A `Plan` holds numbers, strings and the symbols of the model,
 no quantity and no libsbml object, so it is pickled for the workers of a fit
 and an evaluation never touches pint; the values of a point, of a fit or of
 a subject replace the values of its targets as numbers in the units of the
-model (`with_values`, `scaled`), which needs no compiler.
+model (`with_values`), which needs no compiler.
 
 A formula stays a string in the plan; the executor compiles it once per
 process, see `sbmlsim.simulator.formula`.
@@ -205,46 +205,6 @@ class Assignment:
     formula: str | None = None
 
 
-class PlaceKind(StrEnum):
-    """What a place of a plan is, the question its readers ask of it.
-
-    A fit of the engine treats the places of a plan differently, and this is
-    what it reads instead of the path: the parameters of a condition override
-    the pre-initialization of the plan and nothing else, and a request
-    carries the formulas of a change as forms, which the engine evaluates
-    from its own state. `OTHER` is the answer for every other place, which is
-    the conservative one, so a place a later change gives `Plan` keeps the
-    gaps of a fit until it is given a rule of its own (#629).
-    """
-
-    #: the pre-initialization of the plan itself
-    PREINIT = "preinit"
-    #: the assignments of one change
-    CHANGE = "change"
-    #: any other place, e.g. the pre-initialization of a steady state
-    OTHER = "other"
-
-
-@dataclass(frozen=True)
-class Place:
-    """One place of a plan which carries assignments, see `Plan.places`.
-
-    Attributes:
-        path: the attribute path of the field which holds them, e.g.
-            `preinit`, `steady_state.preinit` or `events[0].assignments`.
-        where: the place in the words of a message to a user, e.g. `before
-            the initialization`.
-        assignments: the assignments of the place, in their order.
-        kind: what the place is, `OTHER` for a place without a rule of its
-            own.
-    """
-
-    path: str
-    where: str
-    assignments: tuple[Assignment, ...]
-    kind: PlaceKind = PlaceKind.OTHER
-
-
 @dataclass(frozen=True)
 class PlanEvent:
     """The assignments at one time.
@@ -324,8 +284,7 @@ class Plan:
         criterion and the horizon alone, for roadrunner, COPASI, AMICI and the
         field `steady_state_after` of a request of the engine alike. Nothing
         builds one with assignments, and one which carried them would be
-        dropped without a word by every engine, so it is refused here instead
-        of being a place the walkers of a plan have to know about (#629).
+        dropped without a word by every engine, so it is refused here (#629).
 
         Raises:
             ValueError: if `steady_state_output` carries assignments.
@@ -397,57 +356,6 @@ class Plan:
             units=units,
         )
 
-    @property
-    def places(self) -> tuple[Place, ...]:
-        """Get every place of the plan which carries assignments, in their order.
-
-        This is the one enumeration of the places of a plan which carry a
-        value. `assigned` reads it, and so do the two walkers of
-        `sbmlsim.fit.fit_core` which decide whether a fit runs in the engine
-        (`_held_values` and `_plan_formulas`): a place added to `Plan`
-        reaches all of them at once instead of reaching one and leaving the
-        others quiet, which is an objective that is wrong without saying so
-        (#629). `tests/simulator/test_plan.py` derives the places from the
-        annotations of `Plan` and of the types it holds, so a new field which
-        carries assignments and is not enumerated here fails the suite. What
-        those walkers read of a place is its `PlaceKind`, which a new place
-        does not name and which is `OTHER` for it.
-
-        `steady_state_output` is no place: it carries no assignments, see
-        `__post_init__`.
-
-        Returns:
-            The places, the pre-initialization of the plan first, then the
-            one of its steady state and then the assignments of every event
-            in the order of their times.
-        """
-        places = [
-            Place(
-                "preinit",
-                "before the initialization",
-                self.preinit,
-                PlaceKind.PREINIT,
-            )
-        ]
-        if self.steady_state is not None:
-            places.append(
-                Place(
-                    "steady_state.preinit",
-                    "before the initialization of its steady state",
-                    self.steady_state.preinit,
-                )
-            )
-        places += [
-            Place(
-                f"events[{k}].assignments",
-                f"at the time {event.time}",
-                event.assignments,
-                PlaceKind.CHANGE,
-            )
-            for k, event in enumerate(self.events)
-        ]
-        return tuple(places)
-
     def check_model(self, symbols: ModelSymbols, uinfo: UnitsInformation) -> None:
         """Reject execution against different symbols or numerical units.
 
@@ -475,7 +383,12 @@ class Plan:
     @property
     def assigned(self) -> frozenset[str]:
         """Get the targets the plan assigns, before the initialization, in the steady state or at a time."""
-        return frozenset(a.target for place in self.places for a in place.assignments)
+        assignments = [*self.preinit]
+        if self.steady_state is not None:
+            assignments += self.steady_state.preinit
+        for event in self.events:
+            assignments += event.assignments
+        return frozenset(a.target for a in assignments)
 
     @property
     def change_times(self) -> tuple[float, ...]:
@@ -580,123 +493,6 @@ class Plan:
             )
         return replace(
             self, preinit=tuple(preinit), events=events, steady_state=steady_state
-        )
-
-    def scaled(
-        self, factors: Mapping[str, float], defaults: Mapping[str, float]
-    ) -> Plan:
-        """Get the plan with the values of targets multiplied by factors.
-
-        Every value the plan assigns to a target, before the initialization,
-        in the steady state and at every time, is multiplied by the factor of
-        the target, so a subject of a variability keeps the inputs of its
-        simulation relative to each other; a target which the plan does not
-        set gets its default times the factor before the initialization.
-
-        Args:
-            factors: target -> its factor.
-            defaults: target -> its value in the unit of the model, the value
-                of the model, for every target of `factors` which the plan
-                does not set.
-
-        Returns:
-            The new plan, this one is not changed.
-
-        Raises:
-            ValueError: if the plan sets a target of `factors` by a formula,
-                which has no value to scale, a target the plan does not set
-                has no default, or a target is not a target of the model.
-        """
-        if not factors:
-            return self
-
-        def scaled(assignments: tuple[Assignment, ...]) -> tuple[Assignment, ...]:
-            result: list[Assignment] = []
-            for a in assignments:
-                if a.target not in factors:
-                    result.append(a)
-                    continue
-                if a.value is None:
-                    raise ValueError(
-                        f"The plan sets '{a.target}' by the formula '{a.formula}', "
-                        f"which has no value to scale by its factor."
-                    )
-                result.append(replace(a, value=a.value * float(factors[a.target])))
-            return tuple(result)
-
-        events = tuple(
-            PlanEvent(event.time, scaled(event.assignments)) for event in self.events
-        )
-        steady_state = self.steady_state
-        if steady_state is not None:
-            steady_state = replace(steady_state, preinit=scaled(steady_state.preinit))
-        set_targets = self.assigned
-        preinit = list(scaled(self.preinit))
-        for target, factor in factors.items():
-            if target in set_targets:
-                continue
-            if target not in defaults:
-                raise ValueError(
-                    f"The plan does not set '{target}' and has no default of it "
-                    f"to scale by its factor."
-                )
-            preinit.append(
-                Assignment(
-                    target,
-                    self.symbols.kind(target),
-                    value=float(defaults[target]) * float(factor),
-                )
-            )
-        return replace(
-            self, preinit=tuple(preinit), events=events, steady_state=steady_state
-        )
-
-    def until(self, time: float) -> Plan:
-        """Get the plan which ends at a time, without the changes after it.
-
-        The output of a plan of output times at a time does not depend on what
-        happens after it, so a plan whose last output time is before its end
-        is simulated to its last output time: roadrunner integrates every
-        output time exactly, and the rows are the ones of the plan, bitwise.
-        The changes after the time are dropped, so the values of a fit, of
-        the point of a scan and of a subject are applied before, see
-        `OptimizationProblem.evaluated_plan`. A model with events is not
-        ended earlier, since the executor stops its segments just before
-        their end and treats an event at the end of the simulation apart, see
-        `sbmlsim.simulator.executor`.
-
-        Args:
-            time: the new end, at least the last output time of the plan.
-
-        Returns:
-            The new plan, this one if it ends at the time already.
-
-        Raises:
-            ValueError: if the plan has no output times, an output after the
-                time, a steady state after its end, the model has events or
-                the time is outside of the simulation.
-        """
-        if time == self.end:
-            return self
-        if (
-            self.output is not OutputMode.TIMES
-            or self.steady_state_output is not None
-            or self.symbols.events
-        ):
-            raise ValueError(
-                "Only a plan of output times without a steady state after its end "
-                "of a model without events ends before its end."
-            )
-        if not self.start <= time <= self.end or any(t > time for t in self.times):
-            raise ValueError(
-                f"The plan of the simulation [{self.start}, {self.end}] with the "
-                f"last output time {max(self.times, default=self.start)} cannot end "
-                f"at {time}."
-            )
-        return replace(
-            self,
-            end=time,
-            events=tuple(event for event in self.events if event.time <= time),
         )
 
     def _with_change(self, values: Mapping[str, float], at: float) -> Plan:
