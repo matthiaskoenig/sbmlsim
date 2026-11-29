@@ -538,6 +538,25 @@ def _nan(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     return problem, _linear(weighting_points=WeightingPointsType.ERROR_WEIGHTING)
 
 
+def _gmean(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """Geometric means of counts with their GSDs, the likelihood of their log-normal noise."""
+    from sbmlsim.fit.options import ObjectiveType
+    from tests.fit.fit_fixture_studies import GmeanCountStudy
+
+    problem = OptimizationProblem(
+        "likelihood_gsd",
+        [FitMappingCollection(experiment=GmeanCountStudy, mappings=["fm_gmean"])],
+        [
+            FitParameter(
+                pid="V", lower_bound=1.0, upper_bound=100.0, start_value=30.0, unit="l"
+            )
+        ],
+        base_path=path,
+        data_path=path,
+    )
+    return problem, FitSettings(objective=ObjectiveType.LIKELIHOOD)
+
+
 def _unbounded(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     from tests.fit.test_data_at_change import UrineStudy
 
@@ -808,6 +827,15 @@ CASES: Final[tuple[Case, ...]] = (
         _posterior,
         analyses={"p1": 1.2, "p2": 2.0},
         profile="p1",
+    ),
+    Case(
+        "likelihood_gsd",
+        "geometric means of groups of subjects with their geometric standard deviations, "
+        "the likelihood of a log-normal noise of a fixed scale per measurement, with the "
+        "analyses",
+        _gmean,
+        analyses={"V": 10.5},
+        profile="V",
     ),
     Case(
         "nan_data",

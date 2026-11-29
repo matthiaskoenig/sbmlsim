@@ -9,13 +9,19 @@ metrics and a profile of their cases. This script records what sbmlsim 0.57
 computes beyond them, as the oracle of the tests of sbmlsim-core, into the tree
 given by `--core`:
 
-- `crates/fitproblem/tests/data/predictive_check.json`: predictive checks of
+- `testdata/fit/analyses/predictive_check.json`: predictive checks of
   `sbmlsim.fit.variability.predictive_check` on the problems of the fixtures
-  `toy_decay` and `hctz_pk`: correlated factors of a parameter of the fit and
-  of a compartment no simulation sets, a variability between studies of two
-  parameter vectors, and virtual groups of the counts of the HCTZ data; per
-  check its inputs and its table of the data points with the coverage;
-- `crates/fitproblem/tests/data/hctz_pk_profile_nudged.json`: the profile of
+  `toy_decay`, `hctz_pk` and `likelihood_gsd`: correlated factors of a
+  parameter of the fit and of a compartment no simulation sets, a variability
+  between studies of two parameter vectors, virtual groups of the counts of
+  the HCTZ data and the geometric means of virtual groups of geometric means;
+  per check its inputs and its table of the data points with the coverage;
+- `testdata/fit/analyses/cases.json`: the Fisher information, the Laplace
+  posterior and the tables of the metrics of the cases of the fixtures which
+  record no analyses (`CASES`: missing data, weights of zero, likelihoods of
+  a fixed normal and Laplace noise) at the first point of their record, or the
+  error sbmlsim raises;
+- `testdata/fit/analyses/hctz_pk_profile_nudged.json`: the profile of
   `KI__HCTZEX_k` of the fixture `hctz_pk` from its parameter set moved by the
   relative offsets `NUDGES`: the other parameters end on the ridge of
   `Ka_dis_hctz * GU__HCTZABS_k`, where their values at a point depend on the
@@ -81,9 +87,22 @@ def _jsonable(value: Any) -> Any:
     return _number(value)
 
 
-def _problem(case: str) -> Any:
+def _fixture(case: str) -> Any:
+    """The case of the fit fixtures of a name, `scripts/fit_fixtures.py`."""
+    sys.path.insert(0, str(ROOT))
+    from scripts import fit_fixtures
+
+    return next(c for c in fit_fixtures.CASES if c.name == case)
+
+
+def _problem(case: str, directory: Path | None = None) -> Any:
     """The initialized problem of a case of the fit fixtures."""
     sys.path.insert(0, str(ROOT))
+    if case not in ("hctz_pk", "toy_decay"):
+        assert directory is not None
+        problem, settings = _fixture(case).build(directory)
+        problem.initialize(settings)
+        return problem, settings
     if case == "hctz_pk":
         from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS, FIT_SETTINGS
 
@@ -171,58 +190,84 @@ CHECKS: tuple[dict[str, Any], ...] = (
         },
         "options": {"n_subjects": 12, "groups": 40, "seed": 3, "design": "lhs"},
     },
+    {
+        "name": "gsd_groups",
+        "case": "likelihood_gsd",
+        "vectors": [1.0],
+        "variability": {"factors": {"V": 0.25}},
+        "options": {"n_subjects": 16, "groups": 30, "seed": 9, "design": "random"},
+    },
 )
+
+#: the cases of the fixtures whose analyses `cases.json` records
+CASES = (
+    "nan_data",
+    "zero_mapping_weight",
+    "zero_measurement",
+    "likelihood_normal",
+    "likelihood_laplace",
+)
+
+
+#: the parameter sets of the checks, by their case
+SETS: dict[str, dict[str, float]] = {
+    "hctz_pk": HCTZ_PK_SET,
+    "toy_decay": TOY_SET,
+    "likelihood_gsd": {"V": 10.5},
+}
 
 
 def predictive_checks() -> dict[str, Any]:
     """The predictive checks of `CHECKS`."""
-    from sbmlsim.fit.variability import predictive_check
+    import tempfile
 
     checks = []
     for check in CHECKS:
-        problem, _ = _problem(check["case"])
-        base = HCTZ_PK_SET if check["case"] == "hctz_pk" else TOY_SET
-        x = np.asarray([base[pid] for pid in problem.pids], dtype=float)
-        vectors = [x * factor for factor in check["vectors"]]
-        variability = _variability(check["variability"])
-        result = predictive_check(problem, vectors, variability, **check["options"])
-        points = result.points.astype(object).where(result.points.notna(), None)
-        checks.append(
-            {
-                "name": check["name"],
-                "case": check["case"],
-                "parameters": _jsonable(vectors),
-                "variability": _jsonable(_variability_dict(variability)),
-                "options": _jsonable(check["options"]),
-                "result": {
-                    "quantiles": _jsonable(list(result.quantiles)),
-                    "n_subjects": result.n_subjects,
-                    "n_vectors": result.n_vectors,
-                    "n_studies": result.n_studies,
-                    "groups": result.groups,
-                    "seed": result.seed,
-                    "targets": list(result.targets),
-                    "failed": result.failed,
-                    "points": {
-                        "columns": [str(c) for c in points.columns],
-                        "rows": [
-                            _jsonable(list(r)) for r in points.itertuples(index=False)
-                        ],
-                    },
-                    "coverage": _number(result.coverage),
-                    "coverage_by_mapping": {
-                        "columns": ["experiment", "mapping", "n", "coverage"],
-                        "rows": [
-                            _jsonable(list(r))
-                            for r in result.coverage_by_mapping().itertuples(
-                                index=False
-                            )
-                        ],
-                    },
-                },
-            }
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            checks.append(_check(check, Path(directory)))
     return {"format": "predictive-check/1", "checks": checks}
+
+
+def _check(check: dict[str, Any], directory: Path) -> dict[str, Any]:
+    """One predictive check of `CHECKS`."""
+    from sbmlsim.fit.variability import predictive_check
+
+    problem, _ = _problem(check["case"], directory)
+    base = SETS[check["case"]]
+    x = np.asarray([base[pid] for pid in problem.pids], dtype=float)
+    vectors = [x * factor for factor in check["vectors"]]
+    variability = _variability(check["variability"])
+    result = predictive_check(problem, vectors, variability, **check["options"])
+    points = result.points.astype(object).where(result.points.notna(), None)
+    return {
+        "name": check["name"],
+        "case": check["case"],
+        "parameters": _jsonable(vectors),
+        "variability": _jsonable(_variability_dict(variability)),
+        "options": _jsonable(check["options"]),
+        "result": {
+            "quantiles": _jsonable(list(result.quantiles)),
+            "n_subjects": result.n_subjects,
+            "n_vectors": result.n_vectors,
+            "n_studies": result.n_studies,
+            "groups": result.groups,
+            "seed": result.seed,
+            "targets": list(result.targets),
+            "failed": result.failed,
+            "points": {
+                "columns": [str(c) for c in points.columns],
+                "rows": [_jsonable(list(r)) for r in points.itertuples(index=False)],
+            },
+            "coverage": _number(result.coverage),
+            "coverage_by_mapping": {
+                "columns": ["experiment", "mapping", "n", "coverage"],
+                "rows": [
+                    _jsonable(list(r))
+                    for r in result.coverage_by_mapping().itertuples(index=False)
+                ],
+            },
+        },
+    }
 
 
 def hctz_profile_nudged() -> dict[str, Any]:
@@ -271,10 +316,78 @@ def write(path: Path, record: dict[str, Any]) -> None:
     path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
 
 
+def _error(err: Exception) -> dict[str, Any]:
+    """The error sbmlsim raised, its type and its message."""
+    return {"error": {"type": type(err).__name__, "message": str(err)}}
+
+
+def case_analyses() -> dict[str, Any]:
+    """The Fisher information, the posterior and the metrics of the cases of `CASES`."""
+    import tempfile
+
+    from sbmlsim.fit.fisher import fisher_information
+    from sbmlsim.fit.metrics import FitMetrics
+    from sbmlsim.fit.parameters import ParameterSet
+    from sbmlsim.fit.posterior import posterior_laplace
+
+    cases = []
+    for case in CASES:
+        record = json.loads(
+            (ROOT / "tests" / "data" / "fit_fixtures" / f"{case}.json").read_text()
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            problem, settings = _problem(case, Path(directory))
+            x = np.asarray(record["problem"]["points"][0]["x"], dtype=float)
+            values = dict(
+                zip(problem.pids, problem.from_scale(x).tolist(), strict=True)
+            )
+            pset = ParameterSet(
+                sid="recorded",
+                values=values,
+                units={pid: problem.parameter_units[pid] for pid in values},
+            )
+            entry: dict[str, Any] = {"case": case, "parameter_set": _jsonable(values)}
+            fisher = None
+            try:
+                fisher = fisher_information(problem, settings, pset)
+                entry["fisher"] = _jsonable(fisher.to_dict())
+            except ValueError as err:
+                entry["fisher"] = _error(err)
+            try:
+                posterior = posterior_laplace(problem, settings, pset, fisher=fisher)
+                entry["posterior"] = _jsonable(posterior.to_dict())
+            except ValueError as err:
+                entry["posterior"] = _error(err)
+            try:
+                metrics = FitMetrics(problem=problem, parameter_set=pset)
+                entry["metrics"] = {
+                    name: _table(frame)
+                    for name, frame in (
+                        ("datapoints", metrics.datapoints_df()),
+                        ("mappings", metrics.mappings_df()),
+                        ("summary", metrics.summary_df()),
+                    )
+                }
+            except ValueError as err:
+                entry["metrics"] = _error(err)
+            cases.append(entry)
+    return {"format": "case-analyses/1", "cases": cases}
+
+
+def _table(frame: Any) -> dict[str, Any]:
+    """A table as its columns and its rows of JSON types."""
+    frame = frame.astype(object).where(frame.notna(), None)
+    return {
+        "columns": [str(c) for c in frame.columns],
+        "rows": [_jsonable(list(r)) for r in frame.itertuples(index=False)],
+    }
+
+
 #: the oracles by their path in the tree of sbmlsim-core
 ORACLES: dict[str, Any] = {
-    "crates/fitproblem/tests/data/predictive_check.json": predictive_checks,
-    "crates/fitproblem/tests/data/hctz_pk_profile_nudged.json": hctz_profile_nudged,
+    "testdata/fit/analyses/predictive_check.json": predictive_checks,
+    "testdata/fit/analyses/cases.json": case_analyses,
+    "testdata/fit/analyses/hctz_pk_profile_nudged.json": hctz_profile_nudged,
 }
 
 

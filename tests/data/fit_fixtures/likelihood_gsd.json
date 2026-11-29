@@ -1,0 +1,1102 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "likelihood_gsd",
+ "description": "geometric means of groups of subjects with their geometric standard deviations, the likelihood of a log-normal noise of a fixed scale per measurement, with the analyses",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "inline-a0e76e854467.xml",
+   "sha256": "a0e76e854467df0555b3657643cf52bfa4f26d0f5fc664f6faaad0bc1ae3cc72"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "likelihood_gsd",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LOG10",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "likelihood"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "V",
+     "target": "V",
+     "external": false,
+     "versioned": false,
+     "unit": "l",
+     "resolved_unit": "l",
+     "lower": 1.0,
+     "upper": 100.0,
+     "start": 10.0,
+     "start_value": 30.0,
+     "scale": "log10",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "GmeanCountStudy|fm_gmean",
+     "experiment": "GmeanCountStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "single",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "V",
+       "target": "V",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": 480,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "[C]",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "GmeanCountStudy.fm_gmean",
+     "experiment": "GmeanCountStudy",
+     "mapping": "fm_gmean",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "[C]",
+      "unit": "mg/litre"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "[C]",
+      "time"
+     ],
+     "data": {
+      "x": [
+       4.0,
+       12.0,
+       20.0,
+       28.0,
+       36.0,
+       44.0
+      ],
+      "y": [
+       5.657045827835338,
+       1.1905924950594937,
+       0.24039274029911809,
+       0.04853450549666023,
+       0.009798957977507051,
+       0.0019783775761947186
+      ],
+      "sd": [
+       1.0400322993414544,
+       0.5032813444197337,
+       0.08322974154701297,
+       0.03811756421341443,
+       0.0026157793779724185,
+       0.0001889885541300532
+      ],
+      "error": "GSD",
+      "log_sd": [
+       0.1823215567939546,
+       0.4054651081081644,
+       0.3364722366212129,
+       0.6931471805599453,
+       0.26236426446749106,
+       0.09531017980432493
+      ],
+      "count": [
+       6.0,
+       12.0,
+       1.0,
+       20.0,
+       8.0,
+       3.0
+      ],
+      "measured": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ]
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "sd",
+      "distribution": "log-normal",
+      "observable": null,
+      "placeholders": [
+       "sd"
+      ],
+      "placeholder_values": [
+       [
+        0.1823215567939546
+       ],
+       [
+        0.4054651081081644
+       ],
+       [
+        0.3364722366212129
+       ],
+       [
+        0.6931471805599453
+       ],
+       [
+        0.26236426446749106
+       ],
+       [
+        0.09531017980432493
+       ]
+      ],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "V",
+     "start": 10.0,
+     "lower": 1.0,
+     "upper": 100.0,
+     "scale": "log10"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "GmeanCountStudy|single|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 44.0,
+      "output": {
+       "times": [
+        0.0,
+        4.0,
+        12.0,
+        20.0,
+        28.0,
+        36.0,
+        44.0
+       ]
+      },
+      "preinit": [
+       [
+        "V",
+        10.0
+       ]
+      ],
+      "changes": [
+       {
+        "time": 0.0,
+        "values": [
+         [
+          "PODOSE",
+          100.0
+         ]
+        ]
+       }
+      ],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "[C]",
+       "time",
+       "sbmlsim_observable__log___C_"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-09
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_gmean",
+     "condition": "GmeanCountStudy|single|0",
+     "column": "sbmlsim_observable__log___C_",
+     "times": [
+      4.0,
+      12.0,
+      20.0,
+      28.0,
+      36.0,
+      44.0
+     ],
+     "values": [
+      1.732901817412762,
+      0.1744510782228237,
+      -1.4254812752000359,
+      -3.025480280462409,
+      -4.625479227784732,
+      -6.225478176134525
+     ],
+     "noise": [
+      0.1823215567939546,
+      0.4054651081081644,
+      0.3364722366212129,
+      0.6931471805599453,
+      0.26236426446749106,
+      0.09531017980432493
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "points": [
+   {
+    "x": [
+     1.0
+    ],
+    "residuals": [
+     -0.2676084193039773,
+     -0.12033135263781897,
+     -0.1450050453722231,
+     -0.07038706235085612,
+     -0.18594761144373004,
+     -0.5118391065437001,
+     10.094538820108221,
+     10.019048772783734,
+     9.98295536337584,
+     10.055090811387336,
+     9.95800352628732,
+     9.855792193191919
+    ],
+    "cost": -15.425716066154735,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      -12.629253136513341
+     ],
+     [
+      -5.678873576689847
+     ],
+     [
+      -6.843313676649682
+     ],
+     [
+      -3.321928094887363
+     ],
+     [
+      -8.776290847640777
+     ],
+     [
+      -24.15885792809679
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.1
+    ],
+    "residuals": [
+     -1.530533732955312,
+     -0.6882187113645927,
+     -0.8293364232345589,
+     -0.40257987183960703,
+     -1.063576696207831,
+     -2.927724899353434,
+     10.094538820108221,
+     10.019048772783734,
+     9.98295536337584,
+     10.055090811387336,
+     9.95800352628732,
+     9.855792193191919
+    ],
+    "cost": -8.945623093113795,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      -12.629252948322803
+     ],
+     [
+      -5.678873534378941
+     ],
+     [
+      -6.843313778623004
+     ],
+     [
+      -3.3219280948873626
+     ],
+     [
+      -8.776290847640777
+     ],
+     [
+      -24.15885792809679
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      5.387659355793994,
+      1.1338976135070746,
+      0.2289454651730193,
+      0.04622341115526502,
+      0.00933237971497484,
+      0.0018841817194665054
+     ],
+     "residuals_weighted": [
+      -0.2676084193039773,
+      -0.12033135263781897,
+      -0.1450050453722231,
+      -0.07038706235085612,
+      -0.18594761144373004,
+      -0.5118391065437001
+     ],
+     "cost": -15.425716066154735
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 48.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      4.0,
+      12.0,
+      20.0,
+      28.0,
+      36.0,
+      44.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": 44.0
+   }
+  ],
+  "fit_models": {
+   "m": {
+    "constants": {},
+    "rules": {},
+    "observables": {
+     "sbmlsim_observable__log___C_": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><ln/><ci> C </ci></apply></math>"
+    }
+   }
+  }
+ },
+ "fits": null,
+ "analyses": {
+  "parameter_set": {
+   "V": 10.5
+  },
+  "fisher": {
+   "opid": "likelihood_gsd",
+   "sid": "recorded",
+   "pids": [
+    "V"
+   ],
+   "values": [
+    10.5
+   ],
+   "scale": "LOG10",
+   "scales": [
+    "LOG10"
+   ],
+   "matrix": [
+    [
+     910.2874851225027
+    ]
+   ],
+   "cost": -14.812694127684495,
+   "n": 6,
+   "alpha": 0.95,
+   "rank_tolerance": 1e-08,
+   "step": 0.0,
+   "jacobian_of": "sensitivities",
+   "units": [
+    "l"
+   ],
+   "targets": [
+    "V"
+   ],
+   "objective": "likelihood",
+   "inverse": [
+    [
+     0.0010985540462147782
+    ]
+   ],
+   "spectrum": [
+    910.2874851225027
+   ]
+  },
+  "posterior": {
+   "opid": "likelihood_gsd",
+   "sid": "recorded",
+   "method": "laplace",
+   "objective": "likelihood",
+   "pids": [
+    "V"
+   ],
+   "targets": [
+    "V"
+   ],
+   "values": [
+    10.5
+   ],
+   "units": [
+    "l"
+   ],
+   "scales": [
+    "LOG10"
+   ],
+   "covariance": [
+    [
+     0.0010985540462147782
+    ]
+   ],
+   "lower_bounds": [
+    1.0
+   ],
+   "upper_bounds": [
+    100.0
+   ],
+   "n": 6,
+   "sigma2": 1.0,
+   "step": 0.0,
+   "problems": []
+  },
+  "metrics": {
+   "datapoints": {
+    "columns": [
+     "experiment",
+     "mapping",
+     "kind",
+     "x",
+     "DV",
+     "PRED",
+     "IPRED",
+     "RES",
+     "IRES",
+     "NRES",
+     "IWRES",
+     "observable",
+     "observation",
+     "DV_SD",
+     "N",
+     "x_unit",
+     "unit"
+    ],
+    "rows": [
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      4.0,
+      5.657045827835338,
+      5.131104148375233,
+      5.131104148375233,
+      0.5259416794601055,
+      0.5259416794601055,
+      0.44145197272041514,
+      0.5352134410435114,
+      "[C]",
+      "timecourse",
+      1.0400322993414544,
+      6.0,
+      "hr",
+      "mg/litre"
+     ],
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      12.0,
+      1.1905924950594937,
+      1.0799024890543496,
+      1.0799024890543496,
+      0.11069000600514411,
+      0.11069000600514411,
+      0.0929082508949778,
+      0.24066270345882007,
+      "[C]",
+      "timecourse",
+      0.5032813444197337,
+      12.0,
+      "hr",
+      "mg/litre"
+     ],
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      20.0,
+      0.24039274029911809,
+      0.21804330016477766,
+      0.21804330016477766,
+      0.022349440134340426,
+      0.022349440134340426,
+      0.01875912258300074,
+      0.2900100676569294,
+      "[C]",
+      "timecourse",
+      0.08322974154701297,
+      1.0,
+      "hr",
+      "mg/litre"
+     ],
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      28.0,
+      0.04853450549666023,
+      0.044022296338347436,
+      0.044022296338347436,
+      0.0045122091583127966,
+      0.0045122091583127966,
+      0.00378734698552333,
+      0.1407763902422607,
+      "[C]",
+      "timecourse",
+      0.03811756421341443,
+      20.0,
+      "hr",
+      "mg/litre"
+     ],
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      36.0,
+      0.009798957977507051,
+      0.00888798068092838,
+      0.00888798068092838,
+      0.0009109772965786717,
+      0.0009109772965786717,
+      0.0007646336854135364,
+      0.37191106293916487,
+      "[C]",
+      "timecourse",
+      0.0026157793779724185,
+      8.0,
+      "hr",
+      "mg/litre"
+     ],
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      44.0,
+      0.0019783775761947186,
+      0.0017944587804442729,
+      0.0017944587804442729,
+      0.00018391879575044572,
+      0.00018391879575044572,
+      0.00015437322877270845,
+      1.0237483723703915,
+      "[C]",
+      "timecourse",
+      0.0001889885541300532,
+      3.0,
+      "hr",
+      "mg/litre"
+     ]
+    ]
+   },
+   "mappings": {
+    "columns": [
+     "experiment",
+     "mapping",
+     "kind",
+     "n",
+     "MSE",
+     "RMSE",
+     "NRMSE",
+     "RMSE_w",
+     "R2",
+     "within_2fold",
+     "GMFE",
+     "AFE",
+     "within_1.25fold",
+     "within_1.5fold",
+     "within_1sd",
+     "within_2sd"
+    ],
+    "rows": [
+     [
+      "GmeanCountStudy",
+      "fm_gmean",
+      "training",
+      6,
+      0.04823127480571674,
+      0.2196161988691106,
+      0.1843360357590406,
+      0.5219633391291844,
+      0.9884075479573061,
+      100.0,
+      1.1024978344796827,
+      0.9070312600404735,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ]
+    ]
+   },
+   "summary": {
+    "columns": [
+     "parameter_set",
+     "kind",
+     "n",
+     "k",
+     "cost",
+     "MSE",
+     "RMSE",
+     "NRMSE",
+     "RMSE_w",
+     "R2",
+     "within_2fold",
+     "AIC",
+     "BIC",
+     "GMFE",
+     "AFE",
+     "within_1.25fold",
+     "within_1.5fold",
+     "within_1sd",
+     "within_2sd"
+    ],
+    "rows": [
+     [
+      "recorded",
+      "training",
+      6,
+      1,
+      0.8173371821846638,
+      0.04823127480571674,
+      0.2196161988691106,
+      0.1843360357590406,
+      0.5219633391291844,
+      0.9884075479573061,
+      100.0,
+      -16.190485680703084,
+      -16.39872621147503,
+      1.1024978344796827,
+      0.9070312600404735,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ]
+    ]
+   }
+  },
+  "profile": {
+   "settings": {
+    "alpha": 0.95,
+    "degrees_of_freedom": 1,
+    "initial_step": 0.1,
+    "min_step": 0.01,
+    "max_step": 1.0,
+    "step_factor": 2.0,
+    "max_cost_fraction": 0.2,
+    "max_points": 10,
+    "flatness": 0.05,
+    "reoptimize": true,
+    "optimizer_kwargs": {},
+    "scan_timeout": null,
+    "timeout": null
+   },
+   "result": {
+    "opid": "likelihood_gsd",
+    "parameter_set": {
+     "sid": "recorded",
+     "values": {
+      "V": 10.5
+     },
+     "units": {
+      "V": "l"
+     },
+     "cost": null,
+     "provenance": null
+    },
+    "parameters": [
+     {
+      "pid": "V",
+      "start_value": 30.0,
+      "lower_bound": 1.0,
+      "upper_bound": 100.0,
+      "unit": "l",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+     }
+    ],
+    "settings": {
+     "alpha": 0.95,
+     "degrees_of_freedom": 1,
+     "initial_step": 0.1,
+     "min_step": 0.01,
+     "max_step": 1.0,
+     "step_factor": 2.0,
+     "max_cost_fraction": 0.2,
+     "max_points": 10,
+     "flatness": 0.05,
+     "reoptimize": true,
+     "optimizer_kwargs": {},
+     "scan_timeout": null,
+     "timeout": null
+    },
+    "fit_settings": {
+     "residual": "ABSOLUTE",
+     "parameter_scale": "LOG10",
+     "loss_function": "LINEAR",
+     "weighting_curves": [],
+     "weighting_points": "NO_WEIGHTING",
+     "variable_step_size": true,
+     "relative_tolerance": 1e-06,
+     "absolute_tolerance": {
+      "amount": 1e-10,
+      "concentration": 1e-10,
+      "other": 1e-10,
+      "ids": {},
+      "relative": null,
+      "scales": {}
+     },
+     "initial_time_step": 0.0,
+     "data_at_change": "before",
+     "objective": "likelihood"
+    },
+    "cost": -14.812694127684495,
+    "profiles": {
+     "V": {
+      "pid": "V",
+      "values": [
+       7.898957304549787,
+       8.082947656070672,
+       8.271223693429265,
+       8.463885243072705,
+       8.661034456704787,
+       8.862775865448157,
+       9.209096968634288,
+       9.82058702343666,
+       10.5,
+       10.744576418947918,
+       10.994849754534444,
+       11.250952704994868,
+       11.513021059503442
+      ],
+      "costs": [
+       -12.625895782316604,
+       -13.319925453944904,
+       -13.922926376855514,
+       -14.434898551047752,
+       -14.855841976522186,
+       -15.185756653278986,
+       -15.533070929620123,
+       -15.549220744978072,
+       -14.812694127684495,
+       -14.381430661556351,
+       -13.859138446710574,
+       -13.245817483146197,
+       -12.54146777086487
+      ],
+      "paths": [
+       [
+        7.898957304549787
+       ],
+       [
+        8.082947656070672
+       ],
+       [
+        8.271223693429265
+       ],
+       [
+        8.463885243072705
+       ],
+       [
+        8.661034456704787
+       ],
+       [
+        8.862775865448157
+       ],
+       [
+        9.209096968634288
+       ],
+       [
+        9.82058702343666
+       ],
+       [
+        10.5
+       ],
+       [
+        10.744576418947918
+       ],
+       [
+        10.994849754534444
+       ],
+       [
+        11.250952704994868
+       ],
+       [
+        11.513021059503442
+       ]
+      ],
+      "converged": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "index_optimum": 8,
+      "ci_lower": 8.178750075874648,
+      "ci_upper": 11.09046934290462,
+      "identifiability": "identifiable"
+     }
+    },
+    "incomplete": {},
+    "profiles_of": "python"
+   }
+  }
+ }
+}

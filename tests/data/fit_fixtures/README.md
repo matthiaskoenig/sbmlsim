@@ -170,6 +170,7 @@ Out, deliberately: the SBML of the models (named by id, given by the host; the r
 ### Files
 
 - `<case>.json`: one case of the corpus, see below.
+- `analyses/` (in `testdata/fit` of sbmlsim-core): the analyses of cases beyond their `analyses`, written by sbmlsim's `scripts/analysis_oracles.py`: the Fisher information, the posterior and the metrics of cases of no `analyses` (`cases.json`), predictive checks (`predictive_check.json`) and the profiles of `hctz_pk` from its moved parameter set (`hctz_pk_profile_nudged.json`), compared by the rules below.
 - `models/<stem>-<sha12>.xml`: the SBML the engine loads for a model (`SBMLModel.engine_sbml()`, a hierarchical model flattened, the added parameters of the experiment included), named by the stem of its source (`inline` for an SBML given as text) and the first 12 hex digits of its sha256.
 
 The files end with a newline and carry no time and no absolute path: a text of a case which named the temporary directory it was built in names `{workdir}` instead. A double of a record is a plain JSON number as above, a NaN `null` and an infinity `"inf"`/`"-inf"`; the request `fit/1` is written the same way (an infinite noise of a weight of zero is `"inf"`, which the bindings take as the float).
@@ -222,6 +223,7 @@ The files end with a newline and carry no time and no absolute path: a text of a
 | `scan_doses`, `scan_between`, `scan_pinned` | a scan group: a curve per point, data between the points (a curve over the dimension), and a scan which sets the target of a parameter read by a formula before the simulation (pins and derived values) |
 | `likelihood_normal`, `likelihood_laplace`, `likelihood_noise_parameter`, `likelihood_formula` | likelihoods of PEtab problems: a fixed normal and Laplace noise, an estimated scale of the noise (a noise column) and an observable formula with noise placeholders of numbers per measurement |
 | `posterior_prior`, `posterior_correlated` | posteriors: a normal prior, and two correlated normal priors with the analyses |
+| `likelihood_gsd` | geometric means of groups of subjects (a count per point) with their geometric standard deviations under the likelihood of their log-normal noise of a fixed scale `log(gsd)` per measurement, which the curve reads as a logarithmic column; with the analyses |
 | `nan_data` | a missing measurement and a missing error under error weighting |
 | `own_linear_scale` | a parameter on the linear scale of its own under a linear default (`own_scale`), which a logarithmic sampling of the starts draws uniformly, next to one of the default scale, which it draws log-uniformly; with the seeded fits |
 | `gap_*` | one problem per kind of gap of `gaps_of` which the bindings of sbmlsim-core 0.46 reach, with the residuals of python, see below; the oracle of the gaps a planner closes |

@@ -5,7 +5,7 @@ of the tests; these are the variants it needs besides them.
 """
 
 from pathlib import Path
-from typing import Any, override
+from typing import Any, ClassVar, override
 
 import numpy as np
 import pandas as pd
@@ -26,6 +26,7 @@ from sbmlsim.simulation import (
 from tests.fit.scalar_experiment import ScalarStudy
 from tests.fit.test_data_at_change import MODEL_FILE, TIMES, TRUTH, UrineStudy
 from tests.fit.test_fit_core import FoldedChangeStudy, ReductionStudy
+from tests.fit.test_geometric_sd import GmeanStudy
 from tests.fit.test_scalar_mappings import CustomStudy
 
 
@@ -281,5 +282,49 @@ class CustomTimecourseStudy(ScalarStudy):
                 self,
                 reference=FitData(self, dataset="timecourse", xid="time", yid="C"),
                 observable=FitData(self, task="task_single", xid="time", yid="twice"),
+            )
+        }
+
+
+class GmeanCountStudy(GmeanStudy):
+    """`GmeanStudy` of groups of subjects: geometric means of a count each, and a GSD at every point.
+
+    The likelihood of the data is a log-normal noise of a fixed scale `log(gsd)` per
+    measurement, the default noise of geometric standard deviations, and a predictive check
+    compares a point with the geometric means of virtual groups of its count.
+    """
+
+    gsd: ClassVar[list[float]] = [1.2, 1.5, 1.4, 2.0, 1.3, 1.1]
+    counts: ClassVar[list[int]] = [6, 12, 1, 20, 8, 3]
+    scale: ClassVar[float] = 1.05
+
+    @override
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = super().datasets()
+        df = pd.DataFrame(datasets["tc"])
+        # the subjects of a point, a column `count` is a number of no unit
+        df["count"] = self.counts[: len(df)]
+        return {
+            "tc": DataSet.from_df(
+                df.drop(columns=[c for c in df.columns if c.endswith("_unit")]),
+                udict={"time": "hr", "C": "g/l"},
+                ureg=self.ureg,
+            )
+        }
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            "fm_gmean": FitMapping(
+                self,
+                reference=FitData(
+                    self,
+                    dataset="tc",
+                    xid="time",
+                    yid="C",
+                    yid_gsd="C_gsd",
+                    count="count",
+                ),
+                observable=FitData(self, task="task_single", xid="time", yid="[C]"),
             )
         }
