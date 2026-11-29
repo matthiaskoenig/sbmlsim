@@ -18,7 +18,7 @@ from typing import Any
 
 from sbmlsim.engine import Engine
 from sbmlsim.model.model_core import CoreSBMLModel, compiled_model
-from sbmlsim.model.model_sbml import SBMLModel, _with_added_parameters, load_model
+from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling.distributions import Number
 from sbmlsim.simulator.plans import (
@@ -50,13 +50,12 @@ def _engine_model(model: SBMLModel) -> Any:
     """Get the model of the engine core of a loaded model, the `LoadedModel` of the bindings.
 
     A model of the engine core has it; the SBML of a model of another engine,
-    with its added parameters, is compiled once per process.
+    with its added parameters (`SBMLModel.engine_sbml`), is compiled once per
+    process, without the optimizer, since the references simulate no time.
     """
     if isinstance(model, CoreSBMLModel):
         return model.loaded
-    return compiled_model(
-        _with_added_parameters(model.sbml, model.parameters), label=model.label
-    )
+    return compiled_model(model.engine_sbml(), optimize=False, label=model.label)
 
 
 def _nothing(sid: str) -> bool:

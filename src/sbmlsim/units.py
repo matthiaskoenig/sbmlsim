@@ -226,14 +226,15 @@ _UNIT_TOKEN = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
-#: the units `define_unit` defined in the registry of the package, the name and
-#: its expression in the order of their definitions, which the requests of the
-#: planner of sbmlsim-core carry (`host_units`)
+#: the units `define_unit` and the unit definitions of the models
+#: (`UnitsInformation._define`) defined in the registry of the package, the name
+#: and its expression in the order of their definitions, which the requests of
+#: sbmlsim-core carry (`host_units`)
 _HOST_UNITS: dict[str, str] = {}
 
 
 def host_units(text: str) -> dict[str, str]:
-    """Get the units of `define_unit` which a request of the planner needs.
+    """Get the units of `define_unit` and of the models which a request of sbmlsim-core needs.
 
     The registry of sbmlsim-core has the builtin units of pint which sbmlsim
     uses, not the units a model or a study defines in the registry of the
@@ -341,6 +342,16 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
     if package:
         _HOST_UNITS[name] = expression
     return name
+
+
+def _record_host_unit(name: str, expression: str, ureg: UnitRegistry) -> None:
+    """Record a unit defined in the registry of the package for the requests of sbmlsim-core.
+
+    A unit of the registry of another registry is no unit of the requests, which convert
+    with the registry of the package, see `host_units`.
+    """
+    if ureg is _package_registry():
+        _HOST_UNITS.setdefault(name, expression)
 
 
 def unit_identifiers(unit: str) -> list[str]:
@@ -714,7 +725,11 @@ class UnitsInformation(MutableMapping):
         Returns:
             The name of the unit: `uid` if the registry does not know it or
             knows it as the same unit, `uid_<n>` with the first `n` which is
-            free or the same unit otherwise.
+            free or the same unit otherwise. A unit of the registry of the
+            package is recorded as a unit of the host, which the requests of
+            sbmlsim-core (`scan/1`, `references/1`, `design/1`, the
+            distributions) carry, see `host_units`: the description `model/2`
+            of the compiler has no such name, which may also be `uid_<n>`.
         """
         quantity = ureg(expression)
         name = uid
@@ -724,6 +739,7 @@ class UnitsInformation(MutableMapping):
                 defined = ureg(name)
             except Exception:  # pint raises many types
                 ureg.define(f"{name} = {expression}")
+                _record_host_unit(name, expression, ureg)
                 return name
             if (
                 np.isclose(
@@ -732,6 +748,7 @@ class UnitsInformation(MutableMapping):
                 )
                 and defined.dimensionality == quantity.dimensionality
             ):
+                _record_host_unit(name, expression, ureg)
                 return name
             n += 1
             name = f"{uid}_{n}"

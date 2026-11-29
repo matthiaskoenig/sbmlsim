@@ -45,6 +45,7 @@ from sbmlsim.simulation.sampling.distributions import (
     Number,
     core_sampling,
     encode_number,
+    units_of_host,
     with_unit,
 )
 from sbmlsim.simulation.sampling.references import references
@@ -139,7 +140,7 @@ def check_arguments(request: Mapping[str, Any], id: str) -> None:
     if isinstance(targets, list):
         probe["references"] = dict.fromkeys(targets, 1.0)
         probe["domains"] = {}
-    core_sampling().design({**probe, "id": id})
+    core_sampling().design({**probe, "id": id, **units_of_host(probe)})
 
 
 def encode_references(refs: Mapping[str, Number]) -> dict[str, Any]:
@@ -153,7 +154,8 @@ def design_answer(
     """Draw a design of a request `design/1` with sbmlsim-core.
 
     The warnings of the design are logged; the values and the coordinates get
-    their units.
+    their units. The units sbmlsim defines which the request names are its
+    `units`, see `units_of_host`.
 
     Args:
         request: the request, see `sbmlsim_core.sampling.design`.
@@ -168,7 +170,7 @@ def design_answer(
         ValueError: for a value sbmlsim refuses.
         TypeError: for an argument of a type a design does not take.
     """
-    answer = core_sampling().design({**request, "id": id})
+    answer = core_sampling().design({**request, "id": id, **units_of_host(request)})
     for warning in answer["warnings"]:
         log.warning("%s", warning)
 
@@ -455,8 +457,8 @@ def sobol(
     """Get the design of Saltelli for the Sobol indices.
 
     The matrix of Saltelli of `SALib.sample.sobol.sample` on the unit cube,
-    on the Sobol' sequence of scipy scrambled with the draws of the seed,
-    mapped through the distributions: `n (d + 2)` points, `n (2 d + 2)` with
+    on the Sobol' sequence of sbmlsim-core scrambled with the draws of the
+    seed, mapped through the distributions: `n (d + 2)` points, `n (2 d + 2)` with
     second order. The targets are independent, a correlation is not taken.
 
     Args:

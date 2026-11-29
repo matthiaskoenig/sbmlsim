@@ -54,7 +54,9 @@ COMMAND = "uv run python scripts/sampling_fixtures.py --out /tmp/sampling_fixtur
 #: compared bitwise on the recorded density in
 #: `tests/simulation/sampling/test_core_sampling.py`
 RELAXED: dict[str, dict[str, Any]] = {
-    "profile": {"draws_at_u": {"rule": "rtol", "rtol": 1e-14, "relative_to": "field"}},
+    "profile_parameters": {
+        "draws_at_u": {"rule": "rtol", "rtol": 1e-14, "relative_to": "field"}
+    },
 }
 #: the hint of a failure
 STALE = (
@@ -202,7 +204,10 @@ def case_differences(got: dict[str, Any], want: dict[str, Any]) -> list[str]:
         return found + differences(ours, theirs, bits, 0.0, "output")
     if list(ours) != list(theirs):
         return [*found, "the keys of the output"]
-    rules = {**want["compare"], **RELAXED.get(want["case"].split("_")[0], {})}
+    relaxed = [
+        rules for prefix, rules in RELAXED.items() if want["case"].startswith(prefix)
+    ]
+    rules = {**want["compare"], **{k: v for r in relaxed for k, v in r.items()}}
     for key in theirs:
         rule = {"rule": "native"} if native else rules.get(key, rules["default"])
         found += differences(

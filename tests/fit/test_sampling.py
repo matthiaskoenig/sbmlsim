@@ -10,6 +10,7 @@ from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.sampling import SamplingType, create_samples
 from sbmlsim.simulation.sampling.designs import unit_cube
 from sbmlsim.simulation.scan import Design
+from tests.native import ulps
 
 SIZE = 7
 SEED = 1234
@@ -229,8 +230,7 @@ def test_the_start_values_did_not_change(sampling: SamplingType) -> None:
         FitParameter("d", 0.0, lower_bound=-1.0, upper_bound=1.0, scale="LINEAR"),
     ]
     df = create_samples(parameters, size=7, sampling=sampling, seed=11)
-    # the power of ten of numpy and of sbmlsim-core differ in the last bits
-    np.testing.assert_allclose(
-        df.values, _reference_samples(parameters, 7, sampling, 11), rtol=1e-14
-    )
+    # the power of ten of numpy and the one of libm of sbmlsim-core differ in
+    # the last bits, 4 units in the last place for a transcendental function
+    assert ulps(df.values, _reference_samples(parameters, 7, sampling, 11)) <= 4
     assert list(df.columns) == ["a", "b", "c", "d"]

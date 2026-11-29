@@ -18,12 +18,15 @@ interval, so its values are finite.
 A distribution is the record of its fields; its checks, `ppf` and `cdf` are
 the ones of sbmlsim-core (`sbmlsim_core.sampling`), which computes them from
 its `to_dict` with the messages of sbmlsim, so the numbers are the same in
-python and in the browser.
+python and in the browser. A unit sbmlsim defines (`define_unit`, a unit of a
+model whose factor is no prefix) is given with every call which names it
+(`units_of_host`), so its quantities convert as pint converts them.
 """
 
 from __future__ import annotations
 
 import importlib
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -35,7 +38,7 @@ from pint.errors import DimensionalityError
 
 from sbmlsim.engine import import_core
 from sbmlsim.simulation.definition import _decode, _encode
-from sbmlsim.units import Quantity, ureg
+from sbmlsim.units import Quantity, host_units, ureg
 
 #: the distance of the clipped probabilities 0 and 1 from the bounds
 EPS: float = 1e-12
@@ -54,6 +57,23 @@ def encode_number(value: Number | None) -> Any:
     if isinstance(value, Quantity):
         return {"value": float(value.magnitude), "unit": str(value.units)}
     return None if value is None else float(value)
+
+
+def units_of_host(*values: Any) -> dict[str, Any]:
+    """Get the keyword `units` of a call of sbmlsim-core of the units its values name.
+
+    The units a host defines (`sbmlsim.units.define_unit`, the unit definitions of a
+    model whose factor is no prefix) are no units of the registry of sbmlsim-core;
+    the ones the values name are given with the call, see `sbmlsim.units.host_units`.
+
+    Args:
+        values: the values of the call, JSON types (any other value as its text).
+
+    Returns:
+        `{"units": {name: expression}}`, empty when the values name none.
+    """
+    units = host_units(json.dumps(values, default=repr))
+    return {"units": units} if units else {}
 
 
 def with_unit(magnitudes: np.ndarray, unit: str | None) -> np.ndarray | Quantity:
@@ -79,11 +99,13 @@ class Distribution(ABC):
             ValueError: for a definition which is no distribution, with the
                 message of sbmlsim.
         """
-        return core_sampling().normalize(self.to_dict())
+        d = self.to_dict()
+        return core_sampling().normalize(d, **units_of_host(d))
 
     def _unit(self, reference: Number | None) -> str | None:
         """Get the unit of the values."""
-        return core_sampling().unit(self.to_dict(), encode_number(reference))
+        d, ref = self.to_dict(), encode_number(reference)
+        return core_sampling().unit(d, ref, **units_of_host(d, ref))
 
     def ppf(self, u: Any, reference: Number | None = None) -> np.ndarray | Quantity:
         """Get the values at probabilities of the unit interval.
@@ -100,8 +122,9 @@ class Distribution(ABC):
             ValueError: if a relative distribution has no reference or its
                 reference does not fit.
         """
+        d, ref = self.to_dict(), encode_number(reference)
         values, unit = core_sampling().ppf(
-            self.to_dict(), np.asarray(u, dtype=float), encode_number(reference)
+            d, np.asarray(u, dtype=float), ref, **units_of_host(d, ref)
         )
         return with_unit(np.asarray(values, dtype=float), unit)
 
@@ -130,9 +153,10 @@ class Distribution(ABC):
                         f"{self!r}: the unit {x.units} does not fit the unit {unit}."
                     ) from err
             x = x.magnitude
+        d, ref = self.to_dict(), encode_number(reference)
         return np.asarray(
             core_sampling().cdf(
-                self.to_dict(), np.asarray(x, dtype=float), encode_number(reference)
+                d, np.asarray(x, dtype=float), ref, **units_of_host(d, ref)
             )
         )
 
@@ -376,12 +400,11 @@ class Empirical(Distribution):
             dtype=float,
         ).ravel()
         given = magnitudes.tolist()
-        checked = core_sampling().normalize(
-            {
-                "type": "Empirical",
-                "values": {"value": given, "unit": unit} if unit else given,
-            }
-        )["values"]
+        d = {
+            "type": "Empirical",
+            "values": {"value": given, "unit": unit} if unit else given,
+        }
+        checked = core_sampling().normalize(d, **units_of_host(unit))["values"]
         values = checked["value"] if isinstance(checked, dict) else checked
         object.__setattr__(self, "values", tuple(float(v) for v in values))
         object.__setattr__(self, "unit", unit)

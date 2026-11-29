@@ -202,10 +202,18 @@ class SBMLModel(AbstractModel, ABC):
         if self._planning is None:
             from sbmlsim.simulator.plans import planning_model
 
-            # the SBML the engine loads, which the model does not keep
-            sbml = _with_added_parameters(self.sbml, self.parameters)
-            self._planning = planning_model(sbml, self.label, self.engine.value)
+            self._planning = planning_model(
+                self.engine_sbml(), self.label, self.engine.value
+            )
         return self._planning
+
+    def engine_sbml(self) -> str:
+        """Get the SBML the engine loads: `sbml` with the added parameters.
+
+        The model does not keep it, so it is built again from `sbml`; a model
+        without added parameters gives `sbml` itself.
+        """
+        return _with_added_parameters(self.sbml, self.parameters)
 
     def _take_engine_sbml(self) -> str:
         """Hand the SBML the engine loads over to the subclass, once.

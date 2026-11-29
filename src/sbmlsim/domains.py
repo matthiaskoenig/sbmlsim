@@ -36,6 +36,7 @@ reader; the import of this module loads neither roadrunner nor the bindings.
 from __future__ import annotations
 
 import importlib
+import logging
 import math
 from dataclasses import dataclass
 from enum import StrEnum
@@ -53,6 +54,8 @@ __all__ = [
     "domain_of",
     "domains",
 ]
+
+logger = logging.getLogger(__name__)
 
 DOMAIN = "domain"
 """The name of the uncertainty which carries a domain."""
@@ -144,8 +147,8 @@ class Domain:
         value on purpose and `sampling.distributions` refuses it by name
         later). An interval of an integer or boolean domain which is not
         reversed has each finite bound widened onto a value the domain
-        contains, the lower one down and the upper one up, which is logged
-        (by the logger `sbmlsim_core.sampling`): a fractional span of a switch
+        contains, the lower one down and the upper one up, which is logged: a
+        fractional span of a switch
         or of a count is a modelling error, not a rounding one. A single
         value is limited to the interval and, for an integer or boolean
         domain, rounded to the nearest integer the domain contains.
@@ -165,7 +168,7 @@ class Domain:
         """
         if upper is None:
             return _sampling().clip(self._dict(), float(lower))
-        return _sampling().clip(self._dict(), float(lower), float(upper))
+        return _sampling().clip(self._dict(), float(lower), float(upper), log=logger)
 
     def contains(self, value: float) -> bool:
         """Get whether a value is one the domain accepts, the bounds included.

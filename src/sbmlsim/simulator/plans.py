@@ -297,12 +297,14 @@ def changes_of_models(
 
 
 def with_host_units(request: dict[str, Any]) -> dict[str, Any]:
-    """Add the units of `define_unit` which a request names (`units` of `scan/1`).
+    """Add the units sbmlsim defines which a request names (`units` of `scan/1`).
 
     The registry of the planner has the builtin units of pint which sbmlsim
     uses; a unit a model or a study defines in the registry of the package,
-    e.g. the international unit of a substance, is given with the request,
-    see `sbmlsim.units.host_units`.
+    e.g. the international unit of a substance (`define_unit`) or a unit
+    definition of a model whose factor is no prefix (`UnitsInformation._define`,
+    under a name the description `model/2` of the compiler does not have), is
+    given with the request, see `sbmlsim.units.host_units`.
 
     Args:
         request: the request, changed in place.
