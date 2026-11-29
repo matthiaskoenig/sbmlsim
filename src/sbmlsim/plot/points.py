@@ -201,15 +201,15 @@ def nan_quantile(values: np.ndarray, q: float) -> np.ndarray:
     The linear interpolation of `numpy.nanquantile`, whose reduction of an
     array with a NaN runs in python once per position of the other axes; the
     values are sorted once (NaN last) and the quantile is taken from the
-    finite values of every position.
+    finite values of every position, an infinite value is left out as a NaN.
 
     Args:
         values: the values, reduced along the last axis.
         q: the quantile in `[0, 1]`.
 
     Returns:
-        The quantile of every position of the other axes, `NaN` where every
-        value is `NaN`.
+        The quantile of every position of the other axes, `NaN` where no
+        value is finite.
     """
     (quantile,) = nan_quantiles(values, (q,))
     return quantile
@@ -219,7 +219,8 @@ def nan_quantiles(values: np.ndarray, qs: Sequence[float]) -> tuple[np.ndarray, 
     """Get quantiles along the last axis, ignoring NaN, the values sorted once.
 
     Every quantile is the one of `nan_quantile`; the sort, most of its time,
-    is shared by the quantiles, e.g. the two of a band and its median.
+    is shared by the quantiles, e.g. the two of a band and its median. An
+    infinite value is left out as a NaN.
 
     Args:
         values: the values, reduced along the last axis.
@@ -228,7 +229,8 @@ def nan_quantiles(values: np.ndarray, qs: Sequence[float]) -> tuple[np.ndarray, 
     Returns:
         Every quantile, see `nan_quantile`.
     """
-    ordered = np.sort(np.asarray(values, dtype=float), axis=-1)
+    values = np.asarray(values, dtype=float)
+    ordered = np.sort(np.where(np.isfinite(values), values, np.nan), axis=-1)
     n = np.isfinite(ordered).sum(axis=-1)
     last = np.maximum(n - 1, 0)
     quantiles = []

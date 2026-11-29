@@ -336,6 +336,31 @@ def test_the_points_which_support_a_basis() -> None:
     assert supported(3, 1)
 
 
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_the_points_which_support_a_basis_are_the_ones_of_sbmlsim_core(d: int) -> None:
+    """`supported` is the rule by which the fit of sbmlsim-core fits a candidate.
+
+    The core fits the leading candidate degrees whose bases the points
+    support and refuses a sample which supports none.
+    """
+    chaos = importlib.import_module(f"{import_core().__name__}.chaos")
+    rng = np.random.default_rng(d)
+    for n in range(2, 40):
+        u = rng.random((n, d))
+        y = np.column_stack([u.sum(axis=1) + 0.3 * u[:, 0] ** 3, np.cos(u[:, -1])])
+        counts = [len(expansion(d, p)) for p in range(1, 5)]
+        expected = 0
+        while expected < len(counts) and supported(n, counts[expected]):
+            expected += 1
+        if expected == 0:
+            with pytest.raises(ValueError):
+                chaos.fit(u, y, degree=4)
+            continue
+        fitted = chaos.fit(u, y, degree=4)
+        assert list(fitted["counts"]) == counts
+        assert np.asarray(fitted["candidate_loo"]).shape == (expected, 2), n
+
+
 def _core_fits(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
     """Count the fits of sbmlsim-core by the shape of their values."""
     core: ModuleType = importlib.import_module(f"{import_core().__name__}.chaos")
