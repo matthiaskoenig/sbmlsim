@@ -47,6 +47,7 @@ from collections.abc import Callable, Generator, Hashable, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
+from dataclasses import dataclass
 from multiprocessing.connection import wait
 from multiprocessing.context import BaseContext
 from multiprocessing.process import BaseProcess
@@ -210,8 +211,37 @@ def _value(counter: Synchronized[int] | None) -> int:
     return 0 if counter is None else int(counter.value)
 
 
-def worker_cores() -> int:
-    """Get the cores this process may use for threads of its own.
+@dataclass(frozen=True)
+class Share:
+    """The share of the CPUs of a process and the counts it was computed from.
+
+    The counters of a pool change while its workers start and end their
+    tasks, so the counts which a share was computed from are read once and
+    kept with it: a count read again afterwards may be another one
+    (sbmlsim#731).
+
+    Attributes:
+        cpus: the CPUs of the quota (`cgroup.available_cpus`).
+        size: the processes of the pool this process shares the CPUs with,
+            `None` for a process which shares them with none.
+        busy: the processes of the pool which run a task (`working`, and a
+            process `beside` it), as read for the share.
+        threaded: the processes of the pool which run threads (`threads`),
+            this process counted, as read for the share; 0 when no process
+            is busy.
+        cores: the cores this process may use for threads of its own, at
+            least one.
+    """
+
+    cpus: int
+    size: int | None
+    busy: int
+    threaded: int
+    cores: int
+
+
+def worker_share() -> Share:
+    """Get the share of the CPUs of this process with the counts it is of.
 
     A worker of a pool shares the CPUs of the quota with the workers which
     run a task (`working`): one which runs no threads of its own takes one
@@ -222,12 +252,12 @@ def worker_cores() -> int:
     (sbmlsim#664). With no worker counted busy it has the `1/n` share of a
     pool of `n` processes. A process which runs a task beside a pool of its
     own (`beside`) counts among the workers and has a share as well; any
-    other process has every CPU of the quota. The threads of the batches of
-    sbmlsim-core in a worker take this share
-    (`sbmlsim.simulator.scan_core.core_threads`).
+    other process has every CPU of the quota, a worker of no pool of
+    `start_pool` one. Every counter is read once, and the share keeps the
+    values it was computed from (sbmlsim#731).
 
     Returns:
-        The number of cores, at least one.
+        The share.
     """
     cpus = max(1, cgroup.available_cpus())
     if _POOL_SIZE is not None:
@@ -235,13 +265,26 @@ def worker_cores() -> int:
     elif _BESIDE is not None:
         size, busy_counter, threaded_counter = _BESIDE
     else:
-        return cpus if not in_worker() else 1
+        return Share(cpus, None, 0, 0, 1 if in_worker() else cpus)
     busy = _value(busy_counter)
     if busy <= 0:
-        return max(1, cpus // size)
+        return Share(cpus, size, busy, 0, max(1, cpus // size))
     threaded = _value(threaded_counter) + (0 if _IN_THREADS else 1)
     single = max(0, busy - threaded)
-    return max(1, (cpus - single) // threaded)
+    return Share(cpus, size, busy, threaded, max(1, (cpus - single) // threaded))
+
+
+def worker_cores() -> int:
+    """Get the cores this process may use for threads of its own.
+
+    The cores of its share of the CPUs (`worker_share`). The threads of the
+    batches of sbmlsim-core in a worker take them
+    (`sbmlsim.simulator.scan_core.core_threads`).
+
+    Returns:
+        The number of cores, at least one.
+    """
+    return worker_share().cores
 
 
 def shares_cpus() -> bool:
