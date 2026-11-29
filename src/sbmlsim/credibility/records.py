@@ -298,11 +298,8 @@ def adopted_problems(project: Project) -> list[AdoptedProblem]:
     fixed (`sbmlsim.fit.project_fits.fixed_values`): the model the
     assessment is about has the values of all adopted fits, whatever the SBML
     holds and the record of a fit kept fixed when it ran. Building a problem
-    creates the mapping
-    collections of its definition, initializing it loads its experiments; a
-    caller which builds the problems first can send them to the workers of a
-    pool (`sbmlsim.fit.pool.EvaluationPool`), which initialize them while
-    `evaluate_fits` initializes its own.
+    creates the mapping collections of its definition, initializing it loads
+    its experiments, which `evaluate_fits` does.
 
     Args:
         project: the project with its adopted fits.

@@ -6,30 +6,21 @@ prediction, `A = 2 f exp(-k t)`, so the predictions of the subjects are known
 exactly.
 """
 
-import tempfile
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from sbmlsim.atomic import write_text_atomic
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ParameterScaleType
-from sbmlsim.fit.pool import EvaluationPool, chunks
 from sbmlsim.fit.variability import (
     Variability,
-    _concatenated,
-    _group_means,
-    _group_seed,
-    _pieces,
-    _subject_range,
     predictive_check,
     quantile_column,
-    subject_predictions,
 )
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Change, Simulation
@@ -53,22 +44,6 @@ TIMES = np.array([0.5, 1.0, 2.0, 4.0])
 #: the file of the model, written by the fixture
 MODEL_PATH: dict[str, Path] = {}
 
-#: the file of the model in a worker of a pool, which imports this module
-#: without the fixture having run in it, see
-#: `test_the_predictive_check_in_a_pool_is_the_one_of_one_process`
-WORKER_MODEL_PATH = Path(tempfile.gettempdir()) / "sbmlsim-test-variability-decay.xml"
-
-
-def _write_worker_model() -> None:
-    """Write the file of the model of the workers, see `WORKER_MODEL_PATH`.
-
-    The file is shared by every process of the machine, the workers of
-    pytest-xdist and the environments of `tox run-parallel` among them, so it
-    is replaced atomically: a plain write truncates it first, and a worker of
-    a pool of another test which reads it then reads an empty SBML.
-    """
-    write_text_atomic(WORKER_MODEL_PATH, sbml(DECAY))
-
 
 class DecayExperiment(SimulationExperiment):
     """The decay of a study group with `a0 = 2`, the data of six subjects."""
@@ -77,7 +52,7 @@ class DecayExperiment(SimulationExperiment):
     count: int | None = 6
 
     def models(self) -> dict[str, AbstractModel | Path]:
-        return {"m": AbstractModel(source=MODEL_PATH.get("path", WORKER_MODEL_PATH))}
+        return {"m": AbstractModel(source=MODEL_PATH["path"])}
 
     def datasets(self) -> dict[str, DataSet]:
         data = {
@@ -231,48 +206,41 @@ def test_a_variability_is_relative() -> None:
         )
 
 
-def test_the_factors_of_the_subjects() -> None:
+def test_a_variability_is_written_as_sbmlsim_core_reads_it() -> None:
+    """The factors, one correlation of their normal scores and the studies.
+
+    The covariance of the logarithms of log-normal factors (the omega matrix
+    of a population analysis) is the correlation of their normal scores.
+    """
+    log_a0, log_kx = np.log1p(0.09), np.log1p(0.04)
     variability = Variability(
         {"a0": LogNormal(cv=0.3), "kx": LogNormal(cv=0.2), "kz": Uniform(relative=0.5)},
         covariance=[
             Covariance(
                 ["a0", "kx"],
                 matrix=[
-                    [np.log1p(0.09), 0.5 * np.sqrt(np.log1p(0.09) * np.log1p(0.04))],
-                    [0.5 * np.sqrt(np.log1p(0.09) * np.log1p(0.04)), np.log1p(0.04)],
+                    [log_a0, 0.5 * np.sqrt(log_a0 * log_kx)],
+                    [0.5 * np.sqrt(log_a0 * log_kx), log_kx],
                 ],
                 scale="log",
             )
         ],
+        between=Variability({"a0": LogNormal(cv=0.1)}),
     )
-    assert variability.targets == ("a0", "kx", "kz")
-    factors = variability.draw(4096, seed=1)
-    assert factors.shape == (4096, 3)
-    logs = np.log(factors[:, :2])
-    assert np.median(factors[:, 0]) == pytest.approx(1.0, abs=0.01)
-    assert np.std(logs[:, 0]) == pytest.approx(np.sqrt(np.log1p(0.09)), rel=0.02)
-    assert np.corrcoef(logs.T)[0, 1] == pytest.approx(0.5, abs=0.02)
-    assert factors[:, 2].min() >= 0.5 and factors[:, 2].max() <= 1.5
-    # the subjects of a sequence continue
+    d = variability.to_dict()
+    assert list(d["factors"]) == ["a0", "kx", "kz"]
+    assert d["factors"]["a0"] == LogNormal(cv=0.3).to_dict()
+    ((correlation),) = d["covariance"]
+    assert correlation["targets"] == ["a0", "kx", "kz"]
+    assert correlation["kind"] == "correlation"
     np.testing.assert_allclose(
-        variability.draw(8, seed=1, start=8), variability.draw(16, seed=1)[8:]
+        correlation["matrix"], [[1.0, 0.5, 0.0], [0.5, 1.0, 0.0], [0.0, 0.0, 1.0]]
     )
-    assert Variability({}).draw(3, seed=1).shape == (3, 0)
-
-
-def test_the_subject_predictions(problem: OptimizationProblem) -> None:
-    variability = Variability({"a0": LogNormal(cv=0.2)})
-    subjects = subject_predictions(problem, X, variability, 16, seed=3)
-    assert subjects.failed == 0
-    assert subjects.targets == ("a0",)
-    typical = 2.0 * np.exp(-0.5 * TIMES)
-    np.testing.assert_allclose(
-        subjects.predictions[0], subjects.factors[:, :1] * typical, rtol=1e-5
-    )
-    with pytest.raises(ValueError, match="must be positive"):
-        subject_predictions(problem, X, variability, 0, seed=3)
-    with pytest.raises(ValueError, match="sets 'kz'"):
-        subject_predictions(problem, X, Variability({"kz": Normal(cv=0.1)}), 2, seed=3)
+    assert d["between"] == {
+        "factors": {"a0": LogNormal(cv=0.1).to_dict()},
+        "covariance": [],
+        "between": None,
+    }
 
 
 def test_the_predictive_check_of_groups(problem: OptimizationProblem) -> None:
@@ -296,45 +264,18 @@ def test_the_predictive_check_of_groups(problem: OptimizationProblem) -> None:
     assert by_mapping.to_dict("records") == [
         {"experiment": "DecayExperiment", "mapping": "fm", "n": 4, "coverage": 1.0}
     ]
-    # a data point far from the band is outside
-    problem.y_references[0] = problem.y_references[0] * 3.0
-    outside = predictive_check(problem, X, variability, 64, seed=5)
+    # a data point far from the band is outside: a decay six times faster
+    outside = predictive_check(problem, np.array([3.0]), variability, 64, seed=5)
     assert outside.coverage == 0.0
     # the uncertainty of the parameters widens the band
+    alone = predictive_check(problem, X, variability, 64, seed=5)
     nested = predictive_check(
         problem, np.array([[0.4], [0.5], [0.6]]), variability, 64, seed=5
     )
     assert nested.n_vectors == 3
     assert (nested.points["q95"] - nested.points["q5"]).iloc[-1] > (
-        outside.points["q95"] - outside.points["q5"]
+        alone.points["q95"] - alone.points["q5"]
     ).iloc[-1]
-
-
-def test_the_groups_of_every_mapping_size_and_subjects_are_a_stream_of_their_own() -> (
-    None
-):
-    """The python drew every group from one generator; sbmlsim-core seeds every call.
-
-    Every call of `_group_means` draws from the stream of its seed, so the seed
-    of the check is spread over the mappings, the sizes and the subjects of the
-    vectors: equal predictions of two vectors give other groups.
-    """
-    keys = [(5, k, size, u) for k in range(3) for size in (2, 6) for u in range(4)]
-    seeds = [_group_seed(*key) for key in keys]
-    assert len(set(seeds)) == len(keys)
-    assert seeds == [_group_seed(*key) for key in keys]
-    values = np.random.default_rng(1).lognormal(size=(64, 3))
-    first = _group_means(values, 6, 500, "mean", _group_seed(5, 0, 6, 0))
-    again = _group_means(values, 6, 500, "mean", _group_seed(5, 0, 6, 0))
-    other = _group_means(values, 6, 500, "mean", _group_seed(5, 0, 6, 1))
-    np.testing.assert_array_equal(first, again)
-    assert not np.array_equal(first, other)
-    # the mean of groups of six is the mean of the subjects, with a sixth of
-    # their variance
-    np.testing.assert_allclose(first.mean(axis=0), values.mean(axis=0), rtol=0.05)
-    np.testing.assert_allclose(first.var(axis=0), values.var(axis=0) / 6.0, rtol=0.25)
-    # groups of one are the subjects themselves
-    np.testing.assert_array_equal(_group_means(values, 1, 500, "mean", 1), values)
 
 
 def test_the_predictive_check_of_individuals(tmp_path: Path) -> None:
@@ -381,12 +322,9 @@ def test_the_variability_between_the_studies(problem: OptimizationProblem) -> No
     with pytest.raises(ValueError, match="no variability between studies of its own"):
         Variability({}, between=variability)
     check = predictive_check(problem, X, variability, 8, seed=5, studies=256, groups=20)
-    assert (check.n_studies, len(check.subjects)) == (256, 256)
-    # the subjects of a study share its factor
-    first = check.subjects[0]
-    assert set(first.study) == {"a0"}
-    np.testing.assert_allclose(first.factors[:, 0], first.study["a0"], rtol=0.05)
-    # the mean of six subjects keeps the factor of its study
+    assert check.n_studies == 256
+    # the subjects of a study share its factor: the mean of six subjects keeps
+    # the factor of its study
     typical = 2.0 * np.exp(-0.5 * TIMES)
     sigma = np.sqrt(np.log1p(0.09))
     np.testing.assert_allclose(
@@ -401,86 +339,27 @@ def test_the_variability_between_the_studies(problem: OptimizationProblem) -> No
     assert alone.n_studies == 1
 
 
-def test_the_predictive_check_in_a_pool_is_the_one_of_one_process(
+def test_the_predictive_check_does_not_depend_on_the_threads(
     tmp_path: Path,
 ) -> None:
-    """The vectors and studies of a check run in workers, value for value (#664)."""
+    """The subjects of the vectors and studies of a check on the threads of the engine."""
     problem = _problem(tmp_path, DecayExperiment)
-    _write_worker_model()
-    variability = Variability(factors={"k": LogNormal(cv=0.3)})
-    vectors = np.array([[0.4], [0.5], [0.6]])
-    serial = predictive_check(problem, vectors, variability, 16, seed=5)
-    pooled = predictive_check(problem, vectors, variability, 16, seed=5, workers=3)
-    pd.testing.assert_frame_equal(pooled.points, serial.points)
-    assert pooled.coverage == serial.coverage
-
-
-def test_the_subjects_of_a_study_in_pieces_are_its_subjects(
-    problem: OptimizationProblem,
-) -> None:
-    """A study evaluated in parts is the study, number for number.
-
-    The pieces of a predictive check draw the factors of all subjects of their
-    study, also of a Latin hypercube, which has no continuation, and of
-    correlated factors.
-    """
-    variability = Variability(
-        {"a0": LogNormal(cv=0.3), "kx": LogNormal(cv=0.2)},
-        covariance=[Covariance.correlation({("a0", "kx"): 0.5})],
-    )
-    for design in ("sobol", "lhs", "random"):
-        whole = subject_predictions(
-            problem, X, variability, 11, seed=3, design=design, study={"a0": 1.2}
-        )
-        parts = [
-            _subject_range(
-                problem,
-                X,
-                variability,
-                11,
-                subjects,
-                seed=3,
-                design=design,
-                study={"a0": 1.2},
-            )
-            for subjects in (range(4), range(4, 5), range(5, 11))
-        ]
-        joined = _concatenated(parts)
-        assert joined.targets == whole.targets
-        assert joined.study == whole.study
-        assert joined.failed == whole.failed
-        np.testing.assert_array_equal(joined.factors, whole.factors)
-        assert joined.predictions.keys() == whole.predictions.keys()
-        for k, predictions in whole.predictions.items():
-            np.testing.assert_array_equal(joined.predictions[k], predictions)
-
-
-def test_the_pieces_of_the_subjects_are_the_ranges_of_the_tasks() -> None:
-    """A task is a range of the subjects of all units, cut at their borders."""
-    tasks = chunks(3 * 8, 2)
-    assert [len(task) for task in tasks] == [3] * 8
-    pieces = _pieces(tasks, 8)
-    assert pieces[2] == [(0, range(6, 8)), (1, range(1))]
-    covered = [(u, i) for task in pieces for u, subjects in task for i in subjects]
-    assert covered == [(u, i) for u in range(3) for i in range(8)]
-
-
-def test_the_predictive_check_in_an_evaluation_pool_is_the_one_of_one_process(
-    tmp_path: Path,
-) -> None:
-    """The subjects of a check run in the workers of a shared pool, value for value."""
-    problem = _problem(tmp_path, DecayExperiment)
-    _write_worker_model()
     between = Variability({"a0": LogNormal(cv=0.3)})
     variability = Variability(factors={"k": LogNormal(cv=0.3)}, between=between)
     vectors = np.array([[0.4], [0.5]])
-    serial = predictive_check(problem, vectors, variability, 6, seed=5, studies=3)
-    with EvaluationPool({"decay": (problem, problem.settings_initialized)}, 3) as pool:
-        assert pool.active
-        pooled = predictive_check(
-            problem, vectors, variability, 6, seed=5, studies=3, pool=pool, key="decay"
-        )
-    pd.testing.assert_frame_equal(pooled.points, serial.points)
-    for one, other in zip(pooled.subjects, serial.subjects, strict=True):
-        np.testing.assert_array_equal(one.factors, other.factors)
-        np.testing.assert_array_equal(one.predictions[0], other.predictions[0])
+    serial = predictive_check(
+        problem, vectors, variability, 6, seed=5, studies=3, workers=1
+    )
+    threaded = predictive_check(
+        problem, vectors, variability, 6, seed=5, studies=3, workers=3
+    )
+    pd.testing.assert_frame_equal(threaded.points, serial.points)
+    assert threaded.coverage == serial.coverage
+
+
+def test_a_target_which_a_simulation_sets_by_a_formula_is_refused(
+    problem: OptimizationProblem,
+) -> None:
+    """It has no value to scale, see `test_a_subject_scales_the_values_of_its_simulation`."""
+    with pytest.raises(ValueError, match="'kz'"):
+        predictive_check(problem, X, Variability({"kz": Normal(cv=0.1)}), 2, seed=3)

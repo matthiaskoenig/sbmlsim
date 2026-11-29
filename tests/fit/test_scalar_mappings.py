@@ -15,7 +15,6 @@ from sbmlsim.fit import (
     FitMapping,
     FitMappingCollection,
     FitParameter,
-    fit_core,
 )
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
@@ -27,6 +26,7 @@ from sbmlsim.fit.options import (
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.simulation import Change, Custom, Dimension, Observable, Scan, Simulation
 from sbmlsim.simulator import Simulator
+from tests.fit.core_studies import planned_request
 from tests.fit.hooks import Scaling, derived_answers
 from tests.fit.scalar_experiment import (
     CMAX,
@@ -352,7 +352,7 @@ def test_a_timecourse_and_a_scalar_of_one_task_share_a_simulation(
     assert len(problem.mapping_groups) == 1
     assert problem.cost_least_square(np.array([TRUE_V])) == pytest.approx(0.0, abs=1e-8)
     # one condition of sbmlsim-core for the timecourse and the value of the task
-    assert len(fit_core.request_of(problem)["conditions"]) == 1
+    assert len(planned_request(problem)["conditions"]) == 1
 
 
 def test_values_over_a_dimension_cost_one_simulation_per_point(
@@ -360,7 +360,7 @@ def test_values_over_a_dimension_cost_one_simulation_per_point(
 ) -> None:
     problem = _problem(DoseStudy, ["fm_dose"], tmp_path)
     # one condition of sbmlsim-core per point of the dimension
-    assert len(fit_core.request_of(problem)["conditions"]) == 3
+    assert len(planned_request(problem)["conditions"]) == 3
 
 
 def test_baseline_residuals_raise_for_a_scalar(tmp_path: Path) -> None:
@@ -410,6 +410,35 @@ def test_a_parameter_without_value_gives_the_failure_residual(tmp_path: Path) ->
     (fit,), _ = problem.optimize(size=1, sampling=SamplingType.START, max_nfev=5)
     np.testing.assert_array_equal(fit.x0, [1e-3])
     assert fit.cost == np.inf and not fit.success, fit.message
+
+
+def test_the_analyses_of_a_parameter_without_value(tmp_path: Path) -> None:
+    """A reduction without a value is no failed integration of sbmlsim-core.
+
+    Its residual is `NaN` and not flagged: the Fisher information of such a set
+    is refused, its metrics have no prediction, and its profile has a cost
+    which is no number and no classification.
+    """
+    from sbmlsim.fit.fisher import fisher_information
+    from sbmlsim.fit.identifiability import ProfileSettings, profile_likelihood
+    from sbmlsim.fit.metrics import FitMetrics
+    from sbmlsim.fit.parameters import ParameterSet
+
+    ka = FitParameter(
+        pid="ka", lower_bound=1e-4, upper_bound=10.0, start_value=1.0, unit="1/hr"
+    )
+    problem = _problem(ThalfStudy, ["fm_thalf"], tmp_path, parameter=ka)
+    settings = problem.settings_initialized
+    pset = ParameterSet("none", {"ka": 1e-3}, {"ka": problem.parameter_units["ka"]})
+    with pytest.raises(ValueError, match="not finite"):
+        fisher_information(problem, settings, pset)
+    points = FitMetrics(problem, pset).datapoints_df()
+    assert np.isnan(points.IPRED).all()
+    result = profile_likelihood(
+        problem, settings, pset, ProfileSettings(max_points=2), show_progress=False
+    )
+    assert np.isnan(result.cost)
+    assert result.profiles["ka"].identifiability is None
 
 
 def test_an_observable_which_fails_gives_the_failure_residual(tmp_path: Path) -> None:

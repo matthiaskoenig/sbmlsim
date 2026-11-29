@@ -2,8 +2,10 @@
 
 The metrics are calculated for a parameter set on an initialized
 `OptimizationProblem`, i.e., from the data of the fit mappings and the
-predictions of the model for the parameters, see `FitMetrics`. The functions
-which do the arithmetic work on plain arrays and are used on their own as well.
+predictions of the model for the parameters, see `FitMetrics`, whose tables
+sbmlsim-core computes from the document of the problem. The functions of the
+metrics work on plain arrays with the statistics of sbmlsim-core and are used
+on their own as well.
 
 The names of the columns follow the convention of population pharmacokinetics:
 
@@ -53,7 +55,7 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import InitVar, dataclass, field
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
@@ -62,6 +64,7 @@ import pandas as pd
 from numpy.typing import ArrayLike
 
 from sbmlsim.engine import core_module
+from sbmlsim.fit.core_problem import analyses, analysis_set, table_frame
 from sbmlsim.fit.evaluation import criteria_metrics
 from sbmlsim.fit.objects import EVALUATED_KINDS, MappingKind, MappingMetaData
 from sbmlsim.fit.parameters import ParameterSet
@@ -130,6 +133,9 @@ def metadata_dict(metadata: MappingMetaData | None, mapping: str) -> dict[str, s
         values[str(key)] = text
     return values
 
+
+#: the tables of the metrics of sbmlsim-core, see `FitMetrics.tables`
+TABLES: tuple[str, ...] = ("datapoints", "mappings", "summary")
 
 #: the columns of the criteria of `sbmlsim.fit.evaluation` which follow the
 #: metrics, `within_2fold` has its place next to `R2`
@@ -394,37 +400,37 @@ def within_fold(
 class FitMetrics:
     """Metrics of a parameter set on an optimization problem.
 
-    The metrics are calculated from the data of the fit mappings and the
-    predictions of the model, see the module docstring for the names.
+    The tables of the metrics are the ones of sbmlsim-core, computed from the
+    document of the problem (`sbmlsim.fit.core_problem.analyses`) once per
+    metrics: the data points of every evaluated mapping with their
+    predictions, the metrics of every mapping and of every kind of the data,
+    see the module docstring for the names. The metrics of a parameter set
+    whose evaluation fails are refused, naming it.
 
     Attributes:
         problem: initialized optimization problem, it provides the data.
         parameter_set: parameters the predictions are calculated for, they give
             IPRED.
         population_parameter_set: parameters shared by all fit mappings, they
-            give PRED. Without them PRED is IPRED, which is the case of a
-            deterministic fit of a single parameter set.
-        evaluation: a keyword only argument and no field, the complete
-            residual data of the problem at the parameter set, i.e.
-            `OptimizationProblem.residuals` with `complete_data=True`, which
-            the metrics use instead of simulating the set again, e.g. the
-            evaluation a report keeps of its sets.
+            give PRED, the IPRED of their own metrics. Without them PRED is
+            IPRED, which is the case of a deterministic fit of a single
+            parameter set.
+        n_cores: the threads of sbmlsim-core, every CPU of the process
+            without; the metrics do not depend on them.
     """
 
     problem: OptimizationProblem
     parameter_set: ParameterSet
     population_parameter_set: ParameterSet | None = None
-    evaluation: InitVar[dict[str, list[Any]] | None] = field(default=None, kw_only=True)
-    # the evaluation with the values of the parameter set it is the one of
-    _evaluation: tuple[bytes, dict[str, list[Any]]] | None = field(
+    n_cores: int | None = field(default=None, kw_only=True)
+    # the tables of sbmlsim-core with the values of the parameter sets they are
+    # the ones of, computed once per values
+    _tables: tuple[bytes, dict[str, pd.DataFrame]] | None = field(
         default=None, init=False, repr=False
     )
 
-    def __post_init__(self, evaluation: dict[str, list[Any]] | None) -> None:
-        """Check that the problem was initialized and keep the evaluation.
-
-        Args:
-            evaluation: the complete residual data at the parameter set.
+    def __post_init__(self) -> None:
+        """Check that the problem was initialized.
 
         Raises:
             ValueError: if the problem is not initialized.
@@ -434,31 +440,51 @@ class FitMetrics:
                 f"The metrics require an initialized OptimizationProblem, "
                 f"'{self.problem.opid}' is not initialized."
             )
-        if evaluation is not None:
-            values = self.problem.bind_parameter_set(self.parameter_set).x(
-                self.problem.pids
-            )
-            self._evaluation = (values.tobytes(), evaluation)
 
     @property
     def n_parameters(self) -> int:
         """Number of fitted parameters, the `k` of the AIC."""
         return len(self.problem.parameters)
 
-    def _residual_data(self, pset: ParameterSet) -> dict[str, list[Any]]:
-        """Get the complete residual data of every mapping for a parameter set."""
-        values = self.problem.bind_parameter_set(pset).x(self.problem.pids)
-        if self._evaluation is not None and self._evaluation[0] == values.tobytes():
-            return self._evaluation[1]
-        return self.problem.residuals(  # ty: ignore[invalid-return-type]
-            xlog=self.problem.to_scale(values),
-            complete_data=True,
+    def _metrics_of(self, pset: ParameterSet) -> dict[str, Any]:
+        """Get the tables of sbmlsim-core of a parameter set."""
+        answer = analyses(
+            self.problem,
+            {"parameter_set": analysis_set(self.problem, pset), "metrics": True},
+            self.n_cores,
         )
+        return answer["metrics"]
 
-    def _predictions(self, pset: ParameterSet) -> list[np.ndarray]:
-        """Get the prediction at the data points of every mapping."""
-        res_data = self._residual_data(pset)
-        return [np.asarray(y, dtype=float) for y in res_data["y_obsip"]]
+    def tables(self) -> dict[str, pd.DataFrame]:
+        """Get the tables of sbmlsim-core, `datapoints`, `mappings` and `summary`.
+
+        With a population parameter set `PRED` of the data points is the
+        `IPRED` of its tables and `RES` the residual to it. The tables are
+        kept and computed again when the values of a parameter set change.
+
+        Raises:
+            ValueError: if sbmlsim-core refuses the metrics, e.g. of a failed
+                evaluation, naming it.
+        """
+        key = b"".join(
+            self.problem.bind_parameter_set(pset).x(self.problem.pids).tobytes()
+            for pset in (self.parameter_set, self.population_parameter_set)
+            if pset is not None
+        )
+        if self._tables is None or self._tables[0] != key:
+            answer = self._metrics_of(self.parameter_set)
+            tables = {name: table_frame(answer[name]) for name in TABLES}
+            if self.population_parameter_set is not None:
+                population = table_frame(
+                    self._metrics_of(self.population_parameter_set)["datapoints"]
+                )
+                points = tables["datapoints"]
+                points["PRED"] = population["IPRED"].to_numpy(dtype=float)
+                points["RES"] = points["DV"].to_numpy(dtype=float) - points[
+                    "PRED"
+                ].to_numpy(dtype=float)
+            self._tables = (key, tables)
+        return {name: frame.copy(deep=True) for name, frame in self._tables[1].items()}
 
     def datapoints_df(self) -> pd.DataFrame:
         """Get the table of the data points with their predictions.
@@ -469,75 +495,7 @@ class FitMetrics:
             `NRES`, `IWRES`, `observable`, `observation`, `DV_SD`, `N`,
             `x_unit`, `unit` and the fields of the metadata, see the module.
         """
-        res_data = self._residual_data(self.parameter_set)
-        ipred_all = [np.asarray(y, dtype=float) for y in res_data["y_obsip"]]
-        pred_all = (
-            self._predictions(self.population_parameter_set)
-            if self.population_parameter_set is not None
-            else ipred_all
-        )
-
-        # the fields of the metadata of all mappings, in the order they appear
-        fields = list(
-            dict.fromkeys(key for meta in self.problem.mapping_metadata for key in meta)
-        )
-        data: list[dict[str, Any]] = []
-        for k, mapping in enumerate(self.problem.mapping_keys):
-            dv = np.asarray(self.problem.y_references[k], dtype=float)
-            errors = self.problem.y_errors[k]
-            measured = self.problem.y_errors_measured[k]
-            sd = (
-                np.full(dv.size, np.nan)
-                if errors is None
-                else np.asarray(errors, dtype=float)
-            )
-            if measured is not None:
-                # an error which the weights filled is no SD of the point
-                sd = np.where(measured, sd, np.nan)
-            counts = self.problem.y_counts[k]
-            n = (
-                np.full(dv.size, np.nan)
-                if counts is None
-                else np.asarray(counts, dtype=float)
-            )
-            metadata = self.problem.mapping_metadata[k]
-            facets = {key: metadata.get(key, "") for key in fields}
-            pred = pred_all[k]
-            ipred = ipred_all[k]
-            # the residual of the cost, with the sign of `data - prediction`
-            iwres = -np.asarray(res_data["residuals_weighted"][k], dtype=float)
-            dv_mean = float(np.mean(dv))
-            x_unit = str(self.problem.x_units[k] or "")
-            y_unit = str(self.problem.y_units[k] or "")
-            for ix in range(dv.size):
-                ires = dv[ix] - ipred[ix]
-                data.append(
-                    {
-                        "experiment": self.problem.experiment_keys[k],
-                        "mapping": mapping,
-                        "kind": self.problem.mapping_kinds[k].value,
-                        "x": self.problem.x_references[k][ix],
-                        "DV": dv[ix],
-                        "PRED": pred[ix],
-                        "IPRED": ipred[ix],
-                        "RES": dv[ix] - pred[ix],
-                        "IRES": ires,
-                        "NRES": ires / dv_mean if dv_mean else float("nan"),
-                        "IWRES": iwres[ix],
-                        "observable": self.problem.yid_observable[k],
-                        "observation": self.problem.observation_kinds[k].value,
-                        "DV_SD": sd[ix],
-                        "N": n[ix],
-                        "x_unit": x_unit,
-                        "unit": y_unit,
-                        **facets,
-                    }
-                )
-
-        return pd.DataFrame(
-            data,
-            columns=pd.Index([*POINT_COLUMNS, *fields]),
-        )
+        return self.tables()["datapoints"]
 
     def mappings_df(self) -> pd.DataFrame:
         """Get the metrics of every fit mapping.
@@ -548,50 +506,7 @@ class FitMetrics:
             `within_2fold`, the percentage of the points within twofold, and
             the columns of `CRITERIA_COLUMNS`, see `criteria_metrics`.
         """
-        return self._mappings_df(self.datapoints_df())
-
-    def _mappings_df(self, dp: pd.DataFrame) -> pd.DataFrame:
-        """Compute mapping metrics from one evaluation's data points."""
-        data: list[dict[str, Any]] = []
-        for k, mapping in enumerate(self.problem.mapping_keys):
-            # the mappings of two experiments may have the same key
-            experiment = self.problem.experiment_keys[k]
-            of_mapping = dp[(dp.experiment == experiment) & (dp.mapping == mapping)]
-            mse_value = mse(of_mapping.IRES)
-            criteria = _criteria(of_mapping)
-            data.append(
-                {
-                    "experiment": experiment,
-                    "mapping": mapping,
-                    "kind": self.problem.mapping_kinds[k].value,
-                    "n": len(of_mapping),
-                    "MSE": mse_value,
-                    "RMSE": rmse_from_mse(mse_value),
-                    "NRMSE": rmse(of_mapping.NRES),
-                    "RMSE_w": rmse(of_mapping.IWRES),
-                    "R2": r_squared(of_mapping.DV, of_mapping.IPRED),
-                    **criteria,
-                }
-            )
-
-        return pd.DataFrame(
-            data,
-            columns=pd.Index(
-                [
-                    "experiment",
-                    "mapping",
-                    "kind",
-                    "n",
-                    "MSE",
-                    "RMSE",
-                    "NRMSE",
-                    "RMSE_w",
-                    "R2",
-                    "within_2fold",
-                    *CRITERIA_COLUMNS,
-                ]
-            ),
-        )
+        return self.tables()["mappings"]
 
     def observables_df(self) -> pd.DataFrame:
         """Get the metrics of every observable and kind of fit mapping.
@@ -651,6 +566,10 @@ class FitMetrics:
         training data alone, so it is only reported for the training data and is
         `nan` for the other kinds.
 
+        The metrics of a kind are the row of the kind of the summary of
+        sbmlsim-core (`summary_df`); the metrics over all data points are
+        computed from the data points with the statistics of sbmlsim-core.
+
         Args:
             kind: only the data points of the fit mappings of this kind, all
                 data points if `None`.
@@ -666,32 +585,27 @@ class FitMetrics:
         Raises:
             ValueError: if the problem has no data points of the kind.
         """
-        return self._summary(self.datapoints_df(), kind)
-
-    def _summary(
-        self, dp: pd.DataFrame, kind: MappingKind | None = None
-    ) -> dict[str, Any]:
-        """Compute summary metrics from one evaluation's data points."""
         if kind is not None:
-            dp = dp[dp.kind == kind.value]
-        if len(dp) == 0:
-            raise ValueError(
-                f"'{self.problem.opid}' has no data points of kind '{kind}'."
-            )
-
-        # the cost is the objective of the optimization, which is defined on
-        # the training data
+            summary = self.summary_df()
+            rows = summary[summary.kind == kind.value]
+            if len(rows) == 0:
+                raise ValueError(
+                    f"'{self.problem.opid}' has no data points of kind '{kind}'."
+                )
+            return {
+                str(key): value.item() if isinstance(value, np.generic) else value
+                for key, value in rows.iloc[0].items()
+            }
+        dp = self.datapoints_df()
         kinds = list(self.problem.mapping_counts())
-        is_training = kind is MappingKind.TRAINING or kinds == [MappingKind.TRAINING]
         cost = float("nan")
-        if is_training:
+        if kinds == [MappingKind.TRAINING]:
             cost = 0.5 * sse(dp.IWRES) if np.isfinite(dp.IPRED).all() else float("inf")
-
         mse_value = mse(dp.IRES)
         criteria = _criteria(dp)
         return {
             "parameter_set": self.parameter_set.sid,
-            "kind": kind.value if kind else "all",
+            "kind": "all",
             "n": len(dp),
             "k": self.n_parameters,
             "cost": cost,
@@ -719,36 +633,24 @@ class FitMetrics:
         Returns:
             DataFrame with one row per kind, see `summary`.
         """
-        return self._summary_df(self.datapoints_df())
-
-    def _summary_df(self, dp: pd.DataFrame) -> pd.DataFrame:
-        """Compute the summaries from one evaluation's data points."""
-        kinds = [
-            kind for kind in self.problem.mapping_counts() if kind in EVALUATED_KINDS
-        ]
-        return pd.DataFrame([self._summary(dp, kind=kind) for kind in kinds])
+        return self.tables()["summary"]
 
     def cost(self) -> float:
         """Get the cost of the parameter set, i.e., the objective of the fit."""
         values = self.problem.bind_parameter_set(self.parameter_set).x(
             self.problem.pids
         )
-        if self._evaluation is not None and self._evaluation[0] == values.tobytes():
-            return float(
-                self._summary(self.datapoints_df(), MappingKind.TRAINING)["cost"]
-            )
         return self.problem.cost_least_square(self.problem.to_scale(values))
 
     def report(self) -> str:
         """Get the metrics as text, per kind of fit mapping and per mapping."""
-        dp = self.datapoints_df()
         info = [
             "-" * 80,
             f"Metrics: {self.parameter_set.sid}",
             "-" * 80,
-            self._summary_df(dp).to_string(index=False),
+            self.summary_df().to_string(index=False),
             "",
-            self._mappings_df(dp).to_string(index=False),
+            self.mappings_df().to_string(index=False),
             "-" * 80,
         ]
         return "\n".join(info)

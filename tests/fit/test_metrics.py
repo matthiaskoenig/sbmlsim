@@ -30,11 +30,13 @@ from sbmlsim.units import ureg
 def test_metrics_report_simulates_once_and_tracks_changed_parameters(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """Report tables share predictions without a stale persistent cache."""
+    """Report tables share the tables of sbmlsim-core without a stale cache."""
+    from sbmlsim.fit import metrics as metrics_module
+
     op_hctz_pk.initialize(fit_settings)
     metrics = FitMetrics(op_hctz_pk, op_hctz_pk.parameter_set_model())
     with patch.object(
-        op_hctz_pk, "_complete_data", wraps=op_hctz_pk._complete_data
+        metrics_module, "analyses", wraps=metrics_module.analyses
     ) as simulations:
         original = metrics.report()
         assert simulations.call_count == 1
@@ -380,8 +382,16 @@ def test_the_points_carry_the_observable_the_error_and_the_metadata(
 def test_mappings_without_metadata_have_empty_metadata_columns(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
+    """A field of the metadata which a mapping has not is empty.
+
+    The metadata are the ones of the document sbmlsim-core evaluates, which
+    the problem builds once, so the first mapping loses its metadata there.
+    """
+    from sbmlsim.fit.core_problem import document_problem
+
     op_hctz_pk.initialize(fit_settings)
-    op_hctz_pk.mapping_metadata[0] = {}
+    op_hctz_pk.document["mappings"][0]["metadata"] = {}
+    op_hctz_pk._core = document_problem(op_hctz_pk)
     dp = FitMetrics(op_hctz_pk, op_hctz_pk.parameter_set_model()).datapoints_df()
     first = dp[
         (dp.experiment == op_hctz_pk.experiment_keys[0])

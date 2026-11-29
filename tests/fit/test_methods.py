@@ -427,6 +427,15 @@ def test_identifiability(fitted: Fitted) -> None:
     fisher_only = _section(fitted, fisher=_fisher(problem))
     assert "methods:identifiability" in _keys(fisher_only)
     assert "profile likelihood" not in _html(fisher_only)
+    # a scan starts at the scale of its parameter and a step which rises too
+    # fast is corrected by its curvature
+    assert "starting at the scale of its parameter" in html
+    assert "reduced by the curvature its rise" in html
+    # the jacobian of the forward sensitivities takes no step
+    sensitivities = replace(_fisher(problem), step=0.0, jacobian_of="sensitivities")
+    text = _html(_section(fitted, fisher=sensitivities))
+    assert "forward sensitivities" in text and "finite differences" not in text
+    assert "finite differences" in html
 
 
 def test_an_unsupported_setting_raises(

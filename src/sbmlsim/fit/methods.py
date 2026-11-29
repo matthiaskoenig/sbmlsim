@@ -23,7 +23,7 @@ from typing import Any
 import libsbml
 
 from sbmlsim.fit.derived import hook_summaries
-from sbmlsim.fit.fisher import FisherInformation
+from sbmlsim.fit.fisher import SENSITIVITIES, FisherInformation
 from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
 from sbmlsim.fit.objects import MappingKind, NoiseDistribution
 from sbmlsim.fit.optimization import (
@@ -1394,7 +1394,8 @@ def _profiles(result: IdentifiabilityResult) -> list[Block]:
     if ps.reoptimize:
         scan = [
             "At every point of a scan the other parameters were re-optimized from "
-            "the previous point with the least squares optimizer of SciPy"
+            "the previous point with the least squares optimizer of SciPy, which "
+            "sbmlsim-core runs"
         ]
         # the step of a fit, the square root of the relative tolerance of the
         # integrator, unless the analysis gives one
@@ -1417,16 +1418,33 @@ def _profiles(result: IdentifiabilityResult) -> list[Block]:
             " A scan ran from the optimum in both directions in the space of the "
             "optimizer, with steps in ",
             *units,
-            ", starting at ",
+            ", starting at the scale of its parameter, ",
+            Math(
+                r"\sqrt{2 \Delta F_{\max}}\, \mathrm{SE}_j",
+                'sqrt(2 Delta F_max) "SE"_j',
+            ),
+            " with the standard error of the Fisher information at the optimum "
+            "and the largest rise of a step ",
+            Math(r"\Delta F_{\max}", "Delta F_max"),
+            ", or at ",
             _number(ps.initial_step),
-            f". A step which raised the objective by more than "
-            f"{ps.max_cost_fraction:g} of the distance between the objective at the "
-            "optimum and the threshold was reduced by the factor ",
-            _number(ps.step_factor),
-            " and repeated, down to ",
+            f" without a standard error. A step which raised the objective by "
+            f"more than {ps.max_cost_fraction:g} of the distance between the "
+            "objective at the optimum and the threshold, ",
+            Math(r"\Delta F_{\max}", "Delta F_max"),
+            ", was reduced by the curvature its rise ",
+            Math(r"\Delta F", "Delta F"),
+            " gives, to ",
+            Math(
+                r"h \sqrt{\Delta F_{\max} / (2 \Delta F)}",
+                "h sqrt(Delta F_max / (2 Delta F))",
+            ),
+            ", and repeated, down to ",
             _number(ps.min_step),
             ", and the step after one which raised it by less than that divided "
-            "by the factor was enlarged by the factor, up to ",
+            "by the factor ",
+            _number(ps.step_factor),
+            " was enlarged by the factor, up to ",
             _number(ps.max_step),
             ". A scan stopped at the threshold, at the bound of the parameter, at "
             f"a point which failed or after {ps.max_points} points.",
@@ -1509,15 +1527,24 @@ def _fisher(fisher: FisherInformation, preferred: bool) -> list[Block]:
             ),
             " with respect to the parameters ",
             Math(r"\vec{p}", "arrow(p)"),
-            " in the space of the optimizer, computed by central finite differences "
-            "with the step ",
-            Math(
-                rf"h_j = \epsilon \max(|p_j|, 1),\ \epsilon = {step.latex}",
-                f"h_j = epsilon max(|p_j|, 1), space epsilon = {step.typst}",
+            *(
+                [
+                    " in the space of the optimizer, the forward sensitivities "
+                    "which sbmlsim-core integrates with the states:"
+                ]
+                if fisher.jacobian_of == SENSITIVITIES
+                else [
+                    " in the space of the optimizer, computed by central finite "
+                    "differences with the step ",
+                    Math(
+                        rf"h_j = \epsilon \max(|p_j|, 1),\ \epsilon = {step.latex}",
+                        f"h_j = epsilon max(|p_j|, 1), space epsilon = {step.typst}",
+                    ),
+                    " of the parameter ",
+                    Math("p_j", "p_j"),
+                    ":",
+                ]
             ),
-            " of the parameter ",
-            Math("p_j", "p_j"),
-            ":",
         ),
     ]
     if scaled:

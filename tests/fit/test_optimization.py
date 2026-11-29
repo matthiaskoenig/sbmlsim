@@ -186,8 +186,8 @@ def test_the_initial_time_step_reaches_the_models(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
     """The initial time step of the settings is the one of every request of a fit."""
-    from sbmlsim.fit import fit_core
     from sbmlsim.fit.problem_contract import fit_problem
+    from tests.fit.core_studies import planned_request
 
     problem = op_hctz_pk
     problem.initialize(replace(fit_settings, initial_time_step=1e-9))
@@ -195,12 +195,12 @@ def test_the_initial_time_step_reaches_the_models(
     assert {g["scan"]["settings"]["initial_time_step"] for g in document["groups"]} == {
         1e-9
     }
-    request = fit_core.request_of(problem)
+    request = planned_request(problem)
     for condition in request["conditions"]:
         assert condition["request"]["settings"]["initial_time_step"] == 1e-9
     # the default is the step CVODE chooses, which the requests leave at zero
     problem.initialize(fit_settings)
-    request = fit_core.request_of(problem)
+    request = planned_request(problem)
     assert {
         c["request"]["settings"]["initial_time_step"] for c in request["conditions"]
     } == {0.0}

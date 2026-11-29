@@ -1455,7 +1455,6 @@ def _analysis_section(
             profile_settings,
             pids=[profile],
             show_progress=False,
-            engine_profiles=False,
         )
         section["profile"] = {
             "settings": jsonable(profile_settings.to_dict()),
@@ -2246,6 +2245,15 @@ def _compare_analyses(
         return ["analyses: other keys"]
     found: list[str] = []
     for key in got:
+        if key == "profile" and got[key] is not None:
+            # the record walked its profile in the python of sbmlsim 0.57,
+            # which sbmlsim-core walks now: the place is not compared
+            place = got[key]["result"].get("profiles_of")
+            recorded = (want.get(key) or {}).get("result", {}).get("profiles_of")
+            if place not in ("engine", recorded):
+                found.append(f"analyses.profile: walked in '{place}'")
+            got = {**got, key: _without_place(got[key])}
+            want = {**want, key: _without_place(want[key])}
         if key == "profile" and ridge:
             found += _compare_ridge_profile(got[key], want[key], rules)
             continue
@@ -2261,6 +2269,15 @@ def _compare_analyses(
             continue
         found += differences(got[key], want[key], rule, f"analyses.{key}")
     return found
+
+
+def _without_place(section: Any) -> Any:
+    """Get a section of a profile without where it was walked."""
+    if section is None:
+        return None
+    copied = json.loads(json.dumps(section))
+    copied["result"].pop("profiles_of", None)
+    return copied
 
 
 def _columns(table: Mapping[str, Any]) -> dict[str, list[Any]]:

@@ -182,13 +182,14 @@ class ProfileSpec(Spec):
             distance between the minimal cost and the threshold, on both
             sides, is flat.
         reoptimize: optimize the other parameters at every point.
-        scan_timeout: the seconds a scan in python may take from its start,
-            checked before every point of it, after which the scan is given
-            up, no limit without; the parameters of the scans which were given
-            up have no profile and are named in the result (#522).
-        timeout: the seconds after which the whole analysis is given up, no
-            limit without, so that a long run is bounded and writes what it
-            has.
+        scan_timeout: the seconds a scan in python of sbmlsim 0.57 could
+            take; refused by the plan, sbmlsim-core has no time of a single
+            scan (`sbmlsim.fit.identifiability.SCAN_TIMEOUT_REFUSED`).
+        timeout: the seconds after which the analysis is given up, no limit
+            without, so that a long run is bounded and writes what it has:
+            the scans which have not begun when it passed, counted from the
+            start of the scans, are given up, and their parameters have no
+            profile and are named in the result (#522).
         optimizer: arguments of the least squares optimizer of the other
             parameters, `ProfileSettings.optimizer_kwargs`.
         pids: the parameters to profile, distinct parameters of the problem;
@@ -196,9 +197,9 @@ class ProfileSpec(Spec):
             parameter which is no element of a network (the plan of the kind
             `identifiability` sets them).
         engine_profiles: whether the profiles are walked in the engine
-            (`profile_likelihood`): without it the engine walks them if it
-            can, `true` requires it and fails naming the gaps, `false` scans
-            in python.
+            (`profile_likelihood`), which they always are: without it and with
+            `true`; `false`, the scans of python, is refused by the plan: they
+            were removed.
     """
 
     alpha: float = 0.95
@@ -352,9 +353,8 @@ class AdoptSpec(Spec):
 class IdentifiabilitySpec(FitProblemSpec, SplitSpec, ProfileSpec, JacobianSpec):
     """The spec of the profile likelihoods of the parameters of a fit.
 
-    The settings of the profiles are the ones of `ProfileSpec`, where they are
-    walked among them (`engine_profiles`), and the jacobian of the Fisher
-    information is the one of `JacobianSpec`.
+    The settings of the profiles are the ones of `ProfileSpec`, and the
+    jacobian of the Fisher information is the one of `JacobianSpec`.
 
     Attributes:
         fit: the records of the fit, the input `fit`.
@@ -1235,12 +1235,14 @@ def _profile_settings(spec: ProfileSpec) -> ProfileSettings:
     """Get the settings of the profiles of a spec.
 
     Raises:
-        ConfigurationError: for settings out of their range.
+        ConfigurationError: for settings out of their range, a `scan_timeout`
+            and profiles in python (`engine_profiles: false`), which
+            sbmlsim-core does not walk.
     """
-    from sbmlsim.fit.identifiability import ProfileSettings
+    from sbmlsim.fit.identifiability import ProfileSettings, check_engine_settings
 
     try:
-        return ProfileSettings(
+        settings = ProfileSettings(
             alpha=spec.alpha,
             degrees_of_freedom=spec.degrees_of_freedom,
             initial_step=spec.initial_step,
@@ -1255,8 +1257,10 @@ def _profile_settings(spec: ProfileSpec) -> ProfileSettings:
             timeout=spec.timeout,
             optimizer_kwargs=spec.optimizer,
         )
+        check_engine_settings(settings, spec.engine_profiles)
     except ValueError as err:
         raise ConfigurationError(f"The profile settings are invalid: {err}") from err
+    return settings
 
 
 def _plan_identifiability(spec: IdentifiabilitySpec) -> IdentifiabilitySpec:

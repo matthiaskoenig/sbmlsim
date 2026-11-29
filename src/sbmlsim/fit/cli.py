@@ -310,8 +310,8 @@ class FitRun:
 
         Args:
             profile_settings: settings of the profile likelihood.
-            n_cores: number of worker processes of the scans, or of the
-                jacobian of their re-optimizations, see `profile_likelihood`.
+            n_cores: the threads of sbmlsim-core the analysis runs on, see
+                `profile_likelihood`.
             kwargs: additional arguments of `profile_likelihood`.
 
         Returns:
@@ -933,12 +933,13 @@ def _add_engine_argument(
     name: str,
     dest: str,
     what: str,
-    python: str | None = None,
+    python: str,
 ) -> None:
     """Add the pair of flags of a switch of the engine, `--x` and `--no-x`.
 
-    The switch is `None` unless a flag is given, i.e. the engine runs what it
-    can run and python runs the rest, see `sbmlsim.fit.fit_core`.
+    The switch is `None` unless a flag is given, i.e. the engine runs it; the
+    fit, the profiles and the jacobian of the Fisher information run in
+    sbmlsim-core alone, so `--no-x` is refused, see `python`.
 
     Args:
         parser: the parser of the tool.
@@ -946,8 +947,7 @@ def _add_engine_argument(
             `--no-engine-fit`.
         dest: the attribute of the options both flags write, `engine_fit`.
         what: what runs in the engine, for the help, `the whole fit`.
-        python: the help of `--no-x`, which runs it in python, if it is
-            another one, e.g. a refusal.
+        python: the help of `--no-x`, the refusal of python.
     """
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
@@ -956,16 +956,14 @@ def _add_engine_argument(
         action="store_true",
         default=None,
         help=f"require that {what} runs in the engine (sbmlsim-core), which "
-        f"fails and names the gaps if it cannot; the engine runs it by "
-        f"default where it can and python runs the rest",
+        f"it does by default",
     )
     group.add_argument(
         f"--no-{name}",
         dest=dest,
         action="store_false",
         default=None,
-        help=python
-        or f"run {what} in python, which simulates through the engine of the problem",
+        help=python,
     )
 
 
@@ -1296,13 +1294,20 @@ def identifiability_cli(
         help="skip the Fisher information, i.e., report the profiles alone",
     )
     _add_engine_argument(
-        parser, "engine-profiles", "engine_profiles", "the walk of the profiles"
+        parser,
+        "engine-profiles",
+        "engine_profiles",
+        "the walk of the profiles",
+        python="refused: the scans of python were removed, the profiles are "
+        "walked in sbmlsim-core",
     )
     _add_engine_argument(
         parser,
         "engine-jacobian",
         "engine_jacobian",
         "the jacobian of the Fisher information",
+        python="refused: the central differences of python were removed, the "
+        "jacobian is the one of sbmlsim-core",
     )
     parser.add_argument(
         "-o",

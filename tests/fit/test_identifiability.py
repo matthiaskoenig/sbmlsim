@@ -2,26 +2,23 @@
 
 import re
 import shutil
-import time
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import chi2
 
-from sbmlsim.fit import FitSettings, ParameterSet, ParameterSets, identifiability
+from sbmlsim.fit import FitSettings, ParameterSet, ParameterSets
 from sbmlsim.fit.cli import FitDefinition, identifiability_cli
-from sbmlsim.fit.fisher import FisherInformation, fisher_information
+from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.identifiability import (
     Identifiability,
     IdentifiabilityResult,
     ParameterProfile,
     ProfileSettings,
     cost_threshold,
-    first_steps,
     plot_all,
     plot_profile,
     plot_profiles,
@@ -43,14 +40,6 @@ from sbmlsim.plot import Chart
 SCAN_SETTINGS = ProfileSettings(
     reoptimize=False, initial_step=0.5, min_step=0.1, max_step=2.0, max_points=6
 )
-
-#: tolerance the cost of a scan is compared with between processes. The
-#: residuals of a problem do not depend on its earlier evaluations, so a
-#: worker on a fresh roadrunner instance gives the cost of the serial scans;
-#: the headroom covers the first load of a model by roadrunner, which differs
-#: from the later ones by about `1e-9` relative. A scan which took another
-#: path differs by the threshold of the test, i.e. `1.92` in the cost
-COST_RTOL = 1e-8
 
 
 def _profile(
@@ -480,16 +469,12 @@ def test_profile_with_reoptimization(
     assert profile.cost_min <= result.cost + 1e-9
 
 
-def test_parallel_equals_serial(
+def test_the_profiles_do_not_depend_on_the_threads(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """The scans of the workers give the result of the serial scans.
-
-    The scans take the same path, i.e. the same parameter values, and their
-    costs agree, see `COST_RTOL`.
-    """
+    """An analysis on the threads of the engine is the one of a single thread."""
     serial = _result_of_scan(op_hctz_pk, fit_settings)
-    parallel = profile_likelihood(
+    threaded = profile_likelihood(
         problem=op_hctz_pk,
         settings=fit_settings,
         parameter_set=op_hctz_pk.parameter_set_model(),
@@ -497,16 +482,80 @@ def test_parallel_equals_serial(
         n_cores=2,
         show_progress=False,
     )
-    for pid in op_hctz_pk.pids:
-        values, other = serial.profiles[pid].values, parallel.profiles[pid].values
-        # the same number of points, i.e. the adaptive steps did the same
-        assert values.shape == other.shape, pid
-        assert np.allclose(values, other)
-        assert np.allclose(
-            serial.profiles[pid].costs,
-            parallel.profiles[pid].costs,
-            rtol=COST_RTOL,
+    assert threaded.to_dict() | {"duration": 0.0} == serial.to_dict() | {
+        "duration": 0.0
+    }
+
+
+def test_the_profile_of_a_parameter_alone_is_its_profile_in_an_analysis(
+    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """A unit of the run layer, one parameter, walks the profile of a whole run.
+
+    The first step of a parameter is its own, from the Fisher information of
+    the optimum, so the scans of a parameter do not depend on the others.
+    """
+    op_hctz_iv.initialize(fit_settings)
+    settings = ProfileSettings(max_points=3)
+    whole = profile_likelihood(
+        problem=op_hctz_iv,
+        settings=fit_settings,
+        parameter_set=op_hctz_iv.parameter_set_model(),
+        profile_settings=settings,
+        show_progress=False,
+    )
+    pid = op_hctz_iv.pids[-1]
+    alone = profile_likelihood(
+        problem=op_hctz_iv,
+        settings=fit_settings,
+        parameter_set=op_hctz_iv.parameter_set_model(),
+        profile_settings=settings,
+        pids=[pid],
+        show_progress=False,
+    )
+    assert (
+        alone.profiles[pid].to_dict()["paths"]
+        == (whole.profiles[pid].to_dict()["paths"])
+    )
+    assert (
+        alone.profiles[pid].to_dict()["costs"]
+        == (whole.profiles[pid].to_dict()["costs"])
+    )
+
+
+def test_the_scans_of_python_are_refused(
+    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """The profiles are walked by sbmlsim-core, `engine_profiles=False` is refused."""
+    op_hctz_iv.initialize(fit_settings)
+    with pytest.raises(ValueError, match="scans of python were removed"):
+        profile_likelihood(
+            problem=op_hctz_iv,
+            settings=fit_settings,
+            parameter_set=op_hctz_iv.parameter_set_model(),
+            show_progress=False,
+            engine_profiles=False,
         )
+
+
+def test_the_time_of_a_scan_is_refused(
+    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """sbmlsim-core has no time of a single scan, a `scan_timeout` is refused.
+
+    A record of sbmlsim 0.57 with one still reads.
+    """
+    op_hctz_iv.initialize(fit_settings)
+    settings = replace(SCAN_SETTINGS, scan_timeout=7.0)
+    with pytest.raises(ValueError, match=r"scan_timeout 7\.0 s: sbmlsim-core walks"):
+        profile_likelihood(
+            problem=op_hctz_iv,
+            settings=fit_settings,
+            parameter_set=op_hctz_iv.parameter_set_model(),
+            profile_settings=settings,
+            show_progress=False,
+        )
+    assert ProfileSettings.from_dict(settings.to_dict()) == settings
 
 
 def test_result_json_round_trip(
@@ -860,219 +909,47 @@ def test_where_an_analysis_was_walked_survives_the_round_trip() -> None:
     assert IdentifiabilityResult.from_dict(d).profiles_of is None
 
 
-def test_a_scan_past_its_time_is_given_up(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A scan past its `scan_timeout` leaves its parameter without a profile (#522).
-
-    A scan in python checks its time before every point and gives up when it
-    passed it; the analysis takes it as a scan which was given up and goes on
-    with the others, which is what a stuck scan needed: it stopped the run
-    with no message and no result at all.
-    """
-    op_hctz_pk.initialize(fit_settings)
-    pids = op_hctz_pk.pids[:2]
-    scans: list[int] = []
-    scan_task = identifiability._scan_task
-
-    def timed(
-        problem: OptimizationProblem, task: dict[str, Any], deadline: float | None
-    ) -> Any:
-        # the time of a scan is the `scan_timeout` from its start
-        assert deadline is not None and deadline <= time.monotonic() + 7.0
-        scans.append(len(scans))
-        if len(scans) == 1:
-            # the first scan is past its time before its first point
-            return scan_task(problem, task, deadline=time.monotonic() - 1.0)
-        return scan_task(problem, task, deadline=deadline)
-
-    monkeypatch.setattr(identifiability, "_scan_task", timed)
-    result = profile_likelihood(
-        problem=op_hctz_pk,
-        settings=fit_settings,
-        parameter_set=op_hctz_pk.parameter_set_model(),
-        profile_settings=replace(SCAN_SETTINGS, scan_timeout=7.0, timeout=3600.0),
-        pids=pids,
-        show_progress=False,
-    )
-    # the other scans ran, so one scan which was given up does not stop the analysis
-    assert scans == [0, 1, 2, 3]
-    # the parameter of the scan which was given up has no profile and is named
-    given_up = op_hctz_pk.pids[0]
-    assert given_up in result.incomplete
-    assert "passed its time" in result.incomplete[given_up]
-    assert given_up not in result.profiles
-    # the parameter whose two scans both finished has its profile
-    assert op_hctz_pk.pids[1] in result.profiles
-
-
 # ---------------------------------------------------------------------------
 # the first step of a scan and the correction of a step (#647)
 # ---------------------------------------------------------------------------
 def test_a_scan_starts_at_the_scale_of_its_parameter(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """The first step of a parameter is `sqrt(2 max_rise)` of its error."""
-    op_hctz_pk.initialize(fit_settings)
-    parameter_set = op_hctz_pk.parameter_set_model()
-    settings = ProfileSettings()
-    steps = first_steps(
-        op_hctz_pk, fit_settings, parameter_set, settings, op_hctz_pk.pids
-    )
+    """The first step of a parameter is `sqrt(2 max_rise)` of its error.
 
-    information = fisher_information(op_hctz_pk, fit_settings, parameter_set)
-    max_rise = settings.max_cost_fraction * settings.delta / 2.0
-    expected = [
-        min(max(np.sqrt(2.0 * max_rise) * error, settings.min_step), settings.max_step)
-        for error in information.standard_errors
-    ]
-    assert steps == pytest.approx(expected)
-    # the parameters of the reference problem have different scales, so the
-    # one step of the settings is not the step of any of them
-    assert all(step != settings.initial_step for step in steps)
-
-
-def test_a_first_step_outside_the_steps_of_the_settings_is_clamped(
-    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """A scale below `min_step` or above `max_step` takes the bound."""
-    op_hctz_pk.initialize(fit_settings)
-    parameter_set = op_hctz_pk.parameter_set_model()
-    narrow = ProfileSettings(min_step=0.4, initial_step=0.4, max_step=0.5)
-    steps = first_steps(
-        op_hctz_pk, fit_settings, parameter_set, narrow, op_hctz_pk.pids
-    )
-    assert all(narrow.min_step <= step <= narrow.max_step for step in steps)
-
-
-def test_a_parameter_without_a_scale_keeps_the_step_of_the_settings(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A direction the data does not constrain has no standard error."""
-    op_hctz_pk.initialize(fit_settings)
-    parameter_set = op_hctz_pk.parameter_set_model()
-    settings = ProfileSettings()
-
-    errors = np.full(len(op_hctz_pk.pids), np.nan)
-    errors[0] = 0.25
-    monkeypatch.setattr(
-        FisherInformation, "standard_errors", property(lambda self: errors)
-    )
-    steps = first_steps(
-        op_hctz_pk, fit_settings, parameter_set, settings, op_hctz_pk.pids
-    )
-    max_rise = settings.max_cost_fraction * settings.delta / 2.0
-    assert steps[0] == pytest.approx(np.sqrt(2.0 * max_rise) * 0.25)
-    assert steps[1:] == [settings.initial_step] * (len(op_hctz_pk.pids) - 1)
-
-
-def test_an_information_which_fails_leaves_every_scan_at_the_step_of_the_settings(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A first step is where a scan starts, so a failure does not end the analysis."""
-    op_hctz_pk.initialize(fit_settings)
-    settings = ProfileSettings()
-
-    def _fails(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("no jacobian here")
-
-    monkeypatch.setattr(identifiability, "fisher_information", _fails)
-    with caplog.at_level("WARNING"):
-        steps = first_steps(
-            op_hctz_pk,
-            fit_settings,
-            op_hctz_pk.parameter_set_model(),
-            settings,
-            op_hctz_pk.pids,
-        )
-    assert steps == [settings.initial_step] * len(op_hctz_pk.pids)
-    assert "no jacobian here" in caplog.text
-
-
-def test_the_scans_of_an_analysis_start_at_the_steps_it_computed(
-    op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every task of the analysis carries the first step of its parameter."""
-    op_hctz_pk.initialize(fit_settings)
-    computed = [0.21, 0.22, 0.23]
-    monkeypatch.setattr(
-        identifiability, "first_steps", lambda *args, **kwargs: computed
-    )
-    seen: list[tuple[str, int, float]] = []
-    scan_task = identifiability._scan_task
-
-    def _record(problem: OptimizationProblem, task: dict, **kwargs: Any) -> Any:
-        seen.append(
-            (problem.pids[task["index"]], task["direction"], task["first_step"])
-        )
-        return scan_task(problem, task, **kwargs)
-
-    monkeypatch.setattr(identifiability, "_scan_task", _record)
-    profile_likelihood(
-        problem=op_hctz_pk,
-        settings=fit_settings,
-        parameter_set=op_hctz_pk.parameter_set_model(),
-        profile_settings=SCAN_SETTINGS,
-        serial=True,
-        show_progress=False,
-        engine_profiles=False,
-    )
-    # the two scans of a parameter start at the step of that parameter
-    assert seen == [
-        (pid, direction, step)
-        for pid, step in zip(op_hctz_pk.pids, computed, strict=True)
-        for direction in (-1, 1)
-    ]
-
-
-def test_a_step_which_rises_too_fast_is_corrected_by_the_curvature(
-    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """One correction reaches the scale of the profile, where halving needs several.
-
-    The scan starts at a step far above the scale of its parameter, which is
-    what an analysis without the scale of a parameter does. The curvature of
-    the profile gives the step of the rise the walk allows at once, so the
-    first point costs one correction where halving the step costs several and
-    discards the re-optimization of every one of them (#647).
+    It is the step of the first point of a scan which holds the other
+    parameters, unless the rise of that step corrects it, which only makes it
+    shorter. The parameters of the reference problem have different scales, so
+    the one step of the settings is not the first step of any of them.
     """
     op_hctz_pk.initialize(fit_settings)
     parameter_set = op_hctz_pk.parameter_set_model()
-    x = parameter_set.x(op_hctz_pk.pids)
-    theta_optimum = op_hctz_pk.to_scale(x)
-    cost_optimum = op_hctz_pk.cost_least_square(theta_optimum)
-    settings = ProfileSettings(
-        initial_step=2.0, min_step=1e-3, max_step=2.0, max_points=1
+    settings = ProfileSettings(reoptimize=False, max_points=1)
+    information = fisher_information(op_hctz_pk, fit_settings, parameter_set)
+    max_rise = settings.max_cost_fraction * settings.delta / 2.0
+    result = profile_likelihood(
+        problem=op_hctz_pk,
+        settings=fit_settings,
+        parameter_set=parameter_set,
+        profile_settings=settings,
+        show_progress=False,
     )
-
-    evaluated = 0
-    evaluate = identifiability._evaluate_point
-
-    def _counted(*args: Any, **kwargs: Any) -> Any:
-        nonlocal evaluated
-        evaluated += 1
-        return evaluate(*args, **kwargs)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(identifiability, "_evaluate_point", _counted)
-        points = identifiability._scan_direction(
-            problem=op_hctz_pk,
-            theta_optimum=theta_optimum,
-            cost_optimum=cost_optimum,
-            index=op_hctz_pk.pids.index("KI__HCTZEX_k"),
-            direction=1,
-            settings=settings,
+    taken = 0
+    for k, pid in enumerate(op_hctz_pk.pids):
+        expected = min(
+            max(
+                np.sqrt(2.0 * max_rise) * information.standard_errors[k],
+                settings.min_step,
+            ),
+            settings.max_step,
         )
-    assert len(points) == 1
-    # the first point of the scan, the two decades of the step corrected to
-    # the scale of the profile; halving two decades to it takes six or more
-    assert evaluated <= 3
+        assert expected != settings.initial_step, pid
+        profile = result.profiles[pid]
+        k_opt = profile.index_optimum
+        at, first = (
+            op_hctz_pk.to_scale(profile.paths[i])[k] for i in (k_opt, k_opt + 1)
+        )
+        step = abs(float(first - at))
+        assert step <= expected * (1 + 1e-12), pid
+        taken += step == pytest.approx(expected, rel=1e-9)
+    assert taken > 0

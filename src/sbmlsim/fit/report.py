@@ -452,21 +452,19 @@ def evaluate_metrics(problem: OptimizationProblem, pset: ParameterSet) -> FitMet
 
     What `FitReport.metrics` gives for a set which is not one of the report,
     without a report and its caches: the problem is evaluated as it is, e.g.
-    with the integrator settings of `OptimizationProblem.integrating`, or in
-    a worker of a pool which holds the problem (`sbmlsim.fit.pool`).
+    with the integrator settings of `OptimizationProblem.integrating`.
 
     Args:
         problem: the initialized problem.
         pset: the parameter set.
 
     Returns:
-        The metrics of the set, see `sbmlsim.fit.metrics`.
+        The metrics of the set, see `sbmlsim.fit.metrics`, its tables
+        computed by sbmlsim-core.
     """
-    return FitMetrics(
-        problem=problem,
-        parameter_set=deepcopy(pset),
-        evaluation=evaluate(problem, problem.bind_parameter_set(pset)),
-    )
+    metrics = FitMetrics(problem=problem, parameter_set=deepcopy(pset))
+    metrics.tables()
+    return metrics
 
 
 class FitReport:
@@ -574,6 +572,9 @@ class FitReport:
 
         # data points with their kind and predictions, by parameter set
         self._points: dict[tuple[Any, ...], pd.DataFrame] = {}
+
+        # the metrics of sbmlsim-core, by parameter set
+        self._metrics: dict[tuple[Any, ...], FitMetrics] = {}
         self._check_columns()
 
     def _check_columns(self) -> None:
@@ -760,7 +761,7 @@ class FitReport:
         """
         key = (stored.sid, *stored.x(self.problem.pids))
         sids = {s.sid for s in self.parameter_sets}
-        for cache in (self._res_data, self._points):
+        for cache in (self._res_data, self._points, self._metrics):
             for previous in list(cache):
                 if previous[0] not in sids or (
                     previous[0] == stored.sid and previous != key
@@ -772,18 +773,21 @@ class FitReport:
         """Get the metrics of a parameter set on the problem.
 
         Args:
-            pset: parameter set, a set of the report is evaluated once, see
-                `residual_data`.
+            pset: parameter set, the metrics of a set of the report are
+                computed once and kept.
 
         Returns:
             The metrics of the set, see `sbmlsim.fit.metrics`.
         """
         stored = self._stored(pset)
-        return FitMetrics(
-            problem=self.problem,
-            parameter_set=deepcopy(stored if stored is not None else pset),
-            evaluation=self._residual_evaluation(pset),
-        )
+        if stored is None:
+            return FitMetrics(problem=self.problem, parameter_set=deepcopy(pset))
+        key = self._evaluation_key(stored)
+        if key not in self._metrics:
+            self._metrics[key] = FitMetrics(
+                problem=self.problem, parameter_set=deepcopy(stored)
+            )
+        return self._metrics[key]
 
     def metrics_df(self) -> pd.DataFrame:
         """Get the metrics of every parameter set, per kind of fit mapping.

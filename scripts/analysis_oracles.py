@@ -24,11 +24,12 @@ given by `--core`:
   a fixed normal and Laplace noise) at the first point of their record, or the
   error sbmlsim raises;
 - `testdata/fit/analyses/hctz_pk_profile_nudged.json`: the profile of
-  `KI__HCTZEX_k` of the fixture `hctz_pk` from its parameter set moved by the
-  relative offsets `NUDGES` (75, from `1e-13` to `1e-9` of both signs): the
-  other parameters end on the ridge of
+  `KI__HCTZEX_k` of the fixture `hctz_pk` from its parameter set moved by 75
+  relative offsets, from `1e-13` to `1e-9` of both signs, walked by the scans
+  of python of sbmlsim 0.57: the other parameters end on the ridge of
   `Ka_dis_hctz * GU__HCTZABS_k`, where their values at a point depend on the
-  noise of the steps of the fits, which these profiles measure.
+  noise of the steps of the fits, which these profiles measure. A frozen
+  record (`FROZEN`), which this script neither writes nor computes again.
 
 - `testdata/fit/analyses/curves.json`: the curves of a report of the cases
   `CURVE_CASES` at the first point of their record, the `x_obs` and `y_obs`
@@ -45,8 +46,7 @@ which wrote them no longer exists, every analysis runs in sbmlsim-core, whose
 numbers agree with the ones of 0.57 within those rules and not by their bits.
 The predictive checks and the analyses of the cases by the rule of the
 analyses and the curves by the rule of the residuals; the moved profiles of
-`hctz_pk` are a frozen record, which `--check` does not compute again
-(`FROZEN`). The files end with a newline; a
+`hctz_pk` are a frozen record (`FROZEN`). The files end with a newline; a
 double is written as the shortest text which reads back as itself, `NaN` as
 `null` and an infinity as `"inf"`/`"-inf"`.
 """
@@ -61,25 +61,6 @@ from typing import Any
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-
-#: the relative offsets of the parameter set of the nudged profiles, from
-#: `1e-13` to `1e-9` of both signs
-NUDGES = (
-    0.0,
-    *(
-        sign * scale
-        for scale in (1e-13, 3e-13, 1e-12, 3e-12, 1e-11, 3e-11, 1e-10, 3e-10, 1e-9)
-        for sign in (1.0, -1.0)
-    ),
-    # the denser offsets of the same family, after the first ones, whose runs keep their
-    # places: 19 profiles undersampled the ridge
-    *(
-        sign * factor * decade
-        for decade in (1e-13, 1e-12, 1e-11, 1e-10)
-        for factor in (1.5, 2.0, 4.0, 5.0, 6.0, 7.0, 8.0)
-        for sign in (1.0, -1.0)
-    ),
-)
 
 #: the parameter sets of the analyses of the fixtures
 HCTZ_PK_SET = {
@@ -303,46 +284,6 @@ def _check(check: dict[str, Any], directory: Path) -> dict[str, Any]:
     }
 
 
-def hctz_profile_nudged() -> dict[str, Any]:
-    """The profiles of `KI__HCTZEX_k` of `hctz_pk` from its moved parameter set."""
-    from sbmlsim.fit.identifiability import ProfileSettings, profile_likelihood
-    from sbmlsim.fit.parameters import ParameterSet
-
-    problem, settings = _problem("hctz_pk")
-    runs = []
-    for offset in NUDGES:
-        pset = ParameterSet(
-            sid="nudged",
-            values={pid: v * (1.0 + offset) for pid, v in HCTZ_PK_SET.items()},
-            units={pid: problem.parameter_units[pid] for pid in HCTZ_PK_SET},
-        )
-        result = profile_likelihood(
-            problem,
-            settings,
-            pset,
-            ProfileSettings(max_points=10),
-            pids=["KI__HCTZEX_k"],
-            show_progress=False,
-            engine_profiles=False,
-        )
-        profile = result.profiles["KI__HCTZEX_k"]
-        runs.append(
-            {
-                "offset": offset,
-                "values": _jsonable(profile.values),
-                "costs": _jsonable(profile.costs),
-                "paths": _jsonable(profile.paths),
-                "index_optimum": profile.index_optimum,
-            }
-        )
-    return {
-        "format": "hctz-profile-nudged/1",
-        "pids": list(problem.pids),
-        "parameter_set": HCTZ_PK_SET,
-        "runs": runs,
-    }
-
-
 def write(path: Path, record: dict[str, Any]) -> None:
     """Write a record as JSON with a final newline."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -350,8 +291,13 @@ def write(path: Path, record: dict[str, Any]) -> None:
 
 
 def _error(err: Exception) -> dict[str, Any]:
-    """The error sbmlsim raised, its type and its message."""
-    return {"error": {"type": type(err).__name__, "message": str(err)}}
+    """The error sbmlsim raised, its type of python and its message.
+
+    The type is the one of the builtins the error is, e.g. a `ValueError` of
+    the refusal of sbmlsim-core, `CoreProblemError`, which is one.
+    """
+    builtin = next(t for t in type(err).__mro__ if t.__module__ == "builtins")
+    return {"error": {"type": builtin.__name__, "message": str(err)}}
 
 
 def case_analyses() -> dict[str, Any]:
@@ -482,20 +428,22 @@ def curves() -> dict[str, Any]:
 ORACLES: dict[str, Any] = {
     "testdata/fit/analyses/predictive_check.json": predictive_checks,
     "testdata/fit/analyses/cases.json": case_analyses,
-    "testdata/fit/analyses/hctz_pk_profile_nudged.json": hctz_profile_nudged,
     "testdata/fit/analyses/curves.json": curves,
 }
 
 
-#: the oracles `--check` does not compute again, with the reason: the profiles of
-#: `hctz_pk` from its moved parameter set are the envelope of the ridge of 0.57,
-#: which the profile of a fit is compared with (`tests/data/fit_fixtures/README.md`);
-#: walking them again with the residuals of sbmlsim-core, which differ from the ones
-#: of 0.57 in their last bits, moves the points of a profile on a chaotic ridge and
-#: tests nothing of the code
+#: the oracles which are frozen records of sbmlsim 0.57, with the reason, which
+#: this script neither writes nor computes again: the profiles of `hctz_pk` from
+#: its moved parameter set are the envelope of the ridge of the scans of python of
+#: 0.57, which the profile of a fit is compared with
+#: (`tests/data/fit_fixtures/README.md`); the scans of python were removed, and
+#: walking them in sbmlsim-core, whose residuals differ from the ones of 0.57 in
+#: their last bits, moves the points of a profile on a chaotic ridge and tests
+#: nothing of the code
 FROZEN: dict[str, str] = {
     "testdata/fit/analyses/hctz_pk_profile_nudged.json": "the envelope of the "
-    "chaotic ridge of hctz_pk of sbmlsim 0.57, whose residuals are the core's now",
+    "chaotic ridge of hctz_pk of the scans of python of sbmlsim 0.57, which were "
+    "removed",
 }
 
 
@@ -528,9 +476,12 @@ def main() -> int:
     )
     args = parser.parse_args()
     core = args.core.expanduser()
-    unknown = sorted(set(args.oracles) - set(ORACLES))
+    unknown = sorted(set(args.oracles) - set(ORACLES) - set(FROZEN))
     if unknown:
         parser.error(f"no oracles {unknown}")
+    for path, reason in FROZEN.items():
+        if not args.oracles or path in args.oracles:
+            print(f"{path}: frozen, not computed again ({reason})")
     chosen = {
         path: oracle
         for path, oracle in ORACLES.items()
@@ -545,9 +496,6 @@ def main() -> int:
     differ: list[str] = []
     with tempfile.TemporaryDirectory() as directory:
         for path, oracle in chosen.items():
-            if path in FROZEN:
-                print(f"{path}: frozen, not computed again ({FROZEN[path]})")
-                continue
             fresh = Path(directory) / path
             write(fresh, oracle())
             committed = core / path

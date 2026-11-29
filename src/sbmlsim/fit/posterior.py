@@ -28,7 +28,8 @@ the optimizer. What the curvature contains is what the fit minimized, its
 
 On a logarithmic scale of the optimizer the normal of the logarithms is a
 log-normal of the values. The priors are the densities of the values, as the
-fit evaluated them, without the jacobian of the scale.
+fit evaluated them, without the jacobian of the scale. sbmlsim-core computes
+the approximation from the document of the problem, see `posterior_laplace`.
 
 A direction which neither the data nor the priors constrain has no curvature,
 the posterior is the uniform prior of the bounds there, which a normal does
@@ -56,7 +57,7 @@ from __future__ import annotations
 import json
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -66,11 +67,8 @@ import pandas as pd
 
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.engine import core_module
-from sbmlsim.fit.fisher import (
-    DEFAULT_RANK_TOLERANCE,
-    FisherInformation,
-    fisher_information,
-)
+from sbmlsim.fit.core_problem import analyses, analysis_set
+from sbmlsim.fit.fisher import DEFAULT_RANK_TOLERANCE, FisherInformation
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ObjectiveType, ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
@@ -85,13 +83,13 @@ logger = logging.getLogger(__name__)
 #: the file of a posterior next to the records of a fit
 POSTERIOR_FILE = "posterior.json"
 
-#: the step of the central differences of the log density of the priors,
-#: relative to the parameters in the space of the optimizer; the priors are
-#: no simulation and have no noise
+#: the step of the central differences of the log density of the priors of
+#: sbmlsim-core, relative to the parameters in the space of the optimizer; the
+#: priors are no simulation and have no noise
 PRIOR_STEP = 1e-4
 
 #: a parameter within this fraction of the width of its bounds, in the space
-#: of the optimizer, from a bound is at the bound
+#: of the optimizer, from a bound is at the bound, see `posterior_laplace`
 BOUND_TOLERANCE = 1e-3
 
 
@@ -428,70 +426,6 @@ class ParameterPosterior:
         return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
 
 
-def prior_hessian(
-    log_density: Callable[[np.ndarray], float],
-    z: np.ndarray,
-    to_linear: Callable[[np.ndarray], np.ndarray],
-    lower: np.ndarray,
-    upper: np.ndarray,
-    step: float = PRIOR_STEP,
-) -> np.ndarray:
-    """Get the Hessian of the negative log density of a prior in the space of the optimizer.
-
-    Central differences of `-log p(x(z))` with the step `step * max(|z|, 1)`;
-    a stencil which would leave the bounds is moved inside them, so the
-    Hessian of a parameter at its bound is the one next to it.
-
-    Args:
-        log_density: the log density of the prior, of the values on the
-            linear scale.
-        z: the parameters in the space of the optimizer.
-        to_linear: the transformation of the space of the optimizer to the
-            linear scale.
-        lower: the lower bounds in the space of the optimizer.
-        upper: the upper bounds in the space of the optimizer.
-        step: the relative step.
-
-    Returns:
-        The symmetric Hessian.
-
-    Raises:
-        ValueError: if the log density is not finite at the stencil.
-    """
-    k = z.size
-    h = step * np.maximum(np.abs(z), 1.0)
-    center = np.array(z, dtype=float)
-    for i in range(k):
-        center[i] = min(max(center[i], lower[i] + h[i]), upper[i] - h[i])
-
-    def f(point: np.ndarray) -> float:
-        value = -float(log_density(to_linear(point)))
-        if not math.isfinite(value):
-            raise ValueError(
-                f"The prior is not defined at {to_linear(point).tolist()}, its "
-                f"Hessian cannot be computed."
-            )
-        return value
-
-    hessian = np.zeros((k, k))
-    f0 = f(center)
-    for i in range(k):
-        e_i = np.zeros(k)
-        e_i[i] = h[i]
-        hessian[i, i] = (f(center + e_i) - 2.0 * f0 + f(center - e_i)) / h[i] ** 2
-        for j in range(i):
-            e_j = np.zeros(k)
-            e_j[j] = h[j]
-            value = (
-                f(center + e_i + e_j)
-                - f(center + e_i - e_j)
-                - f(center - e_i + e_j)
-                + f(center - e_i - e_j)
-            ) / (4.0 * h[i] * h[j])
-            hessian[i, j] = hessian[j, i] = value
-    return hessian
-
-
 def posterior_laplace(
     problem: OptimizationProblem,
     settings: FitSettings,
@@ -500,8 +434,18 @@ def posterior_laplace(
     fisher: FisherInformation | None = None,
     step: float | None = None,
     rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
+    n_cores: int | None = None,
 ) -> ParameterPosterior:
     """Get the Laplace approximation of the posterior of the parameters of a fit.
+
+    sbmlsim-core computes it from the document of the problem
+    (`sbmlsim.fit.core_problem.analyses`): the precision `J' J / σ²` of the
+    Fisher information, which it reuses when given, plus, for the objective
+    `posterior`, the Hessian of the negative log density of the priors by
+    central differences of the relative step `PRIOR_STEP` in the space of the
+    optimizer, a stencil which would leave the bounds moved inside them; the
+    covariance is its inverse, and the problems of a parameter at a bound or
+    of an interval past one are listed and logged.
 
     Args:
         problem: optimization problem, initialized with the settings.
@@ -515,110 +459,45 @@ def posterior_laplace(
         rank_tolerance: a precision whose smallest eigenvalue is below this
             fraction of its largest one constrains a direction too little for a
             normal, see the module.
+        n_cores: the threads of sbmlsim-core, every CPU of the process
+            without; the posterior does not depend on them.
 
     Returns:
         The posterior, a normal in the space of the optimizer.
 
     Raises:
         ValueError: if the Fisher information is not the one of the parameter
-            set, a fit of least squares has no degrees of freedom, or the
-            data and the priors leave a direction unconstrained.
+            set, a fit of least squares has no degrees of freedom, the data
+            and the priors leave a direction unconstrained, or the evaluation
+            at the parameter set fails.
     """
     problem.initialize(settings)
-    values = np.asarray(
-        problem.bind_parameter_set(parameter_set).x(problem.pids), dtype=float
-    )
-    if fisher is None:
-        fisher = fisher_information(problem, settings, parameter_set, step=step)
-    elif (
-        fisher.pids != list(problem.pids)
-        or fisher.objective is not problem.objective
-        or not np.allclose(fisher.values, values, rtol=1e-12, atol=0.0)
-    ):
-        raise ValueError(
-            f"'{problem.opid}': the Fisher information of '{fisher.sid}' (objective "
-            f"'{fisher.objective.value}') is not the one of the parameter set "
-            f"'{parameter_set.sid}' (objective '{problem.objective.value}')."
-        )
-    objective = problem.objective
-    sigma2 = fisher.sigma2
-    if not math.isfinite(sigma2) or sigma2 <= 0.0:
-        raise ValueError(
-            f"'{problem.opid}': the variance of the residuals of the fit of least "
-            f"squares is {sigma2} (n={fisher.n} data points, k={fisher.k} "
-            f"parameters); the posterior is not defined."
-        )
-    precision = np.asarray(fisher.matrix, dtype=float) / sigma2
+    options: dict[str, Any] = {"rank_tolerance": float(rank_tolerance)}
+    if step is not None:
+        options["step"] = float(step)
+    if fisher is not None:
+        options["fisher"] = fisher.to_dict()
     with_priors = [p.pid for p in problem.parameters if p.prior is not None]
-    scales = list(problem.scales_initialized)
-    z = problem.to_scale(values)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        lower = problem.to_scale(problem.bounds[0])
-        upper = problem.to_scale(problem.bounds[1])
-    if objective is ObjectiveType.POSTERIOR:
-        if with_priors:
-            precision = precision + prior_hessian(
-                problem.log_prior_density, z, problem.from_scale, lower, upper
-            )
-    elif with_priors:
+    if with_priors and problem.objective is not ObjectiveType.POSTERIOR:
         logger.info(
             "'%s': the priors of %s are no part of the objective '%s', the "
             "posterior is the one of the uniform priors of the bounds; fit with "
             "the objective 'posterior' for a posterior with the priors.",
             problem.opid,
             with_priors,
-            objective.value,
+            problem.objective.value,
         )
-    if not np.all(np.isfinite(precision)):
-        raise ValueError(
-            f"'{problem.opid}': the precision of the posterior is not finite, "
-            f"the posterior is not defined."
-        )
-    stats = core_module("stats")
-
-    # the inverse of the symmetric part of the precision, which raises for a
-    # direction the data and the priors do not constrain (the uniform prior of
-    # the bounds there, which the Laplace approximation cannot describe)
-    covariance = stats.posterior_laplace(
-        precision,
-        pids=list(problem.pids),
-        opid=problem.opid,
-        rank_tolerance=rank_tolerance,
+    answer = analyses(
+        problem,
+        {
+            "parameter_set": analysis_set(problem, parameter_set),
+            "posterior": options,
+        },
+        n_cores,
     )
-
-    problems: list[str] = []
-    sd = np.sqrt(np.diag(covariance))
-    width = upper - lower
-    for i, pid in enumerate(problem.pids):
-        if not np.isfinite(width[i]):
-            continue
-        if min(z[i] - lower[i], upper[i] - z[i]) <= BOUND_TOLERANCE * width[i]:
-            problems.append(
-                f"'{pid}' is at a bound, the posterior is cut off there and is no "
-                f"normal"
-            )
-        elif z[i] - 1.96 * sd[i] < lower[i] or z[i] + 1.96 * sd[i] > upper[i]:
-            problems.append(
-                f"the 95 % interval of '{pid}' reaches past a bound, which cuts off "
-                f"the posterior"
-            )
-    for problem_text in problems:
+    posterior = ParameterPosterior.from_dict(
+        {**answer["posterior"], "units": list(problem.parameter_units.values())}
+    )
+    for problem_text in posterior.problems:
         logger.warning("'%s': %s.", problem.opid, problem_text)
-
-    return ParameterPosterior(
-        opid=problem.opid,
-        sid=parameter_set.sid,
-        pids=list(problem.pids),
-        values=values,
-        scales=scales,
-        covariance=covariance,
-        units=list(problem.parameter_units.values()),
-        targets=[p.target_id for p in problem.parameters],
-        lower_bounds=np.asarray(problem.bounds[0], dtype=float),
-        upper_bounds=np.asarray(problem.bounds[1], dtype=float),
-        objective=objective,
-        n=fisher.n,
-        sigma2=float(sigma2),
-        step=fisher.step,
-        problems=problems,
-    )
+    return posterior

@@ -21,11 +21,12 @@ information is the one of the data: the residuals of the priors of a fit of
 the posterior are no part of it, the Laplace approximation of the posterior,
 `sbmlsim.fit.posterior`, adds the curvature of the priors.
 
-The jacobian is the one of sbmlsim-core (`OptimizationProblem.jacobian`, #556):
+sbmlsim-core computes the information from the document of the problem
+(`fisher_information`, `sbmlsim.fit.core_problem.analyses`): the jacobian is
 the forward sensitivities where the conditions of the problem carry them, and
-the central differences of the residuals of the engine otherwise, see
-`_jacobian_of`; `FisherInformation.jacobian_of` says which of the two a matrix
-came from.
+the central differences of the residuals of the engine otherwise (#556);
+`FisherInformation.jacobian_of` says which of the two a matrix came from. The
+information of a parameter set whose evaluation fails is refused, naming it.
 
 The two analyses answer different questions and disagree where the cost is not
 a quadratic: the Fisher information is a local statement about the optimum, the
@@ -47,7 +48,7 @@ import numpy as np
 import pandas as pd
 
 from sbmlsim.engine import core_module
-from sbmlsim.fit.core_problem import core_call
+from sbmlsim.fit.core_problem import analyses, analysis_set
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, ObjectiveType, ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
@@ -667,76 +668,6 @@ class FisherInformation:
         }
 
 
-def _jacobian_of(
-    problem: OptimizationProblem,
-    x: np.ndarray,
-    rows: int,
-    *,
-    step: float | None,
-    engine: bool | None,
-) -> tuple[np.ndarray, str, float]:
-    """Get the jacobian of the residuals of the data, and where it comes from.
-
-    The forward sensitivities of sbmlsim-core are the derivatives of the
-    residuals themselves and a simulation per condition, where a difference
-    quotient is two simulations per parameter and condition whose accuracy is
-    the noise of the integrator over its step: at the default tolerance of
-    `1e-6` the central differences of the iv fit of the HCTZ example are 1.5 %
-    off the sensitivities over the step which balances that noise
-    (`default_step`), and the sensitivities of that tolerance are the ones of
-    a tolerance of `1e-10` to `1e-5`, which the differences reach only there.
-    So the information takes them where the problem has them, and the
-    central differences of sbmlsim-core at `default_step` otherwise, see
-    `OptimizationProblem.jacobian`.
-
-    Args:
-        problem: the initialized problem.
-        x: the point, in the space the problem searches.
-        rows: the number of residuals of the data: the residuals of the priors
-            of a fit of the posterior are no part of the information.
-        step: the relative step of the differences, `None` for the step of the
-            tolerance of the integrator; a step which is given asks for the
-            differences.
-        engine: whether the jacobian is the forward sensitivities, see
-            `fisher_information`.
-
-    Returns:
-        The jacobian, where it comes from (`SENSITIVITIES` or
-        `CENTRAL_DIFFERENCES`) and the step it took, `0` for the
-        sensitivities.
-
-    Raises:
-        ValueError: if the jacobian of python is asked for, which is removed,
-            or the sensitivities are required and the problem has none.
-    """
-    if engine is False:
-        raise ValueError(
-            f"'{problem.opid}': the jacobian of the Fisher information is the one "
-            f"of sbmlsim-core; the central differences of python were removed, "
-            f"so the jacobian of python cannot be asked for (engine_jacobian=False)."
-        )
-    if engine:
-        of = SENSITIVITIES
-    elif step is None:
-        of = "auto"
-    else:
-        of = CENTRAL_DIFFERENCES
-    # the differences of `auto` are the ones of the step of the tolerance of
-    # the integrator, which sbmlsim-core takes without a step: a step asks
-    # for the differences
-    values, jacobian_of, taken = problem.jacobian(
-        x,
-        step=step if of == CENTRAL_DIFFERENCES else None,
-        of=of,
-    )
-    if values.shape[0] != rows:
-        raise ValueError(
-            f"'{problem.opid}': the jacobian has {values.shape[0]} rows of the "
-            f"residuals of the data, the problem {rows}."
-        )
-    return values, jacobian_of, taken
-
-
 def fisher_information(
     problem: OptimizationProblem,
     settings: FitSettings,
@@ -744,14 +675,23 @@ def fisher_information(
     alpha: float = 0.95,
     step: float | None = None,
     rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
-    n_cores: int = 1,
+    n_cores: int | None = None,
     engine_jacobian: bool | None = None,
 ) -> FisherInformation:
     """Calculate the Fisher information of a parameter set on a problem.
 
-    The jacobian is the forward sensitivities of sbmlsim-core where the
-    problem and its conditions carry them, and the central differences of the
-    residuals of sbmlsim-core otherwise, see `_jacobian_of`.
+    sbmlsim-core computes it from the document of the problem
+    (`sbmlsim.fit.core_problem.analyses`): `J' J` of the jacobian of the
+    residuals of the data in the space of the scales of the parameters, the
+    forward sensitivities of the engine where the problem has them and the
+    central differences of the residuals of the engine otherwise, and the
+    decomposition of the matrix. The forward sensitivities are the
+    derivatives of the residuals themselves, one simulation per condition,
+    where a difference quotient is two simulations per parameter and
+    condition whose accuracy is the noise of the integrator over its step: at
+    the default tolerance of `1e-6` the central differences of the iv fit of
+    the HCTZ example are 1.5 % off the sensitivities over the step which
+    balances that noise (`default_step`).
 
     Args:
         problem: optimization problem, initialized with the settings.
@@ -765,8 +705,9 @@ def fisher_information(
             `engine_jacobian=True` asks for the sensitivities.
         rank_tolerance: eigenvalues below this fraction of the largest one are
             a direction the data does not constrain.
-        n_cores: not used, sbmlsim-core evaluates the jacobian on the
-            threads of the problem, see `sbmlsim.fit.core_problem.threads`.
+        n_cores: the threads of sbmlsim-core the jacobian is evaluated on,
+            every CPU of the process without; the information does not
+            depend on them.
         engine_jacobian: whether the jacobian is the forward sensitivities of
             sbmlsim-core: `None` takes them where the problem has them and the
             central differences of sbmlsim-core otherwise, `True` requires
@@ -779,61 +720,79 @@ def fisher_information(
 
     Raises:
         ValueError: if `engine_jacobian` is `False`, or is required and the
-            problem has no forward sensitivities.
+            problem has no forward sensitivities, or the evaluation at the
+            parameter set fails, naming it.
     """
+    if engine_jacobian is False:
+        raise ValueError(
+            f"'{problem.opid}': the jacobian of the Fisher information is the one "
+            f"of sbmlsim-core; the central differences of python were removed, "
+            f"so the jacobian of python cannot be asked for (engine_jacobian=False)."
+        )
     problem.initialize(settings)
-    values = problem.bind_parameter_set(parameter_set).x(problem.pids)
-    x = problem.to_scale(values)
-
-    residuals, cost, n = data_residuals(problem, x)
-    jac, jacobian_of, step = _jacobian_of(
-        problem, x, residuals.size, step=step, engine=engine_jacobian
+    answer = analyses(
+        problem,
+        {
+            "parameter_set": analysis_set(problem, parameter_set),
+            "fisher": fisher_options(
+                alpha=alpha,
+                step=step,
+                rank_tolerance=rank_tolerance,
+                engine_jacobian=engine_jacobian,
+            ),
+        },
+        n_cores,
     )
-    stats = core_module("stats")
-
-    matrix = stats.gram(jac)
-
-    return FisherInformation(
-        opid=problem.opid,
-        sid=parameter_set.sid,
-        pids=list(problem.pids),
-        values=values,
-        scale=problem.parameter_scale,
-        matrix=matrix,
-        cost=cost,
-        n=n,
-        alpha=alpha,
-        rank_tolerance=rank_tolerance,
-        step=step,
-        jacobian_of=jacobian_of,
-        # units of pint, a unit id of a model resolved
-        units=list(problem.parameter_units.values()),
-        scales=list(problem.scales_initialized),
-        targets=[p.target_id for p in problem.parameters],
-        objective=problem.objective,
-    )
+    return information_of(problem, answer["fisher"])
 
 
-def data_residuals(
-    problem: OptimizationProblem, x: np.ndarray
-) -> tuple[np.ndarray, float, int]:
-    """Get the residuals of the data at parameters, without the ones of the priors.
+def fisher_options(
+    *,
+    alpha: float = 0.95,
+    step: float | None = None,
+    rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
+    engine_jacobian: bool | None = None,
+) -> dict[str, Any]:
+    """Get the options of a Fisher information of a request of sbmlsim-core.
 
-    Args:
-        problem: initialized optimization problem.
-        x: parameters in the space the optimizer searches.
-
-    Returns:
-        The residuals of the data, the first ones of `problem.residuals`, the
-        cost of the data (half their sum of squares minus the offset of a
-        likelihood, i.e. the negative log-likelihood) and the number of data
-        points: a residual per point for least squares, two (of the data and
-        of the scale of its noise) for a likelihood; of sbmlsim-core,
-        `DocumentProblem.data_residuals`.
+    The jacobian is the sensitivities where `engine_jacobian` requires them,
+    the central differences where a step is given, and else the choice of
+    the engine (`auto`).
     """
-    residuals, cost, n, _ = core_call(
-        problem.opid,
-        lambda: problem.core.data_residuals(np.asarray(x, dtype=float)),
-        problem.core,
+    if engine_jacobian:
+        jacobian = SENSITIVITIES
+    elif step is None:
+        jacobian = "auto"
+    else:
+        jacobian = CENTRAL_DIFFERENCES
+    options: dict[str, Any] = {
+        "alpha": float(alpha),
+        "rank_tolerance": float(rank_tolerance),
+        "jacobian": jacobian,
+    }
+    if step is not None:
+        options["step"] = float(step)
+    return options
+
+
+def information_of(
+    problem: OptimizationProblem, answer: Mapping[str, Any]
+) -> FisherInformation:
+    """Get the Fisher information of an answer of sbmlsim-core.
+
+    The answer is `FisherInformation.to_dict()`; its units are the units of
+    pint of the parameters (`OptimizationProblem.parameter_units`), the unit
+    ids of the models resolved, as a record of sbmlsim writes them. Its
+    decomposition is the one `decomposition` computes of the matrix, with the
+    same bits, so the information computes it again when it is read and a copy
+    with another matrix (`dataclasses.replace`) has the decomposition of its
+    own matrix.
+    """
+    return FisherInformation.from_dict(
+        {
+            **answer,
+            "units": list(problem.parameter_units.values()),
+            "inverse": None,
+            "spectrum": None,
+        }
     )
-    return np.asarray(residuals, dtype=float), float(cost), int(n)

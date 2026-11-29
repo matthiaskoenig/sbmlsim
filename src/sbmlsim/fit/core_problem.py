@@ -23,6 +23,9 @@ import logging
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import pandas as pd
+
 from sbmlsim import cgroup, parallel
 from sbmlsim.engine import core_module
 from sbmlsim.fit.derived import derived_values
@@ -45,6 +48,9 @@ Host = Callable[[dict[str, Any]], Mapping[str, Any]]
 #: the attribute of the problem of the engine which holds its host of the
 #: derived changes, see `core_call`
 DERIVE = "sbmlsim_derive"
+
+#: what the refusal of a problem says, see `core_call`
+REFUSED_PROBLEM = "sbmlsim-core does not fit the problem"
 
 
 class CoreProblemError(ValueError):
@@ -77,7 +83,12 @@ class CoreProblemError(ValueError):
         self.problem = problem
 
 
-def core_call[T](opid: str, call: Callable[[], T], handle: Any = None) -> T:
+def core_call[T](
+    opid: str,
+    call: Callable[[], T],
+    handle: Any = None,
+    refused: str | None = REFUSED_PROBLEM,
+) -> T:
     """Call the problem of the engine, its refusals as `CoreProblemError`.
 
     Args:
@@ -85,6 +96,10 @@ def core_call[T](opid: str, call: Callable[[], T], handle: Any = None) -> T:
         call: the call of the problem of the engine.
         handle: the problem of the engine which is called, whose host of the
             derived changes may have raised (`Derive`).
+        refused: what a refusal says before the words of sbmlsim-core,
+            `None` for the words alone, which the refusals of the analyses
+            are: sbmlsim-core refuses them in the words of sbmlsim, which
+            name the problem.
 
     Returns:
         What the call answers.
@@ -103,15 +118,17 @@ def core_call[T](opid: str, call: Callable[[], T], handle: Any = None) -> T:
         if isinstance(derive, Derive) and derive.error is not None:
             error, derive.error = derive.error, None
             raise error from err
-        raise _refusal(opid, err) from err
+        raise _refusal(opid, err, refused) from err
 
 
-def _refusal(opid: str, err: Any) -> CoreProblemError:
+def _refusal(
+    opid: str, err: Any, refused: str | None = REFUSED_PROBLEM
+) -> CoreProblemError:
     """Get the refusal of sbmlsim-core as a `CoreProblemError`."""
     gaps = [(str(code), str(message)) for code, message in err.gaps]
     words = "; ".join(f"{code}: {message}" for code, message in gaps) or str(err)
     return CoreProblemError(
-        f"'{opid}': sbmlsim-core does not fit the problem: {words}",
+        words if refused is None else f"'{opid}': {refused}: {words}",
         kind=str(err.kind),
         gaps=gaps,
     )
@@ -230,6 +247,92 @@ def build(
         raise refusal from err
     setattr(handle, DERIVE, derive)
     return handle
+
+
+def analysis_set(problem: OptimizationProblem, parameter_set: Any) -> dict[str, Any]:
+    """Get a parameter set as the parameter set of a request of the analyses.
+
+    The values of the parameters of the problem in their units, which the
+    set is bound to first (`OptimizationProblem.bind_parameter_set`), so a
+    value of another unit is converted.
+
+    Args:
+        problem: the initialized problem.
+        parameter_set: the `ParameterSet`.
+
+    Returns:
+        `{"sid", "values": {pid: value}}`.
+    """
+    values = problem.bind_parameter_set(parameter_set).x(problem.pids)
+    return {
+        "sid": parameter_set.sid,
+        "values": {
+            pid: float(value) for pid, value in zip(problem.pids, values, strict=True)
+        },
+    }
+
+
+def analyses(
+    problem: OptimizationProblem,
+    request: Mapping[str, Any],
+    n_threads: int | None = None,
+) -> dict[str, Any]:
+    """Run analyses of a problem in sbmlsim-core.
+
+    The Fisher information, the Laplace posterior, the tables of the metrics,
+    the profiles of the likelihood and the predictive check of the document
+    of the problem, `DocumentProblem.analyses` of sbmlsim-core, which answers
+    in the shapes of the records of sbmlsim (`to_dict()` and the tables of
+    columns and rows), on the threads of a problem of the engine: the one of
+    the evaluations (`OptimizationProblem.core`) for every CPU of the process
+    (`threads`) and else the one of a fit of that many threads. The answers
+    do not depend on the number of threads.
+
+    Args:
+        problem: the initialized problem.
+        request: the request of the analyses, see the page Fit problems of
+            the documentation of sbmlsim-core.
+        n_threads: the threads of the engine, `threads()` without.
+
+    Returns:
+        The answer of every analysis asked for.
+
+    Raises:
+        CoreProblemError: for what sbmlsim-core refuses, e.g. the Fisher
+            information of a failed evaluation, naming it.
+    """
+    every = threads()
+    n = every if n_threads is None else max(1, int(n_threads))
+    handle = problem.core if n == every else problem._fit_handle(n)
+    return core_call(
+        problem.opid,
+        lambda: handle.analyses(dict(request)),
+        handle,
+        refused=None,
+    )
+
+
+def table_frame(table: Mapping[str, Any]) -> pd.DataFrame:
+    """Get a table of an answer of sbmlsim-core as a data frame.
+
+    The columns of numbers of the table have `NaN` as `None`, which become
+    `NaN` again: a column of numbers which has a `None` is a column of floats.
+    """
+    frame = pd.DataFrame(
+        [list(row) for row in table["rows"]],
+        columns=pd.Index([str(c) for c in table["columns"]]),
+    )
+    for column in frame.columns:
+        values = frame[column].tolist()
+        numbers = all(
+            v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
+            for v in values
+        )
+        if numbers and any(v is None for v in values):
+            frame[column] = np.array(
+                [np.nan if v is None else float(v) for v in values], dtype=float
+            )
+    return frame
 
 
 def observe_of(problem: OptimizationProblem) -> Host | None:

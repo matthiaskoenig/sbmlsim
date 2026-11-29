@@ -5,6 +5,7 @@ The fit, its profiles, its Fisher information, its report and its PEtab problem.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ import pytest
 from sbmlsim import run
 from sbmlsim.engine import import_core
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import RUN_IN_PYTHON, RUN_IN_THE_ENGINE
+from sbmlsim.fit.options import RUN_IN_THE_ENGINE
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
 from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ProfileSpec
@@ -303,10 +304,12 @@ def test_identifiability_split_equals_whole(
 def test_the_records_of_an_analysis_say_where_it_was_walked(
     identifiability_out: Path,
 ) -> None:
-    """The analysis of the fixture has `max_nfev`, a gap, so python walks it."""
-    assert _json(identifiability_out / "summary.json")["profiles_of"] == RUN_IN_PYTHON
+    """sbmlsim-core walks the profiles, also of an argument `max_nfev`."""
+    assert _json(identifiability_out / "summary.json")["profiles_of"] == (
+        RUN_IN_THE_ENGINE
+    )
     assert _json(identifiability_out / "identifiability.json")["profiles_of"] == (
-        RUN_IN_PYTHON
+        RUN_IN_THE_ENGINE
     )
     # the Fisher information of the merge says where its jacobian comes from
     summary = _json(identifiability_out / "summary.json")
@@ -314,6 +317,26 @@ def test_the_records_of_an_analysis_say_where_it_was_walked(
         summary["jacobian_of"]
         == _json(identifiability_out / "fisher.json")["jacobian_of"]
     )
+
+
+@pytest.mark.parametrize(
+    ("setting", "refusal"),
+    [
+        ({"engine_profiles": False}, "scans of python were removed"),
+        ({"scan_timeout": 60.0}, "scan_timeout 60.0 s"),
+    ],
+)
+def test_what_sbmlsim_core_does_not_walk_is_refused_by_the_plan(
+    setting: dict[str, Any], refusal: str
+) -> None:
+    """The scans of python and the time of a single scan, of an analysis and a fit."""
+    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+        run.plan("identifiability", {**IDENTIFIABILITY, **setting})
+    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+        run.plan(
+            "fit",
+            {**FIT, "repeats": 1, "identifiability": True, "profile": setting},
+        )
 
 
 def test_identifiability_plan_profiles_every_parameter() -> None:

@@ -56,6 +56,15 @@ def on_core(problem: OptimizationProblem, settings: FitSettings) -> Optimization
     return problem
 
 
+def planned_request(problem: OptimizationProblem) -> dict:
+    """Get the request of the cost sbmlsim-core plans from the document of a problem."""
+    from sbmlsim.engine import core_module
+    from sbmlsim.fit.core_problem import model_sources
+
+    fitproblem = core_module("fitproblem")
+    return fitproblem.build(problem.document, model_sources(problem))["cost"]["request"]
+
+
 def shifted_problem(
     tmp_path: Path,
     mapping: str = "fm_shifted",

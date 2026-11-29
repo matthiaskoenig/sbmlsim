@@ -110,13 +110,25 @@ def test_model_start_values_use_parameter_units(
 def test_report_snapshots_inputs_and_reuses_defensive_evaluation_artifact(
     scalar_problem: OptimizationProblem,
 ) -> None:
+    """A report computes the tables of a set once and hands out copies.
+
+    The metrics of a set of the report are one answer of sbmlsim-core and its
+    complete data one evaluation, both kept until the values of the set change.
+    """
+    from sbmlsim.fit import metrics as metrics_module
+
     problem = scalar_problem
     original = ParameterSet("fit", {"V": 10000.0}, {"V": "ml"})
     report = FitReport(problem, problem.settings_initialized, original)
     assert report.reference_set.values == {"V": 10.0}
-    with patch.object(
-        report.problem, "_complete_data", wraps=report.problem._complete_data
-    ) as simulations:
+    with (
+        patch.object(
+            metrics_module, "analyses", wraps=metrics_module.analyses
+        ) as tables,
+        patch.object(
+            report.problem, "_complete_data", wraps=report.problem._complete_data
+        ) as simulations,
+    ):
         report.metrics_df()
         report.metrics_mappings_df()
         report.datapoints_df()
@@ -124,13 +136,13 @@ def test_report_snapshots_inputs_and_reuses_defensive_evaluation_artifact(
         points = report.points(original)
         prediction = float(points.IPRED.iloc[0])
         assert report.metrics(original).cost() == 0.0
-        assert simulations.call_count == 1
+        assert tables.call_count == 1
         points.loc[0, "IPRED"] = -100.0
         data = report.residual_data(original)
         data["y_obsip"][0][0] = -200.0
         assert report.points(original).IPRED.iloc[0] == prediction
         assert report.residual_data(original)["y_obsip"][0][0] == prediction
-        assert simulations.call_count == 1
+        assert (tables.call_count, simulations.call_count) == (1, 1)
         # an edit of the given set does not reach the report, the edited set
         # is evaluated as it is
         original.values["V"] = 20000.0
@@ -139,15 +151,16 @@ def test_report_snapshots_inputs_and_reuses_defensive_evaluation_artifact(
         assert report.points(report.reference_set).IPRED.iloc[0] == prediction
         # an edit of a set of the report replaces its evaluation
         report.reference_set.values["V"] = 20.0
-        calls = simulations.call_count
+        calls = tables.call_count
         assert report.points(report.reference_set).IPRED.iloc[0] == pytest.approx(
             prediction / 2
         )
-        assert simulations.call_count == calls + 1
-        assert len(report._res_data) == len(report._points) == 1
+        assert tables.call_count == calls + 1
+        assert len(report._metrics) == len(report._points) == 1
         report.reference_set.values["V"] = 30.0
         report.points(report.reference_set)
-        assert len(report._res_data) == len(report._points) == 1
+        assert len(report._metrics) == len(report._points) == 1
+        assert report._res_data == {}
 
 
 def test_report_evaluates_another_set_of_the_same_id(
@@ -168,7 +181,8 @@ def test_report_evaluates_another_set_of_the_same_id(
     assert report.metrics(other).cost() > report.metrics(report.reference_set).cost()
     assert report.metrics(other).parameter_set.values == {"V": 20000.0}
     # only the sets of the report are kept
-    assert len(report._res_data) == len(report._points) == 1
+    assert len(report._metrics) == len(report._points) == 1
+    assert report._res_data == {}
     assert report.points(report.reference_set).IPRED.iloc[0] == prediction
 
 
