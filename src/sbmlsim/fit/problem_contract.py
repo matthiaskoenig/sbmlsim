@@ -69,7 +69,7 @@ def group_customs(problem: OptimizationProblem) -> list[dict[str, Observable]]:
     read have an id in the document: an id which two experiments of the
     problem define differently is `<id>__<group>` in every group which reads
     it (with more `_` where the name is an id of an observable of the problem
-    already), so the host answers every group with the function of its own
+    or of an entity of one of its models already), so the host answers every group with the function of its own
     experiment, as sbmlsim 0.57 evaluated every group with its own
     observables, and a `Formula` of the group which reads such an observable
     reads it by that id; every other observable keeps its id. Computed once
@@ -106,6 +106,10 @@ def group_customs(problem: OptimizationProblem) -> list[dict[str, Observable]]:
         for experiment in runner.experiments.values()
         for oid in getattr(experiment, "_observables", {})
     }
+    # the entities of the models, whose ids a selection reads
+    for model in models_of(problem):
+        symbols = model.symbols
+        taken |= {*symbols.parameters, *symbols.compartments, *symbols.species}
     result: list[dict[str, Observable]] = []
     for g, needed in enumerate(needed_of):
         renamed: dict[str, str] = {}

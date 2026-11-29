@@ -7,6 +7,7 @@ problem the engine does not fit is refused when it is initialized, and the
 derived values of the hybridizations are answered by the host.
 """
 
+import dataclasses
 import pickle
 from pathlib import Path
 from typing import Any, override
@@ -268,6 +269,24 @@ def test_two_experiments_define_a_custom_observable_of_one_id_alike_or_not(
     predictions = problem.predictions(np.array([10.0]), problem.indices())
     single, doubled = (predictions[k] for k in problem.indices())
     np.testing.assert_allclose(doubled, 2.0 * single, rtol=1e-12)
+
+
+def test_a_renamed_custom_observable_takes_no_name_of_an_entity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A renamed `peak` skips the name of an entity of a model, e.g. a parameter `peak__1`."""
+    problem = _peaks(tmp_path, ["fm_peak"])
+    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+    for model in {id(m): m for m in problem.models}.values():
+        symbols = model.symbols
+        taken = dataclasses.replace(
+            symbols,
+            parameters=type(symbols.parameters)([*symbols.parameters, "peak__1"]),
+        )
+        monkeypatch.setattr(model, "symbols", taken)
+    problem.__dict__.pop("_group_customs", None)
+    ids = [m["y"]["id"] for m in fit_problem(problem)["mappings"]]
+    assert ids == ["peak__0_", "peak__1_"]
 
 
 def test_a_formula_reads_a_renamed_custom_observable_by_its_new_id(
