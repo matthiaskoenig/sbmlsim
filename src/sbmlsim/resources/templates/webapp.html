@@ -52,7 +52,9 @@ main > h1 {
 sbmlsim-app, sbmlsim-panel {
   --sbmlsim-bg: var(--page-bg);
 }
-footer {
+/* the footer of a page of panels, below the grid; the app takes the footer of the page into its
+   own column (its slot `footer`), which draws it in the soft text of its provenance footer */
+main > footer {
   margin: 16px 16px 0;
   padding-top: 16px;
   border-top: 1px solid var(--page-rule);
@@ -61,6 +63,7 @@ footer {
   line-height: 1.5;
 }
 footer p { margin: 0 0 8px; }
+sbmlsim-app > footer p:last-child { margin-bottom: 0; }
 /* the licenses of the components, which the app shows in its information view and a page of
    panels in its footer: the notices are the plain text of a NOTICE file, folded away until a
    reader opens them */
@@ -88,12 +91,19 @@ a { color: inherit; }
 </style>
 </head>
 <body>
+{% set about %}
+<p>Every simulation runs in this browser: the model is compiled to WebAssembly by <a href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a> {{ versions['sbmlsim-core'] }} and simulated in a pool of Web Workers, the panels are drawn by <a href="https://matthiaskoenig.github.io/sbmlsim-web/">sbmlsim-web</a> {{ versions['sbmlsim-web'] }}, and the page was written by <a href="https://matthiaskoenig.github.io/sbmlsim/">sbmlsim</a> {{ versions['sbmlsim'] }}. It is one file, which needs no server and no network.</p>
+<p>A research tool, provided as is and without warranty of any kind. It is not fit for any clinical application and does not diagnose, treat or inform dosing decisions.</p>
+{% endset %}
 <main{% if has_app %} class="app"{% endif %}>
 {% if has_app %}
 <sbmlsim-app endpoint="local:{{ model }}" model="{{ model }}">
 <div slot="licenses" class="licenses">
 {% include "webapp_licenses.html" %}
 </div>
+<footer slot="footer">
+{{ about }}
+</footer>
 </sbmlsim-app>
 {% else %}
 <h1>{{ title }}</h1>
@@ -102,16 +112,13 @@ a { color: inherit; }
 <sbmlsim-panel endpoint="local:{{ model }}" model="{{ model }}" panel="{{ panel }}" auto></sbmlsim-panel>
 {% endfor %}
 </div>
-{% endif %}
 <footer>
-<p>Every simulation runs in this browser: the model is compiled to WebAssembly by <a href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a> {{ versions['sbmlsim-core'] }} and simulated in a pool of Web Workers, the panels are drawn by <a href="https://matthiaskoenig.github.io/sbmlsim-web/">sbmlsim-web</a> {{ versions['sbmlsim-web'] }}, and the page was written by <a href="https://matthiaskoenig.github.io/sbmlsim/">sbmlsim</a> {{ versions['sbmlsim'] }}. It is one file, which needs no server and no network.</p>
-<p>A research tool, provided as is and without warranty of any kind. It is not fit for any clinical application and does not diagnose, treat or inform dosing decisions.</p>
-{% if not has_app %}
+{{ about }}
 <div class="licenses">
 {% include "webapp_licenses.html" %}
 </div>
-{% endif %}
 </footer>
+{% endif %}
 </main>
 <script>{{ web_script | safe }}</script>
 <script>{{ core_script | safe }}</script>

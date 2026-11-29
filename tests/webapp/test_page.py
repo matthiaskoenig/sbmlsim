@@ -129,7 +129,7 @@ def test_the_licenses_of_an_app_are_in_its_information(app: Path) -> None:
     # licenses of the model and not in a footer of their own
     assert '<div slot="licenses" class="licenses">' in text
     assert text.index('<div slot="licenses"') < text.index("</sbmlsim-app>")
-    assert "<footer>" in text and text.index("</sbmlsim-app>") < text.index("<footer>")
+    assert "<footer>" not in text
     # and they are the plain text of a NOTICE file: no markdown is left of the document
     notices = text.split('<div slot="licenses"')[1].split("</div>")[0]
     assert "Third-party notices\n===================" in notices
@@ -137,11 +137,27 @@ def test_the_licenses_of_an_app_are_in_its_information(app: Path) -> None:
     assert "|---" not in notices
 
 
+def test_the_footer_of_an_app_is_in_its_column(app: Path) -> None:
+    text = app.read_text(encoding="utf-8")
+    # the app draws what the page slots into `footer` as the last item of its own column, so
+    # the footer of the page has the width and the left edge of the app on every page of it
+    assert text.count('<footer slot="footer">') == 1
+    start = text.index('<footer slot="footer">')
+    assert text.index("<sbmlsim-app ") < start < text.index("</sbmlsim-app>")
+    footer = text[start : text.index("</footer>", start)]
+    assert "Every simulation runs in this browser" in footer
+    assert "A research tool, provided as is" in footer
+    # the page styles only the footer of a page of panels, which is its own; the slotted one
+    # takes the typography of the app
+    assert "main > footer {" in text
+
+
 def test_the_licenses_of_a_page_of_panels_are_in_its_footer() -> None:
     page = _template().render(has_app=False, panels=["p"], third_party="# Notices")
     footer = page.split("<footer>")[1]
     assert '<div class="licenses">' in footer
     assert "Notices" in footer
+    assert "A research tool, provided as is" in footer
     assert "slot=" not in page
 
 
