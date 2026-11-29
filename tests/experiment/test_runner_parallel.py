@@ -412,19 +412,80 @@ class Threads(Scanned):
     def run(self, *args: Any, **kwargs: Any) -> ExperimentResult:
         result = super().run(*args, **kwargs)
         simulator = args[0] if args else kwargs["simulator"]
-        busy, threaded = parallel._BUSY, parallel._THREADED
+        # the share and the counts it was computed from in one read: the
+        # other worker may end its task between two reads (sbmlsim#731)
+        share = parallel.worker_share()
         (kwargs["output_path"] / "threads.json").write_text(
             json.dumps(
                 {
-                    "threads": core_threads(simulator.n_workers, 100),
-                    "busy": None if busy is None else busy.value,
-                    "threaded": None if threaded is None else threaded.value,
-                    "cores": parallel.worker_cores(),
+                    "n_workers": simulator.n_workers,
+                    "shares_cpus": parallel.shares_cpus(),
+                    **dataclasses.asdict(share),
                 }
             ),
             encoding="utf-8",
         )
         return result
+
+
+class _Shifting:
+    """A shared counter whose value another worker changes after every read."""
+
+    def __init__(self, value: int, step: int) -> None:
+        self._value = value
+        self.step = step
+        self.reads = 0
+
+    @property
+    def value(self) -> int:
+        value = self._value
+        self._value += self.step
+        self.reads += 1
+        return value
+
+
+def test_a_share_keeps_the_counts_it_was_computed_from(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The counts of a share are the ones read for it, not read again (sbmlsim#731).
+
+    The other worker of a pool may end its task between two reads of the
+    counters: a test which read the busy workers and then the cores of the
+    worker compared the cores of one busy worker with the count of two.
+    """
+    busy, threaded = _Shifting(2, -1), _Shifting(0, 0)
+    monkeypatch.setattr(parallel, "in_worker", lambda: True)
+    monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
+    monkeypatch.setattr(parallel, "_POOL_SIZE", 2)
+    monkeypatch.setattr(parallel, "_BUSY", busy)
+    monkeypatch.setattr(parallel, "_THREADED", threaded)
+
+    # two reads see two states of the pool
+    assert busy.value == 2
+    assert parallel.worker_cores() == 20
+
+    busy._value = 2
+    busy.reads = threaded.reads = 0
+    share = parallel.worker_share()
+    assert (busy.reads, threaded.reads) == (1, 1)
+    # this worker runs threads, the other one in python one CPU
+    assert share == parallel.Share(cpus=20, size=2, busy=2, threaded=1, cores=19)
+
+
+def test_the_share_of_a_process_out_of_a_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A process of no pool has every CPU, a worker of no pool of ours one."""
+    monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 20)
+    monkeypatch.setattr(parallel, "_POOL_SIZE", None)
+    monkeypatch.setattr(parallel, "_BESIDE", None)
+    monkeypatch.setattr(parallel, "in_worker", lambda: False)
+    assert parallel.worker_share() == parallel.Share(20, None, 0, 0, 20)
+    monkeypatch.setattr(parallel, "in_worker", lambda: True)
+    assert parallel.worker_share() == parallel.Share(20, None, 0, 0, 1)
+    monkeypatch.setattr(parallel, "_POOL_SIZE", 7)
+    monkeypatch.setattr(parallel, "_BUSY", _Shifting(0, 0))
+    assert parallel.worker_share() == parallel.Share(20, 7, 0, 0, 2)
 
 
 def test_a_worker_runs_the_scans_of_the_engine_core_on_its_share(
@@ -443,14 +504,18 @@ def test_a_worker_runs_the_scans_of_the_engine_core_on_its_share(
     record = json.loads(
         (tmp_path / "Threads" / "threads.json").read_text(encoding="utf-8")
     )
+    # the simulator of the worker has the workers of the run and takes the
+    # share of the worker of the CPUs
+    assert record["n_workers"] == 4
+    assert record["shares_cpus"]
+    assert record["size"] == 2
+    assert record["cpus"] == parallel.cgroup.available_cpus()
     assert record["busy"] >= 1
-    assert record["threads"] == min(4, record["cores"])
-    cpus = parallel.cgroup.available_cpus()
     # the worker runs threads, the other busy workers without threads one
     # CPU each
-    threaded = record["threaded"] + 1
-    single = max(0, record["busy"] - threaded)
-    assert record["cores"] == max(1, (cpus - single) // threaded)
+    assert record["threaded"] >= 1
+    single = max(0, record["busy"] - record["threaded"])
+    assert record["cores"] == max(1, (record["cpus"] - single) // record["threaded"])
 
 
 def test_an_experiment_of_a_scan_which_fills_the_machine_runs_here(
