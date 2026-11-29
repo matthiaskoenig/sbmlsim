@@ -38,10 +38,17 @@ given by `--core`:
   of a `Custom` observable, values per simulation and the points of a
   dimension.
 
-`--check` writes the oracles into a temporary tree and compares them with the
-files of `--core` by their bytes. The files end with a newline; a double is
-written as the shortest text which reads back as itself, `NaN` as `null` and
-an infinity as `"inf"`/`"-inf"`.
+`--check` writes the oracles of the current code into a temporary tree and
+compares them with the files of `--core` by meaning, the rules of
+`tests/data/fit_fixtures/README.md` (`compare`): the python of sbmlsim 0.57
+which wrote them no longer exists, every analysis runs in sbmlsim-core, whose
+numbers agree with the ones of 0.57 within those rules and not by their bits.
+The predictive checks and the analyses of the cases by the rule of the
+analyses, the curves by the rule of the residuals, and every profile from a
+moved parameter set within the envelope of the recorded ones, widened by
+`1e-3` of the field (the ridge of `hctz_pk`). The files end with a newline; a
+double is written as the shortest text which reads back as itself, `NaN` as
+`null` and an infinity as `"inf"`/`"-inf"`.
 """
 
 import argparse
@@ -215,6 +222,13 @@ CHECKS: tuple[dict[str, Any], ...] = (
         "vectors": [1.0],
         "variability": {"factors": {"V": 0.25}},
         "options": {"n_subjects": 16, "groups": 30, "seed": 9, "design": "random"},
+    },
+    {
+        "name": "hctz_doses",
+        "case": "hctz_pk",
+        "vectors": [1.0],
+        "variability": {"factors": {"PODOSE_hctz": 0.3, "IVDOSE_hctz": 0.2}},
+        "options": {"n_subjects": 12, "groups": 40, "seed": 5, "design": "lhs"},
     },
 )
 
@@ -473,6 +487,52 @@ ORACLES: dict[str, Any] = {
 }
 
 
+def compare(path: str, got: Any, want: Any) -> list[str]:
+    """List where an oracle of the current code differs from the recorded one.
+
+    See the module: the rules of the fit fixtures, the envelope of the moved
+    profiles of the ridge of `hctz_pk`.
+    """
+    sys.path.insert(0, str(ROOT))
+    from scripts import fit_fixtures
+    from tests.native import GLIBC
+
+    rules = fit_fixtures._rules(GLIBC)
+    if path.endswith("hctz_pk_profile_nudged.json"):
+        return _compare_nudged(got, want, path)
+    rule = rules["native"] if path.endswith("curves.json") else rules["analyses"]
+    return fit_fixtures.differences(got, want, rule, path)
+
+
+def _compare_nudged(got: Any, want: Any, path: str) -> list[str]:
+    """Compare the moved profiles with the envelope of the recorded ones."""
+    from scripts.fit_fixtures import FIT_X_RTOL
+
+    found: list[str] = []
+    for key in ("format", "pids", "parameter_set"):
+        if got[key] != want[key]:
+            found.append(f"{path}.{key}: {got[key]!r} != {want[key]!r}")
+    if len(got["runs"]) != len(want["runs"]):
+        return [*found, f"{path}.runs: other length"]
+    for key in ("values", "costs", "paths"):
+        recorded = np.stack([np.asarray(run[key], dtype=float) for run in want["runs"]])
+        scale = float(np.nanmax(np.abs(recorded)))
+        low = np.min(recorded, axis=0) - FIT_X_RTOL * scale
+        high = np.max(recorded, axis=0) + FIT_X_RTOL * scale
+        for n, run in enumerate(got["runs"]):
+            ours = np.asarray(run[key], dtype=float)
+            if ours.shape != low.shape:
+                found.append(f"{path}.runs[{n}].{key}: another shape")
+                continue
+            for index in np.argwhere((ours < low) | (ours > high))[:4]:
+                at = tuple(int(i) for i in index)
+                found.append(
+                    f"{path}.runs[{n}].{key}{list(at)}: {ours[at]} outside "
+                    f"[{low[at]}, {high[at]}]"
+                )
+    return found
+
+
 def main() -> int:
     """Write the oracles into the tree of sbmlsim-core, or compare them with it."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -501,16 +561,22 @@ def main() -> int:
         return 0
     import tempfile
 
-    differ = []
+    differ: list[str] = []
     with tempfile.TemporaryDirectory() as directory:
         for path, oracle in chosen.items():
             fresh = Path(directory) / path
             write(fresh, oracle())
             committed = core / path
-            if not committed.exists() or committed.read_bytes() != fresh.read_bytes():
-                differ.append(path)
-    for path in differ:
-        print(f"{path}: differs from the oracle of the current code")
+            if not committed.exists():
+                differ.append(f"{path}: no oracle")
+                continue
+            differ += compare(
+                path,
+                json.loads(fresh.read_text(encoding="utf-8")),
+                json.loads(committed.read_text(encoding="utf-8")),
+            )
+    for line in differ:
+        print(line)
     return 1 if differ else 0
 
 

@@ -19,7 +19,7 @@ the oracle of the tests of sbmlsim-core, into the tree given by `--core`:
   seeds, also with a lower bound of zero (`min_bound`), an infinite bound and
   a parameter on the linear scale;
 - `crates/fitproblem/tests/data/hctz_pk_second_start.json`: the runs of
-  `scipy.optimize.least_squares` of the fits `lsq_linear` and `lsq_soft_l1` of
+  `scipy.optimize.least_squares` of the fits `lsq_linear`, `lsq_soft_l1` and `lsq_arctan` of
   the fixture `hctz_pk` from the second start of the seed 1234, moved by the
   relative offsets `NUDGES` (`start * (1 + offset)`), their costs, statuses and
   optima: where a run of that start ends depends on the noise of its steps,
@@ -345,6 +345,7 @@ NUDGES: tuple[float, ...] = (
 SECOND_START_FITS: tuple[tuple[str, str, dict[str, Any]], ...] = (
     ("lsq_linear", "LINEAR", {}),
     ("lsq_soft_l1", "SOFT_L1", {"x_scale": "jac"}),
+    ("lsq_arctan", "ARCTAN", {"x_scale": [0.5, 1.0, 2.0]}),
 )
 
 

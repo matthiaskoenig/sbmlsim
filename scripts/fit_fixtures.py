@@ -233,6 +233,39 @@ def _hctz(subset: str) -> Callable[[Path], Any]:
     return build
 
 
+def _versioned(path: Path) -> tuple[OptimizationProblem, FitSettings]:
+    """The HCTZ fit of the PK data with the dissolution rate in two versions.
+
+    `Ka_dis_hctz_po` writes `Ka_dis_hctz` in the simulations of the oral data
+    and `Ka_dis_hctz_iv` in the ones of the intravenous data, a parameter for
+    a part of the data each (`FitParameter.mappings`).
+    """
+    from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS, FIT_SETTINGS
+    from examples.hctz_fitting.fitting.parameters import PARAMETERS_BY_ROUTE
+
+    parameters = [
+        *PARAMETERS_BY_ROUTE,
+        FitParameter(
+            pid="Ka_dis_hctz_iv",
+            start_value=0.35,
+            lower_bound=0.01,
+            upper_bound=10.0,
+            unit="1/hr",
+            target="Ka_dis_hctz",
+            mappings=is_intravenous,
+        ),
+    ]
+    definition = replace(FIT_DEFINITIONS["PK"], parameters=parameters)
+    return definition.problem(opid="gap_parameter_versions"), FIT_SETTINGS
+
+
+def is_intravenous(key: str, fit_mapping: Any) -> bool:
+    """Select the intravenous data, the version `Ka_dis_hctz_iv`."""
+    from examples.hctz_fitting.experiments.metadata import Route
+
+    return fit_mapping.metadata.route == Route.IV
+
+
 def _toy(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
@@ -734,6 +767,13 @@ CASES: Final[tuple[Case, ...]] = (
         # one fit end at Ka 1.10 and 0.35 with the same product), so where a
         # run ends on that ridge depends on the steps of the optimizer
         fit_x=False,
+    ),
+    Case(
+        "gap_parameter_versions",
+        "the HCTZ fit of the PK data with the dissolution rate of the tablets in a "
+        "version of the oral and one of the intravenous data, parameters which write "
+        "their target in the simulations of a part of the data",
+        _versioned,
     ),
     Case(
         "hctz_iv",
@@ -1245,6 +1285,12 @@ def _fit_section(
                     ),
                     "x": jsonable(np.asarray(result.x, dtype=float)),
                     "cost": jsonable(float(result.cost)),
+                    # the cost at the start, which a run of a ridge does not end above
+                    "start_cost": None
+                    if start is None
+                    else jsonable(
+                        float(problem.cost_least_square(problem.to_scale(start)))
+                    ),
                     "nfev": jsonable(result.get("nfev")),
                     "status": jsonable(result.get("status")),
                     "success": jsonable(result.get("success")),
@@ -1599,10 +1645,15 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
         found += _compare_problem(got["problem"], want["problem"], rules, want["case"])
     if got["fits"] is not None:
         case = next((c for c in CASES if c.name == want["case"]), None)
-        compare_x = case is None or case.fit_x
-        found += _compare_fits(got["fits"], want["fits"], rules, compare_x)
+        if case is not None and not case.fit_x:
+            found += _compare_ridge_fits(got["fits"], want["fits"], rules)
+        else:
+            compare_x = case is None or case.fit_x
+            found += _compare_fits(got["fits"], want["fits"], rules, compare_x)
     if got["analyses"] is not None:
-        found += _compare_analyses(got["analyses"], want["analyses"], rules)
+        case = next((c for c in CASES if c.name == want["case"]), None)
+        ridge = case is not None and not case.fit_x
+        found += _compare_analyses(got["analyses"], want["analyses"], rules, ridge)
     return found
 
 
@@ -1630,12 +1681,12 @@ def _compare_problem(
                 found.append("problem.points: other length")
                 continue
             for k, (ours, theirs) in enumerate(zip(got[key], want[key], strict=True)):
-                found += _compare_point(
-                    _without_underflow(case, ours, theirs),
-                    theirs,
-                    rules,
-                    f"problem.points[{k}]",
+                at = f"problem.points[{k}]"
+                ours, underflow = _compare_underflow(
+                    case, want["problem"], ours, theirs, at
                 )
+                found += underflow
+                found += _compare_point(ours, theirs, rules, at)
         elif key == "evaluation":
             found += differences(got[key], want[key], rules["native"], f"problem.{key}")
         elif key == "problem":
@@ -1646,19 +1697,13 @@ def _compare_problem(
                 f"problem.{key}",
             )
         elif key == "gaps":
-            if got[key] == want[key]:
-                continue
-            # sbmlsim-core refuses in the words of 0.57: every gap it names is
-            # one the record has
-            recorded = [(g["code"], g["message"]) for g in want[key]]
-            named = [(g["code"], g["message"]) for g in got[key]]
-            if not named:
-                found.append("problem.gaps: none named")
-            found += [
-                f"problem.gaps: {gap} is not recorded"
-                for gap in named
-                if gap not in recorded
-            ]
+            # sbmlsim-core refuses in the words of 0.57: the gaps it names are
+            # the ones of the record, by their codes and their messages, a gap
+            # 0.57 named once per group of a problem named once
+            recorded = sorted({(g["code"], g["message"]) for g in want[key]})
+            named = sorted({(g["code"], g["message"]) for g in got[key]})
+            if named != recorded:
+                found.append(f"problem.gaps: {named} are not the recorded {recorded}")
         elif want[key] is None:
             # the request, the residual layout and the models of the fit of a
             # problem 0.57 fitted in python
@@ -1774,37 +1819,100 @@ def _without_newer_fields(case: str, got: Any, want: Any) -> Any:
     return {**got, "parameters": stripped}
 
 
-#: the records whose prior rows are the penalty of a density which underflowed
-#: in scipy, where sbmlsim-core scores the prior: the prior of
-#: `gap_objective_prior_unit` at the recorded points is a score of 43.5, whose
-#: density scipy gives as zero, which 0.57 scored with the penalty `1e3`
-#: (`LIKELIHOOD_FAILURE_RESIDUAL`). For these records only, a recorded prior row
-#: of that penalty takes the row of the current code and the cost of the point
-#: is not compared; nothing else of the point is.
+#: the records of a prior whose density underflows in scipy at the recorded
+#: points, which 0.57 scored with the penalty `PRIOR_PENALTY`: for these
+#: records only, a residual which the record has as the penalty is compared
+#: with the closed form of the log density of its prior (a normal prior
+#: truncated at the bounds, `_normal_prior_row`), within `PRIOR_RTOL`, and
+#: the cost of the point with the recorded cost corrected by that row; every
+#: other residual by the rule of its field
 PRIOR_UNDERFLOW_EXEMPT: Final = {
     "gap_objective_prior_unit": "the density of its prior at the recorded points "
-    "underflows in scipy, which 0.57 scored with the penalty 1e3",
+    "(a normal prior of the mean 1.3 and the standard deviation 0.2 at 10, a "
+    "score of 43.5) underflows in scipy, `exp(-946)`, which 0.57 scored with the "
+    "penalty 1e3",
 }
 
 #: the residual of a prior whose density is zero in 0.57, see
 #: `PRIOR_UNDERFLOW_EXEMPT`
 PRIOR_PENALTY: Final = 1e3
 
+#: the relative tolerance of the closed form of a prior row and of the cost
+#: corrected by it, two orders of the same operations
+PRIOR_RTOL: Final = 1e-12
 
-def _without_underflow(case: str, got: Any, want: Any) -> Any:
-    """Get a point of a record of `PRIOR_UNDERFLOW_EXEMPT` without the underflow.
 
-    Every residual the record has as the penalty of a zero density takes the
-    one of the current code and the cost is the recorded one; the point of any
-    other record is compared as it is.
+def _normal_prior_row(document: Mapping[str, Any], index: int, value: float) -> float:
+    """Get the residual of the normal prior of a parameter in closed form.
+
+    `sqrt(c - 2 log p)` of the density of the normal prior truncated at the
+    bounds of the parameter, with the offset `c` of the largest log density,
+    at the mean, which sbmlsim-core evaluates in closed form.
+    """
+    parameter = document["parameters"][index]
+    prior = parameter["prior"]
+    if prior["distribution"] != "normal":
+        raise ValueError(f"no closed form of the prior {prior}")
+    mu, sigma = (float(v) for v in prior["parameters"])
+    lower, upper = float(parameter["lower"]), float(parameter["upper"])
+
+    def cdf(v: float) -> float:
+        return 0.5 * math.erfc(-(v - mu) / (sigma * math.sqrt(2.0)))
+
+    mass = cdf(upper) - cdf(lower)
+
+    def log_density(v: float) -> float:
+        z = (v - mu) / sigma
+        return (
+            -0.5 * z * z
+            - math.log(sigma)
+            - 0.5 * math.log(2.0 * math.pi)
+            - math.log(mass)
+        )
+
+    offset = 2.0 * max(log_density(mu), 0.0) + 1.0
+    return math.sqrt(offset - 2.0 * log_density(value))
+
+
+def _compare_underflow(
+    case: str, document: Mapping[str, Any], got: Any, want: Any, path: str
+) -> tuple[Any, list[str]]:
+    """Compare the rows of a prior which underflowed in 0.57, see `PRIOR_UNDERFLOW_EXEMPT`.
+
+    Returns:
+        The point of the current code with every such row and its cost the
+        recorded ones, which the rules of the other fields compare, and the
+        differences of the rows and of the cost from their closed form.
     """
     if case not in PRIOR_UNDERFLOW_EXEMPT or not isinstance(got, Mapping):
-        return got
+        return got, []
+    found: list[str] = []
     residuals = list(got["residuals"])
+    n_priors = sum(1 for p in document["parameters"] if p.get("prior"))
+    first = len(want["residuals"]) - n_priors
+    corrected = float(want["cost"])
     for k, value in enumerate(want["residuals"]):
-        if number(value) == PRIOR_PENALTY and k < len(residuals):
-            residuals[k] = value
-    return {**got, "residuals": residuals, "cost": want["cost"]}
+        if number(value) != PRIOR_PENALTY or k < first:
+            continue
+        index = [i for i, p in enumerate(document["parameters"]) if p.get("prior")][
+            k - first
+        ]
+        x = float(want["x"][index])
+        closed = _normal_prior_row(document, index, x)
+        ours = float(residuals[k])
+        if abs(ours - closed) > PRIOR_RTOL * closed:
+            found.append(
+                f"{path}.residuals[{k}]: the prior row {ours} is not the closed form {closed}"
+            )
+        corrected += 0.5 * closed * closed - 0.5 * PRIOR_PENALTY * PRIOR_PENALTY
+        residuals[k] = value
+    cost = float(got["cost"])
+    if abs(cost - corrected) > PRIOR_RTOL * abs(corrected):
+        found.append(
+            f"{path}.cost: {cost} is not the recorded cost corrected by the closed "
+            f"form of its prior rows, {corrected}"
+        )
+    return {**got, "residuals": residuals, "cost": want["cost"]}, found
 
 
 def _compare_point(
@@ -1864,11 +1972,162 @@ def _compare_fits(
     return found
 
 
-def _compare_analyses(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
+#: the oracles of the ridge of `hctz_pk`, copies of the ones of sbmlsim-core
+#: (`crates/fitproblem/tests/data/hctz_pk_second_start.json` and
+#: `testdata/fit/analyses/hctz_pk_profile_nudged.json`): scipy's runs of the
+#: second start of `lsq_linear` and `lsq_soft_l1` and the profiles of
+#: `KI__HCTZEX_k` from the start and the parameter set moved by small offsets
+RIDGE_DIR: Final = FIXTURES / "ridge"
+
+
+def ridge_tolerance(fits: Sequence[Mapping[str, Any]]) -> float:
+    """Get the tolerance of a cost on the ridge of a record, see the README.
+
+    Twice the largest relative spread of the costs of the two runs of one
+    recorded fit which both end on the ridge (a spread below one percent).
+    """
+    spreads = []
+    for fit in fits:
+        costs = [float(run["cost"]) for run in fit["runs"]]
+        if len(costs) != 2:
+            continue
+        spread = abs(costs[0] - costs[1]) / min(costs)
+        if spread < 1e-2:
+            spreads.append(spread)
+    if not spreads:
+        raise ValueError("no fit of the record has two runs on its ridge")
+    return 2.0 * max(spreads)
+
+
+def _compare_ridge_fits(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
+    """Compare the seeded fits of a record whose cost has a ridge, see the README.
+
+    The definition, the starts, the seeds and the arguments of every run as in
+    `_compare_fits`; every run converged (or stopped as its recorded run did,
+    at the `maxiter` of its arguments) and ends no higher than its start;
+    the best run of every fit within the tolerance of the ridge of the
+    recorded best; a run within that tolerance of its recorded run, or, a run
+    which ends elsewhere, within the costs of scipy's runs from its start moved
+    by small offsets (`RIDGE_DIR`), widened by the tolerance.
+    """
+    if want is None or len(got) != len(want):
+        return ["fits: other fits"]
+    tolerance = ridge_tolerance(want)
+    nudged = json.loads(
+        (RIDGE_DIR / "hctz_pk_second_start.json").read_text(encoding="utf-8")
+    )
+    moved = {
+        fit["name"]: (fit["start"], [float(run["cost"]) for run in fit["runs"]])
+        for fit in nudged["fits"]
+    }
+    found: list[str] = []
+    for fit, (ours, theirs) in enumerate(zip(got, want, strict=True)):
+        path = f"fits[{fit}]"
+        for key in ("name", "algorithm", "size", "seed", "settings"):
+            found += differences(
+                ours[key], theirs[key], rules["plain"], f"{path}.{key}"
+            )
+        if len(ours["runs"]) != len(theirs["runs"]):
+            found.append(f"{path}.runs: other length")
+            continue
+        costs = [float(run["cost"]) for run in ours["runs"]]
+        recorded = [float(run["cost"]) for run in theirs["runs"]]
+        if abs(min(costs) - min(recorded)) > tolerance * min(recorded):
+            found.append(
+                f"{path}: the best cost {min(costs)} is not within {tolerance:.3g} "
+                f"of the recorded {min(recorded)}"
+            )
+        for k, (a, b) in enumerate(zip(ours["runs"], theirs["runs"], strict=True)):
+            at = f"{path}.runs[{k}]"
+            for key in ("start", "seed", "arguments"):
+                found += differences(a[key], b[key], rules["plain"], f"{at}.{key}")
+            cost = float(a["cost"])
+            # converged, or stopped where its recorded run stopped, e.g. at the
+            # `maxiter` of a differential evolution which its arguments give
+            stopped_alike = not b["success"] and a["message"] == b["message"]
+            if not a["success"] and not stopped_alike:
+                found.append(f"{at}: did not converge, {a['message']}")
+            if a.get("start_cost") is not None and cost > float(a["start_cost"]):
+                found.append(
+                    f"{at}: the cost {cost} is above its start {a['start_cost']}"
+                )
+            want_cost = float(b["cost"])
+            if abs(cost - want_cost) <= tolerance * want_cost:
+                continue
+            start, scipy = moved.get(ours["name"], (None, []))
+            if start != b["start"] or not scipy:
+                found.append(
+                    f"{at}: the cost {cost} is not within {tolerance:.3g} of the "
+                    f"recorded {want_cost}, and the record has no moved runs of its start"
+                )
+                continue
+            low, high = min(scipy), max(scipy)
+            if not low * (1.0 - tolerance) <= cost <= high * (1.0 + tolerance):
+                found.append(
+                    f"{at}: the cost {cost} is outside the costs of scipy's moved "
+                    f"runs [{low}, {high}] widened by {tolerance:.3g}"
+                )
+    return found
+
+
+def _compare_ridge_profile(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[str]:
+    """Compare the profile of a record whose cost has a ridge, see the README.
+
+    The walked profile (`values`, `costs`, `paths`) of every parameter within
+    the envelope of the profiles from the parameter set moved by small offsets
+    (`RIDGE_DIR`), point for point, widened by `FIT_X_RTOL` of the field; the
+    other fields by the rule of a profile.
+    """
+    nudged = json.loads(
+        (RIDGE_DIR / "hctz_pk_profile_nudged.json").read_text(encoding="utf-8")
+    )
+    walked = ("values", "costs", "paths")
+    found: list[str] = []
+    profiles = got["result"]["profiles"]
+    for pid, profile in profiles.items():
+        at = f"analyses.profile.result.profiles.{pid}"
+        for key in walked:
+            runs = [np.asarray(run[key], dtype=float) for run in nudged["runs"]]
+            ours = np.asarray(profile[key], dtype=float)
+            if any(run.shape != ours.shape for run in runs):
+                found.append(f"{at}.{key}: another shape than the moved profiles")
+                continue
+            stacked = np.stack(runs)
+            scale = float(np.nanmax(np.abs(stacked)))
+            low = np.min(stacked, axis=0) - FIT_X_RTOL * scale
+            high = np.max(stacked, axis=0) + FIT_X_RTOL * scale
+            outside = np.argwhere((ours < low) | (ours > high))
+            for index in outside[:8]:
+                position = tuple(int(i) for i in index)
+                found.append(
+                    f"{at}.{key}{list(position)}: {ours[position]} outside "
+                    f"[{low[position]}, {high[position]}]"
+                )
+    rest_got = _without_walked(got, walked)
+    rest_want = _without_walked(want, walked)
+    found += differences(rest_got, rest_want, rules["profile"], "analyses.profile")
+    return found
+
+
+def _without_walked(section: Any, walked: Sequence[str]) -> Any:
+    """Get a section of a profile without the walked profiles."""
+    copied = json.loads(json.dumps(section))
+    for profile in copied["result"]["profiles"].values():
+        for key in walked:
+            profile.pop(key, None)
+    return copied
+
+
+def _compare_analyses(
+    got: Any, want: Any, rules: Mapping[str, Rule], ridge: bool = False
+) -> list[str]:
     if want is None or list(got) != list(want):
         return ["analyses: other keys"]
     found: list[str] = []
     for key in got:
+        if key == "profile" and ridge:
+            found += _compare_ridge_profile(got[key], want[key], rules)
+            continue
         rule = rules["profile"] if key == "profile" else rules["analyses"]
         if key == "metrics":
             for table in got[key]:

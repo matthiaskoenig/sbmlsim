@@ -102,31 +102,8 @@ def test_the_problem_of_a_case_is_the_record(name: str) -> None:
     _check(got, name)
 
 
-#: the cases whose seeded fits in python leave the record: the fits of
-#: `hctz_pk` end on a ridge of the cost, and the residuals of sbmlsim-core
-#: differ from the ones of the record in the last bit (58 of the 186 residuals
-#: of its first point by one unit in the last place), which the steps of the
-#: optimizer along the ridge amplify into other optima and another profile
-RIDGE = {"hctz_pk"}
-
-
 @pytest.mark.slow
-@pytest.mark.parametrize(
-    "name",
-    [
-        pytest.param(
-            name,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="a fit on a ridge of the cost amplifies the last bit of "
-                "the residuals, see RIDGE",
-            ),
-        )
-        if name in RIDGE
-        else name
-        for name in SLOW
-    ],
-)
+@pytest.mark.parametrize("name", SLOW)
 def test_the_fits_and_the_analyses_of_a_case_are_the_record(name: str) -> None:
     """The seeded optimizations within the tolerance of the optimizer, the analyses."""
     pytest.importorskip("sbmlsim_core")
@@ -220,10 +197,13 @@ def test_the_exemption_does_not_apply_to_another_record() -> None:
     assert fit_fixtures.compare(_with_own_scale(record, 1, False), record)
 
 
-def test_the_underflow_exemption_takes_the_prior_rows_of_its_record_only() -> None:
-    """A prior row of the penalty of 0.57 takes the score of sbmlsim-core, nothing else."""
+def test_the_underflow_exemption_compares_the_prior_rows_with_their_closed_form() -> (
+    None
+):
+    """A prior row of the penalty of 0.57 is compared with its closed form, and its cost too."""
     (name,) = fit_fixtures.PRIOR_UNDERFLOW_EXEMPT
     want = _committed(name)
+    document = want["problem"]["problem"]
     point = want["problem"]["points"][0]
     rows = [
         k
@@ -231,20 +211,34 @@ def test_the_underflow_exemption_takes_the_prior_rows_of_its_record_only() -> No
         if fit_fixtures.number(value) == fit_fixtures.PRIOR_PENALTY
     ]
     assert rows
+    closed = fit_fixtures._normal_prior_row(document, 0, float(point["x"][0]))
+    assert closed == pytest.approx(43.5, abs=0.05)
     scored = json.loads(json.dumps(point))
     for k in rows:
-        scored["residuals"][k] = 43.5
-    scored["cost"] = 1.0
+        scored["residuals"][k] = closed
+    scored["cost"] = (
+        point["cost"] + 0.5 * closed**2 - 0.5 * fit_fixtures.PRIOR_PENALTY**2
+    )
 
-    kept = fit_fixtures._without_underflow(name, scored, point)
+    kept, found = fit_fixtures._compare_underflow(name, document, scored, point, "p")
 
+    assert found == []
     assert kept["residuals"] == point["residuals"]
     assert kept["cost"] == point["cost"]
-    # another residual which moved is still a difference
+    # a prior row or a cost which is not the closed form is a difference
+    wrong = json.loads(json.dumps(scored))
+    wrong["residuals"][rows[0]] = 43.5
+    wrong["cost"] = 1.0
+    _, found = fit_fixtures._compare_underflow(name, document, wrong, point, "p")
+    assert len(found) == 2
+    # another residual which moved is still a difference of the point
     scored["residuals"][0] *= 2.0
-    assert (
-        fit_fixtures._without_underflow(name, scored, point)["residuals"][0]
-        != (point["residuals"][0])
-    )
+    kept, _ = fit_fixtures._compare_underflow(name, document, scored, point, "p")
+    assert kept["residuals"][0] != point["residuals"][0]
     # another record keeps every row
-    assert fit_fixtures._without_underflow("toy_decay", scored, point) is scored
+    assert fit_fixtures._compare_underflow(
+        "toy_decay", document, scored, point, "p"
+    ) == (
+        scored,
+        [],
+    )
