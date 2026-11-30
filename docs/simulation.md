@@ -316,6 +316,8 @@ print(
 25  Aurine_hctz         amount      Vurine      NaN        5.101054e-12     0.051011
 ```
 
+A scale is the largest magnitude over the steps of the integrator, not over a dense grid, so it misses the true peak of a state by the distance of the nearest step: on the HCTZ model `Cve_hctz` is short of its peak by `1.6e-5` relative in sbmlsim-core and by `1.9e-5` in roadrunner, while on a grid of 200001 points the two engines agree on the peak to `1.1e-11`. The scales of sbmlsim 0.60 and later, taken over the steps of the engine core, therefore differ from the ones of sbmlsim 0.59, taken over the steps of roadrunner, by about `1e-5` relative, which moves a scaled tolerance by as much and the integration not at all within its tolerance.
+
 Changing the units of a model, e.g. the drug in nmol, changes the integration only through these tolerances, so scaled tolerances replace a rescaled model, see [#435](https://github.com/matthiaskoenig/sbmlsim/issues/435). Compute the scales once, e.g. from the standard doses of a model, and store them with it, e.g. as the JSON of `AbsoluteTolerance.to_dict` in the settings of the simulator of its project: a simulation must not derive its tolerances from its own scenario. Scales of a standard dose keep the drug accurate to about `1e-7` from a hundredth to a hundred times the dose. COPASI and AMICI have one absolute tolerance and do not scale the states, while sbmlsim-core and roadrunner integrate with this vector, these scales included, see the engines below.
 
 ### The first step after a change
