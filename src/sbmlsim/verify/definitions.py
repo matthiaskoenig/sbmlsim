@@ -51,8 +51,8 @@ def fits(args: argparse.Namespace) -> int:
     status: dict[str, str] = {}
     for key in args.subsets or list(definitions):
         try:
-            # the problems load their models at the level of the project, their
-            # definitions carry it (`Project.load_fit_definitions`)
+            # the problems load their models with the settings of the project,
+            # their definitions carry them (`Project.load_fit_definitions`)
             run_fit(
                 definitions[key],
                 opid=f"smoke_{key}",
