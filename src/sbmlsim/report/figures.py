@@ -150,8 +150,10 @@ def page_spec(spec: Mapping[str, Any], digits: int = PAGE_DIGITS) -> dict[str, A
     value of a column (also of the points inside the ends the spec gives the
     x axis), the points around such an end, and a number whose rounding would
     cross an end or leave the extent of its column, so the limits and the
-    ticks of the figure do not move. Every other element (and a line in the
-    coordinates of the axes) and every other field is kept.
+    ticks of the figure do not move. Every other element and every other
+    field is kept, also a line in the coordinates of the axes and a curve
+    with error bars, whose ends `v ± err` the axes span as well (data points,
+    few numbers).
 
     Args:
         spec: a `figure/1` spec.
@@ -178,6 +180,8 @@ def _page_plot(plot: Mapping[str, Any], digits: int) -> dict[str, Any]:
         if e.get("kind") in _LINE_COLUMNS
         and e.get("x") is not None
         and e.get("coordinates", "data") == "data"
+        and e.get("xerr") is None
+        and e.get("yerr") is None
     }
     if not lines:
         return out

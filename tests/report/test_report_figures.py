@@ -102,6 +102,10 @@ def _lines_chart() -> Chart:
     for k in range(5):
         c = (1.0 + 0.2 * k) * np.exp(-t / 30.0) * np.sin(t / 3.0) ** 2
         phase.curve(c, 118.0 + c * 0.7 + 1e-4 * rng.random(t.size), width=0.5)
+    # data with error bars, whose ends the axes span
+    phase.curve(
+        t[::200] / 300.0, 117.0 + rng.random(10), yerr=rng.random(10), marker="circle"
+    )
     return chart
 
 
@@ -189,6 +193,14 @@ def test_the_spec_of_a_page_draws_the_figure(tmp_path: Path) -> None:
         assert rounded.min() == values.min() and rounded.max() == values.max()
         # the read-out of four digits is the one of the file
         assert [_readout(v) for v in rounded] == [_readout(v) for v in values], key
+    # a curve with error bars keeps its numbers
+    bars = [e for p in page["plots"] for e in p["elements"] if e.get("yerr")]
+    assert bars and all(
+        e == f
+        for p, q in zip(full["plots"], page["plots"], strict=True)
+        for e, f in zip(p["elements"], q["elements"], strict=True)
+        if e.get("yerr")
+    )
 
 
 def test_the_read_out_of_a_page_is_the_one_of_the_file() -> None:
