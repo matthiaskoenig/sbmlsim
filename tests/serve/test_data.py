@@ -214,7 +214,7 @@ def test_the_data_of_a_panel_is_served_in_the_unit_of_its_curve(
     series = body["series"][0]
     assert (series["id"], series["label"]) == (URINE.id, URINE.label)
     # the unit of the curve `Aurine_hctz` the series belongs under
-    assert series["unit"] == "umol"
+    assert series["unit"] == "μmol"
     assert series["x_unit"] == X_UNIT
     assert len(series["x"]) == len(series["y"]) == len(MINUTES)
     assert series["x"] == pytest.approx(MINUTES)
@@ -284,7 +284,7 @@ def test_the_x_of_the_data_is_the_x_unit_the_panel_declares(
     client = served(project, in_hours(panel))
     data = client.get(DATA).json()
     simulated = client.post(DATA_SIMULATE, json={"values": {}, "grid": {}}).json()
-    assert data["series"][0]["x_unit"] == simulated["units"]["x"] == "hr"
+    assert data["series"][0]["x_unit"] == simulated["units"]["x"] == "h"
     assert data["series"][0]["x"] == pytest.approx(TIMES)
 
 
@@ -303,8 +303,8 @@ def test_a_unit_id_of_the_model_is_served_on_both_routes_as_well(
     data = client.get(DATA).json()
     simulated = client.post(DATA_SIMULATE, json={"values": {}, "grid": {}}).json()
     series = data["series"][0]
-    assert series["x_unit"] == simulated["units"]["x"] == "KI__min"
-    assert series["unit"] == simulated["units"]["Aurine_hctz"] == "substance"
+    assert series["x_unit"] == simulated["units"]["x"] == "min"
+    assert series["unit"] == simulated["units"]["Aurine_hctz"] == "mol"
     assert series["x"] == pytest.approx(MINUTES)
     assert series["y"] == pytest.approx([amount * 1e-6 for amount in AMOUNTS])
 
@@ -342,7 +342,7 @@ def test_a_curve_the_model_gives_no_unit_is_null_on_both_routes(
     assert series["unit"] == simulated["units"]["prey"]
     assert simulated["units"]["prey"] != ""
     # the time of a model without time units is the `second` it falls back to
-    assert series["x_unit"] == simulated["units"]["x"] == "second"
+    assert series["x_unit"] == simulated["units"]["x"] == "s"
     assert series["y"] == pytest.approx(RATIOS)
 
 
@@ -355,7 +355,7 @@ def test_the_values_of_a_series_are_converted_before_the_unit_of_its_curve(
     runner: PanelRunner, project: Project, panel: Panel
 ) -> None:
     [series] = series_of(runner, project, panel)
-    assert (series.unit, series.x_unit) == ("umol", X_UNIT)
+    assert (series.unit, series.x_unit) == ("μmol", X_UNIT)
     assert series.y == pytest.approx(AMOUNTS)
     assert series.count == [1, 1, 1, 1]
 
@@ -364,7 +364,7 @@ def test_a_series_which_cannot_be_converted_to_the_unit_of_its_curve_is_refused(
     runner: PanelRunner, project: Project, panel: Panel
 ) -> None:
     plain = with_data(panel, changed(URINE, conversion=None))
-    with pytest.raises(ValueError, match="umol") as error:
+    with pytest.raises(ValueError, match="μmol") as error:
         series_of(runner, project, plain)
     message = str(error.value)
     assert "mg" in message
@@ -385,7 +385,7 @@ def test_two_series_of_one_curve_are_both_answered_in_its_unit(
     both = panel.model_copy(update={"data": (first, second)})
     body = served(project, both).get(DATA).json()
     assert [series["id"] for series in body["series"]] == [first.id, second.id]
-    assert [series["unit"] for series in body["series"]] == ["umol", "umol"]
+    assert [series["unit"] for series in body["series"]] == ["μmol", "μmol"]
     assert [series["x_unit"] for series in body["series"]] == [X_UNIT, X_UNIT]
     assert body["series"][1]["y"] == pytest.approx(AMOUNTS)
     assert body["series"][0]["y"] != body["series"][1]["y"]
@@ -414,7 +414,7 @@ def test_the_times_of_a_series_are_the_x_unit_a_panel_declares(
 ) -> None:
     """The `x_unit` of a panel is the one its curves are delivered in as well."""
     [series] = series_of(runner, project, in_hours(panel))
-    assert series.x_unit == "hr"
+    assert series.x_unit == "h"
     assert series.x == pytest.approx(TIMES)
 
 
@@ -422,7 +422,7 @@ def test_the_error_and_the_count_of_a_series_are_the_ones_of_its_study(
     runner: PanelRunner, project: Project, panel: Panel
 ) -> None:
     [series] = series_of(runner, project, with_data(panel, PATEL))
-    assert series.unit == "uM"
+    assert series.unit == "μM"
     assert len(series.x) == len(series.y) == 11
     assert series.y[0] == pytest.approx(22.8 / 297.7)
     assert series.yerr is not None
@@ -513,7 +513,7 @@ def test_the_times_of_a_dataset_without_a_unit_are_delivered_as_they_are(
     [series] = panel_data(entry, declared, PanelUnits(x=UNITLESS, series=units.series))
     assert series.x_unit is None
     assert series.x == pytest.approx(MINE_TIMES)
-    assert series.unit == "umol"
+    assert series.unit == "μmol"
 
 
 def test_a_curve_the_model_gives_no_unit_delivers_the_values_as_they_are(
