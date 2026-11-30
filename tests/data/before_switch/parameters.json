@@ -1,0 +1,2795 @@
+{
+ "source": {
+  "repository": "matthiaskoenig/sbmlsim-compare",
+  "commit": "6e6aee6132732437fa03bca90c393022a7957262",
+  "record": "records/before-switch/sbmlsim/parameters.json",
+  "sha256": "5f63de440a7631d3d53012ddeefffab19c2fc5db2d188555574f8368d22d3e5e",
+  "recorded_at": "721f32dc2f7c5955109233063f3d182f5911def7",
+  "versions": {
+   "sbmlsim": "0.59.0",
+   "sbmlsim-core": "0.49.0",
+   "libroadrunner": "2.12.0.dev714",
+   "python-copasi": "4.48.311",
+   "sbmlutils": "0.19.1",
+   "numpy": "2.5.4",
+   "python": "3.14.10",
+   "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39"
+  },
+  "after": "parameters_from_sbml from the SBML and the references of the core: the same parameters in the same order, a value of the SBML the same double, a value an initial assignment computes within the agreement of the integrators (docs/benchmarks.md of sbmlsim)",
+  "rule": "After the switch the result of the engine core equals the reference of the core of this record (`core`, taken with the same sbmlsim-core in the same environment) within the native rule of sbmlsim (the same double where the C library is glibc, 1e-7 relative elsewhere) as long as sbmlsim-core is unchanged; otherwise every value lies within max(2 x the recorded difference of roadrunner and the core of that value, 2.7e-7 x the largest magnitude of its quantity in roadrunner, the criterion of docs/benchmarks.md of sbmlsim at atol 1e-12 and rtol 1e-10) of the value of roadrunner. A value beyond is a finding, never a new record."
+ },
+ "data": {
+  "settings": "roadrunner compiled at O0 (LLJIT), the values after the initialization, no integration; the core the model as loaded (load_model(path, Engine.CORE).loaded_value)",
+  "repressilator": {
+   "default": [
+    {
+     "uid": "eff",
+     "name": "translation efficiency",
+     "value": 20.0,
+     "core": 20.0,
+     "unit": "-"
+    },
+    {
+     "uid": "n",
+     "name": "n",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    },
+    {
+     "uid": "KM",
+     "name": "KM",
+     "value": 40.0,
+     "core": 40.0,
+     "unit": "-"
+    },
+    {
+     "uid": "tau_mRNA",
+     "name": "mRNA half life",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    },
+    {
+     "uid": "tau_prot",
+     "name": "protein half life",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ps_a",
+     "name": "tps_active",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "-"
+    },
+    {
+     "uid": "ps_0",
+     "name": "tps_repr",
+     "value": 0.0005,
+     "core": 0.0005,
+     "unit": "-"
+    },
+    {
+     "uid": "cell",
+     "name": "cell",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "fl"
+    }
+   ],
+   "every": [
+    {
+     "uid": "eff",
+     "name": "translation efficiency",
+     "value": 20.0,
+     "core": 20.0,
+     "unit": "-"
+    },
+    {
+     "uid": "n",
+     "name": "n",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    },
+    {
+     "uid": "KM",
+     "name": "KM",
+     "value": 40.0,
+     "core": 40.0,
+     "unit": "-"
+    },
+    {
+     "uid": "tau_mRNA",
+     "name": "mRNA half life",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    },
+    {
+     "uid": "tau_prot",
+     "name": "protein half life",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ps_a",
+     "name": "tps_active",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "-"
+    },
+    {
+     "uid": "ps_0",
+     "name": "tps_repr",
+     "value": 0.0005,
+     "core": 0.0005,
+     "unit": "-"
+    },
+    {
+     "uid": "cell",
+     "name": "cell",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "fl"
+    }
+   ],
+   "without_derived": [
+    {
+     "uid": "eff",
+     "name": "translation efficiency",
+     "value": 20.0,
+     "core": 20.0,
+     "unit": "-"
+    },
+    {
+     "uid": "n",
+     "name": "n",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    },
+    {
+     "uid": "KM",
+     "name": "KM",
+     "value": 40.0,
+     "core": 40.0,
+     "unit": "-"
+    },
+    {
+     "uid": "tau_mRNA",
+     "name": "mRNA half life",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    },
+    {
+     "uid": "tau_prot",
+     "name": "protein half life",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ps_a",
+     "name": "tps_active",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "-"
+    },
+    {
+     "uid": "ps_0",
+     "name": "tps_repr",
+     "value": 0.0005,
+     "core": 0.0005,
+     "unit": "-"
+    },
+    {
+     "uid": "cell",
+     "name": "cell",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "fl"
+    }
+   ]
+  },
+  "demo": {
+   "default": [
+    {
+     "uid": "scale_f",
+     "name": "metabolic scaling factor",
+     "value": 1e-06,
+     "core": 1e-06,
+     "unit": "-"
+    },
+    {
+     "uid": "Vmax_bA",
+     "name": "Vmax_bA",
+     "value": 5.0,
+     "core": 5.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_A",
+     "name": "Km_A",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_bB",
+     "name": "Vmax_bB",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_B",
+     "name": "Km_B",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_bC",
+     "name": "Vmax_bC",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_C",
+     "name": "Km_C",
+     "value": 3.0,
+     "core": 3.0,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_v1",
+     "name": "Vmax_v1",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Keq_v1",
+     "name": "Keq_v1",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Vmax_v2",
+     "name": "Vmax_v2",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Vmax_v3",
+     "name": "Vmax_v3",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Vmax_v4",
+     "name": "Vmax_v4",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Keq_v4",
+     "name": "Keq_v4",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    }
+   ],
+   "every": [
+    {
+     "uid": "scale_f",
+     "name": "metabolic scaling factor",
+     "value": 1e-06,
+     "core": 1e-06,
+     "unit": "-"
+    },
+    {
+     "uid": "Vmax_bA",
+     "name": "Vmax_bA",
+     "value": 5.0,
+     "core": 5.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_A",
+     "name": "Km_A",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_bB",
+     "name": "Vmax_bB",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_B",
+     "name": "Km_B",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_bC",
+     "name": "Vmax_bC",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_C",
+     "name": "Km_C",
+     "value": 3.0,
+     "core": 3.0,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_v1",
+     "name": "Vmax_v1",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Keq_v1",
+     "name": "Keq_v1",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Vmax_v2",
+     "name": "Vmax_v2",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Vmax_v3",
+     "name": "Vmax_v3",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Vmax_v4",
+     "name": "Vmax_v4",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Keq_v4",
+     "name": "Keq_v4",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    }
+   ],
+   "without_derived": [
+    {
+     "uid": "scale_f",
+     "name": "metabolic scaling factor",
+     "value": 1e-06,
+     "core": 1e-06,
+     "unit": "-"
+    },
+    {
+     "uid": "Vmax_bA",
+     "name": "Vmax_bA",
+     "value": 5.0,
+     "core": 5.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_A",
+     "name": "Km_A",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_bB",
+     "name": "Vmax_bB",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_B",
+     "name": "Km_B",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_bC",
+     "name": "Vmax_bC",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Km_C",
+     "name": "Km_C",
+     "value": 3.0,
+     "core": 3.0,
+     "unit": "mol/m^3"
+    },
+    {
+     "uid": "Vmax_v1",
+     "name": "Vmax_v1",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Keq_v1",
+     "name": "Keq_v1",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Vmax_v2",
+     "name": "Vmax_v2",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Vmax_v3",
+     "name": "Vmax_v3",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Vmax_v4",
+     "name": "Vmax_v4",
+     "value": 0.5,
+     "core": 0.5,
+     "unit": "mol/s"
+    },
+    {
+     "uid": "Keq_v4",
+     "name": "Keq_v4",
+     "value": 2.0,
+     "core": 2.0,
+     "unit": "-"
+    }
+   ]
+  },
+  "midazolam": {
+   "default": [
+    {
+     "uid": "conversion_ml_per_l",
+     "name": "volume conversion factor",
+     "value": 1000.0,
+     "core": 1000.0,
+     "unit": "ml/l"
+    },
+    {
+     "uid": "conversion_l_per_ml",
+     "name": "volume conversion factor",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/ml"
+    },
+    {
+     "uid": "BW",
+     "name": "body weight [kg]",
+     "value": 75.0,
+     "core": 75.0,
+     "unit": "kg"
+    },
+    {
+     "uid": "HEIGHT",
+     "name": "height [cm]",
+     "value": 170.0,
+     "core": 170.0,
+     "unit": "cm"
+    },
+    {
+     "uid": "HR",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "HRrest",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "COBW",
+     "name": "cardiac output per bodyweight [ml/s/kg]",
+     "value": 1.548,
+     "core": 1.548,
+     "unit": "ml/s/kg"
+    },
+    {
+     "uid": "COHRI",
+     "name": "increase of cardiac output per heartbeat [ml/min*min]",
+     "value": 150.0,
+     "core": 150.0,
+     "unit": "ml"
+    },
+    {
+     "uid": "FVgu",
+     "name": "gut fractional tissue volume",
+     "value": 0.0171,
+     "core": 0.0171,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVki",
+     "name": "kidney fractional tissue volume",
+     "value": 0.0044,
+     "core": 0.0044,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVli",
+     "name": "liver fractional tissue volume",
+     "value": 0.021,
+     "core": 0.021,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVlu",
+     "name": "lung fractional tissue volume",
+     "value": 0.0076,
+     "core": 0.0076,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVsp",
+     "name": "spleen fractional tissue volume",
+     "value": 0.0026,
+     "core": 0.0026,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVpa",
+     "name": "pancreas fractional tissue volume",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVve",
+     "name": "venous fractional tissue volume",
+     "value": 0.0514,
+     "core": 0.0514,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVar",
+     "name": "arterial fractional tissue volume",
+     "value": 0.0257,
+     "core": 0.0257,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FQgu",
+     "name": "gut fractional tissue blood flow",
+     "value": 0.146,
+     "core": 0.146,
+     "unit": "-"
+    },
+    {
+     "uid": "FQki",
+     "name": "kidney fractional tissue blood flow",
+     "value": 0.19,
+     "core": 0.19,
+     "unit": "-"
+    },
+    {
+     "uid": "FQh",
+     "name": "hepatic (venous side) fractional tissue blood flow",
+     "value": 0.215,
+     "core": 0.215,
+     "unit": "-"
+    },
+    {
+     "uid": "FQlu",
+     "name": "lung fractional tissue blood flow",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "FQsp",
+     "name": "spleen fractional tissue blood flow",
+     "value": 0.017,
+     "core": 0.017,
+     "unit": "-"
+    },
+    {
+     "uid": "FQpa",
+     "name": "pancreas fractional tissue blood flow",
+     "value": 0.017,
+     "core": 0.017,
+     "unit": "-"
+    },
+    {
+     "uid": "MIDOH_Km",
+     "name": "MIDOH_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "Mr_mid",
+     "name": "Molecular weight mid [g/mole]",
+     "value": 325.768,
+     "core": 325.768,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_mid",
+     "name": "tissue distribution mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l/min"
+    },
+    {
+     "uid": "fup_mid",
+     "name": "fraction unbound in plasma mid",
+     "value": 0.0235,
+     "core": 0.0235,
+     "unit": "-"
+    },
+    {
+     "uid": "BP_mid",
+     "name": "blood to plasma ratio mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_mid",
+     "name": "injection time mid [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "Ka_dis_mid",
+     "name": "Ka_dis [1/hr] dissolution mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Ka_abs_mid",
+     "name": "Ka_abs [1/hr] absorption mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "F_mid",
+     "name": "fraction absorbed mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Mr_mid1oh",
+     "name": "Molecular weight mid1oh [g/mole]",
+     "value": 341.8,
+     "core": 341.8,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_mid1oh",
+     "name": "tissue distribution mid1oh",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l/min"
+    },
+    {
+     "uid": "fup_mid1oh",
+     "name": "fraction unbound in plasma mid1oh",
+     "value": 0.106,
+     "core": 0.106,
+     "unit": "-"
+    },
+    {
+     "uid": "BP_mid1oh",
+     "name": "blood to plasma ratio mid1oh",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_mid1oh",
+     "name": "injection time mid1oh [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "KI__MID1OHEX_Vmax",
+     "name": "KI__MID1OHEX_Vmax",
+     "value": 15.0,
+     "core": 15.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "LI__MIDIM_Vmax",
+     "name": "LI__MIDIM_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MIDIM_Km",
+     "name": "LI__MIDIM_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "LI__MID1OHEX_Vmax",
+     "name": "LI__MID1OHEX_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MID1OHEX_Km",
+     "name": "LI__MID1OHEX_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "LI__MIDOH_Vmax",
+     "name": "LI__MIDOH_Vmax",
+     "value": 0.005,
+     "core": 0.005,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MIDOH_f",
+     "name": "LI__MIDOH_f",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "GU__MIDIM_Vmax",
+     "name": "GU__MIDIM_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MIDIM_Km",
+     "name": "GU__MIDIM_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "GU__MID1OHEX_Vmax",
+     "name": "GU__MID1OHEX_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MID1OHEX_Km",
+     "name": "GU__MID1OHEX_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "GU__MIDOH_f",
+     "name": "GU__MIDOH_f",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Vurine",
+     "name": "urine",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "KI__Vurine",
+     "name": "urine",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "every": [
+    {
+     "uid": "conversion_ml_per_l",
+     "name": "volume conversion factor",
+     "value": 1000.0,
+     "core": 1000.0,
+     "unit": "ml/l"
+    },
+    {
+     "uid": "conversion_l_per_ml",
+     "name": "volume conversion factor",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/ml"
+    },
+    {
+     "uid": "BW",
+     "name": "body weight [kg]",
+     "value": 75.0,
+     "core": 75.0,
+     "unit": "kg"
+    },
+    {
+     "uid": "HEIGHT",
+     "name": "height [cm]",
+     "value": 170.0,
+     "core": 170.0,
+     "unit": "cm"
+    },
+    {
+     "uid": "HR",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "HRrest",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "COBW",
+     "name": "cardiac output per bodyweight [ml/s/kg]",
+     "value": 1.548,
+     "core": 1.548,
+     "unit": "ml/s/kg"
+    },
+    {
+     "uid": "COHRI",
+     "name": "increase of cardiac output per heartbeat [ml/min*min]",
+     "value": 150.0,
+     "core": 150.0,
+     "unit": "ml"
+    },
+    {
+     "uid": "FVgu",
+     "name": "gut fractional tissue volume",
+     "value": 0.0171,
+     "core": 0.0171,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVki",
+     "name": "kidney fractional tissue volume",
+     "value": 0.0044,
+     "core": 0.0044,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVli",
+     "name": "liver fractional tissue volume",
+     "value": 0.021,
+     "core": 0.021,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVlu",
+     "name": "lung fractional tissue volume",
+     "value": 0.0076,
+     "core": 0.0076,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVsp",
+     "name": "spleen fractional tissue volume",
+     "value": 0.0026,
+     "core": 0.0026,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVpa",
+     "name": "pancreas fractional tissue volume",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVve",
+     "name": "venous fractional tissue volume",
+     "value": 0.0514,
+     "core": 0.0514,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVar",
+     "name": "arterial fractional tissue volume",
+     "value": 0.0257,
+     "core": 0.0257,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FQgu",
+     "name": "gut fractional tissue blood flow",
+     "value": 0.146,
+     "core": 0.146,
+     "unit": "-"
+    },
+    {
+     "uid": "FQki",
+     "name": "kidney fractional tissue blood flow",
+     "value": 0.19,
+     "core": 0.19,
+     "unit": "-"
+    },
+    {
+     "uid": "FQh",
+     "name": "hepatic (venous side) fractional tissue blood flow",
+     "value": 0.215,
+     "core": 0.215,
+     "unit": "-"
+    },
+    {
+     "uid": "FQlu",
+     "name": "lung fractional tissue blood flow",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "FQsp",
+     "name": "spleen fractional tissue blood flow",
+     "value": 0.017,
+     "core": 0.017,
+     "unit": "-"
+    },
+    {
+     "uid": "FQpa",
+     "name": "pancreas fractional tissue blood flow",
+     "value": 0.017,
+     "core": 0.017,
+     "unit": "-"
+    },
+    {
+     "uid": "MIDOH_Km",
+     "name": "MIDOH_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "Mr_mid",
+     "name": "Molecular weight mid [g/mole]",
+     "value": 325.768,
+     "core": 325.768,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_mid",
+     "name": "tissue distribution mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l/min"
+    },
+    {
+     "uid": "fup_mid",
+     "name": "fraction unbound in plasma mid",
+     "value": 0.0235,
+     "core": 0.0235,
+     "unit": "-"
+    },
+    {
+     "uid": "BP_mid",
+     "name": "blood to plasma ratio mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_mid",
+     "name": "injection time mid [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "Ri_mid",
+     "name": "Ri [mg/min] rate of infusion mid",
+     "value": 0.0,
+     "core": 0.0,
+     "unit": "mg/min"
+    },
+    {
+     "uid": "Ka_dis_mid",
+     "name": "Ka_dis [1/hr] dissolution mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Ka_abs_mid",
+     "name": "Ka_abs [1/hr] absorption mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "F_mid",
+     "name": "fraction absorbed mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Mr_mid1oh",
+     "name": "Molecular weight mid1oh [g/mole]",
+     "value": 341.8,
+     "core": 341.8,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_mid1oh",
+     "name": "tissue distribution mid1oh",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l/min"
+    },
+    {
+     "uid": "fup_mid1oh",
+     "name": "fraction unbound in plasma mid1oh",
+     "value": 0.106,
+     "core": 0.106,
+     "unit": "-"
+    },
+    {
+     "uid": "BP_mid1oh",
+     "name": "blood to plasma ratio mid1oh",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_mid1oh",
+     "name": "injection time mid1oh [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "Ri_mid1oh",
+     "name": "Ri [mg/min] rate of infusion mid1oh",
+     "value": 0.0,
+     "core": 0.0,
+     "unit": "mg/min"
+    },
+    {
+     "uid": "KI__MID1OHEX_Vmax",
+     "name": "KI__MID1OHEX_Vmax",
+     "value": 15.0,
+     "core": 15.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "LI__MIDIM_Vmax",
+     "name": "LI__MIDIM_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MIDIM_Km",
+     "name": "LI__MIDIM_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "LI__MID1OHEX_Vmax",
+     "name": "LI__MID1OHEX_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MID1OHEX_Km",
+     "name": "LI__MID1OHEX_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "LI__MIDOH_Vmax",
+     "name": "LI__MIDOH_Vmax",
+     "value": 0.005,
+     "core": 0.005,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MIDOH_f",
+     "name": "LI__MIDOH_f",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "GU__MIDIM_Vmax",
+     "name": "GU__MIDIM_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MIDIM_Km",
+     "name": "GU__MIDIM_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "GU__MID1OHEX_Vmax",
+     "name": "GU__MID1OHEX_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MID1OHEX_Km",
+     "name": "GU__MID1OHEX_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "GU__MIDOH_Vmax",
+     "name": "GU__MIDOH_Vmax",
+     "value": 0.0,
+     "core": 0.0,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MIDOH_f",
+     "name": "GU__MIDOH_f",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Vurine",
+     "name": "urine",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "KI__Vurine",
+     "name": "urine",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "without_derived": [
+    {
+     "uid": "conversion_ml_per_l",
+     "name": "volume conversion factor",
+     "value": 1000.0,
+     "core": 1000.0,
+     "unit": "ml/l"
+    },
+    {
+     "uid": "conversion_l_per_ml",
+     "name": "volume conversion factor",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/ml"
+    },
+    {
+     "uid": "BW",
+     "name": "body weight [kg]",
+     "value": 75.0,
+     "core": 75.0,
+     "unit": "kg"
+    },
+    {
+     "uid": "HEIGHT",
+     "name": "height [cm]",
+     "value": 170.0,
+     "core": 170.0,
+     "unit": "cm"
+    },
+    {
+     "uid": "HR",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "HRrest",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "COBW",
+     "name": "cardiac output per bodyweight [ml/s/kg]",
+     "value": 1.548,
+     "core": 1.548,
+     "unit": "ml/s/kg"
+    },
+    {
+     "uid": "COHRI",
+     "name": "increase of cardiac output per heartbeat [ml/min*min]",
+     "value": 150.0,
+     "core": 150.0,
+     "unit": "ml"
+    },
+    {
+     "uid": "FVgu",
+     "name": "gut fractional tissue volume",
+     "value": 0.0171,
+     "core": 0.0171,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVki",
+     "name": "kidney fractional tissue volume",
+     "value": 0.0044,
+     "core": 0.0044,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVli",
+     "name": "liver fractional tissue volume",
+     "value": 0.021,
+     "core": 0.021,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVlu",
+     "name": "lung fractional tissue volume",
+     "value": 0.0076,
+     "core": 0.0076,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVsp",
+     "name": "spleen fractional tissue volume",
+     "value": 0.0026,
+     "core": 0.0026,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVpa",
+     "name": "pancreas fractional tissue volume",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVve",
+     "name": "venous fractional tissue volume",
+     "value": 0.0514,
+     "core": 0.0514,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVar",
+     "name": "arterial fractional tissue volume",
+     "value": 0.0257,
+     "core": 0.0257,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FQgu",
+     "name": "gut fractional tissue blood flow",
+     "value": 0.146,
+     "core": 0.146,
+     "unit": "-"
+    },
+    {
+     "uid": "FQki",
+     "name": "kidney fractional tissue blood flow",
+     "value": 0.19,
+     "core": 0.19,
+     "unit": "-"
+    },
+    {
+     "uid": "FQh",
+     "name": "hepatic (venous side) fractional tissue blood flow",
+     "value": 0.215,
+     "core": 0.215,
+     "unit": "-"
+    },
+    {
+     "uid": "FQlu",
+     "name": "lung fractional tissue blood flow",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "FQsp",
+     "name": "spleen fractional tissue blood flow",
+     "value": 0.017,
+     "core": 0.017,
+     "unit": "-"
+    },
+    {
+     "uid": "FQpa",
+     "name": "pancreas fractional tissue blood flow",
+     "value": 0.017,
+     "core": 0.017,
+     "unit": "-"
+    },
+    {
+     "uid": "MIDOH_Km",
+     "name": "MIDOH_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "Mr_mid",
+     "name": "Molecular weight mid [g/mole]",
+     "value": 325.768,
+     "core": 325.768,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_mid",
+     "name": "tissue distribution mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l/min"
+    },
+    {
+     "uid": "fup_mid",
+     "name": "fraction unbound in plasma mid",
+     "value": 0.0235,
+     "core": 0.0235,
+     "unit": "-"
+    },
+    {
+     "uid": "BP_mid",
+     "name": "blood to plasma ratio mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_mid",
+     "name": "injection time mid [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "Ka_dis_mid",
+     "name": "Ka_dis [1/hr] dissolution mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Ka_abs_mid",
+     "name": "Ka_abs [1/hr] absorption mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "F_mid",
+     "name": "fraction absorbed mid",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Mr_mid1oh",
+     "name": "Molecular weight mid1oh [g/mole]",
+     "value": 341.8,
+     "core": 341.8,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_mid1oh",
+     "name": "tissue distribution mid1oh",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l/min"
+    },
+    {
+     "uid": "fup_mid1oh",
+     "name": "fraction unbound in plasma mid1oh",
+     "value": 0.106,
+     "core": 0.106,
+     "unit": "-"
+    },
+    {
+     "uid": "BP_mid1oh",
+     "name": "blood to plasma ratio mid1oh",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_mid1oh",
+     "name": "injection time mid1oh [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "KI__MID1OHEX_Vmax",
+     "name": "KI__MID1OHEX_Vmax",
+     "value": 15.0,
+     "core": 15.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "LI__MIDIM_Vmax",
+     "name": "LI__MIDIM_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MIDIM_Km",
+     "name": "LI__MIDIM_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "LI__MID1OHEX_Vmax",
+     "name": "LI__MID1OHEX_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MID1OHEX_Km",
+     "name": "LI__MID1OHEX_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "LI__MIDOH_Vmax",
+     "name": "LI__MIDOH_Vmax",
+     "value": 0.005,
+     "core": 0.005,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "LI__MIDOH_f",
+     "name": "LI__MIDOH_f",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "GU__MIDIM_Vmax",
+     "name": "GU__MIDIM_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MIDIM_Km",
+     "name": "GU__MIDIM_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "GU__MID1OHEX_Vmax",
+     "name": "GU__MID1OHEX_Vmax",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "mmol/min/l"
+    },
+    {
+     "uid": "GU__MID1OHEX_Km",
+     "name": "GU__MID1OHEX_Km",
+     "value": 0.01,
+     "core": 0.01,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "GU__MIDOH_f",
+     "name": "GU__MIDOH_f",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Vurine",
+     "name": "urine",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "KI__Vurine",
+     "name": "urine",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ]
+  },
+  "hctz": {
+   "default": [
+    {
+     "uid": "f_TBW",
+     "name": "Total body water (TBW) fraction of bodyweight (male)",
+     "value": 0.55,
+     "core": 0.55,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "f_ECF",
+     "name": "ECF fraction of TBW",
+     "value": 0.33,
+     "core": 0.33,
+     "unit": "-"
+    },
+    {
+     "uid": "Psys_ref",
+     "name": "Reference systolic blood pressure",
+     "value": 120.0,
+     "core": 120.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "Pdia_ref",
+     "name": "Reference diastolic blood pressure",
+     "value": 80.0,
+     "core": 80.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "Mr_nacl",
+     "name": "Molecular weight sodium chloride",
+     "value": 58.44,
+     "core": 58.44,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "Mr_na",
+     "name": "Molecular weight sodium",
+     "value": 22.99,
+     "core": 22.99,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "Mr_cl",
+     "name": "Molecular weight chloride",
+     "value": 35.45,
+     "core": 35.45,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "vin_h2o",
+     "name": "H2O uptake via food",
+     "value": 0.00159722222222222,
+     "core": 0.00159722222222222,
+     "unit": "l/min"
+    },
+    {
+     "uid": "k_na",
+     "name": "k_na",
+     "value": 0.000645996839924086,
+     "core": 0.000645996839924086,
+     "unit": "l/min"
+    },
+    {
+     "uid": "k_cl",
+     "name": "k_cl",
+     "value": 0.00300247623405499,
+     "core": 0.00300247623405499,
+     "unit": "l/min"
+    },
+    {
+     "uid": "counter_gamma",
+     "name": "counter_gamma",
+     "value": 5.0,
+     "core": 5.0,
+     "unit": "-"
+    },
+    {
+     "uid": "E50_hctz_nacl",
+     "name": "E50_hctz_nacl",
+     "value": 0.000157686102092078,
+     "core": 0.000157686102092078,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "gamma_hctz_nacl",
+     "name": "gamma_hctz_nacl",
+     "value": 3.13952015458646,
+     "core": 3.13952015458646,
+     "unit": "-"
+    },
+    {
+     "uid": "Emax_hctz_na",
+     "name": "Emax_hctz_na",
+     "value": 1.85461290255277,
+     "core": 1.85461290255277,
+     "unit": "-"
+    },
+    {
+     "uid": "Emax_hctz_cl",
+     "name": "Emax_hctz_cl",
+     "value": 1.00729843318831,
+     "core": 1.00729843318831,
+     "unit": "-"
+    },
+    {
+     "uid": "na_ref",
+     "name": "na_ref",
+     "value": 140.0,
+     "core": 140.0,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "cl_ref",
+     "name": "cl_ref",
+     "value": 102.0,
+     "core": 102.0,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "BW",
+     "name": "body weight [kg]",
+     "value": 75.0,
+     "core": 75.0,
+     "unit": "kg"
+    },
+    {
+     "uid": "HEIGHT",
+     "name": "height [cm]",
+     "value": 170.0,
+     "core": 170.0,
+     "unit": "cm"
+    },
+    {
+     "uid": "HR",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "map",
+     "name": "mean arterial pressure [mmHg]",
+     "value": 100.0,
+     "core": 100.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "f_renal_function",
+     "name": "renal function",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "f_GFR_Qki",
+     "name": "relationship GFR and Qki",
+     "value": 151.0,
+     "core": 151.0,
+     "unit": "ml/l"
+    },
+    {
+     "uid": "f_cardiac_function",
+     "name": "factor for cardiac impairment",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "COBW",
+     "name": "cardiac output per bodyweight [ml/s/kg]",
+     "value": 1.548,
+     "core": 1.548,
+     "unit": "ml/s/kg"
+    },
+    {
+     "uid": "Fblood",
+     "name": "blood fraction of organ volume",
+     "value": 0.02,
+     "core": 0.02,
+     "unit": "-"
+    },
+    {
+     "uid": "HCT",
+     "name": "hematocrit",
+     "value": 0.51,
+     "core": 0.51,
+     "unit": "-"
+    },
+    {
+     "uid": "FVgu",
+     "name": "gut fractional tissue volume",
+     "value": 0.0171,
+     "core": 0.0171,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVki",
+     "name": "kidney fractional tissue volume",
+     "value": 0.0044,
+     "core": 0.0044,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVli",
+     "name": "liver fractional tissue volume",
+     "value": 0.021,
+     "core": 0.021,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVlu",
+     "name": "lung fractional tissue volume",
+     "value": 0.0076,
+     "core": 0.0076,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVve",
+     "name": "venous fractional tissue volume",
+     "value": 0.0514,
+     "core": 0.0514,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVar",
+     "name": "arterial fractional tissue volume",
+     "value": 0.0257,
+     "core": 0.0257,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVpo",
+     "name": "portal fractional tissue volume",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVhv",
+     "name": "hepatic venous fractional tissue volume",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FQgu",
+     "name": "gut fractional tissue blood flow",
+     "value": 0.18,
+     "core": 0.18,
+     "unit": "-"
+    },
+    {
+     "uid": "FQki",
+     "name": "kidney fractional tissue blood flow",
+     "value": 0.19,
+     "core": 0.19,
+     "unit": "-"
+    },
+    {
+     "uid": "FQh",
+     "name": "hepatic (venous side) fractional tissue blood flow",
+     "value": 0.215,
+     "core": 0.215,
+     "unit": "-"
+    },
+    {
+     "uid": "FQlu",
+     "name": "lung fractional tissue blood flow",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "conversion_min_per_day",
+     "name": "Conversion factor min to hours",
+     "value": 1440.0,
+     "core": 1440.0,
+     "unit": "min/day"
+    },
+    {
+     "uid": "Ka_dis_hctz",
+     "name": "Ka_dis [1/hr] dissolution hydrochlorothiazide",
+     "value": 0.351813311553606,
+     "core": 0.351813311553606,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Mr_hctz",
+     "name": "Molecular weight hctz [g/mole]",
+     "value": 297.7,
+     "core": 297.7,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_hctz",
+     "name": "tissue distribution hctz",
+     "value": 0.246143876877742,
+     "core": 0.246143876877742,
+     "unit": "l/min"
+    },
+    {
+     "uid": "Kp_hctz",
+     "name": "tissue/plasma partition coefficient hctz",
+     "value": 0.999728003670081,
+     "core": 0.999728003670081,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_hctz",
+     "name": "injection time hctz [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "KI__urine_volume",
+     "name": "urine volume",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "ml"
+    },
+    {
+     "uid": "KI__HCTZEX_k",
+     "name": "rate urinary excretion of hydrochlorothiazide",
+     "value": 0.00371089047925543,
+     "core": 0.00371089047925543,
+     "unit": "1/ml"
+    },
+    {
+     "uid": "GU__F_hctz_abs",
+     "name": "fraction absorbed hydrochlorothiazide",
+     "value": 0.61213115217988,
+     "core": 0.61213115217988,
+     "unit": "-"
+    },
+    {
+     "uid": "GU__HCTZABS_k",
+     "name": "rate of hydrochlorothiazide absorption",
+     "value": 0.0204137687168812,
+     "core": 0.0204137687168812,
+     "unit": "1/min"
+    },
+    {
+     "uid": "GU__Ka_application_hctz",
+     "name": "Ka [1/hr] application hydrochlorothiazide",
+     "value": 1000.0,
+     "core": 1000.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Vfeces",
+     "name": "feces",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "Vstomach",
+     "name": "stomach",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "every": [
+    {
+     "uid": "f_TBW",
+     "name": "Total body water (TBW) fraction of bodyweight (male)",
+     "value": 0.55,
+     "core": 0.55,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "f_ECF",
+     "name": "ECF fraction of TBW",
+     "value": 0.33,
+     "core": 0.33,
+     "unit": "-"
+    },
+    {
+     "uid": "Psys_ref",
+     "name": "Reference systolic blood pressure",
+     "value": 120.0,
+     "core": 120.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "Pdia_ref",
+     "name": "Reference diastolic blood pressure",
+     "value": 80.0,
+     "core": 80.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "Mr_nacl",
+     "name": "Molecular weight sodium chloride",
+     "value": 58.44,
+     "core": 58.44,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "Mr_na",
+     "name": "Molecular weight sodium",
+     "value": 22.99,
+     "core": 22.99,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "Mr_cl",
+     "name": "Molecular weight chloride",
+     "value": 35.45,
+     "core": 35.45,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "vin_h2o",
+     "name": "H2O uptake via food",
+     "value": 0.00159722222222222,
+     "core": 0.00159722222222222,
+     "unit": "l/min"
+    },
+    {
+     "uid": "k_na",
+     "name": "k_na",
+     "value": 0.000645996839924086,
+     "core": 0.000645996839924086,
+     "unit": "l/min"
+    },
+    {
+     "uid": "k_cl",
+     "name": "k_cl",
+     "value": 0.00300247623405499,
+     "core": 0.00300247623405499,
+     "unit": "l/min"
+    },
+    {
+     "uid": "counter_gamma",
+     "name": "counter_gamma",
+     "value": 5.0,
+     "core": 5.0,
+     "unit": "-"
+    },
+    {
+     "uid": "E50_hctz_nacl",
+     "name": "E50_hctz_nacl",
+     "value": 0.000157686102092078,
+     "core": 0.000157686102092078,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "gamma_hctz_nacl",
+     "name": "gamma_hctz_nacl",
+     "value": 3.13952015458646,
+     "core": 3.13952015458646,
+     "unit": "-"
+    },
+    {
+     "uid": "Emax_hctz_na",
+     "name": "Emax_hctz_na",
+     "value": 1.85461290255277,
+     "core": 1.85461290255277,
+     "unit": "-"
+    },
+    {
+     "uid": "Emax_hctz_cl",
+     "name": "Emax_hctz_cl",
+     "value": 1.00729843318831,
+     "core": 1.00729843318831,
+     "unit": "-"
+    },
+    {
+     "uid": "na_ref",
+     "name": "na_ref",
+     "value": 140.0,
+     "core": 140.0,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "cl_ref",
+     "name": "cl_ref",
+     "value": 102.0,
+     "core": 102.0,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "BW",
+     "name": "body weight [kg]",
+     "value": 75.0,
+     "core": 75.0,
+     "unit": "kg"
+    },
+    {
+     "uid": "HEIGHT",
+     "name": "height [cm]",
+     "value": 170.0,
+     "core": 170.0,
+     "unit": "cm"
+    },
+    {
+     "uid": "HR",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "map",
+     "name": "mean arterial pressure [mmHg]",
+     "value": 100.0,
+     "core": 100.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "f_renal_function",
+     "name": "renal function",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "f_GFR_Qki",
+     "name": "relationship GFR and Qki",
+     "value": 151.0,
+     "core": 151.0,
+     "unit": "ml/l"
+    },
+    {
+     "uid": "f_cardiac_function",
+     "name": "factor for cardiac impairment",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "COBW",
+     "name": "cardiac output per bodyweight [ml/s/kg]",
+     "value": 1.548,
+     "core": 1.548,
+     "unit": "ml/s/kg"
+    },
+    {
+     "uid": "Fblood",
+     "name": "blood fraction of organ volume",
+     "value": 0.02,
+     "core": 0.02,
+     "unit": "-"
+    },
+    {
+     "uid": "HCT",
+     "name": "hematocrit",
+     "value": 0.51,
+     "core": 0.51,
+     "unit": "-"
+    },
+    {
+     "uid": "FVgu",
+     "name": "gut fractional tissue volume",
+     "value": 0.0171,
+     "core": 0.0171,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVki",
+     "name": "kidney fractional tissue volume",
+     "value": 0.0044,
+     "core": 0.0044,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVli",
+     "name": "liver fractional tissue volume",
+     "value": 0.021,
+     "core": 0.021,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVlu",
+     "name": "lung fractional tissue volume",
+     "value": 0.0076,
+     "core": 0.0076,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVve",
+     "name": "venous fractional tissue volume",
+     "value": 0.0514,
+     "core": 0.0514,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVar",
+     "name": "arterial fractional tissue volume",
+     "value": 0.0257,
+     "core": 0.0257,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVpo",
+     "name": "portal fractional tissue volume",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVhv",
+     "name": "hepatic venous fractional tissue volume",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FQgu",
+     "name": "gut fractional tissue blood flow",
+     "value": 0.18,
+     "core": 0.18,
+     "unit": "-"
+    },
+    {
+     "uid": "FQki",
+     "name": "kidney fractional tissue blood flow",
+     "value": 0.19,
+     "core": 0.19,
+     "unit": "-"
+    },
+    {
+     "uid": "FQh",
+     "name": "hepatic (venous side) fractional tissue blood flow",
+     "value": 0.215,
+     "core": 0.215,
+     "unit": "-"
+    },
+    {
+     "uid": "FQlu",
+     "name": "lung fractional tissue blood flow",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "conversion_min_per_day",
+     "name": "Conversion factor min to hours",
+     "value": 1440.0,
+     "core": 1440.0,
+     "unit": "min/day"
+    },
+    {
+     "uid": "f_cirrhosis",
+     "name": "severity of cirrhosis [0, 0.95]",
+     "value": 0.0,
+     "core": 0.0,
+     "unit": "-"
+    },
+    {
+     "uid": "Ka_dis_hctz",
+     "name": "Ka_dis [1/hr] dissolution hydrochlorothiazide",
+     "value": 0.351813311553606,
+     "core": 0.351813311553606,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Mr_hctz",
+     "name": "Molecular weight hctz [g/mole]",
+     "value": 297.7,
+     "core": 297.7,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_hctz",
+     "name": "tissue distribution hctz",
+     "value": 0.246143876877742,
+     "core": 0.246143876877742,
+     "unit": "l/min"
+    },
+    {
+     "uid": "Kp_hctz",
+     "name": "tissue/plasma partition coefficient hctz",
+     "value": 0.999728003670081,
+     "core": 0.999728003670081,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_hctz",
+     "name": "injection time hctz [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "Ri_hctz",
+     "name": "Ri [mg/min] rate of infusion hctz",
+     "value": 0.0,
+     "core": 0.0,
+     "unit": "mg/min"
+    },
+    {
+     "uid": "KI__urine_volume",
+     "name": "urine volume",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "ml"
+    },
+    {
+     "uid": "KI__HCTZEX_k",
+     "name": "rate urinary excretion of hydrochlorothiazide",
+     "value": 0.00371089047925543,
+     "core": 0.00371089047925543,
+     "unit": "1/ml"
+    },
+    {
+     "uid": "GU__F_hctz_abs",
+     "name": "fraction absorbed hydrochlorothiazide",
+     "value": 0.61213115217988,
+     "core": 0.61213115217988,
+     "unit": "-"
+    },
+    {
+     "uid": "GU__HCTZABS_k",
+     "name": "rate of hydrochlorothiazide absorption",
+     "value": 0.0204137687168812,
+     "core": 0.0204137687168812,
+     "unit": "1/min"
+    },
+    {
+     "uid": "GU__Ka_application_hctz",
+     "name": "Ka [1/hr] application hydrochlorothiazide",
+     "value": 1000.0,
+     "core": 1000.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Vfeces",
+     "name": "feces",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "Vstomach",
+     "name": "stomach",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "GU__Vapical",
+     "name": "apical membrane (intestinal membrane enterocytes)",
+     "value": NaN,
+     "core": NaN,
+     "unit": "m^2"
+    },
+    {
+     "uid": "GU__Vbaso",
+     "name": "basolateral membrane (intestinal membrane enterocytes)",
+     "value": NaN,
+     "core": NaN,
+     "unit": "m^2"
+    },
+    {
+     "uid": "GU__hctz_stomach",
+     "name": "hydrochlorothiazide (stomach)",
+     "value": 0.0,
+     "core": 0.0,
+     "unit": "mmol"
+    }
+   ],
+   "without_derived": [
+    {
+     "uid": "f_TBW",
+     "name": "Total body water (TBW) fraction of bodyweight (male)",
+     "value": 0.55,
+     "core": 0.55,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "f_ECF",
+     "name": "ECF fraction of TBW",
+     "value": 0.33,
+     "core": 0.33,
+     "unit": "-"
+    },
+    {
+     "uid": "Psys_ref",
+     "name": "Reference systolic blood pressure",
+     "value": 120.0,
+     "core": 120.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "Pdia_ref",
+     "name": "Reference diastolic blood pressure",
+     "value": 80.0,
+     "core": 80.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "Mr_nacl",
+     "name": "Molecular weight sodium chloride",
+     "value": 58.44,
+     "core": 58.44,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "Mr_na",
+     "name": "Molecular weight sodium",
+     "value": 22.99,
+     "core": 22.99,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "Mr_cl",
+     "name": "Molecular weight chloride",
+     "value": 35.45,
+     "core": 35.45,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "vin_h2o",
+     "name": "H2O uptake via food",
+     "value": 0.00159722222222222,
+     "core": 0.00159722222222222,
+     "unit": "l/min"
+    },
+    {
+     "uid": "k_na",
+     "name": "k_na",
+     "value": 0.000645996839924086,
+     "core": 0.000645996839924086,
+     "unit": "l/min"
+    },
+    {
+     "uid": "k_cl",
+     "name": "k_cl",
+     "value": 0.00300247623405499,
+     "core": 0.00300247623405499,
+     "unit": "l/min"
+    },
+    {
+     "uid": "counter_gamma",
+     "name": "counter_gamma",
+     "value": 5.0,
+     "core": 5.0,
+     "unit": "-"
+    },
+    {
+     "uid": "E50_hctz_nacl",
+     "name": "E50_hctz_nacl",
+     "value": 0.000157686102092078,
+     "core": 0.000157686102092078,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "gamma_hctz_nacl",
+     "name": "gamma_hctz_nacl",
+     "value": 3.13952015458646,
+     "core": 3.13952015458646,
+     "unit": "-"
+    },
+    {
+     "uid": "Emax_hctz_na",
+     "name": "Emax_hctz_na",
+     "value": 1.85461290255277,
+     "core": 1.85461290255277,
+     "unit": "-"
+    },
+    {
+     "uid": "Emax_hctz_cl",
+     "name": "Emax_hctz_cl",
+     "value": 1.00729843318831,
+     "core": 1.00729843318831,
+     "unit": "-"
+    },
+    {
+     "uid": "na_ref",
+     "name": "na_ref",
+     "value": 140.0,
+     "core": 140.0,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "cl_ref",
+     "name": "cl_ref",
+     "value": 102.0,
+     "core": 102.0,
+     "unit": "mmol/l"
+    },
+    {
+     "uid": "BW",
+     "name": "body weight [kg]",
+     "value": 75.0,
+     "core": 75.0,
+     "unit": "kg"
+    },
+    {
+     "uid": "HEIGHT",
+     "name": "height [cm]",
+     "value": 170.0,
+     "core": 170.0,
+     "unit": "cm"
+    },
+    {
+     "uid": "HR",
+     "name": "heart rate [1/min]",
+     "value": 70.0,
+     "core": 70.0,
+     "unit": "1/min"
+    },
+    {
+     "uid": "map",
+     "name": "mean arterial pressure [mmHg]",
+     "value": 100.0,
+     "core": 100.0,
+     "unit": "(133.322 N)/m^2"
+    },
+    {
+     "uid": "f_renal_function",
+     "name": "renal function",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "f_GFR_Qki",
+     "name": "relationship GFR and Qki",
+     "value": 151.0,
+     "core": 151.0,
+     "unit": "ml/l"
+    },
+    {
+     "uid": "f_cardiac_function",
+     "name": "factor for cardiac impairment",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "COBW",
+     "name": "cardiac output per bodyweight [ml/s/kg]",
+     "value": 1.548,
+     "core": 1.548,
+     "unit": "ml/s/kg"
+    },
+    {
+     "uid": "Fblood",
+     "name": "blood fraction of organ volume",
+     "value": 0.02,
+     "core": 0.02,
+     "unit": "-"
+    },
+    {
+     "uid": "HCT",
+     "name": "hematocrit",
+     "value": 0.51,
+     "core": 0.51,
+     "unit": "-"
+    },
+    {
+     "uid": "FVgu",
+     "name": "gut fractional tissue volume",
+     "value": 0.0171,
+     "core": 0.0171,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVki",
+     "name": "kidney fractional tissue volume",
+     "value": 0.0044,
+     "core": 0.0044,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVli",
+     "name": "liver fractional tissue volume",
+     "value": 0.021,
+     "core": 0.021,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVlu",
+     "name": "lung fractional tissue volume",
+     "value": 0.0076,
+     "core": 0.0076,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVve",
+     "name": "venous fractional tissue volume",
+     "value": 0.0514,
+     "core": 0.0514,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVar",
+     "name": "arterial fractional tissue volume",
+     "value": 0.0257,
+     "core": 0.0257,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVpo",
+     "name": "portal fractional tissue volume",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FVhv",
+     "name": "hepatic venous fractional tissue volume",
+     "value": 0.001,
+     "core": 0.001,
+     "unit": "l/kg"
+    },
+    {
+     "uid": "FQgu",
+     "name": "gut fractional tissue blood flow",
+     "value": 0.18,
+     "core": 0.18,
+     "unit": "-"
+    },
+    {
+     "uid": "FQki",
+     "name": "kidney fractional tissue blood flow",
+     "value": 0.19,
+     "core": 0.19,
+     "unit": "-"
+    },
+    {
+     "uid": "FQh",
+     "name": "hepatic (venous side) fractional tissue blood flow",
+     "value": 0.215,
+     "core": 0.215,
+     "unit": "-"
+    },
+    {
+     "uid": "FQlu",
+     "name": "lung fractional tissue blood flow",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "-"
+    },
+    {
+     "uid": "conversion_min_per_day",
+     "name": "Conversion factor min to hours",
+     "value": 1440.0,
+     "core": 1440.0,
+     "unit": "min/day"
+    },
+    {
+     "uid": "Ka_dis_hctz",
+     "name": "Ka_dis [1/hr] dissolution hydrochlorothiazide",
+     "value": 0.351813311553606,
+     "core": 0.351813311553606,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Mr_hctz",
+     "name": "Molecular weight hctz [g/mole]",
+     "value": 297.7,
+     "core": 297.7,
+     "unit": "g/mol"
+    },
+    {
+     "uid": "ftissue_hctz",
+     "name": "tissue distribution hctz",
+     "value": 0.246143876877742,
+     "core": 0.246143876877742,
+     "unit": "l/min"
+    },
+    {
+     "uid": "Kp_hctz",
+     "name": "tissue/plasma partition coefficient hctz",
+     "value": 0.999728003670081,
+     "core": 0.999728003670081,
+     "unit": "-"
+    },
+    {
+     "uid": "ti_hctz",
+     "name": "injection time hctz [s]",
+     "value": 10.0,
+     "core": 10.0,
+     "unit": "s"
+    },
+    {
+     "uid": "KI__urine_volume",
+     "name": "urine volume",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "ml"
+    },
+    {
+     "uid": "KI__HCTZEX_k",
+     "name": "rate urinary excretion of hydrochlorothiazide",
+     "value": 0.00371089047925543,
+     "core": 0.00371089047925543,
+     "unit": "1/ml"
+    },
+    {
+     "uid": "GU__F_hctz_abs",
+     "name": "fraction absorbed hydrochlorothiazide",
+     "value": 0.61213115217988,
+     "core": 0.61213115217988,
+     "unit": "-"
+    },
+    {
+     "uid": "GU__HCTZABS_k",
+     "name": "rate of hydrochlorothiazide absorption",
+     "value": 0.0204137687168812,
+     "core": 0.0204137687168812,
+     "unit": "1/min"
+    },
+    {
+     "uid": "GU__Ka_application_hctz",
+     "name": "Ka [1/hr] application hydrochlorothiazide",
+     "value": 1000.0,
+     "core": 1000.0,
+     "unit": "1/hr"
+    },
+    {
+     "uid": "Vfeces",
+     "name": "feces",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    },
+    {
+     "uid": "Vstomach",
+     "name": "stomach",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ]
+  },
+  "toy/default": {
+   "default": [
+    {
+     "uid": "k",
+     "name": "rate of the decay",
+     "value": 0.2,
+     "core": 0.2,
+     "unit": "1/min"
+    },
+    {
+     "uid": "Vc",
+     "name": "central",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "every": [
+    {
+     "uid": "k",
+     "name": "rate of the decay",
+     "value": 0.2,
+     "core": 0.2,
+     "unit": "1/min"
+    },
+    {
+     "uid": "Vc",
+     "name": "central",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "without_derived": [
+    {
+     "uid": "k",
+     "name": "rate of the decay",
+     "value": 0.2,
+     "core": 0.2,
+     "unit": "1/min"
+    },
+    {
+     "uid": "Vc",
+     "name": "central",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ]
+  },
+  "toy/slow": {
+   "default": [
+    {
+     "uid": "k",
+     "name": "rate of the decay",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "1/min"
+    },
+    {
+     "uid": "Vc",
+     "name": "central",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "every": [
+    {
+     "uid": "k",
+     "name": "rate of the decay",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "1/min"
+    },
+    {
+     "uid": "Vc",
+     "name": "central",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ],
+   "without_derived": [
+    {
+     "uid": "k",
+     "name": "rate of the decay",
+     "value": 0.1,
+     "core": 0.1,
+     "unit": "1/min"
+    },
+    {
+     "uid": "Vc",
+     "name": "central",
+     "value": 1.0,
+     "core": 1.0,
+     "unit": "l"
+    }
+   ]
+  }
+ }
+}
