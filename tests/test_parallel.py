@@ -431,6 +431,23 @@ def test_an_interrupted_start_stops_the_workers(
     assert not any(p.is_alive() for p in processes)
 
 
+def _png_threads() -> str | None:
+    return os.environ.get(parallel.PNG_THREADS_VARIABLE)
+
+
+def test_a_worker_draws_a_png_on_one_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The workers of a pool draw their figures side by side, each on one thread."""
+    monkeypatch.delenv(parallel.PNG_THREADS_VARIABLE, raising=False)
+    assert parallel.pool(1).submit(_png_threads).result() == "1"
+    executor = parallel.start_pool(2)
+    try:
+        assert [executor.submit(_png_threads).result() for _ in range(2)] == ["1", "1"]
+    finally:
+        parallel.stop(executor)
+    # a serial run draws on every CPU of the process
+    assert _png_threads() is None
+
+
 def _interrupt_handler() -> object:
     return signal.getsignal(signal.SIGINT)
 

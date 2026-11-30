@@ -20,6 +20,10 @@ Every pool of the package comes from here:
   in python go to the ones which run threads (`threads`), also to a process
   which runs a task beside its pool (`beside`).
 
+A worker draws the PNG of a figure on one thread (`PNG_THREADS`): the
+renderer of sbmlsim-core draws it on every CPU of the process otherwise, and
+the workers of a pool would each start every CPU.
+
 Ctrl-C belongs to the process of the user: a terminal sends SIGINT to every
 process of the job, the workers ignore it and the parent stops a pool whose
 run it interrupts, see `start_pool` and `stop`. On POSIX a worker starts with
@@ -104,6 +108,15 @@ PRELOAD: tuple[str, ...] = ("sbmlsim.simulator.executor",)
 #: the module the forkserver imports after the others, which preloads the
 #: experiment classes it imported, see `preload_experiments`
 PRELOAD_EXPERIMENTS: str = "sbmlsim._forkserver"
+
+#: the variable of the environment which bounds the threads of the PNG of a
+#: figure of sbmlsim-core (`Chart.png`, `Chart.save`), which a worker sets to
+#: `PNG_THREADS`, see `_initialize_worker`
+PNG_THREADS_VARIABLE = "SBMLSIM_CORE_PNG_THREADS"
+
+#: the threads a worker of a pool draws a PNG on: its pool runs the figures
+#: in parallel, the processes and not the threads of one PNG
+PNG_THREADS = 1
 
 #: what to do about workers which do not start
 GUARD_MESSAGE = (
@@ -571,6 +584,10 @@ def _initialize_worker(
 ) -> None:
     """Initialize a worker: it ends with its parent, and SIGINT is ignored.
 
+    The worker draws the PNG of a figure on `PNG_THREADS` threads, set as
+    `PNG_THREADS_VARIABLE` before it starts a thread of its own, since the
+    workers of the pool draw their figures side by side.
+
     The initializer of the caller of `start_pool` runs after it, with its
     arguments. The worker keeps the size of its pool and the counters of its
     workers which run a task and threads, see `worker_cores`.
@@ -595,6 +612,7 @@ def _initialize_worker(
     _POOL_SIZE = pool_size
     _BUSY = busy
     _THREADED = threaded
+    os.environ[PNG_THREADS_VARIABLE] = str(PNG_THREADS)
     _end_with_the_parent()
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     if sys.platform != "win32":
