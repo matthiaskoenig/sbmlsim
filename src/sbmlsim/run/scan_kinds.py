@@ -262,20 +262,10 @@ def _model(project: Project, model: Path | str) -> Path | str:
 
 
 def _loaded_model(project: Project, model: Path | str) -> SBMLModel:
-    """Load the model of an analysis in the engine and at the level of the project.
-
-    The model is compiled at `SimulatorSettings.jit_optimization` of the
-    project; the simulator uses a model of its engine as it is, and the
-    workers of its pool load it at the level of this model (`ModelSpec`).
-    """
+    """Load the model of an analysis in the engine core."""
     from sbmlsim.model import model_sbml
 
-    settings = project.simulator
-    return model_sbml.load_model(
-        _model(project, model),
-        settings.engine,
-        jit_optimization=settings.jit_optimization,
-    )
+    return model_sbml.load_model(_model(project, model))
 
 
 def _times(time: Any) -> list[float] | None:

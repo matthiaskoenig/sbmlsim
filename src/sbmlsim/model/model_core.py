@@ -49,7 +49,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, override
 
-from sbmlsim.engine import Engine, UnsupportedModelError, import_core
+from sbmlsim.engine import CORE, UnsupportedModelError, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_resources import Source
 from sbmlsim.model.model_sbml import (
@@ -386,7 +386,7 @@ class CoreSBMLModel(SBMLModel):
             `set_integrator_settings`.
     """
 
-    engine = Engine.CORE
+    engine = CORE
 
     def __init__(
         self,
@@ -742,7 +742,7 @@ class CoreSBMLModel(SBMLModel):
         others, so every species is a target of such a change and the rule
         that a compartment keeps the concentrations of the species in it
         (PEtab v2) keeps none of them, see `apply_changes` of
-        `sbmlsim.simulator.changes`. A reaction is an output of the engine
+        the executor of roadrunner of sbmlsim 0.59. A reaction is an output of the engine
         and no target.
 
         They are the same for every point of a scan, so they are computed
@@ -919,9 +919,7 @@ class CoreSBMLModel(SBMLModel):
         The settings have the names of roadrunner and are every setting of a
         request, the defaults of the contract for the ones which were not set,
         so that two models of equal settings have one state whatever was set
-        on them (the key of a worker of a pool, see
-        `sbmlsim.simulator.worker.ModelSpec`) and `set_integrator_state` is
-        the inverse of this. The absolute tolerance is the
+        on them, and `set_integrator_state` is the inverse of this. The absolute tolerance is the
         `AbsoluteTolerance` of the model and not the tolerances of its states,
         see `request_settings`.
 
@@ -980,3 +978,25 @@ class CoreSBMLModel(SBMLModel):
         SBML, then the other targets of rate rules.
         """
         return list(self._state_ids)
+
+
+def core_model(model: SBMLModel) -> CoreSBMLModel:
+    """Get a model of sbmlsim-core as its class.
+
+    Every model which `sbmlsim.model.load_model` loads is one; the executor and
+    the planner of the engine core narrow a model of the simulator with it.
+
+    Args:
+        model: the loaded model.
+
+    Returns:
+        The model as a `CoreSBMLModel`.
+
+    Raises:
+        TypeError: if the model is not a model of sbmlsim-core.
+    """
+    if not isinstance(model, CoreSBMLModel):
+        raise TypeError(
+            f"The model '{model.label}' of sbmlsim-core is no `CoreSBMLModel`."
+        )
+    return model

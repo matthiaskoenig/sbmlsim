@@ -17,7 +17,6 @@ from pydantic import ValidationError
 import sbmlsim
 from examples.hctz_fitting import MODEL_PATH
 from examples.panels.hctz import EGFR_STAGES, END, POINTS
-from sbmlsim.engine import DEFAULT_ENGINE
 from sbmlsim.panel import CONTRACT, MAX_KNOBS, Choice, Knob, Panel, Scenario
 from sbmlsim.project import Project
 from sbmlsim.serve.app import FAILED, MAX_ERRORS, NO_APP, create_app
@@ -324,7 +323,7 @@ def test_simulate_answers_a_grid_with_provenance_and_a_hash(
     assert provenance["model"] == "hctz"
     assert provenance["panel"] == "renal_plasma"
     # the demo names no engine, so its runs are on the default engine
-    assert provenance["engine"] == DEFAULT_ENGINE.value
+    assert provenance["engine"] == "core"
     assert len(provenance["model_sha256"]) == 64
     assert provenance["seconds"] > 0.0
     assert len(body["spec_hash"]) == 64
@@ -785,7 +784,7 @@ def test_the_provenance_of_a_response_always_names_its_variant() -> None:
         "model": "hctz",
         "panel": "renal_plasma",
         "model_sha256": "0" * 64,
-        "engine": "roadrunner",
+        "engine": "core",
         "sbmlsim": sbmlsim.__version__,
         "seconds": 1.0,
         "created": "2026-11-14T10:00:00+00:00",

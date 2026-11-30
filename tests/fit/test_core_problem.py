@@ -15,7 +15,6 @@ from typing import Any, override
 import numpy as np
 import pytest
 
-from sbmlsim.engine import Engine
 from sbmlsim.fit import (
     FitData,
     FitMapping,
@@ -48,24 +47,30 @@ def _toy(**kwargs: object) -> OptimizationProblem:
     )
 
 
-@pytest.mark.parametrize("engine", [Engine.ROADRUNNER, "copasi", "amici"])
-def test_a_problem_of_another_engine_is_refused(engine: Engine | str) -> None:
+@pytest.mark.parametrize("engine", ["roadrunner", "copasi", "amici"])
+def test_a_problem_of_another_engine_is_refused(engine: str) -> None:
     """A fit evaluates in the engine core, naming the engine it was given."""
-    with pytest.raises(ValueError, match="evaluates in the engine core, not with"):
+    with pytest.raises(ValueError, match=f"not with '{engine}'"):
         _toy(engine=engine)
 
 
-def test_a_simulator_of_another_engine_is_refused() -> None:
+def test_the_engine_of_a_problem_is_deprecated() -> None:
+    """The engine core is accepted with a warning, so is an optimization level."""
+    with pytest.warns(DeprecationWarning, match="engine"):
+        assert _toy(engine="core").engine == "core"
+    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+        _toy(jit_optimization="O0")
+
+
+def test_the_simulator_of_the_experiments_runs_on_the_engine_core() -> None:
     """The simulator of the experiments of a fit is one of the engine core."""
     problem = _toy()
     problem.initialize(FitSettings())
 
-    problem.set_simulator(Simulator(n_workers=1, engine=Engine.CORE))
-    with pytest.raises(ValueError, match="not with 'roadrunner'"):
-        problem.set_simulator(Simulator(n_workers=1, engine=Engine.ROADRUNNER))
+    problem.set_simulator(Simulator(n_workers=1))
     simulator = problem.runner_initialized.simulator
     assert simulator is not None
-    assert simulator.engine is Engine.CORE
+    assert simulator.engine == "core"
 
 
 def test_a_problem_the_engine_does_not_fit_is_refused_when_it_is_initialized(

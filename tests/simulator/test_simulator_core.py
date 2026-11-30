@@ -1,9 +1,11 @@
-"""`Simulator(engine="core")` runs a simulation with sbmlsim-core.
+"""`Simulator()` runs a simulation with sbmlsim-core.
 
-Every test compares the engine with roadrunner, the reference of every engine,
-on the same simulation, see `test_simulator_engines.py` for COPASI and AMICI;
-the requests of the contract `simulation/1` a plan becomes are read as they
-are, so the fields of the contract are pinned.
+A test of a simulation compares the engine with roadrunner, the reference of
+every engine up to sbmlsim 0.60, on the same simulation: the results of
+roadrunner are the ones recorded before the switch to the engine core
+(`tests/data/before_switch/simulator_core.json`, `tests.recorded`). The
+requests of the contract `simulation/1` a plan becomes are read as they are,
+so the fields of the contract are pinned.
 """
 
 from collections.abc import Iterator
@@ -16,8 +18,8 @@ import pytest
 pytest.importorskip("sbmlsim_core")
 
 from sbmlsim import Q, parallel
-from sbmlsim.engine import Engine, UnsupportedModelError, import_core
-from sbmlsim.model import RoadrunnerSBMLModel, load_model
+from sbmlsim.engine import UnsupportedModelError, import_core
+from sbmlsim.model import load_model
 from sbmlsim.model import model_core as core_module
 from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.symbols import TargetKind
@@ -31,27 +33,29 @@ from sbmlsim.simulation import (
     SteadyState,
 )
 from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core, plans
-from sbmlsim.simulator.executor import SteadyStateError
 from sbmlsim.simulator.executor_core import (
     CONTRACT,
     INTEGRATOR_STEPS,
     STEADY_STATE_FLAG,
+    SteadyStateError,
     _failed,
     request_of,
 )
 from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent
 from sbmlsim.simulator.plans import simulation_plan
 from sbmlsim.simulator.scan_core import core_threads
-from sbmlsim.simulator.worker import ModelSpec
+from tests.recorded import recorded
 from tests.simulator.models import (
     ALGEBRAIC,
     INDIRECT_VOLUME,
     PROBE,
     TOLERANCE_PROBE,
-    roadrunner_simulator,
     sbml,
     sbml_pk,
 )
+
+#: the record of the results of roadrunner of the tests, see `tests.recorded`
+RECORD = "simulator_core"
 
 #: a model whose parameter `tt` the test renames to `time`, an entity of the
 #: name of the clock, as in case 01820 of the SBML Test Suite
@@ -168,16 +172,8 @@ def _orders(values: dict[str, float]) -> list[dict[str, float]]:
 @pytest.fixture
 def model_core(probe_sbml: str) -> CoreSBMLModel:
     """Get the probe model in sbmlsim-core."""
-    model = load_model(probe_sbml, Engine.CORE)
+    model = load_model(probe_sbml)
     assert isinstance(model, CoreSBMLModel)
-    return model
-
-
-@pytest.fixture
-def model_rr(probe_sbml: str) -> RoadrunnerSBMLModel:
-    """Get the probe model in roadrunner, the reference of the engine."""
-    model = load_model(probe_sbml, Engine.ROADRUNNER)
-    assert isinstance(model, RoadrunnerSBMLModel)
     return model
 
 
@@ -215,14 +211,14 @@ def test_a_timecourse_matches_roadrunner(probe_sbml: str, model_id: str) -> None
     """The timecourse of the engine is the one of roadrunner at tight tolerances."""
     model = probe_sbml if model_id == "probe" else HCTZ_SBML
     simulation = TIMECOURSES[model_id]
-    core = Simulator(engine="core", **TIGHT).simulate(model, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model, simulation)
+    core = Simulator(**TIGHT).simulate(model, simulation)
+    roadrunner = recorded(RECORD)
     _compare(core, roadrunner)
 
 
 def test_a_change_gives_two_rows_at_its_time(model_core: CoreSBMLModel) -> None:
     """A change after the start has the state before it and the state after it."""
-    result = Simulator(engine="core").simulate(
+    result = Simulator().simulate(
         model_core, Simulation(end=20, changes=[Change(10, {"X": 5.0})], steps=20)
     )
     times = result.values[:, 0]
@@ -232,17 +228,15 @@ def test_a_change_gives_two_rows_at_its_time(model_core: CoreSBMLModel) -> None:
     assert after == 5.0
 
 
-def test_the_changes_of_a_plan_match_roadrunner(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
-) -> None:
+def test_the_changes_of_a_plan_match_roadrunner(model_core: CoreSBMLModel) -> None:
     """The rows of changes at the start, after it and at the end are roadrunner's."""
     simulation = Simulation(
         end=20,
         changes=[Change(0, {"k1": 0.5}), Change([5, 20], {"X": 3.0})],
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     _compare(core, roadrunner)
 
 
@@ -250,7 +244,7 @@ def test_the_steps_of_the_integrator_are_the_output_without_times(
     model_core: CoreSBMLModel,
 ) -> None:
     """A simulation without times or steps is the output of the integrator."""
-    result = Simulator(engine="core").simulate(model_core, Simulation(end=20))
+    result = Simulator().simulate(model_core, Simulation(end=20))
     assert result.values.shape[0] > 21
     times = result.values[:, 0]
     assert times[0] == 0.0
@@ -260,7 +254,7 @@ def test_the_steps_of_the_integrator_are_the_output_without_times(
 
 def test_a_steady_state_before_the_start(model_core: CoreSBMLModel) -> None:
     """A presimulation integrates to the steady state the simulation starts from."""
-    result = Simulator(engine="core").simulate(
+    result = Simulator().simulate(
         model_core, Simulation(end=1, presimulation=SteadyState(), steps=1)
     )
     assert np.isfinite(result.values).all()
@@ -269,17 +263,15 @@ def test_a_steady_state_before_the_start(model_core: CoreSBMLModel) -> None:
     assert result["J1"][0] == pytest.approx(result["J2"][0], rel=1e-5)
 
 
-def test_a_steady_state_matches_roadrunner(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
-) -> None:
+def test_a_steady_state_matches_roadrunner(model_core: CoreSBMLModel) -> None:
     """The state a presimulation starts the simulation from is roadrunner's."""
     simulation = Simulation(
         end=5,
         presimulation=SteadyState(preinit_changes={"a0": 2.0}),
         times=np.linspace(0, 5, 11).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     _compare(core, roadrunner)
 
 
@@ -289,7 +281,7 @@ def test_an_integration_which_fails_raises_as_in_roadrunner(
     """A simulation the engine fails is a `RuntimeError` and no error of the bindings."""
     simulation = Simulation(end=1000, steps=2)
     with pytest.raises(RuntimeError, match="failed to simulate the model") as failure:
-        Simulator(engine="core", maximum_num_steps=1).simulate(probe_sbml, simulation)
+        Simulator(maximum_num_steps=1).simulate(probe_sbml, simulation)
     # the error of an executor and not the `IntegrationError` of the bindings,
     # with the message of the engine and the flag of CVODE, here -1
     assert type(failure.value) is RuntimeError
@@ -347,7 +339,7 @@ def test_a_value_which_is_not_finite_is_a_point_a_run_flags() -> None:
         Simulation(end=10, steps=5),
         dimensions=[Dimension("dose", values={"PODOSE_hctz": [10.0, float("nan")]})],
     )
-    result = Simulator(engine="core", n_workers=1).run(HCTZ_SBML, scan, on_error="flag")
+    result = Simulator(n_workers=1).run(HCTZ_SBML, scan, on_error="flag")
     assert result["status"].values.tolist() == [0, 1]
     (error,) = result.ds.attrs["errors"]
     assert "RuntimeError" in error
@@ -358,19 +350,17 @@ def test_a_value_which_is_not_finite_is_a_point_a_run_flags() -> None:
 def test_a_presimulation_without_a_steady_state_raises(probe_sbml: str) -> None:
     """A presimulation which runs out of time is a `SteadyStateError`, as elsewhere."""
     with pytest.raises(SteadyStateError, match="steady state"):
-        Simulator(engine="core").simulate(
+        Simulator().simulate(
             probe_sbml,
             Simulation(end=1, presimulation=SteadyState(max_time=0.1), steps=1),
         )
 
 
-def test_the_pre_initialization_matches_roadrunner(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
-) -> None:
+def test_the_pre_initialization_matches_roadrunner(model_core: CoreSBMLModel) -> None:
     """The values before the initialization are set and the initial assignments see them."""
     simulation = Simulation(end=10, preinit_changes={"f": 3.0, "a0": 2.0}, steps=10)
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     # `pinit` follows `f` by an initial assignment and `X` follows `pinit`
     assert core["X"][0] == pytest.approx(18.0)
     _compare(core, roadrunner)
@@ -417,8 +407,8 @@ def test_a_relative_change_matches_roadrunner() -> None:
         changes=[Change([10, 20], {"p": "p + 2"})],
         times=np.linspace(0, 30, 31).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     assert core.columns == roadrunner.columns
     times = core.values[:, 0]
     assert core["p"][times == 5.0].tolist() == [0.0]
@@ -437,8 +427,8 @@ def test_a_formula_at_a_change_reads_another_parameter() -> None:
         changes=[Change(10, {"p": "2 * q + 1"})],
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     assert core["p"][core.values[:, 0] == 15.0].tolist() == [7.0]
     _compare(core, roadrunner)
 
@@ -451,8 +441,8 @@ def test_a_formula_at_a_change_at_the_start_reads_its_target() -> None:
         changes=[Change(0, {"q": "q + 2", "p": "q + 1"})],
         times=np.linspace(0, 10, 11).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     # the values of a change are evaluated before any of them is set, so `p`
     # reads `q` as it is after the initialization, 3
     assert core["q"][0] == 5.0
@@ -462,7 +452,7 @@ def test_a_formula_at_a_change_at_the_start_reads_its_target() -> None:
 
 @pytest.mark.parametrize("symbol", ["A", "[A]"], ids=["an amount", "a concentration"])
 def test_a_formula_at_a_change_reads_a_species(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel, symbol: str
+    model_core: CoreSBMLModel, symbol: str
 ) -> None:
     """A formula which reads the amount or the concentration of a species is folded.
 
@@ -478,8 +468,8 @@ def test_a_formula_at_a_change_reads_a_species(
         changes=[Change(5, {"X": f"{symbol} + 1"})],
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     at_five = core.values[:, 0] == 5.0
     read = core[symbol][at_five][0]
     other = core["[A]" if symbol == "A" else "A"][at_five][0]
@@ -503,8 +493,8 @@ def test_a_repeated_dose_of_a_dose_state_matches_roadrunner() -> None:
         changes=[Change([0, 24], {"PODOSE_ra": "PODOSE_ra + 2.0"})],
         times=np.linspace(0, 48, 49).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     times = core.values[:, 0]
     # the first dose is the whole state, the second one adds to what is left
     assert core["PODOSE_ra"][times == 0.0][-1] == 2.0
@@ -528,8 +518,8 @@ def test_ten_relative_doses_match_roadrunner() -> None:
         changes=[Change(doses, {"PODOSE_ra": "PODOSE_ra + 2.0"})],
         times=np.linspace(0, 240, 121).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     times = core.values[:, 0]
     # the doses accumulate towards the steady state of the protocol
     first = core["PODOSE_ra"][times == 24.0]
@@ -558,8 +548,8 @@ def test_the_fold_of_a_state_the_executor_cannot_set_matches_roadrunner(
         changes=[Change([0, 24, 48], {"PODOSE_ra": "PODOSE_ra + 2.0"})],
         times=np.linspace(0, 72, 37).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     rest = core["PODOSE_ra"][core.values[:, 0] == 48.0]
     assert rest[1] == pytest.approx(rest[0] + 2.0)
     _compare(core, roadrunner)
@@ -574,14 +564,14 @@ def test_a_relative_change_on_the_steps_of_the_integrator_matches_roadrunner() -
     """
     source = sbml(RELATIVE)
     simulation = Simulation(end=30, changes=[Change([10, 20], {"p": "p + 2"})])
-    model = load_model(source, Engine.CORE)
+    model = load_model(source)
     assert isinstance(model, CoreSBMLModel)
     plan = simulation_plan(model, simulation, model_changes=False)
     # the output of the request and of every segment of the fold is the steps
     # of the integrator and no grid of times
     assert request_of(plan, model, ["time", "p"])["output"] == INTEGRATOR_STEPS
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     times = core.values[:, 0]
     assert core["p"][times == 10.0].tolist() == [0.0, 2.0]
     assert core["p"][times == 20.0].tolist() == [2.0, 4.0]
@@ -608,8 +598,8 @@ def test_a_change_which_reads_the_state_of_a_model_with_an_event_folds_it() -> N
     simulation = Simulation(
         end=10, changes=[Change(5, {"p": "x"})], times=[0.0, 5.0, 10.0]
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     folded = core["p"][core.values[:, 0] == 5.0][-1]
     # the state before the event of the time, which the event raises by 10
     assert folded < 1.0
@@ -628,8 +618,8 @@ def test_a_change_of_numbers_runs_on_a_model_with_an_event() -> None:
         changes=[Change(3, {"p": 1.0})],
         times=[0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 7.0, 8.0, 9.0, 10.0],
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     times = core.values[:, 0]
     assert core["p"][-1] == 1.0
     # the event of the time fired at 5, which added 10 to `x`
@@ -639,7 +629,7 @@ def test_a_change_of_numbers_runs_on_a_model_with_an_event() -> None:
 
 
 def test_a_relative_change_after_a_presimulation_matches_roadrunner(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """A change is folded with the state the presimulation starts the simulation in.
 
@@ -653,8 +643,8 @@ def test_a_relative_change_after_a_presimulation_matches_roadrunner(
         changes=[Change([0, 5], {"k1": "k1 + 0.1"})],
         times=np.linspace(0, 10, 11).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     times = core.values[:, 0]
     assert core["k1"][times == 0.0][-1] == pytest.approx(0.9)
     assert core["k1"][times == 5.0][-1] == pytest.approx(1.0)
@@ -677,7 +667,7 @@ def test_a_scan_of_a_relative_change_matches_roadrunner() -> None:
         ),
         dimensions=[Dimension("absorption", values={"ka": [0.05, 0.1, 0.2]})],
     )
-    core = Simulator(engine="core", n_workers=1, **TIGHT).run(source, scan)
+    core = Simulator(n_workers=1, **TIGHT).run(source, scan)
     roadrunner = Simulator(n_workers=1, **TIGHT).run(source, scan)
     # the dose state of every point is its own, the absorption of the point
     assert core["PODOSE_ra"].values[:, 0].tolist() == [2.0, 2.0, 2.0]
@@ -691,7 +681,7 @@ def test_a_scan_of_a_relative_change_matches_roadrunner() -> None:
     "formula", ["2 * time", "5 + 5"], ids=["of the time", "of numbers"]
 )
 def test_a_formula_of_the_time_at_a_change_is_folded(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel, formula: str
+    model_core: CoreSBMLModel, formula: str
 ) -> None:
     """A formula of the time and of numbers at a change is folded into its value.
 
@@ -703,14 +693,14 @@ def test_a_formula_of_the_time_at_a_change_is_folded(
         changes=[Change(5, {"X": formula})],
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core["X"][core.values[:, 0] == 5.0][-1] == 10.0
     _compare(core, roadrunner)
 
 
 def test_a_pre_initialization_formula_is_folded_against_the_model_as_loaded(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """A pre-initialization of formulas alone reads the model as loaded.
 
@@ -723,14 +713,14 @@ def test_a_pre_initialization_formula_is_folded_against_the_model_as_loaded(
         preinit_changes={"k1": "0.5 * kk"},
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core["k1"][0] == 3.0
     _compare(core, roadrunner)
 
 
 def test_a_pre_initialization_formula_of_the_values_it_sets_is_folded(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """A formula whose symbols the same pre-initialization sets reads those numbers."""
     simulation = Simulation(
@@ -738,14 +728,14 @@ def test_a_pre_initialization_formula_of_the_values_it_sets_is_folded(
         preinit_changes={"f": 3.0, "k1": "0.1 * f"},
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core["k1"][0] == 0.1 * 3.0
     _compare(core, roadrunner)
 
 
 def test_a_formula_of_a_steady_state_reads_the_whole_pre_initialization(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """The pre-initialization of a plan and of its steady state are one.
 
@@ -758,14 +748,14 @@ def test_a_formula_of_a_steady_state_reads_the_whole_pre_initialization(
         presimulation=SteadyState(preinit_changes={"k1": "0.1 * a0"}),
         times=np.linspace(0, 5, 11).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core["k1"][0] == 0.1 * 2.0
     _compare(core, roadrunner)
 
 
 def test_a_pre_initialization_formula_of_a_value_which_is_not_set_is_refused(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """A pre-initialization of values and a formula of another symbol is refused.
 
@@ -779,16 +769,16 @@ def test_a_pre_initialization_formula_of_a_value_which_is_not_set_is_refused(
         end=20, preinit_changes={"f": 3.0, "k1": "0.1 * kk"}, times=[0.0, 20.0]
     )
     with pytest.raises(UnsupportedModelError, match="formula") as failure:
-        Simulator(engine="core").simulate(model_core, simulation)
+        Simulator().simulate(model_core, simulation)
     assert "'kk'" in str(failure.value)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    roadrunner = recorded(RECORD)
     assert roadrunner["k1"][0] == 0.1 * 9.0
     assert roadrunner["k1"][0] != 0.1 * 6.0
 
 
 @pytest.mark.parametrize("target", ["C", "X"], ids=["a compartment", "a species"])
 def test_a_pre_initialization_formula_of_a_compartment_or_a_species_is_folded(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel, target: str
+    model_core: CoreSBMLModel, target: str
 ) -> None:
     """A formula of any target is folded, not only one of a parameter (#607).
 
@@ -803,26 +793,21 @@ def test_a_pre_initialization_formula_of_a_compartment_or_a_species_is_folded(
         end=10, preinit_changes={target: "2 * f"}, times=[0.0, 10.0]
     )
 
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
 
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    roadrunner = recorded(RECORD)
     for column in (target, "A", "X", "C"):
         assert core[column] == pytest.approx(roadrunner[column], rel=1e-6), column
     # the number of the formula reached the target and the model as loaded has
-    # another one, so the fold is what the test sees
-    plain = Simulation(end=10, preinit_changes={target: 2 * 2.0}, times=[0.0, 10.0])
-    assert core[target][0] == pytest.approx(
-        roadrunner_simulator(**TIGHT).simulate(model_rr, plain)[target][0], rel=1e-12
-    )
-    assert core[target][0] != pytest.approx(
-        roadrunner_simulator(**TIGHT).simulate(
-            model_rr, Simulation(end=10, times=[0.0, 10.0])
-        )[target][0]
-    )
+    # another one, so the fold is what the test sees: the recorded simulations
+    # of roadrunner with the plain pre-initialization `{target: 2 * 2.0}` and
+    # without one, on `Simulation(end=10, times=[0.0, 10.0])`
+    assert core[target][0] == pytest.approx(recorded(RECORD)[target][0], rel=1e-12)
+    assert core[target][0] != pytest.approx(recorded(RECORD)[target][0])
 
 
 def test_a_steady_state_after_the_end_continues_from_the_end(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """The steady state after the end is a second request from the state of the end.
 
@@ -833,8 +818,8 @@ def test_a_steady_state_after_the_end_continues_from_the_end(
     the one of roadrunner at the output time `inf`.
     """
     simulation = Simulation(end=10, times=[0.0, 10.0, float("inf")])
-    core = Simulator(engine="core").simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator().simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core.values[-1, 0] == float("inf")
     assert roadrunner.values[-1, 0] == float("inf")
     assert core.columns == roadrunner.columns
@@ -880,8 +865,8 @@ def test_the_steady_state_of_a_point_of_a_scan_is_its_own() -> None:
     simulation = Simulation(start=0, end=2, times=[0.0, 1.0, 2.0, float("inf")])
     targets = np.array([3.0, 7.0, 11.0])
     scan = Scan(simulation, [Dimension(id="d", values={"target": targets})])
-    core = Simulator(engine="core", n_workers=1).run(source, scan)
-    roadrunner = Simulator(engine="roadrunner", n_workers=1, **TIGHT).run(source, scan)
+    core = Simulator(n_workers=1).run(source, scan)
+    roadrunner = recorded(RECORD)
     # the last time of every point is the steady state, the target it relaxes to
     np.testing.assert_allclose(np.asarray(core.ds["x"])[:, -1], targets, atol=1e-6)
     np.testing.assert_allclose(
@@ -906,8 +891,8 @@ def test_a_steady_state_after_the_end_of_a_model_with_events_keeps_their_trigger
     """
     source = sbml(RELAXATION_EVENT)
     simulation = Simulation(end=2, times=[0.0, 2.0, float("inf")])
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     # the event fired once, during the timecourse, so the target is 17 and not 27
     assert core["target"][-1] == 17.0
     assert core["x"][-1] == pytest.approx(17.0, rel=1e-6)
@@ -915,7 +900,7 @@ def test_a_steady_state_after_the_end_of_a_model_with_events_keeps_their_trigger
 
 
 def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_reads_it_as_loaded(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """A symbol the same pre-initialization sets by a formula is its value as loaded.
 
@@ -930,15 +915,15 @@ def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_reads_it_as_l
         preinit_changes={"k2": "2 * k1", "k1": "3 * f"},
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core["k1"][0] == 3.0 * 2.0
     assert core["k2"][0] == 2.0 * 0.8
     _compare(core, roadrunner)
 
 
 def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_and_a_number(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel
+    model_core: CoreSBMLModel,
 ) -> None:
     """One number of the same pre-initialization does not change the fold.
 
@@ -954,8 +939,8 @@ def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_and_a_number(
         preinit_changes={"k2": "2 * k1", "k1": "3 * f", "a0": 2.0},
         times=np.linspace(0, 20, 21).tolist(),
     )
-    core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+    core = Simulator(**TIGHT).simulate(model_core, simulation)
+    roadrunner = recorded(RECORD)
     assert core["k2"][0] == 2.0 * 0.8
     _compare(core, roadrunner)
 
@@ -1013,14 +998,14 @@ def test_a_pre_initialization_of_a_changed_volume_is_the_one_of_roadrunner(
     source = sources[model_id]
     for values in _orders(preinit):
         simulation = Simulation(end=10, preinit_changes=values, times=[0.0, 10.0])
-        core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-        roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+        core = Simulator(**TIGHT).simulate(source, simulation)
+        roadrunner = recorded(RECORD)
         _compare(core, roadrunner)
 
 
 @pytest.mark.parametrize("target", ["[A]", "A"], ids=["a concentration", "an amount"])
 def test_a_change_of_a_species_and_its_compartment_is_simultaneous(
-    model_core: CoreSBMLModel, model_rr: RoadrunnerSBMLModel, target: str
+    model_core: CoreSBMLModel, target: str
 ) -> None:
     """A change of a request is simultaneous, unlike its pre-initialization.
 
@@ -1032,8 +1017,8 @@ def test_a_change_of_a_species_and_its_compartment_is_simultaneous(
         simulation = Simulation(
             end=10, changes=[Change(5, values)], times=[0.0, 5.0, 10.0]
         )
-        core = Simulator(engine="core", **TIGHT).simulate(model_core, simulation)
-        roadrunner = roadrunner_simulator(**TIGHT).simulate(model_rr, simulation)
+        core = Simulator(**TIGHT).simulate(model_core, simulation)
+        roadrunner = recorded(RECORD)
         _compare(core, roadrunner)
 
 
@@ -1042,7 +1027,7 @@ def test_the_time_of_the_output_is_the_time_of_the_simulation(
 ) -> None:
     """The time is shifted and a later column `time` is a copy of it, see `output_time`."""
     model_core.set_selections(["time", "A", "time"])
-    result = Simulator(engine="core").simulate(
+    result = Simulator().simulate(
         model_core, Simulation(end=4, steps=4, time_shift=100)
     )
     np.testing.assert_array_equal(
@@ -1055,12 +1040,10 @@ def test_a_later_time_column_of_an_entity_time_is_its_value() -> None:
     """A selection `time` of a model with an entity `time` is its value (case 01820)."""
     source = sbml(ENTITY_TIME).replace('id="tt"', 'id="time"')
     simulation = Simulation(end=3, times=[0, 1.5, 3])
-    results = []
-    for engine in ("core", "roadrunner"):
-        model = Simulator(engine=engine).load(source)
-        model.set_selections(["time", "time", "A"])
-        results.append(Simulator(engine=engine, **TIGHT).simulate(model, simulation))
-    core, roadrunner = results
+    model = Simulator().load(source)
+    model.set_selections(["time", "time", "A"])
+    core = Simulator(**TIGHT).simulate(model, simulation)
+    roadrunner = recorded(RECORD)
     np.testing.assert_array_equal(core.values[:, 1], 10.0)
     _compare(core, roadrunner)
 
@@ -1074,12 +1057,12 @@ def test_a_selection_the_model_cannot_write_is_reported(
         dimensions=[Dimension("dose", values={"a0": [1.0, 2.0]})],
     )
     with pytest.raises(ValueError, match="nonsense"):
-        Simulator(engine="core", n_workers=1).run(model_core, scan, keep=["nonsense"])
+        Simulator(n_workers=1).run(model_core, scan, keep=["nonsense"])
 
 
 def test_the_request_of_a_plan_of_times(model_core: CoreSBMLModel) -> None:
     """The request of a plan of output times carries them in the order of the plan."""
-    simulator = Simulator(engine="core", relative_tolerance=1e-9)
+    simulator = Simulator(relative_tolerance=1e-9)
     # the simulator sets its settings on the model it loads, which is this one
     assert simulator.load(model_core) is model_core
     plan = simulator.compile(model_core, Simulation(start=2, end=4, steps=2))
@@ -1100,7 +1083,7 @@ def test_the_request_of_a_plan_of_times(model_core: CoreSBMLModel) -> None:
 
 def test_the_request_of_the_steps_of_the_integrator(model_core: CoreSBMLModel) -> None:
     """The output of a plan without times is the unit variant of the contract."""
-    plan = Simulator(engine="core").compile(model_core, Simulation(end=4))
+    plan = Simulator().compile(model_core, Simulation(end=4))
     request = request_of(plan, model_core, ["time"])
     assert request["output"] == INTEGRATOR_STEPS
 
@@ -1109,7 +1092,7 @@ def test_the_settings_of_a_request_can_be_given(
     model_core: CoreSBMLModel,
 ) -> None:
     """A caller of many requests computes the settings once and passes them."""
-    plan = Simulator(engine="core").compile(model_core, Simulation(end=4, steps=4))
+    plan = Simulator().compile(model_core, Simulation(end=4, steps=4))
     settings = model_core.request_settings()
     assert request_of(plan, model_core, ["time"], settings)["settings"] is settings
 
@@ -1125,7 +1108,7 @@ def test_the_request_carries_the_changes_and_the_steady_state(
         changes=[Change([10, 5], {"X": 1.0}), Change(10, {"k1": 0.5})],
         steps=20,
     )
-    plan = Simulator(engine="core").compile(model_core, simulation)
+    plan = Simulator().compile(model_core, simulation)
     request = request_of(plan, model_core, ["time"])
     assert request["preinit"] == [["f", 3.0]]
     assert request["changes"] == [
@@ -1153,44 +1136,27 @@ def test_the_settings_of_a_request_are_computed_once(
         return settings()
 
     monkeypatch.setattr(model_core, "request_settings", counted)
-    Simulator(engine="core").simulate(model_core, Simulation(end=4, steps=4))
+    Simulator().simulate(model_core, Simulation(end=4, steps=4))
     assert computed == 1
 
 
-def test_a_core_model_round_trips_through_a_model_spec(
-    model_core: CoreSBMLModel,
-) -> None:
-    """A worker rebuilds a core model with its integrator and every setting."""
-    model_core.set_integrator_settings(relative_tolerance=1e-9, maximum_num_steps=777)
-    spec = ModelSpec.of(model_core)
-    assert spec.engine is Engine.CORE
-    assert spec.jit_optimization is None
-    assert spec.cache is None
-    assert spec.integrator == "cvode"
-    rebuilt = spec.load()
-    assert isinstance(rebuilt, CoreSBMLModel)
-    assert rebuilt.integrator_state() == model_core.integrator_state()
-    # the settings of its requests, the tolerance of every state among them,
-    # so the rebuilt model integrates as the one of the parent does
-    assert rebuilt.state_ids() == model_core.state_ids()
-    assert rebuilt.request_settings() == model_core.request_settings()
-    assert ModelSpec.of(rebuilt).key == spec.key
-
-
-def test_the_key_of_a_core_model_covers_its_settings(
+def test_the_integrator_state_of_a_core_model_round_trips(
     model_core: CoreSBMLModel, probe_sbml: str
 ) -> None:
-    """Two core models of other settings never share a cache entry of a worker."""
-    keys = {ModelSpec.of(model_core).key}
-    for settings in (
-        {"relative_tolerance": 1e-3},
-        {"absolute_tolerance": 1e-3},
-        {"maximum_num_steps": 123},
-    ):
-        other = load_model(probe_sbml, Engine.CORE)
-        other.set_integrator_settings(**settings)
-        keys.add(ModelSpec.of(other).key)
-    assert len(keys) == 4
+    """A model of the state of another one integrates as that one does."""
+    model_core.set_integrator_settings(relative_tolerance=1e-9, maximum_num_steps=777)
+    state = model_core.integrator_state()
+    assert state[0] == "cvode"
+    rebuilt = load_model(probe_sbml)
+    rebuilt.set_integrator_state(state)
+    assert rebuilt.integrator_state() == state
+    # the settings of its requests, the tolerance of every state among them
+    assert isinstance(rebuilt, CoreSBMLModel)
+    assert rebuilt.state_ids() == model_core.state_ids()
+    assert rebuilt.request_settings() == model_core.request_settings()
+    other = load_model(probe_sbml)
+    other.set_integrator_settings(maximum_num_steps=123)
+    assert other.integrator_state() != state
 
 
 def test_the_threads_of_a_batch_are_the_workers_of_the_run(
@@ -1240,11 +1206,11 @@ def test_a_small_scan_of_the_engine_core_runs_on_every_cpu(
         values = np.linspace(0.5, 1.0, n)
         return Scan(Simulation(end=1, steps=2), [Dimension("d", values={"k1": values})])
 
-    simulator = Simulator(engine=Engine.CORE)
+    simulator = Simulator()
     assert simulator.n_workers is None
     simulator.run(model, scan(parallel.POOL_THRESHOLD - 1))
     simulator.run(model, scan(5))
-    Simulator(engine=Engine.CORE, n_workers=1).run(model, scan(100))
+    Simulator(n_workers=1).run(model, scan(100))
     assert threads == [20, 5, 1]
 
 
@@ -1256,9 +1222,7 @@ def test_an_algebraic_rule_is_solved_against_its_analytic_solution() -> None:
     solution of the equations: a rate rule takes `x` from 1 at the rate 1 and
     the constraint `y - x = 0` determines `y`, so `x(t) = 1 + t` and `y = x`.
     """
-    result = Simulator(engine="core", **TIGHT).simulate(
-        ALGEBRAIC, Simulation(end=10, steps=10)
-    )
+    result = Simulator(**TIGHT).simulate(ALGEBRAIC, Simulation(end=10, steps=10))
     time = result.values[:, 0]
     np.testing.assert_allclose(result["x"], 1.0 + time, rtol=1e-8)
     # the constraint holds at every output time and not only at the end
@@ -1293,8 +1257,8 @@ def test_a_steady_state_after_the_end_of_a_model_which_reads_the_time_continues_
     source = sbml(TIME_RELAXATION)
     for end in (5.0, 20.0):
         simulation = Simulation(end=end, times=[0.0, end, float("inf")])
-        core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-        roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+        core = Simulator(**TIGHT).simulate(source, simulation)
+        roadrunner = recorded(RECORD)
         assert core["x"][-1] == pytest.approx(roadrunner["x"][-1], rel=1e-6)
         # the steady state is reached at the end of a horizon after the end
         assert core["x"][-1] > end
@@ -1314,8 +1278,8 @@ def test_a_steady_state_after_the_end_of_a_plan_with_a_change_formula() -> None:
         changes=[Change(1, {"target": "target + x"})],
         times=[0.0, 1.0, 2.0, float("inf")],
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     assert core.values.shape == roadrunner.values.shape
     np.testing.assert_allclose(core["x"], roadrunner["x"], rtol=1e-6, atol=1e-9)
     np.testing.assert_allclose(
@@ -1336,8 +1300,8 @@ def test_a_formula_at_a_change_at_the_start_of_a_model_with_events() -> None:
     simulation = Simulation(
         end=2, changes=[Change(0, {"target": "target + x"})], times=[0.0, 1.0, 2.0]
     )
-    core = Simulator(engine="core", **TIGHT).simulate(source, simulation)
-    roadrunner = roadrunner_simulator(**TIGHT).simulate(source, simulation)
+    core = Simulator(**TIGHT).simulate(source, simulation)
+    roadrunner = recorded(RECORD)
     # `x` is 0 after the initialization, so the target keeps its 7
     assert core["target"][0] == 7.0
     np.testing.assert_allclose(core["x"], roadrunner["x"], rtol=1e-6, atol=1e-9)
@@ -1417,12 +1381,10 @@ def test_a_deadline_which_fires_names_itself() -> None:
     making its instance or in the simulation, which give the same error.
     """
     simulation = Simulation(start=0, end=1e5, times=[0, 1e5])
-    simulator = Simulator(
-        engine=Engine.CORE, n_workers=1, maximum_num_steps=100_000_000
-    )
+    simulator = Simulator(n_workers=1, maximum_num_steps=100_000_000)
 
     with pytest.raises(RuntimeError, match="wall clock deadline") as caught:
-        model = load_model(REPRESSILATOR_SBML, Engine.CORE)
+        model = load_model(REPRESSILATOR_SBML)
         simulator.simulate(model, simulation)
 
     message = str(caught.value)
@@ -1439,7 +1401,7 @@ def test_an_interrupted_instance_names_the_deadline(
     simulation as an error of the bindings.
     """
     core = pytest.importorskip("sbmlsim_core")
-    model = load_model(sbml(PROBE), Engine.CORE)
+    model = load_model(sbml(PROBE))
     assert isinstance(model, CoreSBMLModel)
 
     class Loaded:
@@ -1471,7 +1433,7 @@ def _urine_plan(
     of a formula are not zero where it is folded: a test which compares the
     fold with the form of the same formula compares nothing otherwise.
     """
-    model = load_model(sbml_pk(urine=True), Engine.CORE)
+    model = load_model(sbml_pk(urine=True))
     assert isinstance(model, CoreSBMLModel)
     changes = [Change(0.0, {"PODOSE": Q(100, "mg")})] if dose else []
     changes += [Change(t, {"Aurine": f}) for t, f in formulas.items()]
@@ -1492,7 +1454,7 @@ def test_a_formula_of_an_entity_named_time_reads_the_clock_of_the_change() -> No
     4, where the value of that entity is 10, so the fold is 4.
     """
     source = sbml(ENTITY_TIME).replace('id="tt"', 'id="time"')
-    model = load_model(source, Engine.CORE)
+    model = load_model(source)
     assert isinstance(model, CoreSBMLModel)
     simulation = Simulation(
         end=4, times=[0.0, 2.0, 4.0], changes=[Change(2, {"A": "2 * time"})]
@@ -1517,3 +1479,13 @@ def test_a_formula_of_a_reaction_folds() -> None:
     request = request_of(plan, model, ["time", "Aurine"])
     assert "forms" not in request["changes"][0]
     assert request["changes"][0]["values"]
+
+
+def test_the_engine_of_a_simulator_is_deprecated() -> None:
+    """The engine core is accepted with a warning, another engine raises."""
+    with pytest.warns(DeprecationWarning, match="engine"):
+        assert Simulator(engine="core").engine == "core"
+    for engine in ("roadrunner", "copasi", "amici"):
+        with pytest.raises(ValueError, match="sbmlsim-compare"):
+            Simulator(engine=engine)
+    assert Simulator().engine == "core"

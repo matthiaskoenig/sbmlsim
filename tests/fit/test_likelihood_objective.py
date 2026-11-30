@@ -22,7 +22,6 @@ from sbmlsim.fit.petab_v2.likelihood import (
 )
 from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.fit.runner import run_optimization
-from tests.engines import require_core_fit
 from tests.fit.test_petab_v2_reader import SETTINGS, write_problem
 
 LIKELIHOOD = replace(SETTINGS, objective=ObjectiveType.LIKELIHOOD)
@@ -242,7 +241,6 @@ def test_a_fit_of_a_moved_noise_in_the_engine_reports_the_log_likelihood(
     added as well; the rows of the request say nothing about either, see
     `_check_rows_and_cost`.
     """
-    require_core_fit()
     reader = _scattered(tmp_path, distribution)
     problem = reader.to_optimization_problem()
     settings = replace(LIKELIHOOD, parameter_scale=ParameterScaleType.LOG10)
@@ -325,7 +323,6 @@ def test_a_jacobian_of_a_likelihood_whose_noise_the_fit_moves_comes_from_the_eng
     the jacobian of the engine is the one of the problem and no row of it is
     left behind.
     """
-    require_core_fit()
     reader = _reader(tmp_path, "sigma", "normal", sigma=True)
     problem = reader.to_optimization_problem()
     problem.initialize(LIKELIHOOD)
@@ -359,7 +356,6 @@ def test_a_jacobian_of_a_fixed_laplace_likelihood_is_the_chain_rule_of_the_engin
     cusp of the square root at `u = 0`. The row of a scale is zero either way,
     the scale being a constant of the data.
     """
-    require_core_fit()
     problems: dict[str, OptimizationProblem] = {}
     for distribution in ("normal", "laplace"):
         directory = tmp_path / distribution

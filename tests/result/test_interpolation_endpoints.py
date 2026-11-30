@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.result.timecourse import GridWeights, apply_weights, interpolate
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
@@ -10,7 +10,7 @@ from tests.simulator.models import sbml
 
 
 def test_reinterpolating_a_grid_preserves_a_shorter_simulation_endpoint() -> None:
-    model = RoadrunnerSBMLModel(
+    model = CoreSBMLModel(
         source=sbml("model endpoint\n S=0; S'=1;\nend"), selections=["S"]
     )
     result = Simulator(n_workers=1).run(

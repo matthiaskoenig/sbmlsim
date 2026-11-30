@@ -8,7 +8,7 @@ from scipy import stats
 
 from sbmlsim import Q
 from sbmlsim.domains import Domain, Values
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Dimension, Formula, Scan, Simulation
 from sbmlsim.simulation.sampling import (
     LogNormal,
@@ -23,8 +23,6 @@ from sbmlsim.simulation.scan import Design
 from sbmlsim.simulator import Simulator
 from tests.simulator.models import (
     FRACTION,
-    roadrunner_model,
-    roadrunner_simulator,
     sbml,
     sbml_minutes,
     with_domains,
@@ -38,18 +36,18 @@ def record(dimension: Dimension) -> Design:
 
 
 @pytest.fixture(scope="module")
-def model() -> RoadrunnerSBMLModel:
+def model() -> SBMLModel:
     """The probe as a model of roadrunner, whose references a design reads.
 
     The references of a design are read with roadrunner whatever the engine of
     the simulation, so the model of a design is one of roadrunner and names it
     instead of relying on the default engine (#607).
     """
-    return roadrunner_model(roadrunner_simulator().load(sbml()))
+    return Simulator().load(sbml())
 
 
 def test_local_varies_every_target_around_its_reference(
-    model: RoadrunnerSBMLModel,
+    model: SBMLModel,
 ) -> None:
     dimension = local(["k1", "k2"], delta=0.1, model=model)
     assert dimension.labels.tolist() == ["reference", "k1+", "k1-", "k2+", "k2-"]
@@ -60,13 +58,13 @@ def test_local_varies_every_target_around_its_reference(
     assert record(dimension).references["k1"] == {"value": 0.8, "unit": ""}
 
 
-def test_local_needs_a_delta_below_one(model: RoadrunnerSBMLModel) -> None:
+def test_local_needs_a_delta_below_one(model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="delta"):
         local(["k1"], delta=1.0, model=model)
 
 
 @pytest.fixture(scope="module")
-def fraction_model() -> RoadrunnerSBMLModel:
+def fraction_model() -> SBMLModel:
     """A model whose fraction, class and volume state a domain (#592)."""
     text = with_domains(
         sbml(FRACTION),
@@ -76,11 +74,11 @@ def fraction_model() -> RoadrunnerSBMLModel:
             "C": Domain(0.0, np.inf),
         },
     )
-    return roadrunner_model(roadrunner_simulator().load(text))
+    return Simulator().load(text)
 
 
 def test_local_keeps_its_steps_in_the_domain_of_the_model(
-    fraction_model: RoadrunnerSBMLModel, caplog: pytest.LogCaptureFixture
+    fraction_model: SBMLModel, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level("WARNING", logger="sbmlsim.simulation.sampling.designs"):
         dimension = local(["f_renal", "k"], delta=0.15, model=fraction_model)
@@ -96,7 +94,7 @@ def test_local_keeps_its_steps_in_the_domain_of_the_model(
 
 
 def test_local_steps_a_target_without_a_domain_as_before(
-    fraction_model: RoadrunnerSBMLModel,
+    fraction_model: SBMLModel,
 ) -> None:
     dimension = local(["k"], delta=0.15, model=fraction_model)
     np.testing.assert_allclose(dimension.values["k"], [0.5, 0.575, 0.425])
@@ -104,7 +102,7 @@ def test_local_steps_a_target_without_a_domain_as_before(
 
 
 def test_local_leaves_a_class_of_integers_at_its_reference(
-    fraction_model: RoadrunnerSBMLModel,
+    fraction_model: SBMLModel,
 ) -> None:
     # a relative step of a class is no value of its domain, so the design
     # does not move it and its sensitivities are undefined
@@ -114,7 +112,7 @@ def test_local_leaves_a_class_of_integers_at_its_reference(
 
 
 def test_local_takes_the_domains_it_is_given(
-    fraction_model: RoadrunnerSBMLModel,
+    fraction_model: SBMLModel,
 ) -> None:
     dimension = local(
         ["k"], delta=0.15, model=fraction_model, domains={"k": Domain(0.0, 0.55)}
@@ -124,7 +122,7 @@ def test_local_takes_the_domains_it_is_given(
 
 
 def test_local_clamps_nothing_without_domains(
-    fraction_model: RoadrunnerSBMLModel,
+    fraction_model: SBMLModel,
 ) -> None:
     dimension = local(["f_renal"], delta=0.15, model=fraction_model, domains={})
     np.testing.assert_allclose(dimension.values["f_renal"], [0.94, 1.081, 0.799])
@@ -132,7 +130,7 @@ def test_local_clamps_nothing_without_domains(
 
 
 def test_local_reports_a_reference_outside_its_domain(
-    fraction_model: RoadrunnerSBMLModel, caplog: pytest.LogCaptureFixture
+    fraction_model: SBMLModel, caplog: pytest.LogCaptureFixture
 ) -> None:
     with caplog.at_level("WARNING", logger="sbmlsim.simulation.sampling.designs"):
         dimension = local(
@@ -234,7 +232,7 @@ def test_an_invalid_correlation_raises(correlation: list[list[float]]) -> None:
         )
 
 
-def test_relative_distributions_need_the_model(model: RoadrunnerSBMLModel) -> None:
+def test_relative_distributions_need_the_model(model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="model="):
         random({"k1": LogNormal(cv=0.1)}, 5, seed=1)
     dimension = random({"k1": LogNormal(cv=0.1)}, 2000, seed=1, model=model)

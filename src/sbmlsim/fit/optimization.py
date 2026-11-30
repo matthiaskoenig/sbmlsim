@@ -21,11 +21,11 @@ import scipy
 
 from sbmlsim.console import console
 from sbmlsim.engine import (
-    DEFAULT_ENGINE,
-    Engine,
+    CORE,
+    check_engine,
+    check_jit_optimization,
     core_module,
     import_core,
-    resolve_engine,
 )
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit.core_problem import DERIVE, core_call, document_problem
@@ -70,7 +70,6 @@ from sbmlsim.fit.priors import JointPrior, check_prior_correlation
 from sbmlsim.fit.problem_contract import fit_problem
 from sbmlsim.fit.provenance import data_files
 from sbmlsim.model import SBMLModel
-from sbmlsim.model.model_roadrunner import JitOptimization, resolve_jit_optimization
 from sbmlsim.model.model_sbml import IntegratorSetting
 from sbmlsim.result.scan import TIME
 from sbmlsim.serialization import ObjectJSONEncoder, to_json
@@ -423,15 +422,6 @@ class MappingEvaluation:
     prediction: np.ndarray
 
 
-def _engine_refused(opid: str, engine: Engine) -> str:
-    """Get the refusal of a fit of another engine than the engine core."""
-    return (
-        f"'{opid}': a fit evaluates in the engine core, not with '{engine.value}'; "
-        f"verify a simulation with another engine with the runs of `Simulator`, "
-        f"e.g. `Simulator(engine='{engine.value}')`."
-    )
-
-
 def _row_count_weights(
     counts: np.ndarray | None, mapping_id: str, mapping: FitMapping
 ) -> np.ndarray:
@@ -595,8 +585,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         base_path: Path | None = None,
         data_path: Path | Sequence[Path] | None = None,
         hybridizations: Sequence[DerivedChanges] | None = None,
-        jit_optimization: JitOptimization | str | None = None,
-        engine: Engine | str = DEFAULT_ENGINE,
+        jit_optimization: object = None,
+        engine: object = None,
         prior_correlation: Covariance | None = None,
         fixed_values: Mapping[str, float] | None = None,
     ):
@@ -619,13 +609,11 @@ class OptimizationProblem(ObjectJSONEncoder):
                 neural networks of a hybrid problem are what implements
                 them. They are part of the definition and are pickled with
                 it.
-            jit_optimization: the optimization level the models are compiled
-                with, see `RoadrunnerSBMLModel`. It is resolved here, so the
-                workers of a pool compile at the level of the parent.
-            engine: the engine or its name which the problem simulates with:
-                a fit evaluates in the engine core, `Engine.CORE`, which is the
-                default, and another engine is refused; a simulation of
-                another engine is verified with the runs of `Simulator`.
+            jit_optimization: deprecated and ignored, see
+                `sbmlsim.engine.check_jit_optimization`.
+            engine: deprecated and ignored: a fit evaluates in the engine
+                core, `"core"` warns and another engine raises, see
+                `sbmlsim.engine.check_engine`.
             prior_correlation: the correlation of the normal scores of the
                 priors of some parameters, `Covariance.correlation` by their
                 pids, which have a normal or a log-normal prior; the priors
@@ -643,12 +631,16 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         Raises:
             ValueError: if the problem has no parameters or two parameters of
-                one id, the engine is no engine or another engine than the
-                engine core, or the priors do not take the correlation.
+                one id, the engine is another engine than the engine core, or
+                the priors do not take the correlation.
             TypeError: if a hybridization does not provide the derived
                 changes.
         """
         super().__init__()
+        check_engine(engine, "OptimizationProblem(engine=...)")
+        check_jit_optimization(
+            jit_optimization, "OptimizationProblem(jit_optimization=...)"
+        )
         self.opid: str = opid
         self.hybridizations: list[DerivedChanges] = list(hybridizations or [])
         for hybridization in self.hybridizations:
@@ -703,15 +695,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         # paths
         self.base_path = base_path
         self.data_path = data_path
-        self.jit_optimization: JitOptimization = resolve_jit_optimization(
-            jit_optimization
-        )
-        #: the engine the models are loaded in and simulated with, the engine
-        #: core, see `sbmlsim.fit.core_problem`
-        resolved = resolve_engine(engine)
-        if resolved is not Engine.CORE:
-            raise ValueError(_engine_refused(opid, resolved))
-        self.engine: Engine = resolved
+        #: the name of the engine the models are loaded in and simulated
+        #: with, the engine core, see `sbmlsim.fit.core_problem`
+        self.engine: str = CORE
         #: the problem of sbmlsim-core which every evaluation runs on, built by
         #: `initialize`, see `core`
         self._core: Any = None
@@ -789,8 +775,6 @@ class OptimizationProblem(ObjectJSONEncoder):
             base_path=self.base_path,
             data_path=self.data_path,
             hybridizations=self.hybridizations,
-            jit_optimization=self.jit_optimization,
-            engine=self.engine,
             prior_correlation=self.prior_correlation,
             fixed_values=self.fixed_values,
         )
@@ -1104,7 +1088,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         ]:
             d[key] = self.__dict__[key]
         d["hybridizations"] = [describe(h) for h in self.hybridizations]
-        d["engine"] = self.engine.value
+        d["engine"] = self.engine
         d["fixed_values"] = dict(self.fixed_values)
         return d
 
@@ -1127,7 +1111,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         all_info = [
             core_info,
             str(self.settings_initialized),
-            f"Engine: {self.engine.value}",
+            f"Engine: {self.engine}",
             f"Mappings: {len(self.mapping_keys)} ({counts})",
             "Data",
         ]
@@ -1243,7 +1227,6 @@ class OptimizationProblem(ObjectJSONEncoder):
             simulator=simulator,
             # a fit needs every experiment, its definition errors are raised
             on_error="raise",
-            jit_optimization=self.jit_optimization,
         )
 
         # the fit mappings every versioned parameter selects, by the index of
@@ -1819,7 +1802,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         # engine core; zero, its default, is the step CVODE chooses
         if settings.initial_time_step:
             integrator["initial_time_step"] = settings.initial_time_step
-        return Simulator(n_workers=1, engine=Engine.CORE, **integrator)
+        return Simulator(n_workers=1, **integrator)
 
     def _apply_integrator_settings(self, simulator: Simulator) -> None:
         """Set the integrator settings of a simulator on every model of the fit.
@@ -2680,8 +2663,7 @@ class OptimizationProblem(ObjectJSONEncoder):
     def set_simulator(self, simulator: Simulator | None) -> None:
         """Set the simulator on the runner and the experiments.
 
-        A fit evaluates in the engine core only, so the simulator is one of
-        the engine core: it runs the experiments of the runner, while the
+        The simulator runs the experiments of the runner, while the
         evaluations of the problem integrate with the settings of the
         integrator of its `FitSettings` of `initialize`. `None` keeps the
         simulator.
@@ -2690,12 +2672,9 @@ class OptimizationProblem(ObjectJSONEncoder):
             simulator: the simulator of the experiments.
 
         Raises:
-            ValueError: if the problem was not initialized, or the simulator
-                simulates with another engine than the engine core.
+            ValueError: if the problem was not initialized.
         """
         runner = self.runner_initialized
-        if simulator is not None and simulator.engine is not Engine.CORE:
-            raise ValueError(_engine_refused(self.opid, simulator.engine))
         runner.set_simulator(simulator)
 
     @property

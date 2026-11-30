@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from sbmlsim import parallel
-from sbmlsim.engine import Engine
 from sbmlsim.model import AbstractModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulator import Simulator
@@ -241,7 +240,7 @@ def test_the_cases_run_on_the_engine_core(
     """The simulator of a case is the engine core, whatever the default engine."""
     import sbmlsim.testsuite.runner as runner
 
-    engines: list[Engine] = []
+    engines: list[str] = []
     simulate = Simulator.simulate
 
     def recording(self: Simulator, *args: Any, **kwargs: Any) -> TimecourseResult:
@@ -253,10 +252,10 @@ def test_the_cases_run_on_the_engine_core(
     case = SemanticCase.from_directory(tmp_path / "00001")
     assert case is not None
     assert run_case(case).status is CaseStatus.PASS
-    assert engines == [Engine.CORE] * 3
+    assert engines == ["core"] * 3
 
 
-@pytest.mark.parametrize("engine", ["core", Engine.CORE])
+@pytest.mark.parametrize("engine", ["core"])
 def test_the_engine_core_is_deprecated_as_an_argument(
     tmp_path: Path, engine: str
 ) -> None:
@@ -270,7 +269,7 @@ def test_the_engine_core_is_deprecated_as_an_argument(
         assert case_csv(case, engine=engine)[0] is not None
 
 
-@pytest.mark.parametrize("engine", ["roadrunner", Engine.COPASI, "amici"])
+@pytest.mark.parametrize("engine", ["roadrunner", "copasi", "amici"])
 def test_another_engine_is_refused(tmp_path: Path, engine: str) -> None:
     """The cases run on the engine core, another engine names sbmlsim-compare."""
     suite = _suite(tmp_path / "suite")

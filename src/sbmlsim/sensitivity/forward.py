@@ -68,8 +68,7 @@ def forward(
     """Compute the local sensitivities of a simulation exactly, see the module.
 
     Args:
-        simulator: the simulator, of sbmlsim-core
-            (`Simulator(engine="core")`).
+        simulator: the simulator.
         model: the model, see `Simulator.load`.
         simulation: the simulation or a plan of it; its output times are the
             time points of the indices, so a simulation of `times=` or

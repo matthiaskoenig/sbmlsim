@@ -416,7 +416,7 @@ GAPS: tuple[Gap, ...] = (
         id="integrator",
         kind=GapKind.EXTENSION,
         sbmlsim="the integrator settings of a model, i.e. "
-        "`RoadrunnerSBMLModel.set_integrator_settings`",
+        "`SBMLModel.set_integrator_settings`",
         petab="-",
         detail="the settings go to the extension",
     ),

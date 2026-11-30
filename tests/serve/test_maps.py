@@ -25,8 +25,6 @@ import pytest
 
 from examples.panels.lobule import FLOW, LOBULE_MAP, O2_IN, PROJECT, LobuleFlow
 from sbmlsim.data import Data
-from sbmlsim.engine import Engine
-from sbmlsim.model.model_sbml import load_model
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import (
     LIVE_CONTRACT,
@@ -62,15 +60,10 @@ FIGURE = "/api/models/lobule/figures/flow_figure"
 RTOL = 1e-9
 
 
-def _registry(engine: Engine | None = None) -> ModelRegistry:
-    """Get the registry of the lobule, of the engine the project names without."""
-    project = PROJECT
-    if engine is not None:
-        project = project.replace(
-            simulator=project.simulator.model_copy(update={"engine": engine})
-        )
+def _registry() -> ModelRegistry:
+    """Get the registry of the lobule, without the checks of a service."""
     return ModelRegistry(
-        {"lobule": ModelEntry(id="lobule", project=project, title=project.title)}
+        {"lobule": ModelEntry(id="lobule", project=PROJECT, title=PROJECT.title)}
     )
 
 
@@ -231,9 +224,9 @@ def test_a_page_may_name_a_map_and_a_live_figure() -> None:
 
 @pytest.fixture(scope="module")
 def exported(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The bundle of the lobule, of the engine roadrunner its recipe runs on."""
+    """The bundle of the lobule."""
     out = tmp_path_factory.mktemp("bundles")
-    export_bundles(_registry(Engine.ROADRUNNER), out)
+    export_bundles(_registry(), out)
     return out / "lobule"
 
 
@@ -275,7 +268,7 @@ def test_the_recipe_of_a_map_reproduces_the_service(
     exported: Path, bundle: dict[str, Any]
 ) -> None:
     values = {"flow": 0.75, "o2_in": 0.3}
-    with TestClient(create_app(_registry(Engine.ROADRUNNER))) as client:
+    with TestClient(create_app(_registry())) as client:
         served = client.post(f"{MAP}/simulate", json={"values": values}).json()
     run = bundle["answers"][""]["maps"]["lobule"]["run"]
     assert run["x"] == served["x"]
@@ -301,10 +294,7 @@ def test_a_grid_time_of_a_change_is_two_rows(tmp_path: Path) -> None:
             )
         }
     )
-    project = PROJECT.replace(
-        maps={changed.id: changed},
-        simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER}),
-    )
+    project = PROJECT.replace(maps={changed.id: changed})
     registry = ModelRegistry(
         {"lobule": ModelEntry(id="lobule", project=project, title=project.title)}
     )
@@ -336,7 +326,7 @@ def test_the_recipe_of_a_live_figure_reproduces_the_service(
     exported: Path, bundle: dict[str, Any]
 ) -> None:
     values = {"o2_in": 0.1}
-    with TestClient(create_app(_registry(Engine.ROADRUNNER))) as client:
+    with TestClient(create_app(_registry())) as client:
         served = client.post(f"{FIGURE}/simulate", json={"values": values}).json()
     figure = bundle["answers"][""]["figures"]["flow_figure"]
     for binding in figure["declaration"]["bindings"]:
@@ -387,7 +377,6 @@ def test_the_recipe_of_the_steps_in_another_time_unit_reproduces_the_service(
         experiments=[LobuleFlowHours],
         live_figures={hours.id: hours},
         app=None,
-        simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER}),
     )
     registry = ModelRegistry(
         {"lobule": ModelEntry(id="lobule", project=project, title=project.title)}
@@ -450,7 +439,6 @@ def _recipe_curves(
     scalar = settings["absolute_tolerance"]["scalar"]
     simulator = Simulator(
         n_workers=1,
-        engine=Engine.ROADRUNNER,
         relative_tolerance=settings["relative_tolerance"],
         absolute_tolerance=AbsoluteTolerance(
             amount=scalar,
@@ -463,7 +451,7 @@ def _recipe_curves(
         initial_time_step=settings["initial_time_step"],
         stiff=settings["stiff"],
     )
-    model = simulator.load(load_model(directory / model_of["sbml"], "roadrunner"))
+    model = simulator.load(directory / model_of["sbml"])
     preinit: dict[str, float] = dict(run["preinit"])
     for knob in knobs:
         recipe = run["knobs"][knob.id]

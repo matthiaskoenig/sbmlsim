@@ -8,7 +8,7 @@ import xarray as xr
 
 from sbmlsim import sensitivity
 from sbmlsim.domains import Domain, Values
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.result import ScanResult
 from sbmlsim.sensitivity.result import PARAMETER
 from sbmlsim.simulation import Custom, Dimension, Formula, Scan, Simulation, sampling
@@ -16,29 +16,27 @@ from sbmlsim.simulator import Simulator
 from sbmlsim.units import ureg
 from tests.sensitivity.models import CHAIN, POWER_LAW, s2_end_fails_for_high_s1_and_k1
 from tests.simulator.models import (
-    roadrunner_model,
-    roadrunner_simulator,
     sbml,
     sbml_pk,
 )
 
 
 @pytest.fixture(scope="module")
-def model() -> RoadrunnerSBMLModel:
+def model() -> SBMLModel:
     """The power law as a model of roadrunner, which its tests simulate on.
 
     The analysis itself does not depend on the engine - the tests which load a
     model of their own run on the default engine - so the model of the shared
     fixture is one of roadrunner and its simulations name roadrunner (#607).
     """
-    return roadrunner_model(roadrunner_simulator().load(sbml(POWER_LAW)))
+    return Simulator().load(sbml(POWER_LAW))
 
 
 def test_the_normalized_sensitivities_are_the_exponents(
-    model: RoadrunnerSBMLModel,
+    model: SBMLModel,
 ) -> None:
     design = sampling.local(["a", "b", "c"], 0.001, model=model)
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [design]),
         [Formula("y_max", "max(y)")],
@@ -57,14 +55,14 @@ def test_the_normalized_sensitivities_are_the_exponents(
 
 
 def test_a_clamped_step_is_differentiated_over_the_values_it_reached(
-    model: RoadrunnerSBMLModel,
+    model: SBMLModel,
 ) -> None:
     # the step of `a` ends at 2.001 instead of 2.002, so the difference is
     # taken over 2.001 - 1.998 and the elasticity stays the exponent (#592)
     design = sampling.local(
         ["a"], 0.001, model=model, domains={"a": Domain(0.0, 2.001)}
     )
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [design]),
         [Formula("y_max", "max(y)")],
@@ -76,13 +74,13 @@ def test_a_clamped_step_is_differentiated_over_the_values_it_reached(
 
 
 def test_a_target_the_design_cannot_move_has_no_sensitivities(
-    model: RoadrunnerSBMLModel,
+    model: SBMLModel,
 ) -> None:
     # both steps of a class of integers round back to its reference
     design = sampling.local(
         ["a"], 0.001, model=model, domains={"a": Domain(0.0, 3.0, Values.INTEGER)}
     )
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [design]),
         [Formula("y_max", "max(y)")],
@@ -92,10 +90,10 @@ def test_a_target_the_design_cannot_move_has_no_sensitivities(
     assert np.isnan(s["y_max.raw"].values).all()
 
 
-def test_the_design_dimension_need_not_be_first(model: RoadrunnerSBMLModel) -> None:
+def test_the_design_dimension_need_not_be_first(model: SBMLModel) -> None:
     design = sampling.local(["b"], 0.001, model=model)
     scale = Dimension("scale", values={"c": [4.0, 16.0]})
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [scale, design]),
         [Formula("y_max", "max(y)")],
@@ -105,9 +103,9 @@ def test_the_design_dimension_need_not_be_first(model: RoadrunnerSBMLModel) -> N
     np.testing.assert_allclose(s["y_max.normalized"].values, [[-1.0, -1.0]], rtol=1e-5)
 
 
-def test_a_timecourse_has_indices_per_time(model: RoadrunnerSBMLModel) -> None:
+def test_a_timecourse_has_indices_per_time(model: SBMLModel) -> None:
     design = sampling.local(["a"], 0.001, model=model)
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model, Scan(Simulation(end=1, steps=2), [design]), [Formula("yt", "y")]
     )
     s = sensitivity.local(res)
@@ -152,11 +150,11 @@ def test_the_units_of_the_indices() -> None:
 
 
 def test_the_coordinates_of_other_dimensions_are_kept(
-    model: RoadrunnerSBMLModel,
+    model: SBMLModel,
 ) -> None:
     design = sampling.local(["b"], 0.001, model=model)
     scale = Dimension("scale", values={"c": [4.0, 16.0]}, labels=["low", "high"])
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [scale, design]),
         [Formula("y_max", "max(y)")],
@@ -205,9 +203,9 @@ def test_a_zero_parameter_has_no_sensitivity() -> None:
     assert [row[0] is None for row in heatmap["values"]] == [True, False]
 
 
-def test_observables_restrict_the_variables(model: RoadrunnerSBMLModel) -> None:
+def test_observables_restrict_the_variables(model: SBMLModel) -> None:
     design = sampling.local(["a"], 0.001, model=model)
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [design]),
         [Formula("y_max", "max(y)"), Formula("y_min", "min(y)")],
@@ -216,19 +214,19 @@ def test_observables_restrict_the_variables(model: RoadrunnerSBMLModel) -> None:
     assert set(s.ds.data_vars) == {"y_min.raw", "y_min.normalized"}
 
 
-def test_an_unknown_observable_raises(model: RoadrunnerSBMLModel) -> None:
+def test_an_unknown_observable_raises(model: SBMLModel) -> None:
     design = sampling.local(["a"], 0.001, model=model)
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model, Scan(Simulation(end=1, steps=1), [design]), [Formula("y_max", "max(y)")]
     )
     with pytest.raises(ValueError, match="nope"):
         sensitivity.local(res, observables=["nope"])
 
 
-def test_dim_chooses_one_of_two_designs(model: RoadrunnerSBMLModel) -> None:
+def test_dim_chooses_one_of_two_designs(model: SBMLModel) -> None:
     first = sampling.local(["a"], 0.001, model=model, id="first")
     second = sampling.local(["b"], 0.001, model=model, id="second")
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model,
         Scan(Simulation(end=1, steps=1), [first, second]),
         [Formula("y_max", "max(y)")],
@@ -286,20 +284,18 @@ def test_a_failed_point_gives_nan_indices_and_one_warning(
     assert records[0].getMessage().startswith("2 elements")
 
 
-def test_a_cut_result_raises(model: RoadrunnerSBMLModel) -> None:
+def test_a_cut_result_raises(model: SBMLModel) -> None:
     design = sampling.local(["a", "b"], 0.001, model=model)
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model, Scan(Simulation(end=1, steps=1), [design]), [Formula("y_max", "max(y)")]
     )
     with pytest.raises(ValueError, match="was cut"):
         sensitivity.local(res.isel(local=[0, 1, 2]))
 
 
-def test_a_stored_result_is_analysed(
-    model: RoadrunnerSBMLModel, tmp_path: Path
-) -> None:
+def test_a_stored_result_is_analysed(model: SBMLModel, tmp_path: Path) -> None:
     design = sampling.local(["a", "b", "c"], 0.001, model=model)
-    res = roadrunner_simulator().run(
+    res = Simulator().run(
         model, Scan(Simulation(end=1, steps=1), [design]), [Formula("y_max", "max(y)")]
     )
     path = tmp_path / "r.nc"

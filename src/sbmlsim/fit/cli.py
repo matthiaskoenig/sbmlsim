@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from sbmlsim import log
 from sbmlsim.atomic import atomic_path, write_text_atomic
-from sbmlsim.engine import DEFAULT_ENGINE, Engine, resolve_engine
+from sbmlsim.engine import check_engine, check_jit_optimization
 from sbmlsim.fit import display
 from sbmlsim.fit.derived import DerivedChanges, hook_summaries
 from sbmlsim.fit.evaluation import Grouping
@@ -69,7 +69,6 @@ from sbmlsim.fit.posterior import (
 from sbmlsim.fit.provenance import create_provenance
 from sbmlsim.fit.result import OptimizationResult, fit_id
 from sbmlsim.fit.runner import PYTHON_OPTIMIZER_REMOVED, run_optimization
-from sbmlsim.model.model_roadrunner import JitOptimization, resolve_jit_optimization
 from sbmlsim.utils import paths_text
 
 if TYPE_CHECKING:
@@ -133,21 +132,14 @@ class FitDefinition:
         groupings: the groupings the reports of the fit evaluate the data by,
             e.g. `Grouping.by("tissue")`, see `FitReport`; `--group-by` of the
             command line tools replaces them.
-        jit_optimization: the optimization level the problems of the
-            definition compile their models with (`JitOptimization`, `"O0"`
-            to `"O3"`), in the process and in every worker of a pool, since a
-            problem carries its level into its workers; `None` for the level
-            of `resolve_jit_optimization`, i.e. of the environment of the
-            process which creates the problem. A project gives the definitions
-            of its fits the level of its simulator, see
-            `sbmlsim.project.Project.load_fit_definitions`.
+        jit_optimization: deprecated and ignored, see
+            `sbmlsim.engine.check_jit_optimization`; read as `None`.
         prior_correlation: the correlation of the normal scores of the priors
             of some parameters, `Covariance.correlation` by their pids, see
             `sbmlsim.fit.priors`; the priors are independent without.
-        engine: the engine the problems of the definition evaluate on, an
-            `Engine` or its name; `None` if the definition does not state one.
-            A fit evaluates in the engine core (`sbmlsim.fit.core_problem`),
-            so another engine is refused.
+        engine: deprecated and ignored: a fit evaluates in the engine core
+            (`sbmlsim.fit.core_problem`), `"core"` warns and another engine
+            raises, see `sbmlsim.engine.check_engine`; read as `None`.
     """
 
     mapping_collections: Callable[[], dict[str, list[FitMappingCollection]]]
@@ -158,27 +150,24 @@ class FitDefinition:
     hybridizations: Sequence[DerivedChanges] = ()
     description: str = ""
     groupings: Sequence[Grouping] = ()
-    jit_optimization: JitOptimization | None = None
+    jit_optimization: object = None
     prior_correlation: Covariance | None = None
-    engine: Engine | None = None
+    engine: object = None
 
     def __post_init__(self) -> None:
-        """Check the optimization level and the engine, a name becomes the member.
+        """Accept the deprecated optimization level and engine with a warning.
+
+        Both are ignored and read as `None` after it.
 
         Raises:
-            ValueError: if the level is no `JitOptimization` or the engine
-                is no `Engine` or another engine than the engine core.
+            ValueError: for another engine than the engine core.
         """
-        if self.jit_optimization is not None:
-            self.jit_optimization = resolve_jit_optimization(self.jit_optimization)
-        if self.engine is not None:
-            self.engine = resolve_engine(self.engine)
-            if self.engine is not Engine.CORE:
-                raise ValueError(
-                    f"A fit evaluates in the engine core, not with "
-                    f"'{self.engine.value}'; verify a simulation with another "
-                    f"engine with the runs of `Simulator`."
-                )
+        check_jit_optimization(
+            self.jit_optimization, "FitDefinition(jit_optimization=...)", stacklevel=4
+        )
+        check_engine(self.engine, "FitDefinition(engine=...)", stacklevel=4)
+        self.jit_optimization = None
+        self.engine = None
 
     def collections(
         self, study_ids: Sequence[str] | None = None
@@ -239,9 +228,7 @@ class FitDefinition:
             base_path=self.base_path,
             data_path=self.data_path,
             hybridizations=self.hybridizations,
-            jit_optimization=self.jit_optimization,
             prior_correlation=self.prior_correlation,
-            engine=self.engine or DEFAULT_ENGINE,
             fixed_values=fixed_values,
         )
 
@@ -463,7 +450,6 @@ def run_fit(
             files=problem.files(),
             start_values={p.pid: p.start_value for p in problem.parameters},
             fixed_values=problem.fixed_values,
-            engine=problem.engine,
             sources=sources,
         )
         result = run_optimization(
@@ -896,7 +882,7 @@ def _display_records(
     display.key_values(
         {
             "problem": subset,
-            "engine": problem.engine.value,
+            "engine": problem.engine,
             "parameters": ", ".join(str(p) for p in parameters),
             "sets": ", ".join(pset.sid for pset in report.parameter_sets),
             "records": ", ".join(names) if names else "none",

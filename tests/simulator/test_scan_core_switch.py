@@ -2,7 +2,7 @@
 
 Every oracle fixture of `scripts/scan_fixtures.py` (written by the python path
 of the engine core before the planner replaced it) is run again through
-`Simulator(engine="core").run`: the request `scan/1` the package builds is
+`Simulator().run`: the request `scan/1` the package builds is
 the request of the fixture, and the result is the `ScanResult` of the fixture
 under the rule of the planner's own tests, the native values by their bits,
 the values interpolated onto a grid and the observables within 4 units in the
@@ -41,7 +41,7 @@ def fixture(name: str) -> dict[str, Any]:
 def _run(name: str) -> tuple[Any, Any, list[Any], Any]:
     """Get the loaded model, the scan, the observables and the run of a case."""
     case = CASES[name]
-    simulator = Simulator(engine="core", n_workers=1)
+    simulator = Simulator(n_workers=1)
     model = simulator.load(AbstractModel(case.model, selections=case.selections))
     scan, observables = case.build()
 
@@ -174,7 +174,7 @@ def test_the_request_carries_the_changes_of_the_model(
     scan, _ = case.build()
     scan = Scan.of(scan)
     changes = {"Vmax_bB": 2.0, "Vmax_bA": 7.0}
-    simulator = Simulator(engine="core", n_workers=1)
+    simulator = Simulator(n_workers=1)
     changed = simulator.load(
         AbstractModel(case.model, selections=case.selections, changes=changes)
     )

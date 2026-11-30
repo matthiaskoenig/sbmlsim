@@ -18,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 
 from sbmlsim import __version__
-from sbmlsim.engine import Engine
+from sbmlsim.engine import CORE
 from sbmlsim.testsuite.cases import SemanticCase, SemanticSuite
 from sbmlsim.testsuite.report import versions
 from sbmlsim.testsuite.runner import (
@@ -32,9 +32,7 @@ from sbmlsim.testsuite.runner import (
 logger = logging.getLogger(__name__)
 
 
-def case_csv(
-    case: SemanticCase, engine: Engine | str | None = None
-) -> tuple[str | None, str]:
+def case_csv(case: SemanticCase, engine: object = None) -> tuple[str | None, str]:
     """Simulate a case and write its results as the submission names them.
 
     The function runs in the processes of `map_cases`, which do not share the
@@ -69,7 +67,7 @@ def write_submission(
     suite: SemanticSuite,
     output_dir: Path,
     workers: int | None = None,
-    engine: Engine | str | None = None,
+    engine: object = None,
 ) -> Path:
     """Write the archive which is submitted to the SBML Test Suite Database.
 
@@ -104,7 +102,7 @@ def write_submission(
             json.dumps(
                 {
                     "simulator": "sbmlsim",
-                    "engine": Engine.CORE.value,
+                    "engine": CORE,
                     "versions": versions(),
                     "suite_commit": suite.commit,
                     "n_cases": len(cases),

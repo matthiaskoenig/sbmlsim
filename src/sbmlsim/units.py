@@ -133,7 +133,7 @@ ureg: UnitRegistry = _create_registry()
 _Q_NOTE = (
     "`sbmlsim.Q` takes the units of pint. A unit id of an SBML model, e.g. "
     "`mg_per_min`, is resolved by `model.Q(value, unit)` of the "
-    "`RoadrunnerSBMLModel` or by `experiment.Q(value, unit)` of the "
+    "`SBMLModel` or by `experiment.Q(value, unit)` of the "
     "`SimulationExperiment`, whose models the runner loads before `initialize`."
 )
 
@@ -170,7 +170,7 @@ class _Quantities:
     """The quantities of the registry of the package, `Q(10, "mg")`.
 
     `Q` takes the units of pint and the ones the registry adds, not the unit
-    ids of a model: `RoadrunnerSBMLModel.Q` and `SimulationExperiment.Q`
+    ids of a model: `SBMLModel.Q` and `SimulationExperiment.Q`
     resolve those, see `UnitsInformation.quantity`. The class methods of the
     quantities of the registry are the ones of `Q`, e.g. `Q.from_list`, and
     `isinstance(x, Q)` checks for a quantity of the registry.

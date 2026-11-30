@@ -9,7 +9,7 @@ The model describes hydrochlorothiazide (HCTZ), a diuretic used against high blo
 
 ## Load the model
 
-A `Simulator` loads and runs models. `load` reads the SBML file into [libroadrunner](https://libroadrunner.org) and reads the units of the model:
+A `Simulator` loads and runs models. `load` compiles the SBML file in the engine [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core) and reads the units of the model:
 
 ```python
 from sbmlsim import Q
