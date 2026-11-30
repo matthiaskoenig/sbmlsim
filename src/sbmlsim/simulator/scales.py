@@ -41,9 +41,10 @@ def typical_scales(
 ) -> dict[str, float]:
     """Get the largest magnitude of every state of a model in test simulations.
 
-    The states are the ones roadrunner integrates, the targets of the rate
-    rules and the independent floating species, whose scale is their
-    amount, as the tolerances of `AbsoluteTolerance` are amounts. Every
+    The states are the ones the engine core integrates
+    (`CoreSBMLModel.state_ids`), the species which reactions or a rate rule
+    change and the other targets of rate rules, whose scale is their amount,
+    as the tolerances of `AbsoluteTolerance` are amounts. Every
     simulation, or every point of a scan, is simulated with the simulator in
     the steps of the integrator, and the scale of a state is the largest
     absolute value it takes in any of them, the start included.
@@ -66,7 +67,7 @@ def typical_scales(
     if not simulations:
         raise ValueError("The scales of the states need at least one simulation.")
     loaded: SBMLModel = simulator.load(model)
-    states = load_model(loaded, Engine.ROADRUNNER).state_ids()
+    states = load_model(loaded, Engine.CORE).state_ids()
     largest = np.zeros(len(states))
     for simulation in simulations:
         result = simulator.run(loaded, simulation, keep=states)
