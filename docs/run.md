@@ -417,7 +417,7 @@ A project, `sbmlsim.project.Project`, describes a model package once: its model 
 
 ## Credibility
 
-The kind `credibility` assesses the contexts of use of a model declared in `Project.credibility` against its adopted fits into `out/credibility/`, with the options `verification`, `battery`, `cross_simulator`, `lock`, `uncertainty`, `variability` and `source_commit` and the inputs `cross_validation` and `record`; the declaration, the evidence, the verdicts and the options are described on the page [Credibility](credibility.md#running-and-reading-the-report).
+The kind `credibility` assesses the contexts of use of a model declared in `Project.credibility` against its adopted fits into `out/credibility/`, with the options `verification`, `battery`, `lock`, `uncertainty`, `variability` and `source_commit` and the inputs `cross_validation` and `record`; the declaration, the evidence, the verdicts and the options are described on the page [Credibility](credibility.md#running-and-reading-the-report).
 
 ```bash
 python -m sbmlsim.run credibility credibility.yaml --out results/credibility

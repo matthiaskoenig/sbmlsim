@@ -32,6 +32,14 @@ e.g. the mass balance of a PBPK model, when the module of the hook is
 imported. `check_of` gets a check by its id, also one of a record whose
 module is not imported, which is then an unregistered check with the factor
 of the record.
+
+The check `cross_simulator` of the battery, which compared the results of
+roadrunner with the ones of the other engines of sbmlsim, is retired since
+the battery simulates on the engine core (`RETIRED_CHECKS`): it is no longer
+registered, a record of an earlier release which has it reads it as an
+unregistered check, and an option which names it is deprecated and ignored
+(`retired_option`). The comparison of the engines is sbmlsim-compare's
+(`sbmlsim.engine.COMPARE`).
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ import dataclasses
 import logging
 import math
 import time
+import warnings
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Self, TypedDict
@@ -63,7 +72,6 @@ if TYPE_CHECKING:
 __all__ = [
     "BATTERY_CHECKS",
     "CHECKS",
-    "CROSS_SIMULATOR",
     "INTEGRATOR",
     "LIMIT",
     "LISTED_ISSUES",
@@ -72,6 +80,7 @@ __all__ = [
     "PLAUSIBILITY",
     "PREDICTION_CHECKS",
     "REBUILD",
+    "RETIRED_CHECKS",
     "SCALE_FLOOR",
     "SECOND_METHOD_ORDER",
     "SETUP",
@@ -89,6 +98,7 @@ __all__ = [
     "check_record_to_dict",
     "register_check",
     "relative_differences",
+    "retired_option",
     "tightened",
     "verify",
 ]
@@ -153,8 +163,37 @@ _LEGACY_CHECKS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
         "mass_balance": ("mass balance", "numerical_code_verification"),
         "zero_dose": ("zero dose", "numerical_code_verification"),
         "superposition": ("superposition", "numerical_code_verification"),
+        "cross_simulator": ("second simulator", "numerical_code_verification"),
     }
 )
+
+#: the checks which left the battery, by their id with the release and the
+#: reason; a record which has one reads it as an unregistered check, and a
+#: scorecard comparison takes it for retired and not for a regression
+RETIRED_CHECKS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "cross_simulator": (
+            "retired in sbmlsim 0.61: the battery simulates on the engine core, "
+            "the comparison of engines is sbmlsim-compare's"
+        ),
+    }
+)
+
+
+def retired_option(name: str, where: str) -> None:
+    """Warn of a deprecated option of a retired check, which is ignored.
+
+    Args:
+        name: the option, e.g. `cross_simulator`.
+        where: what has the option, e.g. `run_battery`.
+    """
+    warnings.warn(
+        f"The option '{name}' of {where} is deprecated and ignored, it goes in "
+        f"the next release: the check cross_simulator of the battery is "
+        f"{RETIRED_CHECKS['cross_simulator']}.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def register_check(check: Check) -> Check:
@@ -229,9 +268,6 @@ NON_NEGATIVITY: Final = register_check(
 STEADY_STATE: Final = register_check(
     Check("steady_state", "steady state", "numerical_code_verification")
 )
-CROSS_SIMULATOR: Final = register_check(
-    Check("cross_simulator", "second simulator", "numerical_code_verification")
-)
 PLAUSIBILITY: Final = register_check(
     Check("plausibility", "plausibility of the values", "use_error")
 )
@@ -248,7 +284,6 @@ PREDICTION_CHECKS: Final = (*NUMERICAL_CHECKS, SETUP)
 BATTERY_CHECKS: Final = (
     NON_NEGATIVITY,
     STEADY_STATE,
-    CROSS_SIMULATOR,
     PLAUSIBILITY,
     REBUILD,
 )
@@ -625,7 +660,7 @@ def build_problems(paths: Mapping[str, Path]) -> list[str]:
     return problems
 
 
-def _battery(project: Project, cross_simulator: bool) -> Battery:
+def _battery(project: Project) -> Battery:
     """Run the battery of the checks of the variants of a project.
 
     A failed check which the project knows (`CheckSettings.battery`) gets its
@@ -634,7 +669,7 @@ def _battery(project: Project, cross_simulator: bool) -> Battery:
     from sbmlsim.credibility import battery as module
 
     logger.info("Run the battery of the checks of the variants of '%s'", project.name)
-    battery = module.run_battery(project, cross_simulator=cross_simulator)
+    battery = module.run_battery(project)
     known = project.checks.battery
     return dataclasses.replace(
         battery,
@@ -659,7 +694,7 @@ def verify(
     tightening: float = TIGHTENING,
     *,
     battery: bool = True,
-    cross_simulator: bool = True,
+    cross_simulator: bool | None = None,
 ) -> Verification:
     """Evaluate the adopted fits of a project with the alternatives of the checks.
 
@@ -670,8 +705,8 @@ def verify(
         tightening: the factor the tolerances are divided by.
         battery: run the battery of the checks of the variants, see
             `sbmlsim.credibility.battery.run_battery`.
-        cross_simulator: run the check `cross_simulator` of the battery, as
-            the settings of the battery say; `False` switches it off.
+        cross_simulator: deprecated and ignored, the check `cross_simulator`
+            of the battery is retired (`RETIRED_CHECKS`).
 
     Returns:
         The alternative predictions, the issues of the variants and the battery.
@@ -679,6 +714,8 @@ def verify(
     Raises:
         ValueError: if the table of the fits has no reports.
     """
+    if cross_simulator is not None:
+        retired_option("cross_simulator", "verify")
     if not fits.reports:
         raise ValueError(
             "The table of the fits has no reports to verify, evaluate the fits "
@@ -714,7 +751,7 @@ def verify(
             for subset, report in fits.reports.items()
         ],
         problems=build_problems(dict(project.variants)),
-        battery=_battery(project, cross_simulator) if battery else None,
+        battery=_battery(project) if battery else None,
     )
     return Verification(
         predictions=MappingProxyType(predictions),
