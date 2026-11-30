@@ -74,7 +74,7 @@ Parameter optimization:
 
 If you use `sbmlsim` please cite the archived software on [Zenodo](https://doi.org/10.5281/zenodo.3597770):
 
-> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.58.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24648154
+> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.59.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24671574
 
 ## License
 
