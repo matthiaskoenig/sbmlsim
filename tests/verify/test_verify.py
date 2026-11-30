@@ -1,8 +1,10 @@
 """The subcommands of `python -m sbmlsim.run verify` on the toy project."""
 
+import argparse
 import copy
 import importlib.metadata
 import json
+import logging
 import math
 import pickle
 import re
@@ -22,7 +24,7 @@ from sbmlsim.project import FigureOutputs
 from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulation.sampling import local
 from sbmlsim.verify.cli import verify
-from sbmlsim.verify.dump import Dump, figure_spec, load
+from sbmlsim.verify.dump import Dump, figure_spec, load, simulator_settings
 from sbmlsim.verify.match import matched_rows
 from sbmlsim.verify.renames import apply_renames, load_renames, rename_mapping
 from tests.engines import require
@@ -504,21 +506,47 @@ def test_a_tolerance_of_a_dump_overrides_the_project(tmp_path: Path) -> None:
     assert simulator["absolute_tolerance"] == "1e-10", "the one of the project"
 
 
-def test_a_dump_of_another_engine(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_dump_of_the_engine_core_is_deprecated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """`--engine` simulates the experiments of the project with that engine."""
+    """`--engine core` is accepted with a warning, a dump runs on the core anyway."""
     require(Engine.CORE)
     out = tmp_path / "core.pkl"
-    assert verify(dump_args(out, "--engine", "core", "ToyDecay")) == 0
+    with caplog.at_level(logging.WARNING, logger="sbmlsim.verify.dump"):
+        assert verify(dump_args(out, "--engine", "core", "ToyDecay")) == 0
+    assert "--engine is deprecated" in caplog.text
+    assert "sbmlsim-compare" in caplog.text
     assert "experiments on core" in capsys.readouterr().out
     dumped = load(str(out))
     assert dumped["simulator"]["engine"] == "core"
     assert dumped["results"]
 
 
-def test_a_dump_of_an_unknown_engine_exits_with_2(tmp_path: Path) -> None:
-    assert verify(dump_args(tmp_path / "d.pkl", "--engine", "nothing")) == 2
+@pytest.mark.parametrize("engine", ["roadrunner", "copasi", "amici", "nothing"])
+def test_a_dump_of_another_engine_exits_with_2(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, engine: str
+) -> None:
+    """The comparison of engines is sbmlsim-compare's, which the refusal names."""
+    out = tmp_path / "d.pkl"
+    with caplog.at_level(logging.ERROR):
+        assert verify(dump_args(out, "--engine", engine)) == 2
+    assert "sbmlsim-compare" in caplog.text
+    assert not out.exists()
+
+
+def test_a_dump_of_a_project_of_another_engine_runs_on_the_core(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A project which names roadrunner is dumped on the core, with a warning."""
+    project = PROJECT.replace(
+        simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER})
+    )
+    args = argparse.Namespace(atol=None, rtol=None, engine=None)
+    with caplog.at_level(logging.WARNING, logger="sbmlsim.verify.dump"):
+        settings = simulator_settings(args, project)
+    assert settings.engine is Engine.CORE
+    assert "names the engine 'roadrunner'" in caplog.text
+    assert "sbmlsim-compare" in caplog.text
 
 
 def test_a_compare_names_the_engines_and_the_settings_which_differ(
