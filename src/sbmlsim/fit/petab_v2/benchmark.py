@@ -9,9 +9,9 @@ its encoding in PEtab v2 where the collection has one, otherwise it is
 converted from PEtab v1 with `petab.v2.petab1to2`; its simulations are
 converted with it, see `sbmlsim.fit.petab_v2.conversion`. The problem is read
 and simulated at the nominal values of its parameter table in sbmlsim-core
-(`sbmlsim.fit.petab_v2.core`), a problem of `CORE_GAPS`, which the core does
-not run as python does yet, with `PetabReader`, and compared with the
-simulations of the collection; where AMICI states the
+(`sbmlsim.fit.petab_v2.core`) and compared with the simulations of the
+collection; a problem of `CORE_GAPS`, which the core does not run yet, is
+skipped with its gap (`skipped`). Where AMICI states the
 log-likelihood of the problem (`tests/benchmark_models/benchmark_models.yaml`
 of AMICI), it is compared too. The problems of `EXCLUDED_PROBLEMS` take too
 long and are left out.
@@ -22,6 +22,7 @@ long and are left out.
 | `tolerance` | a simulation or the log-likelihood is outside of its tolerance |
 | `conversion` | `petab1to2` cannot convert the problem |
 | `error` | the problem cannot be read or simulated |
+| `skipped` | the core does not run the problem yet, a gap of `CORE_GAPS` |
 
 The collection has no releases, so it is pinned by a commit, the references
 of AMICI by another. `BenchmarkCollection` is a commit of the collection with
@@ -59,8 +60,6 @@ from sbmlsim.fit.petab_v2.conversion import (
     convert_v1,
     measurement_table,
 )
-from sbmlsim.fit.petab_v2.likelihood import log_likelihood
-from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.testsuite import cache
 
 logger = logging.getLogger(__name__)
@@ -91,9 +90,10 @@ EXCLUDED_PROBLEMS: dict[str, str] = {
     "the steady state)",
 }
 
-#: the problems which pass in python and not in sbmlsim-core, with the reason,
-#: which are read and simulated with `PetabReader` until the core runs them;
-#: every other problem runs in the core. Since sbmlsim-core 0.40.0 the core
+#: the problems which sbmlsim-core does not run yet, with the gap of the core
+#: (matthiaskoenig/sbmlsim-core#145), which are skipped with their gap until
+#: the core runs them; every other problem runs in the core. They were read
+#: and simulated with `PetabReader` up to sbmlsim 0.60. Since sbmlsim-core 0.40.0 the core
 #: runs every problem of the collection (matthiaskoenig/sbmlsim-core#145): it
 #: flattens `comp` (`Armistead_CellDeathDis2024`), reads an `<apply>` whose
 #: only child is an `<apply>` as libSBML does (`Beer_MolBioSystems2014`) and
@@ -174,6 +174,7 @@ class BenchmarkStatus(StrEnum):
     TOLERANCE = "tolerance"
     CONVERSION = "conversion"
     ERROR = "error"
+    SKIPPED = "skipped"
 
 
 @dataclass(frozen=True)
@@ -190,10 +191,8 @@ class BenchmarkResult:
         llh: the log-likelihood at the nominal values, `None` when it was
             not calculated.
         llh_reference: the log-likelihood of AMICI it was compared with.
-        timings: the seconds it took to `read`, `initialize`, `simulate` and
-            calculate the `llh` in python, and to `read` (and compile) and
-            `simulate` (the simulations and the log-likelihood) in
-            sbmlsim-core.
+        timings: the seconds it took to `read` (and compile) and `simulate`
+            (the simulations and the log-likelihood) in sbmlsim-core.
     """
 
     name: str
@@ -384,7 +383,7 @@ class BenchmarkProblem:
         llh_reference: float | None = None,
         settings: FitSettings | None = None,
         timeout: float | None = None,
-        in_core: bool | None = None,
+        skip_gaps: bool = True,
     ) -> BenchmarkResult:
         """Read, simulate and compare the problem.
 
@@ -396,17 +395,22 @@ class BenchmarkProblem:
                 longer is an error. The time is measured with the timer
                 `ITIMER_REAL` of the process, so a time limit needs the main
                 thread of a POSIX system, on Windows the problem runs without
-                one and a warning says so; a call into roadrunner or into
-                sbmlsim-core finishes before the problem stops.
-            in_core: whether the problem is read and simulated in
-                sbmlsim-core or with `PetabReader`, by default in the core
-                unless it is a problem of `CORE_GAPS`.
+                one and a warning says so; a call into sbmlsim-core
+                finishes before the problem stops.
+            skip_gaps: whether a problem of `CORE_GAPS` is skipped, its
+                result `skipped` with its gap; `False` runs it in the core
+                anyway, e.g. to see whether the core runs it now.
 
         Returns:
             The outcome.
         """
-        if in_core is None:
-            in_core = self.name not in CORE_GAPS
+        gap = CORE_GAPS.get(self.name)
+        if skip_gaps and gap is not None:
+            return BenchmarkResult(
+                name=self.name,
+                status=BenchmarkStatus.SKIPPED,
+                message=f"a gap of sbmlsim-core (sbmlsim-core#145): {gap}",
+            )
         if settings is None:
             settings = PROBLEM_SETTINGS.get(self.name, BENCHMARK_SETTINGS)
         if not self.v2_dir.is_dir():
@@ -437,7 +441,7 @@ class BenchmarkProblem:
             # run without its result and the handler installed
             if timeout is not None:
                 signal.setitimer(signal.ITIMER_REAL, timeout)
-            return self._run(llh_reference, settings, in_core, timings)
+            return self._run(llh_reference, settings, timings)
         except ProblemTimeout as err:
             return BenchmarkResult(
                 name=self.name,
@@ -465,17 +469,11 @@ class BenchmarkProblem:
         self,
         llh_reference: float | None,
         settings: FitSettings,
-        in_core: bool,
         timings: dict[str, float],
     ) -> BenchmarkResult:
-        """Run the problem, see `run`, filling in the timings."""
+        """Run the problem in sbmlsim-core, see `run`, filling in the timings."""
         yaml_file = next(iter(sorted(self.v2_dir.glob("*.yaml"))))
-        if in_core:
-            llh, simulated = _core_simulations(yaml_file, settings, timings)
-        else:
-            llh, simulated = _reader_simulations(
-                yaml_file, self.name, settings, timings
-            )
+        llh, simulated = _core_simulations(yaml_file, settings, timings)
         failures, notes, max_difference, compared = self._compare(simulated)
 
         if llh_reference is not None and not within_tolerance(
@@ -567,50 +565,6 @@ class BenchmarkProblem:
         finite = difference[np.isfinite(difference)]
         max_difference = float(np.max(finite)) if finite.size else None
         return failures, notes, max_difference, len(rows)
-
-
-def _reader_simulations(
-    yaml_file: Path, name: str, settings: FitSettings, timings: dict[str, float]
-) -> tuple[float, np.ndarray]:
-    """Read a problem with `PetabReader` and evaluate it at its nominal values.
-
-    The path of a problem of `CORE_GAPS`: the `OptimizationProblem` of the
-    reader, which evaluates in sbmlsim-core through its document, where the
-    PEtab planner of sbmlsim-core does not run the problem.
-
-    Returns:
-        The log-likelihood and the simulation of every measurement, in the
-        order of the measurement table.
-    """
-    start = time.perf_counter()
-    reader = PetabReader.from_yaml(yaml_file)
-    reader.derived_dir = Path(tempfile.mkdtemp(prefix=f"{name}_"))
-    problem = reader.to_optimization_problem(opid=name)
-    timings["read"] = time.perf_counter() - start
-
-    start = time.perf_counter()
-    problem.initialize(settings)
-    timings["initialize"] = time.perf_counter() - start
-
-    nominal = reader.nominal_parameters(problem)
-    start = time.perf_counter()
-    evaluations = problem.evaluations(nominal.x(problem.pids), problem.indices())
-    predictions = {k: e.prediction for k, e in evaluations.items()}
-    timings["simulate"] = time.perf_counter() - start
-
-    start = time.perf_counter()
-    llh = log_likelihood(problem, nominal)
-    timings["llh"] = time.perf_counter() - start
-
-    index = {key: k for k, key in enumerate(problem.mapping_keys)}
-    simulated = np.array(
-        [
-            predictions[index[key]][position]
-            for key, position in reader.measurement_rows()
-        ],
-        dtype=float,
-    )
-    return llh, simulated
 
 
 def _core_simulations(
