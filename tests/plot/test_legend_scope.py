@@ -189,3 +189,38 @@ def test_a_figure_without_a_scope_has_legends_per_plot(
         "simulation",
         "sum",
     ]
+
+
+def test_an_entry_of_the_colour_of_the_renderer_is_shown_once(
+    experiment: SimulationExperiment,
+) -> None:
+    """Elements of no colour at the same place of the cycle of their plots read and look the same.
+
+    The renderer colours them by their place among the elements of no colour
+    of their plot, so the band of every plot of a row is one entry, as the
+    band of the two plots of the docs (plotting-08) was not.
+    """
+    figure = Figure(
+        experiment=experiment,
+        sid="bands",
+        num_cols=3,
+        settings={"legend_scope": "row"},
+    )
+    plots = figure.create_plots(xaxis=Axis("time", unit="hr"), yaxis=Axis("C"))
+    for k, plot in enumerate(plots):
+        plot.band(
+            Data("time", task="task_draws"),
+            Data("[C]", task="task_draws"),
+            across="draw",
+            name="draws",
+        )
+        _dose(plot, 0, label="data", color="black", marker="s", linestyle="")
+        if k == 2:
+            # a second element of no colour: the band takes another colour
+            _dose(plot, 1, label="other")
+    assert _legends(experiment, figure) == [
+        "draws (5-95 %)",
+        "data",
+        "draws (5-95 %)",
+        "other",
+    ]

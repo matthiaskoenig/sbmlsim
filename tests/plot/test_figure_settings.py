@@ -45,6 +45,7 @@ DEFAULTS: dict[str, Any] = {
     "legend_position": "inside",
     "legend_loc": "best",
     "legend_scope": "plot",
+    "band_alpha": 0.2,
 }
 
 

@@ -32,7 +32,7 @@ from sbmlsim.experiment.draws import (
 )
 from sbmlsim.fit.records import AdoptedRecord, AdoptedRecords
 from sbmlsim.model import AbstractModel
-from sbmlsim.plot import Curve, Figure
+from sbmlsim.plot import BandStyle, Curve, Figure
 from sbmlsim.plot.plotting import Band
 from sbmlsim.project import FIGURES_DIR, Project, write_adopted
 from sbmlsim.result import ScanResult
@@ -404,6 +404,37 @@ class ToyPhase(ToyDecay):
             )
         )
         return figures
+
+
+class ToyBandStyle(ToyDecay):
+    """The decay with a light band under a black median, beneath the others."""
+
+    @override
+    def figures(self) -> dict[str, Figure]:
+        figures = super().figures()
+        (plot,) = figures["fig_decay"].get_plots()
+        (curve,) = plot.curves
+        curve.band = BandStyle(alpha=0.4, fill="lightgrey")
+        curve.order = -1
+        curve.kwargs["color"] = "black"
+        return figures
+
+
+def test_the_band_of_a_curve_has_its_style_and_order(
+    toy_with_uncertainty: Path,
+) -> None:
+    """The opacity and the fill of `Curve.band` and the order of the curve."""
+    run_ = draws_run(toy_with_uncertainty)
+    (band,) = initialized(ToyBandStyle, run_)._figures["fig_decay"].get_plots()[0].bands
+    assert (band.alpha, band.fill, band.color, band.order) == (
+        0.4,
+        "lightgrey",
+        "black",
+        -1,
+    )
+    # without a style, the defaults of a band
+    (band,) = initialized(ToyDecay, run_)._figures["fig_decay"].get_plots()[0].bands
+    assert (band.alpha, band.fill) == (None, None)
 
 
 def test_a_curve_over_another_variable_draws_the_fitted_values(

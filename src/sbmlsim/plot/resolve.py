@@ -15,7 +15,10 @@ the spec `figure/1` which the renderer of sbmlsim-core draws:
   point of a dimension of labels, `colorbar_arguments`) and one legend entry
   whose swatch is the middle colour of the points; a bar curve is a bar
   element, outlined by the line of its style, stacked bars are refused;
-- a `Band` is a band of its quantiles with its median, a `ShadedArea` an area;
+- a `Band` is a band of its quantiles with its median, its area at `BAND_Z`
+  beneath every line of the plot and its median, for a band of a colour, a
+  curve of its legend group over the areas of every band; its opacity is its
+  own or `FigureSettings.band_alpha`; a `ShadedArea` is an area;
 - the `FigureSettings` are the size (`PX_PER_INCH` pixels per inch), the
   resolution of the PNG (`fig_dpi`), the fonts (a point is a pixel; the sizes
   of the x and y tick labels and the weights of the titles and the axis
@@ -24,7 +27,9 @@ the spec `figure/1` which the renderer of sbmlsim-core draws:
 
 A legend entry is a legend group of the chart: elements of one label and one
 look share their group, so the renderer shows them once, also in the legend
-of a row (`legend_scope="row"`).
+of a row (`legend_scope="row"`). The look of an element without a colour is
+its place among the elements without a colour of its plot, which the renderer
+colours by it.
 
 The renderer has two font weights (a weight of matplotlib of 600 or more,
 or its names of them, is bold; the figure title and the plot titles share
@@ -56,6 +61,7 @@ from sbmlsim.plot.chart import Chart, ChartAxis
 from sbmlsim.plot.colors import color_alpha, normalize_color
 from sbmlsim.plot.padding import line_values, without_padding
 from sbmlsim.plot.plotting import (
+    BAND_ALPHA,
     AbstractCurve,
     Axis,
     AxisScale,
@@ -87,7 +93,7 @@ if TYPE_CHECKING:
 
     from sbmlsim.experiment import SimulationExperiment
 
-__all__ = ["PX_PER_INCH", "figure_chart"]
+__all__ = ["BAND_Z", "PX_PER_INCH", "figure_chart"]
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +142,14 @@ NEUTRAL: Final = "#666666"
 
 #: the fill of a marker without fill, a hollow marker
 HOLLOW: Final = "none"
+
+#: the drawing order (`z` of the chart) of the areas of the bands: beneath
+#: every other element of a plot (0), above an image (-1), so the medians of
+#: the bands and the curves are drawn over the areas whatever their order
+BAND_Z: Final = -0.5
+
+#: the line of the median of a band, as `ChartPlot.band` draws it
+MEDIAN_WIDTH: Final = 2.0
 
 #: the font weights of matplotlib by name which the renderer draws bold
 #: the defaults of the settings the renderer cannot carry
@@ -227,7 +241,14 @@ def figure_chart(
                 f"The plot '{plot.sid}' has no row and column in the figure "
                 f"'{figure.sid}'."
             )
-        builder = _PlotBuilder(experiment, plot.sid or "", groups, arrays, grids)
+        builder = _PlotBuilder(
+            experiment,
+            plot.sid or "",
+            groups,
+            arrays,
+            grids,
+            band_alpha=resolved.band_alpha,
+        )
         y2 = builder.resolve(plot.xaxis, plot.yaxis, plot.yaxis_right, plot)
         chart_plot = chart.plot(
             subplot.row - 1,
@@ -489,7 +510,10 @@ class _PlotBuilder:
         colorbars: the colour bars the plot shows, the keyword arguments of
             `ChartPlot.colorbar`, in the order of their curves.
         swatches: the swatch of a legend group whose elements differ in
-            colour, the style keywords of `Chart.plot`.
+            colour or which a band draws in two elements, the style keywords
+            of `Chart.plot`.
+        band_alpha: the opacity of the area of a band without its own,
+            `FigureSettings.band_alpha`.
     """
 
     experiment: SimulationExperiment
@@ -504,6 +528,7 @@ class _PlotBuilder:
     names: set[str] = field(default_factory=set)
     colorbars: list[dict[str, Any]] = field(default_factory=list)
     swatches: dict[str, dict[str, Any]] = field(default_factory=dict)
+    band_alpha: float = BAND_ALPHA
 
     def resolve(
         self, xaxis: Axis | None, yaxis: Axis | None, right: Axis | None, plot: Any
@@ -548,6 +573,7 @@ class _PlotBuilder:
                 self._band(curve, axis)
             elif isinstance(curve, ShadedArea):
                 self._area(curve, axis)
+        self._cycled_groups()
         return right
 
     def axis(self, key: AxisKey, axis: Axis | None) -> ChartAxis:
@@ -629,12 +655,18 @@ class _PlotBuilder:
             self.names.add(axis)
         return values
 
-    def _group(self, label: str, arguments: Mapping[str, Any], kind: str) -> str:
+    def _group(
+        self,
+        label: str,
+        arguments: Mapping[str, Any],
+        kind: str,
+        cycle: tuple[int, int] | None = None,
+    ) -> str:
         """Get the legend group of an element with a label and its arguments.
 
         The look of an element is its kind, its style and its error bars; an
         element without a colour takes the colour of the renderer at its
-        position, so its position is part of its look.
+        position, `cycle`, so that position is part of its look.
         """
         look: tuple[Any, ...] = (
             kind,
@@ -643,9 +675,26 @@ class _PlotBuilder:
             arguments.get("yerr") is not None,
             arguments.get("median") is not None,
         )
-        if "color" not in arguments:
-            look = (*look, self.sid, len(self.marks))
+        if cycle is not None:
+            look = (*look, cycle)
         return self.groups.of(label, look)
+
+    def _cycled_groups(self) -> None:
+        """Give the elements without a colour and with a label their legend group.
+
+        The renderer colours the elements of a plot without a colour of their
+        own by their position among them and their number (every element of
+        the plot is cycled), so two plots whose elements take the same place
+        in the cycle draw them in the same colour and share their legend
+        entry, e.g. in the legend of a row.
+        """
+        uncoloured = [m for m in self.marks if "color" not in m.arguments]
+        for k, mark in enumerate(uncoloured):
+            arguments = mark.arguments
+            if "label" in arguments and "legend" not in arguments:
+                arguments["legend"] = self._group(
+                    arguments["label"], arguments, mark.method, (k, len(uncoloured))
+                )
 
     def _add(
         self,
@@ -653,16 +702,26 @@ class _PlotBuilder:
         arguments: dict[str, Any],
         label: str | None,
         legend: str | None = None,
-    ) -> None:
-        """Add an element, in the legend group of its label and look by default."""
+    ) -> str | None:
+        """Add an element, in the legend group of its label and look by default.
+
+        An element without a colour gets its group when the plot is resolved,
+        see `_cycled_groups`.
+
+        Returns:
+            The legend group of the element, `None` for an element without
+            or one whose group is given later.
+        """
         if label is not None:
             arguments["label"] = label
-            arguments["legend"] = (
-                legend if legend is not None else self._group(label, arguments, method)
-            )
+            if legend is not None:
+                arguments["legend"] = legend
+            elif "color" in arguments:
+                arguments["legend"] = self._group(label, arguments, method)
         elif legend is not None:
             arguments["legend"] = legend
         self.marks.append(_Mark(method, arguments))
+        return arguments.get("legend")
 
     def _set_colorbar(self, styles: PointStyle, color: str | None) -> None:
         """Give the plot the colour bar of the points of a curve or band.
@@ -881,6 +940,14 @@ class _PlotBuilder:
         The legend entry of a band is its area, labelled `<name> (<low>-<high> %)`
         (`<name>, <point label> (<low>-<high> %)` with `over`); from
         `COLORBAR_FROM` points the bands share one entry of the name.
+
+        The area is drawn at `BAND_Z`, beneath the lines of the plot. A band
+        of a colour (its own or of a point of `over`) with a median is two
+        elements of one legend group: the area, which carries the median
+        undrawn for the readout and the swatch, and the median as a curve
+        over every area, so the area of one band does not cover the median
+        of another. A band without a colour is one element, the area with
+        its median, since the renderer gives two elements two colours.
         """
         sid = band.sid or band.name or ""
         x = self._data(band, band.x, "x")
@@ -889,6 +956,8 @@ class _PlotBuilder:
             sid, band.over, band.across, band.quantiles, x, y, grids=self.grids
         )
         color = normalize_color(band.color) if band.color else None
+        fill = normalize_color(band.fill) if band.fill else None
+        alpha = band.alpha if band.alpha is not None else self.band_alpha
         styles: PointStyle | None = None
         if band.over:
             dimensions, units = self._scan(band, band.over)
@@ -896,7 +965,7 @@ class _PlotBuilder:
         shared = (
             self.groups.of(
                 band_label(band.name, band.quantiles),
-                ("bands", band.alpha, band.median),
+                ("bands", alpha, fill, band.median),
             )
             if styles is not None and styles.colorbar and band.name
             else None
@@ -907,28 +976,57 @@ class _PlotBuilder:
                 "low": b.low,
                 "high": b.high,
                 "median": b.median if band.median else None,
-                "fill_opacity": band.alpha,
+                "fill_opacity": alpha,
                 "axis": axis,
+                "z": BAND_Z,
             }
             c = styles.colors[b.index[0]] if styles is not None else color
             if c is not None:
                 arguments["color"] = c
+            if fill is not None:
+                arguments["fill"] = fill
+            split = band.median and c is not None
+            if split:
+                arguments["line"] = "none"
             if styles is not None and styles.colorbar:
                 label = (
                     band_label(band.name, band.quantiles) if k == 0 and shared else None
                 )
-                self._add("band", arguments, label, shared)
-                continue
-            name = (
-                f"{band.name}, {styles.labels[0][b.index[0]]}"
-                if styles is not None
-                else band.name
-            )
-            self._add("band", arguments, band_label(name, band.quantiles))
+                group = self._add("band", arguments, label, shared)
+            else:
+                name = (
+                    f"{band.name}, {styles.labels[0][b.index[0]]}"
+                    if styles is not None
+                    else band.name
+                )
+                group = self._add("band", arguments, band_label(name, band.quantiles))
+                if split and group is not None:
+                    # the swatch of the band as one element draws it
+                    self.swatches[group] = {
+                        "color": c,
+                        **({"fill": fill} if fill is not None else {}),
+                        "fill_opacity": alpha,
+                        "line": "solid",
+                        "width": MEDIAN_WIDTH,
+                    }
+            if split:
+                self._add(
+                    "curve",
+                    {
+                        "x": b.x,
+                        "y": b.median,
+                        "color": c,
+                        "width": MEDIAN_WIDTH,
+                        "axis": axis,
+                    },
+                    None,
+                    group,
+                )
         if shared is not None and styles is not None:
             self.swatches[shared] = {
                 "color": styles.middle,
-                "fill_opacity": band.alpha,
+                **({"fill": fill} if fill is not None else {}),
+                "fill_opacity": alpha,
             }
         if styles is not None and styles.colorbar:
             self._set_colorbar(styles, color)
