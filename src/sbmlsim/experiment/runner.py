@@ -29,10 +29,9 @@ after it, so a project of a few scans and many cheap experiments uses the
 machine for both. The table of the timings says how many experiments ran in
 the calling process and why.
 
-The models of the experiments are loaded in the engine of the simulator of the
-runner, roadrunner without one, see `ExperimentRunner.engine`: a simulator of
-another engine loads them again, and a worker loads them in the engine of the
-run.
+The models of the experiments are loaded in the engine core, once per runner
+and model (`model_key`), and a worker of the pool keeps the models of its
+experiments for the next one.
 
 A run shows its progress on the console and ends with a table of the seconds
 every experiment took in every phase, see `sbmlsim.experiment.progress`: the
@@ -64,13 +63,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, cast, override
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import (
-    DEFAULT_ENGINE,
-    Engine,
-    amici_cache,
-    resolve_engine,
-    using_amici_cache,
-)
+from sbmlsim.engine import CORE, check_jit_optimization
 from sbmlsim.experiment import progress
 from sbmlsim.experiment.draws import UncertaintyRun
 from sbmlsim.experiment.experiment import (
@@ -93,7 +86,6 @@ from sbmlsim.experiment.progress import (
     total_seconds,
 )
 from sbmlsim.model import AbstractModel, SBMLModel
-from sbmlsim.model.model_roadrunner import JitOptimization, resolve_jit_optimization
 from sbmlsim.model.model_sbml import IntegratorSetting, _is_hierarchical, load_model
 from sbmlsim.plot import FigureSettings
 from sbmlsim.progress import EventReporter, MultiReporter
@@ -126,13 +118,11 @@ FIGURE_COST: int = 30
 
 
 class ModelKey(NamedTuple):
-    """The model of an experiment in an engine, see `model_key`.
+    """The model of an experiment, see `model_key`.
 
     It decides whether two experiments can share one loaded model.
     """
 
-    #: the engine the model is loaded in
-    engine: Engine
     #: the source and, for a hierarchical model of inline SBML, its directory
     identity: tuple[str, str | None]
     language: str
@@ -141,14 +131,12 @@ class ModelKey(NamedTuple):
     selections: tuple[str, ...] | None
 
 
-def model_key(
-    abstract_model: AbstractModel, engine: Engine | str = DEFAULT_ENGINE
-) -> ModelKey:
+def model_key(abstract_model: AbstractModel) -> ModelKey:
     """Get the key a loaded model is cached under.
 
     Two experiments share a loaded model when they resolve to the same source,
     the same language, the same changes, the same added parameters and the
-    same selections in the same engine; the changes and the selections are
+    same selections; the changes and the selections are
     part of it because they are applied to the model when it is loaded. The source
     of a file is its resolved path, the one of inline SBML its content and, for
     a hierarchical model, the directory its external models are resolved
@@ -160,11 +148,9 @@ def model_key(
 
     Args:
         abstract_model: the model of an experiment.
-        engine: the engine the model is loaded in.
 
     Returns:
-        The key, hashable and equal for two descriptions of the same model in
-        the same engine.
+        The key, hashable and equal for two descriptions of the same model.
     """
     changes = tuple(
         sorted((key, str(value)) for key, value in abstract_model.changes.items())
@@ -180,7 +166,6 @@ def model_key(
         identity = (source.content, None)
     selections = abstract_model.selections
     return ModelKey(
-        engine=resolve_engine(engine),
         identity=identity,
         language=str(abstract_model.language_type),
         changes=changes,
@@ -224,7 +209,7 @@ class ExperimentRunner:
         simulator: Simulator | None = None,
         ureg: UnitRegistry | None = None,  # FIXME: is this needed on ExperimentRunner?
         on_error: Literal["raise", "log"] = "log",
-        jit_optimization: JitOptimization | str | None = None,
+        jit_optimization: object = None,
         **kwargs: Any,
     ) -> None:
         """Initialize the runner.
@@ -235,8 +220,7 @@ class ExperimentRunner:
                 e.g. for experiments whose models are absolute paths.
             data_path: path or paths of the datasets of the simulation
                 experiments, `None` for experiments without datasets of files.
-            simulator: the simulator of the tasks, the models are loaded in
-                its engine, see `engine`.
+            simulator: the simulator of the tasks.
             ureg: the unit registry of the experiments.
             on_error: what an error in the definition of an experiment does (its
                 models, datasets, simulations, tasks, data, figures, fit mappings
@@ -245,10 +229,13 @@ class ExperimentRunner:
                 is in `failed` and not in `experiments`, and `run_experiments`
                 reports it as failed without running it. `"raise"` raises it,
                 which is what a fit uses.
-            jit_optimization: the optimization level every model is compiled
-                with, see `RoadrunnerSBMLModel`.
+            jit_optimization: deprecated and ignored, see
+                `sbmlsim.engine.check_jit_optimization`.
             **kwargs: settings of the experiments, `SimulationExperiment.settings`.
         """
+        check_jit_optimization(
+            jit_optimization, "ExperimentRunner(jit_optimization=...)"
+        )
         # single UnitRegistry per runner
         if not ureg:
             ureg = package_ureg
@@ -262,12 +249,7 @@ class ExperimentRunner:
         #: failed experiment without an output path
         self.failed: dict[str, ExperimentResult] = {}
         self.on_error: Literal["raise", "log"] = on_error
-        self.jit_optimization: JitOptimization = resolve_jit_optimization(
-            jit_optimization
-        )
         self.models: dict[ModelKey, SBMLModel] = {}
-        # before the experiments are initialized, which load the models in
-        # its engine
         self.simulator: Simulator | None = simulator
         # the sids of the experiments in the order of their classes
         self._order: list[str] = []
@@ -291,21 +273,14 @@ class ExperimentRunner:
         self.set_simulator(simulator)
 
     @property
-    def engine(self) -> Engine:
-        """Get the engine the models are loaded in: the one of the simulator.
-
-        Roadrunner without a simulator.
-        """
-        return self.simulator.engine if self.simulator is not None else DEFAULT_ENGINE
+    def engine(self) -> str:
+        """Get the name of the engine the models are loaded in, `"core"`."""
+        return CORE
 
     def set_simulator(self, simulator: Simulator | None) -> None:
         """Set the simulator on the runner and the experiments.
 
-        A simulator of another engine than the one of the loaded models loads
-        them again in its engine, the models of the runner and of every
-        experiment, see `sbmlsim.model.model_sbml.load_model`; a state set on
-        a model of the other engine is not carried over. A simulator of the
-        same engine keeps them. `None` keeps the simulator.
+        The loaded models are kept. `None` keeps the simulator.
         """
         if simulator is None:
             logger.debug(
@@ -313,35 +288,9 @@ class ExperimentRunner:
                 "ignored in parameter fitting."
             )
             return
-        # the models first: a model which fails to load leaves the runner as
-        # it was
-        self._load_models_in(simulator.engine)
         self.simulator = simulator
         for experiment in self.experiments.values():
             experiment.simulator = simulator
-
-    def _load_models_in(self, engine: Engine) -> None:
-        """Load the models of another engine in the engine, see `set_simulator`."""
-        loaded: dict[int, SBMLModel] = {}
-        models: dict[ModelKey, SBMLModel] = {}
-        for key, model in self.models.items():
-            if model.engine is not engine:
-                loaded[id(model)] = load_model(
-                    model,
-                    engine,
-                    ureg=self.ureg,
-                    jit_optimization=self.jit_optimization,
-                )
-            models[key._replace(engine=engine)] = loaded.get(id(model), model)
-        if not loaded:
-            return
-        logger.debug("The models are loaded again in %s: %s", engine, len(loaded))
-        self.models = models
-        for experiment in self.experiments.values():
-            experiment._models = {
-                model_id: loaded.get(id(model), model)
-                for model_id, model in experiment._models.items()
-            }
 
     def initialize(
         self,
@@ -407,8 +356,7 @@ class ExperimentRunner:
     ) -> None:
         """Resolve the models of an experiment and initialize it.
 
-        The models are loaded once per runner in the engine of the runner,
-        see `model_key` and `engine`.
+        The models are loaded once per runner, see `model_key`.
 
         Args:
             experiment: the experiment, created from its class.
@@ -423,21 +371,16 @@ class ExperimentRunner:
                 if isinstance(source, AbstractModel)
                 else AbstractModel(source=source)
             )
-            key = keys[model_id] = model_key(abstract_model, self.engine)
+            key = keys[model_id] = model_key(abstract_model)
             if key not in self.models:
                 new.setdefault(key, abstract_model)
         if new:
             with clock.phase(Phase.MODELS, "loading models", len(new)):
                 for key, abstract_model in new.items():
                     # a model the experiment loaded itself is loaded again,
-                    # with the unit registry and the optimization level of
-                    # the runner
+                    # with the unit registry of the runner
                     self.models[key] = load_model(
-                        abstract_model,
-                        self.engine,
-                        ureg=self.ureg,
-                        jit_optimization=self.jit_optimization,
-                        reload=True,
+                        abstract_model, ureg=self.ureg, reload=True
                     )
                     progress.advance()
 
@@ -496,11 +439,10 @@ class ExperimentRunner:
                 worker per `EXPERIMENTS_PER_WORKER` experiments, at most one
                 per CPU, i.e. serially for a few experiments, and serially in a
                 worker. In a pool every experiment
-                runs in its worker, its scans included (the engine core on the
-                threads of the share of the worker of the CPUs,
-                `parallel.worker_cores`, another engine serially), so an
-                experiment whose scans the simulator would run in a pool of
-                its own runs in the calling process, whatever this says, and
+                runs in its worker, its scans included (on the threads of the
+                share of the worker of the CPUs, `parallel.worker_cores`), so
+                the experiment whose scan earns every CPU runs in the calling
+                process, whatever this says, and
                 the others in the pool after it (`_scan_pool`); a run with
                 `show_figures`, `keep_results`, a unit registry of its own or
                 an experiment which cannot be pickled is serial, see the
@@ -649,21 +591,12 @@ class ExperimentRunner:
                 count(sid, failed=result.failed)
                 return result
 
-            # the experiments whose scans need the pool of the simulator run
-            # here. A pool of processes of the simulator (roadrunner) runs
-            # before the pool of the others starts, so that the two pools
-            # never run at the same time and the imports of the workers take
-            # no core from a scan which runs here (#554). The engine core
-            # runs a scan on threads and the rest of an experiment - its
+            # the experiments whose scans need every CPU run here. The engine
+            # core runs a scan on threads and the rest of an experiment - its
             # outputs and figures - in python on one core, so its experiments
             # run here while the workers run the others: one after the other
             # the pool waited for the figures of the experiments here, the
             # long part of a run over draws (sbmlsim#664)
-            beside = self.engine is Engine.CORE
-            if not beside:
-                for sid in self._order:
-                    if sid in spread.in_process and sid not in self.failed:
-                        done[sid] = run_one(sid)
             executor = (
                 early.pending.take()
                 if early is not None
@@ -689,18 +622,17 @@ class ExperimentRunner:
                 )
             for sid, future in futures.items():
                 future.add_done_callback(_on_done(display, count, sid))
-            if beside:
-                # the experiment here counts among the busy workers of the
-                # pool, so its threads and the ones of the workers share the
-                # CPUs (`parallel.beside`)
-                with (
-                    parallel.beside(executor)
-                    if executor is not None
-                    else contextlib.nullcontext()
-                ):
-                    for sid in self._order:
-                        if sid in spread.in_process and sid not in self.failed:
-                            done[sid] = run_one(sid)
+            # the experiment here counts among the busy workers of the pool,
+            # so its threads and the ones of the workers share the CPUs
+            # (`parallel.beside`)
+            with (
+                parallel.beside(executor)
+                if executor is not None
+                else contextlib.nullcontext()
+            ):
+                for sid in self._order:
+                    if sid in spread.in_process and sid not in self.failed:
+                        done[sid] = run_one(sid)
             for sid in self._order:
                 if sid in done:
                     continue
@@ -746,17 +678,13 @@ class ExperimentRunner:
     ) -> dict[str, _Job]:
         """Get what a worker needs to run every experiment, see `_run_job`."""
         levels = _logger_levels()
-        cache = amici_cache(self.engine, self.models.values())
         return {
             sid: _Job(
                 experiment_class=type(self.experiments[sid]),
                 settings=self._settings[sid],
                 base_path=self.base_path,
                 data_path=self.data_path,
-                jit_optimization=self.jit_optimization,
                 on_error=self.on_error,
-                engine=self.engine,
-                amici_cache=cache,
                 integrator_settings=(
                     dict(self.simulator.integrator_settings)
                     if self.simulator is not None
@@ -817,16 +745,14 @@ class ExperimentRunner:
         return _Spread(n_workers, scan_reason, frozenset(scans))
 
     def _scan_pool(self, jobs: Mapping[str, _Job]) -> tuple[list[str], str | None]:
-        """Get the experiments whose scans need the pool of the simulator, and why.
+        """Get the experiment whose scan earns every CPU, and why.
 
-        An experiment runs its scans serially in a worker, so an experiment of
-        a scan which the simulator would run in a pool is faster in this
-        process: a simulator which runs every scan in a pool of its own
-        (`n_workers` above one), or a scan which it runs in a pool of every
-        CPU (`n_workers=None` and `parallel.POOL_THRESHOLD` points). An
-        experiment of no such scan is faster in a worker, which is where it
-        runs, so a project of a few scans and many cheap experiments uses the
-        machine for both (#554).
+        An experiment runs its scans in a worker on the share of the worker of
+        the CPUs, so the most expensive experiment of a scan of
+        `parallel.POOL_THRESHOLD` points or more is faster in this process,
+        beside the pool. An experiment of no such scan is faster in a worker,
+        which is where it runs, so a project of a few scans and many cheap
+        experiments uses the machine for both (#554).
 
         Args:
             jobs: the experiments of the run.
@@ -852,14 +778,6 @@ class ExperimentRunner:
         # `n_workers=None`, and not every experiment of a scan - with the draws
         # of an uncertainty run every experiment, which then ran one after the
         # other in this process (sbmlsim#664)
-        if self.simulator.n_workers is not None and self.engine is not Engine.CORE:
-            sids = [sid for sid, points in scans.items() if points]
-            if not sids:
-                return [], None
-            return sids, (
-                f"the simulator runs the scans in a pool of "
-                f"{self.simulator.n_workers} workers"
-            )
         pooled = {
             sid: max(points)
             for sid, points in scans.items()
@@ -867,17 +785,13 @@ class ExperimentRunner:
         }
         if not pooled:
             return [], None
-        if self.engine is Engine.CORE:
-            # one process runs one experiment at a time: the most expensive
-            # runs here, already initialized, and the others of such a scan
-            # in the pool, whose workers have their share of the CPUs as well,
-            # instead of one after the other here
-            sid = max(pooled, key=lambda s: _cost(self.experiments[s]))
-            return [sid], (
-                f"its scan of {pooled[sid]} points runs on the threads of this process"
-            )
-        return list(pooled), (
-            f"the simulator runs a scan of {max(pooled.values())} points in a pool"
+        # one process runs one experiment at a time: the most expensive runs
+        # here, already initialized, and the others of such a scan in the
+        # pool, whose workers have their share of the CPUs as well, instead of
+        # one after the other here
+        sid = max(pooled, key=lambda s: _cost(self.experiments[s]))
+        return [sid], (
+            f"its scan of {pooled[sid]} points runs on the threads of this process"
         )
 
     def _serial_reason(
@@ -891,7 +805,7 @@ class ExperimentRunner:
         """Get the outcome of an experiment in a worker and log its messages.
 
         `None` without a worker or when the worker died, e.g. by a crash of
-        roadrunner; the experiment then runs in this process.
+        the engine; the experiment then runs in this process.
         """
         if future is None:
             return None
@@ -1137,15 +1051,7 @@ class _Job:
     settings: dict[str, Any]
     base_path: Path | None
     data_path: Path | Iterable[Path] | None
-    jit_optimization: JitOptimization
     on_error: Literal["raise", "log"]
-    #: the engine of the run, which the worker loads the models in and
-    #: simulates them with, see `ExperimentRunner.engine`
-    engine: Engine
-    #: the directory of the compiled models of AMICI of the run, which the
-    #: worker loads the models from, see `sbmlsim.engine.amici_cache`; `None` for the
-    #: other engines
-    amici_cache: str | None
     #: the settings of the integrator of the simulator of the run, `None` for
     #: a runner without a simulator
     integrator_settings: dict[str, IntegratorSetting] | None
@@ -1248,7 +1154,7 @@ def _serial_reason(
     behind its guard `if __name__ == "__main__":`, which the worker does
     not run, so an experiment of the main script runs here. The figures
     shown and the results kept are in the worker, a worker has the unit
-    registry of the package, and it builds a `Simulator` of the engine and
+    registry of the package, and it builds a `Simulator` with
     the settings of the simulator of the runner, see `_Job`, which a
     subclass of `Simulator` is not.
 
@@ -1331,7 +1237,6 @@ def _start_early_pool(
     progress: bool | None,
     base_path: Path | None,
     data_path: Path | Iterable[Path] | None,
-    jit_optimization: JitOptimization,
 ) -> _EarlyPool | None:
     """Start the pool of a run before the runner initializes the experiments.
 
@@ -1341,11 +1246,8 @@ def _start_early_pool(
     and at most one per CPU for `n_workers=None`, so the run takes the pool
     or one of fewer workers from it. No pool is started where the run would
     start none or later: a run in a worker, of one worker or of an experiment
-    which cannot run in a worker (`_serial_reason`); a simulator which runs
-    its scans in a pool of processes before the pool of the experiments
-    starts (another engine than the engine core without `n_workers=1`,
-    #554); AMICI, whose workers load the modules the runner compiled; and
-    the start method `fork`, see `parallel.start_pool_soon`.
+    which cannot run in a worker (`_serial_reason`); and the start method
+    `fork`, see `parallel.start_pool_soon`.
 
     Returns:
         The pool, `None` for a run which starts none now.
@@ -1359,9 +1261,7 @@ def _start_early_pool(
         else n_workers
     )
     workers = min(workers, count)
-    if workers <= 1 or simulator.engine is Engine.AMICI:
-        return None
-    if simulator.engine is not Engine.CORE and simulator.n_workers != 1:
+    if workers <= 1:
         return None
     jobs = [
         _Job(
@@ -1369,10 +1269,7 @@ def _start_early_pool(
             settings=settings,
             base_path=base_path,
             data_path=data_path,
-            jit_optimization=jit_optimization,
             on_error="log",
-            engine=simulator.engine,
-            amici_cache=None,
             integrator_settings=dict(simulator.integrator_settings),
             simulator_workers=simulator.n_workers,
             output_path=Path(),
@@ -1449,11 +1346,9 @@ def _run_job(job: _Job) -> _Outcome:
     """Run an experiment in a worker, see the module.
 
     The models of the experiments of the worker are kept for the next
-    experiment, as the runner of the parent keeps them, per engine.
+    experiment, as the runner of the parent keeps them.
     """
-    models: dict[ModelKey, SBMLModel] = parallel.worker_cache(
-        ("experiment models", job.engine, job.jit_optimization), dict
-    )
+    models: dict[ModelKey, SBMLModel] = parallel.worker_cache("experiment models", dict)
     for name, level in job.levels.items():
         logging.getLogger(name or None).setLevel(level)
     # the messages go to the run only: a handler of the worker, e.g. of a
@@ -1468,7 +1363,6 @@ def _run_job(job: _Job) -> _Outcome:
             parallel.working(),
             reporting(_EVENTS.put if _EVENTS is not None else None),
             worker_reporting(_EVENTS),
-            using_amici_cache(job.amici_cache),
         ):
             runner = ExperimentRunner(
                 [],
@@ -1476,7 +1370,6 @@ def _run_job(job: _Job) -> _Outcome:
                 data_path=job.data_path,
                 simulator=simulator,
                 on_error=job.on_error,
-                jit_optimization=job.jit_optimization,
             )
             runner.models = models
             runner.initialize([job.experiment_class], **job.settings)
@@ -1510,15 +1403,11 @@ def _simulator(job: _Job) -> Simulator | None:
     A worker runs the scans of its experiment itself, a pool of the
     simulator would be a pool in a worker; the engine core runs the points
     of a scan on threads in this process, its share of the CPUs
-    (`parallel.worker_cores`). The simulator of COPASI or AMICI imports it
-    through sbmlsim, see `sbmlsim.engine`.
+    (`parallel.worker_cores`).
     """
     if job.integrator_settings is None:
         return None
-    simulator = Simulator(
-        n_workers=job.simulator_workers if job.engine is Engine.CORE else 1,
-        engine=job.engine,
-    )
+    simulator = Simulator(n_workers=job.simulator_workers)
     simulator.set_integrator_settings(**job.integrator_settings)
     return simulator
 
@@ -1534,9 +1423,7 @@ def _warm(job: _Job) -> None:
     parent initializes it as well and reports them; an experiment which
     fails is reported by the parent, see `ExperimentRunner.initialize`.
     """
-    models: dict[ModelKey, SBMLModel] = parallel.worker_cache(
-        ("experiment models", job.engine, job.jit_optimization), dict
-    )
+    models: dict[ModelKey, SBMLModel] = parallel.worker_cache("experiment models", dict)
     handlers = logging.root.handlers[:]
     logging.root.handlers[:] = [logging.NullHandler()]
     try:
@@ -1548,7 +1435,6 @@ def _warm(job: _Job) -> None:
                 data_path=job.data_path,
                 simulator=_simulator(job),
                 on_error="log",
-                jit_optimization=job.jit_optimization,
             )
             runner.models = models
             runner.initialize([job.experiment_class], **job.settings)
@@ -1612,7 +1498,7 @@ def run_experiments(
     figure_formats: list[str] | None = None,
     save_results: bool = False,
     reduced_selections: bool = True,
-    jit_optimization: JitOptimization | str | None = None,
+    jit_optimization: object = None,
     uncertainty: UncertaintyRun | None = None,
     png_dpi: float | None = None,
 ) -> list[ExperimentResult]:
@@ -1633,15 +1519,13 @@ def run_experiments(
             `ExperimentRunner.run_experiments`.
         progress: show the progress and the timings of the run, see
             `ExperimentRunner.run_experiments`.
-        simulator: the simulator of the tasks, `Simulator()` without one; the
-            models are loaded in its engine, e.g. `Simulator(engine="copasi")`
-            or `Simulator(engine="amici")`.
+        simulator: the simulator of the tasks, `Simulator()` without one.
         figure_formats: the formats of the figures, see
             `ExperimentRunner.run_experiments`.
         save_results: write the results of the tasks.
         reduced_selections: simulate only the selections an experiment uses.
-        jit_optimization: the optimization level every model is compiled
-            with, see `ExperimentRunner`.
+        jit_optimization: deprecated and ignored, see
+            `sbmlsim.engine.check_jit_optimization`.
         uncertainty: run every experiment over the draws of the fitted
             parameters, its setting `uncertainty`, see
             `sbmlsim.experiment.draws`; `None` runs them once.
@@ -1654,6 +1538,7 @@ def run_experiments(
     Raises:
         ExperimentRunError: with `raise_on_failure`, if something failed.
     """
+    check_jit_optimization(jit_optimization, "run_experiments(jit_optimization=...)")
     if not isinstance(experiments, (list, tuple)):
         experiments = [experiments]
     if simulator is None:
@@ -1674,7 +1559,6 @@ def run_experiments(
         progress,
         base_path,
         data_path,
-        resolve_jit_optimization(jit_optimization),
     )
     try:
         runner = ExperimentRunner(
@@ -1682,7 +1566,6 @@ def run_experiments(
             simulator=simulator,
             data_path=data_path,
             base_path=base_path,
-            jit_optimization=jit_optimization,
             **settings,
         )
         runner._early = early

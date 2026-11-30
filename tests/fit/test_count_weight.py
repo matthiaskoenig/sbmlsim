@@ -49,7 +49,6 @@ from sbmlsim.report.document import Document
 from sbmlsim.report.render import HTMLRenderer
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
-from tests.engines import require_core_fit
 from tests.simulator.models import sbml
 
 DECAY = """
@@ -156,7 +155,6 @@ def _problem(
     objective: ObjectiveType = ObjectiveType.LEAST_SQUARES,
 ) -> OptimizationProblem:
     """Get the initialized problem of the decay, its model a file in `base_path`."""
-    require_core_fit()
     if base_path is not None:
         (base_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
     problem = OptimizationProblem(

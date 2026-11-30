@@ -8,8 +8,7 @@ from typing import Any
 import pytest
 
 from sbmlsim import project_checks
-from sbmlsim.fit.cli import FitDefinition
-from sbmlsim.project import CheckSettings, Project, SimulatorSettings
+from sbmlsim.project import CheckSettings, Project
 from tests.project_toy import PROJECT, TOY_PATH
 from tests.project_toy.broken import ToyCannotInitialize, ToyFigureFails
 from tests.project_toy.experiments import (
@@ -152,11 +151,6 @@ def test_the_experiments_initialize() -> None:
     }
 
 
-def test_the_initialization_compiles_at_the_level_of_the_project() -> None:
-    project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O1"))
-    assert str(project_checks._runner(project).jit_optimization) == "O1"
-
-
 @pytest.mark.parametrize("one_at_a_time", [None, "a test"])
 def test_all_experiments_run(tmp_path: Path, one_at_a_time: str | None) -> None:
     project = PROJECT.replace(
@@ -175,23 +169,6 @@ def test_all_experiments_run(tmp_path: Path, one_at_a_time: str | None) -> None:
 def test_the_fits_start(tmp_path: Path) -> None:
     runs = project_checks.start_fits(PROJECT, tmp_path)
     assert set(runs) == {"DECAY"}
-
-
-def test_the_fits_start_at_the_level_of_the_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from sbmlsim.fit import cli
-
-    seen: list[str] = []
-
-    def recording_run_fit(definition: FitDefinition, **kwargs: object) -> dict:
-        seen.append(str(definition.problem(opid="level").jit_optimization))
-        return {"run": object()}
-
-    monkeypatch.setattr(cli, "run_fit", recording_run_fit)
-    project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O1"))
-    project_checks.start_fits(project, tmp_path)
-    assert seen == ["O1"]
 
 
 def test_a_project_of_its_package_passes_the_check() -> None:

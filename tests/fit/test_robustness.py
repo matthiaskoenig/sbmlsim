@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE, import_core
+from sbmlsim.engine import import_core
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.optimization import (
     OptimizationProblem,
@@ -129,7 +129,7 @@ def test_a_run_which_is_out_of_time_keeps_what_it_reached(
     The engine runs the optimizer with the budget of the run and reports it
     (`MaxTime`); the run contributes the finite point it reached.
     """
-    assert op_hctz_pk.engine is DEFAULT_ENGINE
+    assert op_hctz_pk.engine == "core"
 
     opt_result = run_optimization(
         problem=op_hctz_pk,

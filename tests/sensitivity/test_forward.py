@@ -27,7 +27,7 @@ STEPS = 5
 @pytest.fixture(scope="module")
 def simulator() -> Simulator:
     """Get a simulator of sbmlsim-core at tight tolerances."""
-    return Simulator(engine="core", relative_tolerance=1e-10, absolute_tolerance=1e-12)
+    return Simulator(relative_tolerance=1e-10, absolute_tolerance=1e-12)
 
 
 @pytest.fixture(scope="module")
@@ -163,14 +163,6 @@ def test_the_analysis_checks_its_arguments(simulator, model) -> None:
         forward(simulator, model, simulation, ["ps_a"], selections=["nothing"])
     with pytest.raises(ValueError, match="parameters of the sensitivities repeat"):
         forward(simulator, model, simulation, ["ps_a", "ps_a"], selections=["PX"])
-
-
-def test_another_engine_has_no_forward_sensitivities(model) -> None:
-    roadrunner = Simulator(engine="roadrunner")
-    with pytest.raises(NotImplementedError, match="sbmlsim-core"):
-        forward(roadrunner, REPRESSILATOR_SBML, Simulation(end=END), ["ps_a"])
-    with pytest.raises(NotImplementedError, match="sbmlsim-core"):
-        roadrunner.sensitivities(REPRESSILATOR_SBML, Simulation(end=END), ["ps_a"])
 
 
 def test_a_parameter_without_a_finite_derivative_is_reported(simulator, model) -> None:

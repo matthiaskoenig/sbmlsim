@@ -19,7 +19,6 @@ from pydantic import ValidationError
 
 from sbmlsim.experiment import ExperimentRunError, SimulationExperiment
 from sbmlsim.fit.result import fit_subset
-from sbmlsim.model.model_roadrunner import JitOptimization
 from sbmlsim.project import (
     ADOPTED_FILE,
     CheckSettings,
@@ -35,7 +34,7 @@ from sbmlsim.project import (
     same_sbml,
     write_adopted,
 )
-from tests.project_toy import PROJECT, PROJECT_ROADRUNNER, TOY_PATH
+from tests.project_toy import PROJECT, TOY_PATH
 
 REPOSITORY = Path(__file__).parents[1]
 
@@ -44,7 +43,7 @@ FIT = "DECAY_20261106_120000__abcde"
 
 
 #: the modules which importing a project must not import
-HEAVY = ("roadrunner", "sbmlsim.experiment", "sbmlsim.fit", "sbmlsim.simulator")
+HEAVY = ("sbmlsim_core", "sbmlsim.experiment", "sbmlsim.fit", "sbmlsim.simulator")
 
 
 def imported(module: str, prefix: str) -> list[str]:
@@ -267,26 +266,8 @@ def test_load_model_in_the_engine_core_with_the_settings_of_the_project() -> Non
     assert PROJECT.load_model().loaded_value("k") == 0.2
     with pytest.raises(KeyError):
         PROJECT.load_model("nothing")
-
-
-def test_load_roadrunner_is_deprecated_at_the_level_of_the_project(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import sbmlsim.model.model_roadrunner as model_roadrunner
-
-    calls: list[tuple[object, object]] = []
-    load = model_roadrunner.load_roadrunner
-
-    def recording(source: Any, optimization: Any = None) -> Any:
-        calls.append((source, optimization))
-        return load(source, optimization)
-
-    monkeypatch.setattr(model_roadrunner, "load_roadrunner", recording)
-    project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O0"))
-    with pytest.warns(DeprecationWarning, match="Project.load_model"):
-        r = project.load_roadrunner("slow")
-    assert calls == [(PROJECT.variant_path("slow"), JitOptimization.O0)]
-    assert r.getValue("k") == pytest.approx(0.1)
+    # `load_roadrunner` was removed with roadrunner, `load_model` replaces it
+    assert not hasattr(PROJECT, "load_roadrunner")
 
 
 # ----------------------------------------------------------------------------
@@ -579,15 +560,13 @@ def test_the_simulator_has_the_tolerances() -> None:
     settings = SimulatorSettings(
         absolute_tolerance=1e-8,
         relative_tolerance=1e-7,
-        jit_optimization="O1",
-        integrator={"variable_step_size": False},
+        integrator={"maximum_num_steps": 1000},
     )
-    assert settings.jit_optimization is JitOptimization.O1
     simulator = settings.simulator(n_workers=2)
     assert simulator.n_workers == 2
     assert simulator.integrator_settings["absolute_tolerance"] == 1e-8
     assert simulator.integrator_settings["relative_tolerance"] == 1e-7
-    assert simulator.integrator_settings["variable_step_size"] is False
+    assert simulator.integrator_settings["maximum_num_steps"] == 1000
     assert SimulatorSettings().simulator(1).integrator_settings[
         "relative_tolerance"
     ] == (1e-10)
@@ -596,7 +575,6 @@ def test_the_simulator_has_the_tolerances() -> None:
 @pytest.mark.parametrize(
     ("fields", "match"),
     [
-        ({"jit_optimization": "O9"}, "jit_optimization"),
         (
             {"absolute_tolerance": 1e-8, "integrator": {"absolute_tolerance": 1e-9}},
             "twice",
@@ -648,28 +626,28 @@ def test_a_project_without_a_release() -> None:
 # ----------------------------------------------------------------------------
 # fits
 # ----------------------------------------------------------------------------
-def test_the_fits_get_the_level_of_the_project() -> None:
+def test_the_fits_are_the_definitions_of_the_project() -> None:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
-    without = PROJECT.replace(simulator=SimulatorSettings())
-    assert without.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
-    project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O0"))
-    definition = project.fit("DECAY")
-    assert definition.jit_optimization is JitOptimization.O0
-    assert definition.parameters is FIT_DEFINITIONS["DECAY"].parameters
-    assert definition.problem("p").jit_optimization is JitOptimization.O0
-    own = dataclasses.replace(FIT_DEFINITIONS["DECAY"], jit_optimization="O3")
-    leveled = project.replace(fits={"DECAY": own})
-    assert leveled.fit("DECAY").jit_optimization is JitOptimization.O3
+    assert PROJECT.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
+    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+        project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O0"))
+    assert project.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
 
 
-def test_a_fit_definition_checks_its_level() -> None:
+def test_the_level_of_a_fit_definition_is_deprecated() -> None:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
     definition = FIT_DEFINITIONS["DECAY"]
     assert definition.jit_optimization is None
-    with pytest.raises(ValueError, match="optimization level"):
-        dataclasses.replace(definition, jit_optimization="O9")
+    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+        leveled = dataclasses.replace(definition, jit_optimization="O3")
+    assert leveled.jit_optimization is None
+    with pytest.warns(DeprecationWarning, match="engine"):
+        core = dataclasses.replace(definition, engine="core")
+    assert core.engine is None
+    with pytest.raises(ValueError, match="sbmlsim-compare"):
+        dataclasses.replace(definition, engine="roadrunner")
 
 
 def test_fits_which_are_no_fit_definitions() -> None:
@@ -842,7 +820,6 @@ def test_the_scans_take_the_workers_of_the_run_by_default(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from sbmlsim import cgroup
-    from sbmlsim.engine import Engine
     from sbmlsim.experiment import runner
 
     given: dict[str, Any] = {}
@@ -855,63 +832,12 @@ def test_the_scans_take_the_workers_of_the_run_by_default(
     PROJECT.run_experiments(None, tmp_path, n_workers=3)
     # the engine core runs a scan on threads: every CPU, which a process of
     # the run shares with the busy others
-    threads = PROJECT.simulator.engine is Engine.CORE
     assert (given["n_workers"], given["simulator"].n_workers) == (
         3,
-        cgroup.available_cpus() if threads else 3,
+        cgroup.available_cpus(),
     )
     PROJECT.run_experiments(None, tmp_path, n_workers=None, scan_workers=1)
     assert (given["n_workers"], given["simulator"].n_workers) == (None, 1)
-
-
-def test_run_experiments_compiles_at_the_level_of_the_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from sbmlsim.experiment import runner
-
-    levels: list[JitOptimization | None] = []
-
-    class Recording(runner.ExperimentRunner):
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            super().__init__(*args, **kwargs)
-            levels.append(self.jit_optimization)
-            levels.extend(
-                getattr(model, "jit_optimization", None)
-                for model in self.models.values()
-            )
-
-    monkeypatch.setattr(runner, "ExperimentRunner", Recording)
-    # the level is a setting of roadrunner, so the project of the test is the
-    # one of that engine and not the default engine of the package (#607)
-    PROJECT_ROADRUNNER.run_experiments(
-        ["studies"], tmp_path, n_workers=1, progress=False
-    )
-    assert levels == [JitOptimization.O0, JitOptimization.O0]
-
-
-def test_a_scan_compiles_at_the_level_of_the_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from sbmlsim import run
-    from sbmlsim.model import model_sbml
-    from sbmlsim.result import ScanResult
-
-    loaded: list[Any] = []
-    load_model = model_sbml.load_model
-
-    def recording(*args: Any, **kwargs: Any) -> Any:
-        model = load_model(*args, **kwargs)
-        level = getattr(model, "jit_optimization", None)
-        loaded.append((kwargs.get("jit_optimization"), level))
-        return model
-
-    monkeypatch.setattr(model_sbml, "load_model", recording)
-    # the level is a setting of roadrunner, see above
-    spec = {"project": "tests.project_toy:PROJECT_ROADRUNNER", "analysis": "decay"}
-    run.execute("scan", spec, tmp_path / "out", workers=1)
-    assert loaded == [(JitOptimization.O0, JitOptimization.O0)]
-    result = ScanResult.from_netcdf(tmp_path / "out" / "result.nc")
-    assert result.dims == ("rate",)
 
 
 def test_the_simulate_kind_runs_a_subclass_which_overrides_run_experiments(

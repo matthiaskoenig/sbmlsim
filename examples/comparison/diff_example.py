@@ -6,7 +6,7 @@ datasets, computes the absolute and relative differences on the shared time
 points and reports which of them are above the tolerances.
 
 The example simulates the six timecourses of `diff/example_*.json` with
-roadrunner and compares them against the results of the same simulations on
+the engine core and compares them against the results of the same simulations on
 [JWS Online](https://jjj.bio.vu.nl) in `diff/jws/`. The report of every
 comparison is written into the working directory as `<example>_diff.tsv` with
 the figure `<example>_diff.png`.
@@ -27,7 +27,7 @@ DIFF_DIR: Path = Path(__file__).parent / "diff"
 
 
 def simulate_examples() -> dict[str, xr.Dataset]:
-    """Simulate the example timecourses with roadrunner.
+    """Simulate the example timecourses with the engine core.
 
     The tolerances of the integrator are tightened, the comparison is of the
     order of the tolerance of the looser of the two simulators.

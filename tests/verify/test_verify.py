@@ -17,17 +17,16 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.plot import Figure
 from sbmlsim.project import FigureOutputs
 from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulation.sampling import local
 from sbmlsim.verify.cli import verify
+from sbmlsim.verify.common import UsageError
 from sbmlsim.verify.dump import Dump, figure_spec, load, simulator_settings
 from sbmlsim.verify.match import matched_rows
 from sbmlsim.verify.renames import apply_renames, load_renames, rename_mapping
-from tests.engines import require
 from tests.project_toy import PROJECT, TOY_PATH
 from tests.project_toy.experiments import ToyDecay
 
@@ -328,7 +327,6 @@ def test_capture_settings_of_a_project() -> None:
     assert settings["run"]["reduced_selections"] is True
     assert settings["run"]["save_results"] is False
     assert settings["run"]["png_dpi"] == 30
-    assert settings["runner"]["jit_optimization"] == "O0"
     assert settings["calls"] == {"simulator": 1, "runner": 1, "run": 1}
     assert "<root>" in settings["runner"]["base_path"]
     assert "figure" not in settings
@@ -492,7 +490,7 @@ def test_a_dump_simulates_with_the_settings_of_the_project(tmp_path: Path) -> No
     assert verify(dump_args(out, "ToyDecay")) == 0
     simulator = load(str(out))["simulator"]
     # the project names no engine, so it takes the default of the package
-    assert simulator["engine"] == DEFAULT_ENGINE.value == "core"
+    assert simulator["engine"] == "core"
     # the toy project simulates with the tolerances of its own
     assert simulator["absolute_tolerance"] == "1e-10"
     assert simulator["relative_tolerance"] == "1e-10"
@@ -510,7 +508,6 @@ def test_a_dump_of_the_engine_core_is_deprecated(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
 ) -> None:
     """`--engine core` is accepted with a warning, a dump runs on the core anyway."""
-    require(Engine.CORE)
     out = tmp_path / "core.pkl"
     with caplog.at_level(logging.WARNING, logger="sbmlsim.verify.dump"):
         assert verify(dump_args(out, "--engine", "core", "ToyDecay")) == 0
@@ -534,19 +531,14 @@ def test_a_dump_of_another_engine_exits_with_2(
     assert not out.exists()
 
 
-def test_a_dump_of_a_project_of_another_engine_runs_on_the_core(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A project which names roadrunner is dumped on the core, with a warning."""
+def test_a_dump_of_a_project_of_another_engine_is_refused() -> None:
+    """A project which names roadrunner is refused, naming sbmlsim-compare."""
     project = PROJECT.replace(
-        simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER})
+        simulator=PROJECT.simulator.model_copy(update={"engine": "roadrunner"})
     )
     args = argparse.Namespace(atol=None, rtol=None, engine=None)
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.verify.dump"):
-        settings = simulator_settings(args, project)
-    assert settings.engine is Engine.CORE
-    assert "names the engine 'roadrunner'" in caplog.text
-    assert "sbmlsim-compare" in caplog.text
+    with pytest.raises(UsageError, match="sbmlsim-compare"):
+        simulator_settings(args, project)
 
 
 def test_a_compare_names_the_engines_and_the_settings_which_differ(
@@ -773,35 +765,6 @@ def test_a_dump_without_builds_is_compared_without_them(
     new = written(tmp_path, "new.pkl", synthetic(builds={"E": {"task": "slow"}}))
     assert verify(["compare", old, new]) == 0
     assert "builds: in the new dump only, not compared" in capsys.readouterr().out
-
-
-def test_a_dump_and_the_fits_load_at_the_level_of_the_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`jit_optimization` of the project reaches the runner of a dump and the fits."""
-    import sbmlsim.experiment
-    import sbmlsim.fit.cli
-
-    levels: list[object] = []
-    runner_init = sbmlsim.experiment.ExperimentRunner.__init__
-
-    def recording_init(self: object, *args: object, **kwargs: object) -> None:
-        levels.append(kwargs.get("jit_optimization"))
-        runner_init(self, *args, **kwargs)  # ty: ignore[invalid-argument-type]
-
-    monkeypatch.setattr(sbmlsim.experiment.ExperimentRunner, "__init__", recording_init)
-    assert verify(dump_args(tmp_path / "d.pkl", "ToyDecay")) == 0
-    assert levels == ["O0"]
-
-    seen: list[str] = []
-
-    def recording_run_fit(definition: object, **kwargs: object) -> dict:
-        seen.append(str(definition.problem(opid="level").jit_optimization))  # ty: ignore[missing-attribute]
-        return {}
-
-    monkeypatch.setattr(sbmlsim.fit.cli, "run_fit", recording_run_fit)
-    assert verify(["fits", *TOY, "--out", str(tmp_path / "fits")]) == 0
-    assert seen == ["O0"]
 
 
 def test_the_experiments_of_the_modules_are_dumped_with_all(tmp_path: Path) -> None:

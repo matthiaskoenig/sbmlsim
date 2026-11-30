@@ -8,12 +8,11 @@ events of the model and answers with the table of the selections, see
 `sbmlsim.model.model_core` and the documentation of sbmlsim-core. The executor
 therefore holds no loop over the segments and no semantics of its own, unlike
 the executors of COPASI and AMICI; the table becomes a `TimecourseResult` with
-`output_columns` and `output_time` of `sbmlsim.simulator.executor`, which
-every executor shares, so the column `time`, a later column `time` and a model
+`output_columns` and `output_time`, so the column `time`, a later column `time` and a model
 with an entity named `time` are the ones of roadrunner.
 
 The engine has the semantics of the executor of roadrunner, see
-`sbmlsim.simulator.executor`: the values before the initialization, which the
+the executor of roadrunner of sbmlsim 0.59: the values before the initialization, which the
 initial assignments see, the pre-equilibration of a steady state from the
 time 0 whatever the start, the changes of PEtab v2 (the values of a change set
 at once, a compartment which keeps the concentrations of its species, the
@@ -30,7 +29,7 @@ the output, at the time `inf`. Its `from`, the time the integration to it
 starts at, is the end of the timecourse for a model whose math reads the time
 or whose events have a delay (`ModelSymbols.time_dependent`), where the
 executor of roadrunner continues at the clock of its model, and 0 for every
-other one, which is what `steady_state` of `sbmlsim.simulator.executor`
+other one, which is what `steady_state` of the executor of roadrunner of sbmlsim 0.59
 passes, so the two agree whatever the model.
 
 A simulation which fails raises the error of its cause and not one of the
@@ -78,7 +77,7 @@ the engine documents, and the one refusal which is left:
    time of the change and the symbols of the formula among its selections,
    whose last row is that state (`_state_at`). The outputs of the engine are
    the selections of roadrunner, which is what `apply_changes` of
-   `sbmlsim.simulator.changes` reads of the model of roadrunner, so a formula
+   the executor of roadrunner of sbmlsim 0.59 reads of the model of roadrunner, so a formula
    of a parameter, a compartment, an amount `S` or a concentration `[S]` is
    the value of roadrunner. The probe of a model with events carries
    `before_events`, so the engine integrates to the time of the change and
@@ -178,11 +177,6 @@ import numpy as np
 from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
-from sbmlsim.simulator.executor import (
-    SteadyStateError,
-    output_columns,
-    output_time,
-)
 from sbmlsim.simulator.formula import compile_formula
 from sbmlsim.simulator.plan import (
     Assignment,
@@ -234,12 +228,69 @@ INTEGRATION: Final[str] = "integration"
 REQUEST: Final[str] = "request"
 
 
+class SteadyStateError(RuntimeError):
+    """A presimulation did not reach a steady state."""
+
+
+def output_columns(selections: Sequence[str]) -> list[str]:
+    """Get the columns of the output of a plan, the time of the simulation first.
+
+    A model may have an entity named `time` as well, which a later column
+    `time` is (case 01820); else a later column `time` is the time of the
+    simulation again, see `output_time`.
+
+    Args:
+        selections: the selections of the output.
+
+    Returns:
+        The columns, `time` added as the first one if it is not.
+    """
+    columns = list(selections)
+    if not columns or columns[0] != "time":
+        columns = ["time", *columns]
+    return columns
+
+
+def output_time(
+    values: np.ndarray, columns: Sequence[str], plan: Plan, symbols: ModelSymbols
+) -> np.ndarray:
+    """Give the columns of the time of an output the time of the simulation.
+
+    The first column is shifted by `plan.time_shift`. A later column `time`
+    is a copy of it, the time of the row: an engine reads it in its own time,
+    which is the local time of a segment or misses the shift, and the state
+    after a change is no row of the engine. A later column `time` of a model
+    with an entity named `time` is the value of that entity.
+
+    Args:
+        values: the output, a column per entry of `columns`; changed in place.
+        columns: the columns, see `output_columns`.
+        plan: the plan.
+        symbols: the symbols of the model.
+
+    Returns:
+        The output.
+    """
+    if plan.time_shift != 0.0:
+        values[:, 0] += plan.time_shift
+    entity = (
+        "time" in symbols.parameters
+        or "time" in symbols.compartments
+        or "time" in symbols.species
+    )
+    if not entity:
+        for k, column in enumerate(columns[1:], start=1):
+            if column == "time":
+                values[:, k] = values[:, 0]
+    return values
+
+
 def execute(
     plan: Plan, model: CoreSBMLModel, selections: Sequence[str]
 ) -> TimecourseResult:
     """Run a plan on a model of sbmlsim-core.
 
-    The contract of `sbmlsim.simulator.executor.execute`: the output has two
+    The contract of `execute`: the output has two
     rows at the time of a change after the start, the state before the change
     and the state after it, and the steps of the integrator have two at an
     event of the model, see the module.
@@ -532,7 +583,7 @@ class _Fold:
 
     A formula at a change is evaluated by the executor of roadrunner with the
     state of the model at the time of the change (`apply_changes` of
-    `sbmlsim.simulator.changes`), which a request carries no formula of: the
+    the executor of roadrunner of sbmlsim 0.59), which a request carries no formula of: the
     executor reads that state as the outputs of the segment which ends at the
     change, with a request of its own, and sends the number. The changes are
     folded in their order, the one of their times, so the request of a segment
@@ -818,7 +869,7 @@ def check_supported(plan: Plan, model: CoreSBMLModel) -> None:
 
     `request_of` checks every plan, and `Simulator.run` the plan of the first
     point of every simulation and model before it runs a point, see
-    `sbmlsim.simulator.engines.check_plan`, so a plan the engine refuses fails
+    `check_supported`, so a plan the engine refuses fails
     the whole scan whatever `on_error` says, which is what a plan one request
     cannot carry deserves: it fails every point of the scan alike.
 
@@ -883,7 +934,7 @@ def _failed(err: Exception, model: CoreSBMLModel, core: ModuleType) -> Exception
     - a simulation the engine does not support is an `UnsupportedModelError`
       which names the feature with the message of the engine. It is a
       `NotImplementedError`, the one error a run raises instead of flagging
-      the point which hit it (`sbmlsim.simulator.worker.run_chunk`), which is
+      the point which hit it (a run), which is
       what a feature the engine does not simulate deserves: it fails every
       point of the scan alike.
     - a presimulation which found no steady state is a `SteadyStateError`, the
@@ -1006,7 +1057,7 @@ def _steady_state_after(plan: Plan) -> dict[str, Any] | None:
     for a model whose math reads the time or whose events have a delay
     (`ModelSymbols.time_dependent`, where roadrunner continues at the clock of
     its model) and 0 for every other one, as `steady_state` of
-    `sbmlsim.simulator.executor` passes `0.0` for a local model.
+    the executor of roadrunner of sbmlsim 0.59 passes `0.0` for a local model.
 
     Args:
         plan: the plan, whose `steady_state_output` is the criterion and whose
@@ -1158,7 +1209,7 @@ def _change_values(event: PlanEvent, state: Mapping[str, float]) -> list[list[An
 
     Every formula is evaluated with the state at the time of the change and
     `time` is that time, which is what `apply_changes` of
-    `sbmlsim.simulator.changes` does on the model of roadrunner: a value of a
+    the executor of roadrunner of sbmlsim 0.59 does on the model of roadrunner: a value of a
     change is evaluated before any of them is set, so the formulas of one
     change read the state before it.
 
@@ -1192,7 +1243,7 @@ def probe_before_events(plan: Plan) -> bool:
 
     The formulas of a change read the state of the model **before** the
     events of its time have fired, which is what `apply_changes` of
-    `sbmlsim.simulator.changes` reads on the model of roadrunner: the
+    the executor of roadrunner of sbmlsim 0.59 reads on the model of roadrunner: the
     executor of roadrunner applies a change to the state its segment stopped
     at, one unit in the last place before the time (`segment_stop`), and
     fires the events after it.
@@ -1454,7 +1505,7 @@ def _check_change(event: PlanEvent, model: CoreSBMLModel) -> None:
     time of the change and the last row of its output is the state before
     them, which is the state the executor of roadrunner folds (it evaluates
     the triggers and applies the change before `fire_events`, see
-    `sbmlsim.simulator.executor._simulate` and `probe_before_events`). The
+    the executor of roadrunner of sbmlsim 0.59 and `probe_before_events`). The
     field is sbmlsim-core 0.18.0 (sbmlsim-core#19); before it the probe ended
     one unit in the last place before the time of the change and a formula
     which read a target an event of the model moves was refused, since the
@@ -1493,7 +1544,7 @@ def _preinit_value(
     Every executor sets the values of the pre-initialization of a plan and of
     its steady state on the model and evaluates every formula of it against
     the model with those values, before it sets the result of any of them
-    (`RoadrunnerSBMLModel.initialize`, which COPASI and AMICI follow). The
+    (the model of roadrunner of sbmlsim 0.59, which COPASI and AMICI follow). The
     model of the engine is stateless, so the executor cannot set the values
     and read what a formula reads: it folds the two cases whose symbols are
     known without the model and refuses the others.

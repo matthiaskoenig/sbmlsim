@@ -4,8 +4,8 @@ The tests of `sbmlsim.project` run the project of the package, `PROJECT`. The
 model has two variants, the decay at the rate 0.2/min (`default`) and at
 0.1/min (`slow`), which the factory (`factory.create_toy_models`) writes into
 `models`. The experiments, the fits, the factory and the credibility
-declaration are references, so importing the package imports none of them, nor
-roadrunner. The scan `decay` scans the rate of the decay, the sensitivity
+declaration are references, so importing the package imports none of them.
+The scan `decay` scans the rate of the decay, the sensitivity
 analysis `decay` (`sensitivity.SENSITIVITY`) analyses the decay over the two
 variants, the action `rates` writes a table of the rates of the variants
 (`actions.write_rates`).
@@ -13,7 +13,6 @@ variants, the action `rates` writes a table of the rates of the variants
 
 from pathlib import Path
 
-from sbmlsim.engine import Engine
 from sbmlsim.project import (
     CheckSettings,
     FigureOutputs,
@@ -63,9 +62,7 @@ PROJECT = Project(
         ),
         "nothing": ".actions:nothing",
     },
-    simulator=SimulatorSettings(
-        absolute_tolerance=1e-10, relative_tolerance=1e-10, jit_optimization="O0"
-    ),
+    simulator=SimulatorSettings(absolute_tolerance=1e-10, relative_tolerance=1e-10),
     figures=FigureOutputs(formats=("svg", "png"), savefig_dpi=30),
     checks=CheckSettings(not_registered={"ToyUnregistered": "a test"}),
     release=ReleaseSettings(
@@ -81,14 +78,3 @@ PROJECT = Project(
     ),
 )
 """The project of the toy model."""
-
-PROJECT_ROADRUNNER = PROJECT.replace(
-    simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER})
-)
-"""The same project on roadrunner, for the tests of its JIT level.
-
-`jit_optimization` is a setting of roadrunner alone
-(`ROADRUNNER_ONLY_SETTINGS`), so a test which follows the level of the project
-to the models it compiles needs a project of that engine; `PROJECT` itself
-takes the default engine of the package, which is sbmlsim-core (#607).
-"""

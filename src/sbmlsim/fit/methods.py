@@ -1837,8 +1837,12 @@ def _provenance(result: OptimizationResult | None) -> Section:
         f"The fit {result.sid} was run on {_created(provenance.created)} with "
         f"sbmlsim {version('sbmlsim')} ",
         SBMLSIM,
-        f", libRoadRunner {version('libroadrunner')} ",
-        Cite(("Welsh2023",)),
+        f", sbmlsim-core {version('sbmlsim-core')}",
+    ]
+    if "libroadrunner" in versions:
+        # a fit of sbmlsim 0.60 or earlier, which recorded libroadrunner
+        parts += [f", libRoadRunner {version('libroadrunner')} ", Cite(("Welsh2023",))]
+    parts += [
         f", SciPy {version('scipy')} ",
         SCIPY,
         f", NumPy {version('numpy')} ",

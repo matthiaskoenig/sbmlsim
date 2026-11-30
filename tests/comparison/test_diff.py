@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from sbmlsim.comparison.diff import DataSetsComparison, to_dataframe
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.plot.chart import Chart
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.simulation import Dimension, Scan, Simulation
@@ -19,14 +19,14 @@ SIMULATOR = Simulator(n_workers=1)
 
 
 @pytest.fixture
-def model() -> RoadrunnerSBMLModel:
+def model() -> CoreSBMLModel:
     """Get the repressilator with a few selections."""
-    model = RoadrunnerSBMLModel(REPRESSILATOR_SBML)
+    model = CoreSBMLModel(REPRESSILATOR_SBML)
     model.set_selections(["time", "PX", "[X]"])
     return model
 
 
-def _frame(model: RoadrunnerSBMLModel, simulation: Simulation) -> pd.DataFrame:
+def _frame(model: CoreSBMLModel, simulation: Simulation) -> pd.DataFrame:
     """Get the table of a simulation, one column per selection."""
     result = SIMULATOR.simulate(model, simulation)
     return pd.DataFrame(result.values, columns=list(result.columns))
@@ -164,7 +164,7 @@ def test_a_comparison_requires_two_results(rows: int) -> None:
         DataSetsComparison({"reference": reference})
 
 
-def test_a_dataset_is_compared_with_a_data_frame(model: RoadrunnerSBMLModel) -> None:
+def test_a_dataset_is_compared_with_a_data_frame(model: CoreSBMLModel) -> None:
     """The dataset of a result on a grid has the time as a column."""
     simulation = Simulation(end=10, steps=10)
     res = SIMULATOR.run(model, simulation)
@@ -175,7 +175,7 @@ def test_a_dataset_is_compared_with_a_data_frame(model: RoadrunnerSBMLModel) -> 
 
 
 def test_a_ragged_dataset_is_compared_without_its_points(
-    model: RoadrunnerSBMLModel,
+    model: CoreSBMLModel,
 ) -> None:
     """The dimension `_point` of the steps of the integrator is no column."""
     simulation = Simulation(end=10)
@@ -186,7 +186,7 @@ def test_a_ragged_dataset_is_compared_without_its_points(
     assert comparison.is_equal()
 
 
-def test_a_point_of_a_scan_is_compared(model: RoadrunnerSBMLModel) -> None:
+def test_a_point_of_a_scan_is_compared(model: CoreSBMLModel) -> None:
     """A dataset of a scan is compared one point at a time, without its labels."""
     simulation = Simulation(end=10, steps=10)
     res = SIMULATOR.run(
@@ -207,7 +207,7 @@ def test_a_point_of_a_scan_is_compared(model: RoadrunnerSBMLModel) -> None:
 
 
 def test_a_point_of_a_ragged_scan_is_compared_without_its_padding(
-    model: RoadrunnerSBMLModel,
+    model: CoreSBMLModel,
 ) -> None:
     """The point with fewer steps of the integrator has no rows of padding."""
     simulation = Simulation(end=10)

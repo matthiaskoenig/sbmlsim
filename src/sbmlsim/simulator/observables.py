@@ -1,20 +1,17 @@
-"""The observables of a run, compiled against its models and evaluated.
+"""The observables of a run, compiled against its models.
 
 `compile_observables` orders the observables of a run by what they read,
 checks every symbol against the model, derives the kind (a timecourse or a
 value per simulation) and the unit of every observable and gives an
-`ObservableGraph`: frozen, picklable and free of pint, so the chunks of a scan
-carry it into the workers. A run without observables has the graph of the
-selections of its model, each a timecourse of its own name (`identity_graph`).
+`ObservableGraph`: frozen, picklable and free of pint. A run without
+observables has the graph of the selections of its model, each a timecourse
+of its own name (`identity_graph`).
 
-`ObservableGraph.evaluate` computes the observables on the native solutions
-of the points of a chunk, stacked into arrays `(n_points, n_rows)` padded
-with `NaN`: a timecourse is such an array, a value per simulation an array
-`(n_points, 1)` while the graph is evaluated and `(n_points,)` in its result.
-The observables are evaluated before any interpolation onto a grid, so the
-reductions and the analysis of a PK observable are as exact as the output of
-the simulation. An observable which no kept observable needs is not
-evaluated, and the selections only it reads are not selected.
+The planner of sbmlsim-core evaluates the observables of a scan of the
+engine core (`sbmlsim.simulator.scan_core`); the graph gives the kinds and
+the units of the outputs of a run without running it
+(`sbmlsim.simulator.Simulator.output_units`) and the kind and the unit of an
+observable of a fit (`sbmlsim.fit.optimization`).
 """
 
 from __future__ import annotations
@@ -37,8 +34,8 @@ from sbmlsim.simulation.observables import (
     ObservableKind,
 )
 from sbmlsim.simulator.formula import compile_formula, evaluate_reduced, reduce_formula
-from sbmlsim.simulator.pk import PKNode, compile_pk, evaluate_pk
-from sbmlsim.simulator.plan import Plan, time_tolerance
+from sbmlsim.simulator.pk import PKNode, compile_pk
+from sbmlsim.simulator.plan import Plan
 from sbmlsim.units import Quantity, ureg
 
 SCALAR = ObservableKind.SCALAR
@@ -86,26 +83,6 @@ class CustomNode:
 Node = FormulaNode | CustomNode | PKNode
 
 
-class ObservableError(RuntimeError):
-    """An observable failed on the points of a chunk.
-
-    Attributes:
-        row: the row of the point which failed in the arrays of the chunk,
-            `None` for every point.
-        message: the error.
-    """
-
-    def __init__(self, row: int | None, message: str) -> None:
-        """Create the error, the arguments pickle."""
-        super().__init__(row, message)
-        self.row = row
-        self.message = message
-
-    def __str__(self) -> str:
-        """Get the message."""
-        return self.message
-
-
 @dataclass(frozen=True)
 class ObservableGraph:
     """The observables of a run, see the module.
@@ -145,137 +122,6 @@ class ObservableGraph:
     def scalars(self) -> tuple[str, ...]:
         """Get the kept values per simulation, computed once."""
         return tuple(k for k in self.keep if self.kinds[k] is SCALAR)
-
-    def evaluate(
-        self,
-        time: np.ndarray,
-        columns: Mapping[str, np.ndarray],
-        plans: Sequence[Plan],
-    ) -> dict[str, np.ndarray]:
-        """Evaluate the observables on the points of a chunk, see the module.
-
-        Args:
-            time: the time points `(n_points, n_rows)`, padded with `NaN`.
-            columns: the selections, arrays of the shape of `time`.
-            plans: the plan of every point, with its values, which gives the
-                doses of the PK observables and the resolution of the time
-                which `at` takes as a jump (`evaluate_reduced`); without
-                plans only a time which appears twice is a jump.
-
-        Returns:
-            The kept outputs: a timecourse `(n_points, n_rows)`, a value per
-            simulation `(n_points,)`.
-
-        Raises:
-            ObservableError: if an observable fails for a point or for all.
-        """
-        values: dict[str, np.ndarray] = {TIME: time, **columns}
-        # the resolution of the time and the changes of every point, for `at`
-        tolerance: float | np.ndarray = (
-            np.array([time_tolerance(p.start, p.end) for p in plans]) if plans else 0.0
-        )
-        changes = [p.output_change_times for p in plans]
-        for node in self.nodes:
-            if isinstance(node, FormulaNode):
-                values[node.id] = _formula(node, time, values, tolerance, changes)
-            elif isinstance(node, CustomNode):
-                values[node.id] = _custom(node, time, values, self.kinds)
-            else:
-                try:
-                    values.update(
-                        evaluate_pk(node, time, values[node.selection], plans)
-                    )
-                except Exception as err:
-                    raise ObservableError(
-                        None,
-                        f"The PK observable '{node.id}' failed: "
-                        f"{type(err).__name__}: {err}",
-                    ) from err
-        out: dict[str, np.ndarray] = {}
-        for key in self.keep:
-            out[key] = values[key][:, 0] if self.kinds[key] is SCALAR else values[key]
-        return out
-
-
-def _formula(
-    node: FormulaNode,
-    time: np.ndarray,
-    values: Mapping[str, np.ndarray],
-    tolerance: float | np.ndarray,
-    changes: Sequence[np.ndarray] | None = None,
-) -> np.ndarray:
-    """Evaluate a formula; a floating point error gives `inf` or `NaN`.
-
-    The padding of a timecourse is `NaN`, the steady state (`inf`) is kept.
-    `tolerance` is the resolution of the time of every point and `changes`
-    the times of its changes, see `evaluate_reduced`.
-
-    Raises:
-        ObservableError: if the formula fails, for every point.
-    """
-    try:
-        with np.errstate(all="ignore"):
-            value = np.asarray(
-                evaluate_reduced(
-                    node.formula, values, time, tolerance, changes or None
-                ),
-                dtype=float,
-            )
-            shape = (time.shape[0], 1) if node.kind is SCALAR else time.shape
-            value = np.broadcast_to(value, shape).copy()
-            if node.factor != 1.0:
-                value *= node.factor
-            if node.kind is TIMECOURSE:
-                value[np.isnan(time)] = np.nan
-    except Exception as err:
-        raise ObservableError(
-            None,
-            f"The formula of the observable '{node.id}' failed: "
-            f"{type(err).__name__}: {err}",
-        ) from err
-    return value
-
-
-def _custom(
-    node: CustomNode,
-    time: np.ndarray,
-    values: Mapping[str, np.ndarray],
-    kinds: Mapping[str, ObservableKind],
-) -> np.ndarray:
-    """Call the function of a custom observable once per point.
-
-    Raises:
-        ObservableError: if the function fails for a point, with its row.
-    """
-    scalar = node.kind is SCALAR
-    out = np.full((time.shape[0], 1) if scalar else time.shape, np.nan)
-    for row in range(time.shape[0]):
-        valid = np.isfinite(time[row])
-        try:
-            arguments = {
-                symbol: float(values[symbol][row, 0])
-                if kinds[symbol] is SCALAR
-                else values[symbol][row, valid]
-                for symbol in node.symbols
-            }
-            result = node.function(time[row, valid], arguments)
-            if scalar:
-                out[row, 0] = float(result)
-            else:
-                array = np.asarray(result, dtype=float)
-                if array.shape != (int(valid.sum()),):
-                    raise ValueError(
-                        f"the function returned the shape {array.shape} for "
-                        f"{int(valid.sum())} time points"
-                    )
-                out[row, valid] = array
-        except Exception as err:
-            raise ObservableError(
-                row,
-                f"The function of the observable '{node.id}' failed: "
-                f"{type(err).__name__}: {err}",
-            ) from err
-    return out
 
 
 def identity_graph(

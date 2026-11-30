@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.simulation import Change, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
@@ -12,12 +12,12 @@ SIMULATOR = Simulator(n_workers=1)
 
 
 @pytest.fixture
-def model() -> RoadrunnerSBMLModel:
+def model() -> CoreSBMLModel:
     """Get the repressilator."""
-    return RoadrunnerSBMLModel(REPRESSILATOR_SBML)
+    return CoreSBMLModel(REPRESSILATOR_SBML)
 
 
-def test_simulation(model: RoadrunnerSBMLModel) -> None:
+def test_simulation(model: CoreSBMLModel) -> None:
     """A simulation with a grid has its points, a change before the start is there."""
     res = SIMULATOR.run(model, Simulation(end=100, steps=100))
     assert len(res["time"]) == 101
@@ -35,7 +35,7 @@ def test_simulation(model: RoadrunnerSBMLModel) -> None:
 
 
 def test_simulation_with_the_steps_of_the_integrator(
-    model: RoadrunnerSBMLModel,
+    model: CoreSBMLModel,
 ) -> None:
     """Without times or steps the output are the steps of the integrator."""
     res = SIMULATOR.run(model, Simulation(end=100))
@@ -46,7 +46,7 @@ def test_simulation_with_the_steps_of_the_integrator(
     assert np.all(np.diff(time) > 0)
 
 
-def test_changes_at_times(model: RoadrunnerSBMLModel) -> None:
+def test_changes_at_times(model: CoreSBMLModel) -> None:
     """A change at several times sets its value at each of them."""
     res = SIMULATOR.run(
         model,
@@ -61,7 +61,7 @@ def test_changes_at_times(model: RoadrunnerSBMLModel) -> None:
     assert res["X"].values[[0, 2, 4]].tolist() == [10.0, 10.0, 10.0]
 
 
-def test_presimulation_to_steady_state(model: RoadrunnerSBMLModel) -> None:
+def test_presimulation_to_steady_state(model: CoreSBMLModel) -> None:
     """A steady state presimulation starts the simulation where nothing changes."""
     # the oscillation of the repressilator is damped for a small `n`
     res = SIMULATOR.run(

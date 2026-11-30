@@ -15,7 +15,7 @@ import pytest
 from examples.hctz_fitting import HCTZ_PATH, MODEL_PATH
 from examples.hctz_fitting.project import observables, oral_dose
 from sbmlsim import run
-from sbmlsim.project import Project, SimulatorSettings
+from sbmlsim.project import Project
 from sbmlsim.sensitivity.parameters import (
     ParameterType,
     SensitivityParameter,
@@ -53,7 +53,6 @@ PROJECT = Project(
     name="hctz",
     root=HCTZ_PATH,
     variants={"default": MODEL_PATH},
-    simulator=SimulatorSettings(jit_optimization="O0"),
     sensitivities={
         "pk": SensitivityRunner(
             parameters=hctz_parameters,

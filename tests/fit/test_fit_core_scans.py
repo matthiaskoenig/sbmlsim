@@ -21,7 +21,6 @@ import pytest
 
 from sbmlsim import Q
 from sbmlsim.data import DataSet
-from sbmlsim.engine import Engine
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import (
     FitData,
@@ -289,7 +288,6 @@ def scan_problem(
         parameter if isinstance(parameter, list) else [parameter],
         base_path=path,
         data_path=path,
-        engine=Engine.CORE,
     )
     return on_core(problem, linear_settings())
 

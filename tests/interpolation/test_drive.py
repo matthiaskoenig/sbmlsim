@@ -82,15 +82,15 @@ def test_drive_species_simulated(tmp_path: Path, only_substance: bool) -> None:
 
 def test_drive_by_mapping_with_model_quantity_as_x(tmp_path: Path) -> None:
     """`targets` maps a column to an id, x is a quantity of the model."""
-    roadrunner = pytest.importorskip("roadrunner")
     data = pd.DataFrame({"f": [0.0, 1.0, 2.0], "rate": [0.0, 0.25, 1.0]})
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
     driven = tmp_path / "driven.xml"
     Interpolation(data, method="linear").drive(path, {"rate": "k"}, filepath=driven)
-    r = roadrunner.RoadRunner(str(driven))
-    assert r["k"] == pytest.approx(0.25)
-    r["f"] = 1.5
-    assert r["k"] == pytest.approx(0.625)
+    simulator = Simulator()
+    model = simulator.load(driven)
+    assert model.loaded_value("k") == pytest.approx(0.25)
+    simulation = Simulation(end=1, times=[0.0, 1.0], preinit_changes={"f": 1.5})
+    assert simulator.simulate(model, simulation)["k"][0] == pytest.approx(0.625)
 
 
 def test_drive_document_in_place(tmp_path: Path) -> None:

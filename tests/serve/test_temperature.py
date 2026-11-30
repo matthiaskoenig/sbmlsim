@@ -137,13 +137,12 @@ def project(sbml: Path, *panels: Panel) -> Project:
         root=sbml.parent,
         variants={"default": sbml},
         panels={one.id: one for one in panels},
-        simulator={"engine": "roadrunner"},
     )
 
 
 def conversion(sbml: Path, one: Knob) -> tuple[float, float]:
     """The conversion of a knob into its target in a model."""
-    return knob_conversion(load_model(sbml, "roadrunner"), one)
+    return knob_conversion(load_model(sbml), one)
 
 
 def test_the_units_name_the_unit_id_of_a_parameter(tmp_path: Path) -> None:

@@ -53,7 +53,6 @@ from sbmlsim.simulation.sampling.distributions import LogNormal, Normal
 from sbmlsim.task import Task
 from sbmlsim.uncertainty import Covariance
 from sbmlsim.units import Quantity
-from tests.engines import require_core_fit
 from tests.simulator.models import sbml
 
 MODEL = """
@@ -648,7 +647,6 @@ def test_a_fit_of_a_posterior_in_the_engine_reports_the_log_posterior(
     run, as it carries the offsets of a likelihood, so a run of the engine
     reports the cost a fit in python reports at the same point.
     """
-    require_core_fit()
     problem, settings = _problem(
         tmp_path,
         [_parameter("p1", NORMAL_1), _parameter("p2", NORMAL_2)],
@@ -683,7 +681,6 @@ def test_the_profiles_of_a_posterior_are_on_the_scale_of_the_problem(
     `identifiable` with a hairline interval. The profiles of an objective
     which carries such a constant are the test of the scale.
     """
-    require_core_fit()
     problem, settings = _problem(
         tmp_path, [_parameter("p1", NORMAL_1), _parameter("p2")], ["y"]
     )
@@ -724,7 +721,6 @@ def test_the_fisher_information_of_a_posterior_cuts_the_prior_rows(
     data, whose covariance is a confidence interval, where the precision of
     the posterior adds the curvature of the priors and is `posterior_laplace`.
     """
-    require_core_fit()
     problem, settings = _problem(tmp_path, [_parameter("p1", NORMAL_1)], ["y"])
     assert problem.refused_jacobian is None
 
@@ -768,7 +764,6 @@ def test_the_optimizer_of_python_walks_out_of_a_zero_prior_density(
     outside its support, where the prior row is the penalty of sbmlsim, and
     the fit walks out of it to the optimum.
     """
-    require_core_fit()
     problem, settings = _problem(
         tmp_path,
         [_parameter("p1", Prior(PriorDistribution.UNIFORM, (1.0, 2.0)))],

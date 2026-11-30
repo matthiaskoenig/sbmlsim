@@ -19,7 +19,6 @@ from examples.hctz_fitting.project import PROJECT as HCTZ
 from examples.hctz_fitting.project import observables, oral_dose
 from sbmlsim import run
 from sbmlsim.cgroup import available_cpus
-from sbmlsim.engine import Engine
 from sbmlsim.project import Project, ScanAnalysis
 from sbmlsim.result import ScanResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
@@ -611,8 +610,8 @@ def test_simulate_gives_the_workers_to_the_simulator(
     )
     assert [cls.__name__ for cls in given["experiments"]] == names
     assert given["n_workers"] == 3
-    threads = HCTZ.simulator.engine is Engine.CORE
-    assert given["simulator"].n_workers == (available_cpus() if threads else 3)
+    # the engine core runs a scan on threads, every CPU
+    assert given["simulator"].n_workers == available_cpus()
 
 
 def test_simulate_refuses_unknown_experiments() -> None:

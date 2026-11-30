@@ -27,7 +27,7 @@ from enum import StrEnum
 import numpy as np
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import COMPARE, Engine
+from sbmlsim.engine import COMPARE, CORE, engine_name
 from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulation import Simulation
@@ -132,7 +132,7 @@ class CaseResult:
         return f"{self.cid}: {self.status.value}{f' ({self.message})' if self.message else ''}"
 
 
-def check_engine(engine: Engine | str | None) -> None:
+def check_engine(engine: object) -> None:
     """Check the deprecated engine of the runner of the suite.
 
     The cases run on the engine core only. The argument `engine` is
@@ -148,7 +148,7 @@ def check_engine(engine: Engine | str | None) -> None:
     """
     if engine is None:
         return
-    if str(engine) != Engine.CORE.value:
+    if engine_name(engine) != CORE:
         raise ValueError(
             f"The SBML Test Suite runs on the engine core of sbmlsim, not on "
             f"'{engine}'; the comparison of engines is {COMPARE}."
@@ -196,7 +196,6 @@ def case_simulator() -> Simulator:
     """Get the simulator of the cases: the engine core with the tolerances of the suite."""
     return Simulator(
         n_workers=1,
-        engine=Engine.CORE,
         absolute_tolerance=INTEGRATOR_ABSOLUTE_TOLERANCE,
         relative_tolerance=INTEGRATOR_RELATIVE_TOLERANCE,
     )
@@ -332,7 +331,7 @@ def run_suite(
     suite: SemanticSuite,
     cids: Iterable[str] | None = None,
     workers: int | None = None,
-    engine: Engine | str | None = None,
+    engine: object = None,
 ) -> list[CaseResult]:
     """Run the cases of a suite on the engine core.
 
@@ -352,7 +351,7 @@ def run_suite(
     return map_cases(run_case, cases, workers=workers)
 
 
-def run_case(case: SemanticCase, engine: Engine | str | None = None) -> CaseResult:
+def run_case(case: SemanticCase, engine: object = None) -> CaseResult:
     """Run a case of the suite on the engine core and compare it with the expected results.
 
     Every failure is a result: a model which cannot be read, an integration

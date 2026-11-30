@@ -12,12 +12,11 @@ import pandas as pd
 import pytest
 
 from sbmlsim.data import Data, DataSet, to_quantity
-from sbmlsim.engine import Engine
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.experiment.runner import model_key
 from sbmlsim.fit import FitData, FitMapping
 from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.plot import Axis, Curve, Figure, Plot, SubPlot
 from sbmlsim.plot.padding import without_padding
 from sbmlsim.report.experiment_report import ExperimentReport, ReportResults
@@ -141,15 +140,13 @@ class ModelChanged(FitMappingExperiment):
 def model_loads(monkeypatch: pytest.MonkeyPatch) -> list[AbstractModel]:
     """Record every model which is loaded and compiled."""
     loads: list[AbstractModel] = []
-    original = RoadrunnerSBMLModel.from_abstract_model
+    original = CoreSBMLModel.from_abstract_model
 
-    def counted(abstract_model: AbstractModel, **kwargs: Any) -> RoadrunnerSBMLModel:
+    def counted(abstract_model: AbstractModel, **kwargs: Any) -> CoreSBMLModel:
         loads.append(abstract_model)
         return original(abstract_model, **kwargs)
 
-    monkeypatch.setattr(
-        RoadrunnerSBMLModel, "from_abstract_model", staticmethod(counted)
-    )
+    monkeypatch.setattr(CoreSBMLModel, "from_abstract_model", staticmethod(counted))
     return loads
 
 
@@ -157,7 +154,7 @@ def _runner_of(*classes: type[SimulationExperiment]) -> ExperimentRunner:
     """Get a runner of several experiment classes."""
     return ExperimentRunner(
         experiment_classes=list(classes),
-        simulator=Simulator(engine=Engine.ROADRUNNER),
+        simulator=Simulator(),
         base_path=Path("."),
         data_path=Path("."),
         on_error="raise",

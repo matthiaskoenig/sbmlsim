@@ -1,7 +1,7 @@
 """Tests of the compilation of networks into an SBML model.
 
 The claim of the compilation is that the model evaluates the network: the
-values of the assignment rules which roadrunner calculates are the forward
+values of the assignment rules which the engine core calculates are the forward
 pass of the network at the same inputs.
 """
 
@@ -12,7 +12,6 @@ from typing import Any
 import libsbml
 import numpy as np
 import pytest
-import roadrunner
 
 from sbmlsim.sciml import (
     Hybridization,
@@ -29,6 +28,9 @@ from sbmlsim.sciml.backend import BackendKind
 from sbmlsim.sciml.compiler import _compile, _Model
 from sbmlsim.sciml.hybridization import ALL_CONDITIONS
 from sbmlsim.sciml.layers import FUNCTIONS
+from sbmlsim.simulation import Simulation
+from sbmlsim.simulation.sampling import references
+from sbmlsim.simulator import Simulator
 from tests.sciml.hybrid import convolution, feed_forward, two_inputs, write_model
 
 PRE = NetworkPattern.PRE_INITIALIZATION
@@ -77,11 +79,52 @@ def _hybridization(
     return Hybridization(**arguments)
 
 
-def _load(path: Path) -> roadrunner.RoadRunner:
-    r = roadrunner.RoadRunner(str(path))
-    r.integrator.absolute_tolerance = 1e-12
-    r.integrator.relative_tolerance = 1e-12
-    return r
+class _Run:
+    """A compiled model on the engine core, read and changed as with roadrunner.
+
+    A value set before `reset` is a value before the initialization of the
+    simulations after it, `init(x)` the initial value of `x`; a value read is
+    the one after the initialization with these values
+    (`sbmlsim.simulation.sampling.references`), since the model of the engine
+    is stateless.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self.simulator = Simulator(
+            n_workers=1, absolute_tolerance=1e-12, relative_tolerance=1e-12
+        )
+        self.model = self.simulator.load(path)
+        self.preinit: dict[str, float] = {}
+        self.timeCourseSelections: list[str] = ["time"]
+
+    def __setitem__(self, sid: str, value: float) -> None:
+        target = sid[len("init(") : -1] if sid.startswith("init(") else sid
+        self.preinit[target] = float(value)
+
+    def reset(self) -> None:
+        """Nothing to do: the values set are the ones of the next simulation."""
+
+    def __getitem__(self, sid: str) -> float:
+        simulation = Simulation(end=1, preinit_changes=dict(self.preinit))
+        return float(references(self.model, [sid], simulation)[sid])
+
+    def simulate(self, start: float, end: float, points: int) -> np.ndarray:
+        """Get the rows of the selections at `points` equidistant times."""
+        times = np.linspace(start, end, points).tolist()
+        simulation = Simulation(
+            start=start, end=end, times=times, preinit_changes=dict(self.preinit)
+        )
+        return self._simulate(simulation, self.timeCourseSelections)
+
+    def _simulate(self, simulation: Simulation, selections: list[str]) -> np.ndarray:
+        columns = ["time", *(s for s in selections if s != "time")]
+        self.model.set_selections(columns)
+        result = self.simulator.simulate(self.model, simulation)
+        return np.stack([result[s] for s in selections], axis=1)
+
+
+def _load(path: Path) -> _Run:
+    return _Run(path)
 
 
 def _edit(path: Path, tmp_path: Path, edit: Any) -> Path:
@@ -296,7 +339,7 @@ def test_two_networks_in_one_model(model_path: Path) -> None:
     assert r["alpha"] == pytest.approx(net2.forward(x)[0][0], rel=TOLERANCE)
     # a network before the simulation is not a part of the model
     assert r["beta"] == 0.9
-    assert "net3__output0__0" not in r.model.getGlobalParameterIds()
+    assert "net3__output0__0" not in r.model.symbols.parameters
 
 
 @pytest.mark.parametrize(("pattern", "target"), [(RHS, "gamma"), (OBSERVABLE, "y")])
@@ -321,10 +364,11 @@ def test_two_networks_with_one_target(
 #: maximum in every exponential 530 KB at L3V1
 SOFTMAX_SIZE = 60 * 1024
 
-#: the longest time roadrunner takes to load it, in multiples of the time it
-#: takes to load a network of the same size with a tanh in the same test: 4
-#: times (0.2 s against 0.05 s on an idle machine), with a maximum in every
-#: exponential 500 times (28 s) at L3V1. A bound in seconds does not hold on a
+#: the longest time the engine core takes to compile and load it, in multiples
+#: of the time it takes for a network of the same size with a tanh in the same
+#: test; measured with roadrunner up to sbmlsim 0.60: 4 times (0.2 s against
+#: 0.05 s on an idle machine), with a maximum in every exponential 500 times
+#: (28 s) at L3V1. A bound in seconds does not hold on a
 #: loaded machine, the load takes 0.5 to 0.8 s with every core busy and three
 #: times the idle time fails, while the load of the tanh network is slowed
 #: alike. The factor is 10 times above the one and 12 times below the other.
@@ -347,7 +391,7 @@ def _large_values(
     )
 
 
-def _compare_large_values(network: Network, r: roadrunner.RoadRunner) -> None:
+def _compare_large_values(network: Network, r: _Run) -> None:
     """Compare the model with the forward pass where `exp` overflows."""
     weight, bias = (
         network.parameters["layer1"]["weight"],
@@ -368,7 +412,7 @@ def _compare_large_values(network: Network, r: roadrunner.RoadRunner) -> None:
 
 
 def _load_time(compiled: Path) -> float:
-    """Get the time roadrunner takes to load a compiled model."""
+    """Get the time the engine core takes to compile and load a compiled model."""
     start = perf_counter()
     _load(compiled)
     return perf_counter() - start
@@ -396,7 +440,7 @@ def test_a_softmax_of_large_values(tmp_path: Path, level: int, version: int) -> 
     """A softmax is finite where the exponentials overflow, without a maximum.
 
     The rule of a unit is `1 / sum_j exp(x_j - x_i)`, the model grows with the
-    square of the number of units: roadrunner inlines the assignment rules,
+    square of the number of units: an engine inlines the assignment rules,
     a maximum would be a part of every exponential.
     """
     network, compiled = _large_values(tmp_path, level, version, "softmax", 8)

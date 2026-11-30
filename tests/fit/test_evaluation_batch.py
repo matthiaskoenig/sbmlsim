@@ -16,11 +16,9 @@ import numpy as np
 import pytest
 
 from sbmlsim import parallel
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.simulator import Simulator
-from tests.engines import require
 
 
 @pytest.fixture
@@ -28,9 +26,8 @@ def problem_core(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> OptimizationProblem:
     """Get the initialized problem of the pharmacokinetics on sbmlsim-core."""
-    require(Engine.CORE)
     op_hctz_pk.initialize(fit_settings)
-    op_hctz_pk.set_simulator(Simulator(n_workers=1, engine=Engine.CORE))
+    op_hctz_pk.set_simulator(Simulator(n_workers=1))
     return op_hctz_pk
 
 

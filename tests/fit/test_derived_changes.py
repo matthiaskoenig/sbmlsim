@@ -509,23 +509,24 @@ def test_the_summary_of_a_hook_and_the_groups() -> None:
 
 
 def test_the_values_of_the_model_are_the_values_as_loaded() -> None:
-    """A simulation before does not change the values a hook reads (#315, #322)."""
-    from sbmlsim.fit.derived import model_values
-    from sbmlsim.model import RoadrunnerSBMLModel
-    from sbmlsim.simulation import Simulation
-    from tests.simulator.models import roadrunner_simulator, sbml
+    """A simulation before does not change the values a hook reads (#315, #322).
 
-    model = RoadrunnerSBMLModel(source=sbml())
-    # the values a hook reads are the ones of the instance of roadrunner, so
-    # the simulation before them runs on that model and not on one a simulator
-    # of another engine would load of its own (#607)
-    roadrunner_simulator(n_workers=1).run(
+    The engine core is stateless, so a model holds nothing of a simulation
+    which ran on it.
+    """
+    from sbmlsim.fit.derived import model_values
+    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.simulation import Simulation
+    from sbmlsim.simulator import Simulator
+    from tests.simulator.models import sbml
+
+    model = CoreSBMLModel(source=sbml())
+    Simulator(n_workers=1).run(
         model, Simulation(end=1, steps=2, preinit_changes={"k1": 2.0, "f": 5.0})
     )
-    assert model.r_loaded["k1"] == 2.0
     assert model_values(model, {"k1", "f", "pinit", "J1", "nope"}) == {
         "k1": 0.8,
         "f": 2.0,
         "pinit": 4.0,
-        "J1": pytest.approx(float(model.r_loaded["J1"])),
+        "J1": pytest.approx(model.loaded_value("J1")),
     }
