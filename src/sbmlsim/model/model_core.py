@@ -614,15 +614,21 @@ class CoreSBMLModel(SBMLModel):
                 a name, or a value is not valid.
         """
         # every setting is checked before one is set, so a value which is not
-        # valid leaves the settings of the model as they were
-        for key, value in self._engine_settings.checked(settings).items():
-            if isinstance(value, AbsoluteTolerance):
-                self.absolute_tolerance = value
-                # the tolerances of the states are computed when they are set,
-                # which reports a degenerate compartment at the load of a model
-                self._tolerances_of_states()
-            else:
+        # valid leaves the settings of the model as they were: an absolute
+        # tolerance is valid when the tolerances of the states can be computed
+        # from it, e.g. its scales name states of the model
+        checked = self._engine_settings.checked(settings)
+        tolerance = next(
+            (v for v in checked.values() if isinstance(v, AbsoluteTolerance)), None
+        )
+        states = self._candidate_tolerances(tolerance)
+        for key, value in checked.items():
+            if not isinstance(value, AbsoluteTolerance):
                 self._settings[key] = value
+        if tolerance is not None and states is not None:
+            # the tolerances of the states are computed when they are set,
+            # which reports a degenerate compartment at the load of a model
+            self._set_state_tolerances(tolerance, states)
 
     @override
     def takes_integrator_setting(self, setting: str) -> bool:
@@ -676,42 +682,82 @@ class CoreSBMLModel(SBMLModel):
         return {"per_state": [state.absolute_tolerance for state in states]}
 
     def _tolerances_of_states(self) -> list[StateTolerance]:
-        """Get the absolute tolerance of every state, see `_request_tolerance`.
+        """Get the absolute tolerance of every state, see `_request_tolerance`."""
+        if (
+            self._state_tolerances is None
+            or self._tolerance_of != self.absolute_tolerance
+        ):
+            self._set_state_tolerances(
+                self.absolute_tolerance,
+                self._computed_tolerances(self.absolute_tolerance),
+            )
+        assert self._state_tolerances is not None
+        return self._state_tolerances
+
+    def _candidate_tolerances(
+        self, tolerance: AbsoluteTolerance | None
+    ) -> list[StateTolerance] | None:
+        """Get the tolerances of the states of a tolerance which is to be set.
+
+        The ones the model has when the tolerance is the one it was computed
+        for, so a simulator which applies its settings before every
+        simulation computes nothing; `None` without a tolerance.
+
+        Raises:
+            ValueError: see `_computed_tolerances`.
+        """
+        if tolerance is None:
+            return None
+        if self._state_tolerances is not None and self._tolerance_of == tolerance:
+            return self._state_tolerances
+        return self._computed_tolerances(tolerance)
+
+    def _computed_tolerances(
+        self, tolerance: AbsoluteTolerance
+    ) -> list[StateTolerance]:
+        """Compute the absolute tolerance of every state for a tolerance, set nothing.
+
+        Raises:
+            ValueError: for a tolerance whose tolerances of the states cannot be
+                computed, e.g. a scale of no state.
+        """
+        return state_tolerances(
+            self.state_ids(),
+            self.symbols,
+            self._initial_volumes(),
+            tolerance,
+            initial_values=self._loaded_values,
+        )
+
+    def _set_state_tolerances(
+        self, tolerance: AbsoluteTolerance, states: list[StateTolerance]
+    ) -> None:
+        """Set the absolute tolerance and the tolerances of the states computed for it.
 
         A compartment whose initial volume is raised to the floor of the
         reference volumes (`sbmlsim.model.tolerances.VOLUME_FLOOR`) is reported
         once per model.
         """
-        if (
-            self._state_tolerances is None
-            or self._tolerance_of != self.absolute_tolerance
-        ):
-            volumes = self._initial_volumes()
-            self._state_tolerances = state_tolerances(
-                self.state_ids(),
-                self.symbols,
-                volumes,
-                self.absolute_tolerance,
-                initial_values=self._loaded_values,
-            )
-            self._tolerance_of = self.absolute_tolerance
-            for state in self._state_tolerances:
-                if (
-                    state.volume_raised
-                    and state.compartment is not None
-                    and state.compartment not in self._raised_reported
-                ):
-                    self._raised_reported.add(state.compartment)
-                    logger.warning(
-                        "The compartment '%s' of the model '%s' has the initial "
-                        "volume %s; the absolute tolerances of its species use the "
-                        "volume %s.",
-                        state.compartment,
-                        self.label,
-                        volumes.get(state.compartment),
-                        state.volume,
-                    )
-        return self._state_tolerances
+        self.absolute_tolerance = tolerance
+        self._state_tolerances = states
+        self._tolerance_of = tolerance
+        volumes = self._initial_volumes()
+        for state in states:
+            if (
+                state.volume_raised
+                and state.compartment is not None
+                and state.compartment not in self._raised_reported
+            ):
+                self._raised_reported.add(state.compartment)
+                logger.warning(
+                    "The compartment '%s' of the model '%s' has the initial "
+                    "volume %s; the absolute tolerances of its species use the "
+                    "volume %s.",
+                    state.compartment,
+                    self.label,
+                    volumes.get(state.compartment),
+                    state.volume,
+                )
 
     def tolerances(self) -> pd.DataFrame:
         """Get the absolute tolerance of every state, as a request carries it.
@@ -879,12 +925,17 @@ class CoreSBMLModel(SBMLModel):
         # checked before the settings are replaced, so a state which is not
         # valid leaves the settings of the model as they were
         checked = self._engine_settings.checked(dict(settings))
-        self._settings = {}
-        for key, value in checked.items():
-            if isinstance(value, AbsoluteTolerance):
-                self.absolute_tolerance = value
-            else:
-                self._settings[key] = value
+        tolerance = next(
+            (v for v in checked.values() if isinstance(v, AbsoluteTolerance)), None
+        )
+        states = self._candidate_tolerances(tolerance)
+        self._settings = {
+            key: value
+            for key, value in checked.items()
+            if not isinstance(value, AbsoluteTolerance)
+        }
+        if tolerance is not None and states is not None:
+            self._set_state_tolerances(tolerance, states)
 
     @override
     def state_ids(self) -> list[str]:
