@@ -5,8 +5,7 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.model import model_sbml, symbols
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel, model_sbml, symbols
 from sbmlsim.simulation import Scan, Simulation, sampling
 from sbmlsim.simulation.sampling import parameters_of, references
 from sbmlsim.simulator import Simulator
@@ -31,7 +30,7 @@ def test_the_references_are_the_values_after_the_preinitialization() -> None:
 
 
 def test_the_changes_of_the_model_are_defaults() -> None:
-    model = CoreSBMLModel(source=sbml(), changes={"f": 3.0})
+    model = SBMLModel(source=sbml(), changes={"f": 3.0})
     assert references(model, ["pinit"])["pinit"] == pytest.approx(6.0)
 
 
@@ -55,7 +54,7 @@ def test_the_parameters_of_a_model() -> None:
     assert "k2" in parameters_of(model, exclude="k1")
     assert "k1" not in parameters_of(model, exclude=lambda pid: pid.startswith("k"))
     assert {"A", "B", "X"} <= set(parameters_of(model, species=True))
-    zero = CoreSBMLModel(source=sbml(), changes={"k2": 0.0})
+    zero = SBMLModel(source=sbml(), changes={"k2": 0.0})
     assert "k2" not in parameters_of(zero)
     assert "k2" in parameters_of(zero, exclude_zero=False)
 
@@ -140,7 +139,7 @@ def test_a_simulation_after_the_references_is_the_simulation_alone(
     """
     simulation = Simulation(end=10, steps=20, preinit_changes={"FVpa": 0.005})
 
-    def run(model: CoreSBMLModel) -> np.ndarray:
+    def run(model: SBMLModel) -> np.ndarray:
         model.set_selections(["time", "S", "[S]"])
         # the trace the references could leave is the state of the instance of
         # roadrunner, so the model of roadrunner is the one which is simulated
@@ -148,12 +147,12 @@ def test_a_simulation_after_the_references_is_the_simulation_alone(
         result = Simulator(n_workers=1).run(model, simulation)
         return np.stack([np.asarray(result[k].values) for k in ("S", "[S]")])
 
-    model = CoreSBMLModel(source=sbml(VOLUME_OF_THE_REST))
+    model = SBMLModel(source=sbml(VOLUME_OF_THE_REST))
     references(
         model,
         ["S"],
         Simulation(end=1, preinit_changes={"FVpa": fraction, "[S]": concentration}),
     )
     np.testing.assert_array_equal(
-        run(model), run(CoreSBMLModel(source=sbml(VOLUME_OF_THE_REST)))
+        run(model), run(SBMLModel(source=sbml(VOLUME_OF_THE_REST)))
     )

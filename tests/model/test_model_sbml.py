@@ -1,19 +1,16 @@
-"""The model independent of its engine and the loading of a model in the engine core."""
+"""The SBML model of sbmlsim and the loading of a model."""
 
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, override
+from typing import Any
 
 import libsbml
 import pytest
 
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
-from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.model_resources import Source
 from sbmlsim.model.model_sbml import description, to_level3
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML
-from sbmlsim.simulator.plan import Assignment
 from sbmlsim.units import Quantity, UnitRegistry
 from tests.simulator.models import PROBE
 from tests.simulator.models import sbml as probe_sbml
@@ -62,77 +59,19 @@ def _with_species_reference_ids() -> str:
     return libsbml.writeSBMLToString(doc)
 
 
-class _OtherEngineModel(SBMLModel):
-    """A model of another class than the model of the engine core, of the description only."""
-
-    engine = "other"
-
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(**kwargs)
-        self._take_engine_sbml()
-        if self.selections is None:
-            self.selections = ["time", "A"]
-
-    @override
-    def initialize(self, assignments: Sequence[Assignment]) -> None:
-        raise NotImplementedError
-
-    @override
-    def reset(self) -> None:
-        raise NotImplementedError
-
-    @override
-    def simulated(self) -> None:
-        raise NotImplementedError
-
-    @override
-    def loaded_value(self, selection: str) -> float:
-        raise NotImplementedError
-
-    @override
-    def value(self, selection: str) -> float:
-        raise NotImplementedError
-
-    @override
-    def has_selection(self, selection: str) -> bool:
-        raise NotImplementedError
-
-    @override
-    def set_selections(self, selections: Sequence[str] | None) -> None:
-        raise NotImplementedError
-
-    @override
-    def set_integrator_settings(self, **settings: Any) -> None:
-        raise NotImplementedError
-
-    @override
-    def integrator_state(self) -> tuple[str, tuple[tuple[str, Any], ...]]:
-        raise NotImplementedError
-
-    @override
-    def set_integrator_state(
-        self, state: tuple[str, tuple[tuple[str, Any], ...]]
-    ) -> None:
-        raise NotImplementedError
-
-    @override
-    def state_ids(self) -> list[str]:
-        raise NotImplementedError
-
-
 @pytest.mark.parametrize(
     "sbml", [REPRESSILATOR_SBML, DEMO_SBML, MIDAZOLAM_SBML, HCTZ_SBML]
 )
 def test_default_selections_are_the_ones_of_the_model(sbml: Path) -> None:
     """The selections from the SBML are the ones roadrunner selects by default, in its order."""
-    model = CoreSBMLModel(source=sbml)
+    model = SBMLModel(source=sbml)
     assert model.selections is not None
     assert model.default_selections() == model.selections
 
 
 def test_default_selections_are_in_the_order_of_roadrunner() -> None:
     """The entities without a rule come first in every kind, the ones of a rule after them in the order of the SBML."""
-    model = CoreSBMLModel(source=probe_sbml(RULED))
+    model = SBMLModel(source=probe_sbml(RULED))
     assert model.selections is not None
     assert model.default_selections() == model.selections
     assert model.selections[:8] == ["time", "s1", "s4", "s2", "s3", "b2", "b1", "b3"]
@@ -142,7 +81,7 @@ def test_default_selections_are_in_the_order_of_roadrunner() -> None:
 
 def test_default_selections_without_a_compartment_without_a_size() -> None:
     """A compartment without a size has no value and is not selected."""
-    model = CoreSBMLModel(source=_with_membrane())
+    model = SBMLModel(source=_with_membrane())
     assert "M" not in model.default_selections()
     assert model.selections is not None
     assert set(model.default_selections()) == set(model.selections)
@@ -150,16 +89,16 @@ def test_default_selections_without_a_compartment_without_a_size() -> None:
 
 def test_default_selections_without_the_added_parameters() -> None:
     """The parameters added to a model are not selected by default."""
-    model = CoreSBMLModel(source=probe_sbml(), parameters={"added": 2.0})
+    model = SBMLModel(source=probe_sbml(), parameters={"added": 2.0})
     assert "added" not in model.default_selections()
     assert model.selections is not None
     assert set(model.default_selections()) == set(model.selections)
 
 
 def test_load_model_loads_a_model_of_the_engine_core() -> None:
-    """The model of a description is a `CoreSBMLModel`."""
+    """The model of a description is a `SBMLModel`."""
     model = load_model(AbstractModel(source=DEMO_SBML))
-    assert isinstance(model, CoreSBMLModel) and isinstance(model, SBMLModel)
+    assert isinstance(model, SBMLModel)
     assert model.engine == "core"
     assert load_model(model) is model
 
@@ -168,7 +107,7 @@ def test_the_engine_of_load_model_is_deprecated() -> None:
     """The engine core is accepted with a warning, another engine raises."""
     with pytest.warns(DeprecationWarning, match="engine"):
         model = load_model(AbstractModel(source=DEMO_SBML), "core")
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     for engine in ("roadrunner", "copasi", "nonsense"):
         with pytest.raises(ValueError, match="sbmlsim-compare"):
             load_model(model, engine)
@@ -178,7 +117,7 @@ def test_the_engine_of_load_model_is_deprecated() -> None:
 
 def test_default_selections_with_a_compartment_without_a_size_attribute() -> None:
     """roadrunner gives a compartment without a size the size 1 and selects it."""
-    model = CoreSBMLModel(source=_with_unsized_compartment())
+    model = SBMLModel(source=_with_unsized_compartment())
     assert model.selections is not None
     assert "U" in model.selections
     assert set(model.default_selections()) == set(model.selections)
@@ -186,28 +125,27 @@ def test_default_selections_with_a_compartment_without_a_size_attribute() -> Non
 
 def test_default_selections_with_species_references_with_ids() -> None:
     """A species reference of a boundary species is a global parameter of roadrunner."""
-    model = CoreSBMLModel(source=_with_species_reference_ids())
+    model = SBMLModel(source=_with_species_reference_ids())
     assert model.selections is not None
     assert "B_sr" in model.selections and "A_sr" not in model.selections
     assert set(model.default_selections()) == set(model.selections)
 
 
-def test_a_model_of_another_engine_is_reloaded_from_its_description() -> None:
+def test_a_model_is_reloaded_from_its_description() -> None:
     """The SBML, parameters, changes, explicit selections, id and registry carry over."""
     ureg = UnitRegistry(on_redefinition="ignore")
-    other = _OtherEngineModel(
+    first = SBMLModel(
         source=probe_sbml(),
         sid="probe",
         name="the probe",
         changes={"k1": 2.0},
         selections=["time", "B"],
         parameters={"added": 3.0},
-        ureg=ureg,
     )
-    assert other.selections_given
-    model = load_model(other)
-    assert isinstance(model, CoreSBMLModel)
-    assert model.sbml == other.sbml
+    assert first.selections_given
+    model = load_model(first, ureg=ureg, reload=True)
+    assert isinstance(model, SBMLModel) and model is not first
+    assert model.sbml == first.sbml
     assert (model.sid, model.name) == ("probe", "the probe")
     assert model.parameters == {"added": 3.0}
     assert model.selections == ["time", "B"] and model.selections_given
@@ -216,18 +154,18 @@ def test_a_model_of_another_engine_is_reloaded_from_its_description() -> None:
     assert isinstance(change, Quantity) and change.magnitude == 2.0
 
 
-def test_a_model_of_another_engine_gets_the_default_selections_of_the_engine() -> None:
-    """Default selections are not carried over, the engine selects its own."""
-    other = _OtherEngineModel(source=probe_sbml())
-    assert other.selections == ["time", "A"] and not other.selections_given
-    model = load_model(other)
+def test_a_reloaded_model_gets_the_default_selections() -> None:
+    """Default selections are not carried over as given selections."""
+    first = SBMLModel(source=probe_sbml())
+    assert not first.selections_given
+    model = load_model(first, reload=True)
     assert model.selections is not None and not model.selections_given
     assert set(model.selections) == set(model.default_selections())
 
 
 def test_the_selections_given_follow_set_selections() -> None:
     """`set_selections(None)` selects the defaults, a list is given."""
-    model = CoreSBMLModel(source=probe_sbml())
+    model = SBMLModel(source=probe_sbml())
     assert not model.selections_given
     model.set_selections(["time", "A"])
     assert model.selections_given
@@ -235,22 +173,22 @@ def test_the_selections_given_follow_set_selections() -> None:
     assert not model.selections_given
 
 
-def test_load_model_of_a_path_and_of_the_model_of_the_engine() -> None:
-    """A path is loaded, a model of the engine is the model itself, as it is."""
+def test_load_model_of_a_path_and_of_a_loaded_model() -> None:
+    """A path is loaded, a loaded model is the model itself, as it is."""
     model = load_model(DEMO_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     ureg = UnitRegistry(on_redefinition="ignore")
     same = load_model(model, ureg=ureg)
     assert same is model
     assert model.uinfo.ureg is not ureg
 
 
-def test_reload_loads_a_model_of_the_engine_again() -> None:
+def test_reload_loads_a_model_again() -> None:
     """With the registry given, from its description."""
     model = load_model(DEMO_SBML)
     ureg = UnitRegistry(on_redefinition="ignore")
     again = load_model(model, ureg=ureg, reload=True)
-    assert isinstance(again, CoreSBMLModel) and again is not model
+    assert isinstance(again, SBMLModel) and again is not model
     assert again.uinfo.ureg is ureg
     assert again.sbml == model.sbml
     assert again.selections == model.selections and not again.selections_given
@@ -262,7 +200,7 @@ def test_the_description_of_a_model_keeps_its_file_and_its_sbml(
     """The SBML as loaded with the path of its file, so a rewrite changes nothing."""
     path = tmp_path / "model.xml"
     path.write_text(probe_sbml(), encoding="utf-8")
-    model = CoreSBMLModel(source=path, selections=["time", "A"])
+    model = SBMLModel(source=path, selections=["time", "A"])
     rewritten = probe_sbml(PROBE.replace("k1 = 0.8", "k1 = 0.1"))
     assert rewritten != model.sbml
     path.write_text(rewritten, encoding="utf-8")
@@ -297,15 +235,15 @@ def test_load_model_keeps_the_description() -> None:
 
 def test_the_label_is_the_id_or_the_id_of_the_sbml_model() -> None:
     """A model is named by its id, else by the id of its SBML model."""
-    assert CoreSBMLModel(source=REPRESSILATOR_SBML, sid="r").label == "r"
-    model = CoreSBMLModel(source=REPRESSILATOR_SBML)
+    assert SBMLModel(source=REPRESSILATOR_SBML, sid="r").label == "r"
+    model = SBMLModel(source=REPRESSILATOR_SBML)
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(REPRESSILATOR_SBML))
     assert model.label == doc.getModel().getId()
 
 
 def test_the_value_of_a_selection() -> None:
     """`value` is the current value, `has_selection` whether there is one."""
-    model = CoreSBMLModel(source=probe_sbml())
+    model = SBMLModel(source=probe_sbml())
     assert model.has_selection("k1")
     assert not model.has_selection("no_entity")
     assert model.value("k1") == model.loaded_value("k1")
@@ -313,7 +251,7 @@ def test_the_value_of_a_selection() -> None:
 
 def test_the_integrator_state_has_the_absolute_tolerance_of_the_model() -> None:
     """The settings of the integrator, the absolute tolerance as given."""
-    model = CoreSBMLModel(source=probe_sbml())
+    model = SBMLModel(source=probe_sbml())
     tolerance = AbsoluteTolerance(amount=1e-9)
     model.set_integrator_settings(absolute_tolerance=tolerance, relative_tolerance=1e-8)
     name, settings = model.integrator_state()
@@ -360,7 +298,7 @@ end
 
 def test_a_level_2_model_is_converted_at_load() -> None:
     """A model of level 2 is level 3 version 2 in `sbml`, as every engine gets it."""
-    model = CoreSBMLModel(source=REPRESSILATOR_SBML)
+    model = SBMLModel(source=REPRESSILATOR_SBML)
     assert "level3/version2" in model.sbml
 
 
@@ -403,11 +341,11 @@ def test_a_converted_model_simulates_as_before(monkeypatch: pytest.MonkeyPatch) 
 
     simulator = Simulator(absolute_tolerance=1e-12, relative_tolerance=1e-10)
     simulation = Simulation(end=100, steps=100)
-    converted_model = CoreSBMLModel(source=REPRESSILATOR_SBML)
+    converted_model = SBMLModel(source=REPRESSILATOR_SBML)
     assert "level3/version2" in converted_model.sbml
     converted = simulator.simulate(converted_model, simulation).values
     monkeypatch.setattr(model_sbml, "to_level3", lambda sbml, label: sbml)
-    raw_model = CoreSBMLModel(source=REPRESSILATOR_SBML)
+    raw_model = SBMLModel(source=REPRESSILATOR_SBML)
     assert "level2" in raw_model.sbml
     raw = simulator.simulate(raw_model, simulation).values
     assert raw.shape == converted.shape

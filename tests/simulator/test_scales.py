@@ -3,8 +3,7 @@
 import numpy as np
 import pytest
 
-from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
@@ -71,7 +70,7 @@ def test_scaled_tolerances_integrate_a_small_state_as_accurately_as_a_large_one(
     assert error(loose) > 1e-6
     assert error(scaled) < 1e-6
     loaded = Simulator(n_workers=1, absolute_tolerance=scaled).load(model)
-    assert isinstance(loaded, CoreSBMLModel)
+    assert isinstance(loaded, SBMLModel)
     tolerances = loaded.tolerances()
     assert list(tolerances["sid"]) == loaded.state_ids()
     by_id = tolerances.set_index("sid")

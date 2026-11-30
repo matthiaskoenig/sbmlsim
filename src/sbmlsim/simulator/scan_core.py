@@ -64,7 +64,7 @@ from sbmlsim.simulator.plans import (
 from sbmlsim.units import Quantity
 
 if TYPE_CHECKING:
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model.model_sbml import SBMLModel
 
 #: the start of the error of a batch executor of sbmlsim-core which refuses
 #: its number of threads
@@ -81,7 +81,7 @@ def encoded_time(time: ArrayLike | Quantity | None) -> Any:
 
 
 def scan_request(
-    model: CoreSBMLModel,
+    model: SBMLModel,
     scan: Scan | Simulation,
     observables: Sequence[Observable] | None = None,
     *,
@@ -90,7 +90,7 @@ def scan_request(
     on_error: str = "raise",
     points: range | None = None,
     settings: Mapping[str, Any] | None = None,
-    models: Mapping[str, CoreSBMLModel] | None = None,
+    models: Mapping[str, SBMLModel] | None = None,
 ) -> dict[str, Any]:
     """Get the request `scan/1` of a run, as JSON types, see the module.
 
@@ -181,7 +181,7 @@ def core_threads(n_workers: int | None, n_points: int) -> int:
 
 
 def run_core(
-    model: CoreSBMLModel,
+    model: SBMLModel,
     scan: Scan,
     observables: Sequence[Observable] | None,
     *,
@@ -193,7 +193,7 @@ def run_core(
     n_workers: int | None,
     progress: bool | None,
     integrator_settings: Mapping[str, Any],
-    models: Mapping[str, CoreSBMLModel] | None = None,
+    models: Mapping[str, SBMLModel] | None = None,
 ) -> ScanResult:
     """Run a scan of the engine core through the planner of sbmlsim-core.
 

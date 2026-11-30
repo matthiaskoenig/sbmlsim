@@ -5,7 +5,7 @@ import math
 import libsbml
 import pytest
 
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Change, Simulation
 from sbmlsim.simulator import Simulator
 from tests.simulator.models import sbml
@@ -24,7 +24,7 @@ def _document(
 
 def _run(doc: libsbml.SBMLDocument, selection: str) -> list[float]:
     # the events a change fires are fired inside the engine core
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=libsbml.writeSBMLToString(doc), selections=["time", selection]
     )
     result = Simulator(n_workers=1).simulate(
@@ -118,7 +118,7 @@ def test_a_change_fires_an_event_with_numbers_with_units() -> None:
     event: libsbml.Event = doc.getModel().getEvent("necrosis_event")
     event.getTrigger().setMath(libsbml.parseL3Formula("necrosis > 0.5 dimensionless"))
     event.getEventAssignment("alt").setMath(libsbml.parseL3Formula("0 mole"))
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=libsbml.writeSBMLToString(doc),
         selections=["time", "necrosis", "alt", "alt_ext"],
     )
@@ -133,7 +133,7 @@ def test_a_change_fires_an_event_with_numbers_with_units() -> None:
 
 def _fired(doc: libsbml.SBMLDocument, selections: list[str]) -> dict[str, float]:
     """Get the values after a change at 1 which sets `q = 5`."""
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=libsbml.writeSBMLToString(doc), selections=["time", *selections]
     )
     result = Simulator(n_workers=1).simulate(

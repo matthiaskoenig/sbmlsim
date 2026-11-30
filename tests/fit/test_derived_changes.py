@@ -515,12 +515,12 @@ def test_the_values_of_the_model_are_the_values_as_loaded() -> None:
     which ran on it.
     """
     from sbmlsim.fit.derived import model_values
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model import SBMLModel
     from sbmlsim.simulation import Simulation
     from sbmlsim.simulator import Simulator
     from tests.simulator.models import sbml
 
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     Simulator(n_workers=1).run(
         model, Simulation(end=1, steps=2, preinit_changes={"k1": 2.0, "f": 5.0})
     )

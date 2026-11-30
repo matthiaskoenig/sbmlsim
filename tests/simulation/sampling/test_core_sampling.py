@@ -20,7 +20,7 @@ import pytest
 from sbmlsim import distrib
 from sbmlsim.domains import Domain, Values, domains
 from sbmlsim.engine import core_module
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.model.model_sbml import load_model
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling import (
@@ -342,17 +342,9 @@ def test_the_references_are_the_ones_of_the_record(case: dict[str, Any]) -> None
     assert units == case["output"]["units"]
 
 
-def test_the_references_of_a_model_of_roadrunner_come_from_the_engine_core(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A model of roadrunner is not asked for its references (R1)."""
-    model = CoreSBMLModel(source=MODELS / "pk.xml")
-
-    def refused(*args: Any, **kwargs: Any) -> Any:
-        raise AssertionError("roadrunner was asked for a reference")
-
-    monkeypatch.setattr(CoreSBMLModel, "initialize", refused)
-    monkeypatch.setattr(CoreSBMLModel, "reset", refused)
+def test_the_references_of_a_model_are_the_values_after_its_initialization() -> None:
+    """The references of a model are computed by the engine core, in their units."""
+    model = SBMLModel(source=MODELS / "pk.xml")
     found = references(model, ["ke", "V"])
     assert found["ke"] == ureg.Quantity(0.2, "1/hr")
     assert found["V"] == ureg.Quantity(10.0, "liter")

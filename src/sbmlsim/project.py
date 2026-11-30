@@ -84,7 +84,7 @@ if TYPE_CHECKING:
     from sbmlsim.experiment.draws import UncertaintySettings
     from sbmlsim.fit.cli import FitDefinition
     from sbmlsim.fit.records import AdoptedRecords
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model.model_sbml import SBMLModel
     from sbmlsim.model.tolerances import AbsoluteTolerance
     from sbmlsim.panel_sbml import ModelPanels
     from sbmlsim.plot.plotting import FigureSettings
@@ -1376,7 +1376,7 @@ class Project(BaseModel):
             return next(iter(self.variants.values()))
         return _named("model variant", self.variants, variant)
 
-    def load_model(self, variant: str | None = None) -> CoreSBMLModel:
+    def load_model(self, variant: str | None = None) -> SBMLModel:
         """Load a variant of the model in the engine core with the settings of the project.
 
         The model gets the settings of the integrator of the simulator of the
@@ -1397,12 +1397,9 @@ class Project(BaseModel):
             UnsupportedModelError: for a model the engine core does not
                 simulate.
         """
-        from sbmlsim.model.model_core import CoreSBMLModel
         from sbmlsim.model.model_sbml import load_model
 
         model = load_model(self.variant_path(variant))
-        if not isinstance(model, CoreSBMLModel):  # pragma: no cover
-            raise TypeError("the engine core loads a model of the engine core")
         model.set_integrator_settings(**self.simulator.integrator_settings())
         return model
 

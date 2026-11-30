@@ -17,17 +17,14 @@ import pytest
 pytest.importorskip("sbmlsim_core")
 
 from sbmlsim.engine import UnsupportedModelError, import_core
-from sbmlsim.model import AbstractModel, load_model, model_core
+from sbmlsim.model import AbstractModel, SBMLModel, load_model, model_core, model_sbml
 from sbmlsim.model.model_core import (
     COMPILED,
     DEFAULT_SETTINGS,
     INTEGRATOR,
-    CoreSBMLModel,
 )
-from sbmlsim.model.symbols import TargetKind
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, REPRESSILATOR_SBML
-from sbmlsim.simulator.plan import Assignment
 from tests.simulator.models import ALGEBRAIC
 
 #: a model with a cycle of assignment rules, which the compiler of the engine
@@ -75,7 +72,7 @@ DRAWN = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-def per_state(model: CoreSBMLModel) -> list[float]:
+def per_state(model: SBMLModel) -> list[float]:
     """Get the absolute tolerance of every state of a request of a model."""
     tolerance = model.request_settings()["absolute_tolerance"]
     assert isinstance(tolerance, dict), tolerance
@@ -97,14 +94,14 @@ def tolerance_vector(name: str) -> list[float]:
 
 
 @pytest.fixture
-def hctz_core() -> CoreSBMLModel:
+def hctz_core() -> SBMLModel:
     """Get the HCTZ model in sbmlsim-core."""
     model = load_model(HCTZ_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     return model
 
 
-def test_a_core_model_loads_and_reports_its_states(hctz_core: CoreSBMLModel) -> None:
+def test_a_core_model_loads_and_reports_its_states(hctz_core: SBMLModel) -> None:
     """The model is loaded by the engine and its states are entities of the model."""
     assert hctz_core.engine == "core"
     assert "time" not in hctz_core.state_ids()
@@ -113,12 +110,12 @@ def test_a_core_model_loads_and_reports_its_states(hctz_core: CoreSBMLModel) -> 
     )
 
 
-def test_the_states_are_the_states_of_roadrunner(hctz_core: CoreSBMLModel) -> None:
+def test_the_states_are_the_states_of_roadrunner(hctz_core: SBMLModel) -> None:
     """The states are the ones of roadrunner in its order, which the tolerances follow."""
     assert hctz_core.state_ids() == ROADRUNNER["state_ids"]
 
 
-def test_loaded_value_is_the_model_as_loaded(hctz_core: CoreSBMLModel) -> None:
+def test_loaded_value_is_the_model_as_loaded(hctz_core: SBMLModel) -> None:
     """A value of the model as loaded is the one of roadrunner."""
     for sid, value in ROADRUNNER["loaded_values"].items():
         assert hctz_core.loaded_value(sid) == pytest.approx(value, rel=1e-12)
@@ -126,7 +123,7 @@ def test_loaded_value_is_the_model_as_loaded(hctz_core: CoreSBMLModel) -> None:
         hctz_core.loaded_value("no_such_entity")
 
 
-def test_value_is_the_value_as_loaded(hctz_core: CoreSBMLModel) -> None:
+def test_value_is_the_value_as_loaded(hctz_core: SBMLModel) -> None:
     """The engine is stateless, so a current value is the value as loaded."""
     assert hctz_core.value("Vli") == hctz_core.loaded_value("Vli")
     assert hctz_core.value("time") == 0.0
@@ -134,14 +131,14 @@ def test_value_is_the_value_as_loaded(hctz_core: CoreSBMLModel) -> None:
         hctz_core.value("no_such_entity")
 
 
-def test_has_selection_covers_the_default_selections(hctz_core: CoreSBMLModel) -> None:
+def test_has_selection_covers_the_default_selections(hctz_core: SBMLModel) -> None:
     """Every default selection of the model is one the engine delivers."""
     assert all(hctz_core.has_selection(s) for s in hctz_core.default_selections())
     assert hctz_core.has_selection("time")
     assert not hctz_core.has_selection("no_such_entity")
 
 
-def test_the_selections_are_set_and_checked(hctz_core: CoreSBMLModel) -> None:
+def test_the_selections_are_set_and_checked(hctz_core: SBMLModel) -> None:
     """The selections are the default ones, given ones are checked against the model."""
     assert hctz_core.selections == hctz_core.default_selections()
     assert not hctz_core.selections_given
@@ -156,8 +153,8 @@ def test_two_models_of_one_sbml_share_the_compiled_model() -> None:
     """A model is compiled and loaded once per SBML in a process."""
     a = load_model(AbstractModel(source=HCTZ_SBML))
     b = load_model(AbstractModel(source=HCTZ_SBML))
-    assert isinstance(a, CoreSBMLModel)
-    assert isinstance(b, CoreSBMLModel)
+    assert isinstance(a, SBMLModel)
+    assert isinstance(b, SBMLModel)
     assert a.loaded is b.loaded
     assert a is not b
     assert any(loaded is a.loaded for loaded in COMPILED.values())
@@ -169,8 +166,8 @@ def test_a_model_with_added_parameters_is_compiled_on_its_own() -> None:
     added = load_model(
         AbstractModel(source=REPRESSILATOR_SBML, parameters={"noise": 2.0})
     )
-    assert isinstance(plain, CoreSBMLModel)
-    assert isinstance(added, CoreSBMLModel)
+    assert isinstance(plain, SBMLModel)
+    assert isinstance(added, SBMLModel)
     assert plain.loaded is not added.loaded
     assert added.loaded_value("noise") == 2.0
     assert not plain.has_selection("noise")
@@ -193,7 +190,7 @@ def test_a_model_with_an_algebraic_rule_loads() -> None:
     suffix, so both parameters of the model are selections of it.
     """
     model = load_model(AbstractModel(source=ALGEBRAIC))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     assert model.has_selection("x")
     assert model.has_selection("y")
 
@@ -235,7 +232,7 @@ def test_an_interrupted_read_of_the_loaded_values_names_the_deadline(
     """
     core = import_core()
     loaded = load_model(REPRESSILATOR_SBML)
-    assert isinstance(loaded, CoreSBMLModel)
+    assert isinstance(loaded, SBMLModel)
     description = loaded.description
 
     class _Loaded:
@@ -251,18 +248,18 @@ def test_an_interrupted_read_of_the_loaded_values_names_the_deadline(
     def compiled(message: str) -> Any:
         return lambda sbml, label: _Loaded(message)
 
-    monkeypatch.setattr(model_core, "compiled_model", compiled("wasm trap: interrupt"))
+    monkeypatch.setattr(model_sbml, "compiled_model", compiled("wasm trap: interrupt"))
     with pytest.raises(RuntimeError, match="wall clock deadline") as caught:
         load_model(REPRESSILATOR_SBML)
     assert model_core.TIMEOUT_VARIABLE in str(caught.value)
 
-    monkeypatch.setattr(model_core, "compiled_model", compiled("out of memory"))
+    monkeypatch.setattr(model_sbml, "compiled_model", compiled("out of memory"))
     with pytest.raises(UnsupportedModelError, match="cannot load"):
         load_model(REPRESSILATOR_SBML)
 
 
 def test_the_absolute_tolerance_is_a_vector_in_the_state_order(
-    hctz_core: CoreSBMLModel,
+    hctz_core: SBMLModel,
 ) -> None:
     """The tolerance of every state is the one roadrunner sets on CVODE."""
     tolerance = AbsoluteTolerance(amount=1e-10, concentration=1e-9, other=1e-8)
@@ -274,7 +271,7 @@ def test_the_absolute_tolerance_is_a_vector_in_the_state_order(
 
 
 def test_a_relative_tolerance_scales_every_state_as_in_roadrunner(
-    hctz_core: CoreSBMLModel,
+    hctz_core: SBMLModel,
 ) -> None:
     """A tolerance relative to the scale of a state reads the values as loaded."""
     tolerance = AbsoluteTolerance(relative=1e-8)
@@ -285,7 +282,7 @@ def test_a_relative_tolerance_scales_every_state_as_in_roadrunner(
 
 
 def test_a_float_absolute_tolerance_is_the_vector_of_roadrunner(
-    hctz_core: CoreSBMLModel,
+    hctz_core: SBMLModel,
 ) -> None:
     """A float absolute tolerance is the tolerance of every kind, as in roadrunner.
 
@@ -305,7 +302,7 @@ def test_a_float_absolute_tolerance_is_the_vector_of_roadrunner(
 def test_the_settings_of_a_request_are_complete_and_accepted() -> None:
     """The settings of a request are the ones of the model and the engine takes them."""
     model = load_model(REPRESSILATOR_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     model.set_integrator_settings(
         relative_tolerance=1e-10,
         maximum_num_steps=10000,
@@ -340,11 +337,11 @@ def test_the_settings_of_a_request_are_complete_and_accepted() -> None:
 def test_the_order_of_the_method_reaches_the_request_and_the_engine() -> None:
     """`maximum_bdf_order` is a setting of the engine and bounds its steps."""
     model = load_model(REPRESSILATOR_SBML)
-    assert isinstance(model, CoreSBMLModel)
-    assert model.takes_integrator_setting("maximum_bdf_order")
-    assert model.takes_integrator_setting("maximum_adams_order")
-    assert model.takes_integrator_setting("minimum_time_step")
-    assert not model.takes_integrator_setting("variable_step_size")
+    assert isinstance(model, SBMLModel)
+    assert {"maximum_bdf_order", "maximum_adams_order", "minimum_time_step"} <= (
+        model_core.REQUEST_SETTINGS
+    )
+    assert "variable_step_size" in model_core.IGNORED_SETTINGS
     model.set_integrator_settings(relative_tolerance=1e-10, maximum_bdf_order=2)
     settings = model.request_settings()
     # a whole number, which the `u8` of the request takes and `2.0` would not
@@ -377,7 +374,7 @@ def test_the_order_of_the_method_reaches_the_request_and_the_engine() -> None:
 def test_an_order_which_is_no_whole_number_is_refused() -> None:
     """The order of a method is a whole number which is not negative."""
     model = load_model(REPRESSILATOR_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     with pytest.raises(ValueError, match="the order of a method"):
         model.set_integrator_settings(maximum_bdf_order=2.5)
     with pytest.raises(ValueError, match="the order of a method"):
@@ -396,7 +393,7 @@ def test_a_setting_the_request_has_no_field_for_is_reported_once(
     ignore, and none for `variable_step_size`, which its output states.
     """
     with caplog.at_level(logging.WARNING, logger="sbmlsim.model.model_core"):
-        model = CoreSBMLModel(
+        model = SBMLModel(
             source=REPRESSILATOR_SBML,
             settings={"variable_step_size": True, "initial_time_step": 0.1},
         )
@@ -425,7 +422,7 @@ def test_a_setting_which_is_not_valid_raises(
 ) -> None:
     """A name which is no setting of roadrunner and a value which is not valid raise."""
     model = load_model(REPRESSILATOR_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     before = model.request_settings()
     with pytest.raises(ValueError, match=match):
         model.set_integrator_settings(**{"maximum_time_step": 0.25, **settings})
@@ -441,7 +438,7 @@ def test_an_absolute_tolerance_which_is_not_valid_sets_nothing(order: str) -> No
     the model keeps simulating with its tolerance.
     """
     model = load_model(REPRESSILATOR_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     before = model.request_settings()
     tolerance = model.absolute_tolerance
     refused = AbsoluteTolerance(relative=1e-6, scales={"nope": 1.0})
@@ -464,7 +461,7 @@ def test_an_absolute_tolerance_which_is_not_valid_sets_nothing(order: str) -> No
 
 
 def test_the_state_of_the_integrator_is_complete_and_round_trips(
-    hctz_core: CoreSBMLModel,
+    hctz_core: SBMLModel,
 ) -> None:
     """Every setting of a request is in the state, which is set again as it is."""
     tolerance = AbsoluteTolerance(other=1e-9)
@@ -480,7 +477,7 @@ def test_the_state_of_the_integrator_is_complete_and_round_trips(
         "stiff": False,
     }
     other = load_model(HCTZ_SBML)
-    assert isinstance(other, CoreSBMLModel)
+    assert isinstance(other, SBMLModel)
     # the state replaces the settings of a model which carries its own
     other.set_integrator_settings(relative_tolerance=1e-5, maximum_num_steps=100)
     other.set_integrator_state((integrator, settings))
@@ -494,20 +491,6 @@ def test_the_state_of_the_integrator_is_complete_and_round_trips(
     assert other.request_settings() == hctz_core.request_settings()
     with pytest.raises(ValueError, match="cvode"):
         other.set_integrator_state(("lsoda", settings))
-
-
-def test_the_pre_initialization_of_a_plan_is_recorded(hctz_core: CoreSBMLModel) -> None:
-    """The engine is stateless: an initialization records what the executor sends."""
-    assignments = (
-        Assignment(target="PODOSE_hctz", kind=TargetKind.SPECIES_AMOUNT, value=2.0),
-    )
-    hctz_core.initialize(assignments)
-    assert hctz_core.assignments == assignments
-    assert hctz_core.loaded_value("PODOSE_hctz") == 0.0
-    hctz_core.simulated()
-    assert hctz_core.assignments == assignments
-    hctz_core.reset()
-    assert hctz_core.assignments == ()
 
 
 def test_a_model_is_compiled_once_however_many_threads_ask_for_it() -> None:
@@ -526,7 +509,7 @@ def test_a_model_is_compiled_once_however_many_threads_ask_for_it() -> None:
     sbmls = [str(path) for path in (REPRESSILATOR_SBML, DEMO_SBML)]
 
     def load(index: int) -> tuple[int, int]:
-        model = CoreSBMLModel(source=sbmls[index % len(sbmls)], sid=f"m{index}")
+        model = SBMLModel(source=sbmls[index % len(sbmls)], sid=f"m{index}")
         assert model.state_ids()
         return index % len(sbmls), id(model.loaded)
 
@@ -549,14 +532,14 @@ _DYING_THREAD = """
 import concurrent.futures as futures
 
 from sbmlsim.engine import import_core
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.resources import REPRESSILATOR_SBML
 
 with futures.ThreadPoolExecutor(max_workers=1) as first:
     first.submit(import_core).result()
 with futures.ThreadPoolExecutor(max_workers=1) as second:
     model = second.submit(
-        CoreSBMLModel, source=str(REPRESSILATOR_SBML), sid="m"
+        SBMLModel, source=str(REPRESSILATOR_SBML), sid="m"
     ).result()
 assert model.state_ids()
 print("compiled")
@@ -583,3 +566,12 @@ def test_the_bindings_outlive_the_thread_which_imported_them() -> None:
         f"the process exited with {done.returncode}\n{done.stderr[-2000:]}"
     )
     assert "compiled" in done.stdout
+
+
+def test_core_sbml_model_is_a_deprecated_alias_of_the_model() -> None:
+    """`CoreSBMLModel` is `SBMLModel`, with a `DeprecationWarning`."""
+    with pytest.warns(DeprecationWarning, match="SBMLModel"):
+        alias = model_core.CoreSBMLModel
+    assert alias is SBMLModel
+    with pytest.raises(AttributeError):
+        _ = model_core.no_such_name
