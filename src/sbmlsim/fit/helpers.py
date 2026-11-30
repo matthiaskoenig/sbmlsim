@@ -112,8 +112,8 @@ def shared_fit_mappings() -> Generator[None]:
     model typically create one per fit problem from the same experiments,
     e.g. a function of the mapping collections of every subset, and select
     from it with other filters. Within the context a `FitMappings` of the
-    same experiment classes, in the same order, with the same paths and
-    optimization level as an earlier one shares the instantiated experiments
+    same experiment classes, in the same order, with the same paths as an
+    earlier one shares the instantiated experiments
     of the earlier one: a selection only reads them. The experiments are
     dropped when the outermost context exits; a nested context changes
     nothing.

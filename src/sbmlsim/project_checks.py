@@ -519,7 +519,7 @@ def start_fits(
     from sbmlsim.fit.cli import run_fit
 
     runs: dict[str, dict[str, FitRun]] = {}
-    # the problems load their models at the level of the project
+    # the problems load their models with the settings of the project
     for subset, definition in project.load_fit_definitions().items():
         runs[subset] = run_fit(
             definition,

@@ -264,8 +264,8 @@ class _Context:
     def model(self, group: SensitivityGroup) -> SBMLModel:
         """Get the model of the variant which a group runs, loaded once per run.
 
-        The model is loaded in the engine and at the optimization level of the
-        simulator settings of the project.
+        The model is loaded in the engine core with the simulator settings of
+        the project.
         """
         from sbmlsim.model import model_sbml
 
