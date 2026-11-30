@@ -465,6 +465,9 @@ class CoreSBMLModel(SBMLModel):
         self._tolerance_of: AbsoluteTolerance | None = None
         #: the absolute tolerance of every state, see `_request_tolerance`
         self._state_tolerances: list[StateTolerance] | None = None
+        #: the compartments whose volume was reported as raised to the floor of
+        #: the reference volumes, once per model, see `_tolerances_of_states`
+        self._raised_reported: set[str] = set()
         #: the targets of `resume_targets` with the selections they were
         #: computed for, `_selections_version`
         self._resume_targets: tuple[int, list[str] | None] | None = None
@@ -651,6 +654,9 @@ class CoreSBMLModel(SBMLModel):
         for key, value in self._engine_settings.checked(settings).items():
             if isinstance(value, AbsoluteTolerance):
                 self.absolute_tolerance = value
+                # the tolerances of the states are computed when they are set,
+                # which reports a degenerate compartment at the load of a model
+                self._tolerances_of_states()
             else:
                 self._settings[key] = value
 
@@ -706,19 +712,41 @@ class CoreSBMLModel(SBMLModel):
         return {"per_state": [state.absolute_tolerance for state in states]}
 
     def _tolerances_of_states(self) -> list[StateTolerance]:
-        """Get the absolute tolerance of every state, see `_request_tolerance`."""
+        """Get the absolute tolerance of every state, see `_request_tolerance`.
+
+        A compartment whose initial volume is raised to the floor of the
+        reference volumes (`sbmlsim.model.tolerances.VOLUME_FLOOR`) is reported
+        once per model.
+        """
         if (
             self._state_tolerances is None
             or self._tolerance_of != self.absolute_tolerance
         ):
+            volumes = self._initial_volumes()
             self._state_tolerances = state_tolerances(
                 self.state_ids(),
                 self.symbols,
-                self._initial_volumes(),
+                volumes,
                 self.absolute_tolerance,
                 initial_values=self._loaded_values,
             )
             self._tolerance_of = self.absolute_tolerance
+            for state in self._state_tolerances:
+                if (
+                    state.volume_raised
+                    and state.compartment is not None
+                    and state.compartment not in self._raised_reported
+                ):
+                    self._raised_reported.add(state.compartment)
+                    logger.warning(
+                        "The compartment '%s' of the model '%s' has the initial "
+                        "volume %s; the absolute tolerances of its species use the "
+                        "volume %s.",
+                        state.compartment,
+                        self.label,
+                        volumes.get(state.compartment),
+                        state.volume,
+                    )
         return self._state_tolerances
 
     def tolerances(self) -> pd.DataFrame:
