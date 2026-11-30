@@ -9,7 +9,7 @@ from pymetadata.omex import EntryFormat
 
 from sbmlsim.licenses import License, license_text
 from sbmlsim.release.archive import ArchiveModel, is_hierarchical, write_archive
-from tests.model.test_model_roadrunner_init import HIERARCHICAL_SBML
+from tests.model.hierarchical import HIERARCHICAL_SBML
 from tests.project_toy import TOY_PATH
 
 COPYRIGHT = "2024-2026 Matthias König"

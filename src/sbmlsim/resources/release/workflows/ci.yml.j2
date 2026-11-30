@@ -23,15 +23,6 @@ jobs:
           python-version: ${{ '{{' }} matrix.python-version {{ '}}' }}
           enable-cache: true
 
-      - name: Put libpython on the library search path
-        # the extension of libroadrunner links against libpython. The standalone
-        # interpreters uv installs ship it in their `lib`, where the loader does
-        # not look; without it the import of roadrunner fails with
-        # `libpython3.14.so.1.0: cannot open shared object file`
-        run: |
-          prefix=$(uv run --no-project python -c "import sys; print(sys.base_prefix)")
-          echo "LD_LIBRARY_PATH=$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
-
       - name: Install the library of HDF5
         # h5py, a dependency of sbmlsim, publishes no wheel for the newest python
         # of the matrix yet (3.15), and its build from the source distribution

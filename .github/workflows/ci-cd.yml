@@ -118,8 +118,7 @@ jobs:
     # install of a user does, i.e. the newest releases within the bounds, so a
     # release of a dependency which breaks sbmlsim shows up here before
     # dependabot moves the lock to it; as a user installs it, without the
-    # sources and with the index of the builds of the develop branch of
-    # libroadrunner, see docs/installation.md
+    # sources, see docs/installation.md
     name: plain install
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
@@ -135,13 +134,6 @@ jobs:
     - name: Install the package without extras
       run: |
         uv venv "$RUNNER_TEMP/plain"
-        # libroadrunner from the index first, then the package from PyPI,
-        # as docs/installation.md: GitHub Pages answers a request for a
-        # package the index does not have with 503 now and then, which fails
-        # an install which asks the index for every package
-        uv pip install --python "$RUNNER_TEMP/plain/bin/python" --no-deps \
-          --index-url https://matthiaskoenig.github.io/roadrunner-wheels/simple/ \
-          "libroadrunner>=2.12.0.dev714"
         uv pip install --python "$RUNNER_TEMP/plain/bin/python" --no-sources .
     - name: Run a scan and write its result as netCDF
       # isolated (-I) and outside of the repository, so the package is the
@@ -149,67 +141,26 @@ jobs:
       working-directory: ${{ runner.temp }}
       run: '"$RUNNER_TEMP/plain/bin/python" -I "$GITHUB_WORKSPACE/scripts/plain_install.py"'
 
-  amici:
-    # the engine AMICI is an optional extra which is built from source
-    # (a C++ compiler, a BLAS library and the headers of HDF5 from the
-    # system, CMake, SWIG and ninja from PyPI), so it is not in
-    # the environment of the test matrix; this job installs it and runs the
-    # tests of the engine, every test file with `amici` in its name and the
-    # tests of every engine besides roadrunner, `test_*_engines.py`
-    # it builds AMICI and compiles its models, the longest job of a run: a
-    # pull request does not run it, a push to develop does, and a release
-    # waits for that run (the job `tested`)
-    name: amici engine
-    if: ${{ github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-    - uses: actions/checkout@v7
-      with:
-        persist-credentials: false
-    - name: Install the build requirements of AMICI
-      run: sudo apt-get update && sudo apt-get install -y build-essential libopenblas-dev libhdf5-dev
-    - name: Set up the environment
-      uses: ./.github/actions/setup
-      with:
-        python-version: "3.14"
-        sync: --extra dev --extra amici
-        # the built wheel of amici is cached with the packages, in an entry of
-        # its own (the jobs of linux with python 3.14 have no amici)
-        cache-suffix: amici
-        save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
-    - name: Test
-      # the engine tests, in parallel (`addopts` of pyproject.toml)
-      run: uv run --no-sync pytest --skip-slow tests/test_engine.py $(find tests -name 'test_*amici*.py' -o -name 'test_*_engines.py')
-
   tests:
     # the one check the branch protection requires; the names of the matrix
     # jobs change with the matrix, this name does not, see .github/rulesets/
     name: tests
-    needs: [test, install, amici]
+    needs: [test, install]
     if: ${{ always() && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Check the results of the test matrix, of the plain install and of the amici engine
-      # the amici engine is skipped on a pull request, see the job `amici`
+    - name: Check the results of the test matrix and of the plain install
       env:
         RESULT: ${{ needs.test.result }}
         INSTALL: ${{ needs.install.result }}
-        AMICI: ${{ needs.amici.result }}
-        EVENT: ${{ github.event_name }}
       run: |
-        echo "test matrix: $RESULT, plain install: $INSTALL, amici engine: $AMICI"
+        echo "test matrix: $RESULT, plain install: $INSTALL"
         test "$RESULT" = "success" && test "$INSTALL" = "success"
-        if [ "$EVENT" = "pull_request" ]; then
-          test "$AMICI" = "skipped"
-        else
-          test "$AMICI" = "success"
-        fi
 
   tested:
     # a release does nothing the run on develop did (the test matrix, the
-    # plain install, the amici engine). The tag is on a commit of develop, and
+    # plain install). The tag is on a commit of develop, and
     # the push of that commit ran them on exactly this tree; the job checks
     # that run and fails unless it succeeded. A tag pushed once that run has
     # passed (docs/development.md, #release) passes here at once, a tag pushed
@@ -266,7 +217,7 @@ jobs:
     # the semantic cases of the SBML Test Suite and the cases of the PEtab
     # SciML test suite against their pinned commits, which the baselines
     # record, as two jobs which run next to each other. A normal run of the
-    # tests deselects them: they answer what libroadrunner and the networks
+    # tests deselects them: they answer what the engine core and the networks
     # support, which a change to sbmlsim rarely moves, and they take longer
     # than the rest together. A release does not go out without them
     name: sbml test suite
@@ -410,8 +361,7 @@ jobs:
 
   published:
     # the released version from PyPI, installed as docs/installation.md
-    # describes it, with pip and with uv and the index of the builds of
-    # libroadrunner, and a scan run with it; python 3.15 on linux only, h5py
+    # describes it, with pip and with uv, and a scan run with it; python 3.15 on linux only, h5py
     # has no wheels for it and is built against the headers of HDF5
     name: published install (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.installer }})
     needs: release
