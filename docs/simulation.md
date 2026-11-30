@@ -250,12 +250,10 @@ print(res.variables)
 ['[Cve_hctz]', 'Aurine_hctz', 'Ri_hctz']
 ```
 
-The integrator settings of roadrunner go to the `Simulator`, or you set them later. Every setting is passed on to the integrator, and a name it does not know is an error. The settings apply to every model the simulator runs, also in worker processes. [Engines](#engines) lists the settings the other engines take. The settings of this section and the table of the tolerances below are roadrunner's, so the simulator names that engine:
+The integrator settings go to the `Simulator`, by their names in roadrunner, or you set them later. Every setting is passed on to the integrator, and a name it does not know is an error. The settings apply to every model the simulator runs, also in worker processes. [Engines](#engines) lists the settings each engine takes. The simulator of this section is the one of the default engine, sbmlsim-core, whose request carries the tolerance of every state of the table below:
 
 ```python
-simulator = Simulator(
-    engine="roadrunner", absolute_tolerance=1e-10, relative_tolerance=1e-10
-)
+simulator = Simulator(absolute_tolerance=1e-10, relative_tolerance=1e-10)
 simulator.set_integrator_settings(stiff=True)
 ```
 
@@ -292,7 +290,7 @@ The reference volumes come from the model as loaded. A pre-initialization change
 
 #### Tolerances relative to the scale of a state
 
-The tolerance of a kind is the same for a small state as for a large one. A drug in nM next to sodium in mM is then integrated with the relative accuracy `atol / |x|` of the drug, about `1e-4` at the defaults, instead of the relative tolerance; the curves look the same, but the finite differences of a fit, the Fisher information and the profiles see the error. With `relative`, the tolerance of every state is `relative` times its scale, its typical magnitude, so every state has the relative accuracy `relative`; set it to the relative tolerance of the integrator. The scale of a state is its initial value in the model as loaded (the amount of a species). A state which starts at 0, like a drug before its dose, keeps the tolerance of its kind unless `scales` gives its typical magnitude. `typical_scales` takes the largest magnitude of every state in test simulations, here the tablet:
+The tolerance of a kind is the same for a small state as for a large one. A drug in nM next to sodium in mM is then integrated with the relative accuracy `atol / |x|` of the drug, about `1e-4` at the defaults, instead of the relative tolerance; the curves look the same, but the finite differences of a fit, the Fisher information and the profiles see the error. With `relative`, the tolerance of every state is `relative` times its scale, its typical magnitude, so every state has the relative accuracy `relative`; set it to the relative tolerance of the integrator. The scale of a state is its initial value in the model as loaded (the amount of a species). A state which starts at 0, like a drug before its dose, keeps the tolerance of its kind unless `scales` gives its typical magnitude. `typical_scales` takes the largest magnitude of every state of the engine core (its `state_ids`) in test simulations, here the tablet:
 
 ```python
 from sbmlsim.simulator.scales import typical_scales
@@ -301,7 +299,6 @@ scales = typical_scales(
     simulator, HCTZ_SBML, Simulation(time_unit="hr", end=48, changes=[tablet])
 )
 scaled = Simulator(
-    engine="roadrunner",
     absolute_tolerance=AbsoluteTolerance(relative=1e-10, scales=scales),
     relative_tolerance=1e-10,
 )
@@ -315,11 +312,11 @@ print(
             sid           kind compartment   volume  absolute_tolerance        scale
 3   IVDOSE_hctz          other         NaN      NaN        1.000000e-10          NaN
 7            na  concentration         ECF  13.6125        1.905750e-07  1905.750000
-19     Cve_hctz  concentration         Vve   2.9321        1.325556e-13     0.001326
+19     Cve_hctz  concentration         Vve   2.9321        1.325560e-13     0.001326
 25  Aurine_hctz         amount      Vurine      NaN        5.101054e-12     0.051011
 ```
 
-Changing the units of a model, e.g. the drug in nmol, changes the integration only through these tolerances, so scaled tolerances replace a rescaled model, see [#435](https://github.com/matthiaskoenig/sbmlsim/issues/435). Compute the scales once, e.g. from the standard doses of a model, and store them with it, e.g. as the JSON of `AbsoluteTolerance.to_dict` in the settings of the simulator of its project: a simulation must not derive its tolerances from its own scenario. Scales of a standard dose keep the drug accurate to about `1e-7` from a hundredth to a hundred times the dose. COPASI and AMICI have one absolute tolerance and do not scale the states, while sbmlsim-core integrates with the vector roadrunner computes, these scales included, see the engines below.
+Changing the units of a model, e.g. the drug in nmol, changes the integration only through these tolerances, so scaled tolerances replace a rescaled model, see [#435](https://github.com/matthiaskoenig/sbmlsim/issues/435). Compute the scales once, e.g. from the standard doses of a model, and store them with it, e.g. as the JSON of `AbsoluteTolerance.to_dict` in the settings of the simulator of its project: a simulation must not derive its tolerances from its own scenario. Scales of a standard dose keep the drug accurate to about `1e-7` from a hundredth to a hundred times the dose. COPASI and AMICI have one absolute tolerance and do not scale the states, while sbmlsim-core and roadrunner integrate with this vector, these scales included, see the engines below.
 
 ### The first step after a change
 
@@ -524,9 +521,9 @@ copasi
 equal: True
              copasi    core
 time        0.0e+00 0.0e+00
-Aurine_hctz 4.7e-10 2.2e-11
+Aurine_hctz 4.5e-10 2.2e-11
 Ri_hctz     0.0e+00 0.0e+00
-[Cve_hctz]  7.4e-09 6.2e-11
+[Cve_hctz]  7.5e-09 6.2e-11
 ```
 
 `is_equal` checks every value against the tolerances of the comparison, `DataSetsComparison.tol_abs` and `tol_rel`, and `diff_rel` holds the relative differences, the largest of each column per engine in the table. With `"amici"` among the engines, AMICI agrees with roadrunner on the infusion to `7.3e-9` relative in `[Cve_hctz]`. sbmlsim-core agrees with roadrunner the most closely of the three at these tolerances: on the packaged models the largest relative difference is `2.4e-11` on the HCTZ model and `1.7e-8` on the midazolam model, a factor of 16 to 660 below COPASI and AMICI, because sbmlsim-core integrates with the vector of absolute tolerances which roadrunner computes per state while the other two have a single one, see [Benchmarks](benchmarks.md) and [Absolute tolerances](#absolute-tolerances). Agreeing with roadrunner closely is not the same as being more accurate: the error of sbmlsim-core is not bounded by roadrunner's, see [sbmlsim-core](#sbmlsim-core). With `1e-6` for both tolerances, the residuals of the HCTZ fitting problem of `examples/hctz_fitting` differ between the engines by up to `3.8e-3` relative, the error of the integrators. With an absolute tolerance of `1e-12` and a relative one of `1e-10` they differ by at most `1.4e-7`.

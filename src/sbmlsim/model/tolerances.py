@@ -41,9 +41,12 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sbmlsim.model.symbols import ModelSymbols
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 #: the smallest reference volume relative to the largest initial volume
 VOLUME_FLOOR = 1e-6
@@ -336,3 +339,52 @@ def state_tolerances(
             )
         )
     return result
+
+
+#: the columns of the table of the tolerances of the states, see `tolerance_frame`
+TOLERANCE_COLUMNS: tuple[str, ...] = (
+    "sid",
+    "kind",
+    "compartment",
+    "volume",
+    "absolute_tolerance",
+    "scale",
+)
+
+
+def tolerance_frame(
+    states: Sequence[StateTolerance], symbols: ModelSymbols
+) -> pd.DataFrame:
+    """Get the table of the absolute tolerances of the states of a model.
+
+    Args:
+        states: the tolerances of the states, see `state_tolerances`.
+        symbols: the symbols of the model, which give the compartment of a
+            species.
+
+    Returns:
+        A row per state with `sid`, `kind`, `compartment` (the compartment
+        of a species, amount and concentration, empty for another state),
+        `volume` (the reference volume of a concentration species, which
+        scales its tolerance, empty for another state), `absolute_tolerance`
+        and `scale` (the scale of a tolerance relative to it, see
+        `AbsoluteTolerance.relative`, empty for the tolerance of a kind or an
+        override).
+    """
+    import pandas as pd
+
+    compartments = symbols.species_compartment
+    return pd.DataFrame(
+        [
+            {
+                "sid": s.sid,
+                "kind": s.kind.value,
+                "compartment": compartments.get(s.sid, s.compartment),
+                "volume": s.volume,
+                "absolute_tolerance": s.absolute_tolerance,
+                "scale": math.nan if s.scale is None else s.scale,
+            }
+            for s in states
+        ],
+        columns=list(TOLERANCE_COLUMNS),
+    )
