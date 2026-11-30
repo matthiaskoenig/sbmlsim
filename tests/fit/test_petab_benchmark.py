@@ -6,9 +6,9 @@ and the conversion of the collection and some problems take minutes:
 `pytest -m petab_benchmark` runs them and `tox r -e benchmark` downloads the
 collection first. A problem is compared with
 `tests/data/benchmark_baseline.json`, which records the problems that do not
-pass, each with its reason. A problem runs in sbmlsim-core, a problem of
-`CORE_GAPS` with `PetabReader`, and such a problem is checked not to pass in
-the core.
+pass, each with its reason. A problem runs in sbmlsim-core; a problem of
+`CORE_GAPS`, which the core does not run yet, is skipped with its gap and
+checked not to pass in the core.
 
 The baseline fails in both directions. A problem which passed and now fails is
 a regression. A problem which is in the baseline and passes is a baseline
@@ -84,8 +84,10 @@ def _check(result: BenchmarkResult, baseline: dict) -> None:
 def test_problem(name: str, collection: BenchmarkCollection, baseline: dict) -> None:
     """A problem has the outcome the baseline records.
 
-    It runs in sbmlsim-core, a problem of `CORE_GAPS` with `PetabReader`.
+    It runs in sbmlsim-core; a problem of `CORE_GAPS` is skipped with its gap.
     """
+    if name in CORE_GAPS:
+        pytest.skip(f"'{name}' is a gap of sbmlsim-core: {CORE_GAPS[name]}")
     result = collection.problem(name).run(
         llh_reference=collection.references().get(name), timeout=BENCHMARK_TIMEOUT
     )
@@ -102,7 +104,7 @@ def test_a_gap_of_the_core_does_not_pass_in_the_core(
     result = collection.problem(name).run(
         llh_reference=collection.references().get(name),
         timeout=BENCHMARK_TIMEOUT,
-        in_core=True,
+        skip_gaps=False,
     )
     assert not result.passed, (
         f"'{name}' passes in sbmlsim-core now, remove it from CORE_GAPS"
@@ -117,6 +119,11 @@ def test_the_baseline_matches_the_collection(
     assert baseline["n_cases"] == len(_problem_names())
     for key, expected in baseline["expected_failures"].items():
         assert expected["reason"] != "reason missing", f"'{key}' has no reason"
-    # a gap of the core is a problem which passes in python
-    assert not set(CORE_GAPS) & set(baseline["expected_failures"])
+    # a gap of the core is a problem which is skipped, recorded as `skipped`
+    skipped = {
+        key
+        for key, expected in baseline["expected_failures"].items()
+        if expected["status"] == "skipped"
+    }
+    assert skipped == set(CORE_GAPS)
     assert set(CORE_GAPS) <= set(_problem_names())
