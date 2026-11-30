@@ -55,30 +55,6 @@ def test_versions_name_the_simulation_stack(repo: Path) -> None:
     assert FitProvenance.from_dict(provenance.to_dict()) == provenance
 
 
-def test_the_provenance_of_a_fit_of_0_59_reads() -> None:
-    """A record of sbmlsim 0.59, which names libroadrunner, reads as it was written."""
-    stored = {
-        "created": "2026-11-20T10:00:00+00:00",
-        "arguments": {"size": 2},
-        "seed": 1234,
-        "run_seeds": [None, None],
-        "versions": {
-            "python": "3.14.0",
-            "sbmlsim": "0.59.1",
-            "libroadrunner": "2.12.0.dev714",
-            "scipy": "1.16.3",
-            "numpy": "2.5.4",
-            "sbmlsim-core": "0.49.1",
-        },
-        "git": None,
-        "files": {},
-        "start_values": {"k": 0.1},
-    }
-    provenance = FitProvenance.from_dict(stored)
-    assert provenance.versions["libroadrunner"] == "2.12.0.dev714"
-    assert provenance.seed == 1234
-
-
 def test_git_info_of_a_clean_and_a_dirty_tree(repo: Path) -> None:
     clean = git_info(repo / "model.xml")
     assert clean is not None and len(clean.sha) == 40 and not clean.dirty

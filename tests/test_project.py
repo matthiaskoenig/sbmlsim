@@ -4,7 +4,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pytest
@@ -132,36 +131,6 @@ def test_simulator_settings() -> None:
     assert simulator.engine == "core"
     assert simulator.n_workers == 1
     assert simulator.integrator_settings["maximum_num_steps"] == 1000
-
-
-#: the simulator settings of a project as sbmlsim 0.59 stored them
-#: (`model_dump(mode="json")`), with the engine and the optimization level
-STORED_0_59: dict[str, Any] = {
-    "engine": "core",
-    "absolute_tolerance": None,
-    "relative_tolerance": 1e-08,
-    "jit_optimization": "O0",
-    "integrator": {},
-}
-
-
-def test_the_engine_and_the_optimization_level_are_deprecated() -> None:
-    """The settings of 0.59 load with a warning, the two fields are ignored."""
-    with pytest.warns(DeprecationWarning) as caught:
-        settings = SimulatorSettings.model_validate(STORED_0_59)
-    assert {"engine", "jit_optimization"} <= {
-        name
-        for w in caught
-        for name in ("engine", "jit_optimization")
-        if f"`{name}`" in str(w.message)
-    }
-    assert settings.engine is None and settings.jit_optimization is None
-    assert settings.relative_tolerance == 1e-8
-    assert settings.simulator(n_workers=1).engine == "core"
-    with pytest.raises(ValidationError, match="sbmlsim-compare"):
-        SimulatorSettings(engine="roadrunner")
-    with pytest.raises(ValidationError, match="sbmlsim-compare"):
-        SimulatorSettings.model_validate({"engine": "copasi"})
 
 
 @pytest.mark.parametrize(

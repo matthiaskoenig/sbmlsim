@@ -1,0 +1,15 @@
+{
+  "sets": [
+    {
+      "sid": "decay_0",
+      "values": {
+        "k": 0.20040734999089502
+      },
+      "units": {
+        "k": "1/min"
+      },
+      "cost": 1.8835675231905668e-06,
+      "provenance": "optimization 'decay', run '0'"
+    }
+  ]
+}
