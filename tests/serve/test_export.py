@@ -54,12 +54,11 @@ VARIANTS = "examples.panels.hctz_variants:PROJECT_VARIANTS"
 #: core and the same settings, while the recipe sets a knob to `v * factor` and
 #: scales a curve by its factor where the service converts with pint, and the
 #: engine computes the derived targets from the MathML where the service
-#: computes them with numpy. The curves are bitwise equal on the HCTZ demo (and on the
-#: glimepiride model at the optimization level of its project); a difference
-#: in the last bit of an input changes the steps of CVODE and moves a curve by
-#: the error of the integration at the relative tolerance 1e-10 of the
-#: project, e.g. 4e-10 of the peak between the glimepiride model compiled at
-#: O0 and at O2, which the bound admits.
+#: computes them with numpy. The curves are bitwise equal on the HCTZ demo; a
+#: difference in the last bit of an input, e.g. a knob scaled by its factor
+#: instead of converted by pint, changes the steps of CVODE and moves a curve
+#: by the error of the integration at the relative tolerance 1e-10 of the
+#: project, which the bound admits.
 RTOL = 1e-9
 
 
