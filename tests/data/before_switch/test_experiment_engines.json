@@ -1,0 +1,25 @@
+{
+ "data": {
+  "tests/experiment/test_experiment_engines.py::test_repressilator_experiment_runs_with_the_engine[core]": [
+   {
+    "file": "test_experiment_engines/51663ae0b4228d6f.nc",
+    "kind": "scan"
+   },
+   {
+    "file": "test_experiment_engines/024d497105f47b50.nc",
+    "kind": "scan"
+   }
+  ]
+ },
+ "source": {
+  "method": "every Simulator.simulate and Simulator.run of a simulator of roadrunner of the tests of tests/experiment/test_experiment_engines.py, by the node id of the test in the order of its calls; a scan as netCDF in the directory of the same name",
+  "recorded_at": "7ad7c2c8 (sbmlsim, the commit before the engines left)",
+  "versions": {
+   "libroadrunner": "2.12.0.dev714",
+   "platform": "Linux x86_64 (glibc 2.39)",
+   "python-libsbml": "5.21.2",
+   "sbmlsim": "0.59.1",
+   "sbmlsim-core": "0.49.1"
+  }
+ }
+}
