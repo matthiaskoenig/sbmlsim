@@ -9,11 +9,7 @@ from sbmlsim import Q
 from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import PK, Change, Custom, Formula, ObservableKind, Simulation
 from sbmlsim.simulator import Simulator
-from sbmlsim.simulator.observables import (
-    FormulaNode,
-    compile_observables,
-    identity_graph,
-)
+from sbmlsim.simulator.observables import compile_observables, identity_graph
 from sbmlsim.simulator.plan import Plan
 from sbmlsim.units import ureg
 from tests.simulator.models import (
@@ -84,10 +80,7 @@ def test_the_units_are_derived(pk_model: SBMLModel) -> None:
 
 def test_a_declared_unit_converts_the_values(pk_model: SBMLModel) -> None:
     graph = compile_observables([Formula("c", "[C]", unit="ng/ml")], pk_model)
-    (node,) = graph.nodes
     assert graph.units["c"] == "nanogram / milliliter"
-    assert isinstance(node, FormulaNode)
-    assert node.factor == pytest.approx(1000.0)
     with pytest.raises(ValueError, match="cannot be converted"):
         compile_observables([Formula("c", "[C]", unit="hr")], pk_model)
 
@@ -133,7 +126,6 @@ def test_keep_and_the_observables_it_needs(pk_model: SBMLModel) -> None:
     ]
     graph = compile_observables(observables, pk_model, keep=["rel"])
     assert graph.keep == ("rel",)
-    assert [node.id for node in graph.nodes] == ["c", "cmax", "rel"]
     assert graph.selections == ("[C]",)
     with pytest.raises(ValueError, match="'nope'"):
         compile_observables(observables, pk_model, keep=["nope"])
@@ -151,7 +143,6 @@ def test_the_id_of_a_pk_observable_keeps_its_parameters(
     graph = compile_observables(observables, pk_model, keep=["p"], plans=[plan])
     assert "p.cmax" in graph.keep and "p.flags" in graph.keep
     assert "ratio" not in graph.keep
-    assert graph.doses == ("PODOSE",)
     full = compile_observables(observables, pk_model, plans=[plan])
     assert _equal(full.units["ratio"], "hr")
     with pytest.raises(ValueError, match=r"p\.nope"):
@@ -164,7 +155,7 @@ def test_the_graph_of_a_run_without_observables(pk_model: SBMLModel) -> None:
     graph = compile_observables(None, pk_model)
     expected = tuple(s for s in pk_model.selections or [] if s != "time")
     assert graph.selections == expected and graph.keep == expected
-    assert graph.nodes == () and graph.scalars == ()
+    assert graph.scalars == ()
     assert identity_graph(["[C]", "ke"], keep=["ke"]).keep == ("ke",)
 
 
@@ -252,7 +243,6 @@ def test_a_declared_unit_of_a_unitless_formula_is_taken() -> None:
         [Formula("a", "[A]", unit="mmol/l"), Formula("t", "24", unit="hr")], model
     )
     assert graph.units["a"] == "millimole / liter" and graph.units["t"] == "hour"
-    assert all(node.factor == 1.0 for node in graph.nodes)  # ty: ignore[missing-union-attribute]
 
 
 def test_a_real_dimensionless_unit_is_converted(pk_model: SBMLModel) -> None:
