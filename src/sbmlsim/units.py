@@ -1073,7 +1073,10 @@ class Units:
             name = seconds
         else:
             if scale == 0:
-                name = symbol
+                # the factor of a dimensionless unit multiplies `dimensionless`,
+                # e.g. `0.0174532925199433*dimensionless` of a degree, and not
+                # nothing, which pint does not read
+                name = symbol or "dimensionless"
             elif scale in cls._prefixes and kind != "kilogram" and symbol:
                 name = f"{cls._prefixes[scale]}{symbol}"
             elif kind == "kilogram" and scale + 3 in cls._prefixes:
