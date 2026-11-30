@@ -211,8 +211,8 @@ class Regression:
         model: the model.
         context: the context of use.
         what: what got worse: `missing`, `verdict`, `verified`,
-            `uncertainty_robust`, the name of an acceptance rule or a column
-            of an extension.
+            `failed_checks`, `uncertainty_robust`, the name of an acceptance
+            rule or a column of an extension.
         baseline: the value of the baseline, as text.
         current: the current value, as text.
     """
@@ -247,6 +247,13 @@ def _worse(name: str, baseline: float, current: float, tolerance: float) -> bool
     return current < baseline - 100 * tolerance
 
 
+def _failed_checks(value: object) -> set[str]:
+    """Get the failed checks of a cell of a scorecard, empty for none or a missing value."""
+    if value is None or (isinstance(value, float) and math.isnan(value)):
+        return set()
+    return {check for check in str(value).split(",") if check}
+
+
 def _row(series: pd.Series) -> dict[str, object]:
     """Get a row of a scorecard as it is, a missing value of a TSV as an empty text."""
     return {
@@ -266,7 +273,9 @@ def compare(
     A context of the baseline which is missing is a regression, and so is a
     worse verdict (`VERDICT_RANK`), a verified context which is no longer
     verified, a context whose rules were robust over the parameter draws and
-    no longer are, the value of a rule of both which got worse by more than
+    no longer are, a check which fails and did not fail in the baseline
+    (`failed_checks`, also when the baseline was not verified already, e.g.
+    by a failed check which is retired now), the value of a rule of both which got worse by more than
     the tolerance (a percentage by `100 * tolerance` points, a GMFE by the
     share `tolerance`, an AFE by `tolerance` further from 1) and what every
     extension finds in its own columns (`EvidenceExtension.regressions`). A
@@ -317,6 +326,12 @@ def compare(
             regression("verdict", old.value, new.value)
         if scorecard_true(before["verified"]) and not scorecard_true(after["verified"]):
             regression("verified", "True", str(after["verified"]))
+        failing = _failed_checks(before.get("failed_checks"))
+        failed = _failed_checks(after.get("failed_checks"))
+        if failed - failing:
+            regression(
+                "failed_checks", ",".join(sorted(failing)), ",".join(sorted(failed))
+            )
         # a baseline of pkpdsim 0.18 or earlier has no uncertainty column
         if scorecard_true(before.get("uncertainty_robust")) and not scorecard_true(
             after.get("uncertainty_robust")

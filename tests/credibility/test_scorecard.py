@@ -175,6 +175,27 @@ def test_a_context_which_is_no_longer_verified() -> None:
     assert regression.what == "verified"
 
 
+def test_a_check_which_fails_newly() -> None:
+    """A newly failing check is a regression, also of a context which was not verified."""
+    row = dict.fromkeys(SCORECARD_COLUMNS, "") | {
+        "model": "a",
+        "context": "c",
+        "verdict": "supported",
+        "verified": "False",
+    }
+    baseline = pd.DataFrame([row | {"failed_checks": float("nan")}])
+    current = pd.DataFrame([row | {"failed_checks": "tolerances,setup"}])
+    (regression,) = compare(baseline, current)
+    assert (regression.what, regression.baseline, regression.current) == (
+        "failed_checks",
+        "",
+        "setup,tolerances",
+    )
+    # a check which fails no longer or fails in both is none
+    assert compare(current, baseline) == []
+    assert compare(current, current) == []
+
+
 def test_a_baseline_of_pkpdsim_0_19() -> None:
     """The columns of the extensions of a baseline of pkpdsim are no rules."""
     data = json.loads((DATA / "assessment-0.19.json").read_text(encoding="utf-8"))
@@ -221,11 +242,19 @@ def test_a_retired_check_is_no_regression(passed: bool) -> None:
     assert set(current["verified"]) == {True}
     assert "cross_simulator" not in ",".join(current["failed_checks"])
     assert compare(baseline, current) == []
-    # a check which is present in both and fails now is no retired one
-    failing = CredibilityAssessment.from_dict(_with_check(data, "rebuild", False))
-    if passed:
-        regressions = compare(baseline, scorecard({"credibility": failing}))
-        assert {r.what for r in regressions} == {"verified"}
+    # a check which is present in both and fails now is no retired one, also
+    # when the baseline was not verified already by the retired check
+    failing = CredibilityAssessment.from_dict(
+        _with_check(_with_check(data, "cross_simulator", None), "rebuild", False)
+    )
+    regressions = compare(baseline, scorecard({"credibility": failing}))
+    assert {r.what for r in regressions} == (
+        {"verified", "failed_checks"} if passed else {"failed_checks"}
+    )
+    changes = {
+        (r.baseline, r.current) for r in regressions if r.what == "failed_checks"
+    }
+    assert changes == {("" if passed else "cross_simulator", "rebuild")}
 
 
 def test_the_pooling_of_an_extension() -> None:
