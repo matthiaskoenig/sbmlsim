@@ -196,9 +196,25 @@ The workers report what they are doing to the progress display, so its rows are 
 A run can repeat the experiments over draws of the fitted parameters of the model. A parameter whose value comes from an adopted fit carries the distribution of its uncertainty in the SBML (the package distrib), which the factory of a [project](project.md) writes with `PROJECT.fit_records().parameter("k", unit=U.per_min)`. `Project.run_experiments(..., uncertainty=UncertaintySettings(draws=100, seed=1234, quantiles=(0.05, 0.95)))` draws these parameters of the default variant once, a Latin hypercube in the dimension `uncertainty` with the correlation of the parameters of every adopted fit, of its [Laplace posterior](uncertainty.md#the-posterior-of-a-fit) or else of its Fisher information (see [The uncertainty in the SBML](uncertainty.md#the-uncertainty-in-the-sbml)), and gives every experiment the draws as its setting `uncertainty`, an `UncertaintyRun` (`run_experiments(..., uncertainty=...)` and `ExperimentRunner(..., uncertainty=...)` take one directly). `SimulationExperiment.initialize` then runs every simulation as a scan over the draws, so an experiment needs no code of its own:
 
 - a parameter which a simulation, or a dimension of its scan, sets itself is not drawn, nor is one which its model does not have; a simulation without a drawn parameter runs once and keeps its curves,
-- a curve over the time, or over the values of a dimension of its scan, becomes the band of the quantiles with the median, in the name and the colour of the curve,
+- a curve over the time, or over the values of a dimension of its scan, becomes the band of the quantiles with the median, in the name, the colour and the order of the curve; the areas of the bands are drawn beneath every line of the plot, at the opacity `FigureSettings.band_alpha` (0.2) in the colour of the curve, which the `BandStyle` of the curve changes (see [Bands](plotting.md#bands)),
 - a curve over another variable (e.g. an effect over a concentration) has no common x across the draws: it draws the simulation with the fitted values (`<simulation>_fitted`) over a thin line of every draw,
 - the curves of the data stay.
+
+The bands of several doses with a shared baseline overlap there. A placebo with a black median over a light grey area, beneath the bands of the doses, is a style of its curve:
+
+```py
+from sbmlsim.plot import BandStyle
+
+plot.add_data(
+    task="task_placebo",
+    xid="time",
+    yid="[cl]",
+    label="placebo",
+    color="black",
+    band=BandStyle(fill="0.75", alpha=0.4),
+    order=-1,
+)
+```
 
 A figure an experiment draws itself (a `Chart` of `figures_mpl`) reads the draws from `self.uncertainty` and the dimension from `self.across()`, e.g. for `sbmlsim.result.scan.point_band`. The draws of the default variant run on every variant, so every variant must have the same fitted values and distributions: `sbmlsim.experiment.draws.check_fit_parameters(project)` lists the differences. In the run layer the draws are the field `uncertainty` of the kind [`simulate`](run.md#simulate-scan-sensitivity-and-uncertainty).
 

@@ -11,7 +11,15 @@ from pathlib import Path
 
 import pytest
 
-from scripts.docs_outputs import DOCS_DIR, PAGES, WALL_CLOCK, _clean, parse, run_page
+from scripts.docs_outputs import (
+    DOCS_DIR,
+    DURATION,
+    PAGES,
+    WALL_CLOCK,
+    _clean,
+    parse,
+    run_page,
+)
 
 #: the advice of a failure
 REGENERATE = "run `uv run python scripts/docs_outputs.py {page}`"
@@ -64,4 +72,24 @@ def test_the_wall_clock_time_of_a_run_is_no_output_of_a_page() -> None:
     pages = [(DOCS_DIR / page).read_text(encoding="utf-8") for page in PAGES]
     assert not [
         line for text in pages for line in text.splitlines() if WALL_CLOCK.match(line)
+    ]
+
+
+def test_the_durations_of_sbmlutils_are_cut_off() -> None:
+    """A validation and a written file of sbmlutils print how long they took."""
+    printed = (
+        "valid <SBMLDocument>  0.002 s\n"
+        "SBML written to uptake.xml  model 'uptake', 0.00 s\n"
+        "Flat SBML written to flat.xml  0.001 s\n"
+        "the dose 1.5 s"
+    )
+    assert _clean(printed, Path("/nowhere")) == (
+        "valid <SBMLDocument>\n"
+        "SBML written to uptake.xml  model 'uptake'\n"
+        "Flat SBML written to flat.xml\n"
+        "the dose 1.5 s"
+    )
+    pages = [(DOCS_DIR / page).read_text(encoding="utf-8") for page in PAGES]
+    assert not [
+        line for text in pages for line in text.splitlines() if DURATION.match(line)
     ]

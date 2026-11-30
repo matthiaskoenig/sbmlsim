@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from .plotting import (
     Axis,
     Band,
+    BandStyle,
     ColorType,
     Curve,
     Figure,
@@ -28,6 +29,7 @@ _CHART = ("Chart", "ChartAxis", "ChartPlot")
 __all__ = [
     "Axis",
     "Band",
+    "BandStyle",
     "Chart",
     "ChartAxis",
     "ChartPlot",

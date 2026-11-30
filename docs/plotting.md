@@ -69,7 +69,7 @@ A chart shows itself in a notebook, where its SVG is the last expression of a ce
 
 ## An experiment to plot
 
-The examples on this page plot an experiment on the HCTZ model: a 25 mg tablet next to the data of Patel et al. (1984), a scan over four doses, and 50 virtual patients whose dissolution and excretion rates vary by 30 % (a Latin hypercube, see [Sampling](sampling.md)). The experiment computes the plasma concentration `cp` and its PK parameters:
+The examples on this page plot an experiment on the HCTZ model: a 25 mg tablet next to the data of Patel et al. (1984), a scan over four doses, 50 virtual patients whose dissolution and excretion rates vary by 30 % (a Latin hypercube, see [Sampling](sampling.md)), and the plasma chloride `[cl]` after placebo, 25 and 100 mg in 50 patients whose chloride and response to HCTZ vary. The experiment computes the plasma concentration `cp` and its PK parameters:
 
 ```python
 from pathlib import Path
@@ -134,10 +134,23 @@ class Hctz(SimulationExperiment):
             model=self._models["hctz"],
             id="patient",
         )
+        arms = Dimension("arm", values={"PODOSE_hctz": Q([0, 25, 100], "mg")})
+        responders = sampling.lhs(
+            {
+                "cl_ref": sampling.LogNormal(cv=0.03),
+                "E50_hctz_nacl": sampling.LogNormal(cv=0.4),
+                "Emax_hctz_cl": sampling.LogNormal(cv=0.3),
+            },
+            50,
+            seed=1,
+            model=self._models["hctz"],
+            id="patient",
+        )
         return {
             "po25": oral_dose(),
             "doses": Scan(oral_dose(), [doses]),
             "patients": Scan(oral_dose(), [patients]),
+            "chloride": Scan(oral_dose(), [arms, responders]),
         }
 
     @override
@@ -153,6 +166,7 @@ class Hctz(SimulationExperiment):
             "task_po25": Task(model="hctz", simulation="po25"),
             "task_doses": Task(model="hctz", simulation="doses"),
             "task_patients": Task(model="hctz", simulation="patients"),
+            "task_chloride": Task(model="hctz", simulation="chloride"),
         }
 
     @override
@@ -163,6 +177,7 @@ class Hctz(SimulationExperiment):
             Data("cp", task="task_doses"),
             Data("pk.cmax", task="task_doses"),
             Data("cp", task="task_patients"),
+            Data("[cl]", task="task_chloride"),
         ]
         return {d.sid: d for d in data}
 
@@ -178,6 +193,7 @@ for task, res in experiment.results.items():
 task_po25 ScanResult(_point: 873; cp, Aurine_hctz)
 task_doses ScanResult(dose: 4, _point: 1009; cp, pk.cmax)
 task_patients ScanResult(patient: 50, _point: 911; cp)
+task_chloride ScanResult(arm: 3, patient: 50, _point: 1025; [cl])
 ```
 
 In a real project the figures are returned by the `figures()` method of the experiment, with `Figure(experiment=self, ...)`, and the runner writes them into the output folder (see [Simulation experiments](experiments.md)). While you design a figure it is quicker to draw it on an experiment that already ran: `figure_chart(experiment, figure)` from `sbmlsim.plot.resolve` returns a `Chart` of the renderer of sbmlsim-core, which a notebook shows. A figure drawn this way can only read data the run recorded, which is why the experiment lists the variables in `data()`.
@@ -305,7 +321,34 @@ fig_patients = figure_chart(experiment, bands)
 ![Output figure](images/outputs/plotting-05.svg)
 
 
-The default quantiles are 5 % and 95 %; `quantiles=(0.25, 0.75)` changes them and `median=False` leaves out the median. `over=` draws one band per point of one other dimension. A band takes `color=` and `alpha=`; without a colour it takes the next colour of the colour cycle. Bands are drawn below the curves.
+The default quantiles are 5 % and 95 %; `quantiles=(0.25, 0.75)` changes them and `median=False` leaves out the median. `over=` draws one band per point of one other dimension. A band takes `color=`, the colour of its median and its area; without a colour it takes the next colour of the colour cycle.
+
+The areas of a plot, of its bands and its shaded areas, are drawn beneath every line of it, the medians of the bands and the curves, so an area never covers a median or the data. The areas are drawn in the order of their bands and shaded areas, the one added first beneath the others; `order=` changes that order. Where the bands of several doses overlap, e.g. at a shared baseline, their areas add up: their opacity is `FigureSettings.band_alpha`, 0.2, low enough that the bands of four or five doses stay apart. `alpha=` sets the opacity of one band and `fill=` the colour of its area, so a placebo can have a black median over a light grey area, drawn beneath the bands of the doses:
+
+```python
+arms = Figure(experiment=experiment, sid="fig_chloride")
+plot = arms.create_plots(
+    xaxis=Axis("time", unit="hr"), yaxis=Axis("chloride", unit="mM")
+)[0]
+for k, (name, color) in enumerate(
+    [("placebo", "black"), ("25 mg", "tab:blue"), ("100 mg", "tab:red")]
+):
+    placebo = {"fill": "0.75", "alpha": 0.4} if k == 0 else {}
+    plot.band(
+        Data("time", task="task_chloride", sel={"arm": k}),
+        Data("[cl]", task="task_chloride", sel={"arm": k}),
+        across="patient",
+        name=name,
+        color=color,
+        **placebo,
+    )
+
+fig_chloride = figure_chart(experiment, arms)
+```
+
+![Output figure](images/outputs/plotting-06.svg)
+
+The bands an [uncertainty run](experiments.md#over-the-draws-of-the-fitted-parameters) makes of the curves of an experiment take the opacity and the fill of the `BandStyle` of their curve, `plot.add_data(..., band=BandStyle(fill="0.75", alpha=0.4))`, and the order of the curve.
 
 The quantiles are computed when the figure is drawn, so you need no summary of the result. Every simulation here has its own time points, the steps of the integrator, so the draws are first interpolated onto 500 time points, dense where the simulations stepped densely.
 
@@ -351,7 +394,7 @@ plot.curve(
 fig_style = figure_chart(experiment, fig)
 ```
 
-![Output figure](images/outputs/plotting-06.svg)
+![Output figure](images/outputs/plotting-07.svg)
 
 
 Colours are `ColorType` objects, made from matplotlib colour names or hex strings.
@@ -406,7 +449,7 @@ By default each plot has its legend inside, at the first location in matplotlib'
 fig_row = figure_chart(experiment, bands, settings={"legend_scope": "row"})
 ```
 
-![Output figure](images/outputs/plotting-08.svg)
+![Output figure](images/outputs/plotting-09.svg)
 
 
 The `legend` flag of a plot decides whether its entries go into the legend of the row.

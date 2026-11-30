@@ -20,8 +20,10 @@ change of a page or of what its code prints. The `documentation` workflow
 runs it before it builds the site, so the published pages are never stale.
 
 A line which prints the wall clock time of a run (`WALL_CLOCK`, the optimizer
-time of the summary of a fit) is left out of an output: it differs from run to
-run, so a page would change with every run of this script.
+time of the summary of a fit) is left out of an output, and the duration at
+the end of a line of sbmlutils (`DURATION`, a validation or a written SBML
+file) is cut off: they differ from run to run, so a page would change with
+every run of this script.
 
 A figure is a `sbmlsim.plot.Chart` which a name of the namespace holds, or
 which is the value of the last expression of a block, and which no block
@@ -216,12 +218,19 @@ def _execute(code: str, name: str, namespace: dict[str, object]) -> object:
 #: differs from run to run and is left out of the pages
 WALL_CLOCK: re.Pattern[str] = re.compile(r"^optimizer time\s+\d+(?:\.\d+)? s$")
 
+#: the duration which sbmlutils prints at the end of the line of a validation
+#: or of a written SBML file (`valid model.xml  0.002 s`, `SBML written to
+#: model.xml  model 'm', 0.00 s`), which differs from run to run and is cut off
+DURATION: re.Pattern[str] = re.compile(
+    r"^((?:valid|invalid|SBML written|Flat SBML written)\b.*?),?\s+\d+\.\d+ s$"
+)
+
 
 def _clean(stdout: str, workdir: Path) -> str:
     """Get the printed text without the working directory, wall clock times and blank edges."""
     text = stdout.replace(str(workdir.resolve()), ".").replace(str(workdir), ".")
     lines = [
-        line.rstrip()
+        DURATION.sub(r"\1", line.rstrip())
         for line in text.splitlines()
         if not WALL_CLOCK.match(line.rstrip())
     ]

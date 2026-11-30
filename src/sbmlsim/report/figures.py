@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
+from sbmlsim import parallel
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.engine import core_module
 
@@ -103,9 +104,13 @@ def save_figure(
     dpi = None if png_dpi == FIGURE_DPI else png_dpi
     if isinstance(dpi, str):
         raise ValueError(f"The resolution of a PNG is a number or '{FIGURE_DPI}'.")
-    written = [chart.save(path, dpi=dpi), chart.save(path.with_suffix(".json"))]
+    threads = parallel.png_threads()
+    written = [
+        chart.save(path, dpi=dpi, threads=threads),
+        chart.save(path.with_suffix(".json")),
+    ]
     if suffix != "png" and png_dpi is not None:
-        written.append(chart.save(path.with_suffix(".png"), dpi=dpi))
+        written.append(chart.save(path.with_suffix(".png"), dpi=dpi, threads=threads))
     return written
 
 

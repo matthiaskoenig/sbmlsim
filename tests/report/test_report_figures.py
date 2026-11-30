@@ -273,3 +273,43 @@ def test_the_spec_of_a_page_keeps_the_ends_of_the_x_axis() -> None:
     assert curve["y"][2:4] == y[2:4]
     assert curve["y"][1] == 2.22222
     assert spec["plots"][0]["elements"][0]["x"] == x
+
+
+class _Saved:
+    """A chart which records the threads of the files it saves."""
+
+    def __init__(self) -> None:
+        self.threads: list[Any] = []
+
+    def save(self, path: Path, dpi: Any = None, threads: Any = None) -> Path:
+        self.threads.append(threads)
+        return path
+
+
+def test_the_figures_are_drawn_on_the_png_threads_of_the_process(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A report and an experiment draw a PNG on `parallel.png_threads`."""
+    from sbmlsim import parallel
+    from sbmlsim.experiment import SimulationExperiment
+
+    monkeypatch.setattr(parallel, "png_threads", lambda: 3)
+    chart = _Saved()
+    save_figure(chart, tmp_path / "f.svg", png_dpi=100)  # ty: ignore[invalid-argument-type]
+    assert chart.threads == [3, None, 3]
+
+    class Experiment:
+        sid = "e"
+        _figure_path = SimulationExperiment._figure_path
+
+    chart = _Saved()
+    paths = SimulationExperiment._save_chart(
+        Experiment(),  # ty: ignore[invalid-argument-type]
+        tmp_path,
+        "fig",
+        chart,  # ty: ignore[invalid-argument-type]
+        ["svg", "png"],
+        None,
+    )
+    assert paths == [tmp_path / "e_fig.svg", tmp_path / "e_fig.png"]
+    assert chart.threads == [3, 3]

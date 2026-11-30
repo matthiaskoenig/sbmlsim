@@ -52,7 +52,7 @@ import libsbml
 
 from sbmlsim.data import Data
 from sbmlsim.distrib import check_band
-from sbmlsim.plot.plotting import Curve
+from sbmlsim.plot.plotting import BandStyle, Curve
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.task import Task
 
@@ -448,7 +448,10 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
     of a figure over the time of a task over the draws, or over the values of
     a dimension of its scan (e.g. an amount at a time over the scanned renal
     function), becomes the band of the quantiles of the draws with the
-    median, with the name and the colour of the curve. A curve whose x is
+    median, with the name, the colour and the order of the curve and the
+    opacity and the colour of the area of its `BandStyle` (`Curve.band`, the
+    defaults of a band without; the areas of the bands are drawn beneath
+    every line of the plot, see `sbmlsim.plot.plotting.Band`). A curve whose x is
     another variable of the task (e.g. an effect over a concentration) has no
     common x across the draws: it draws the simulation with the fitted
     values, which runs once next to the draws (`<simulation>_fitted`), over a
@@ -517,6 +520,7 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
                         f"'{sid}' draws a line per point of {list(curve.over)}; a "
                         f"band is drawn per point of one dimension."
                     )
+                style = curve.band or BandStyle()
                 plot.band(
                     x=curve.x,
                     y=curve.y,
@@ -525,8 +529,21 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
                     over=curve.over or None,
                     name=curve.name,
                     color=_curve_color(curve),
+                    fill=style.fill,
+                    alpha=style.alpha,
+                    order=curve.order,
                     yaxis_position=curve.yaxis_position,
                 )
+            # the orders of the lines of the draws below every other one, so
+            # the curve of the fitted values is drawn over its draws
+            orders = [
+                c.order
+                for c in (*curves, *plot.areas, *plot.bands)
+                if c.order is not None
+            ]
+            lowest = min(orders, default=0)
+            for k, line in enumerate(draw_curves):
+                line.order = lowest - len(draw_curves) + k
             plot.curves = draw_curves + curves
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import numbers
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, fields, replace
@@ -233,6 +234,57 @@ class Fill:
             "color": self.color,
             "second_color": self.second_color,
         }
+
+
+def _check_alpha(alpha: float | None, owner: str) -> float | None:
+    """Check an opacity, `None` or a number within `[0, 1]`.
+
+    Returns:
+        The opacity as a float, `None` for `None`.
+
+    Raises:
+        TypeError: for an opacity which is no number, e.g. a text or a bool.
+        ValueError: for an opacity outside of `[0, 1]`.
+    """
+    if alpha is None:
+        return None
+    if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real):
+        raise TypeError(
+            f"The alpha of {owner} is a number within [0, 1], not {alpha!r}."
+        )
+    value = float(alpha)
+    if not 0.0 <= value <= 1.0:
+        raise ValueError(f"The alpha of {owner} is within [0, 1], not {alpha!r}.")
+    return value
+
+
+@dataclass(frozen=True)
+class BandStyle:
+    """The style of the band of a curve, the opacity and the colour of its fill.
+
+    A curve carries it (`Curve(band=...)`, `Plot.add_data(band=...)`) for the
+    band a run over draws makes of it, see
+    `sbmlsim.experiment.draws.apply_uncertainty`, e.g. a light grey band of a
+    placebo under its black median: `BandStyle(fill="0.75", alpha=0.4)`.
+
+    Attributes:
+        alpha: the opacity of the fill within `[0, 1]`; `None` for
+            `FigureSettings.band_alpha`.
+        fill: the colour of the fill, a colour of matplotlib or hex; `None`
+            for the colour of the curve, which its median is drawn in.
+    """
+
+    alpha: float | None = None
+    fill: str | None = None
+
+    def __post_init__(self) -> None:
+        """Check the opacity.
+
+        Raises:
+            TypeError: for an opacity which is no number.
+            ValueError: for an opacity outside of `[0, 1]`.
+        """
+        object.__setattr__(self, "alpha", _check_alpha(self.alpha, "a band style"))
 
 
 class Style(BasePlotObject):
@@ -758,6 +810,7 @@ class Curve(AbstractCurve):
         style: Style | None = None,
         yaxis_position: YAxisPosition | None = None,
         over: str | Sequence[str] | None = None,
+        band: BandStyle | None = None,
         **kwargs: Any,
     ):
         """Initialize Curve.
@@ -775,6 +828,9 @@ class Curve(AbstractCurve):
             yaxis_position: position of the yaxis for the curve
             over: the dimensions of a scan with one line per point, see
                 `sbmlsim.plot.points`
+            band: the style of the band a run over draws makes of the curve,
+                see `sbmlsim.experiment.draws.apply_uncertainty`; `None` for
+                the defaults of a band
             **kwargs: matplotlib styling arguments, `label` sets the name
 
         Raises:
@@ -790,6 +846,7 @@ class Curve(AbstractCurve):
             yaxis_position=yaxis_position,
         )
         self.y: Data = y
+        self.band: BandStyle | None = band
 
         # set symmetrical
         self.xerr: Data | None = xerr
@@ -889,6 +946,7 @@ class Curve(AbstractCurve):
             "over": list(self.over),
             "yaxis_position": self.yaxis_position,
             "style": self.style,
+            "band": self.band,
             "order": self.order,
         }
 
@@ -985,6 +1043,11 @@ class Band(AbstractCurve):
     `NaN`, and the median, when the figure is drawn, see
     `sbmlsim.plot.points.band_lines`; `over` gives one band per point of
     other dimensions, in the colours of a curve over them.
+
+    The areas of the bands (and shaded areas) of a plot are drawn beneath
+    every line of it, the medians and the curves, in the order of the bands
+    (`order`, then the order they were added in), so a band added first lies
+    beneath the others; see `sbmlsim.plot.resolve.AREA_Z`.
     """
 
     def __init__(
@@ -998,9 +1061,10 @@ class Band(AbstractCurve):
         sid: str | None = None,
         name: str | None = None,
         color: str | None = None,
-        alpha: float = 0.3,
+        alpha: float | None = None,
         order: int | None = None,
         yaxis_position: YAxisPosition | None = None,
+        fill: str | None = None,
     ):
         """Initialize a band.
 
@@ -1013,16 +1077,21 @@ class Band(AbstractCurve):
             over: the dimensions with one band per point.
             sid: identifier of the band.
             name: label of the band, the name of y by default.
-            color: colour of the band; by default the colour of the colour
-                cycle at the position of the band among the bands of its plot
-                (`C0`, `C1`, ...).
-            alpha: opacity of the area.
+            color: colour of the band, of its median and, without `fill`, of
+                its area; by default the next colour of the renderer, see
+                `sbmlsim.plot.resolve`.
+            alpha: opacity of the area within `[0, 1]`; `None` for
+                `FigureSettings.band_alpha`.
             order: order of the band in the plot.
             yaxis_position: position of the y axis of the band.
+            fill: colour of the area, the colour of the band by default, e.g.
+                a light grey under a black median.
 
         Raises:
             ValueError: if the quantiles are not increasing within `[0, 1]`,
-                `across` is in `over`, or `over` names more than one dimension.
+                `across` is in `over`, `over` names more than one dimension,
+                or the alpha is outside of `[0, 1]`.
+            TypeError: if the alpha is no number.
         """
         super().__init__(
             sid=sid,
@@ -1051,7 +1120,8 @@ class Band(AbstractCurve):
                 f"A band is drawn per point of one dimension, not of {self.over}."
             )
         self.color: str | None = color
-        self.alpha: float = alpha
+        self.fill: str | None = fill
+        self.alpha: float | None = _check_alpha(alpha, f"the band '{label}'")
 
     def __repr__(self) -> str:
         """Get representation string."""
@@ -1072,6 +1142,7 @@ class Band(AbstractCurve):
             "median": self.median,
             "over": list(self.over),
             "color": self.color,
+            "fill": self.fill,
             "alpha": self.alpha,
             "yaxis_position": self.yaxis_position,
             "order": self.order,
@@ -1465,10 +1536,11 @@ class Plot(BasePlotObject):
         over: str | Sequence[str] | None = None,
         name: str | None = None,
         color: str | None = None,
-        alpha: float = 0.3,
+        alpha: float | None = None,
         yaxis_position: YAxisPosition | None = None,
         sid: str | None = None,
         order: int | None = None,
+        fill: str | None = None,
     ) -> Band:
         """Create a band of the median and the quantiles of y over `across` and add it.
 
@@ -1490,6 +1562,7 @@ class Plot(BasePlotObject):
             alpha=alpha,
             order=order,
             yaxis_position=yaxis_position,
+            fill=fill,
         )
         self.add_band(band)
         return band
@@ -1504,6 +1577,7 @@ class Plot(BasePlotObject):
         style: Style | None = None,
         yaxis_position: YAxisPosition | None = None,
         over: str | Sequence[str] | None = None,
+        band: BandStyle | None = None,
         **kwargs: Any,
     ) -> None:
         """Create curve and add to plot.
@@ -1517,6 +1591,7 @@ class Plot(BasePlotObject):
             style: style for curve
             yaxis_position: position of yaxis for this curve
             over: the dimensions of a scan with one line per point
+            band: the style of the band a run over draws makes of the curve
             **kwargs: matplotlib styling kwargs
         """
         curve = Curve(
@@ -1528,6 +1603,7 @@ class Plot(BasePlotObject):
             style=style,
             yaxis_position=yaxis_position,
             over=over,
+            band=band,
             **kwargs,
         )
         self.add_curve(curve)
@@ -1549,6 +1625,7 @@ class Plot(BasePlotObject):
         yaxis_position: YAxisPosition | None = None,
         sel: Mapping[str, Any] | None = None,
         over: str | Sequence[str] | None = None,
+        band: BandStyle | None = None,
         **kwargs: Any,
     ) -> None:
         """Add a data curve to the plot.
@@ -1573,7 +1650,10 @@ class Plot(BasePlotObject):
             sel: labels of the dimensions of a task, or column values of the
                 rows of a dataset, for every `Data` of the curve, see `Data`
             over: the dimensions of a scan with one line per point
-            **kwargs: matplotlib styling kwargs
+            band: the style of the band a run over draws makes of the curve
+                of a task, see `BandStyle`
+            **kwargs: matplotlib styling kwargs, `order` the order of the
+                curve in the plot
 
         Raises:
             ValueError: If the combination of arguments is not supported.
@@ -1676,6 +1756,7 @@ class Plot(BasePlotObject):
             style=style,
             yaxis_position=yaxis_position,
             over=over,
+            band=band,
             **kwargs,
         )
 
@@ -1736,6 +1817,9 @@ class SubPlot(BasePlotObject):
 #: plot or one per row of the grid
 LEGEND_SCOPES: tuple[str, ...] = ("plot", "row")
 
+#: the default opacity of the area of a band, `FigureSettings.band_alpha`
+BAND_ALPHA: float = 0.2
+
 
 @dataclass(frozen=True)
 class FigureSettings:
@@ -1785,6 +1869,10 @@ class FigureSettings:
             the grid, with the entries of the plots of the row, an entry
             which reads and looks the same once (#327). The `legend` of a
             plot decides whether its entries enter the legend of its row.
+        band_alpha: the opacity of the area of a band without an alpha of
+            its own (`Band.alpha`, `BandStyle.alpha`), within `[0, 1]`; low
+            enough that the bands of several doses which overlap, e.g. at a
+            shared baseline, stay apart.
     """
 
     fig_dpi: float = 72
@@ -1805,14 +1893,26 @@ class FigureSettings:
     legend_position: str = "inside"
     legend_loc: str = "best"
     legend_scope: str = "plot"
+    band_alpha: float = BAND_ALPHA
 
     def __post_init__(self) -> None:
         """Check the settings which take one of some values.
 
         Raises:
-            ValueError: if `legend_scope` is none of `LEGEND_SCOPES` or
-                `legend_loc` none of the locations of a legend.
+            TypeError: if `band_alpha` is no number, also `None`: a figure has
+                an opacity of its bands and leaves none to the renderer.
+            ValueError: if `legend_scope` is none of `LEGEND_SCOPES`,
+                `legend_loc` none of the locations of a legend or
+                `band_alpha` outside of `[0, 1]`.
         """
+        if self.band_alpha is None:
+            raise TypeError(
+                "The alpha of the bands of a figure is a number within [0, 1], "
+                "not None."
+            )
+        object.__setattr__(
+            self, "band_alpha", _check_alpha(self.band_alpha, "the bands of a figure")
+        )
         if self.legend_scope not in LEGEND_SCOPES:
             raise ValueError(
                 f"The legend_scope of a figure is one of {list(LEGEND_SCOPES)}, "
