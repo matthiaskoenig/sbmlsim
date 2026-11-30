@@ -33,6 +33,7 @@ from sbmlsim.model.tolerances import (
     AbsoluteTolerance,
     StateTolerance,
     state_tolerances,
+    tolerance_frame,
 )
 from sbmlsim.units import UnitRegistry
 
@@ -1107,36 +1108,10 @@ class RoadrunnerSBMLModel(SBMLModel):
         """Get the absolute tolerance of every state.
 
         Returns:
-            A row per state with `sid`, `kind`, `compartment` (the compartment
-            of a species, amount and concentration, empty for another state),
-            `volume` (the reference volume of a concentration species, which
-            scales its tolerance, empty for another state),
-            `absolute_tolerance` and `scale` (the scale of a tolerance
-            relative to it, see `AbsoluteTolerance.relative`, empty for the
-            tolerance of a kind or an override).
+            The table of `sbmlsim.model.tolerances.tolerance_frame`, a row per
+            state.
         """
-        compartments = self.symbols.species_compartment
-        return pd.DataFrame(
-            [
-                {
-                    "sid": s.sid,
-                    "kind": s.kind.value,
-                    "compartment": compartments.get(s.sid, s.compartment),
-                    "volume": s.volume,
-                    "absolute_tolerance": s.absolute_tolerance,
-                    "scale": np.nan if s.scale is None else s.scale,
-                }
-                for s in self._state_tolerances
-            ],
-            columns=[
-                "sid",
-                "kind",
-                "compartment",
-                "volume",
-                "absolute_tolerance",
-                "scale",
-            ],
-        )
+        return tolerance_frame(self._state_tolerances, self.symbols)
 
     @staticmethod
     def parameter_df(r: roadrunner.RoadRunner) -> pd.DataFrame:
