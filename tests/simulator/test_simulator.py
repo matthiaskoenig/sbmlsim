@@ -14,7 +14,6 @@ import pytest
 
 from sbmlsim import Q
 from sbmlsim.model import AbstractModel, SBMLModel
-from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.result import ScanResult, TimecourseResult
 from sbmlsim.result.scan import MAX_ERRORS
@@ -41,8 +40,8 @@ SEL = ["time", "[A]", "[B]", "X", "k1"]
 
 
 @pytest.fixture
-def model() -> CoreSBMLModel:
-    model = CoreSBMLModel(source=sbml())
+def model() -> SBMLModel:
+    model = SBMLModel(source=sbml())
     model.set_selections(SEL)
     return model
 
@@ -71,7 +70,7 @@ def _assert_units(res: ScanResult) -> None:
 
 
 def test_the_selections_of_a_model() -> None:
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     assert model.selections is not None
     every = list(model.selections)
     model.set_selections(["time", "X"])
@@ -84,7 +83,7 @@ def test_the_selections_of_a_model() -> None:
     "selections", [["[A]", "time", "X"], ["[A]", "X", "time"], ["time", "[A]", "X"]]
 )
 def test_the_time_is_selected_once(
-    model: CoreSBMLModel,
+    model: SBMLModel,
     selections: list[str],
 ) -> None:
     """The time is the first column of a run, wherever the model selects it.
@@ -99,7 +98,7 @@ def test_the_time_is_selected_once(
 
 @pytest.mark.parametrize("steps", [2, None])
 def test_a_model_which_selects_only_the_time(
-    simulator: Simulator, model: CoreSBMLModel, steps: int | None
+    simulator: Simulator, model: SBMLModel, steps: int | None
 ) -> None:
     model.set_selections(["time"])
     res = simulator.run(model, Simulation(end=1, steps=steps))
@@ -110,14 +109,14 @@ def test_a_model_which_selects_only_the_time(
         np.testing.assert_array_equal(res["time"].values, [0.0, 0.5, 1.0])
 
 
-def test_simulate_is_one_timecourse(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_simulate_is_one_timecourse(simulator: Simulator, model: SBMLModel) -> None:
     result = simulator.simulate(model, Simulation(end=1, steps=2))
     assert isinstance(result, TimecourseResult)
     assert result.columns == tuple(SEL)
 
 
 def test_a_simulation_is_a_scan_without_dimensions(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     res = simulator.run(model, Simulation(end=1, steps=10))
     assert isinstance(res, ScanResult)
@@ -135,7 +134,7 @@ def test_a_simulation_is_a_scan_without_dimensions(
 
 
 def test_the_steps_of_the_integrator_are_ragged(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     res = simulator.run(model, Simulation(end=1))
     assert res.ragged
@@ -144,7 +143,7 @@ def test_the_steps_of_the_integrator_are_ragged(
     np.testing.assert_allclose(res["[A]"].values, expected["[A]"], rtol=1e-12)
 
 
-def test_a_dimension_of_values(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_a_dimension_of_values(simulator: Simulator, model: SBMLModel) -> None:
     scan = Scan(
         Simulation(end=1, steps=10), [Dimension("d", values={"b0": [0.0, 2.0]})]
     )
@@ -167,7 +166,7 @@ def test_a_dimension_of_values(simulator: Simulator, model: CoreSBMLModel) -> No
 
 
 def test_a_quantity_is_a_coordinate_in_its_unit() -> None:
-    minutes = CoreSBMLModel(source=sbml_minutes())
+    minutes = SBMLModel(source=sbml_minutes())
     minutes.set_selections(["time", "X"])
     scan = Scan(
         Simulation(end=1, steps=2),
@@ -181,7 +180,7 @@ def test_a_quantity_is_a_coordinate_in_its_unit() -> None:
     np.testing.assert_allclose(res["X"].values[:, 0], [6000.0, 12000.0])
 
 
-def test_a_change_at_a_time(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_a_change_at_a_time(simulator: Simulator, model: SBMLModel) -> None:
     scan = Scan(
         Simulation(end=2, steps=4), [Dimension("d", values={"k1": [0.1, 3.0]}, at=1.0)]
     )
@@ -194,7 +193,7 @@ def test_a_change_at_a_time(simulator: Simulator, model: CoreSBMLModel) -> None:
 
 
 def test_a_change_at_a_time_wins_over_a_value(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     scan = Scan(
         Simulation(end=2, steps=4),
@@ -219,7 +218,7 @@ def test_a_change_at_a_time_wins_over_a_value(
     assert res["k2"].dims == ("a",)
 
 
-def test_the_points_are_in_c_order(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_the_points_are_in_c_order(simulator: Simulator, model: SBMLModel) -> None:
     scan = Scan(
         Simulation(end=1, steps=2),
         [
@@ -236,7 +235,7 @@ def test_the_points_are_in_c_order(simulator: Simulator, model: CoreSBMLModel) -
     assert res["k2"].values.tolist() == [0.1, 0.2, 0.3]
 
 
-def test_a_dimension_of_simulations(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_a_dimension_of_simulations(simulator: Simulator, model: SBMLModel) -> None:
     simulations = {
         "short": Simulation(end=1, steps=2),
         "long": Simulation(end=2, steps=4),
@@ -253,7 +252,7 @@ def test_a_dimension_of_simulations(simulator: Simulator, model: CoreSBMLModel) 
 
 
 def test_simulations_with_one_output_share_a_grid(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     simulations = {
         "a": Simulation(end=1, steps=2),
@@ -267,7 +266,7 @@ def test_simulations_with_one_output_share_a_grid(
 
 
 def test_a_dimension_of_models(
-    simulator: Simulator, model: CoreSBMLModel, tmp_path: Path
+    simulator: Simulator, model: SBMLModel, tmp_path: Path
 ) -> None:
     slow = tmp_path / "slow.xml"
     slow.write_text(sbml(PROBE.replace("k1 = 0.8", "k1 = 0.1")), encoding="utf-8")
@@ -319,9 +318,9 @@ def test_the_changes_of_the_models_of_a_dimension_with_a_presimulation() -> None
 
 
 def test_every_model_of_a_dimension_has_its_own_tolerances(
-    model: CoreSBMLModel,
+    model: SBMLModel,
 ) -> None:
-    big = CoreSBMLModel(source=sbml(PROBE.replace("C = 2", "C = 4")))
+    big = SBMLModel(source=sbml(PROBE.replace("C = 2", "C = 4")))
     big.set_selections(SEL)
     tolerance = AbsoluteTolerance(amount=1e-9, concentration=1e-8, other=1e-7)
     simulator = Simulator(n_workers=1, absolute_tolerance=tolerance)
@@ -337,9 +336,9 @@ def test_every_model_of_a_dimension_has_its_own_tolerances(
 
 
 def test_a_model_without_a_selection_is_an_error(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     scan = Scan(
         Simulation(end=1, steps=2),
         [Dimension("model", models={"probe": model, "blowup": blowup})],
@@ -352,9 +351,9 @@ def test_a_model_without_a_selection_is_an_error(
 
 
 def test_models_with_other_units_are_an_error(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
-    minutes = CoreSBMLModel(source=sbml_minutes())
+    minutes = SBMLModel(source=sbml_minutes())
     scan = Scan(
         Simulation(end=1, steps=2),
         [Dimension("model", models={"seconds": model, "minutes": minutes})],
@@ -364,7 +363,7 @@ def test_models_with_other_units_are_an_error(
 
 
 def test_a_target_which_is_no_symbol_is_an_error(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     scan = Scan(
         Simulation(end=1, steps=2), [Dimension("d", values={"nope": [1.0, 2.0]})]
@@ -373,7 +372,7 @@ def test_a_target_which_is_no_symbol_is_an_error(
     with pytest.raises(ValueError, match=r"'d' does not fit the model: .*'nope'"):
         simulator.run(model, scan)
     # every model of a dimension of models has the targets
-    other = CoreSBMLModel(source=sbml(PROBE.replace("k2", "k3")))
+    other = SBMLModel(source=sbml(PROBE.replace("k2", "k3")))
     other.set_selections(SEL)
     scan = Scan(
         Simulation(end=1, steps=2),
@@ -386,7 +385,7 @@ def test_a_target_which_is_no_symbol_is_an_error(
         simulator.run(None, scan)
 
 
-def test_a_grid_of_times(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_a_grid_of_times(simulator: Simulator, model: SBMLModel) -> None:
     simulation = Simulation(end=2, changes=[Change(1.0, {"[A]": 5.0})])
     res = simulator.run(model, simulation, time=[0.0, 0.5, 1.0, 3.0])
     assert res["[A]"].dims == ("time",)
@@ -397,7 +396,7 @@ def test_a_grid_of_times(simulator: Simulator, model: CoreSBMLModel) -> None:
 
 
 def test_a_grid_time_before_the_start_is_nan(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     res = simulator.run(model, Simulation(start=0.5, end=2), time=[0.0, 0.5, 1.0])
     values = res["[A]"].values
@@ -406,7 +405,7 @@ def test_a_grid_time_before_the_start_is_nan(
 
 
 def test_a_grid_of_times_with_a_unit() -> None:
-    minutes = CoreSBMLModel(source=sbml_minutes())
+    minutes = SBMLModel(source=sbml_minutes())
     res = Simulator(n_workers=1).run(minutes, Simulation(end=2), time=Q([0, 60], "s"))
     assert res["time"].values.tolist() == [0.0, 1.0]
 
@@ -415,11 +414,11 @@ def test_a_grid_of_times_with_a_unit_needs_a_time_unit(simulator: Simulator) -> 
     """A model whose time is dimensionless takes the grid as numbers."""
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml())
     doc.getModel().setTimeUnits("dimensionless")
-    model = CoreSBMLModel(source=libsbml.writeSBMLToString(doc))
+    model = SBMLModel(source=libsbml.writeSBMLToString(doc))
     assert model.uinfo.get("time") == "dimensionless"
     with pytest.raises(ValueError, match=r"has no unit of time.*numbers"):
         simulator.run(model, Simulation(end=1), time=Q([0, 1], "s"))
-    minutes = CoreSBMLModel(source=sbml_minutes())
+    minutes = SBMLModel(source=sbml_minutes())
     with pytest.raises(ValueError, match=r"'milligram'.*'min'"):
         simulator.run(minutes, Simulation(end=1), time=Q([0, 1], "mg"))
     res = simulator.run(model, Simulation(end=1, steps=2))
@@ -432,7 +431,7 @@ def test_a_scan_whose_points_all_failed_is_interpolated_and_summarized(
     simulator: Simulator, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """A ragged scan without a time point gives NaN on a grid."""
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     scan = Scan(Simulation(end=1), [Dimension("rate", values={"k": [2.0, 3.0]})])
     try:
         res = simulator.run(blowup, scan, on_error="flag")
@@ -450,7 +449,7 @@ def test_a_scan_whose_points_all_failed_is_interpolated_and_summarized(
 
 
 def test_a_summary_has_the_unit_of_every_variable_and_coordinate(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     scan = Scan(Simulation(end=1, steps=2), [Dimension("d", values={"k1": [0.1, 0.2]})])
     res = simulator.run(model, scan)
@@ -462,7 +461,7 @@ def test_a_summary_has_the_unit_of_every_variable_and_coordinate(
 
 
 def test_an_empty_grid_of_times_is_an_error(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     with pytest.raises(ValueError, match="empty"):
         simulator.run(model, Simulation(end=1), time=[])
@@ -471,7 +470,7 @@ def test_an_empty_grid_of_times_is_an_error(
 def test_a_failed_point_raises_with_its_labels_and_values(
     simulator: Simulator, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     scan = Scan(
         Simulation(end=1, steps=4), [Dimension("rate", values={"k": [0.1, 2.0]})]
     )
@@ -487,7 +486,7 @@ def test_a_failed_point_raises_with_its_labels_and_values(
 def test_a_failed_simulation_raises(
     simulator: Simulator, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     try:
         with pytest.raises(ScanError, match="The simulation failed: RuntimeError"):
             simulator.run(
@@ -519,7 +518,7 @@ def _failing_scan() -> Scan:
 def test_the_first_failed_point_in_scan_order_raises(
     simulator: Simulator, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     try:
         with pytest.raises(ScanError, match=r"The point rate=1, k=2\.0, sim=b of"):
             simulator.run(blowup, _failing_scan())
@@ -532,7 +531,7 @@ def test_a_failed_point_is_flagged(
     caplog: pytest.LogCaptureFixture,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     scan = Scan(
         Simulation(end=1, steps=4), [Dimension("rate", values={"k": [0.1, 2.0, 0.2]})]
     )
@@ -558,7 +557,7 @@ def test_a_failed_point_is_flagged(
 def test_the_errors_are_in_scan_order(
     simulator: Simulator, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     try:
         res = simulator.run(blowup, _failing_scan(), on_error="flag")
     finally:
@@ -576,7 +575,7 @@ def test_the_errors_are_capped(
     caplog: pytest.LogCaptureFixture,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     k = [0.1] + [2.0] * (MAX_ERRORS + 2)
     scan = Scan(Simulation(end=1, steps=4), [Dimension("rate", values={"k": k})])
     try:
@@ -593,7 +592,7 @@ def test_the_errors_are_capped(
 def test_a_selection_which_the_result_reserves_is_an_error(
     simulator: Simulator,
 ) -> None:
-    model = CoreSBMLModel(source=sbml(PROBE.replace("f = 2", "f = 2; status = 1")))
+    model = SBMLModel(source=sbml(PROBE.replace("f = 2", "f = 2; status = 1")))
     with pytest.raises(ValueError, match=r"\['status'\]"):
         simulator.run(model, Simulation(end=1, steps=2), on_error="flag")
     model.set_selections(["time", "[A]", "status"])
@@ -605,7 +604,7 @@ def test_a_failing_point_prints_no_messages_of_sundials(
     capfd: pytest.CaptureFixture[str],
 ) -> None:
     """The messages of SUNDIALS follow the log level of roadrunner (2.11)."""
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     scan = Scan(Simulation(end=1, steps=4), [Dimension("rate", values={"k": [2.0]})])
     _c_output(capfd)
     res = Simulator(n_workers=1).run(blowup, scan, on_error="flag")
@@ -617,7 +616,7 @@ def test_a_failing_point_prints_no_messages_of_sundials(
 
 
 def test_the_objects_of_the_user_are_not_changed(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     simulation = Simulation(
         end=1, steps=2, preinit_changes={"a0": 2.0}, changes=[Change(0.5, {"k1": 0.1})]
@@ -632,7 +631,7 @@ def test_the_objects_of_the_user_are_not_changed(
 
 
 def test_a_dimension_named_as_a_selection_is_an_error(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     with pytest.raises(ValueError, match=r"\['X'\]"):
         simulator.run(
@@ -643,7 +642,7 @@ def test_a_dimension_named_as_a_selection_is_an_error(
 def test_a_scanned_selection_is_a_variable_and_no_coordinate(
     simulator: Simulator,
 ) -> None:
-    model = CoreSBMLModel(source=sbml())  # every entity is selected
+    model = SBMLModel(source=sbml())  # every entity is selected
     scan = Scan(Simulation(end=1, steps=2), [Dimension("d", values={"k1": [0.5, 1.0]})])
     res = simulator.run(model, scan)
     assert res["k1"].dims == ("d", "time")
@@ -652,7 +651,7 @@ def test_a_scanned_selection_is_a_variable_and_no_coordinate(
 
 
 def test_ragged_chunks_are_padded_to_the_longest(
-    simulator: Simulator, model: CoreSBMLModel, monkeypatch: pytest.MonkeyPatch
+    simulator: Simulator, model: SBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A ragged result is padded to its longest point.
 
@@ -691,7 +690,7 @@ def test_the_changes_of_a_model_are_defaults(
 
 
 def test_a_result_is_written_and_read(
-    simulator: Simulator, model: CoreSBMLModel, tmp_path: Path
+    simulator: Simulator, model: SBMLModel, tmp_path: Path
 ) -> None:
     scan = Scan(
         Simulation(end=1, steps=2), [Dimension("dose", values={"b0": [1.0, 2.0]})]
@@ -703,7 +702,7 @@ def test_a_result_is_written_and_read(
     assert again.ds.attrs == res.ds.attrs
 
 
-def test_the_integrator_settings_reach_the_model(model: CoreSBMLModel) -> None:
+def test_the_integrator_settings_reach_the_model(model: SBMLModel) -> None:
     tolerance = AbsoluteTolerance(ids={"A": 1e-14})
     simulator = Simulator(
         n_workers=1, absolute_tolerance=tolerance, relative_tolerance=1e-8
@@ -713,12 +712,12 @@ def test_the_integrator_settings_reach_the_model(model: CoreSBMLModel) -> None:
     assert model.request_settings()["relative_tolerance"] == 1e-8
 
 
-def test_an_unknown_setting_is_an_error(model: CoreSBMLModel) -> None:
+def test_an_unknown_setting_is_an_error(model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="no settings"):
         Simulator(n_workers=1, nope=1.0).run(model, Simulation(end=1))
 
 
-def test_the_arguments_are_checked(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_the_arguments_are_checked(simulator: Simulator, model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="at least 1, not 0"):
         Simulator(n_workers=0)
     with pytest.raises(ValueError, match="'raise' or 'flag'"):
@@ -731,7 +730,7 @@ def test_the_arguments_are_checked(simulator: Simulator, model: CoreSBMLModel) -
 
 
 def test_the_roadrunner_instance_follows_a_derived_model(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     """A model which is derived for a pre-initialization change is the one run."""
     tolerances = _vector(model)
@@ -747,7 +746,7 @@ def test_the_roadrunner_instance_follows_a_derived_model(
 
 def _vector(model: SBMLModel) -> dict[str, float]:
     """Get the absolute tolerances which CVODE uses by the id of its state."""
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     tolerance = model.request_settings()["absolute_tolerance"]
     assert isinstance(tolerance, dict)
     return dict(
@@ -768,7 +767,7 @@ def test_integrator_settings_are_passed_on_and_kept(tmp_path: Path) -> None:
     # a new model, as for every task of an experiment; its requests carry the
     # settings of the integrator
     model = simulator.load(path)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     settings = model.request_settings()
     assert settings["initial_time_step"] == pytest.approx(1e-9)
     assert settings["maximum_num_steps"] == 1234
@@ -789,7 +788,7 @@ def test_the_tolerance_of_every_state_reaches_cvode(tmp_path: Path) -> None:
     assert _vector(model) == pytest.approx(expected, rel=1e-12, abs=0)
     model = simulator.load(path)
     assert _vector(model) == pytest.approx(expected, rel=1e-12, abs=0)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     table = model.tolerances()
     assert list(table["sid"]) == model.state_ids()
     assert dict(zip(table["sid"], table["absolute_tolerance"], strict=True)) == (
@@ -803,7 +802,7 @@ def test_the_tolerances_name_the_compartment_of_every_species(tmp_path: Path) ->
     path = tmp_path / "tolerances.xml"
     path.write_text(sbml(TOLERANCE_PROBE), encoding="utf-8")
     model = Simulator(n_workers=1).load(path)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     table = model.tolerances().set_index("sid")
 
     assert table.loc["X", "kind"] == "amount"
@@ -879,7 +878,7 @@ def test_the_tolerances_are_the_ones_of_the_model_as_loaded(volume: str) -> None
     assignment or an assignment rule from the current parameters, i.e. from
     the pre-initialization of the simulation before.
     """
-    model = CoreSBMLModel(source=sbml(VOLUME.replace("C = 2*f", volume)))
+    model = SBMLModel(source=sbml(VOLUME.replace("C = 2*f", volume)))
     simulator = Simulator(n_workers=1, absolute_tolerance=1e-6)
     simulator.load(model)
     loaded = _vector(model)
@@ -900,7 +899,7 @@ def test_a_simulation_does_not_depend_on_the_one_before_it() -> None:
     other = Simulation(end=10, steps=20, preinit_changes={"f": 100.0})
 
     def last(*simulations: Simulation) -> np.ndarray:
-        model = CoreSBMLModel(source=sbml(VOLUME))
+        model = SBMLModel(source=sbml(VOLUME))
         model.set_selections(["time", "[A]"])
         simulator = Simulator(
             n_workers=1, absolute_tolerance=1e-6, relative_tolerance=1e-6
@@ -925,7 +924,7 @@ def test_a_simulation_does_not_depend_on_the_body_weight_before_it() -> None:
     other = Simulation(end=10, steps=20, preinit_changes={"BW": OTHER_BODY_WEIGHT})
 
     def last(*simulations: Simulation) -> np.ndarray:
-        model = CoreSBMLModel(source=sbml(VOLUME_OF_A_RULE))
+        model = SBMLModel(source=sbml(VOLUME_OF_A_RULE))
         model.set_selections(["time", "S", "[S]"])
         simulator = Simulator(n_workers=1)
         results = [simulator.run(model, s) for s in simulations]
@@ -948,7 +947,7 @@ def test_a_point_of_a_scan_is_the_point_alone() -> None:
     simulation = Simulation(end=10, steps=20)
 
     def run(values: list[float]) -> np.ndarray:
-        model = CoreSBMLModel(source=sbml(VOLUME_OF_A_RULE))
+        model = SBMLModel(source=sbml(VOLUME_OF_A_RULE))
         model.set_selections(["time", "S"])
         scan = Scan(simulation, [Dimension("bw", values={"BW": values})])
         return np.asarray(Simulator(n_workers=1).run(model, scan)["S"].values)
@@ -972,7 +971,7 @@ def test_a_point_does_not_depend_on_the_volume_of_a_rule_before_it(
     simulation = Simulation(end=10, steps=20)
 
     def run(values: list[float]) -> np.ndarray:
-        model = CoreSBMLModel(source=sbml(VOLUME_OF_THE_REST))
+        model = SBMLModel(source=sbml(VOLUME_OF_THE_REST))
         model.set_selections(["time", "S", "[S]"])
         scan = Scan(simulation, [Dimension("d", values={"FVpa": values})])
         result = Simulator(n_workers=1).run(model, scan)
@@ -984,8 +983,8 @@ def test_a_point_does_not_depend_on_the_volume_of_a_rule_before_it(
 def _piecewise_switch(alive: bool, source: str | Path) -> np.ndarray:
     """Get the simulation of `PIECEWISE_SWITCH`, with another instance alive or alone."""
     gc.collect()
-    other = CoreSBMLModel(source=source) if alive else None
-    model = CoreSBMLModel(source=source)
+    other = SBMLModel(source=source) if alive else None
+    model = SBMLModel(source=source)
     model.set_selections(["time", "A"])
     result = Simulator(n_workers=1).run(model, Simulation(end=10, steps=20))
     del other
@@ -1020,8 +1019,8 @@ def test_a_serial_run_is_a_pool_run_with_another_instance_alive() -> None:
     The model of the serial run is loaded while another instance is alive,
     as the model of every experiment after the first one of a run.
     """
-    other = CoreSBMLModel(source=sbml(PIECEWISE_SWITCH))
-    model = CoreSBMLModel(source=sbml(PIECEWISE_SWITCH))
+    other = SBMLModel(source=sbml(PIECEWISE_SWITCH))
+    model = SBMLModel(source=sbml(PIECEWISE_SWITCH))
     del other
     model.set_selections(["time", "A"])
     scan = Scan(
@@ -1047,7 +1046,7 @@ def test_a_failed_point_leaves_nothing_to_the_points_after_it() -> None:
     selections = ["V", "BW", "F", "[F]", "[R]", "N", "k"]
 
     def run(points: list[tuple[float, float]]) -> ScanResult:
-        model = CoreSBMLModel(source=sbml(SPECIES_KINDS))
+        model = SBMLModel(source=sbml(SPECIES_KINDS))
         model.set_selections(["time", *selections])
         values = {"V": [v for v, _ in points], "BW": [bw for _, bw in points]}
         scan = Scan(simulation, [Dimension("p", values=values)])
@@ -1064,8 +1063,8 @@ def test_a_failed_point_leaves_nothing_to_the_points_after_it() -> None:
             )
 
 
-def _events_at_t0() -> CoreSBMLModel:
-    model = CoreSBMLModel(source=sbml(EVENTS_AT_T0))
+def _events_at_t0() -> SBMLModel:
+    model = SBMLModel(source=sbml(EVENTS_AT_T0))
     model.set_selections(["time", "P1"])
     return model
 
@@ -1107,7 +1106,6 @@ def test_an_initialization_between_two_simulations_leaves_no_pending_event() -> 
     failing = Simulation(end=10, steps=10, preinit_changes={"P1": "1 / (P1 - 1.5)"})
     between = {
         "references": lambda model: references(model, ["P1"]),
-        "initialize": lambda model: model.initialize([]),
         "a failed initialization": lambda model: simulator.simulate(model, failing),
     }
     for name, initialization in between.items():
@@ -1119,8 +1117,8 @@ def test_an_initialization_between_two_simulations_leaves_no_pending_event() -> 
         np.testing.assert_array_equal(repeated, alone, err_msg=name)
 
 
-def _delayed_event_rule() -> CoreSBMLModel:
-    model = CoreSBMLModel(source=sbml(DELAYED_EVENT_RULE))
+def _delayed_event_rule() -> SBMLModel:
+    model = SBMLModel(source=sbml(DELAYED_EVENT_RULE))
     model.set_selections(["time", "A", "[R]"])
     return model
 
@@ -1173,7 +1171,7 @@ def test_a_scan_resizes_the_compartment_of_a_species_of_an_assignment_rule() -> 
     set (#300). The points and a simulation after them run on one loaded
     model, `[F]` decays as `2 exp(-k t / V)`.
     """
-    model = CoreSBMLModel(source=sbml(SPECIES_KINDS))
+    model = SBMLModel(source=sbml(SPECIES_KINDS))
     model.set_selections(["time", "V", "[F]", "[R]"])
     simulator = Simulator(
         n_workers=1, absolute_tolerance=1e-10, relative_tolerance=1e-10
@@ -1201,22 +1199,22 @@ def test_a_compartment_without_a_volume_does_not_set_the_tolerances_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An undefined initial volume, `NaN`, is the same volume at every run."""
-    from sbmlsim.model import model_core
+    from sbmlsim.model import model_sbml
 
     calls: list[object] = []
-    state_tolerances = model_core.state_tolerances
+    state_tolerances = model_sbml.state_tolerances
 
     def spy(*args: Any, **kwargs: Any) -> Any:
         calls.append(args)
         return state_tolerances(*args, **kwargs)
 
-    monkeypatch.setattr(model_core, "state_tolerances", spy)
+    monkeypatch.setattr(model_sbml, "state_tolerances", spy)
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(
         sbml(VOLUME.replace("compartment C", "compartment C, U"))
     )
     # a membrane of sbmlutils has the size NaN
     doc.getModel().getCompartment("U").setSize(float("nan"))
-    model = CoreSBMLModel(source=libsbml.writeSBMLToString(doc))
+    model = SBMLModel(source=libsbml.writeSBMLToString(doc))
     assert np.isnan(model.loaded_value("U"))
     simulator = Simulator(n_workers=1)
     simulation = Simulation(end=1, steps=2)
@@ -1229,7 +1227,7 @@ def test_a_compartment_without_a_volume_does_not_set_the_tolerances_again(
 
 def test_near_identical_output_times_simulate_once() -> None:
     """Times which collapse in the local time of a segment are merged (#261)."""
-    minutes = CoreSBMLModel(source=sbml_minutes())
+    minutes = SBMLModel(source=sbml_minutes())
     minutes.set_selections(["time", "X"])
     sim = Simulation(
         start=-1000.0,
@@ -1342,7 +1340,7 @@ def test_a_chunk_whose_points_all_failed_writes_the_rows_of_the_run(
     of the run: the destination carries them, so the chunk writes `NaN` over
     the points it owns instead of a block of the wrong shape.
     """
-    blowup = CoreSBMLModel(source=sbml(BLOWUP))
+    blowup = SBMLModel(source=sbml(BLOWUP))
     scan = Scan(
         Simulation(end=1, steps=4), [Dimension("rate", values={"k": [2.0, 2.0]})]
     )

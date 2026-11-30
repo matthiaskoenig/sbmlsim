@@ -7,8 +7,8 @@ again. A relative distribution is centred on it, and a local design varies
 around it.
 
 The references are computed by the engine core (`sbmlsim_core.scan.references`,
-the contract `references/1`) whatever the engine of the model, so the draws of
-a design are the same for every engine, in python and in the browser.
+the contract `references/1`), so the draws of a design are the same in python
+and in the browser.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
-from sbmlsim.model.model_core import CoreSBMLModel, compiled_model
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling.distributions import Number
@@ -37,8 +36,7 @@ ZERO: float = 1e-8
 def _loaded(model: ModelLike) -> SBMLModel:
     """Get a loaded model, which the references read the SBML and the units of.
 
-    A loaded model of any engine is used as it is; a description or a source
-    is loaded in the engine core (`sbmlsim.model.model_sbml.load_model`).
+    A loaded model is used as it is; a description or a source is loaded (`sbmlsim.model.model_sbml.load_model`).
     """
     if isinstance(model, SBMLModel):
         return model
@@ -46,15 +44,8 @@ def _loaded(model: ModelLike) -> SBMLModel:
 
 
 def _engine_model(model: SBMLModel) -> Any:
-    """Get the model of the engine core of a loaded model, the `LoadedModel` of the bindings.
-
-    A model of the engine core has it; the SBML of a model of another engine,
-    with its added parameters (`SBMLModel.engine_sbml`), is compiled once per
-    process, without the optimizer, since the references simulate no time.
-    """
-    if isinstance(model, CoreSBMLModel):
-        return model.loaded
-    return compiled_model(model.engine_sbml(), optimize=False, label=model.label)
+    """Get the model of the engine core of a loaded model, the `LoadedModel` of the bindings."""
+    return model.loaded
 
 
 def _nothing(sid: str) -> bool:

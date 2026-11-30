@@ -26,7 +26,6 @@ import pytest
 
 import sbmlsim
 from examples.panels.hctz import CRCL, HCTZ_PATIENT_PLASMA, PROJECT
-from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import Knob, Panel, PanelSimulation, dose_times, panel_from_payload
@@ -198,7 +197,7 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
 def test_the_settings_and_tolerances_are_the_ones_of_the_engine_core(
     bundle: dict[str, Any], hctz_model: SBMLModel
 ) -> None:
-    assert isinstance(hctz_model, CoreSBMLModel)
+    assert isinstance(hctz_model, SBMLModel)
     frame = hctz_model.tolerances()
     expected = dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
     for one in bundle["models"].values():
@@ -279,14 +278,12 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
         parsed.append(sbml)
         return document(sbml)
 
-    loaded: list[Path] = []
+    loaded: list[int] = []
     tolerances = export._tolerances
 
-    def counted_tolerances(
-        entry: ModelEntry, model: SBMLModel, path: Path
-    ) -> dict[str, float]:
-        loaded.append(path)
-        return tolerances(entry, model, path)
+    def counted_tolerances(model: SBMLModel) -> dict[str, float]:
+        loaded.append(id(model))
+        return tolerances(model)
 
     monkeypatch.setattr(export, "_document", counted_document)
     monkeypatch.setattr(export, "_tolerances", counted_tolerances)
@@ -631,7 +628,7 @@ def _recipe_curves(
         stiff=settings["stiff"],
     )
     model = simulator.load(directory / model_of["sbml"])
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     frame = model.tolerances()
     assert (
         dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))

@@ -128,7 +128,7 @@ the engine documents, and the one refusal which is left:
    is (#607, which a PEtab v2 condition that estimates a concentration
    needs).
 7. The engine integrates with the absolute tolerance of every state of
-   roadrunner (`CoreSBMLModel.request_settings`), but its own build of CVODE chooses
+   roadrunner (`SBMLModel.request_settings`), but its own build of CVODE chooses
    its own steps and its own evaluation of the model as loaded can differ
    from roadrunner's by a unit in the last place, e.g. the volume of a
    compartment of an assignment rule of many terms, which scales the
@@ -176,7 +176,7 @@ from sbmlsim.simulator.plan import (
 )
 
 if TYPE_CHECKING:
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model.model_sbml import SBMLModel
 
 #: the contract of a request of the engine
 CONTRACT: Final[str] = "simulation/1"
@@ -273,7 +273,7 @@ def output_time(
 
 
 def execute(
-    plan: Plan, model: CoreSBMLModel, selections: Sequence[str]
+    plan: Plan, model: SBMLModel, selections: Sequence[str]
 ) -> TimecourseResult:
     """Run a plan on a model of sbmlsim-core.
 
@@ -302,15 +302,11 @@ def execute(
     columns = output_columns(selections)
     request = request_of(plan, model, columns)
     # the engine is stateless, the request carries every value of the
-    # simulation: the model only records what the request sends and that it
-    # was simulated, see `CoreSBMLModel.initialize`
-    model.initialize(preinit_targets(plan))
+    # simulation
     try:
         output = model.instance().simulate(request)
     except core.SimulationError as err:
         raise _failed(err, model, core) from err
-    finally:
-        model.simulated()
     # the time is shifted in the array the bindings own, which `output.values`
     # gives out again by every access: the output is read once here and
     # dropped with this call, and a caller which keeps several outputs, e.g.
@@ -321,7 +317,7 @@ def execute(
 
 def execute_sensitivities(
     plan: Plan,
-    model: CoreSBMLModel,
+    model: SBMLModel,
     selections: Sequence[str],
     parameters: Sequence[str],
 ) -> TimecourseSensitivities:
@@ -367,13 +363,10 @@ def execute_sensitivities(
     columns = output_columns(selections)
     request = request_of(plan, model, columns)
     request["sensitivities"] = ids
-    model.initialize(preinit_targets(plan))
     try:
         output = model.instance().simulate(request)
     except core.SimulationError as err:
         raise _failed(err, model, core) from err
-    finally:
-        model.simulated()
     # `None` for a request without them, and missing in the bindings before
     # 0.14.0, which carried the sensitivities of a run only inside Rust
     sensitivities = getattr(output, "sensitivities", None)
@@ -394,7 +387,7 @@ def execute_sensitivities(
 
 def request_of(
     plan: Plan,
-    model: CoreSBMLModel,
+    model: SBMLModel,
     selections: Sequence[str],
     settings: dict[str, object] | None = None,
 ) -> dict[str, Any]:
@@ -456,7 +449,7 @@ def request_of(
     return request
 
 
-def _segment_simulator(model: CoreSBMLModel) -> Callable[[dict[str, Any]], Any]:
+def _segment_simulator(model: SBMLModel) -> Callable[[dict[str, Any]], Any]:
     """Get what simulates a segment of the fold of a plan, see `request_of`.
 
     Args:
@@ -482,7 +475,7 @@ def _segment_simulator(model: CoreSBMLModel) -> Callable[[dict[str, Any]], Any]:
 
 def _fold_of(
     plan: Plan,
-    model: CoreSBMLModel,
+    model: SBMLModel,
     columns: Sequence[str],
     settings: dict[str, object],
 ) -> _Fold:
@@ -552,7 +545,7 @@ class _Fold:
     def __init__(
         self,
         plan: Plan,
-        model: CoreSBMLModel,
+        model: SBMLModel,
         request: dict[str, Any],
     ):
         """Create the fold of the changes of a plan.
@@ -686,7 +679,7 @@ class _Fold:
         return self.targets if any(self.reads[self.index + 1 :]) else None
 
 
-def check_supported(plan: Plan, model: CoreSBMLModel) -> None:
+def check_supported(plan: Plan, model: SBMLModel) -> None:
     """Refuse a plan the engine does not simulate as roadrunner.
 
     `request_of` checks every plan, and `Simulator.run` the plan of the first
@@ -725,7 +718,7 @@ def check_supported(plan: Plan, model: CoreSBMLModel) -> None:
         _check_change(event, model)
 
 
-def point_error(point: Any, model: CoreSBMLModel) -> Exception:
+def point_error(point: Any, model: SBMLModel) -> Exception:
     """Get the error of a failed point of a batch as the error of an executor.
 
     A batch of the engine answers with a `PointError` instead of raising, so
@@ -745,7 +738,7 @@ def point_error(point: Any, model: CoreSBMLModel) -> Exception:
     return _error_of(point.kind, point.message, point.flag, model)
 
 
-def _failed(err: Exception, model: CoreSBMLModel, core: ModuleType) -> Exception:
+def _failed(err: Exception, model: SBMLModel, core: ModuleType) -> Exception:
     """Get the error of a simulation of the engine as the error of an executor.
 
     The error of its cause, so that a caller handles the engines alike and no
@@ -791,9 +784,7 @@ def _failed(err: Exception, model: CoreSBMLModel, core: ModuleType) -> Exception
     return _error_of(kind, str(err), flag, model)
 
 
-def _error_of(
-    kind: str, message: str, flag: int | None, model: CoreSBMLModel
-) -> Exception:
+def _error_of(kind: str, message: str, flag: int | None, model: SBMLModel) -> Exception:
     """Get the error of a failed simulation of its kind, see `_failed`.
 
     Args:
@@ -834,7 +825,7 @@ def _error_of(
 def _steady_state(
     steady_state: SteadyStatePlan | None,
     plain: Mapping[str, Assignment],
-    model: CoreSBMLModel,
+    model: SBMLModel,
 ) -> dict[str, Any] | None:
     """Get the steady state of a request, `None` without a presimulation.
 
@@ -917,7 +908,7 @@ def _plain_values(assignments: Sequence[Assignment]) -> dict[str, Assignment]:
 def _preinit_values(
     assignments: Sequence[Assignment],
     plain: Mapping[str, Assignment],
-    model: CoreSBMLModel,
+    model: SBMLModel,
 ) -> list[list[Any]]:
     """Get pre-initialization assignments as the `(id, value)` pairs of the contract.
 
@@ -940,10 +931,10 @@ def _preinit_values(
     ]
 
 
-def _state_targets(model: CoreSBMLModel) -> list[str] | None:
+def _state_targets(model: SBMLModel) -> list[str] | None:
     """Get the targets a segment of the fold resumes from, or `None`.
 
-    `CoreSBMLModel.resume_targets`, which computes them once per model and
+    `SBMLModel.resume_targets`, which computes them once per model and
     selections: they are the same for every point of a scan, which called
     this for each of them. It stays a function of this module because it is
     the seam the tests replace to run the fold without resuming.
@@ -952,14 +943,14 @@ def _state_targets(model: CoreSBMLModel) -> list[str] | None:
         model: the model.
 
     Returns:
-        The targets, sorted, or `None`, see `CoreSBMLModel.resume_targets`.
+        The targets, sorted, or `None`, see `SBMLModel.resume_targets`.
     """
     return model.resume_targets()
 
 
 def _resume_values(
     targets: Sequence[str],
-    model: CoreSBMLModel,
+    model: SBMLModel,
     state: Mapping[str, float],
     values: Sequence[Sequence[Any]],
 ) -> list[list[Any]]:
@@ -1230,7 +1221,7 @@ def _segment_output(plan: Plan, start: float, time: float) -> Any:
     return {TIMES: [*times, time]}
 
 
-def _check_change(event: PlanEvent, model: CoreSBMLModel) -> None:
+def _check_change(event: PlanEvent, model: SBMLModel) -> None:
     """Refuse a change whose formula the executor cannot fold as roadrunner does.
 
     A formula is folded with the state at the time of the change, which the
@@ -1277,7 +1268,7 @@ def _check_change(event: PlanEvent, model: CoreSBMLModel) -> None:
 
 
 def _preinit_value(
-    assignment: Assignment, plain: Mapping[str, Assignment], model: CoreSBMLModel
+    assignment: Assignment, plain: Mapping[str, Assignment], model: SBMLModel
 ) -> float:
     """Get the value of a formula before the initialization, or refuse it.
 
@@ -1291,7 +1282,7 @@ def _preinit_value(
 
     - the pre-initialization sets no number, only formulas: no value was set
       before the formulas are evaluated, so every symbol is the value of the
-      model as loaded (`CoreSBMLModel.loaded_value`, which is what roadrunner
+      model as loaded (`SBMLModel.loaded_value`, which is what roadrunner
       reads then, the assignment rules of the model included).
     - every symbol of the formula is a target which the same
       pre-initialization sets to a number: the symbol is that number.
@@ -1387,7 +1378,7 @@ def _preinit_value(
     return formula.evaluate(values)
 
 
-def _constant_parameter(model: CoreSBMLModel, symbol: str) -> bool:
+def _constant_parameter(model: SBMLModel, symbol: str) -> bool:
     """Whether a symbol is a constant parameter of the model.
 
     Such a parameter is the variable of no initial assignment and of no rule,
@@ -1415,7 +1406,7 @@ def _constant_parameter(model: CoreSBMLModel, symbol: str) -> bool:
 
 
 def _no_fold(
-    assignment: Assignment, model: CoreSBMLModel, where: str, reason: str
+    assignment: Assignment, model: SBMLModel, where: str, reason: str
 ) -> UnsupportedModelError:
     """Get the error of a formula the executor cannot fold into a number.
 

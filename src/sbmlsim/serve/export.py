@@ -54,7 +54,7 @@ settles as a reader asks for more draws instead of jumping.
 The settings of the integrator are the ones of the simulator of the project
 in the names of sbmlsim-core, and the absolute tolerance of every state is the
 one the project's settings give it in the engine core
-(`CoreSBMLModel.request_settings`).
+(`SBMLModel.request_settings`).
 
 A bundle runs on sbmlsim-core. Its
 recipe is no plan and reaches no executor, so the refusals of
@@ -82,8 +82,7 @@ import numpy as np
 import sbmlsim
 from sbmlsim.atomic import atomic_directory
 from sbmlsim.hashing import canonical_json_sha256
-from sbmlsim.model.model_core import CoreSBMLModel
-from sbmlsim.model.model_sbml import SBMLModel, load_model
+from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import Panel, panel_payload
 from sbmlsim.serve.data import panel_data
@@ -239,13 +238,11 @@ class _Reads:
             read = self.distributions[path] = ModelDistributions.read(path)
         return read
 
-    def model_tolerances(
-        self, entry: ModelEntry, model: SBMLModel, path: Path
-    ) -> dict[str, float]:
+    def model_tolerances(self, model: SBMLModel, path: Path) -> dict[str, float]:
         """Get the absolute tolerances of an SBML file, see `_tolerances`."""
         tolerances = self.tolerances.get(path)
         if tolerances is None:
-            tolerances = self.tolerances[path] = _tolerances(entry, model, path)
+            tolerances = self.tolerances[path] = _tolerances(model)
         return tolerances
 
 
@@ -458,7 +455,7 @@ def _run(
         models[key] = _BundleModel(
             variant=variant,
             sbml=_with_derived(model, panel, parameters),
-            tolerances=reads.model_tolerances(entry, model, path),
+            tolerances=reads.model_tolerances(model, path),
         )
     models[key].selections.update(curve.id for curve in panel.curves)
     x, x_unit = delivered_times(
@@ -718,32 +715,17 @@ def _checked(code: int, what: str) -> None:
         )
 
 
-def _tolerances(entry: ModelEntry, model: SBMLModel, path: Path) -> dict[str, float]:
+def _tolerances(model: SBMLModel) -> dict[str, float]:
     """Get the absolute tolerance of every state as the engine core integrates it.
 
     Args:
-        entry: the model, whose project gives the settings of the simulator.
-        model: the warm model of the variant, used when it is one of the
-            engine core.
-        path: the SBML file of the variant, loaded in the engine core
-            otherwise.
+        model: the warm model of the variant, with the settings of the
+            simulator of its project.
 
     Returns:
         The tolerance of every state by its id, the tolerances of a request
-        of the engine (`CoreSBMLModel.request_settings`).
+        of the engine (`SBMLModel.request_settings`).
     """
-    if not isinstance(model, CoreSBMLModel):
-        loaded = load_model(path)
-        loaded.set_integrator_settings(
-            **{
-                "absolute_tolerance": AbsoluteTolerance(),
-                "relative_tolerance": DEFAULT_SETTINGS["relative_tolerance"],
-                **entry.project.simulator.integrator_settings(),
-            }
-        )
-        if not isinstance(loaded, CoreSBMLModel):  # pragma: no cover
-            raise TypeError("the engine core loads a model of the engine core")
-        model = loaded
     per_state = model.request_settings()["absolute_tolerance"]
     if not isinstance(per_state, Mapping):  # pragma: no cover
         raise TypeError("the tolerance of a request of the engine is per state")

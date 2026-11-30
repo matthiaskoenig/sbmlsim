@@ -3,15 +3,15 @@
 import numpy as np
 import pytest
 
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.simulator import OnError
 from tests.simulator.models import sbml
 
 
-def _model(target: str = "status") -> CoreSBMLModel:
-    return CoreSBMLModel(
+def _model(target: str = "status") -> SBMLModel:
+    return SBMLModel(
         source=sbml(f"model status_model\n S=1; {target}=1; S'={target};\nend"),
         selections=["time", "S"],
     )

@@ -18,8 +18,7 @@ pytest.importorskip("sbmlsim_core")
 
 from sbmlsim import parallel
 from sbmlsim.engine import UnsupportedModelError, import_core
-from sbmlsim.model import load_model
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel, load_model
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.simulation import PK, Change, Dimension, Formula, Scan, Simulation
@@ -78,15 +77,15 @@ def _point_error(kind: str, message: str, flag: int | None = None) -> Any:
 
 
 @pytest.fixture(scope="module")
-def model_core() -> CoreSBMLModel:
+def model_core() -> SBMLModel:
     """Get the HCTZ model in sbmlsim-core, the reference model of the package."""
     model = load_model(HCTZ_SBML)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     return model
 
 
 def test_a_scan_of_the_core_does_not_start_a_pool(
-    model_core: CoreSBMLModel, monkeypatch: pytest.MonkeyPatch
+    model_core: SBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The points of a scan of the engine run on its threads and not in a pool."""
     monkeypatch.setattr(parallel, "pool", _fail("a pool was started"))
@@ -97,7 +96,7 @@ def test_a_scan_of_the_core_does_not_start_a_pool(
 
 
 def test_a_scan_does_not_depend_on_the_number_of_threads(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The result of a scan is the same dataset bitwise whatever the threads are.
 
@@ -112,7 +111,7 @@ def test_a_scan_does_not_depend_on_the_number_of_threads(
 
 
 def test_a_scan_of_one_point_is_the_simulation_of_that_point(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A batch of one request is the simulation of that request, bitwise."""
     simulator = Simulator(n_workers=1)
@@ -131,7 +130,7 @@ def test_a_scan_of_one_point_is_the_simulation_of_that_point(
     assert "time" not in scanned.ds.data_vars
 
 
-def test_a_failed_point_is_flagged(model_core: CoreSBMLModel) -> None:
+def test_a_failed_point_is_flagged(model_core: SBMLModel) -> None:
     """A point of a batch which fails is flagged and keeps the other points.
 
     A dose which is not finite is a request the engine refuses, the point
@@ -150,7 +149,7 @@ def test_a_failed_point_is_flagged(model_core: CoreSBMLModel) -> None:
 
 
 def test_a_batch_the_engine_refuses_names_the_workers_of_the_run(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A batch the engine refuses, e.g. for its threads, is no error of the bindings.
 
@@ -166,7 +165,7 @@ def test_a_batch_the_engine_refuses_names_the_workers_of_the_run(
 
 
 def test_the_batched_folds_of_a_chunk_are_the_folds_of_its_points(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The points of a chunk fold their own state, as a single simulation does.
 
@@ -208,7 +207,7 @@ def test_the_batched_folds_of_a_chunk_are_the_folds_of_its_points(
     )
 
 
-def test_the_first_failure_in_scan_order_is_raised(model_core: CoreSBMLModel) -> None:
+def test_the_first_failure_in_scan_order_is_raised(model_core: SBMLModel) -> None:
     """The error of a scan is the first point which fails in the order of the scan.
 
     Every point of a batch runs, so the failures of a chunk are sorted and
@@ -237,7 +236,7 @@ def test_the_observables_of_a_core_scan_are_the_ones_of_a_serial_run() -> None:
 
 
 def test_a_failed_point_of_a_chunk_with_observables_is_flagged(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The observables of a chunk are evaluated on the points of its batch which ran.
 
@@ -265,7 +264,7 @@ def test_a_failed_point_of_a_chunk_with_observables_is_flagged(
     ],
 )
 def test_the_error_of_a_point_of_a_batch_is_the_error_of_its_cause(
-    model_core: CoreSBMLModel, kind: str, expected: type[Exception]
+    model_core: SBMLModel, kind: str, expected: type[Exception]
 ) -> None:
     """A `PointError` of a batch becomes the error its simulation would raise.
 
@@ -283,7 +282,7 @@ def test_the_error_of_a_point_of_a_batch_is_the_error_of_its_cause(
 
 
 def test_a_point_without_a_steady_state_is_a_steady_state_error(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The flag of a presimulation which found no steady state is its own error."""
     point = _point_error(
@@ -293,7 +292,7 @@ def test_a_point_without_a_steady_state_is_a_steady_state_error(
 
 
 def test_the_errors_of_a_scan_of_the_core_are_in_the_order_of_the_scan(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The failures of a batch are reported in the order of the scan, not of the threads."""
     doses = [10.0 if k % 2 else float("nan") for k in range(16)]

@@ -256,11 +256,11 @@ def test_every_variant_is_a_file_of_its_own() -> None:
 
 
 def test_load_model_in_the_engine_core_with_the_settings_of_the_project() -> None:
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model import SBMLModel
 
     project = PROJECT.replace(simulator=SimulatorSettings(relative_tolerance=1e-8))
     model = project.load_model("slow")
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     assert model.loaded_value("k") == 0.1
     assert model.request_settings()["relative_tolerance"] == 1e-8
     assert PROJECT.load_model().loaded_value("k") == 0.2

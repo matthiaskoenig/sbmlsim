@@ -1,6 +1,6 @@
 # Models
 
-`sbmlsim` simulates models written in the [Systems Biology Markup Language](https://sbml.org) (SBML). It loads a model into an engine, reads the units of the model and keeps a few settings with it: values to change before every simulation, the variables to record and the settings of the integrator. The engine is [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core), the Rust SBML engine compiled to WebAssembly which every install brings; its comparison with libroadrunner, COPASI and AMICI is [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare). This page uses the HCTZ model of the [Tutorial](tutorial.md), a whole body model of the diuretic hydrochlorothiazide.
+`sbmlsim` simulates models written in the [Systems Biology Markup Language](https://sbml.org) (SBML). It compiles a model with its engine, [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core), the Rust SBML engine compiled to WebAssembly which every install brings, reads the units of the model and keeps a few settings with it: values to change before every simulation, the variables to record and the settings of the integrator. This page uses the HCTZ model of the [Tutorial](tutorial.md), a whole body model of the diuretic hydrochlorothiazide.
 
 ## Loading a model
 
@@ -17,11 +17,11 @@ print(model.label)
 ```
 
 ```text title="Output"
-CoreSBMLModel
+SBMLModel
 hctz_body
 ```
 
-The model is a `CoreSBMLModel` of the engine core. `load_model(source)` of `sbmlsim.model.model_sbml` loads a model without a simulator, and `Project.load_model(variant)` loads a variant of a [project](project.md) with the integrator settings of the project. A hierarchical model (SBML `comp`) is flattened when it is loaded.
+The model is an `SBMLModel`, compiled by the engine core. `load_model(source)` of `sbmlsim.model` loads a model without a simulator, and `Project.load_model(variant)` loads a variant of a [project](project.md) with the integrator settings of the project. A hierarchical model (SBML `comp`) is flattened when it is loaded.
 
 `sbmlsim.resources` ships four models, which the documentation, the examples and the tests use:
 
@@ -148,10 +148,10 @@ print(model.loaded_value("BW"), model.loaded_value("[Cve_hctz]"))
 ```python
 from sbmlsim import Q
 from sbmlsim.plot import Chart, ChartAxis
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Change, Simulation
 
-heavy = CoreSBMLModel(source=HCTZ_SBML, changes={"BW": Q(100, "kg")})
+heavy = SBMLModel(source=HCTZ_SBML, changes={"BW": Q(100, "kg")})
 
 dose = Simulation(
     time_unit="hr", end=24, changes=[Change(0, {"PODOSE_hctz": Q(25, "mg")})]
@@ -177,7 +177,7 @@ A change is a quantity, which is converted into the unit of the model, or a plai
 By default a simulation records every species (amount and concentration), parameter, reaction and compartment of the model. `selections` records only what you need, which makes large models and scans faster and their results smaller:
 
 ```python
-small = CoreSBMLModel(
+small = SBMLModel(
     source=HCTZ_SBML, selections=["time", "[Cve_hctz]", "Aurine_hctz"]
 )
 print(simulator.run(small, dose))
@@ -206,7 +206,7 @@ print(type(loaded).__name__, loaded.changes)
 ```
 
 ```text title="Output"
-CoreSBMLModel {'BW': Quantity(100, "kilogram")}
+SBMLModel {'BW': Quantity(100, "kilogram")}
 ```
 
 The source of a model is a path, absolute or relative to the `base_path` of the experiment, or the SBML itself. `sbmlsim` never downloads a model: a source which is neither an existing file nor SBML raises an `OSError`.

@@ -40,7 +40,6 @@ from numpy.typing import ArrayLike
 from sbmlsim import parallel
 from sbmlsim.engine import CORE, check_engine, import_core
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
-from sbmlsim.model.model_core import core_model
 from sbmlsim.model.model_sbml import IntegratorSetting, IntegratorSettings
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.result.scan import TIME, ScanResult
@@ -244,7 +243,7 @@ class Simulator:
         plan.check_model(loaded.symbols, loaded.uinfo)
         from sbmlsim.simulator.executor_core import execute
 
-        return execute(plan, core_model(loaded), loaded.selections or [TIME])
+        return execute(plan, loaded, loaded.selections or [TIME])
 
     def sensitivities(
         self,
@@ -294,7 +293,7 @@ class Simulator:
         plan.check_model(loaded.symbols, loaded.uinfo)
         return execute_sensitivities(
             plan,
-            core_model(loaded),
+            loaded,
             selections if selections is not None else loaded.selections or [TIME],
             parameters,
         )
@@ -409,13 +408,10 @@ class Simulator:
         keyed = (
             None
             if dimension is None
-            else {
-                key: core_model(m)
-                for key, m in zip(dimension.models, models, strict=True)
-            }
+            else dict(zip(dimension.models, models, strict=True))
         )
         return run_core(
-            core_model(models[0]),
+            models[0],
             scan,
             observables,
             time=time,
