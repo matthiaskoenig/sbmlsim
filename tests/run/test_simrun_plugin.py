@@ -1,42 +1,34 @@
 """The kinds of the run layer as task types of simrun, see `sbmlsim.simrun`.
 
-A fit is computed by the worker of simrun and merged by its merge, and the
-report of it runs as the command of an unsplit task, both into the directories
-of a task of a run store in `tmp_path`. The tests of the worker and of the
-command run on POSIX only: simrun's worker, which `simrun.podspec` and
-`simrun.client` import, uses the signals of POSIX and a forkserver.
+A fit is computed and merged through `simrun.unit_serve`, the bridge through which
+simrun's harness runs a python task type (the operations of the unit ABI), and the
+report of it runs as the command of an unsplit task, both into the directories of
+a task of a run store in `tmp_path`. simrun is not installed on Windows (the
+extra `simrun`), where the tests are skipped.
 """
 
 import json
 import os
 import subprocess
 import sys
-from datetime import UTC, datetime
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 import pytest
 
 pytest.importorskip("simrun")
 
+from simrun.manifest import manifest_of
 from simrun.plugins import ENTRY_POINT_GROUP, TaskPaths, load_task_types, resolve
-from simrun.workflow import Workflow
+from simrun.unit_serve import answer
 
 from sbmlsim import run
 from sbmlsim import simrun as plugin
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run.fit_kinds import FitSpec
 from sbmlsim.run.kinds import get_kind
-
-if TYPE_CHECKING:
-    from simrun.store import RunRecord
-
-#: the tests which import simrun's worker, which runs on POSIX
-posix = pytest.mark.skipif(
-    sys.platform == "win32", reason="simrun's worker runs on POSIX"
-)
 
 PROJECT = "examples.hctz_fitting.project:PROJECT"
 ROOT = Path(__file__).parents[2]
@@ -93,25 +85,37 @@ def _result(out: Path) -> OptimizationResult:
     return OptimizationResult.from_json(out / "IV" / "optimization_result.json")
 
 
+def _ok(request: dict[str, Any]) -> Any:
+    """Get the answer of the fit to a request of the unit ABI, which succeeded."""
+    response = answer(plugin.FIT, request)
+    assert "ok" in response, response
+    return response["ok"]
+
+
 @pytest.fixture(scope="module")
 def store(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """Get a run store in which simrun's worker computed the fit and merged it."""
-    from simrun.worker import run_merge, run_worker
+    """Get a run store in which the fit was computed and merged as simrun does.
 
+    simrun's harness counts the units, sets up an instance and computes the units
+    in it, then merges, each an operation of `simrun.unit_serve`.
+    """
     root = tmp_path_factory.mktemp("store")
-    planned = plugin.fit_plan(FitSpec.model_validate(FIT))
+    settings = plugin.fit_plan(FitSpec.model_validate(FIT)).model_dump(mode="json")
     paths = _task_paths(root, "fit", {})
-    run_worker(
-        plugin.FIT,
-        planned,
-        paths,
-        "w0",
-        cores=2,
-        memory_bytes=None,
-        base_gb=plugin.FIT.hint.memory_base_gb,
-        per_worker_gb=plugin.FIT.hint.memory_per_worker_gb,
-    )
-    run_merge(plugin.FIT, planned, paths)
+    for directory in (paths.out, paths.scratch):
+        directory.mkdir(parents=True)
+    message = {
+        "task": str(paths.task_dir),
+        "out": str(paths.out),
+        "inputs": {},
+        "scratch": str(paths.scratch),
+    }
+    units = _ok({"op": "count_units", "settings": settings})
+    if plugin.FIT.setup is not None:
+        _ok({"op": "setup", "settings": settings, "paths": message})
+    for index in range(units):
+        _ok({"op": "unit", "settings": settings, "index": index, "paths": message})
+    _ok({"op": "merge", "settings": settings, "paths": message})
     return root
 
 
@@ -133,26 +137,25 @@ def test_entry_points_register_every_kind() -> None:
         assert (task_type.command is None) == kind.splittable
 
 
-@posix
 def test_the_resources_of_simulations_with_and_without_draws_are_learned_apart() -> (
     None
 ):
-    from simrun.resources import resource_key
+    """simrun learns the resources of a type per value of its cost setting.
 
+    The key is the setting as the settings model dumps it with its defaults, so a
+    simulation without draws (`null`) and one with them are learned apart.
+    """
+    assert manifest_of(plugin.SIMULATE)["cost_setting"] == "uncertainty"
     plain = {"project": "m:PROJECT"}
     draws = {**plain, "uncertainty": {"draws": 100, "seed": 1}}
-    key = resource_key(plugin.SIMULATE, plain, "model")
-    assert key == resource_key(
-        plugin.SIMULATE, {**plain, "experiments": ["A"]}, "model"
-    )
-    assert key.variant == "null"
-    other = resource_key(plugin.SIMULATE, draws, "model")
-    assert other != key
-    assert json.loads(other.variant) == {
+    dumped = plugin.SIMULATE.settings.model_validate(draws).model_dump(mode="json")
+    assert dumped["uncertainty"] == {
         "draws": 100,
         "seed": 1,
         "quantiles": [0.05, 0.95],
     }
+    other = plugin.SIMULATE.settings.model_validate(plain).model_dump(mode="json")
+    assert other["uncertainty"] is None
 
 
 def test_the_entry_points_are_named_as_their_task_types() -> None:
@@ -179,8 +182,7 @@ def test_the_functions_of_the_task_types_resolve() -> None:
                 assert callable(resolve(ref)), ref
 
 
-@posix
-def test_fit_through_simrun_worker_equals_execute(store: Path, tmp_path: Path) -> None:
+def test_fit_through_the_unit_abi_equals_execute(store: Path, tmp_path: Path) -> None:
     paths = _task_paths(store, "fit", {})
     out = paths.out / plugin.OUTPUT
     # the plan drew a seed, which the units share
@@ -217,95 +219,52 @@ def test_plan_hook_fills_units() -> None:
     assert FitSpec.model_validate(submitted) == planned
 
 
-@posix
 def test_plan_tasks_of_a_planned_workflow_keeps_its_settings() -> None:
-    """simrun's client plans a planned workflow again into the same settings."""
-    from simrun.client import plan_tasks
+    """simrun's client plans a planned task again into the same settings.
 
-    workflow = Workflow(
-        name="fit", tasks=[{"id": "fit", "type": plugin.FIT.name, "settings": FIT}]
-    )
-    types = load_task_types()
-    once = plan_tasks(workflow, types)
-    twice = plan_tasks(once, types)
-    settings = once.task("fit").settings
-    assert settings["seed"] is not None
-    assert settings["units"] == 3
-    assert twice.task("fit").settings == settings
+    The client plans a task of a python type through `simrun.unit_serve`, whose
+    `plan` answers the fields given and set.
+    """
+    once = _ok({"op": "plan", "settings": FIT})
+    twice = _ok({"op": "plan", "settings": once})
+    assert once["seed"] is not None
+    assert once["units"] == 3
+    assert twice == once
 
 
-def _record(task: str, settings: dict[str, Any]) -> RunRecord:
-    """Get a run of the fit and a report which reads it."""
-    from simrun.snapshot import SourceProvenance
-    from simrun.store import RunRecord, RunState, TaskState
-    from simrun.workflow import Priority
+def _argv(
+    command: str, settings: Path, out: Path, inputs: dict[str, Path]
+) -> list[str]:
+    """Get the argv of the command of an unsplit task as simrun's harness runs it.
 
-    workflow = Workflow(
-        name="fit",
-        tasks=[
-            {"id": "fit", "type": plugin.FIT.name, "settings": FIT},
-            {
-                "id": task,
-                "type": plugin.TASK_TYPES[task].name,
-                "settings": settings,
-                "inputs": {"fit": "fit.out"},
-            },
-        ],
-    )
-    return RunRecord(
-        id=RUN_ID,
-        submitted_by="u",
-        owner="o",
-        agent=None,
-        priority=Priority.OWNER,
-        group="g",
-        workflow=workflow,
-        sources=[
-            SourceProvenance(
-                name="sbmlsim",
-                branch="develop",
-                commit="abc",
-                dirty=False,
-                changed_files=[],
-                diff_sha256="00",
-                snapshot="snapshots/sbmlsim/00",
-                patch=None,
-            )
-        ],
-        image="localhost:5000/env:1",
-        reserve=None,
-        state=RunState.QUEUED,
-        tasks={"fit": TaskState.WAITING, task: TaskState.WAITING},
-        plans={},
-        backend_name=None,
-        created=datetime.now(UTC),
-        finished=None,
-        message=None,
-    )
+    `{settings}` is the settings file, `{out}` the output directory, and a part with
+    `{input}` is repeated once per input port, sorted by port, with `<port>=<path>`.
+    """
+    argv = []
+    for part in command.split():
+        part = part.replace("{settings}", str(settings)).replace("{out}", str(out))
+        if "{input}" in part:
+            argv += [
+                part.replace("{input}", f"{port}={inputs[port]}")
+                for port in sorted(inputs)
+            ]
+        else:
+            argv.append(part)
+    return argv
 
 
-@posix
 def test_command_of_report_has_input_placeholder(store: Path) -> None:
-    from simrun.podspec import unsplit_command
-
     command = plugin.REPORT.command
     assert command is not None
     assert "--input={input}" in command.split()
     settings = {"project": PROJECT, "subset": "IV", "mapping_figures": False}
-    record = _record("report", settings)
-    _, argv = unsplit_command(
-        record,
-        record.workflow.task("report"),
-        plugin.REPORT,
-        str(store),
-        str(store / "scratch"),
-    )
     task_dir = store / "runs" / RUN_ID / "tasks" / "report"
     fit_out = store / "runs" / RUN_ID / "tasks" / "fit" / "out" / plugin.OUTPUT
-    assert argv[:4] == ["simrun-exec", "python", "-m", "sbmlsim.run"]
+    out = task_dir / "out"
+    argv = _argv(command, task_dir / "settings.json", out, {"fit": fit_out})
+    assert argv[:3] == ["python", "-m", "sbmlsim.run"]
     assert f"--input=fit={fit_out}" in argv
     assert "--resume" in argv
-    out = task_dir / "out"
     assert argv[argv.index("--summary") + 1] == f"{out}/summary.json"
 
     # the command of the pod, run here: the report of the fit of the worker
@@ -318,7 +277,7 @@ def test_command_of_report_has_input_placeholder(store: Path) -> None:
     }
     env["PYTHONPATH"] = str(ROOT)
     result = subprocess.run(
-        [sys.executable, *argv[2:]],
+        [sys.executable, *argv[1:]],
         cwd=ROOT,
         env=env,
         capture_output=True,

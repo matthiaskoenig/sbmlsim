@@ -3,7 +3,6 @@
 import dataclasses
 import json
 import logging
-import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -230,22 +229,20 @@ def test_build_writes_the_workflow_of_the_steps(tmp_path: Path) -> None:
     assert tasks["credibility"]["settings"]["source_commit"] == "abc123"
 
 
-@pytest.mark.skipif(
-    sys.platform == "win32", reason="simrun's client imports its worker, POSIX only"
-)
 def test_the_workflow_is_planned_by_the_task_types_of_simrun(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """simrun reads the workflow and the task types of sbmlsim plan every task.
+    """The task types of sbmlsim plan every task of the workflow as simrun does.
 
-    The plan reads the toy project of the reference, whose model has no
-    distributions, so the build has no step `uncertainty`.
+    simrun plans a task of a python type through `simrun.unit_serve` (its `plan`
+    answers the fields given and set). The plan reads the toy project of the
+    reference, whose model has no distributions, so the build has no step
+    `uncertainty`.
     """
     pytest.importorskip("simrun")
     monkeypatch.setattr("sbmlsim.release.build.has_distributions", lambda *args: False)
-    from simrun.client import plan_tasks
     from simrun.plugins import load_task_types
-    from simrun.workflow import load_workflow
+    from simrun.unit_serve import answer
 
     release = tmp_path / "release"
     release.mkdir()
@@ -256,14 +253,16 @@ def test_the_workflow_is_planned_by_the_task_types_of_simrun(
         runner=FakeRunner(),
         source_commit="abc123",
     )
-    loaded = load_workflow(release / WORKFLOW_FILE)
+    loaded = yaml.safe_load((release / WORKFLOW_FILE).read_text(encoding="utf-8"))
     types = load_task_types()
-    assert {task.type for task in loaded.tasks} <= set(types)
-    planned = plan_tasks(loaded, types)
-    assert [task.id for task in planned.order()] == [task.id for task in loaded.tasks]
-    for task in planned.tasks:
-        assert task.settings["project"] == REFERENCE
-        assert not task.inputs
+    assert {task["type"] for task in loaded["tasks"]} <= set(types)
+    for task in loaded["tasks"]:
+        planned = answer(
+            types[task["type"]], {"op": "plan", "settings": task["settings"]}
+        )
+        assert "error" not in planned, (task["id"], planned)
+        assert planned["ok"]["project"] == REFERENCE
+        assert not task.get("inputs")
 
 
 def test_a_build_without_steps_writes_no_workflow(tmp_path: Path) -> None:
