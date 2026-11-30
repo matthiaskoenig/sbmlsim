@@ -1,10 +1,8 @@
 """The pages of the documentation state what the code has.
 
 The table of the fields of a project in `docs/project.md` names every field of
-`sbmlsim.project.Project`, and a block of a page which installs sbmlsim into a
-fresh environment and runs it installs the build of libroadrunner from its
-index first, since `pip install sbmlsim` alone does not satisfy the
-requirement of libroadrunner (`docs/installation.md`).
+`sbmlsim.project.Project`, and no block of a page installs libroadrunner or
+names its index of builds, which sbmlsim needs no longer since 0.60.
 """
 
 import re
@@ -15,7 +13,7 @@ import pytest
 from sbmlsim.project import Project
 
 DOCS = Path(__file__).parents[2] / "docs"
-#: the index of the builds of libroadrunner, see `docs/installation.md`
+#: the index of the builds of libroadrunner, which sbmlsim 0.59 needed
 INDEX = "https://matthiaskoenig.github.io/roadrunner-wheels/simple/"
 #: a fenced block of shell commands
 BLOCK = re.compile(r"^```bash\n(.*?)^```", re.DOTALL | re.MULTILINE)
@@ -46,28 +44,19 @@ def _blocks() -> list[tuple[str, str]]:
     ]
 
 
-@pytest.mark.parametrize(
-    ("page", "block"),
-    [
-        (page, block)
-        for page, block in _blocks()
-        if re.search(r"pip install [^\n]*sbmlsim", block)
-        and re.search(r"python -m sbmlsim", block)
-    ],
-)
-def test_a_block_which_installs_and_runs_sbmlsim_installs_libroadrunner_first(
-    page: str, block: str
-) -> None:
-    """A fresh install which runs at once names the index of libroadrunner."""
-    lines = block.splitlines()
-    sbmlsim = next(k for k, line in enumerate(lines) if "sbmlsim" in line)
-    assert any(INDEX in line for line in lines[:sbmlsim]), page
+@pytest.mark.parametrize(("page", "block"), _blocks())
+def test_no_block_installs_libroadrunner(page: str, block: str) -> None:
+    """`pip install sbmlsim` installs everything sbmlsim needs, from PyPI."""
+    assert INDEX not in block, page
+    assert "libroadrunner" not in block, page
 
 
-def test_the_teaching_mode_is_such_a_block() -> None:
-    """The one block of the kind today, which pinned the test."""
-    assert any(
-        page == "serve.md" and "python -m sbmlsim.serve" in block
+def test_the_teaching_mode_installs_sbmlsim_alone() -> None:
+    """The one block which installs sbmlsim and runs it at once."""
+    blocks = [
+        block
         for page, block in _blocks()
-        if re.search(r"pip install [^\n]*sbmlsim", block)
-    )
+        if page == "serve.md" and "python -m sbmlsim.serve" in block
+    ]
+    assert blocks
+    assert any('pip install "sbmlsim[web]"' in block for block in blocks)

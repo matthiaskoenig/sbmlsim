@@ -2,8 +2,6 @@
 
 import dataclasses
 import json
-import os
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -17,7 +15,6 @@ from sbmlsim.release.docs import write_docs
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.project import (
     UV_VERSION,
-    PackageIndex,
     ProjectContext,
     project_context,
     render,
@@ -188,49 +185,7 @@ def test_pyproject_local_framework_on_windows(context: ProjectContext) -> None:
     assert data["tool"]["uv"]["sources"]["sbmlsim"]["path"] == "C:/Users/me/sbmlsim"
 
 
-#: the index of the builds of the develop branch of libroadrunner
-DEV_INDEX = "https://matthiaskoenig.github.io/roadrunner-wheels/simple"
-
-
-def test_an_index_of_the_source_lock_is_an_explicit_index_of_the_release(
-    source: SourceRepo,
-) -> None:
-    """libroadrunner of the develop index comes from it in the release project as well."""
-    (source.root / "pyproject.toml").write_text(
-        PYPROJECT
-        + '\n[tool.uv.sources]\nlibroadrunner = { index = "roadrunner-dev" }\n'
-        + f'\n[[tool.uv.index]]\nname = "roadrunner-dev"\nurl = "{DEV_INDEX}/"\n'
-        + "explicit = true\n",
-        encoding="utf-8",
-    )
-    (source.root / "uv.lock").write_text(
-        LOCK
-        + '\n[[package]]\nname = "libroadrunner"\nversion = "2.11.1.dev655"\n'
-        + f'source = {{ registry = "{DEV_INDEX}/" }}\n',
-        encoding="utf-8",
-    )
-    context = project_context(PROJECT, REFERENCE, SETTINGS, source, "0.1.0")
-    assert context.indexes == (
-        PackageIndex("roadrunner-dev", DEV_INDEX, ("libroadrunner",)),
-    )
-    # a source applies to a direct dependency only
-    assert context.dependencies == (
-        "sbmlsim>=0.9.7",
-        "sbmlutils>=0.16.0",
-        "libroadrunner",
-    )
-    assert "libroadrunner==2.11.1.dev655" in context.constraints
-    data = tomllib.loads(render("pyproject.toml.j2", context))
-    assert data["tool"]["uv"]["sources"] == {
-        "libroadrunner": {"index": "roadrunner-dev"}
-    }
-    assert data["tool"]["uv"]["index"] == [
-        {"name": "roadrunner-dev", "url": DEV_INDEX, "explicit": True}
-    ]
-
-
 def test_a_source_lock_from_pypi_has_no_index(context: ProjectContext) -> None:
-    assert context.indexes == ()
     data = tomllib.loads(render("pyproject.toml.j2", context))
     assert "index" not in data["tool"]["uv"]
     assert "sources" not in data["tool"]["uv"]
@@ -411,33 +366,6 @@ def test_uv_version(context: ProjectContext) -> None:
         ]
         assert steps, name
         assert {step["with"]["version"] for step in steps} == {"0.13.6"}, name
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="the workflow runs on linux")
-@pytest.mark.skipif(shutil.which("uv") is None, reason="the step runs uv")
-def test_ci_workflow_puts_libpython_on_the_library_path(
-    context: ProjectContext, tmp_path: Path
-) -> None:
-    """The extension of libroadrunner links against libpython, which the
-    interpreters of uv keep in their `lib`: the step puts it on the library
-    search path before the first command which imports roadrunner."""
-    ci = yaml.safe_load(render("workflows/ci.yml.j2", context))
-    runs = [s.get("run", "") for s in ci["jobs"]["simulate"]["steps"]]
-    (index,) = [k for k, run in enumerate(runs) if "LD_LIBRARY_PATH" in run]
-    first = next(k for k, run in enumerate(runs) if run.startswith("uv run "))
-    assert index < first
-    env = tmp_path / "github_env"
-    result = subprocess.run(
-        ["bash", "-e", "-c", runs[index]],
-        cwd=tmp_path,
-        capture_output=True,
-        text=True,
-        env={**os.environ, "GITHUB_ENV": str(env)},
-    )
-    assert result.returncode == 0, result.stderr
-    (line,) = env.read_text(encoding="utf-8").splitlines()
-    assert line.startswith("LD_LIBRARY_PATH=/")
-    assert line.split("=", 1)[1].split(":")[0].endswith("/lib")
 
 
 def test_ci_workflow_installs_hdf5_before_the_dependencies(

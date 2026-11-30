@@ -1,14 +1,10 @@
 """Check that a released version of sbmlsim installs from PyPI and runs.
 
 The release is installed as `docs/installation.md` describes it, in a new
-environment of a python managed by uv, with the index of the builds of the
-develop branch of libroadrunner:
+environment of a python managed by uv:
 
-- `pip`: the build of libroadrunner from the index of the builds first,
-  `pip install --no-deps --index-url <index> libroadrunner`, and then
-  `pip install sbmlsim==<version>` from PyPI;
-- `uv`: a project with the explicit index and libroadrunner pinned to it in
-  its `pyproject.toml`, and `uv add sbmlsim==<version> libroadrunner`.
+- `pip`: `pip install sbmlsim==<version>` from PyPI;
+- `uv`: a project and `uv add sbmlsim==<version>`.
 
 The installed version of sbmlsim must be the released one, and
 `scripts/plain_install.py` runs a scan with it. With `--wait`, the check first
@@ -28,20 +24,6 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-
-#: the package index of the builds of the develop branch of libroadrunner
-INDEX = "https://matthiaskoenig.github.io/roadrunner-wheels/simple/"
-
-#: the lines of `docs/installation.md` which a uv project adds
-PROJECT_INDEX = """
-[tool.uv.sources]
-libroadrunner = {{ index = "roadrunner-dev" }}
-
-[[tool.uv.index]]
-name = "roadrunner-dev"
-url = "{index}"
-explicit = true
-"""
 
 #: the script which runs a scan in the installed environment
 SCAN = Path(__file__).with_name("plain_install.py")
@@ -103,14 +85,13 @@ def venv_python(venv: Path) -> Path:
     return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def check(installer: str, python: str, version: str, index: str) -> None:
+def check(installer: str, python: str, version: str) -> None:
     """Install the release with `installer` and run a scan with it.
 
     Args:
         installer: `pip` or `uv`.
         python: the python version.
         version: the released version of sbmlsim.
-        index: the package index of the builds of libroadrunner.
     """
     os.environ.update({"UV_NO_CACHE": "1", "UV_PYTHON_PREFERENCE": "only-managed"})
     with tempfile.TemporaryDirectory() as tmp:
@@ -130,29 +111,11 @@ def check(installer: str, python: str, version: str, index: str) -> None:
                 python,
                 cwd=work,
             )
-            with (work / "pyproject.toml").open("a", encoding="utf-8") as f:
-                f.write(PROJECT_INDEX.format(index=index))
-            install(
-                "uv", "add", "--python", python, requirement, "libroadrunner", cwd=work
-            )
+            install("uv", "add", "--python", python, requirement, cwd=work)
             venv = work / ".venv"
         else:
             venv = work / "venv"
             run("uv", "venv", "--seed", "--python", python, venv)
-            # the build of libroadrunner from the index of the builds first,
-            # as `docs/installation.md` describes it: its numpy comes from
-            # PyPI with sbmlsim
-            install(
-                venv_python(venv),
-                "-m",
-                "pip",
-                "install",
-                "--no-cache-dir",
-                "--no-deps",
-                "--index-url",
-                index,
-                "libroadrunner",
-            )
             install(
                 venv_python(venv),
                 "-m",
@@ -168,7 +131,7 @@ def check(installer: str, python: str, version: str, index: str) -> None:
             "-c",
             "import importlib.metadata as m, sys; "
             "v = m.version('sbmlsim'); "
-            "print('sbmlsim', v, 'libroadrunner', m.version('libroadrunner')); "
+            "print('sbmlsim', v, 'sbmlsim-core', m.version('sbmlsim-core')); "
             f"sys.exit(v != {version!r})",
             cwd=work,
         )
@@ -181,14 +144,13 @@ def main() -> None:
     parser.add_argument("--version", required=True, help="the released version")
     parser.add_argument("--installer", choices=["uv", "pip"], required=True)
     parser.add_argument("--python", default="3.14")
-    parser.add_argument("--index", default=INDEX)
     parser.add_argument(
         "--wait", type=float, default=0, help="seconds to wait for PyPI"
     )
     args = parser.parse_args()
     if args.wait:
         wait_for(args.version, args.wait)
-    check(args.installer, args.python, args.version, args.index)
+    check(args.installer, args.python, args.version)
 
 
 if __name__ == "__main__":
