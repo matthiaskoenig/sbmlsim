@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 import numpy as np
 
-from sbmlsim.engine import COMPARE, CORE, engine_name
+from sbmlsim.engine import COMPARE, CORE
 from sbmlsim.verify.common import UsageError, load_project_of, report
 
 if TYPE_CHECKING:
@@ -407,8 +407,8 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
     does: with the settings of its integrator, on the engine core. `--atol`
     and `--rtol` override its tolerances (`--grid` is no setting of the
     simulator, it replaces the output times of the simulations). A project
-    which names another engine is refused: the comparison of engines is
-    sbmlsim-compare's (`COMPARE`). The option `--engine` is deprecated,
+    which names another engine is not loaded, its `SimulatorSettings` refuse
+    it, naming sbmlsim-compare (`COMPARE`). The option `--engine` is deprecated,
     accepted with a warning when it names the engine core and refused
     otherwise.
 
@@ -423,14 +423,8 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
     Raises:
         UsageError: for a tolerance which is neither a number nor `model`,
             `model` for a tolerance the project does not have, or `--engine`
-            or the project naming another engine than the engine core.
+            naming another engine than the engine core.
     """
-    named = project.simulator.engine
-    if named is not None and engine_name(named) != CORE:
-        raise UsageError(
-            f"The project names the engine '{engine_name(named)}': a dump runs on "
-            f"the engine core of sbmlsim; the comparison of engines is {COMPARE}."
-        )
     overrides: dict[str, Any] = {}
     for name, text in (("absolute", args.atol), ("relative", args.rtol)):
         value = _tolerance(name, text, project, f"--{name[0]}tol")

@@ -11,3 +11,15 @@ BROKEN = PROJECT.replace(experiments=".broken:BROKEN")
 WITH_ARMS = CREDIBILITY_PROJECT.replace(
     credibility_settings=CredibilitySettings(extensions=(".extensions:ARMS",))
 )
+
+
+def __getattr__(name: str) -> object:
+    """Get `ROADRUNNER`, the toy project naming roadrunner, which is refused.
+
+    It is made when it is read, since its settings raise.
+    """
+    if name == "ROADRUNNER":
+        from sbmlsim.project import SimulatorSettings
+
+        return PROJECT.replace(simulator=SimulatorSettings(engine="roadrunner"))
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
