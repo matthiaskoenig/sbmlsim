@@ -53,8 +53,8 @@ settles as a reader asks for more draws instead of jumping.
 
 The settings of the integrator are the ones of the simulator of the project
 in the names of sbmlsim-core, and the absolute tolerance of every state is the
-one the project's settings give it in roadrunner
-(`RoadrunnerSBMLModel.tolerances`).
+one the project's settings give it in the engine core
+(`CoreSBMLModel.request_settings`).
 
 A bundle runs on sbmlsim-core whatever engine the project simulates with. Its
 recipe is no plan and reaches no executor, so the refusals of
@@ -83,7 +83,7 @@ import sbmlsim
 from sbmlsim.atomic import atomic_directory
 from sbmlsim.engine import Engine
 from sbmlsim.hashing import canonical_json_sha256
-from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import Panel, panel_payload
@@ -720,38 +720,38 @@ def _checked(code: int, what: str) -> None:
 
 
 def _tolerances(entry: ModelEntry, model: SBMLModel, path: Path) -> dict[str, float]:
-    """Get the absolute tolerance of every state as roadrunner integrates it.
+    """Get the absolute tolerance of every state as the engine core integrates it.
 
     Args:
         entry: the model, whose project gives the settings of the simulator.
-        model: the warm model of the variant, used when it is one of
-            roadrunner.
-        path: the SBML file of the variant, loaded in roadrunner otherwise.
+        model: the warm model of the variant, used when it is one of the
+            engine core.
+        path: the SBML file of the variant, loaded in the engine core
+            otherwise.
 
     Returns:
-        The tolerance of every state by its id, see
-        `RoadrunnerSBMLModel.tolerances`.
+        The tolerance of every state by its id, the tolerances of a request
+        of the engine (`CoreSBMLModel.request_settings`).
     """
-    if not isinstance(model, RoadrunnerSBMLModel):
-        settings = entry.project.simulator
-        loaded = load_model(
-            path, Engine.ROADRUNNER, jit_optimization=settings.jit_optimization
-        )
+    if not isinstance(model, CoreSBMLModel):
+        loaded = load_model(path, Engine.CORE)
         loaded.set_integrator_settings(
             **{
                 "absolute_tolerance": AbsoluteTolerance(),
                 "relative_tolerance": DEFAULT_SETTINGS["relative_tolerance"],
-                **settings.integrator_settings(),
+                **entry.project.simulator.integrator_settings(),
             }
         )
-        if not isinstance(loaded, RoadrunnerSBMLModel):  # pragma: no cover
-            raise TypeError("roadrunner loads a model of roadrunner")
+        if not isinstance(loaded, CoreSBMLModel):  # pragma: no cover
+            raise TypeError("the engine core loads a model of the engine core")
         model = loaded
-    frame = model.tolerances()
+    per_state = model.request_settings()["absolute_tolerance"]
+    if not isinstance(per_state, Mapping):  # pragma: no cover
+        raise TypeError("the tolerance of a request of the engine is per state")
     return {
         str(sid): float(tolerance)
         for sid, tolerance in zip(
-            frame["sid"], frame["absolute_tolerance"], strict=True
+            model.state_ids(), per_state["per_state"], strict=True
         )
     }
 
