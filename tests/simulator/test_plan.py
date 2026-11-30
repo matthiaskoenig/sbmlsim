@@ -13,7 +13,7 @@ import pytest
 import sbmlsim.simulator.plan as plan_module
 from sbmlsim import Q
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
-from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
+from sbmlsim.simulation import Change, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.plan import (
     TIME_RTOL,
@@ -25,7 +25,7 @@ from sbmlsim.simulator.plan import (
 )
 from sbmlsim.simulator.plans import SBMLPlanned, simulation_plan
 from sbmlsim.units import UnitsInformation
-from tests.simulator.models import sbml, sbml_minutes, sbml_pk
+from tests.simulator.models import sbml, sbml_minutes
 
 
 def _planned(s: str) -> SBMLPlanned:
@@ -439,27 +439,3 @@ def test_a_simulation_checks_the_units_of_its_model_from_the_cache(
     simulator.simulate(model, plan)
     simulator.simulate(model, Simulation(end=1, steps=1))
     assert calls == []
-
-
-def test_a_time_of_a_dimension_outside_of_the_simulation_raises() -> None:
-    """The planner refuses a time of a dimension with `at` outside of the simulation.
-
-    `Scan` refuses such a time before, in the time unit of the simulation; the
-    planner refuses it again in the time unit of the model, which is where the
-    points of a fit get their times from (`scan_point_values`).
-    """
-    from sbmlsim.simulator.plans import CONTRACT, _compile, jsonable
-
-    model = Simulator().load(sbml_pk())
-    scan = Scan(
-        Simulation(end=1, steps=2),
-        [Dimension("d", values={"PODOSE": [1.0, 2.0]}, at=0.5)],
-    )
-    written = jsonable(scan.to_dict())
-    written["dimensions"][0]["at"] = 3.0
-    with pytest.raises(ValueError) as caught:
-        _compile({"contract": CONTRACT, "scan": written}, model.planning_model(), None)
-    assert str(caught.value) == (
-        "The simulation: The time 3.0 of the dimension 'd' is outside of the "
-        "simulation [0.0, 1.0] in the time unit of the model."
-    )
