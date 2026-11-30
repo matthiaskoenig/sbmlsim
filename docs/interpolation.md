@@ -186,7 +186,7 @@ assert_allclose(composed["[uptake__glc]"], in_place["[glc]"], rtol=1e-5)
 ```
 
 ```text title="Output"
-valid <SBMLDocument>  0.002 s
+valid <SBMLDocument>  0.004 s
 Flat SBML written to uptake_driven_flat.xml  0.001 s
 ```
 
@@ -221,7 +221,7 @@ create_model(
 
 ```text title="Output"
 SBML written to infusion.xml  model 'infusion', 0.00 s
-valid ./infusion.xml  0.000 s
+valid ./infusion.xml  0.001 s
 ```
 
 See the [interpolation API reference](api/interpolation.md) for method signatures and arguments.
