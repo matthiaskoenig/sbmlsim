@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -136,7 +137,7 @@ class SBMLModel(AbstractModel, ABC):
         sbml: str = (
             self.source.content
             if self.source.content is not None
-            else Path(str(self.source.path)).read_text(encoding="utf-8")
+            else read_sbml_file(Path(str(self.source.path)))
         )
         sbml, self.hierarchical = _flat_level3(
             sbml,
@@ -671,8 +672,33 @@ def engine_sbml(
     Raises:
         ValueError: if the model cannot be converted or flattened.
     """
-    sbml, _ = _flat_level3(path.read_text(encoding="utf-8"), label, path=path)
+    sbml, _ = _flat_level3(read_sbml_file(path), label, path=path)
     return _with_added_parameters(sbml, parameters)
+
+
+#: the encoding of an XML declaration
+_ENCODING = re.compile(
+    rb'^(?:\xef\xbb\xbf)?\s*<\?xml[^>]*?encoding\s*=\s*["\']([A-Za-z0-9._-]+)["\']'
+)
+
+
+def read_sbml_file(path: Path) -> str:
+    """Read an SBML file in the encoding of its XML declaration, UTF-8 without one.
+
+    A byte order mark of UTF-8 is dropped.
+
+    Args:
+        path: the SBML file.
+
+    Returns:
+        The SBML.
+    """
+    data = path.read_bytes()
+    match = _ENCODING.match(data)
+    encoding = match.group(1).decode("ascii") if match else "utf-8"
+    if encoding.lower().replace("_", "-") in ("utf-8", "utf8"):
+        encoding = "utf-8-sig"
+    return data.decode(encoding)
 
 
 def _flat_level3(

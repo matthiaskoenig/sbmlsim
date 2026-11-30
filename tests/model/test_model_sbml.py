@@ -9,6 +9,7 @@ import pytest
 
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
 from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model.model_resources import Source
 from sbmlsim.model.model_sbml import description, to_level3
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML
@@ -576,3 +577,31 @@ def test_the_units_of_a_model_read_once_are_the_ones_read_again() -> None:
     again = UnitsInformation.from_sbml(sbml=model.sbml, ureg=model.uinfo.ureg)
     assert dict(model.uinfo) == dict(again)
     assert model.uinfo.model_uid_dict == again.model_uid_dict
+
+
+def test_a_string_is_the_sbml_and_a_path_is_read(tmp_path: Path) -> None:
+    """A string is the SBML, a path is read without its byte order mark."""
+    text = probe_sbml()
+    assert load_model(text).sbml == text
+    path = tmp_path / "model.xml"
+    path.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    for source in (path, str(path)):
+        assert load_model(source).sbml == text
+
+
+def test_a_file_is_read_in_the_encoding_of_its_declaration(tmp_path: Path) -> None:
+    """A file of another encoding than UTF-8 is read in the one it declares."""
+    text = probe_sbml().replace('encoding="UTF-8"', 'encoding="ISO-8859-1"', 1)
+    assert 'encoding="ISO-8859-1"' in text
+    text = text.replace("<model ", '<model name="Ödem" ', 1)
+    path = tmp_path / "latin.xml"
+    path.write_bytes(text.encode("latin-1"))
+    assert 'name="Ödem"' in load_model(path).sbml
+
+
+def test_a_url_is_no_source(tmp_path: Path) -> None:
+    """A model is read from a file or the SBML itself, not downloaded."""
+    with pytest.raises(OSError, match="does not exist"):
+        Source.from_source(
+            "https://www.ebi.ac.uk/biomodels/BIOMD0000000012", base_dir=tmp_path
+        )
