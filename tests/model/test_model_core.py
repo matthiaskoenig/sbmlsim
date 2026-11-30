@@ -432,6 +432,37 @@ def test_a_setting_which_is_not_valid_raises(
     assert model.request_settings() == before
 
 
+@pytest.mark.parametrize("order", ["first", "last"])
+def test_an_absolute_tolerance_which_is_not_valid_sets_nothing(order: str) -> None:
+    """A tolerance of a scale of no state leaves the model as it was.
+
+    The tolerances of the states are computed before anything is set, so the
+    other settings of the call are not set either, whatever their order, and
+    the model keeps simulating with its tolerance.
+    """
+    model = load_model(REPRESSILATOR_SBML)
+    assert isinstance(model, CoreSBMLModel)
+    before = model.request_settings()
+    tolerance = model.absolute_tolerance
+    refused = AbsoluteTolerance(relative=1e-6, scales={"nope": 1.0})
+    settings: dict[str, Any] = {"absolute_tolerance": refused}
+    settings = (
+        {**settings, "maximum_time_step": 0.25}
+        if order == "first"
+        else {"maximum_time_step": 0.25, **settings}
+    )
+    with pytest.raises(ValueError, match="nope"):
+        model.set_integrator_settings(**settings)
+    assert model.absolute_tolerance == tolerance
+    assert model.request_settings() == before
+    integrator, state = model.integrator_state()
+    with pytest.raises(ValueError, match="nope"):
+        model.set_integrator_state(
+            (integrator, (*state[:1], ("absolute_tolerance", refused)))
+        )
+    assert model.request_settings() == before
+
+
 def test_the_state_of_the_integrator_is_complete_and_round_trips(
     hctz_core: CoreSBMLModel,
 ) -> None:
