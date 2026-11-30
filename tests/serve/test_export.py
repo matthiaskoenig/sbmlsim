@@ -26,9 +26,8 @@ import pytest
 
 import sbmlsim
 from examples.panels.hctz import CRCL, HCTZ_PATIENT_PLASMA, PROJECT
-from sbmlsim.engine import Engine
-from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
-from sbmlsim.model.model_sbml import SBMLModel, load_model
+from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import Knob, Panel, PanelSimulation, dose_times, panel_from_payload
 from sbmlsim.serve import cli
@@ -51,11 +50,11 @@ HCTZ = "examples.panels.hctz:PROJECT"
 VARIANTS = "examples.panels.hctz_variants:PROJECT_VARIANTS"
 
 #: the tolerance of a curve of the recipe against the service, relative to
-#: the peak of the curve. Both integrate the same equations with roadrunner and
-#: the same settings, while the recipe sets a knob to `v * factor` and scales
-#: a curve by its factor where the service converts with pint, and roadrunner
-#: computes the derived targets from the MathML where the service computes
-#: them with numpy. The curves are bitwise equal on the HCTZ demo (and on the
+#: the peak of the curve. Both integrate the same equations with the engine
+#: core and the same settings, while the recipe sets a knob to `v * factor` and
+#: scales a curve by its factor where the service converts with pint, and the
+#: engine computes the derived targets from the MathML where the service
+#: computes them with numpy. The curves are bitwise equal on the HCTZ demo (and on the
 #: glimepiride model at the optimization level of its project); a difference
 #: in the last bit of an input changes the steps of CVODE and moves a curve by
 #: the error of the integration at the relative tolerance 1e-10 of the
@@ -64,30 +63,9 @@ VARIANTS = "examples.panels.hctz_variants:PROJECT_VARIANTS"
 RTOL = 1e-9
 
 
-def _model_registry(reference: str, engine: Engine | None = None) -> ModelRegistry:
-    """Get the registry of the model `hctz` of a reference of a project.
-
-    Args:
-        reference: the reference of the project of the model.
-        engine: the engine of the simulator of the project, the one the
-            project itself names without. A bundle carries the tolerances of
-            roadrunner and its recipe is simulated with roadrunner, so the
-            tests which compare the recipe with the service name roadrunner
-            rather than the default engine of the package (#607).
-
-    Returns:
-        The registry of the one model.
-    """
-    registry = ModelRegistry.of({"hctz": reference})
-    if engine is None:
-        return registry
-    entry = registry.entry("hctz")
-    project = entry.project.replace(
-        simulator=entry.project.simulator.model_copy(update={"engine": engine})
-    )
-    return ModelRegistry(
-        {"hctz": ModelEntry(id=entry.id, project=project, title=entry.title)}
-    )
+def _model_registry(reference: str) -> ModelRegistry:
+    """Get the registry of the model `hctz` of a reference of a project."""
+    return ModelRegistry.of({"hctz": reference})
 
 
 @pytest.fixture(scope="module")
@@ -100,15 +78,14 @@ def exported(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def hctz_model() -> SBMLModel:
-    """The HCTZ demo as the model of roadrunner whose tolerances the bundle carries.
+    """The HCTZ demo as the model of the engine core whose tolerances the bundle carries.
 
-    A bundle carries the absolute tolerance of every state as roadrunner
-    computes it whatever the engine of the project, loading the model in
-    roadrunner where the warm model is one of another engine
-    (`sbmlsim.serve.export._tolerances`), so the model of the fixture names
-    roadrunner and not the default engine of the package (#607).
+    A bundle carries the absolute tolerance of every state as the engine core
+    computes it whatever the engine of the project, loading the model in the
+    engine core where the warm model is one of another engine
+    (`sbmlsim.serve.export._tolerances`).
     """
-    registry = _model_registry(HCTZ, Engine.ROADRUNNER)
+    registry = _model_registry(HCTZ)
     return PanelRunner(registry).model(registry.entry("hctz"))
 
 
@@ -222,10 +199,10 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
     )
 
 
-def test_the_settings_and_tolerances_are_the_ones_of_roadrunner(
+def test_the_settings_and_tolerances_are_the_ones_of_the_engine_core(
     bundle: dict[str, Any], hctz_model: SBMLModel
 ) -> None:
-    assert isinstance(hctz_model, RoadrunnerSBMLModel)
+    assert isinstance(hctz_model, CoreSBMLModel)
     frame = hctz_model.tolerances()
     expected = dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
     for one in bundle["models"].values():
@@ -294,7 +271,7 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
     The knob parameters of every panel with derived targets read the ids of
     the SBML of its variant and every model of derived targets copies that
     SBML, so a bundle parses an SBML once and once more per such model, and
-    loads a file in roadrunner for its tolerances once, however many panels
+    loads a file in the engine core for its tolerances once, however many panels
     and models of derived targets its variant has.
     """
     from sbmlsim.serve import export
@@ -537,13 +514,13 @@ def test_the_command_line_refuses_a_model_which_is_no_project(
     assert not any(tmp_path.iterdir())
 
 
-def _client(reference: str, engine: Engine | None = None) -> Any:
+def _client(reference: str) -> Any:
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
     from sbmlsim.serve.app import create_app
 
-    return TestClient(create_app(_model_registry(reference, engine)))
+    return TestClient(create_app(_model_registry(reference)))
 
 
 @pytest.mark.parametrize("reference", [HCTZ, VARIANTS])
@@ -595,9 +572,9 @@ def test_the_recipe_reproduces_the_simulation_of_the_service(
     request: dict[str, Any] = {"values": values, "grid": grid}
     if query:
         request["variant"] = query
-    # the recipe is simulated with roadrunner below, so the service answers
-    # with roadrunner as well and the two agree to the bit (#607)
-    with _client(reference, Engine.ROADRUNNER) as client:
+    # the recipe is simulated with the engine core below, as the service
+    # simulates it
+    with _client(reference) as client:
         response = client.post(
             f"/api/models/hctz/panels/{panel_id}/simulate", json=request
         )
@@ -646,9 +623,6 @@ def _recipe_curves(
     scalar = settings["absolute_tolerance"]["scalar"]
     simulator = Simulator(
         n_workers=1,
-        # the tolerances of the bundle are the ones of roadrunner, which is
-        # also the engine the answers are compared with (#607)
-        engine=Engine.ROADRUNNER,
         relative_tolerance=settings["relative_tolerance"],
         absolute_tolerance=AbsoluteTolerance(
             amount=scalar,
@@ -661,8 +635,8 @@ def _recipe_curves(
         initial_time_step=settings["initial_time_step"],
         stiff=settings["stiff"],
     )
-    model = simulator.load(load_model(directory / model_of["sbml"], "roadrunner"))
-    assert isinstance(model, RoadrunnerSBMLModel)
+    model = simulator.load(directory / model_of["sbml"])
+    assert isinstance(model, CoreSBMLModel)
     frame = model.tolerances()
     assert (
         dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
