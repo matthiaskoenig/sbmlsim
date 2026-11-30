@@ -1,6 +1,7 @@
 """Test units."""
 
 import logging
+import math
 from pathlib import Path
 
 import libsbml
@@ -1004,3 +1005,131 @@ def test_the_unit_definitions_of_the_engine_core_are_the_ones_of_sbmlsim() -> No
         written = ureg(expression).to_base_units()
         assert defined.units == written.units, name
         assert defined.magnitude == pytest.approx(written.magnitude, rel=1e-12), name
+
+
+#: two models of the same unit id of a small factor, which is no prefix:
+#: `2.5e-12 g/ml` and `7.1e-12 g/ml`, a quantity of a substance in a fluid
+TINY_UNITS = [
+    f"""
+model tiny_{n}
+  unit xu_sbmlsim_test_tiny = {factor} gram / litre
+  c = 1 xu_sbmlsim_test_tiny; c has xu_sbmlsim_test_tiny
+end
+"""
+    for n, factor in [(1, 2.5e-9), (2, 7.1e-9)]
+]
+
+
+def test_two_units_of_one_id_and_a_small_factor_are_two_units() -> None:
+    """The second unit of an id of another small factor gets a name of its own.
+
+    The factors of both are below 1e-8 in base units, which an absolute
+    tolerance of that size counted as one unit, so the second model converted
+    with the factor of the first one.
+    """
+    from sbmlsim.units import UnitsInformation
+    from tests.simulator.models import sbml
+
+    first, second = (UnitsInformation.from_sbml(sbml(model)) for model in TINY_UNITS)
+    assert first["c"] != second["c"]
+    for uinfo, factor in [(first, 2.5e-9), (second, 7.1e-9)]:
+        quantity = ureg.Quantity(1.0, uinfo["c"])
+        assert quantity.to_base_units().magnitude == pytest.approx(factor, rel=1e-12)
+
+
+def test_a_unit_of_pint_rounded_is_the_unit_of_pint() -> None:
+    from sbmlsim.units import _same_unit
+
+    # the mmHg of pkdb_models and of `units_rules.xml`, eight and six digits
+    for factor in [133.32239, 133.322]:
+        assert _same_unit(ureg.Quantity(1, "mmHg"), ureg.Quantity(factor, "N/m^2"))
+    assert not _same_unit(ureg.Quantity(1, "mmHg"), ureg.Quantity(133.4, "N/m^2"))
+    # a factor below every absolute tolerance is compared relatively
+    assert not _same_unit(
+        ureg.Quantity(2.5e-12, "g/ml"), ureg.Quantity(7.1e-12, "g/ml")
+    )
+
+
+#: unit definitions of a scaled dimensionless unit, `(kind, multiplier, scale,
+#: exponent)` per unit, and the factor of the unit to its base units
+SCALED_DIMENSIONLESS = [
+    ([("dimensionless", 2.0, 0, 1)], 2.0, ""),
+    ([("dimensionless", math.pi / 180, 0, 1)], math.pi / 180, ""),
+    ([("dimensionless", 2.0, 0, 2)], 4.0, ""),
+    ([("dimensionless", 2.5, -3, 1)], 2.5e-3, ""),
+    ([("dimensionless", 0.5, 0, 1), ("second", 1.0, 0, -1)], 0.5, "1 / second"),
+    ([("dimensionless", 0.5, 0, -1), ("second", 1.0, 0, -1)], 2.0, "1 / second"),
+]
+
+
+@pytest.mark.parametrize(("units", "factor", "unit"), SCALED_DIMENSIONLESS)
+def test_a_scaled_dimensionless_unit_is_a_unit_of_pint(
+    units: list[tuple[str, float, int, int]], factor: float, unit: str
+) -> None:
+    """A dimensionless unit with a factor, alone or in a compound unit.
+
+    Its string was `(2.0*)`, which pint does not read, so a model of such a
+    unit definition did not load.
+    """
+    doc = libsbml.SBMLDocument(3, 2)
+    udef = doc.createModel().createUnitDefinition()
+    udef.setId("scaled")
+    for kind, multiplier, scale, exponent in units:
+        u = udef.createUnit()
+        u.setKind(libsbml.UnitKind_forName(kind))
+        u.setMultiplier(multiplier)
+        u.setScale(scale)
+        u.setExponent(exponent)
+    quantity = ureg(Units.udef_to_str(udef)).to_base_units()
+    assert quantity.magnitude == pytest.approx(factor, rel=1e-12)
+    assert str(quantity.units) == (unit or "dimensionless")
+
+
+def test_a_model_of_scaled_dimensionless_units_loads_and_simulates(
+    tmp_path: Path,
+) -> None:
+    from sbmlsim.simulation import Simulation
+    from sbmlsim.simulator import Simulator
+
+    doc = libsbml.SBMLDocument(3, 2)
+    model = doc.createModel()
+    model.setId("scaled_dimensionless")
+    model.setTimeUnits("second")
+    for uid, units in [
+        ("two", [("dimensionless", 2.0, 0, 1)]),
+        ("deg", [("dimensionless", math.pi / 180, 0, 1)]),
+        ("half_per_s", [("dimensionless", 0.5, 0, 1), ("second", 1.0, 0, -1)]),
+    ]:
+        udef = model.createUnitDefinition()
+        udef.setId(uid)
+        for kind, multiplier, scale, exponent in units:
+            u = udef.createUnit()
+            u.setKind(libsbml.UnitKind_forName(kind))
+            u.setMultiplier(multiplier)
+            u.setScale(scale)
+            u.setExponent(exponent)
+    for pid, unit, value in [
+        ("a", "two", 1.0),
+        ("phi", "deg", 30.0),
+        ("k", "half_per_s", 0.2),
+        ("x", "dimensionless", 1.0),
+    ]:
+        p = model.createParameter()
+        p.setId(pid)
+        p.setValue(value)
+        p.setUnits(unit)
+        p.setConstant(pid != "x")
+    rule = model.createRateRule()
+    rule.setVariable("x")
+    rule.setMath(libsbml.parseL3Formula("-k * x"))
+    path = tmp_path / "scaled_dimensionless.xml"
+    libsbml.writeSBMLToFile(doc, str(path))
+
+    loaded = Simulator(n_workers=1).load(path)
+    factors = {
+        pid: ureg.Quantity(1.0, loaded.uinfo[pid]).to_base_units().magnitude
+        for pid in ["a", "phi", "k"]
+    }
+    assert factors == pytest.approx({"a": 2.0, "phi": math.pi / 180, "k": 0.5})
+    result = Simulator(n_workers=1).simulate(loaded, Simulation(end=1.0))
+    assert result["x"][-1] == pytest.approx(math.exp(-0.2), rel=1e-5)

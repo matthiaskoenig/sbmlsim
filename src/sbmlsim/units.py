@@ -229,7 +229,10 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 #: the units `define_unit` and the unit definitions of the models
 #: (`UnitsInformation._define`) defined in the registry of the package, the name
 #: and its expression in the order of their definitions, which the requests of
-#: sbmlsim-core carry (`host_units`)
+#: sbmlsim-core carry (`host_units`); a name which the registry had already as
+#: the same unit, e.g. the `mmHg` of pint which a model defines as `133.32239 N/m^2`,
+#: is none of them: the registry keeps its own definition, which sbmlsim-core has
+#: as well, and the expression of the model is not what the host converts with
 _HOST_UNITS: dict[str, str] = {}
 
 
@@ -283,14 +286,47 @@ def _named_units(text: str, prefixes: Mapping[str, object]) -> set[str]:
     return named
 
 
+#: the relative tolerance of the factors of a unit defined again and of the unit of
+#: its name in the registry which counts them as the same unit (`_same_unit`), the
+#: relative tolerance of `numpy.isclose` sbmlsim 0.58 named the units of a model
+#: with: the `mmHg` of the models of pkdb_models, `133.32239 N/m^2`, is 1.9e-8 off
+#: the one of pint and the `133.322 N/m^2` of `tests/data/units/units_rules.xml`
+#: 2.9e-6, which the frozen model units of the scan fixtures name `mmHg`
+SAME_UNIT_RTOL = 1e-5
+
+
+def _same_unit(defined: Quantity, value: Quantity) -> bool:
+    """Check whether two quantities are the same unit: the same dimensions and factor.
+
+    The factors to the base units are compared relatively, within
+    `SAME_UNIT_RTOL` and without an absolute tolerance, so two units of a small
+    factor, e.g. `2.5e-12 g/ml` and `7.1e-12 g/ml`, are different units, which an
+    absolute tolerance of the size of their factors counted as one.
+
+    Args:
+        defined: a quantity of one of the unit, e.g. of the name in the registry.
+        value: a quantity of one of the other unit, e.g. of the expression of a
+            definition.
+
+    Returns:
+        Whether they are the same unit.
+    """
+    defined = defined.to_base_units()
+    value = value.to_base_units()
+    return defined.dimensionality == value.dimensionality and math.isclose(
+        defined.magnitude, value.magnitude, rel_tol=SAME_UNIT_RTOL, abs_tol=0.0
+    )
+
+
 def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
     """Define a unit in a registry once, e.g. the international unit of a substance.
 
     The registry of the package ignores a redefinition, so a second model which
     defined a name with another value would silently get the first one. A name
-    which is defined already must therefore have the same value (compared in
-    base units); a name of the model and the substance, e.g.
-    `IU_ramipril_renin`, keeps the models apart.
+    which is defined already must therefore have the same value (in base units,
+    `_same_unit`) and keeps its definition, so a unit of pint defined again is
+    no unit of the host (`host_units`); a name of the model and the substance,
+    e.g. `IU_ramipril_renin`, keeps the models apart.
 
     Args:
         definition: `"<name> = <expression>"` in the syntax of pint, e.g.
@@ -327,16 +363,15 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
         ) from err
     if name in ureg:
         defined = ureg.Quantity(1, name).to_base_units()
-        if defined.units != value.units or not math.isclose(
-            defined.magnitude, value.magnitude, rel_tol=1e-12
-        ):
+        if not _same_unit(defined, value):
             raise ValueError(
                 f"The unit '{name}' is defined as {defined} already, not as "
                 f"{value} ({expression}); give the unit of another substance or "
                 "model another name."
             )
-        if package:
-            _HOST_UNITS.setdefault(name, expression)
+        # the registry keeps the unit it has, which is the one the host converts
+        # with: the unit of pint or of an earlier definition, which is recorded
+        # already, so the expression is no unit of the host
         return name
     ureg.define(f"{name} = {expression}")
     if package:
@@ -357,7 +392,7 @@ def _record_host_unit(name: str, expression: str, ureg: UnitRegistry) -> None:
         ureg: the registry it was defined in.
     """
     if ureg is _package_registry():
-        _HOST_UNITS.setdefault(name, expression)
+        _HOST_UNITS[name] = expression
 
 
 def unit_identifiers(unit: str) -> list[str]:
@@ -730,12 +765,17 @@ class UnitsInformation(MutableMapping):
 
         Returns:
             The name of the unit: `uid` if the registry does not know it or
-            knows it as the same unit, `uid_<n>` with the first `n` which is
-            free or the same unit otherwise. A unit of the registry of the
-            package is recorded as a unit of the host, which the requests of
-            sbmlsim-core (`scan/1`, `references/1`, `design/1`, the
-            distributions) carry, see `host_units`: the description `model/2`
-            of the compiler has no such name, which may also be `uid_<n>`.
+            knows it as the same unit (`_same_unit`), `uid_<n>` with the first
+            `n` which is free or the same unit otherwise. A unit this defines in the
+            registry of the package is recorded as a unit of the host, which
+            the requests of sbmlsim-core (`scan/1`, `references/1`,
+            `design/1`, `fitproblem/1`, the distributions) carry, see
+            `host_units`: the description `model/2` of the compiler has no such
+            name, which may also be `uid_<n>`. A name the registry knows as the
+            same unit is not recorded: the registry converts with its own
+            definition, e.g. the `mmHg` of pint for a model which defines it as
+            `133.32239 N/m^2`, which sbmlsim-core has as well and would refuse
+            to define again as another number.
         """
         quantity = ureg(expression)
         name = uid
@@ -747,14 +787,7 @@ class UnitsInformation(MutableMapping):
                 ureg.define(f"{name} = {expression}")
                 _record_host_unit(name, expression, ureg)
                 return name
-            if (
-                np.isclose(
-                    defined.to_base_units().magnitude,
-                    quantity.to_base_units().magnitude,
-                )
-                and defined.dimensionality == quantity.dimensionality
-            ):
-                _record_host_unit(name, expression, ureg)
+            if _same_unit(defined, quantity):
                 return name
             n += 1
             name = f"{uid}_{n}"
@@ -1040,7 +1073,10 @@ class Units:
             name = seconds
         else:
             if scale == 0:
-                name = symbol
+                # the factor of a dimensionless unit multiplies `dimensionless`,
+                # e.g. `0.0174532925199433*dimensionless` of a degree, and not
+                # nothing, which pint does not read
+                name = symbol or "dimensionless"
             elif scale in cls._prefixes and kind != "kilogram" and symbol:
                 name = f"{cls._prefixes[scale]}{symbol}"
             elif kind == "kilogram" and scale + 3 in cls._prefixes:
