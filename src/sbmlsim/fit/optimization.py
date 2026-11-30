@@ -1791,8 +1791,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         of the integrator of every model are the settings of the requests of
         the document, see `_apply_integrator_settings`. `variable_step_size`
         is no setting of a request: the output of a simulation is the one of
-        its plan, the steps of the integrator or its times, as the executor of
-        roadrunner set the variable step size from the plan in sbmlsim 0.57.
+        its plan, the steps of the integrator or its times.
         """
         integrator: dict[str, Any] = {
             "absolute_tolerance": settings.absolute_tolerance,
@@ -1838,8 +1837,8 @@ class OptimizationProblem(ObjectJSONEncoder):
             settings: the settings whose integrator settings are used; the
                 other settings, e.g. the residuals, stay the ones the problem
                 was initialized with.
-            **extra: further settings of the integrator by their names in
-                roadrunner, set after the ones of `settings`.
+            **extra: further settings of the integrator by their names, set
+                after the ones of `settings`.
 
         Yields:
             Nothing; the evaluations of the problem in the context use the

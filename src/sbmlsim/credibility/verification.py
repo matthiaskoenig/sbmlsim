@@ -33,12 +33,10 @@ imported. `check_of` gets a check by its id, also one of a record whose
 module is not imported, which is then an unregistered check with the factor
 of the record.
 
-The check `cross_simulator` of the battery, which compared the results of
-roadrunner with the ones of the other engines of sbmlsim, is retired since
-the battery simulates on the engine core (`RETIRED_CHECKS`): it is no longer
-registered, a record of an earlier release which has it reads it as an
-unregistered check, and an option which names it is deprecated and ignored
-(`retired_option`). The comparison of the engines is sbmlsim-compare's
+The check `cross_simulator` of the battery is retired (`RETIRED_CHECKS`): it
+is not registered, a record which has it reads it as an unregistered check,
+and an option which names it is deprecated and ignored (`retired_option`).
+The comparison with other simulators is sbmlsim-compare's
 (`sbmlsim.engine.COMPARE`).
 """
 

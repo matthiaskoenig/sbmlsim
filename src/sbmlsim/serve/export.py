@@ -172,8 +172,8 @@ DEFAULT_SETTINGS: Final[Mapping[str, Any]] = {
     "jacobian": "auto",
 }
 
-#: the settings of the integrator of roadrunner which sbmlsim-core takes, by
-#: the same names
+#: the settings of the integrator which the recipe of a model carries, by
+#: the names of sbmlsim-core
 _CORE_SETTINGS: Final = frozenset(
     {"maximum_num_steps", "maximum_time_step", "initial_time_step", "stiff"}
 )

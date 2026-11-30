@@ -1,7 +1,7 @@
 """Result of a single timecourse simulation.
 
 The simulator answers every `Simulation` with a `TimecourseResult`: the
-array of the selections which roadrunner returns, with a row per time point and
+array of the selections which the engine returns, with a row per time point and
 a column per selection, and the names of the columns.
 `sbmlsim.simulator.Simulator.run` places the results of the simulations of a
 scan into a `ScanResult`.
@@ -16,7 +16,7 @@ evaluation of the residuals and a scan simulates every combination of its
 dimensions, so building a frame per simulation, concatenating the frames and
 looking their columns up took a third of the time of the residuals and half of
 the time of a scan; the columns of a `TimecourseResult` are views into the
-array roadrunner returned.
+array the engine returned.
 """
 
 from collections.abc import Sequence
@@ -208,10 +208,10 @@ def grid_weights(
 
     The output of a simulation has two time points at the time of a change
     after the start, the states before and after the change, and two at the
-    time of an event of the model, the states before and after the event
-    (the markers of the events of sbmlsim 0.59): a jump. Two time points of an event which are
-    a little apart, as the exact output of the executor of roadrunner of sbmlsim 0.59 has
-    them, are a jump as well. A chain of jumps starts at a jump and has the
+    time of an event of the model, the states before and after the event:
+    a jump. Two time points of an event which are a little apart, e.g. the
+    rows an integrator reports around the root of a trigger, are a jump as
+    well. A chain of jumps starts at a jump and has the
     time points after it at most `tolerance` apart, e.g. a change and an
     event closer than the resolution of the time and the first steps of
     CVODE after the last jump. A time of the grid sees:

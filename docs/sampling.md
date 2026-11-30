@@ -136,7 +136,7 @@ The lines are the uniform distribution at 0, 0.5 and 1, the 1 %, 50 % and 99 % q
 | `Empirical(values)` | the given values, with equal weights |
 | `Fixed(value)` | one value for every point |
 
-A distribution without a location (`relative=`, `factor=`, or no mean or median) is relative to the reference of its parameter. The reference is the value the model gives the parameter at the start of the simulation, after the changes of the model and of the simulation and the initial assignments. Pass `simulation=` to a design when the simulation changes the parameter before the start. The references are computed by the engine core whatever the engine of the model, so a design draws the same values for every engine. Numbers are in the unit of the parameter in the model, quantities are converted.
+A distribution without a location (`relative=`, `factor=`, or no mean or median) is relative to the reference of its parameter. The reference is the value the model gives the parameter at the start of the simulation, after the changes of the model and of the simulation and the initial assignments. Pass `simulation=` to a design when the simulation changes the parameter before the start. The references are computed by the engine core, so a design draws the same values in python and in the browser. Numbers are in the unit of the parameter in the model, quantities are converted.
 
 ## Designs
 

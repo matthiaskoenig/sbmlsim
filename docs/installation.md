@@ -8,7 +8,7 @@ pip install sbmlsim
 
 The one exception which needs a compiler is python 3.15: h5py, which writes the result files, has no wheels for it yet, so pip builds it from source. That needs a C compiler and the HDF5 library (`libhdf5-dev` on Debian and Ubuntu, `brew install hdf5` on macOS).
 
-Up to sbmlsim 0.59 the package depended on builds of the `develop` branch of libroadrunner from the package index of [roadrunner-wheels](https://github.com/matthiaskoenig/roadrunner-wheels); since 0.60 it needs neither libroadrunner nor that index. The comparison of the engine core with libroadrunner, COPASI and AMICI is [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare).
+To compare `sbmlsim` with libroadrunner, COPASI or AMICI, install [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare) next to it.
 
 ## With uv
 
