@@ -1,7 +1,8 @@
 """Record the results of roadrunner of the tests, the records of `tests/data/before_switch/`.
 
 This script runs in a checkout of sbmlsim 0.59 with its engines, not in this
-one: the commit before the engines left sbmlsim (`7ad7c2c8`), with
+one: the commit before the engines left sbmlsim, commit `7ad7c2c8` of the
+branch `archive/engine-removal-records` of matthiaskoenig/sbmlsim, with
 sbmlsim-core 0.49.1 and libroadrunner 2.12.0.dev714 installed, since it reads
 `Engine.ROADRUNNER`, `load_model(..., Engine.ROADRUNNER)` and the integrator of
 roadrunner. The records are never written again; it documents how they were
@@ -111,7 +112,10 @@ def finalize(raw: Path, out: Path, guards: str) -> None:
     """Wrap a raw record as a file of `tests/data/before_switch/`."""
     data = json.loads(raw.read_text(encoding="utf-8"))
     source = {
-        "recorded_at": "7ad7c2c8 (sbmlsim, the commit before the engines left)",
+        "recorded_at": (
+            "7ad7c2c8 (sbmlsim, branch archive/engine-removal-records, the commit "
+            "before the engines left)"
+        ),
         "versions": VERSIONS,
         "method": (
             "every Simulator.simulate and Simulator.run of a simulator of "
