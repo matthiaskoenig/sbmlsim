@@ -1,35 +1,35 @@
 """Running a semantic case of the SBML Test Suite.
 
-`run_case` reads the model of a case, simulates it as its settings ask and
-compares the results with the expected ones. It answers with a `CaseResult`
-rather than raising: a case whose model cannot be read or whose integration
-fails is a result of the suite like any other, and the report groups the cases
-by exactly these outcomes. A case which passes is simulated again on its
-loaded model, as every point of a scan after the first and every simulation
-of an experiment after the first are, and these simulations must equal the
-first, bitwise (#305): the same simulation again, the simulation after a
-shorter one, and a steady state before it, compared with that of a fresh
-model, see `repeat_check`.
+`run_case` reads the model of a case, simulates it on the engine core as its
+settings ask and compares the results with the expected ones. It answers with
+a `CaseResult` rather than raising: a case whose model cannot be read or whose
+integration fails is a result of the suite like any other, and the report
+groups the cases by exactly these outcomes. A case which passes is simulated
+a second time, which must give the first results bitwise: the engine core is
+stateless, so the repeat check is its determinism, see `repeat_check`.
+
+The cases run on the engine core only. The engine of the runner was an
+argument up to sbmlsim 0.59; it is deprecated and refused for any other
+engine than the engine core, whose comparison with other simulators is
+sbmlsim-compare's (`sbmlsim.engine.COMPARE`), see `check_engine`.
 """
 
 from __future__ import annotations
 
 import logging
 import time
+import warnings
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from functools import partial
-from typing import Any
 
 import numpy as np
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.comparison.diff import within_tolerance
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
-from sbmlsim.model import AbstractModel, RoadrunnerSBMLModel, SBMLModel
+from sbmlsim.engine import COMPARE, Engine
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.result import TimecourseResult
-from sbmlsim.simulation import Simulation, SteadyState
+from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.testsuite.cases import SemanticCase, SemanticSuite
 from sbmlsim.testsuite.comparison import CaseComparison, compare_case
@@ -61,13 +61,13 @@ class CaseStatus(StrEnum):
     `missing_variable` : the simulation ran and did not produce a variable the
     case compares, e.g. a symbol the simulator does not expose.
 
-    `repeat` : the results are within the tolerances, and a simulation of the
-    loaded model after it differs from the first or fails, i.e. a simulation
-    depends on the ones before it on the same model, see `repeat_check`.
+    `repeat` : the results are within the tolerances, and a second simulation
+    of the case differs from the first or fails, i.e. the simulation is not
+    deterministic, see `repeat_check`.
 
     `not_converted` : the case ships no level 3 version 2 encoding and libsbml
     could not bring its newest one to it. This is a document which could not be
-    converted, not one roadrunner could not read (`not_read`).
+    converted, not one the engine could not read (`not_read`).
 
     `not_read`, `simulation_error` and `missing_variable` are failures of the
     simulator and not of its numerics, so a report separates them: they say
@@ -130,36 +130,54 @@ class CaseResult:
         return f"{self.cid}: {self.status.value}{f' ({self.message})' if self.message else ''}"
 
 
-#: the test tag of the cases whose simultaneous events of the same priority
-#: are executed in a random order, see `repeat_check`
-RANDOM_EVENT_EXECUTION = "RandomEventExecution"
+def check_engine(engine: Engine | str | None) -> None:
+    """Check the deprecated engine of the runner of the suite.
+
+    The cases run on the engine core only. The argument `engine` is
+    deprecated: the engine core is accepted with a `DeprecationWarning`, any
+    other engine is refused, since the comparison of engines is
+    sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
+
+    Args:
+        engine: the engine an argument names, `None` for none.
+
+    Raises:
+        ValueError: for another engine than the engine core.
+    """
+    if engine is None:
+        return
+    if str(engine) != Engine.CORE.value:
+        raise ValueError(
+            f"The SBML Test Suite runs on the engine core of sbmlsim, not on "
+            f"'{engine}'; the comparison of engines is {COMPARE}."
+        )
+    warnings.warn(
+        "The argument 'engine' of the runner of the SBML Test Suite is "
+        "deprecated and goes in the next release: the cases run on the engine "
+        "core.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
-def case_simulation(
-    case: SemanticCase, fraction: float = 1.0, steady_state: bool = False
-) -> Simulation:
+def case_simulation(case: SemanticCase) -> Simulation:
     """Get the simulation of a case, as its settings ask.
 
     Args:
         case: the case.
-        fraction: the part of its duration, with as many of its steps.
-        steady_state: integrate to a steady state before it, for at most the
-            duration of the case; one which is not reached raises.
 
     Returns:
         The simulation.
     """
-    steps = max(1, round(case.steps * fraction))
     return Simulation(
         start=case.start,
-        end=case.start + case.duration * fraction,
-        steps=steps,
-        presimulation=SteadyState(max_time=case.duration) if steady_state else None,
+        end=case.start + case.duration,
+        steps=max(1, case.steps),
     )
 
 
 def load_case_model(case: SemanticCase, simulator: Simulator) -> SBMLModel:
-    """Load the model of a case in the engine of the simulator.
+    """Load the model of a case in the engine core.
 
     Args:
         case: the case.
@@ -169,6 +187,16 @@ def load_case_model(case: SemanticCase, simulator: Simulator) -> SBMLModel:
         The model of the case.
     """
     return simulator.load(AbstractModel(source=case.model_path))
+
+
+def case_simulator() -> Simulator:
+    """Get the simulator of the cases: the engine core with the tolerances of the suite."""
+    return Simulator(
+        n_workers=1,
+        engine=Engine.CORE,
+        absolute_tolerance=INTEGRATOR_ABSOLUTE_TOLERANCE,
+        relative_tolerance=INTEGRATOR_RELATIVE_TOLERANCE,
+    )
 
 
 def simulate_case(
@@ -191,42 +219,13 @@ def simulate_case(
         column and one column per selection.
     """
     model.set_selections(case.selections)
-    # the model is initialized with the binding of `resetAll` and not with the
-    # method: roadrunner exposes the symbols of a model as attributes of the
-    # instance, a model with a species or a parameter named `reset` hides the
-    # method of that name (case 00952), see `model_roadrunner.reset_all`
     return simulator.simulate(model, simulation or case_simulation(case))
-
-
-def seed_event_order(model: SBMLModel, seed: int = 1) -> None:
-    """Seed the random generator which orders simultaneous events.
-
-    libroadrunner executes simultaneous events of the same priority in a
-    random order, drawn with the random generator of the model (from
-    libroadrunner 2.11; before with `std::rand` of the C library), whose
-    state advances with every draw: a second simulation of a model with such
-    events draws other numbers than the first and differs in the last bits
-    (cases 00952 and 01588). The generator is seeded before every simulation
-    of a case, without a reset of the model, so a case gives the same results
-    in every process and the repeat check compares simulations of the same
-    order. The seed is also the one of the models roadrunner creates later in
-    the process, i.e. of a regenerated model.
-
-    Another engine orders simultaneous events of equal priority itself and
-    draws nothing, so there is nothing to seed and this does nothing.
-
-    Args:
-        model: the loaded model.
-        seed: the seed.
-    """
-    if isinstance(model, RoadrunnerSBMLModel):
-        model.r_loaded.setSeed(seed, False)
 
 
 def repeat_difference(
     first: TimecourseResult,
     second: TimecourseResult,
-    what: str = "the second simulation of the loaded model",
+    what: str = "the second simulation of the case",
 ) -> str:
     """Describe how a later simulation differs from the first, bitwise.
 
@@ -255,44 +254,19 @@ def repeat_difference(
     )
 
 
-def _steady_state(
-    case: SemanticCase, simulator: Simulator, model: SBMLModel
-) -> TimecourseResult | str:
-    """Simulate a case after a steady state, the results or why it failed."""
-    seed_event_order(model)
-    try:
-        return simulate_case(
-            case, simulator, model, case_simulation(case, steady_state=True)
-        )
-    except Exception as err:
-        return type(err).__name__
-
-
 def repeat_check(
     case: SemanticCase,
     simulator: Simulator,
     model: SBMLModel,
     first: TimecourseResult,
 ) -> str:
-    """Simulate a case again on its loaded model and describe what differs.
+    """Simulate a case a second time and describe what differs from the first.
 
-    Every point of a scan after the first of its chunk and every simulation of
-    an experiment after the first runs on a model which was simulated before
-    (#292, #303, #305). After the first simulation of a case, which passed:
-
-    1. the same simulation again;
-    2. a simulation of half the duration, then the simulation of the case,
-       which integrates beyond it, so the pending events of the shorter one
-       are discarded (a model with an event with a delay is generated again);
-    3. the simulation with a steady state before it, which integrates without
-       end, compared with that simulation of a fresh model; both may fail to
-       reach a steady state, then with the same error.
-
-    Each must equal the first, bitwise. The random generator of the model is
-    seeded before every simulation, see `seed_event_order`. A regeneration
-    draws from it as well, so a case of random event execution (the test tag
-    `RandomEventExecution`) is compared with its expected results in 2 and
-    within the tolerances of the case in 3 instead.
+    The engine core is stateless: a simulation is one request which carries
+    everything it needs, and the model holds nothing of the simulations which
+    ran before it. Every point of a scan and every simulation of an experiment
+    relies on that, so the second simulation of a case which passed must equal
+    the first, bitwise: the simulation is deterministic.
 
     Args:
         case: the case.
@@ -303,44 +277,7 @@ def repeat_check(
     Returns:
         An empty string, or what differs.
     """
-    random = RANDOM_EVENT_EXECUTION in case.test_tags
-
-    seed_event_order(model)
-    second = simulate_case(case, simulator, model)
-    difference = repeat_difference(first, second)
-    if difference:
-        return difference
-
-    simulate_case(case, simulator, model, case_simulation(case, fraction=0.5))
-    seed_event_order(model)
-    third = simulate_case(case, simulator, model)
-    difference = repeat_difference(
-        first, third, "a simulation of the loaded model after a shorter one"
-    )
-    if difference and not (random and compare_case(case, third).valid):
-        return difference
-
-    fresh = load_case_model(case, simulator)
-    expected = _steady_state(case, simulator, fresh)
-    observed = _steady_state(case, simulator, model)
-    what = "a steady state after the simulations of the loaded model"
-    if isinstance(expected, str) or isinstance(observed, str):
-        if expected != observed:
-            ref = expected if isinstance(expected, str) else "results"
-            got = observed if isinstance(observed, str) else "results"
-            return f"{what} gives {got}, a steady state of a fresh model {ref}"
-        return ""
-    difference = repeat_difference(expected, observed, what)
-    if difference and random and expected.values.shape == observed.values.shape:
-        agree = within_tolerance(
-            np.asarray(expected.values),
-            np.asarray(observed.values),
-            case.absolute_tolerance,
-            case.relative_tolerance,
-        )
-        if np.all(agree):
-            return ""
-    return difference
+    return repeat_difference(first, simulate_case(case, simulator, model))
 
 
 def map_cases[T](
@@ -384,29 +321,28 @@ def run_suite(
     suite: SemanticSuite,
     cids: Iterable[str] | None = None,
     workers: int | None = None,
-    engine: Engine = DEFAULT_ENGINE,
+    engine: Engine | str | None = None,
 ) -> list[CaseResult]:
-    """Run the cases of a suite.
+    """Run the cases of a suite on the engine core.
 
     Args:
         suite: the suite to run.
         cids: identifiers to run, all timecourse cases by default.
         workers: number of processes the cases are run in, the cores available
             to this process by default; `1` runs them in this process.
-        engine: the engine to simulate the cases with, the default engine of
-            the package by default.
+        engine: deprecated, the engine core or nothing, see `check_engine`.
 
     Returns:
         The results, in the order of the case identifiers.
     """
+    check_engine(engine)
     selected = set(cids) if cids is not None else None
     cases = [case for case in suite.cases() if selected is None or case.cid in selected]
-    run = run_case if engine is DEFAULT_ENGINE else partial(run_case, engine=engine)
-    return map_cases(run, cases, workers=workers)
+    return map_cases(run_case, cases, workers=workers)
 
 
-def run_case(case: SemanticCase, engine: Engine = DEFAULT_ENGINE) -> CaseResult:
-    """Run a case of the suite and compare it with the expected results.
+def run_case(case: SemanticCase, engine: Engine | str | None = None) -> CaseResult:
+    """Run a case of the suite on the engine core and compare it with the expected results.
 
     Every failure is a result: a model which cannot be read, an integration
     which fails and results outside the tolerances are the outcomes the report
@@ -414,13 +350,12 @@ def run_case(case: SemanticCase, engine: Engine = DEFAULT_ENGINE) -> CaseResult:
 
     Args:
         case: the case to run.
-        engine: the engine to simulate the case with, the default engine of
-            the package by default. roadrunner is the reference the other
-            engines are measured against (`docs/testsuite.md`).
+        engine: deprecated, the engine core or nothing, see `check_engine`.
 
     Returns:
         The result of the case with its status and its comparison.
     """
+    check_engine(engine)
     start = time.time()
 
     def result(
@@ -443,15 +378,7 @@ def run_case(case: SemanticCase, engine: Engine = DEFAULT_ENGINE) -> CaseResult:
     if case.conversion_error:
         return result(CaseStatus.NOT_CONVERTED, case.conversion_error[:300])
 
-    settings: dict[str, Any] = {
-        "absolute_tolerance": INTEGRATOR_ABSOLUTE_TOLERANCE,
-        "relative_tolerance": INTEGRATOR_RELATIVE_TOLERANCE,
-    }
-    if engine is Engine.ROADRUNNER:
-        # the setting of roadrunner which the other engines have no
-        # equivalent of and report once per model
-        settings["variable_step_size"] = False
-    simulator = Simulator(n_workers=1, engine=engine, **settings)
+    simulator = case_simulator()
     try:
         model = load_case_model(case, simulator)
     except Exception as err:
@@ -459,7 +386,6 @@ def run_case(case: SemanticCase, engine: Engine = DEFAULT_ENGINE) -> CaseResult:
         return result(CaseStatus.NOT_READ, str(err).strip().splitlines()[0][:300])
 
     try:
-        seed_event_order(model)
         observed = simulate_case(case, simulator, model)
     except Exception as err:
         logger.debug("'%s': the simulation failed: %s", case.cid, err)
@@ -473,7 +399,7 @@ def run_case(case: SemanticCase, engine: Engine = DEFAULT_ENGINE) -> CaseResult:
     if not comparison.valid:
         return result(CaseStatus.TOLERANCE, comparison.summary, comparison)
 
-    # the repeat check: the path of every point of a scan after the first
+    # the repeat check: the determinism of the engine
     try:
         difference = repeat_check(case, simulator, model, observed)
     except Exception as err:
@@ -481,7 +407,7 @@ def run_case(case: SemanticCase, engine: Engine = DEFAULT_ENGINE) -> CaseResult:
         message = str(err).strip().splitlines()[0][:250]
         return result(
             CaseStatus.REPEAT,
-            f"a simulation of the loaded model after the first failed: {message}",
+            f"the second simulation of the case failed: {message}",
             comparison,
         )
     if difference:
