@@ -9,18 +9,24 @@ core with them.
 An argument or a setting `engine` is deprecated: the name of the engine core,
 `"core"`, is accepted with a `DeprecationWarning` and ignored, any other name
 raises a `ValueError` naming sbmlsim-compare (`check_engine`), and so is the
-setting `jit_optimization` of roadrunner (`check_jit_optimization`). The
-names `Engine`, `DEFAULT_ENGINE` and `JitOptimization` of this module are
-deprecated as well: `Engine` has the member `CORE` only.
+setting `jit_optimization` of roadrunner (`check_jit_optimization`) and the
+environment variable `SBMLSIM_JIT_OPTIMIZATION`, which is reported once and
+ignored (`check_jit_variable`). The names `Engine`, `DEFAULT_ENGINE`,
+`resolve_engine` and `JitOptimization` of this module, `sbmlsim.simulator` and
+`sbmlsim.model` are deprecated as well (`deprecated_name`): `Engine` has the
+member `CORE` only, and a member of another engine, `Engine.ROADRUNNER`, or
+`Engine("copasi")` raises naming sbmlsim-compare.
 """
 
 from __future__ import annotations
 
 import importlib
+import logging
+import os
 import sys
 import threading
 import warnings
-from enum import StrEnum
+from enum import EnumType, StrEnum
 from types import ModuleType
 from typing import Any, Final
 
@@ -37,8 +43,14 @@ COMPARE: Final[str] = (
 )
 
 #: the environment variable of the optimization level of roadrunner, which
-#: is ignored since roadrunner left sbmlsim
+#: is reported once and ignored since roadrunner left sbmlsim, see
+#: `check_jit_variable`
 JIT_OPTIMIZATION_VARIABLE: Final[str] = "SBMLSIM_JIT_OPTIMIZATION"
+
+#: the engines which left sbmlsim, the members `Engine` had for them
+REMOVED_ENGINES: Final[tuple[str, ...]] = ("roadrunner", "copasi", "amici")
+
+logger = logging.getLogger(__name__)
 
 
 class UnsupportedModelError(ValueError, NotImplementedError):
@@ -51,10 +63,54 @@ class UnsupportedModelError(ValueError, NotImplementedError):
     """
 
 
-class _Engine(StrEnum):
+def _removed_engine(name: str) -> str:
+    """Get the message of an engine which left sbmlsim."""
+    return (
+        f"the engine '{name}' was removed in sbmlsim 0.61.0: sbmlsim simulates with "
+        f"the engine core (sbmlsim-core) only, the engines roadrunner, COPASI and "
+        f"AMICI moved to {COMPARE}."
+    )
+
+
+class _EngineType(EnumType):
+    """The type of `Engine`, which names where a removed engine went."""
+
+    def __getattr__(cls, name: str) -> Any:
+        """Name the migration of a member of a removed engine.
+
+        Raises:
+            AttributeError: always, naming sbmlsim-compare for a removed engine.
+        """
+        if name.lower() in REMOVED_ENGINES:
+            raise AttributeError(f"`Engine.{name}`: {_removed_engine(name.lower())}")
+        raise AttributeError(f"type object 'Engine' has no attribute {name!r}")
+
+
+class _Engine(StrEnum, metaclass=_EngineType):
     """The engine which integrates a model, deprecated: the engine core only."""
 
     CORE = CORE
+
+    @classmethod
+    def _missing_(cls, value: object) -> Any:
+        """Name the migration of a removed engine.
+
+        Raises:
+            ValueError: always, naming sbmlsim-compare for a removed engine.
+        """
+        name = str(value).lower()
+        if name in REMOVED_ENGINES:
+            raise ValueError(_removed_engine(name))
+        raise ValueError(f"{value!r} is no engine, sbmlsim has the engine 'core' only")
+
+
+def _resolve_engine(engine: object) -> _Engine:
+    """Resolve an engine from its name or itself, deprecated.
+
+    Raises:
+        ValueError: for another engine than the engine core.
+    """
+    return _Engine(engine_name(engine))
 
 
 class _JitOptimization(StrEnum):
@@ -70,8 +126,36 @@ class _JitOptimization(StrEnum):
 _DEPRECATED: Final[dict[str, Any]] = {
     "Engine": _Engine,
     "DEFAULT_ENGINE": _Engine.CORE,
+    "resolve_engine": _resolve_engine,
     "JitOptimization": _JitOptimization,
 }
+
+
+def deprecated_name(module: str, name: str, *, stacklevel: int = 2) -> Any:
+    """Get a deprecated name of a module with a `DeprecationWarning`.
+
+    The module `__getattr__` of this module, `sbmlsim.simulator` and
+    `sbmlsim.model` call it, so the warning names the code which reads the
+    name.
+
+    Args:
+        module: the module the name was read of, which the warning names.
+        name: the name.
+        stacklevel: the level of the reader of the name, from the caller.
+
+    Raises:
+        AttributeError: for a name which is not deprecated.
+    """
+    if name not in _DEPRECATED:
+        raise AttributeError(f"module {module!r} has no attribute {name!r}")
+    warnings.warn(
+        f"`{module}.{name}` is deprecated and goes in the next release: sbmlsim "
+        f"simulates with the engine core (sbmlsim-core) only, the other engines "
+        f"moved to {COMPARE}.",
+        DeprecationWarning,
+        stacklevel=stacklevel + 1,
+    )
+    return _DEPRECATED[name]
 
 
 def __getattr__(name: str) -> Any:
@@ -80,16 +164,7 @@ def __getattr__(name: str) -> Any:
     Raises:
         AttributeError: for a name which the module does not have.
     """
-    if name in _DEPRECATED:
-        warnings.warn(
-            f"`sbmlsim.engine.{name}` is deprecated and goes in the next release: "
-            f"sbmlsim simulates with the engine core (sbmlsim-core) only, the other "
-            f"engines moved to {COMPARE}.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return _DEPRECATED[name]
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return deprecated_name(__name__, name, stacklevel=2)
 
 
 def engine_name(engine: object) -> str:
@@ -151,6 +226,28 @@ def check_jit_optimization(value: object, where: str, *, stacklevel: int = 3) ->
         f"next release.",
         DeprecationWarning,
         stacklevel=stacklevel,
+    )
+
+
+#: whether `check_jit_variable` reported the environment variable
+_JIT_VARIABLE_REPORTED: list[bool] = [False]
+
+
+def check_jit_variable() -> None:
+    """Report the environment variable `SBMLSIM_JIT_OPTIMIZATION` once, ignored.
+
+    It was the optimization level of roadrunner; a model of the engine core
+    reports it when it is loaded, once per process.
+    """
+    value = os.environ.get(JIT_OPTIMIZATION_VARIABLE)
+    if value is None or _JIT_VARIABLE_REPORTED[0]:
+        return
+    _JIT_VARIABLE_REPORTED[0] = True
+    logger.warning(
+        "The environment variable %s=%s is ignored: it was the optimization level "
+        "of roadrunner, which left sbmlsim; it goes in the next release.",
+        JIT_OPTIMIZATION_VARIABLE,
+        value,
     )
 
 

@@ -49,7 +49,7 @@ from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, override
 
-from sbmlsim.engine import CORE, UnsupportedModelError, import_core
+from sbmlsim.engine import CORE, UnsupportedModelError, check_jit_variable, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_resources import Source
 from sbmlsim.model.model_sbml import (
@@ -407,6 +407,8 @@ class CoreSBMLModel(SBMLModel):
         The `parameters` are added to the model as constant parameters, see
         `AbstractModel`; they are not selected by default. The compiled model
         is shared by every model of the same SBML, see `compiled_model`.
+        The environment variable `SBMLSIM_JIT_OPTIMIZATION` of roadrunner is
+        reported once per process and ignored (`check_jit_variable`).
 
         Raises:
             UnsupportedModelError: for a model the compiler of the engine
@@ -418,6 +420,7 @@ class CoreSBMLModel(SBMLModel):
                 setting.
             ImportError: if the bindings of sbmlsim-core are not installed.
         """
+        check_jit_variable()
         super().__init__(
             source=source,
             base_path=base_path,
