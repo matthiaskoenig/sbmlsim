@@ -30,7 +30,7 @@ RESULTS = [
         n_simulations=3,
         max_difference=1e-6,
         llh=-1.5,
-        timings={"read": 0.1, "initialize": 0.2, "simulate": 0.01, "llh": 0.02},
+        timings={"read": 0.1, "simulate": 0.01},
     ),
     BenchmarkResult("B_Second", BenchmarkStatus.ERROR, "ValueError: a | b"),
 ]
@@ -43,6 +43,7 @@ def test_the_report_of_a_run(script: ModuleType, tmp_path: Path) -> None:
     lines = path.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 4
     assert lines[2].startswith("| A_First | pass | 3 | 1.00e-06 | -1.5 |")
+    assert lines[2].endswith("| 0.10 | 0.010 |  |")
     assert "ValueError: a / b" in lines[3]
 
 
