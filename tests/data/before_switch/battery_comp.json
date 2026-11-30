@@ -1,7 +1,7 @@
 {
  "source": {
   "what": "the battery of sbmlsim 0.59 (BatteryRun on roadrunner at O0) on the hierarchical variant tests/data/before_switch/battery_comp.xml: the compartments, global parameters and floating species of the flattened model as roadrunner reads them after reset_all, and the result of the check plausibility",
-  "recorded_at": "37f964fb, the last commit whose battery ran on roadrunner (the battery of sbmlsim 0.59)",
+  "recorded_at": "37f964fb, the last commit whose battery ran on roadrunner (the battery of sbmlsim 0.59), an ancestor of 7ad7c2c8 of the branch archive/engine-removal-records",
   "script": "BatteryRun of that commit on the variant, reset_all, then the compartments, global parameters and floating species of its roadrunner instance and run_battery(rebuild=False, cross_simulator=False).result(PLAUSIBILITY)",
   "versions": {
    "sbmlsim": "0.59.1",
