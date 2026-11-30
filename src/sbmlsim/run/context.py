@@ -68,7 +68,7 @@ PROGRESS_FILE = "progress.jsonl"
 #: the directory of the events of the units of a split run
 PROGRESS_DIR = "progress"
 #: the variables of the environment a run records: the ones simrun sets for the
-#: task of a pod (`simrun.podspec.env_values`, `simrun.worker`), never its
+#: task of a pod (the variables `SIMRUN_*` of its harness), never its
 #: credentials or the settings of its client, and the optimization level of
 #: the JIT of roadrunner (`model_roadrunner.JIT_OPTIMIZATION_VARIABLE`), which
 #: changes the results in the last bits and is no part of the spec
