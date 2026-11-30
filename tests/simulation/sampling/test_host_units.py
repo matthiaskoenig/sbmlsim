@@ -105,8 +105,8 @@ def test_a_unit_of_pint_which_a_model_defines_again_is_no_unit_of_the_host() -> 
     assert model.uinfo["P"] == "mmHg"
     assert host_units("mmHg") == {}
     scan = Scan(
-        Simulation(end=1.0, changes=[Change(0.5, {"P": Q(12.0, "kPa")})]),
-        [Dimension("d", values={"P": Q([12.0, 13.0], "kPa")}, at=0.5)],
+        Simulation(end=1.0, changes=[Change(0.5, {"P": Q(90.0, "mmHg")})]),
+        [Dimension("d", values={"P": Q([90.0, 97.5], "mmHg")}, at=0.5)],
     )
     # a request which names the unit converts with the unit of pint, which
     # the registry of sbmlsim-core has as well
@@ -116,11 +116,7 @@ def test_a_unit_of_pint_which_a_model_defines_again_is_no_unit_of_the_host() -> 
         observables=[Formula("pmax", "max(P)", unit="mmHg")],
         time=[0.0, 1.0],
     )
-    np.testing.assert_allclose(
-        result.ds["pmax"].values,
-        [Q(12.0, "kPa").m_as("mmHg"), Q(13.0, "kPa").m_as("mmHg")],
-        rtol=1e-12,
-    )
+    np.testing.assert_allclose(result.ds["pmax"].values, [90.0, 97.5], rtol=1e-12)
 
 
 def test_a_unit_of_pint_defined_again_by_define_unit_is_no_unit_of_the_host() -> None:
