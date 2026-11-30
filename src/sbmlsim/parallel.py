@@ -5,7 +5,7 @@ Every pool of the package comes from here:
 - `process_context` is the start method of every pool, never `fork` of a
   process which runs threads;
 - `pool(n)` is a pool kept per process and number of workers, so that the
-  start of the workers (the imports, roadrunner) is paid once per process and
+  start of the workers (the imports, the loaded models) is paid once per process and
   not once per run; `start_pool(n)` is a new pool which the caller stops, e.g.
   the pool of a run of experiments, whose workers keep the loaded models;
   `start_pool_soon(n)` starts one in a thread while the caller goes on, e.g.
@@ -539,9 +539,9 @@ def _end_with_the_parent() -> None:
     its parent, which every start method provides (the read end of a pipe
     whose write end the parent holds, a handle of the process on Windows),
     and ends the worker when it is ready, i.e. when the parent ended: an idle
-    worker at once, a busy one when the call of roadrunner it is in returns,
-    since roadrunner holds the GIL while it integrates (a long or stuck
-    integration keeps the worker until it ends). Under `fork` every later
+    worker at once, a busy one when the call it is in returns, since a call
+    of an extension may hold the GIL (a long or stuck call keeps the worker
+    until it ends). Under `fork` every later
     worker and every child which the parent forks without exec inherit the
     write end: the workers still end one after the other, from the last
     one, but a child which the parent forked outside sbmlsim keeps them alive

@@ -85,9 +85,7 @@ def identity_graph(
     """Get the graph of a run without observables.
 
     Every kept selection is a timecourse of its own name, and only the kept
-    ones are simulated: roadrunner computes every selection of a simulation,
-    a scan of midazolam which kept one of its 267 selections took 6.1 ms per
-    point instead of 1.3 ms.
+    ones are selected.
 
     Args:
         selections: the selections, without `time`.

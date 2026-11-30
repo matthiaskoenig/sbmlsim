@@ -58,7 +58,7 @@ jq -S --indent 4 -s add "$TMPDIR"/durations/*/test_durations.json > .test_durati
 
 macos runs on a push to `develop` only: the runners of macos are shared by all repositories of the account and few, so a job of a pull request waited up to half an hour for one. A failure on macos therefore shows up in the run of the merge, which stops the release.
 
-Every job sets up its environment with the action `.github/actions/setup`: uv with its cache of the packages and the interpreters, the python of the job, the libpython roadrunner needs on linux, and `uv sync --locked` with the extras of the job, i.e. the versions of `uv.lock`, see [Dependencies](#dependencies). The cache of a repository holds 10 GB and an entry of uv about half a GB, so only the runs of a push to `develop` save the cache, and a pull request restores the entries of `develop`. The key has the os, the python version and the hash of the lock but not the job: the first share of every os and python saves it (jobs of one key would race for it and warn `Unable to reserve cache`), every other job restores it, the jobs of linux with python 3.14 (ty, docs, the test suites) the entry of the test matrix. `amici engine` saves an entry of its own (`cache-suffix: amici`), which holds the built wheel of AMICI. The jobs run the same commands as a local environment (`pytest`, `ty check`, `zensical build`), the tests against the package installed as a wheel (`uv sync --no-editable`). The release builds the distributions without the cache (`cache: "false"`).
+Every job sets up its environment with the action `.github/actions/setup`: uv with its cache of the packages and the interpreters, the python of the job and `uv sync --locked` with the extras of the job, i.e. the versions of `uv.lock`, see [Dependencies](#dependencies). The cache of a repository holds 10 GB and an entry of uv about half a GB, so only the runs of a push to `develop` save the cache, and a pull request restores the entries of `develop`. The key has the os, the python version and the hash of the lock but not the job: the first share of every os and python saves it (jobs of one key would race for it and warn `Unable to reserve cache`), every other job restores it, the jobs of linux with python 3.14 (ty, docs, the test suites) the entry of the test matrix. The jobs run the same commands as a local environment (`pytest`, `ty check`, `zensical build`), the tests against the package installed as a wheel (`uv sync --no-editable`). The release builds the distributions without the cache (`cache: "false"`).
 
 A run of a pull request is cancelled by the next push to it. A push to `develop` is never cancelled, every commit is a group of its own (`concurrency`): a release waits for the run of its commit. The deployment of the documentation is the exception, a newer push to `develop` supersedes it.
 
@@ -97,7 +97,7 @@ A single sync creates the virtual environment in `.venv`, installs `sbmlsim` int
 uv sync --extra dev
 ```
 
-The `dev` extra contains everything used below, i.e., pytest, ruff, ty, tox with tox-uv, pre-commit, zensical and bump-my-version, so nothing has to be installed separately. The engine AMICI is not part of it, since AMICI is built from source: `uv sync --extra dev --extra amici` adds it, with the build requirements of [Optional packages](installation.md#optional-packages) installed, and the tests of AMICI, which are skipped without it, then run as well. The python version is taken from `.python-version` (3.14, the oldest supported version); to work against python 3.15 instead use `uv sync --extra dev --python 3.15`, which replaces the environment.
+The `dev` extra contains everything used below, i.e., pytest, ruff, ty, tox with tox-uv, pre-commit, zensical and bump-my-version, so nothing has to be installed separately. The python version is taken from `.python-version` (3.14, the oldest supported version); to work against python 3.15 instead use `uv sync --extra dev --python 3.15`, which replaces the environment.
 
 The tools are then run either with `uv run <command>`, which uses the environment without activating it, or from the activated environment:
 
@@ -194,7 +194,7 @@ ty resolves the imports in the environment of the project, which `uv sync --extr
 
 The configuration lives in `[tool.ty]` in `pyproject.toml`. Warnings are treated as errors, so the codebase is kept free of diagnostics. Suppress an unavoidable diagnostic with a rule specific `# ty: ignore[rule-name]` rather than a blanket comment.
 
-libsbml and roadrunner have no type stubs and create their objects through a SWIG layer, so ty sees an untyped API. Annotate their objects (`doc: libsbml.SBMLDocument = ...`) and use the explicit getters (`getVariable()`) rather than the attributes the SWIG layer synthesizes (`variable`), which the type checker cannot see.
+libsbml has no type stubs and creates its objects through a SWIG layer, so ty sees an untyped API. Annotate its objects (`doc: libsbml.SBMLDocument = ...`) and use the explicit getters (`getVariable()`) rather than the attributes the SWIG layer synthesizes (`variable`), which the type checker cannot see.
 
 ## Examples
 
@@ -257,7 +257,7 @@ The `documentation` workflow runs both steps, so the files are regenerated with 
 
 ## Caches
 
-sbmlsim keeps its caches below `~/.cache/sbmlsim` (or `XDG_CACHE_HOME`): the test suites, the compiled models of AMICI (`SBMLSIM_AMICI_CACHE`) and the parsed unit definitions of pint (`units/`, `SBMLSIM_UNITS_CACHE`, an empty value turns it off), which make `import sbmlsim` about 65 ms faster. Every cache can be deleted at any time.
+sbmlsim keeps its caches below `~/.cache/sbmlsim` (or `XDG_CACHE_HOME`): the test suites and the parsed unit definitions of pint (`units/`, `SBMLSIM_UNITS_CACHE`, an empty value turns it off), which make `import sbmlsim` about 65 ms faster. Every cache can be deleted at any time.
 
 ## Release
 
