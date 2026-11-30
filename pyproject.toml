@@ -142,7 +142,7 @@ dependencies = [
 	# the domains, the designs and the references of their targets), the chaos
 	# fit, the classes of the IPCS and the propagation of uncertainty
 	# (`sbmlsim_core.uncertainty`)
-	"sbmlsim-core>=0.48.0",
+	"sbmlsim-core>=0.49.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
@@ -175,7 +175,7 @@ amici = [
 # wheel of its binaries with the python package of its plugins since 0.6.0, built
 # for linux and macOS and not for Windows; simrun needs python 3.14
 simrun = [
-	"simrun>=0.6.0; sys_platform != 'win32'",
+	"simrun>=0.6.2; sys_platform != 'win32'",
 ]
 # the HTTP service which serves the interactive panels of a model and their
 # simulations, see sbmlsim.serve: the ASGI application, the server which runs
