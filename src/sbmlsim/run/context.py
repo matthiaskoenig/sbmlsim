@@ -69,11 +69,8 @@ PROGRESS_FILE = "progress.jsonl"
 PROGRESS_DIR = "progress"
 #: the variables of the environment a run records: the ones simrun sets for the
 #: task of a pod (the variables `SIMRUN_*` of its harness), never its
-#: credentials or the settings of its client, and the optimization level of
-#: the JIT of roadrunner (`model_roadrunner.JIT_OPTIMIZATION_VARIABLE`), which
-#: changes the results in the last bits and is no part of the spec
+#: credentials or the settings of its client
 ENVIRONMENT = (
-    "SBMLSIM_JIT_OPTIMIZATION",
     "SIMRUN_ATTEMPT",
     "SIMRUN_EDITABLE",
     "SIMRUN_INPUTS",
