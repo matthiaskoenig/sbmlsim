@@ -5,8 +5,11 @@ to sbmlsim 0.59 reads the results of roadrunner of that simulation from a
 record of `tests/data/before_switch/` instead, see its README: every call of
 `Simulator.simulate` or `Simulator.run` of roadrunner of the test was recorded
 under the node id of the test, in the order of the calls, at the commit before
-the engines left sbmlsim. `recorded()` gives the next recorded result of the
-current test, so a test reads them in the order it computed them.
+the engines left sbmlsim (`scripts/record_roadrunner.py`, which runs in a
+checkout of sbmlsim 0.59). `recorded()` gives the next recorded result of the
+current test, so a test reads them in the order it computed them; the
+fixture `_recorded_calls` of `tests/conftest.py` starts every test, and every
+rerun of a test, at its first result (`reset`).
 """
 
 import functools
@@ -22,8 +25,14 @@ from sbmlsim.result import ScanResult, TimecourseResult
 #: the records of the results of roadrunner of the tests
 RECORDS = Path(__file__).parent / "data" / "before_switch"
 
-#: the calls of `recorded` of every test, the index of the next result
+#: the calls of `recorded` of the current test, the index of the next result
+#: by the node id it reads, see `reset`
 _CALLS: dict[str, int] = {}
+
+
+def reset() -> None:
+    """Start the next test at the first recorded result of every node id."""
+    _CALLS.clear()
 
 
 @functools.cache
@@ -51,7 +60,8 @@ def recorded(name: str, test: str | None = None) -> Any:
         recorded run of a scan.
 
     Raises:
-        KeyError: if the test has no further result in the record.
+        KeyError: if the record has no results of the test.
+        IndexError: if the test has no further result in the record.
     """
     test = _test() if test is None else test
     index = _CALLS.get(test, 0)
