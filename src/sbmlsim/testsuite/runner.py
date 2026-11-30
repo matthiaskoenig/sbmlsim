@@ -5,8 +5,9 @@ settings ask and compares the results with the expected ones. It answers with
 a `CaseResult` rather than raising: a case whose model cannot be read or whose
 integration fails is a result of the suite like any other, and the report
 groups the cases by exactly these outcomes. A case which passes is simulated
-a second time, which must give the first results bitwise: the engine core is
-stateless, so the repeat check is its determinism, see `repeat_check`.
+a second time after a shorter simulation of the same model, which must give
+the first results bitwise: the simulation is deterministic and does not depend
+on the one before it, see `repeat_check`.
 
 The cases run on the engine core only. The engine of the runner was an
 argument up to sbmlsim 0.59; it is deprecated and refused for any other
@@ -61,9 +62,10 @@ class CaseStatus(StrEnum):
     `missing_variable` : the simulation ran and did not produce a variable the
     case compares, e.g. a symbol the simulator does not expose.
 
-    `repeat` : the results are within the tolerances, and a second simulation
-    of the case differs from the first or fails, i.e. the simulation is not
-    deterministic, see `repeat_check`.
+    `repeat` : the results are within the tolerances, and the simulation of
+    the case after a shorter one differs from the first or fails, i.e. the
+    simulation is not deterministic or depends on the one before it, see
+    `repeat_check`.
 
     `not_converted` : the case ships no level 3 version 2 encoding and libsbml
     could not bring its newest one to it. This is a document which could not be
@@ -160,19 +162,20 @@ def check_engine(engine: Engine | str | None) -> None:
     )
 
 
-def case_simulation(case: SemanticCase) -> Simulation:
+def case_simulation(case: SemanticCase, fraction: float = 1.0) -> Simulation:
     """Get the simulation of a case, as its settings ask.
 
     Args:
         case: the case.
+        fraction: the part of its duration, with as many of its steps.
 
     Returns:
         The simulation.
     """
     return Simulation(
         start=case.start,
-        end=case.start + case.duration,
-        steps=max(1, case.steps),
+        end=case.start + case.duration * fraction,
+        steps=max(1, round(case.steps * fraction)),
     )
 
 
@@ -262,11 +265,14 @@ def repeat_check(
 ) -> str:
     """Simulate a case a second time and describe what differs from the first.
 
-    The engine core is stateless: a simulation is one request which carries
-    everything it needs, and the model holds nothing of the simulations which
-    ran before it. Every point of a scan and every simulation of an experiment
-    relies on that, so the second simulation of a case which passed must equal
-    the first, bitwise: the simulation is deterministic.
+    Every point of a scan and every simulation of an experiment runs on a
+    model which was simulated before, so a simulation must be deterministic
+    and must not depend on the ones before it on the same model. After the
+    first simulation of a case which passed, a simulation of half its
+    duration runs on the loaded model and then the simulation of the case
+    again, which must equal the first, bitwise. The engine core is stateless,
+    a simulation is one request which carries everything it needs, and the
+    check holds it to that.
 
     Args:
         case: the case.
@@ -277,7 +283,12 @@ def repeat_check(
     Returns:
         An empty string, or what differs.
     """
-    return repeat_difference(first, simulate_case(case, simulator, model))
+    simulate_case(case, simulator, model, case_simulation(case, fraction=0.5))
+    return repeat_difference(
+        first,
+        simulate_case(case, simulator, model),
+        "the simulation of the case after a shorter one",
+    )
 
 
 def map_cases[T](
@@ -407,7 +418,7 @@ def run_case(case: SemanticCase, engine: Engine | str | None = None) -> CaseResu
         message = str(err).strip().splitlines()[0][:250]
         return result(
             CaseStatus.REPEAT,
-            f"the second simulation of the case failed: {message}",
+            f"a simulation of the case after the first failed: {message}",
             comparison,
         )
     if difference:

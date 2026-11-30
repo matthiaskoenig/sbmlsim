@@ -171,18 +171,22 @@ def test_a_case_is_simulated_twice_on_its_model(tmp_path: Path) -> None:
 def test_a_second_simulation_which_differs_is_a_repeat(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A case whose second simulation differs from its first fails with `repeat`."""
+    """A case whose simulation after a shorter one differs fails with `repeat`.
+
+    The simulations: the first, one of half the duration on the loaded model
+    and the simulation of the case again, which is compared with the first.
+    """
     import sbmlsim.testsuite.runner as runner
 
     _case(tmp_path, "00001")
     case = SemanticCase.from_directory(tmp_path / "00001")
     assert case is not None
-    calls: list[int] = []
+    ends: list[float] = []
 
     def simulate(*args: object) -> TimecourseResult:
         result = simulate_case(*args)  # ty: ignore[invalid-argument-type]
-        calls.append(1)
-        if len(calls) == 2:
+        ends.append(float(result.time[-1]))
+        if len(ends) == 3:
             values = np.array(result.values, dtype=float)
             values[-1, 1] = np.nextafter(values[-1, 1], np.inf)
             return TimecourseResult(columns=result.columns, values=values)
@@ -190,9 +194,9 @@ def test_a_second_simulation_which_differs_is_a_repeat(
 
     monkeypatch.setattr(runner, "simulate_case", simulate)
     result = run_case(case)
-    assert len(calls) == 2
+    assert ends == [2.0, 1.0, 2.0]
     assert result.status is CaseStatus.REPEAT
-    assert "second simulation" in result.message
+    assert "the simulation of the case after a shorter one differs" in result.message
 
 
 def _delayed_event_rule_case(path: Path) -> SemanticCase:
@@ -249,7 +253,7 @@ def test_the_cases_run_on_the_engine_core(
     case = SemanticCase.from_directory(tmp_path / "00001")
     assert case is not None
     assert run_case(case).status is CaseStatus.PASS
-    assert engines == [Engine.CORE, Engine.CORE]
+    assert engines == [Engine.CORE] * 3
 
 
 @pytest.mark.parametrize("engine", ["core", Engine.CORE])
