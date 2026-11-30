@@ -102,14 +102,14 @@ def pytest_configure(config: object) -> None:
 def pytest_unconfigure(config: object) -> None:
     """Write the raw record, merged into one of an earlier session."""
     record = _record()
-    old = json.loads(record.read_text()) if record.exists() else {}
+    old = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
     old.update(DATA)
-    record.write_text(json.dumps(old, sort_keys=True))
+    record.write_text(json.dumps(old, sort_keys=True), encoding="utf-8")
 
 
 def finalize(raw: Path, out: Path, guards: str) -> None:
     """Wrap a raw record as a file of `tests/data/before_switch/`."""
-    data = json.loads(raw.read_text())
+    data = json.loads(raw.read_text(encoding="utf-8"))
     source = {
         "recorded_at": "7ad7c2c8 (sbmlsim, the commit before the engines left)",
         "versions": VERSIONS,
