@@ -12,3 +12,17 @@ __all__ = [
     "UnsupportedModelError",
     "import_core",
 ]
+
+
+def __getattr__(name: str) -> object:
+    """Get a deprecated name of the package with a `DeprecationWarning`.
+
+    `Engine`, `DEFAULT_ENGINE` and `resolve_engine` are the deprecated names
+    of `sbmlsim.engine`.
+
+    Raises:
+        AttributeError: for a name which the package does not have.
+    """
+    from sbmlsim.engine import deprecated_name
+
+    return deprecated_name(__name__, name)
