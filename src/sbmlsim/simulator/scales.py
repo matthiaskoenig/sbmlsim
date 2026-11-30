@@ -41,7 +41,7 @@ def typical_scales(
     """Get the largest magnitude of every state of a model in test simulations.
 
     The states are the ones the engine core integrates
-    (`CoreSBMLModel.state_ids`), the species which reactions or a rate rule
+    (`SBMLModel.state_ids`), the species which reactions or a rate rule
     change and the other targets of rate rules, whose scale is their amount,
     as the tolerances of `AbsoluteTolerance` are amounts. Every
     simulation, or every point of a scan, is simulated with the simulator in

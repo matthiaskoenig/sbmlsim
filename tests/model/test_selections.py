@@ -2,7 +2,7 @@
 
 import libsbml
 
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from tests.simulator.models import sbml
 
 
@@ -20,7 +20,7 @@ def _sbml_with_membrane() -> str:
 
 def test_a_compartment_without_a_size_is_not_selected() -> None:
     """A compartment whose size is `NaN` has no value to record."""
-    model = CoreSBMLModel(source=_sbml_with_membrane())
+    model = SBMLModel(source=_sbml_with_membrane())
     assert model.selections is not None
     assert "C" in model.selections
     assert "M" not in model.selections
@@ -28,6 +28,6 @@ def test_a_compartment_without_a_size_is_not_selected() -> None:
 
 def test_a_compartment_without_a_size_can_be_selected() -> None:
     """Selections which are given are kept as they are."""
-    model = CoreSBMLModel(source=_sbml_with_membrane())
+    model = SBMLModel(source=_sbml_with_membrane())
     model.set_selections(["time", "M"])
     assert model.selections == ["time", "M"]

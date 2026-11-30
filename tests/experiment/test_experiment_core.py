@@ -18,8 +18,7 @@ from examples.repressilator.repressilator import RepressilatorExperiment
 from sbmlsim import parallel
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.experiment.runner import _run_job, model_key, run_experiments
-from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.resources import DEMO_SBML, REPRESSILATOR_SBML
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.simulator import Simulator
@@ -84,7 +83,7 @@ def test_the_runner_loads_its_models_in_the_engine_core() -> None:
     for runner in (_runner(simulator=False), _runner()):
         assert runner.engine == "core"
         assert len(runner.models) == 2
-        assert all(isinstance(m, CoreSBMLModel) for m in runner.models.values())
+        assert all(isinstance(m, SBMLModel) for m in runner.models.values())
         # the changes of a model are kept
         assert runner.experiments[SID]._models["model2"].changes
 
@@ -119,7 +118,7 @@ def test_a_worker_loads_the_models_in_the_engine_core(tmp_path: Path) -> None:
     assert outcome.error is None
     models = parallel.worker_cache("experiment models", dict)
     assert models
-    assert all(isinstance(m, CoreSBMLModel) for m in models.values())
+    assert all(isinstance(m, SBMLModel) for m in models.values())
     written = json.loads((tmp_path / SID / f"{SID}.json").read_text(encoding="utf-8"))
     assert written["engine"] == "core"
 

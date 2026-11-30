@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.result import ScanResult
 from sbmlsim.result.netcdf import (
@@ -32,7 +32,7 @@ ZSTD_FILTER = "32015"
 @pytest.fixture(scope="module")
 def results() -> dict[str, ScanResult]:
     """A result on a grid and a ragged one, with a status and a coordinate."""
-    model = CoreSBMLModel(source=REPRESSILATOR_SBML)
+    model = SBMLModel(source=REPRESSILATOR_SBML)
     model.set_selections(["time", "PX", "PY", "PZ"])
     scan = Scan(
         Simulation(end=50),
@@ -165,7 +165,7 @@ def test_the_chunks_are_whole_timecourses(
 @pytest.fixture(scope="module")
 def wide() -> ScanResult:
     """A result of more than `STACK_MIN` variables, which are gathered (#607)."""
-    model = CoreSBMLModel(source=REPRESSILATOR_SBML)
+    model = SBMLModel(source=REPRESSILATOR_SBML)
     scan = Scan(
         Simulation(end=50),
         [Dimension("d", values={"n": np.linspace(1.5, 4.0, 10)})],

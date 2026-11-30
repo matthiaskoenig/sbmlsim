@@ -5,7 +5,7 @@ executor of the engine core (`_Fold` of `sbmlsim.simulator.executor_core`) and
 by the planner of sbmlsim-core: a segment per such change reads the state the
 formula is evaluated with. Where a request which resumes from the state after
 a change continues exactly as the request from the start does past it
-(`CoreSBMLModel.resumes_exactly`), the request of the plan resumes from the
+(`SBMLModel.resumes_exactly`), the request of the plan resumes from the
 state after the last formula as well and the output is the rows of the
 segments followed by its own, so the plan is integrated once instead of once
 to every formula and once more from the start.
@@ -34,8 +34,8 @@ import pytest
 
 pytest.importorskip("sbmlsim_core")
 
-from sbmlsim.model import AbstractModel, load_model
-from sbmlsim.model.model_core import CoreSBMLModel, carries_root_guard
+from sbmlsim.model import AbstractModel, SBMLModel, load_model
+from sbmlsim.model.model_core import carries_root_guard
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulation import Change, Scan, Simulation, SteadyState
 from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
@@ -309,7 +309,7 @@ def simulate(name: str, how: str = "chain") -> Any:
     model = simulator.load(AbstractModel(source, selections=selections))
     with pytest.MonkeyPatch.context() as patch:
         if how != "chain":
-            patch.setattr(CoreSBMLModel, "resumes_exactly", lambda self: False)
+            patch.setattr(SBMLModel, "resumes_exactly", lambda self: False)
         if how == "start":
             patch.setattr(executor_core, "_state_targets", lambda model: None)
         return simulator.simulate(model, CASES[name]())
@@ -352,7 +352,7 @@ def _folded(name: str) -> Any:
     """Get the fold of the plan of a case, every segment simulated."""
     source, selections = _source(name)
     model = load_model(AbstractModel(source, selections=selections))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     plan = simulation_plan(model, CASES[name](), model_changes=False)
     return plan, executor_core._folded(plan, model, model.selections or ["time"])
 
@@ -382,7 +382,7 @@ def test_a_chain_is_the_simulation_from_the_start_bitwise(name: str) -> None:
 def test_a_species_which_stores_its_concentration_is_handed_over_as_it() -> None:
     """The resume sets the concentration of such a species, which it stores."""
     model = load_model(AbstractModel(sbml(CONCENTRATION_RATE_RULE)))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     assert model.stored_concentrations() == {"S"}
     targets = model.resume_targets()
     assert targets is not None
@@ -405,7 +405,7 @@ def test_the_counterexample_of_the_review_is_the_simulation_from_the_start(
     model = simulator.load(AbstractModel(sbml(CONCENTRATION_RATE_RULE)))
     chained = _bits(simulator.simulate(model, simulation).values)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(CoreSBMLModel, "resumes_exactly", lambda self: False)
+        patch.setattr(SBMLModel, "resumes_exactly", lambda self: False)
         patch.setattr(executor_core, "_state_targets", lambda model: None)
         start = _bits(simulator.simulate(model, simulation).values)
     assert np.array_equal(chained, start)
@@ -464,7 +464,7 @@ def test_a_fold_which_does_not_resume_exactly_is_no_chain(
 ) -> None:
     """Such a fold integrates its plan from the start, as before the chain."""
     model = load_model(AbstractModel(source))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     plan = simulation_plan(model, simulation, model_changes=False)
     fold = executor_core._folded(plan, model, model.selections or ["time"])
     assert not fold.chain
@@ -474,7 +474,7 @@ def test_a_fold_which_does_not_resume_exactly_is_no_chain(
 def test_the_forward_sensitivities_take_no_chain() -> None:
     """A request of the sensitivities is the one of the plan, which the engine refuses."""
     model = load_model(AbstractModel(FOLD))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     plan = simulation_plan(
         model, Simulation(end=6, changes=FORMULAS), model_changes=False
     )

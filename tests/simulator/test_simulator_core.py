@@ -19,9 +19,8 @@ pytest.importorskip("sbmlsim_core")
 
 from sbmlsim import Q, parallel
 from sbmlsim.engine import UnsupportedModelError, import_core
-from sbmlsim.model import load_model
+from sbmlsim.model import SBMLModel, load_model
 from sbmlsim.model import model_core as core_module
-from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.symbols import TargetKind
 from sbmlsim.resources import HCTZ_SBML, REPRESSILATOR_SBML
 from sbmlsim.result.timecourse import TimecourseResult
@@ -170,10 +169,10 @@ def _orders(values: dict[str, float]) -> list[dict[str, float]]:
 
 
 @pytest.fixture
-def model_core(probe_sbml: str) -> CoreSBMLModel:
+def model_core(probe_sbml: str) -> SBMLModel:
     """Get the probe model in sbmlsim-core."""
     model = load_model(probe_sbml)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     return model
 
 
@@ -216,7 +215,7 @@ def test_a_timecourse_matches_roadrunner(probe_sbml: str, model_id: str) -> None
     _compare(core, roadrunner)
 
 
-def test_a_change_gives_two_rows_at_its_time(model_core: CoreSBMLModel) -> None:
+def test_a_change_gives_two_rows_at_its_time(model_core: SBMLModel) -> None:
     """A change after the start has the state before it and the state after it."""
     result = Simulator().simulate(
         model_core, Simulation(end=20, changes=[Change(10, {"X": 5.0})], steps=20)
@@ -228,7 +227,7 @@ def test_a_change_gives_two_rows_at_its_time(model_core: CoreSBMLModel) -> None:
     assert after == 5.0
 
 
-def test_the_changes_of_a_plan_match_roadrunner(model_core: CoreSBMLModel) -> None:
+def test_the_changes_of_a_plan_match_roadrunner(model_core: SBMLModel) -> None:
     """The rows of changes at the start, after it and at the end are roadrunner's."""
     simulation = Simulation(
         end=20,
@@ -241,7 +240,7 @@ def test_the_changes_of_a_plan_match_roadrunner(model_core: CoreSBMLModel) -> No
 
 
 def test_the_steps_of_the_integrator_are_the_output_without_times(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A simulation without times or steps is the output of the integrator."""
     result = Simulator().simulate(model_core, Simulation(end=20))
@@ -252,7 +251,7 @@ def test_the_steps_of_the_integrator_are_the_output_without_times(
     assert np.all(np.diff(times) >= 0.0)
 
 
-def test_a_steady_state_before_the_start(model_core: CoreSBMLModel) -> None:
+def test_a_steady_state_before_the_start(model_core: SBMLModel) -> None:
     """A presimulation integrates to the steady state the simulation starts from."""
     result = Simulator().simulate(
         model_core, Simulation(end=1, presimulation=SteadyState(), steps=1)
@@ -263,7 +262,7 @@ def test_a_steady_state_before_the_start(model_core: CoreSBMLModel) -> None:
     assert result["J1"][0] == pytest.approx(result["J2"][0], rel=1e-5)
 
 
-def test_a_steady_state_matches_roadrunner(model_core: CoreSBMLModel) -> None:
+def test_a_steady_state_matches_roadrunner(model_core: SBMLModel) -> None:
     """The state a presimulation starts the simulation from is roadrunner's."""
     simulation = Simulation(
         end=5,
@@ -295,7 +294,7 @@ def test_an_integration_which_fails_raises_as_in_roadrunner(
 
 
 def test_the_error_of_a_simulation_is_the_error_of_its_cause(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """Every error of a simulation of the engine maps onto the one of its cause.
 
@@ -356,7 +355,7 @@ def test_a_presimulation_without_a_steady_state_raises(probe_sbml: str) -> None:
         )
 
 
-def test_the_pre_initialization_matches_roadrunner(model_core: CoreSBMLModel) -> None:
+def test_the_pre_initialization_matches_roadrunner(model_core: SBMLModel) -> None:
     """The values before the initialization are set and the initial assignments see them."""
     simulation = Simulation(end=10, preinit_changes={"f": 3.0, "a0": 2.0}, steps=10)
     core = Simulator(**TIGHT).simulate(model_core, simulation)
@@ -367,7 +366,7 @@ def test_the_pre_initialization_matches_roadrunner(model_core: CoreSBMLModel) ->
 
 
 def test_a_formula_at_a_change_of_a_symbol_the_model_has_not_is_refused(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A formula at a change which reads no output of the engine is refused.
 
@@ -452,7 +451,7 @@ def test_a_formula_at_a_change_at_the_start_reads_its_target() -> None:
 
 @pytest.mark.parametrize("symbol", ["A", "[A]"], ids=["an amount", "a concentration"])
 def test_a_formula_at_a_change_reads_a_species(
-    model_core: CoreSBMLModel, symbol: str
+    model_core: SBMLModel, symbol: str
 ) -> None:
     """A formula which reads the amount or the concentration of a species is folded.
 
@@ -565,7 +564,7 @@ def test_a_relative_change_on_the_steps_of_the_integrator_matches_roadrunner() -
     source = sbml(RELATIVE)
     simulation = Simulation(end=30, changes=[Change([10, 20], {"p": "p + 2"})])
     model = load_model(source)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     plan = simulation_plan(model, simulation, model_changes=False)
     # the output of the request and of every segment of the fold is the steps
     # of the integrator and no grid of times
@@ -629,7 +628,7 @@ def test_a_change_of_numbers_runs_on_a_model_with_an_event() -> None:
 
 
 def test_a_relative_change_after_a_presimulation_matches_roadrunner(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A change is folded with the state the presimulation starts the simulation in.
 
@@ -681,7 +680,7 @@ def test_a_scan_of_a_relative_change_matches_roadrunner() -> None:
     "formula", ["2 * time", "5 + 5"], ids=["of the time", "of numbers"]
 )
 def test_a_formula_of_the_time_at_a_change_is_folded(
-    model_core: CoreSBMLModel, formula: str
+    model_core: SBMLModel, formula: str
 ) -> None:
     """A formula of the time and of numbers at a change is folded into its value.
 
@@ -700,7 +699,7 @@ def test_a_formula_of_the_time_at_a_change_is_folded(
 
 
 def test_a_pre_initialization_formula_is_folded_against_the_model_as_loaded(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A pre-initialization of formulas alone reads the model as loaded.
 
@@ -720,7 +719,7 @@ def test_a_pre_initialization_formula_is_folded_against_the_model_as_loaded(
 
 
 def test_a_pre_initialization_formula_of_the_values_it_sets_is_folded(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A formula whose symbols the same pre-initialization sets reads those numbers."""
     simulation = Simulation(
@@ -735,7 +734,7 @@ def test_a_pre_initialization_formula_of_the_values_it_sets_is_folded(
 
 
 def test_a_formula_of_a_steady_state_reads_the_whole_pre_initialization(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The pre-initialization of a plan and of its steady state are one.
 
@@ -755,7 +754,7 @@ def test_a_formula_of_a_steady_state_reads_the_whole_pre_initialization(
 
 
 def test_a_pre_initialization_formula_of_a_value_which_is_not_set_is_refused(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A pre-initialization of values and a formula of another symbol is refused.
 
@@ -778,7 +777,7 @@ def test_a_pre_initialization_formula_of_a_value_which_is_not_set_is_refused(
 
 @pytest.mark.parametrize("target", ["C", "X"], ids=["a compartment", "a species"])
 def test_a_pre_initialization_formula_of_a_compartment_or_a_species_is_folded(
-    model_core: CoreSBMLModel, target: str
+    model_core: SBMLModel, target: str
 ) -> None:
     """A formula of any target is folded, not only one of a parameter (#607).
 
@@ -807,7 +806,7 @@ def test_a_pre_initialization_formula_of_a_compartment_or_a_species_is_folded(
 
 
 def test_a_steady_state_after_the_end_continues_from_the_end(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The steady state after the end is a second request from the state of the end.
 
@@ -900,7 +899,7 @@ def test_a_steady_state_after_the_end_of_a_model_with_events_keeps_their_trigger
 
 
 def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_reads_it_as_loaded(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A symbol the same pre-initialization sets by a formula is its value as loaded.
 
@@ -923,7 +922,7 @@ def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_reads_it_as_l
 
 
 def test_a_pre_initialization_formula_of_a_target_set_by_a_formula_and_a_number(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """One number of the same pre-initialization does not change the fold.
 
@@ -1005,7 +1004,7 @@ def test_a_pre_initialization_of_a_changed_volume_is_the_one_of_roadrunner(
 
 @pytest.mark.parametrize("target", ["[A]", "A"], ids=["a concentration", "an amount"])
 def test_a_change_of_a_species_and_its_compartment_is_simultaneous(
-    model_core: CoreSBMLModel, target: str
+    model_core: SBMLModel, target: str
 ) -> None:
     """A change of a request is simultaneous, unlike its pre-initialization.
 
@@ -1023,7 +1022,7 @@ def test_a_change_of_a_species_and_its_compartment_is_simultaneous(
 
 
 def test_the_time_of_the_output_is_the_time_of_the_simulation(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The time is shifted and a later column `time` is a copy of it, see `output_time`."""
     model_core.set_selections(["time", "A", "time"])
@@ -1049,7 +1048,7 @@ def test_a_later_time_column_of_an_entity_time_is_its_value() -> None:
 
 
 def test_a_selection_the_model_cannot_write_is_reported(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A kept selection the model has not is reported by its name."""
     scan = Scan(
@@ -1060,7 +1059,7 @@ def test_a_selection_the_model_cannot_write_is_reported(
         Simulator(n_workers=1).run(model_core, scan, keep=["nonsense"])
 
 
-def test_the_request_of_a_plan_of_times(model_core: CoreSBMLModel) -> None:
+def test_the_request_of_a_plan_of_times(model_core: SBMLModel) -> None:
     """The request of a plan of output times carries them in the order of the plan."""
     simulator = Simulator(relative_tolerance=1e-9)
     # the simulator sets its settings on the model it loads, which is this one
@@ -1081,7 +1080,7 @@ def test_the_request_of_a_plan_of_times(model_core: CoreSBMLModel) -> None:
     assert "seed" not in request
 
 
-def test_the_request_of_the_steps_of_the_integrator(model_core: CoreSBMLModel) -> None:
+def test_the_request_of_the_steps_of_the_integrator(model_core: SBMLModel) -> None:
     """The output of a plan without times is the unit variant of the contract."""
     plan = Simulator().compile(model_core, Simulation(end=4))
     request = request_of(plan, model_core, ["time"])
@@ -1089,7 +1088,7 @@ def test_the_request_of_the_steps_of_the_integrator(model_core: CoreSBMLModel) -
 
 
 def test_the_settings_of_a_request_can_be_given(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """A caller of many requests computes the settings once and passes them."""
     plan = Simulator().compile(model_core, Simulation(end=4, steps=4))
@@ -1098,7 +1097,7 @@ def test_the_settings_of_a_request_can_be_given(
 
 
 def test_the_request_carries_the_changes_and_the_steady_state(
-    model_core: CoreSBMLModel,
+    model_core: SBMLModel,
 ) -> None:
     """The changes are the events of the plan and the steady state its presimulation."""
     simulation = Simulation(
@@ -1124,7 +1123,7 @@ def test_the_request_carries_the_changes_and_the_steady_state(
 
 
 def test_the_settings_of_a_request_are_computed_once(
-    model_core: CoreSBMLModel, monkeypatch: pytest.MonkeyPatch
+    model_core: SBMLModel, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A simulation computes the tolerances of the states of its request once."""
     computed = 0
@@ -1141,7 +1140,7 @@ def test_the_settings_of_a_request_are_computed_once(
 
 
 def test_the_integrator_state_of_a_core_model_round_trips(
-    model_core: CoreSBMLModel, probe_sbml: str
+    model_core: SBMLModel, probe_sbml: str
 ) -> None:
     """A model of the state of another one integrates as that one does."""
     model_core.set_integrator_settings(relative_tolerance=1e-9, maximum_num_steps=777)
@@ -1151,7 +1150,7 @@ def test_the_integrator_state_of_a_core_model_round_trips(
     rebuilt.set_integrator_state(state)
     assert rebuilt.integrator_state() == state
     # the settings of its requests, the tolerance of every state among them
-    assert isinstance(rebuilt, CoreSBMLModel)
+    assert isinstance(rebuilt, SBMLModel)
     assert rebuilt.state_ids() == model_core.state_ids()
     assert rebuilt.request_settings() == model_core.request_settings()
     other = load_model(probe_sbml)
@@ -1402,7 +1401,7 @@ def test_an_interrupted_instance_names_the_deadline(
     """
     core = pytest.importorskip("sbmlsim_core")
     model = load_model(sbml(PROBE))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
 
     class Loaded:
         """A loaded model whose instance fails with the given message."""
@@ -1426,7 +1425,7 @@ def test_an_interrupted_instance_names_the_deadline(
 
 def _urine_plan(
     formulas: dict[float, str], dose: bool = False
-) -> tuple[CoreSBMLModel, Plan]:
+) -> tuple[SBMLModel, Plan]:
     """Get the PK model with urine and a plan which sets `Aurine` by formulas.
 
     With `dose` an oral dose at the start fills the collection, so the symbols
@@ -1434,7 +1433,7 @@ def _urine_plan(
     fold with the form of the same formula compares nothing otherwise.
     """
     model = load_model(sbml_pk(urine=True))
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     changes = [Change(0.0, {"PODOSE": Q(100, "mg")})] if dose else []
     changes += [Change(t, {"Aurine": f}) for t, f in formulas.items()]
     simulation = Simulation(
@@ -1455,7 +1454,7 @@ def test_a_formula_of_an_entity_named_time_reads_the_clock_of_the_change() -> No
     """
     source = sbml(ENTITY_TIME).replace('id="tt"', 'id="time"')
     model = load_model(source)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     simulation = Simulation(
         end=4, times=[0.0, 2.0, 4.0], changes=[Change(2, {"A": "2 * time"})]
     )

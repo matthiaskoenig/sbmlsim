@@ -9,7 +9,7 @@ import pytest
 import xarray as xr
 
 from sbmlsim import Q
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.result import ScanResult
 from sbmlsim.simulation import PK, Change, Custom, Dimension, Formula, Scan, Simulation
 from sbmlsim.simulation.observables import ObservableKind
@@ -255,7 +255,7 @@ def _write(res: ScanResult, tmp_path: Path) -> Path:
 
 
 def test_observables_read_what_the_model_does_not_select(pk_sbml: str) -> None:
-    model = CoreSBMLModel(source=pk_sbml)
+    model = SBMLModel(source=pk_sbml)
     model.set_selections(["time"])
     res = Simulator().run(model, dosed(), [Formula("c", "[C]")])
     assert float(res["c"].max()) == pytest.approx(

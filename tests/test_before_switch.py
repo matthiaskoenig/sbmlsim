@@ -20,8 +20,7 @@ import numpy as np
 import pytest
 
 from sbmlsim import resources
-from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.model.model_sbml import load_model
 from sbmlsim.project import Project
 from sbmlsim.sensitivity.parameters import parameters_from_sbml
@@ -77,7 +76,7 @@ def test_a_model_loads_in_the_engine_core_as_recorded(name: str) -> None:
     data = record("models.json")["data"]
     recorded, core = data[name], data[name]["core"]
     model = load_model(MODELS[name])
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     assert model.state_ids() == recorded["state_ids"] == core["state_ids"]
     assert sorted(model.default_selections()) == core["default_selections"]
     values = {sid: model.loaded_value(sid) for sid in recorded["values"]}
@@ -91,7 +90,7 @@ def test_a_model_loads_in_the_engine_core_as_recorded(name: str) -> None:
     simulator = Simulator(n_workers=1)
     assert _settings(simulator.integrator_settings) == data["settings"]
     loaded = simulator.load(MODELS[name])
-    assert isinstance(loaded, CoreSBMLModel)
+    assert isinstance(loaded, SBMLModel)
     frame = loaded.tolerances()
     tolerances = dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
     assert list(tolerances) == list(recorded["tolerances"]) == list(core["tolerances"])
@@ -114,7 +113,7 @@ def test_a_variant_of_a_project_loads_in_the_engine_core_as_recorded(
     """`Project.load_model` gives the values `Project.load_roadrunner` gave."""
     recorded = record("models.json")["data"]["Project.load_roadrunner toy"][variant]
     model = TOY.load_model(variant)
-    assert isinstance(model, CoreSBMLModel)
+    assert isinstance(model, SBMLModel)
     ids = list(recorded)
     assert (
         beyond(

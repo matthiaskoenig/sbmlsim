@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from sbmlsim.fit.derived import DerivedChanges, _group_derived_changes
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.sciml import NetworkImportError
 from sbmlsim.sciml.errors import NetworkHybridizationError
 from sbmlsim.sciml.hybridization import (
@@ -645,7 +645,7 @@ def test_a_concentration_and_its_species_are_one_entity() -> None:
         },
         outputs={"net2__output0__0": "prey"},
     )
-    model = CoreSBMLModel(source=MODEL_PATH)
+    model = SBMLModel(source=MODEL_PATH)
     with pytest.raises(ValueError, match="two hybridizations of the model 'lv' set"):
         _group_derived_changes("'p':", [species, concentration], [], model, {})
     with pytest.raises(ValueError, match=r"sets '\[prey\]', which the first time"):

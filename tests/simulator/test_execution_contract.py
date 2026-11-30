@@ -10,8 +10,7 @@ import numpy as np
 import pytest
 
 import sbmlsim.simulator.plan as plan_module
-from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.plan import model_units
@@ -40,7 +39,7 @@ def test_loading_a_description_keeps_its_resolved_file(
 
 def test_explicit_selections_override_model_description() -> None:
     description = AbstractModel(sbml(), selections=["time", "A"])
-    model = CoreSBMLModel.from_abstract_model(description, selections=["time", "B"])
+    model = SBMLModel.from_abstract_model(description, selections=["time", "B"])
     assert model.selections == ["time", "B"]
 
 
