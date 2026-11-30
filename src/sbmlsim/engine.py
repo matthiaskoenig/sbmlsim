@@ -32,6 +32,14 @@ SKIP_ROADRUNNER_CHECK: Final[str] = "SBMLSIM_SKIP_ROADRUNNER_CHECK"
 #: the distribution of the simulator, the name of its requirement
 ROADRUNNER_DISTRIBUTION: Final[str] = "libroadrunner"
 
+#: where the engines of sbmlsim are compared with other simulators, which a
+#: feature names when it is asked for another engine than the engine core
+#: (`verify dump --engine`, the runner of the SBML Test Suite) and the factor
+#: of numerical code verification of a credibility assessment cites
+COMPARE: Final[str] = (
+    "sbmlsim-compare (https://github.com/matthiaskoenig/sbmlsim-compare)"
+)
+
 
 def installed_roadrunner() -> str | None:
     """Get the version of the installed libroadrunner.
