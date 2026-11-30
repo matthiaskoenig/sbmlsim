@@ -7,7 +7,7 @@ answer with the one of a runner which shares nothing (`max_run_bytes=0`), bitwis
 on the page `patient` of the HCTZ demo, whose two panels share a simulation,
 and on a page whose two panels do not, and count the runs of the simulator.
 The project of the registry runs on the default engine of the package, the
-sbmlsim-core, which shares its runs as roadrunner does (`SHARED_ENGINES`, #607).
+sbmlsim-core, the one engine which shares its runs (`SHARED_ENGINES`, #607).
 The name ends in `_engines` so that the job `amici engine` of the continuous
 integration runs the case of AMICI, which runs alone and shares nothing.
 """
@@ -388,7 +388,7 @@ def test_a_run_is_kept_by_its_last_use(
 
 def test_the_engines_which_share_a_run() -> None:
     """A run is shared only where a curve does not change with the selections."""
-    assert frozenset({Engine.ROADRUNNER, Engine.CORE}) == SHARED_ENGINES
+    assert frozenset({Engine.CORE}) == SHARED_ENGINES
     assert ALONE_ENGINES == [Engine.COPASI, Engine.AMICI]
 
 
