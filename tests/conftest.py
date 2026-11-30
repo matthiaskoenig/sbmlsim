@@ -22,6 +22,18 @@ FORK_OF_THREADS = r"This process .* is multi-threaded, use of fork\(\)"
 
 
 @pytest.fixture(autouse=True)
+def _recorded_calls() -> None:
+    """Start every test, also a rerun, at the first result of the records.
+
+    `tests.recorded` counts the results a test read; a rerun of a test in the
+    same process reads them from the start again.
+    """
+    from tests import recorded
+
+    recorded.reset()
+
+
+@pytest.fixture(autouse=True)
 def _working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Run every test in a temporary working directory.
 
