@@ -1541,3 +1541,57 @@ def test_an_event_which_the_integrator_keeps_pending_does_not_reach_the_next_sim
     first = np.asarray(simulator.simulate(model, simulation)["Q"])
     second = np.asarray(simulator.simulate(model, simulation)["Q"])
     np.testing.assert_array_equal(first, second)
+
+
+#: an event whose delay 123.5 after its trigger at 654.5 is pending, numbers
+#: which the SBML of a test replaces exactly, `p` counts its executions
+DELAYED = """
+model delayed
+  X = 0.5
+  X' = 10 - X
+  p = 0
+  E: at 123.5 after (time >= 654.5): p = p + 1
+end
+"""
+
+
+@pytest.mark.parametrize("times", [None, [0, 1, 2, 3, 4], [0, 2, 4, np.inf]])
+@pytest.mark.parametrize(
+    ("trigger", "pending", "change"),
+    [
+        pytest.param(3.75, 4.0, None, id="at the end"),
+        pytest.param(
+            1.75,
+            float(np.nextafter(np.nextafter(2.0, 3.0), 3.0)),
+            Change(2.0, {"X": 5.0}),
+            id="after a change",
+        ),
+    ],
+)
+def test_a_delayed_event_pending_closer_after_the_start_than_cvode_integrates(
+    trigger: float, pending: float, change: Change | None, times: list[float] | None
+) -> None:
+    """An event pending a few units in the last place after a change or at the end fires once.
+
+    The executor of roadrunner held the state to the first time CVODE
+    integrates to and fired the event from there; its delay was read from
+    the trigger roadrunner found, which the engine core does not report, so
+    the delay is the nominal one: the event fires once, after the change.
+    """
+    # antimony writes 15 digits
+    source = (
+        sbml(DELAYED)
+        .replace(" 123.5 ", f" {pending - trigger!r} ")
+        .replace(" 654.5 ", f" {trigger!r} ")
+    )
+    model = CoreSBMLModel(source=source, settings={"relative_tolerance": 1e-10})
+    simulation = Simulation(end=4, changes=[change] if change else [], times=times)
+    result = run_on(model, simulation, ["time", "X", "p"])
+    p = np.asarray(result["p"])
+    finite = np.isfinite(result.time)
+    assert p[-1] == 1.0
+    assert np.all(np.diff(p) >= 0.0)
+    if change is not None:
+        # the event fires after the change
+        np.testing.assert_array_equal(p[result.time <= 2.0], 0.0)
+        assert np.all(p[finite & (result.time >= 3.0)] == 1.0)
