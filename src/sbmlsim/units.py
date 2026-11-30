@@ -286,13 +286,45 @@ def _named_units(text: str, prefixes: Mapping[str, object]) -> set[str]:
     return named
 
 
+#: the relative tolerance of the factors of a unit defined again and of the unit of
+#: its name in the registry which counts them as the same unit (`_same_unit`), the
+#: relative tolerance of `numpy.isclose` sbmlsim 0.58 named the units of a model
+#: with: the `mmHg` of the models of pkdb_models, `133.32239 N/m^2`, is 1.9e-8 off
+#: the one of pint and the `133.322 N/m^2` of `tests/data/units/units_rules.xml`
+#: 2.9e-6, which the frozen model units of the scan fixtures name `mmHg`
+SAME_UNIT_RTOL = 1e-5
+
+
+def _same_unit(defined: Quantity, value: Quantity) -> bool:
+    """Check whether two quantities are the same unit: the same dimensions and factor.
+
+    The factors to the base units are compared relatively, within
+    `SAME_UNIT_RTOL` and without an absolute tolerance, so two units of a small
+    factor, e.g. `2.5e-12 g/ml` and `7.1e-12 g/ml`, are different units, which an
+    absolute tolerance of the size of their factors counted as one.
+
+    Args:
+        defined: a quantity of one of the unit, e.g. of the name in the registry.
+        value: a quantity of one of the other unit, e.g. of the expression of a
+            definition.
+
+    Returns:
+        Whether they are the same unit.
+    """
+    defined = defined.to_base_units()
+    value = value.to_base_units()
+    return defined.dimensionality == value.dimensionality and math.isclose(
+        defined.magnitude, value.magnitude, rel_tol=SAME_UNIT_RTOL, abs_tol=0.0
+    )
+
+
 def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
     """Define a unit in a registry once, e.g. the international unit of a substance.
 
     The registry of the package ignores a redefinition, so a second model which
     defined a name with another value would silently get the first one. A name
-    which is defined already must therefore have the same value (compared in
-    base units) and keeps its definition, so a unit of pint defined again is
+    which is defined already must therefore have the same value (in base units,
+    `_same_unit`) and keeps its definition, so a unit of pint defined again is
     no unit of the host (`host_units`); a name of the model and the substance,
     e.g. `IU_ramipril_renin`, keeps the models apart.
 
@@ -331,9 +363,7 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
         ) from err
     if name in ureg:
         defined = ureg.Quantity(1, name).to_base_units()
-        if defined.units != value.units or not math.isclose(
-            defined.magnitude, value.magnitude, rel_tol=1e-12
-        ):
+        if not _same_unit(defined, value):
             raise ValueError(
                 f"The unit '{name}' is defined as {defined} already, not as "
                 f"{value} ({expression}); give the unit of another substance or "
@@ -735,8 +765,8 @@ class UnitsInformation(MutableMapping):
 
         Returns:
             The name of the unit: `uid` if the registry does not know it or
-            knows it as the same unit, `uid_<n>` with the first `n` which is
-            free or the same unit otherwise. A unit this defines in the
+            knows it as the same unit (`_same_unit`), `uid_<n>` with the first
+            `n` which is free or the same unit otherwise. A unit this defines in the
             registry of the package is recorded as a unit of the host, which
             the requests of sbmlsim-core (`scan/1`, `references/1`,
             `design/1`, `fitproblem/1`, the distributions) carry, see
@@ -757,13 +787,7 @@ class UnitsInformation(MutableMapping):
                 ureg.define(f"{name} = {expression}")
                 _record_host_unit(name, expression, ureg)
                 return name
-            if (
-                np.isclose(
-                    defined.to_base_units().magnitude,
-                    quantity.to_base_units().magnitude,
-                )
-                and defined.dimensionality == quantity.dimensionality
-            ):
+            if _same_unit(defined, quantity):
                 return name
             n += 1
             name = f"{uid}_{n}"

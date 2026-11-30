@@ -1004,3 +1004,46 @@ def test_the_unit_definitions_of_the_engine_core_are_the_ones_of_sbmlsim() -> No
         written = ureg(expression).to_base_units()
         assert defined.units == written.units, name
         assert defined.magnitude == pytest.approx(written.magnitude, rel=1e-12), name
+
+
+#: two models of the same unit id of a small factor, which is no prefix:
+#: `2.5e-12 g/ml` and `7.1e-12 g/ml`, a quantity of a substance in a fluid
+TINY_UNITS = [
+    f"""
+model tiny_{n}
+  unit xu_sbmlsim_test_tiny = {factor} gram / litre
+  c = 1 xu_sbmlsim_test_tiny; c has xu_sbmlsim_test_tiny
+end
+"""
+    for n, factor in [(1, 2.5e-9), (2, 7.1e-9)]
+]
+
+
+def test_two_units_of_one_id_and_a_small_factor_are_two_units() -> None:
+    """The second unit of an id of another small factor gets a name of its own.
+
+    The factors of both are below 1e-8 in base units, which an absolute
+    tolerance of that size counted as one unit, so the second model converted
+    with the factor of the first one.
+    """
+    from sbmlsim.units import UnitsInformation
+    from tests.simulator.models import sbml
+
+    first, second = (UnitsInformation.from_sbml(sbml(model)) for model in TINY_UNITS)
+    assert first["c"] != second["c"]
+    for uinfo, factor in [(first, 2.5e-9), (second, 7.1e-9)]:
+        quantity = ureg.Quantity(1.0, uinfo["c"])
+        assert quantity.to_base_units().magnitude == pytest.approx(factor, rel=1e-12)
+
+
+def test_a_unit_of_pint_rounded_is_the_unit_of_pint() -> None:
+    from sbmlsim.units import _same_unit
+
+    # the mmHg of pkdb_models and of `units_rules.xml`, eight and six digits
+    for factor in [133.32239, 133.322]:
+        assert _same_unit(ureg.Quantity(1, "mmHg"), ureg.Quantity(factor, "N/m^2"))
+    assert not _same_unit(ureg.Quantity(1, "mmHg"), ureg.Quantity(133.4, "N/m^2"))
+    # a factor below every absolute tolerance is compared relatively
+    assert not _same_unit(
+        ureg.Quantity(2.5e-12, "g/ml"), ureg.Quantity(7.1e-12, "g/ml")
+    )
