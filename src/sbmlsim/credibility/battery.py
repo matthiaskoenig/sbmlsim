@@ -581,10 +581,11 @@ class BatteryRun:
             `BatteryBuild.columns`.
         index: the column of every selection.
         compartments: the compartments of the variant, in the order of the
-            model.
+            model, of a hierarchical variant the ones of its flattened model.
         floating: the species of the variant without a boundary condition, in
-            the order of the model.
-        values: the value of every global parameter in the initial state.
+            the order of the model, of the flattened model.
+        values: the value of every global parameter in the initial state, of
+            the flattened model.
         zero: the simulation without a change.
         cases: the simulation of every case of the hook, by its name.
     """
@@ -620,7 +621,9 @@ class BatteryRun:
                 selections=["time", *self.columns],
             )
         )
-        doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(build.sbml)
+        # the entities of the model the engine loaded, the flattened model of a
+        # hierarchical variant with the ids of its submodels, e.g. `sub__k`
+        doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(self.model.sbml)
         model: libsbml.Model = doc.getModel()
         self.compartments: tuple[str, ...] = tuple(
             c.getId() for c in model.getListOfCompartments()
