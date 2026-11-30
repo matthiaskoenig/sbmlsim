@@ -594,7 +594,7 @@ class PetabExporter:
     def _add_models(self, petab_problem: PetabProblem) -> None:
         """Add the models of the fit mappings, every SBML file once.
 
-        Every simulation experiment of a fit has its own `RoadrunnerSBMLModel`,
+        Every simulation experiment of a fit has its own `SBMLModel`,
         and several of them are usually the same file; the file is the model of
         the PEtab problem, so it is written once.
         """

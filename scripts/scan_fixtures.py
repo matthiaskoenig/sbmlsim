@@ -115,7 +115,7 @@ import numpy as np
 from sbmlsim.simulator.scan_core import jsonable
 
 if TYPE_CHECKING:
-    from sbmlsim.simulator.worker import OnError
+    from sbmlsim.simulator.simulator import OnError
 
 logger = logging.getLogger(__name__)
 
@@ -649,7 +649,7 @@ def run_case(case: Case) -> tuple[dict[str, Any], Path]:
     from sbmlsim.simulator.scan_core import scan_request
 
     core = import_core()
-    simulator = Simulator(engine="core", n_workers=1)
+    simulator = Simulator(n_workers=1)
     model: Any = simulator.load(AbstractModel(case.model, selections=case.selections))
     scan, observables = case.build()
     with recording() as rounds:
@@ -805,12 +805,15 @@ def model_units_sources() -> list[Path]:
         REPRESSILATOR_SBML,
     )
 
-    # the models of the sampling and the fit fixtures came after the record,
-    # which they are no part of (`scripts/sampling_fixtures.py`,
-    # `scripts/fit_fixtures.py`)
+    # the models of the sampling and the fit fixtures and of the records of
+    # roadrunner before the switch came after the record, which they are no
+    # part of (`scripts/sampling_fixtures.py`, `scripts/fit_fixtures.py`,
+    # `tests/data/before_switch`); the ICG models of the comparison of the
+    # engines left the repository with the engines, and their records with them
     later = [
         ROOT / "tests" / "data" / "sampling_fixtures",
         ROOT / "tests" / "data" / "fit_fixtures",
+        ROOT / "tests" / "data" / "before_switch",
     ]
     return [
         DEMO_SBML,
@@ -836,7 +839,7 @@ def model_units() -> dict[str, tuple[dict[str, str], str]]:
     Raises:
         ValueError: for more models than `MAX_MODEL_UNITS`.
     """
-    from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
+    from sbmlsim.model.model_core import CoreSBMLModel
 
     loaded: list[tuple[Path, dict[str, str], str]] = []
     seen: set[str] = set()
@@ -850,7 +853,7 @@ def model_units() -> dict[str, tuple[dict[str, str], str]]:
         level = logging.getLogger().level
         logging.getLogger().setLevel(logging.CRITICAL)
         try:
-            model: Any = RoadrunnerSBMLModel(source=path)
+            model: Any = CoreSBMLModel(source=path)
         except Exception as err:
             model = err
         finally:

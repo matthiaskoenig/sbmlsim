@@ -46,7 +46,6 @@ from sbmlsim.simulation import PK, Change, Formula, Observable, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.task import Task
 from tests.simulator.models import sbml, sbml_pk
-from tests.simulator.test_executor import SAWTOOTH
 
 #: the elimination rate of the model, the value of the fitted parameter
 TRUE_KE = 0.2
@@ -1071,6 +1070,17 @@ def test_a_problem_without_the_extension_has_the_semantics_of_petab() -> None:
 
 
 #: the file of the sawtooth model in the base path of a problem
+#: the sawtooth: `X` rises at the rate `k` and is reset to 0 at 1
+SAWTOOTH = """
+model sawtooth
+  var X = 0
+  var Y = 0
+  k = 1
+  X' = k
+  E: at (X >= 1): X = 0, Y = Y + 1
+end
+"""
+
 SAWTOOTH_FILE = "sawtooth.xml"
 
 

@@ -19,7 +19,6 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
 from sbmlsim.hashing import file_sha256
 
 if TYPE_CHECKING:
@@ -31,18 +30,9 @@ if TYPE_CHECKING:
 #: `patch`
 SIMRUN_PROVENANCE = "SIMRUN_PROVENANCE"
 
-#: the packages whose versions a fit records; roadrunner also with the
-#: engines COPASI and AMICI, since roadrunner draws the designs of the sampling
-PACKAGES: tuple[str, ...] = ("sbmlsim", "libroadrunner", "scipy", "numpy")
-
-#: the packages whose versions a fit records in addition to `PACKAGES` by the
-#: engine of its problem
-ENGINE_PACKAGES: dict[Engine, tuple[str, ...]] = {
-    Engine.ROADRUNNER: (),
-    Engine.COPASI: ("python-copasi",),
-    Engine.AMICI: ("amici",),
-    Engine.CORE: ("sbmlsim-core",),
-}
+#: the packages whose versions a fit records: sbmlsim, its engine
+#: sbmlsim-core and the numerics
+PACKAGES: tuple[str, ...] = ("sbmlsim", "sbmlsim-core", "scipy", "numpy")
 
 #: directories below a data path which hold no data: caches of python, of
 #: notebooks and of version control
@@ -142,17 +132,13 @@ class FitProvenance:
         )
 
 
-def collect_versions(engine: Engine = DEFAULT_ENGINE) -> dict[str, str]:
-    """Get the versions of python and of the simulation stack.
-
-    Args:
-        engine: the engine of the fit, whose packages are recorded too, see
-            `ENGINE_PACKAGES`.
+def collect_versions() -> dict[str, str]:
+    """Get the versions of python and of the simulation stack, `PACKAGES`.
 
     Returns:
         The version by package, "not installed" for a package which is missing.
     """
-    packages = PACKAGES + ENGINE_PACKAGES[engine]
+    packages = PACKAGES
     installed = installed_versions(packages)
     return {
         "python": platform.python_version(),
@@ -351,7 +337,6 @@ def create_provenance(
     files: Iterable[Path],
     start_values: Mapping[str, float | None],
     fixed_values: Mapping[str, float] | None = None,
-    engine: Engine = DEFAULT_ENGINE,
     sources: list[dict[str, Any]] | None = None,
 ) -> FitProvenance:
     """Create the provenance of a fit before it starts.
@@ -365,7 +350,6 @@ def create_provenance(
         start_values: start value of every fit parameter.
         fixed_values: values of the model which the problem keeps fixed, by
             entity in the units of the model (`OptimizationProblem`).
-        engine: the engine of the problem, see `collect_versions`.
         sources: provenance of the sources of a snapshot; without them the file
             of the environment variable `SIMRUN_PROVENANCE` is read, if set; with sources there is no git revision (a snapshot has no
             checkout) and the checksums are relative to `base_path`.
@@ -382,7 +366,7 @@ def create_provenance(
         arguments=dict(arguments),
         seed=seed,
         run_seeds=list(run_seeds),
-        versions=collect_versions(engine),
+        versions=collect_versions(),
         git=git,
         files=file_checksums(files, root=root),
         start_values=dict(start_values),

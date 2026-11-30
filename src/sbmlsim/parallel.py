@@ -97,7 +97,7 @@ STOP_TIMEOUT: float = 30.0
 WORKER_CACHE_SIZE: int = 16
 
 #: the modules the forkserver imports once for all workers
-PRELOAD: tuple[str, ...] = ("sbmlsim.simulator.executor",)
+PRELOAD: tuple[str, ...] = ("sbmlsim.simulator.simulator",)
 
 #: the module the forkserver imports after the others, which preloads the
 #: experiment classes it imported, see `preload_experiments`

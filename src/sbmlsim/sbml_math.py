@@ -8,7 +8,7 @@ reads the formulas of the networks with it.
 
 `compile_math` compiles the math of the events of a model, which the executor
 evaluates when a change of a simulation makes the trigger of an event true
-(`sbmlsim.model.symbols.EventSymbols`, `sbmlsim.simulator.executor`): every
+(`sbmlsim.model.symbols.EventSymbols`, the executor of roadrunner of sbmlsim 0.59): every
 function of the MathML of SBML (#299), the function definitions of the model
 are expanded when its symbols are read. `rateOf` and `delay` have no value
 at a single time, a math with them is no math `compile_math` compiles. The

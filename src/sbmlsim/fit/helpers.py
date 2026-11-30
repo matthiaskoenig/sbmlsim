@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from sbmlsim.engine import JitOptimization
+from sbmlsim.engine import check_jit_optimization
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit import display
 from sbmlsim.fit.filters import (
@@ -216,7 +216,7 @@ class FitMappings:
         experiment_classes: Iterable[type[SimulationExperiment]],
         base_path: Path,
         data_path: Path | Iterable[Path] | None,
-        jit_optimization: JitOptimization | str | None = None,
+        jit_optimization: object = None,
     ):
         """Instantiate the simulation experiments.
 
@@ -228,15 +228,15 @@ class FitMappings:
             base_path: base path of the simulation experiments.
             data_path: path or paths of the datasets of the simulation
                 experiments, none without datasets.
-            jit_optimization: the optimization level the models of the
-                experiments are compiled at, see `ExperimentRunner`; the level
-                of a project is `SimulatorSettings.jit_optimization`.
+            jit_optimization: deprecated and ignored, see
+                `sbmlsim.engine.check_jit_optimization`.
         """
+        check_jit_optimization(jit_optimization, "FitMappings(jit_optimization=...)")
         classes = list(experiment_classes)
         if data_path is not None and not isinstance(data_path, (str, Path)):
             # an iterable of paths is read twice, for the key and the runner
             data_path = list(data_path)
-        key = (tuple(classes), str(base_path), _paths(data_path), jit_optimization)
+        key = (tuple(classes), str(base_path), _paths(data_path))
         runner = None if _SHARED is None else _SHARED.get(key)
         if runner is None:
             runner = ExperimentRunner(
@@ -245,7 +245,6 @@ class FitMappings:
                 data_path=data_path,
                 # a fit needs every experiment, its definition errors are raised
                 on_error="raise",
-                jit_optimization=jit_optimization,
             )
             if _SHARED is not None:
                 _SHARED[key] = runner
@@ -268,8 +267,7 @@ class FitMappings:
         """Instantiate the experiments of a project, as its runs do.
 
         The experiments get the paths of the project (its `base_path`, else its
-        `root`, and its `data_path`) and its models are compiled at its level
-        (`SimulatorSettings.jit_optimization`).
+        `root`, and its `data_path`).
 
         Args:
             project: the project.
@@ -282,7 +280,6 @@ class FitMappings:
             experiment_classes=experiment_classes,
             base_path=project.base_path or project.root,
             data_path=project.data_path,
-            jit_optimization=project.simulator.jit_optimization,
         )
 
     @property
@@ -411,7 +408,7 @@ def select_mapping_collections(
     outliers: Iterable[str] = (),
     validation: Iterable[str] | MappingFilter = (),
     print_info: bool = True,
-    jit_optimization: JitOptimization | str | None = None,
+    jit_optimization: object = None,
 ) -> dict[str, list[FitMappingCollection]]:
     """Select the data of a fit in one call, see `FitMappings.select`.
 
@@ -426,17 +423,19 @@ def select_mapping_collections(
         outliers: keys of the outliers.
         validation: keys or filter of the validation data.
         print_info: print the overview of the selected data.
-        jit_optimization: the optimization level the models of the experiments
-            are compiled at, see `FitMappings`.
+        jit_optimization: deprecated and ignored, see
+            `sbmlsim.engine.check_jit_optimization`.
 
     Returns:
         The fit mapping collections of all kinds by experiment id.
     """
+    check_jit_optimization(
+        jit_optimization, "select_mapping_collections(jit_optimization=...)"
+    )
     fit_mappings = FitMappings(
         experiment_classes=experiment_classes,
         base_path=base_path,
         data_path=data_path,
-        jit_optimization=jit_optimization,
     )
     return fit_mappings.select(
         filters=filters,

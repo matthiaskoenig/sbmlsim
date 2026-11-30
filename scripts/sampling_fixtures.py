@@ -75,8 +75,9 @@ The files:
   `population` with their inputs only (their points change with the
   generator) and their errors;
 - `references.json`: the references of targets after the pre-initialization
-  for the packaged models, read with roadrunner as `references(model, targets,
-  simulation)` reads them, and `parameters_of`;
+  for the packaged models, read as `references(model, targets, simulation)`
+  reads them (recorded with models of roadrunner up to sbmlsim 0.59, whose
+  references the engine core computed as well), and `parameters_of`;
 - `chaos.json`: `expansion` and `fit_chaos` on samples (points, outputs) with
   the fitted expansion (degree per element, the corrected leave-one-out error
   of every candidate degree and of the chosen one, the coefficients, S1, ST,
@@ -1012,13 +1013,15 @@ def _domain_cases() -> list[dict[str, Any]]:
 
 
 def _model(name: str) -> Any:
-    """Get a loaded model of roadrunner of a model of the fixtures."""
-    from sbmlsim.engine import Engine
-    from sbmlsim.model.model_sbml import load_model
+    """Get a loaded model of a model of the fixtures.
+
+    The record was written with models of roadrunner up to sbmlsim 0.59; what
+    the designs read of a model, its SBML, its units and the references of
+    the engine core, is the same for a model of the engine core.
+    """
     from sbmlsim.simulator import Simulator
 
-    path = _model_path(name)
-    return load_model(Simulator(engine="roadrunner").load(str(path)), Engine.ROADRUNNER)
+    return Simulator().load(str(_model_path(name)))
 
 
 def _model_path(name: str) -> Path:

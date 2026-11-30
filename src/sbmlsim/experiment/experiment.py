@@ -17,7 +17,6 @@ from pint.errors import UndefinedUnitError
 from pint.facets.plain import PlainUnit
 
 from sbmlsim.data import Data, DataSet, check_sel
-from sbmlsim.engine import Engine
 from sbmlsim.experiment import progress
 from sbmlsim.experiment.draws import UncertaintyRun, apply_uncertainty
 from sbmlsim.experiment.progress import Phase, PhaseClock
@@ -167,7 +166,7 @@ class SimulationExperiment:
         # the results were released after the run wrote its outputs
         self._results_released: bool = False
         # the engine of the simulator which ran the tasks, see `to_dict`
-        self._engine: Engine | None = None
+        self._engine: str | None = None
 
     def initialize(self) -> None:
         """Initialize SimulationExperiment.
@@ -1273,7 +1272,7 @@ class SimulationExperiment:
         # FIXME: resolve paths relative to base_paths
         return {
             "experiment_id": self.sid,
-            "engine": self._engine.value if self._engine is not None else None,
+            "engine": self._engine,
             "base_path": str(self.base_path) if self.base_path else None,
             "data_path": [str(p) for p in self.data_path] if self.data_path else None,
             "models": {k: v.to_dict() for k, v in self._models.items()},

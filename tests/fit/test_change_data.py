@@ -31,7 +31,6 @@ from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
-from tests.engines import require_core_fit
 from tests.simulator.models import sbml
 
 PRESSURE = """
@@ -112,7 +111,6 @@ class FallExperiment(SimulationExperiment):
 @pytest.fixture
 def problem(tmp_path: Path) -> OptimizationProblem:
     """Get the initialized problem of normalized residuals which fits `k`."""
-    require_core_fit()
     MODEL_PATH["path"] = tmp_path / "pressure.xml"
     MODEL_PATH["path"].write_text(sbml(PRESSURE), encoding="utf-8")
     problem = OptimizationProblem(

@@ -221,7 +221,7 @@ class Provenance(BaseModel):
             request asked for, else the one the panel declares, else the
             first variant of the project, which is its default; it is
             resolved, so a response of a simulation always names one.
-        engine: the engine which integrated, e.g. `"roadrunner"`.
+        engine: the engine which integrated, `"core"`.
         sbmlsim: the version of sbmlsim which ran the simulation.
         seconds: the seconds the run took in the service.
         created: when the run finished, an ISO 8601 timestamp in UTC.

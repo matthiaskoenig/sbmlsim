@@ -78,6 +78,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import sbmlsim
+from sbmlsim.engine import CORE
 from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.panel import CONTRACT, Panel, panel_payload
 from sbmlsim.serve.cache import ResponseCache, encode_response
@@ -593,7 +594,6 @@ def create_app(
                     draws=request.draws,
                 )
                 seconds = time.perf_counter() - started
-                settings = entry.project.simulator
                 response = SimulateResponse.of(
                     result,
                     spec_hash=spec_hash,
@@ -602,7 +602,7 @@ def create_app(
                         panel=declaration.id,
                         model_sha256=sha,
                         variant=variant,
-                        engine=settings.engine.value,
+                        engine=CORE,
                         sbmlsim=sbmlsim.__version__,
                         seconds=seconds,
                         created=datetime.now(UTC).isoformat(),
@@ -929,10 +929,9 @@ def _spec_hash(
     have one hash, and the model is its sha256 and not its path, so the hash
     does not depend on where the service keeps its models.
 
-    The settings of the simulator of the project are hashed whole and not by
-    their engine alone: the tolerances, the optimization level and the
-    settings of the integrator are the numbers of the curves as much as the
-    engine is.
+    The settings of the simulator of the project are hashed whole: the
+    tolerances and the settings of the integrator are the numbers of the
+    curves.
 
     The declaration of the panel is hashed whole (`panel_payload`) and not by
     its id: a panel which a project declares or overrides

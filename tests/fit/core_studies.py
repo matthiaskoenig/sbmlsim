@@ -16,7 +16,6 @@ import pandas as pd
 
 from sbmlsim import Q
 from sbmlsim.data import DataSet
-from sbmlsim.engine import Engine
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import (
     FitData,
@@ -35,7 +34,6 @@ from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Change, Formula, Observable, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
 from sbmlsim.task import Task
-from tests.engines import require_core_fit
 from tests.fit.test_data_at_change import (
     MODEL_FILE,
     TIMES,
@@ -49,10 +47,9 @@ __all__ = ["UrineStudy"]
 
 def on_core(problem: OptimizationProblem, settings: FitSettings) -> OptimizationProblem:
     """Initialize a problem on sbmlsim-core, the engine which fits itself."""
-    require_core_fit()
     problem.initialize(settings)
-    problem.set_simulator(Simulator(n_workers=1, engine=Engine.CORE))
-    assert problem.engine is Engine.CORE
+    problem.set_simulator(Simulator(n_workers=1))
+    assert problem.engine == "core"
     return problem
 
 
@@ -91,7 +88,6 @@ def shifted_problem(
         ],
         base_path=tmp_path,
         data_path=tmp_path,
-        engine=Engine.CORE,
     )
 
 
@@ -402,7 +398,6 @@ def dose_problem(
         ],
         base_path=tmp_path,
         data_path=tmp_path,
-        engine=Engine.CORE,
     )
 
 
@@ -516,7 +511,6 @@ def zero_problem(
         ],
         base_path=tmp_path,
         data_path=tmp_path,
-        engine=Engine.CORE,
     )
 
 
@@ -557,7 +551,6 @@ def two_model_problem(tmp_path: Path) -> OptimizationProblem:
         ],
         base_path=tmp_path,
         data_path=tmp_path,
-        engine=Engine.CORE,
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
     return problem
@@ -663,7 +656,6 @@ def observable_problem(
         ],
         base_path=tmp_path,
         data_path=tmp_path,
-        engine=Engine.CORE,
     )
 
 

@@ -33,7 +33,5 @@ PROJECT = Project(
         domain_fields=("route", "health"),
         battery=".battery:BATTERY",
     ),
-    simulator=SimulatorSettings(
-        absolute_tolerance=1e-10, relative_tolerance=1e-10, jit_optimization="O0"
-    ),
+    simulator=SimulatorSettings(absolute_tolerance=1e-10, relative_tolerance=1e-10),
 )

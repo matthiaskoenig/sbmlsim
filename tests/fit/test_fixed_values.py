@@ -23,7 +23,6 @@ import pytest
 
 import examples.hctz_fitting.experiments.base_experiment as base_experiment
 from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitParameter, FitSettings, project_fits
 from sbmlsim.fit.cli import FitDefinition, load_fit_records, problem_of_records, run_fit
 from sbmlsim.fit.optimization import OptimizationProblem
@@ -31,7 +30,6 @@ from sbmlsim.fit.project_fits import fixed_values
 from sbmlsim.project import Project
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulator import Simulator
-from tests.engines import require_core_fit
 from tests.fit.test_project_fits import OTHER, adopted_other, toy_fit  # noqa: F401
 from tests.project_toy import PROJECT
 
@@ -123,10 +121,9 @@ def test_the_request_of_the_engine_carries_the_fixed_values(
     fit_settings: FitSettings, stale_model: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The problem of sbmlsim-core simulates the fixed values, not the model's."""
-    require_core_fit()
     rebuilt = _rebuilt(fit_settings, monkeypatch)
     held = _problem("held", fit_settings, fixed={"Kp_hctz": KP})
-    held.set_simulator(Simulator(n_workers=1, engine=Engine.CORE))
+    held.set_simulator(Simulator(n_workers=1))
     assert all(s.preinit_changes["Kp_hctz"] == KP for s in held.simulations)
     for factor in (1.0, 1.3):
         x = held.to_scale(held.xmodel * factor)

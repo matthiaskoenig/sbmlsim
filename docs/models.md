@@ -1,6 +1,6 @@
 # Models
 
-`sbmlsim` simulates models written in the [Systems Biology Markup Language](https://sbml.org) (SBML). It loads a model into an engine, reads the units of the model and keeps a few settings with it: values to change before every simulation, the variables to record and the settings of the integrator. The engine is the [sbmlsim-core](benchmarks.md) by default, the Rust SBML engine compiled to WebAssembly which every install brings, and [libroadrunner](https://libroadrunner.org), COPASI and AMICI are the others, see [Engines](simulation.md#engines). This page uses the HCTZ model of the [Tutorial](tutorial.md), a whole body model of the diuretic hydrochlorothiazide.
+`sbmlsim` simulates models written in the [Systems Biology Markup Language](https://sbml.org) (SBML). It loads a model into an engine, reads the units of the model and keeps a few settings with it: values to change before every simulation, the variables to record and the settings of the integrator. The engine is [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core), the Rust SBML engine compiled to WebAssembly which every install brings; its comparison with libroadrunner, COPASI and AMICI is [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare). This page uses the HCTZ model of the [Tutorial](tutorial.md), a whole body model of the diuretic hydrochlorothiazide.
 
 ## Loading a model
 
@@ -13,19 +13,15 @@ from sbmlsim.simulator import Simulator
 simulator = Simulator()
 model = simulator.load(HCTZ_SBML)
 print(type(model).__name__)
-
-roadrunner = Simulator(engine="roadrunner").load(HCTZ_SBML)
-print(type(roadrunner).__name__)
-print(roadrunner.r.model.getModelName())
+print(model.label)
 ```
 
 ```text title="Output"
 CoreSBMLModel
-RoadrunnerSBMLModel
-Hydrochlorothiazide (HCTZ) body model
+hctz_body
 ```
 
-The model of the default engine is a `CoreSBMLModel`; a simulator of roadrunner gives a `RoadrunnerSBMLModel`, whose `r` is its `roadrunner.RoadRunner` instance, for anything `sbmlsim` does not cover. `load_model(source)` of `sbmlsim.model.model_sbml` loads a model without a simulator, in the engine core unless it names another engine, and `Project.load_model(variant)` loads a variant of a [project](project.md) in the engine core with the integrator settings of the project; a simulator loads a model of another engine again in its own engine. A hierarchical model (SBML `comp`) is flattened when it is loaded.
+The model is a `CoreSBMLModel` of the engine core. `load_model(source)` of `sbmlsim.model.model_sbml` loads a model without a simulator, and `Project.load_model(variant)` loads a variant of a [project](project.md) with the integrator settings of the project. A hierarchical model (SBML `comp`) is flattened when it is loaded.
 
 `sbmlsim.resources` ships four models, which the documentation, the examples and the tests use:
 
@@ -99,31 +95,26 @@ The compiler writes the SBML into the directory `dist` of the platform.
 
 ## Looking inside a model
 
-`parameter_df` and `species_df` list the parameters and species with their values, SBML units and names:
+`loaded_value` gives the value of a parameter, compartment or species as the model was loaded, and `model.uinfo` its unit:
 
 ```python
-from sbmlsim.model import RoadrunnerSBMLModel
+import pandas as pd
 
-parameters = RoadrunnerSBMLModel.parameter_df(roadrunner.r)
-selected = parameters[parameters.sid.isin(["BW", "PODOSE_hctz", "Mr_hctz"])]
-print(selected[["sid", "value", "unit", "name"]].to_string(index=False))
-
-species = RoadrunnerSBMLModel.species_df(roadrunner.r)
-selected = species[species.sid.isin(["Cve_hctz", "Aurine_hctz"])]
-print(selected[["sid", "amount", "unit", "name"]].to_string(index=False))
+sids = ["BW", "PODOSE_hctz", "Mr_hctz", "Cve_hctz", "Aurine_hctz"]
+values = [(sid, model.loaded_value(sid), model.uinfo[sid]) for sid in sids]
+print(pd.DataFrame(values, columns=["sid", "value", "unit"]).to_string(index=False))
 ```
 
 ```text title="Output"
-        sid  value       unit                           name
-         BW   75.0         kg               body weight [kg]
-    Mr_hctz  297.7 g_per_mole Molecular weight hctz [g/mole]
-PODOSE_hctz    0.0         mg            oral dose hctz [mg]
-        sid  amount  unit                                      name
-   Cve_hctz     0.0 mmole hydrochlorothiazide (venous blood plasma)
-Aurine_hctz     0.0 mmole               hydrochlorothiazide (urine)
+        sid  value  unit
+         BW   75.0    kg
+PODOSE_hctz    0.0    mg
+    Mr_hctz  297.7 g/mol
+   Cve_hctz    0.0  mmol
+Aurine_hctz    0.0  mmol
 ```
 
-The `unit` column holds the ids of the unit definitions in the SBML file. `model.uinfo` has the same units written for [pint](https://pint.readthedocs.io), which `sbmlsim` uses for every conversion (see [Units](units.md)). The id of a species is its amount, the id in brackets its concentration:
+`model.uinfo` has the units of the model written for [pint](https://pint.readthedocs.io), which `sbmlsim` uses for every conversion (see [Units](units.md)). The id of a species is its amount, the id in brackets its concentration:
 
 ```python
 for sid in ["BW", "Ka_dis_hctz", "Cve_hctz", "[Cve_hctz]", "time"]:
@@ -138,7 +129,7 @@ Cve_hctz     mmol
 time         min
 ```
 
-The tables show the current values, which change when you simulate. `loaded_value` gives the value of a parameter, compartment or species as the model was loaded, whatever ran on it since:
+The engine core is stateless, so a simulation changes no value of the model: `loaded_value` gives the value as the model was loaded, whatever ran on it since:
 
 ```python
 print(model.loaded_value("BW"), model.loaded_value("[Cve_hctz]"))
@@ -157,9 +148,10 @@ print(model.loaded_value("BW"), model.loaded_value("[Cve_hctz]"))
 ```python
 from sbmlsim import Q
 from sbmlsim.plot import Chart, ChartAxis
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.simulation import Change, Simulation
 
-heavy = RoadrunnerSBMLModel(source=HCTZ_SBML, changes={"BW": Q(100, "kg")})
+heavy = CoreSBMLModel(source=HCTZ_SBML, changes={"BW": Q(100, "kg")})
 
 dose = Simulation(
     time_unit="hr", end=24, changes=[Change(0, {"PODOSE_hctz": Q(25, "mg")})]
@@ -185,7 +177,7 @@ A change is a quantity, which is converted into the unit of the model, or a plai
 By default a simulation records every species (amount and concentration), parameter, reaction and compartment of the model. `selections` records only what you need, which makes large models and scans faster and their results smaller:
 
 ```python
-small = RoadrunnerSBMLModel(
+small = CoreSBMLModel(
     source=HCTZ_SBML, selections=["time", "[Cve_hctz]", "Aurine_hctz"]
 )
 print(simulator.run(small, dose))
@@ -199,27 +191,7 @@ ScanResult(_point: 841; [Cve_hctz], Aurine_hctz)
 
 ## Integrator settings
 
-The integrator of roadrunner (CVODE by default) is configured on the simulator, e.g. `Simulator(relative_tolerance=1e-8)`, and the simulator sets its settings on every model it runs. A model takes settings of its own with `settings={...}` or `model.set_integrator_settings(...)`; a setting which the simulator does not set, e.g. `maximum_num_steps`, stays with the model, also in the worker processes of a parallel scan. The absolute tolerance is set per state from the kind of the state, `model.tolerances()` lists it. [Simulations](simulation.md#selections-and-integrator-settings) explains the settings and the tolerances.
-
-## Compilation speed
-
-roadrunner compiles every model into machine code when it is loaded. The optimization level `jit_optimization`, `O0` to `O3`, trades the time of the compilation against the speed of the simulation. `O2` is the default and simulates fast. `O0` compiles about four times faster and simulates up to a quarter slower, which pays off when a run loads many models and simulates little with each, e.g. when it initializes many experiments, or in tests.
-
-Set the level on a model, on an `ExperimentRunner` or an `OptimizationProblem` (for all their models), or with the environment variable `SBMLSIM_JIT_OPTIMIZATION` for everything which is not given a level:
-
-```python
-from sbmlsim.model import JitOptimization
-
-fast_compile = RoadrunnerSBMLModel(
-    source=HCTZ_SBML, jit_optimization=JitOptimization.O0
-)
-```
-
-```bash
-SBMLSIM_JIT_OPTIMIZATION=O0 python my_script.py
-```
-
-The worker processes of a scan or a fit compile the model at the level of the main process. `O0` gives the same results as roadrunner's default compiler bitwise, the other levels can differ from them in the last bits.
+The integrator of the engine core (CVODE) is configured on the simulator, e.g. `Simulator(relative_tolerance=1e-8)`, and the simulator sets its settings on every model it runs. A model takes settings of its own with `model.set_integrator_settings(...)`; a setting which the simulator does not set, e.g. `maximum_num_steps`, stays with the model. The absolute tolerance is set per state from the kind of the state, `model.tolerances()` lists it. [Simulations](simulation.md#selections-and-integrator-settings) explains the settings and the tolerances.
 
 ## Models in an experiment
 

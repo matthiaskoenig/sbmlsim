@@ -3,9 +3,9 @@
 `SBMLModel` reads the SBML of a model once, flattens a hierarchical model,
 adds the parameters of its description and derives its symbols and units,
 which the compile step and the results need whatever engine simulates the
-model. An engine subclasses it with the model it loads, e.g.
-`sbmlsim.model.model_roadrunner.RoadrunnerSBMLModel`, and `load_model` is the
-one place a model of an engine is created.
+model. The engine core subclasses it with the model it loads,
+`sbmlsim.model.model_core.CoreSBMLModel`, and `load_model` is the one place a
+model is created.
 """
 
 from __future__ import annotations
@@ -13,18 +13,16 @@ from __future__ import annotations
 import logging
 import math
 from abc import ABC, abstractmethod
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from enum import StrEnum
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, TypedDict
+from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
 
 import libsbml
 from pint.facets.plain import PlainUnit
 
-from sbmlsim.engine import Engine, resolve_engine
-from sbmlsim.model.event_rows import MARKER_PREFIX
+from sbmlsim.engine import CORE, check_engine, check_jit_optimization
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_resources import Source
 from sbmlsim.model.symbols import ModelSymbols, read_document
@@ -33,7 +31,6 @@ from sbmlsim.units import Quantity, UnitRegistry, UnitsInformation
 from sbmlsim.units import ureg as package_ureg
 
 if TYPE_CHECKING:
-    from sbmlsim.model.model_roadrunner import JitOptimization
     from sbmlsim.simulator.plan import Assignment
 
 logger = logging.getLogger(__name__)
@@ -43,17 +40,16 @@ IntegratorSetting = float | int | bool | AbsoluteTolerance
 
 
 class IntegratorSettings(TypedDict, total=False):
-    """The settings of the integrator a simulator takes, by their names in roadrunner.
+    """The settings of the integrator a simulator takes.
 
-    The settings of CVODE, the integrator of roadrunner; COPASI takes
-    `relative_tolerance`, `absolute_tolerance`, `maximum_num_steps` and
-    `maximum_time_step` and ignores the others, see
-    `sbmlsim.model.model_copasi.CopasiSBMLModel.set_integrator_settings`.
+    The settings of CVODE by the names roadrunner gave them, which sbmlsim
+    keeps; the engine core takes the ones its requests have a field for and
+    ignores the others, see `sbmlsim.model.model_core`.
     `sbmlsim.simulator.Simulator(**settings)` checks the names and types of
     a dictionary of this type; a dictionary of settings of other names or
-    types, `dict[str, IntegratorSetting]`, e.g. of another integrator of
-    roadrunner, is set with `Simulator.set_integrator_settings` or
-    `SBMLModel.set_integrator_settings`, which take every name.
+    types, `dict[str, IntegratorSetting]`, is set with
+    `Simulator.set_integrator_settings` or `SBMLModel.set_integrator_settings`,
+    which take every name.
     """
 
     absolute_tolerance: float | AbsoluteTolerance
@@ -70,11 +66,6 @@ class IntegratorSettings(TypedDict, total=False):
     max_output_rows: int
     jacobian: str
     linear_solver: str
-
-
-#: suffix of the parameter whose assignment rule is the math of an initial
-#: assignment, see `RoadrunnerSBMLModel.initialize`
-INITIAL_SUFFIX = "__initial"
 
 
 @dataclass(frozen=True)
@@ -94,29 +85,19 @@ class SBMLModel(AbstractModel, ABC):
     """An SBML model, loaded by an engine, see the module.
 
     Attributes:
-        engine: the engine which simulates the model.
+        engine: the name of the engine which simulates the model, `"core"`.
         sbml: the SBML of the model as sbmlsim hands it to the engine,
             flattened, before the added parameters: the units of the model
-            are read from it and a worker loads it, so it derives the symbols
-            and the units the parent has, see
-            `sbmlsim.simulator.worker.ModelSpec`.
+            are read from it.
         hierarchical: whether the model uses the package `comp` of
             hierarchical models, i.e. `sbml` is its flattened SBML.
         symbols: the symbols of the model with the added parameters.
         uinfo: the units of the model.
-        reported_triggers: the events whose trigger was reported as no formula
-            the simulator evaluates, once per event of this instance (a worker
-            of a pool loads its own instance and reports it once as well), see
-            `sbmlsim.simulator.changes`.
-        warned_start: whether the start of a simulation was reported, see
-            `sbmlsim.simulator.executor`.
         selections_given: whether the selections were given, `False` for
-            the default selections of the engine, see `default_selections`;
-            a model loaded in another engine gets that engine's defaults, see
-            `load_model`.
+            the default selections, see `default_selections`.
     """
 
-    engine: ClassVar[Engine]
+    engine: ClassVar[str] = CORE
 
     def __init__(
         self,
@@ -175,8 +156,6 @@ class SBMLModel(AbstractModel, ABC):
         #: `planning_model`
         self._planning: Any = None
 
-        self.warned_start: bool = False
-        self.reported_triggers: set[str] = set()
         self.selections_given: bool = selections is not None
 
         # normalize model changes
@@ -202,9 +181,7 @@ class SBMLModel(AbstractModel, ABC):
         if self._planning is None:
             from sbmlsim.simulator.plans import planning_model
 
-            self._planning = planning_model(
-                self.engine_sbml(), self.label, self.engine.value
-            )
+            self._planning = planning_model(self.engine_sbml(), self.label, self.engine)
         return self._planning
 
     def engine_sbml(self) -> str:
@@ -331,8 +308,7 @@ class SBMLModel(AbstractModel, ABC):
         size is `NaN` and set by no initial assignment or rule, e.g. a
         membrane whose area the model does not use, has no value to record (a
         compartment without a size has the size 1 in roadrunner); the
-        parameters added to the model and the helpers of sbmlsim are not
-        selected.
+        parameters added to the model are not selected.
 
         Returns:
             The selections.
@@ -374,7 +350,7 @@ class SBMLModel(AbstractModel, ABC):
                 [
                     p.getId()
                     for p in model.getListOfParameters()
-                    if not _is_helper(p.getId()) and p.getId() not in self.parameters
+                    if p.getId() not in self.parameters
                 ]
             ),
             *stoichiometries,
@@ -505,8 +481,8 @@ class SBMLModel(AbstractModel, ABC):
     ) -> None:
         """Set the integrator of the model and its settings, see `integrator_state`.
 
-        A worker of a pool loads a model with the state of the integrator of
-        the model of the parent, see `sbmlsim.simulator.worker.ModelSpec`.
+        A check of a fit sets the settings of its context and the state of
+        before after it (`OptimizationProblem.integrating`).
 
         Args:
             state: the name of the integrator and its settings.
@@ -522,12 +498,11 @@ class SBMLModel(AbstractModel, ABC):
 
 
 def description(model: SBMLModel) -> AbstractModel:
-    """Get the description of a loaded model, which loads it again in any engine.
+    """Get the description of a loaded model, which loads it again.
 
-    It is what does not depend on the engine of the model: its `sbml` as the
-    source, so a file rewritten or deleted after the model was loaded changes
-    nothing, with the path of its file, its added parameters, its changes, its
-    selections (none for the default selections, so the engine selects its
+    Its `sbml` as the source, so a file rewritten or deleted after the model
+    was loaded changes nothing, with the path of its file, its added
+    parameters, its changes, its selections (none for the default selections, so the engine selects its
     own defaults, see `SBMLModel.selections_given`), its id, its name and its
     base path; a state set on the model is not part of it.
 
@@ -557,89 +532,49 @@ def description(model: SBMLModel) -> AbstractModel:
 
 def load_model(
     model: AbstractModel | str | Path,
-    engine: Engine | str = Engine.CORE,
+    engine: object = None,
     *,
     ureg: UnitRegistry | None = None,
-    jit_optimization: JitOptimization | str | None = None,
+    jit_optimization: object = None,
     reload: bool = False,
 ) -> SBMLModel:
-    """Load a model in an engine, the engine core without one.
+    """Load a model in the engine core.
 
-    A model of the engine is the model itself, as it is: `ureg` and
-    `jit_optimization` do not apply to it, unless `reload` loads it again. A
-    model of another engine is loaded again from its `description`; a state
-    set on the model of the other engine is not carried over.
+    A loaded model is the model itself, as it is: `ureg` does not apply to
+    it, unless `reload` loads it again from its `description`.
 
     Args:
         model: a loaded model, the description of a model or its path or SBML.
-        engine: the engine or its name, the engine core by default.
+        engine: deprecated and ignored, see `sbmlsim.engine.check_engine`.
         ureg: the unit registry of the units of the model, the registry of
             the package without one; a loaded model which is loaded again
             keeps its own without one.
-        jit_optimization: the optimization level of the compilation of a
-            model of roadrunner, see
-            `sbmlsim.model.model_roadrunner.resolve_jit_optimization`.
-        reload: load a model of the engine again as well, e.g. with another
-            unit registry or optimization level.
+        jit_optimization: deprecated and ignored, see
+            `sbmlsim.engine.check_jit_optimization`.
+        reload: load a loaded model again as well, e.g. with another unit
+            registry.
 
     Returns:
-        The model of the engine.
+        The model of the engine core, a `CoreSBMLModel`.
 
     Raises:
-        ValueError: for a name which is no engine.
-        ImportError: for the engine COPASI without python-copasi, AMICI without
-            AMICI, core without the bindings of sbmlsim-core.
+        ValueError: for another engine than the engine core.
+        ImportError: without the bindings of sbmlsim-core.
     """
-    engine = resolve_engine(engine)
+    check_engine(engine, "load_model(engine=...)")
+    check_jit_optimization(jit_optimization, "load_model(jit_optimization=...)")
+    # the bindings of sbmlsim-core are imported when a model is loaded
+    from sbmlsim.model.model_core import CoreSBMLModel
+
     if isinstance(model, SBMLModel):
-        if model.engine is engine and not reload:
+        if isinstance(model, CoreSBMLModel) and not reload:
             return model
         if ureg is None:
             ureg = model.uinfo.ureg
         model = description(model)
-    if engine is Engine.ROADRUNNER:
-        # the module of roadrunner imports this module
-        from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
-
-        if isinstance(model, AbstractModel):
-            return RoadrunnerSBMLModel.from_abstract_model(
-                abstract_model=model, ureg=ureg, jit_optimization=jit_optimization
-            )
-        return RoadrunnerSBMLModel(
-            source=model, ureg=ureg, jit_optimization=jit_optimization
-        )
-    if engine is Engine.COPASI:
-        # COPASI is an optional extra, imported when a model is loaded in it
-        from sbmlsim.model.model_copasi import CopasiSBMLModel
-
-        if isinstance(model, AbstractModel):
-            return CopasiSBMLModel.from_abstract_model(abstract_model=model, ureg=ureg)
-        return CopasiSBMLModel(source=model, ureg=ureg)
-    if engine is Engine.AMICI:
-        # AMICI is an optional extra, imported when a model is loaded in it
-        from sbmlsim.model.model_amici import AmiciSBMLModel
-
-        if isinstance(model, AbstractModel):
-            return AmiciSBMLModel.from_abstract_model(abstract_model=model, ureg=ureg)
-        return AmiciSBMLModel(source=model, ureg=ureg)
-    if engine is Engine.CORE:
-        # the bindings of sbmlsim-core are imported when a model is loaded
-        from sbmlsim.model.model_core import CoreSBMLModel
-
-        if isinstance(model, AbstractModel):
-            return CoreSBMLModel.from_abstract_model(abstract_model=model, ureg=ureg)
-        return CoreSBMLModel(source=model, ureg=ureg)
-    raise ValueError(f"The engine '{engine}' loads no models.")
-
-
-def _is_helper(sid: str) -> bool:
-    """Whether a parameter is a helper of sbmlsim and no parameter of the model.
-
-    The helpers are the parameters of the initial assignments, see
-    `sbmlsim.model.model_roadrunner`, and the markers of the events, see
-    `sbmlsim.model.event_rows`.
-    """
-    return sid.endswith(INITIAL_SUFFIX) or sid.startswith(MARKER_PREFIX)
+    if isinstance(model, AbstractModel):
+        return CoreSBMLModel.from_abstract_model(abstract_model=model, ureg=ureg)
+    return CoreSBMLModel(source=model, ureg=ureg)
 
 
 def to_level3(sbml: str, label: str) -> str:
@@ -859,150 +794,6 @@ def _with_parameters(sbml: str, parameters: Mapping[str, float]) -> str:
     return libsbml.writeSBMLToString(doc)
 
 
-def sbml_maths(model: libsbml.Model) -> Iterator[tuple[str, libsbml.ASTNode]]:
-    """Get every math of a model with the name of its element, e.g. for a message."""
-    for function in model.getListOfFunctionDefinitions():
-        yield f"function definition '{function.getId()}'", function.getMath()
-    for assignment in model.getListOfInitialAssignments():
-        yield f"initial assignment of '{assignment.getSymbol()}'", assignment.getMath()
-    for rule in model.getListOfRules():
-        kind = "rate rule" if rule.isRate() else "assignment rule"
-        if rule.isAlgebraic():
-            kind = "algebraic rule"
-        yield f"{kind} of '{rule.getVariable()}'", rule.getMath()
-    for constraint in model.getListOfConstraints():
-        yield "constraint", constraint.getMath()
-    for reaction in model.getListOfReactions():
-        if reaction.isSetKineticLaw():
-            law = reaction.getKineticLaw()
-            yield f"kinetic law of the reaction '{reaction.getId()}'", law.getMath()
-    for event in model.getListOfEvents():
-        where = f"event '{event.getId()}'"
-        if event.isSetTrigger():
-            yield where, event.getTrigger().getMath()
-        if event.isSetDelay():
-            yield where, event.getDelay().getMath()
-        if event.isSetPriority():
-            yield where, event.getPriority().getMath()
-        for assignment in event.getListOfEventAssignments():
-            yield where, assignment.getMath()
-
-
-#: the definition URL of the delay csymbol
-DELAY_URL = "http://www.sbml.org/sbml/symbols/delay"
-
-#: the definition URL of the csymbol rateOf
-RATE_OF_URL = "http://www.sbml.org/sbml/symbols/rateOf"
-
-
-def reads_csymbol(math_: libsbml.ASTNode | None, url: str, kind: int) -> bool:
-    """Whether a math reads a csymbol, found by its type or its definition URL.
-
-    libsbml gives some csymbols no definition URL, e.g. rateOf, so a node is
-    the csymbol if it has its type or its URL.
-
-    Args:
-        math_: the math, `None` for none.
-        url: the definition URL of the csymbol.
-        kind: the type of libsbml of the csymbol, e.g. `AST_FUNCTION_DELAY`.
-
-    Returns:
-        Whether a node of the math is the csymbol.
-    """
-    stack = [math_] if math_ is not None else []
-    while stack:
-        node = stack.pop()
-        if node.getType() == kind or node.getDefinitionURLString() == url:
-            return True
-        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
-    return False
-
-
-def reads_delay(math_: libsbml.ASTNode | None) -> bool:
-    """Whether a math reads the delay csymbol, see `reads_csymbol`."""
-    return reads_csymbol(math_, DELAY_URL, libsbml.AST_FUNCTION_DELAY)
-
-
-def reads_rate_of(math_: libsbml.ASTNode | None) -> bool:
-    """Whether a math reads the csymbol rateOf, see `reads_csymbol`."""
-    return reads_csymbol(math_, RATE_OF_URL, libsbml.AST_FUNCTION_RATE_OF)
-
-
-def conversion_factors(model: libsbml.Model) -> set[str]:
-    """Get the conversion factors of a model and of its species, constants of SBML."""
-    factors = {
-        s.getConversionFactor()
-        for s in model.getListOfSpecies()
-        if s.isSetConversionFactor()
-    }
-    if model.isSetConversionFactor():
-        factors.add(model.getConversionFactor())
-    return factors
-
-
-def rate_rule_entities(model: libsbml.Model, symbols: ModelSymbols) -> list[str]:
-    """Get the parameters and compartments of rate rules, in the order of the SBML.
-
-    The states an engine integrates after its species, see
-    `SBMLModel.state_ids`.
-    """
-    return [
-        e.getId()
-        for e in (*model.getListOfParameters(), *model.getListOfCompartments())
-        if e.getId() in symbols.rate_rules
-    ]
-
-
-class Feature(StrEnum):
-    """A feature of SBML which an engine other than roadrunner may not simulate."""
-
-    ALGEBRAIC_RULE = "algebraic rule"
-    NON_CONSTANT_REFERENCE = "non-constant species reference"
-    REFERENCE_INITIAL_ASSIGNMENT = "initial assignment of a species reference"
-    DELAY = "delay csymbol"
-
-
-def variable_features(model: libsbml.Model) -> Iterator[tuple[Feature, str]]:
-    """Get the features of a model which COPASI and AMICI do not simulate as roadrunner.
-
-    The algebraic rules, the species references which are not constant, the
-    initial assignments of species references and the delay csymbol, each with
-    its element for a message, e.g. `the non-constant species reference 'B_sr'
-    of the reaction 'J1'`; an engine adds why it does not simulate it.
-
-    Args:
-        model: the model of the SBML.
-
-    Yields:
-        The feature and its element.
-    """
-    for rule in model.getListOfRules():
-        if rule.isAlgebraic():
-            yield Feature.ALGEBRAIC_RULE, "an algebraic rule"
-    references: set[str] = set()
-    for reaction in model.getListOfReactions():
-        for sr in (*reaction.getListOfReactants(), *reaction.getListOfProducts()):
-            if sr.isSetId():
-                references.add(sr.getId())
-            if sr.isSetConstant() and not sr.getConstant():
-                name = sr.getId() or sr.getSpecies()
-                yield (
-                    Feature.NON_CONSTANT_REFERENCE,
-                    f"the non-constant species reference '{name}' of the reaction "
-                    f"'{reaction.getId()}'",
-                )
-    for assignment in model.getListOfInitialAssignments():
-        if assignment.getSymbol() in references:
-            yield (
-                Feature.REFERENCE_INITIAL_ASSIGNMENT,
-                f"an initial assignment of the species reference "
-                f"'{assignment.getSymbol()}'",
-            )
-    for where, ast in sbml_maths(model):
-        if reads_delay(ast):
-            yield Feature.DELAY, f"the delay csymbol in the {where}"
-
-
 #: the settings of roadrunner which COPASI and AMICI take as well
 PORTABLE_SETTINGS = frozenset(
     {
@@ -1176,70 +967,3 @@ class EngineSettings:
                     raise ValueError(f"The setting '{key}' is a number, not {value}.")
                 checked[key] = float(value)
         return checked
-
-    def scalar_tolerance(
-        self, tolerance: AbsoluteTolerance, factor: float = 1.0
-    ) -> float:
-        """Get the one absolute tolerance of the engine of a tolerance per kind.
-
-        The smallest tolerance of the kinds and of the overrides, reported
-        once per model when they differ or when the tolerance scales the
-        states (`AbsoluteTolerance.relative`, a tolerance per state, which
-        the engine does not have), times a factor of the engine.
-
-        Args:
-            tolerance: the tolerance per kind.
-            factor: the factor of the engine, e.g. `COPASI_ATOL_FACTOR`.
-
-        Returns:
-            The absolute tolerance.
-        """
-        smallest = tolerance.smallest()
-        if (
-            len(tolerance.distinct_values()) > 1 or tolerance.relative is not None
-        ) and not self._tolerance_reported:
-            self._tolerance_reported = True
-            times = f", times {factor}" if factor != 1.0 else ""
-            self._log.warning(
-                "%s has one absolute tolerance, the model '%s' integrates "
-                "with the smallest one of %s, %s%s.",
-                self.engine,
-                self.label,
-                tolerance,
-                smallest,
-                times,
-            )
-        return smallest * factor
-
-
-class _ValuesOf(Protocol):
-    """A model whose current values are read and set in the selections of roadrunner."""
-
-    def value(self, selection: str) -> float:
-        """Get the current value of a selection."""
-        ...
-
-    def set_value(self, selection: str, value: float) -> None:
-        """Set the current value of a selection."""
-        ...
-
-
-class EngineValues:
-    """The current values of a model of an engine in the selections of roadrunner.
-
-    The `ModelValues` of `sbmlsim.simulator.changes`, with which an executor
-    reads and sets values between two integrations, of a model with `value`
-    and `set_value`, e.g. `CopasiSBMLModel`.
-    """
-
-    def __init__(self, model: _ValuesOf) -> None:
-        """Get the values of a model."""
-        self._model = model
-
-    def getValue(self, selection: str, /) -> float:
-        """Get the current value of a selection, see the `value` of the model."""
-        return self._model.value(selection)
-
-    def setValue(self, selection: str, value: float, /) -> None:
-        """Set the current value of a selection, see the `set_value` of the model."""
-        self._model.set_value(selection, value)

@@ -271,12 +271,7 @@ class _Context:
 
         path = self.model_path(group)
         if path not in self.models:
-            settings = self.project.simulator
-            self.models[path] = self.simulator.load(
-                model_sbml.load_model(
-                    path, settings.engine, jit_optimization=settings.jit_optimization
-                )
-            )
+            self.models[path] = self.simulator.load(model_sbml.load_model(path))
         return self.models[path]
 
     def domains_of(self, group: SensitivityGroup) -> dict[str, Domain]:

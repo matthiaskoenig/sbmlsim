@@ -313,27 +313,3 @@ RECORDED_IDS = sorted(json.loads(RECORDED.read_text(encoding="utf-8")))
 def test_rust_plans_equal_python_plans(case: str) -> None:
     model, scan = case_of(case)
     assert rust_key(model, scan) == recorded()[case]
-
-
-def test_a_model_sbmlsim_core_refuses_names_the_engine_of_the_run() -> None:
-    """A model the compiler of sbmlsim-core refuses runs on no engine.
-
-    roadrunner loads a model which draws from a distribution of `distrib`, but
-    sbmlsim-core compiles the plans of every engine and refuses it, which the
-    error says with the engine whose run needed the plan.
-    """
-    from sbmlsim.engine import UnsupportedModelError
-    from sbmlsim.model import AbstractModel
-    from sbmlsim.simulator import Simulator
-    from tests.model.test_model_core import DRAWN
-
-    simulator = Simulator(engine="roadrunner")
-    model = simulator.load(AbstractModel(source=DRAWN))
-    message = (
-        r"^roadrunner cannot run the model 'drawn': sbmlsim-core, which compiles the "
-        r"plans of every engine, refuses the model: .*distrib/normal"
-    )
-    with pytest.raises(UnsupportedModelError, match=message):
-        simulator.simulate(model, Simulation(end=1, steps=2))
-    with pytest.raises(UnsupportedModelError, match=message):
-        simulator.run(model, Scan(Simulation(end=1, steps=2)))
