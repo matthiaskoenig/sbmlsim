@@ -229,7 +229,10 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 #: the units `define_unit` and the unit definitions of the models
 #: (`UnitsInformation._define`) defined in the registry of the package, the name
 #: and its expression in the order of their definitions, which the requests of
-#: sbmlsim-core carry (`host_units`)
+#: sbmlsim-core carry (`host_units`); a name which the registry had already as
+#: the same unit, e.g. the `mmHg` of pint which a model defines as `133.32239 N/m^2`,
+#: is none of them: the registry keeps its own definition, which sbmlsim-core has
+#: as well, and the expression of the model is not what the host converts with
 _HOST_UNITS: dict[str, str] = {}
 
 
@@ -289,8 +292,9 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
     The registry of the package ignores a redefinition, so a second model which
     defined a name with another value would silently get the first one. A name
     which is defined already must therefore have the same value (compared in
-    base units); a name of the model and the substance, e.g.
-    `IU_ramipril_renin`, keeps the models apart.
+    base units) and keeps its definition, so a unit of pint defined again is
+    no unit of the host (`host_units`); a name of the model and the substance,
+    e.g. `IU_ramipril_renin`, keeps the models apart.
 
     Args:
         definition: `"<name> = <expression>"` in the syntax of pint, e.g.
@@ -335,8 +339,9 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
                 f"{value} ({expression}); give the unit of another substance or "
                 "model another name."
             )
-        if package:
-            _HOST_UNITS.setdefault(name, expression)
+        # the registry keeps the unit it has, which is the one the host converts
+        # with: the unit of pint or of an earlier definition, which is recorded
+        # already, so the expression is no unit of the host
         return name
     ureg.define(f"{name} = {expression}")
     if package:
@@ -357,7 +362,7 @@ def _record_host_unit(name: str, expression: str, ureg: UnitRegistry) -> None:
         ureg: the registry it was defined in.
     """
     if ureg is _package_registry():
-        _HOST_UNITS.setdefault(name, expression)
+        _HOST_UNITS[name] = expression
 
 
 def unit_identifiers(unit: str) -> list[str]:
@@ -731,11 +736,16 @@ class UnitsInformation(MutableMapping):
         Returns:
             The name of the unit: `uid` if the registry does not know it or
             knows it as the same unit, `uid_<n>` with the first `n` which is
-            free or the same unit otherwise. A unit of the registry of the
-            package is recorded as a unit of the host, which the requests of
-            sbmlsim-core (`scan/1`, `references/1`, `design/1`, the
-            distributions) carry, see `host_units`: the description `model/2`
-            of the compiler has no such name, which may also be `uid_<n>`.
+            free or the same unit otherwise. A unit this defines in the
+            registry of the package is recorded as a unit of the host, which
+            the requests of sbmlsim-core (`scan/1`, `references/1`,
+            `design/1`, `fitproblem/1`, the distributions) carry, see
+            `host_units`: the description `model/2` of the compiler has no such
+            name, which may also be `uid_<n>`. A name the registry knows as the
+            same unit is not recorded: the registry converts with its own
+            definition, e.g. the `mmHg` of pint for a model which defines it as
+            `133.32239 N/m^2`, which sbmlsim-core has as well and would refuse
+            to define again as another number.
         """
         quantity = ureg(expression)
         name = uid
@@ -754,7 +764,6 @@ class UnitsInformation(MutableMapping):
                 )
                 and defined.dimensionality == quantity.dimensionality
             ):
-                _record_host_unit(name, expression, ureg)
                 return name
             n += 1
             name = f"{uid}_{n}"

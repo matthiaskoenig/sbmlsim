@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.simulation import Scan, Simulation
+from sbmlsim.simulation import Change, Dimension, Formula, Scan, Simulation
 from sbmlsim.simulation.sampling import LogNormal, Normal, Truncated, lhs, random
 from sbmlsim.simulator import Simulator
 from sbmlsim.units import Quantity, define_unit, host_units
@@ -84,3 +84,47 @@ def test_a_unit_definition_of_a_model_is_a_unit_of_the_host() -> None:
     np.testing.assert_allclose(
         result.ds["x"].values[:, -1], k.magnitude * 1e-3, rtol=1e-6
     )
+
+
+#: a model which defines the millimetre of mercury of pint again, rounded to
+#: eight digits (the `133.32239 N/m^2` of the models of pkdb_models)
+PRESSURE = """
+model pressure
+  unit mmHg = 133.32239 kilogram / (metre * second^2)
+  P = 50 mmHg; P has mmHg
+  x = 0
+  x' = P * 1e-3
+end
+"""
+
+
+def test_a_unit_of_pint_which_a_model_defines_again_is_no_unit_of_the_host() -> None:
+    simulator = Simulator(n_workers=1)
+    model = simulator.load(sbml(PRESSURE))
+    # the unit of the model is the one of pint, which sbmlsim converts with
+    assert model.uinfo["P"] == "mmHg"
+    assert host_units("mmHg") == {}
+    scan = Scan(
+        Simulation(end=1.0, changes=[Change(0.5, {"P": Q(12.0, "kPa")})]),
+        [Dimension("d", values={"P": Q([12.0, 13.0], "kPa")}, at=0.5)],
+    )
+    # a request which names the unit converts with the unit of pint, which
+    # the registry of sbmlsim-core has as well
+    result = simulator.run(
+        model,
+        scan,
+        observables=[Formula("pmax", "max(P)", unit="mmHg")],
+        time=[0.0, 1.0],
+    )
+    np.testing.assert_allclose(
+        result.ds["pmax"].values,
+        [Q(12.0, "kPa").m_as("mmHg"), Q(13.0, "kPa").m_as("mmHg")],
+        rtol=1e-12,
+    )
+
+
+def test_a_unit_of_pint_defined_again_by_define_unit_is_no_unit_of_the_host() -> None:
+    assert define_unit("mmHg = 133.322387415 * pascal") == "mmHg"
+    assert host_units("mmHg") == {}
+    with pytest.raises(ValueError, match="defined as"):
+        define_unit("mmHg = 133.4 * pascal")
