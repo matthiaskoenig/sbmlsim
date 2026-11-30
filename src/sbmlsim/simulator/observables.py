@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import functools
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,7 +34,7 @@ from sbmlsim.simulation.observables import (
     ObservableKind,
 )
 from sbmlsim.simulator.formula import compile_formula, evaluate_reduced, reduce_formula
-from sbmlsim.simulator.pk import PKNode, compile_pk
+from sbmlsim.simulator.pk import compile_pk
 from sbmlsim.simulator.plan import Plan
 from sbmlsim.units import Quantity, ureg
 
@@ -43,55 +43,12 @@ TIMECOURSE = ObservableKind.TIMECOURSE
 
 
 @dataclass(frozen=True)
-class FormulaNode:
-    """A Formula observable compiled against the models of a run.
-
-    Attributes:
-        id: the id of the observable.
-        formula: the formula.
-        kind: a timecourse or a value per simulation.
-        factor: the factor from the derived unit of the formula into its
-            declared unit, `1` without a conversion; `evaluate` applies it to
-            the values of the formula, so every observable which reads it sees
-            the unit of the observable.
-    """
-
-    id: str
-    formula: str
-    kind: ObservableKind
-    factor: float
-
-
-@dataclass(frozen=True)
-class CustomNode:
-    """A Custom observable compiled against the models of a run.
-
-    Attributes:
-        id: the id of the observable.
-        function: the function of a module.
-        kind: a timecourse or a value per simulation.
-        symbols: what it reads.
-    """
-
-    id: str
-    function: Callable[[np.ndarray, dict[str, Any]], Any]
-    kind: ObservableKind
-    symbols: tuple[str, ...]
-
-
-#: an observable compiled against the models of a run
-Node = FormulaNode | CustomNode | PKNode
-
-
-@dataclass(frozen=True)
 class ObservableGraph:
     """The observables of a run, see the module.
 
     Attributes:
-        nodes: the observables the kept ones need, in the order of what they
-            read.
-        selections: the selections of roadrunner the nodes read, without
-            `time`.
+        selections: the selections of the model the observables the kept ones
+            need read, and the kept selections, without `time`.
         kinds: the kind of every symbol and output: `time` and the selections
             are timecourses.
         units: the unit of every symbol and output, for a formula the declared
@@ -101,17 +58,13 @@ class ObservableGraph:
         outputs: every output: the ids of the formulas and customs and the
             parameters of the PK observables; the selections without
             observables.
-        doses: the dose targets of the PK observables the run evaluates,
-            whose units the models of a run share.
     """
 
-    nodes: tuple[Node, ...]
     selections: tuple[str, ...]
     kinds: dict[str, ObservableKind]
     units: dict[str, str]
     keep: tuple[str, ...]
     outputs: tuple[str, ...]
-    doses: tuple[str, ...] = ()
 
     @functools.cached_property
     def timecourses(self) -> tuple[str, ...]:
@@ -150,7 +103,6 @@ def identity_graph(
     names = _keep(keep, tuple(dict.fromkeys(s for s in selections if s != TIME)), {})
     units = dict(units or {})
     return ObservableGraph(
-        nodes=(),
         selections=names,
         kinds={TIME: TIMECOURSE, **dict.fromkeys(names, TIMECOURSE)},
         units={TIME: units.get(TIME, ""), **{s: units.get(s, "") for s in names}},
@@ -223,7 +175,6 @@ def compile_observables(
     kinds: dict[str, ObservableKind] = {TIME: TIMECOURSE}
     units: dict[str, str] = {TIME: time_unit}
     selections: dict[str, None] = {}
-    compiled: dict[str, Node] = {}
     outputs: dict[str, tuple[str, ...]] = {}
     for name in _order(definitions):
         observable = definitions[name]
@@ -232,26 +183,18 @@ def compile_observables(
                 symbol, name, model, definitions, outputs, kinds, units, selections
             )
         if isinstance(observable, Formula):
-            node, unit = _compile_formula(observable, kinds, units)
-            kinds[name], units[name] = node.kind, unit
+            kinds[name], units[name] = _compile_formula(observable, kinds, units)
             outputs[name] = (name,)
         elif isinstance(observable, Custom):
-            node = CustomNode(
-                id=name,
-                function=observable.function,
-                kind=observable.kind,
-                symbols=tuple(observable.symbols),
-            )
             kinds[name], units[name] = observable.kind, str(ureg.Unit(observable.unit))
             outputs[name] = (name,)
         elif isinstance(observable, PK):
-            node, pk_units = _compile_pk(observable, model, kinds, units, plans)
+            pk_units = _compile_pk(observable, model, kinds, units, plans)
             for output, unit in pk_units.items():
                 kinds[output], units[output] = SCALAR, unit
             outputs[name] = tuple(pk_units)
         else:
             raise TypeError(f"{observable!r} is no observable (Formula, PK, Custom).")
-        compiled[name] = node
     kept_selections = _kept_selections(
         keep, [o for name in definitions for o in outputs[name]], model
     )
@@ -262,22 +205,14 @@ def compile_observables(
     every = (*(o for name in definitions for o in outputs[name]), *kept_selections)
     kept = _keep(keep, every, outputs)
     needed = _needed(kept, definitions)
-    nodes = tuple(node for name, node in compiled.items() if name in needed)
     read = {s for name in needed for s in definitions[name].reads}
     read.update(kept_selections)
-    doses = tuple(
-        node.dose.target
-        for node in nodes
-        if isinstance(node, PKNode) and node.dose is not None and node.dose.target
-    )
     return ObservableGraph(
-        nodes=nodes,
         selections=tuple(s for s in selections if s in read),
         kinds=kinds,
         units=units,
         keep=kept,
         outputs=every,
-        doses=tuple(dict.fromkeys(doses)),
     )
 
 
@@ -465,11 +400,11 @@ def _compile_formula(
     observable: Formula,
     kinds: Mapping[str, ObservableKind],
     units: Mapping[str, str],
-) -> tuple[FormulaNode, str]:
-    """Compile a formula: its kind, its unit and the factor into it.
+) -> tuple[ObservableKind, str]:
+    """Compile a formula: its kind and its unit, which its derived one converts into.
 
     Returns:
-        The node and the unit of the observable: the declared one, else the
+        The kind and the unit of the observable: the declared one, else the
         derived one.
 
     Raises:
@@ -505,22 +440,19 @@ def _compile_formula(
                 f"'{observable.id}' cannot be derived, e.g. of a comparison or of "
                 f"piecewise; give it as unit=."
             )
-        node = FormulaNode(observable.id, observable.formula, kind, 1.0)
-        return node, derived
+        return kind, derived
     unitless = all(not units[s] for s in reduced.symbols)
     if derived is None or (derived == "dimensionless" and unitless):
-        node = FormulaNode(observable.id, observable.formula, kind, 1.0)
-        return node, declared
+        return kind, declared
     try:
-        factor = float(ureg.Quantity(1.0, derived).to(declared).magnitude)
+        ureg.Quantity(1.0, derived).to(declared)
     except Exception as err:
         raise ValueError(
             f"The formula of the observable '{observable.id}' has the unit "
             f"'{derived}', which cannot be converted into its unit "
             f"'{observable.unit}'."
         ) from err
-    node = FormulaNode(observable.id, observable.formula, kind, factor)
-    return node, declared
+    return kind, declared
 
 
 def _compile_pk(
@@ -529,8 +461,11 @@ def _compile_pk(
     kinds: Mapping[str, ObservableKind],
     units: Mapping[str, str],
     plans: Sequence[Plan],
-) -> tuple[PKNode, dict[str, str]]:
+) -> dict[str, str]:
     """Compile a PK observable against the model, see `compile_pk`.
+
+    Returns:
+        The unit of each of its outputs.
 
     Raises:
         ValueError: if its timecourse is a value per simulation, the dose is no

@@ -7,7 +7,7 @@ import pytest
 from sbmlsim import Q
 from sbmlsim.simulation import PK, Change, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
-from sbmlsim.simulator.pk import DoseSpec, PKNode, compile_pk, doses_of
+from sbmlsim.simulator.pk import DoseSpec, compile_pk, doses_of
 from sbmlsim.simulator.plan import Plan
 from sbmlsim.units import ureg
 from tests.simulator.models import sbml_pk
@@ -115,7 +115,7 @@ def test_a_formula_dose_raises(plans: dict[str, Plan]) -> None:
         doses_of(plans["formula"], DOSE)
 
 
-def _compile(observable: PK, *plan_list: Plan) -> tuple[PKNode, dict[str, str]]:
+def _compile(observable: PK, *plan_list: Plan) -> dict[str, str]:
     dose_unit = "mg" if isinstance(observable.dose, str) else None
     return compile_pk(
         observable, unit="mg/l", time_unit="hr", dose_unit=dose_unit, plans=plan_list
@@ -125,21 +125,21 @@ def _compile(observable: PK, *plan_list: Plan) -> tuple[PKNode, dict[str, str]]:
 def test_the_parameters_and_their_units_come_from_pkpdutils(
     plans: dict[str, Plan],
 ) -> None:
-    node, units = _compile(PK("c", "[C]", dose="PODOSE", route="oral"), plans["single"])
+    units = _compile(PK("c", "[C]", dose="PODOSE", route="oral"), plans["single"])
     for parameter in ("cmax", "tmax", "auc_inf_obs", "thalf", "cl_f", "flags"):
         assert f"c.{parameter}" in units
     assert ureg.Quantity(1.0, units["c.cmax"]).to("mg/l").magnitude == pytest.approx(
         1.0
     )
     assert ureg.Quantity(1.0, units["c.tmax"]).to("hr").magnitude == pytest.approx(1.0)
-    assert node.outputs == tuple(units)
+    assert list(units)[-1] == "c.flags"
 
 
 def test_a_multiple_dosing_adds_the_parameters_of_its_interval(
     plans: dict[str, Plan],
 ) -> None:
-    _, single = _compile(PK("c", "[C]", dose="PODOSE", route="oral"), plans["single"])
-    _, both = _compile(
+    single = _compile(PK("c", "[C]", dose="PODOSE", route="oral"), plans["single"])
+    both = _compile(
         PK("c", "[C]", dose="PODOSE", route="oral"), plans["single"], plans["multiple"]
     )
     assert "c.tau" not in single
@@ -149,23 +149,22 @@ def test_a_multiple_dosing_adds_the_parameters_of_its_interval(
 def test_a_zero_value_of_the_target_gives_the_parameters_of_a_dose(
     plans: dict[str, Plan],
 ) -> None:
-    _, units = _compile(PK("c", "[C]", dose="PODOSE", route="oral"), plans["zero"])
+    units = _compile(PK("c", "[C]", dose="PODOSE", route="oral"), plans["zero"])
     assert "c.cl_f" in units and "c.tau" in units
 
 
 def test_without_a_dose_the_parameters_of_the_dose_are_left_out(
     plans: dict[str, Plan],
 ) -> None:
-    _, units = _compile(PK("c", "[C]"), plans["single"])
+    units = _compile(PK("c", "[C]"), plans["single"])
     assert "c.cmax" in units and "c.cl_f" not in units
 
 
 def test_the_parameters_to_keep_and_the_flags(plans: dict[str, Plan]) -> None:
-    node, units = _compile(
+    units = _compile(
         PK("c", "[C]", dose="PODOSE", route="oral", parameters=("cmax",)),
         plans["single"],
     )
-    assert node.parameters == ("cmax", "flags")
     assert list(units) == ["c.cmax", "c.flags"]
     with pytest.raises(ValueError, match="nope"):
         _compile(
