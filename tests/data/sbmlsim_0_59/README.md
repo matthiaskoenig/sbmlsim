@@ -1,6 +1,6 @@
 # Records of sbmlsim 0.59
 
-Files written by sbmlsim 0.59.1 (commit `7ad7c2c8`, the commit before the engines roadrunner, COPASI and AMICI left sbmlsim) with libroadrunner 2.12.0.dev714 and sbmlsim-core 0.49.1, which `tests/test_sbmlsim_0_59.py` reads with the current sbmlsim: the deprecated settings `engine` and `jit_optimization` and the records which name roadrunner read. They are never written again; only the host name and the root of the checkout were replaced (`host`, `/project`).
+Files written by sbmlsim at commit `7ad7c2c8` (branch `archive/engine-removal-records` of matthiaskoenig/sbmlsim), the commit before the engines roadrunner, COPASI and AMICI left sbmlsim, whose version is 0.59.1 and whose `run/`, `fit/` and `SimulatorSettings` are the ones of the release 0.59.1, with libroadrunner 2.12.0.dev714 and sbmlsim-core 0.49.1, which `tests/test_sbmlsim_0_59.py` reads with the current sbmlsim: the deprecated settings `engine` and `jit_optimization` and the records which name roadrunner read. They are never written again; only the host name and the root of the checkout were replaced (`host`, `/project`).
 
 | File | Written by |
 | --- | --- |

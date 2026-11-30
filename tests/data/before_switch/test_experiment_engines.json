@@ -13,7 +13,7 @@
  },
  "source": {
   "method": "every Simulator.simulate and Simulator.run of a simulator of roadrunner of the tests of tests/experiment/test_experiment_engines.py, by the node id of the test in the order of its calls; a scan as netCDF in the directory of the same name",
-  "recorded_at": "7ad7c2c8 (sbmlsim, the commit before the engines left)",
+  "recorded_at": "7ad7c2c8 (sbmlsim, branch archive/engine-removal-records, the commit before the engines left)",
   "versions": {
    "libroadrunner": "2.12.0.dev714",
    "platform": "Linux x86_64 (glibc 2.39)",
