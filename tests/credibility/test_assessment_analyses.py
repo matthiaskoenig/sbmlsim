@@ -280,3 +280,35 @@ def test_the_cross_validations_assess_the_model_form() -> None:
     assert assessment.cross_validations == [validation]
     plain = assess_table(CREDIBILITY, fit_table(), PROVENANCE)
     assert _factor(plain.context("dose"), "model_form")["status"] == "not_assessed"
+
+
+def test_the_option_of_the_retired_check_is_ignored(
+    credibility_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`cross_simulator` of `assess` and `verify` warns and reaches no battery."""
+    from sbmlsim.credibility import battery as battery_module
+    from sbmlsim.credibility.verification import verify
+    from tests.credibility.tables import battery_of, fit_table
+
+    calls: list[dict[str, object]] = []
+
+    def run_battery(project: Project, **kwargs: object) -> object:
+        calls.append(kwargs)
+        return battery_of()
+
+    monkeypatch.setattr(battery_module, "run_battery", run_battery)
+    with pytest.warns(
+        DeprecationWarning, match="'cross_simulator' of assess"
+    ) as caught:
+        assessment = assess(credibility_project, cross_simulator=False)
+    assert [Path(w.filename) for w in caught] == [Path(__file__)]
+    # the battery ran as without the option
+    assert calls == [{}]
+    assert assessment.verification is not None
+    assert assessment.verification.battery is not None
+    assert assessment.verification.battery.to_dict() == battery_of().to_dict()
+    with (
+        pytest.warns(DeprecationWarning, match="'cross_simulator' of verify"),
+        pytest.raises(ValueError, match="no reports to verify"),
+    ):
+        verify(credibility_project, fit_table(), cross_simulator=True)
