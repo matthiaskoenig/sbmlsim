@@ -40,23 +40,6 @@ dependencies = [
 	"sbmlutils>=0.19.1",
 	"pymetadata>=0.9.2",
 	"python-libsbml>=5.21.2",
-	# simulation
-	# the develop builds of matthiaskoenig/roadrunner-wheels: the executor relies
-	# on fixes of libroadrunner which are not released yet (roadrunner #1381,
-	# #1382, #1383, #1384, #1420, #1430, #1445, #1446, #1460), and the benchmark
-	# on the sparse linear solver of roadrunner #1450 (KLU, `linear_solver`); the
-	# floor is the build of the fixes of #1430, an output time integrated from
-	# the one before it, and of #1460, an event fired at the end of the steps of
-	# the integrator although its trigger is false there, which 2.12.0.dev709
-	# and the builds before it do not have; a release of libroadrunner satisfies
-	# the requirement as well
-	"libroadrunner>=2.12.0.dev714",
-	# the comparison of the installed libroadrunner with this requirement at
-	# `import sbmlsim` (`sbmlsim.engine.check_roadrunner`), which imports
-	# `packaging.version` (2 ms) and `packaging.requirements` only for a
-	# requirement which is no floor; the floor is a low one, the two have been
-	# stable for years and a tight one would conflict with other packages
-	"packaging>=25.0",
 	# data structures, units and numerics
 	"numpy>=2.5.3",
 	"pandas>=3.0.6",
@@ -175,17 +158,6 @@ dependencies = [
 sciml = [
 	"petab-sciml>=0.0.3",
 ]
-# COPASI as a second engine of the simulator, see sbmlsim.engine
-copasi = [
-	"python-copasi>=4.48.311",
-]
-# AMICI as a third engine, built from source on installation (a C++ compiler,
-# a BLAS library and the headers of HDF5 from the system, CMake and SWIG from
-# PyPI) and not part of `dev`; it needs ninja to compile a model
-amici = [
-	"amici>=1.2.0",
-	"ninja",
-]
 # the task types of simrun, which runs the analyses of `python -m sbmlsim.run` on
 # a cluster, on this machine or in the browser, see sbmlsim.simrun; simrun is the
 # wheel of its binaries with the python package of its plugins since 0.6.0, built
@@ -207,7 +179,7 @@ web = [
 	"httpx2>=2.16.0",
 ]
 dev = [
-	"sbmlsim[sciml,copasi,simrun,web]",
+	"sbmlsim[sciml,simrun,web]",
 	# the reference of the forward pass in the tests, never imported by the package
 	"torch>=2.14.1",
 	"bump-my-version>=1.5.1",
@@ -271,7 +243,7 @@ testpaths = ["tests"]
 # `worksteal` hands the tests which wait at a busy worker to an idle one, which
 # takes a fifth less time than `load` with the long tests near the end.
 # The semantic cases of the SBML Test Suite are not part of a normal run, they
-# are the conformance of libroadrunner and not of a change: `pytest -m testsuite`
+# are the conformance of the engine and not of a change: `pytest -m testsuite`
 # runs them, and a release does
 addopts = "-n auto --dist worksteal -m 'not testsuite and not sciml_testsuite and not petab_testsuite and not petab_benchmark and not benchmark'"
 # a passed subtest is not listed, a failed one is
@@ -313,21 +285,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/sbmlsim/__init__.py" }]
 # libraries, which the comparison of a forward pass does not need. A single
 # table and not a list of sources, which tox-uv cannot read
 torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
-# the development environment, its lock, the continuous integration and tox
-# run on the builds of the branch `develop` of libroadrunner, a package index
-# of their wheels (matthiaskoenig/roadrunner-wheels, versions
-# `<version>.dev<run>`); the sources are not part of the built package, which
-# depends on the libroadrunner of PyPI (`uv pip install --no-sources .` and the
-# job `plain install`). `uv lock --upgrade-package libroadrunner` moves the lock
-# to the latest build
-libroadrunner = { index = "roadrunner-dev" }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
-explicit = true
-
-[[tool.uv.index]]
-name = "roadrunner-dev"
-url = "https://matthiaskoenig.github.io/roadrunner-wheels/simple/"
 explicit = true
