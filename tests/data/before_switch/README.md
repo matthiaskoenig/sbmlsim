@@ -1,0 +1,17 @@
+# Records of roadrunner before the switch to the engine core
+
+Extracts of the records of sbmlsim in the repository [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare), commit `6e6aee6132732437fa03bca90c393022a7957262`, directory `records/before-switch/sbmlsim/`. The records were taken by `scripts/record_sbmlsim.py` of sbmlsim-compare in a checkout of sbmlsim 0.59.0 (`721f32dc`) with sbmlsim-core 0.49.0 and libroadrunner 2.12.0.dev714 on Linux x86_64 (glibc), each result of roadrunner next to the same computation on the engine core in the same environment (`core`, the reference of the core). They are never recorded again.
+
+`tests/test_before_switch.py` reads them with the rule of `tests/before_switch.py`; the tests never read the checkout of sbmlsim-compare.
+
+Every file is `{"source": ..., "data": ...}`: `source` names the record it was copied from with the SHA-256 of that file, the commit of sbmlsim it was recorded at, the versions of the environment, and the `after` and `rule` of its manifest; `data` is the part of the record the tests read, every number the double of the record.
+
+| File | Copied from the record | Guards |
+| --- | --- | --- |
+| `models.json` | `models.json`: per packaged model and variant of `tests/project_toy` the values as loaded, the states and the tolerances of roadrunner, and of the core the same with the default selections; the values of `Project.load_roadrunner` of the toy variants | `load_model` without an engine and `Project.load_model` |
+| `parameters.json` | `parameters.json`, whole | `sensitivity.parameters.parameters_from_sbml` |
+| `scales.json` | `scales.json`, whole | `simulator.scales.typical_scales` |
+| `panels.json` | `panels.json` without `roadrunner_settings` | the tolerances of `serve.export.build_bundle` |
+| `verify.json` | `verify.json`, whole | the dumps of `verify dump` |
+
+The rule: the result of the engine core equals the reference of the core within the native rule of sbmlsim (`tests/native.py`) as long as the installed sbmlsim-core is the recorded version; otherwise every value lies within `max(2 x |roadrunner - core|, 2.7e-7 x m)` of the value of roadrunner, `m` the largest magnitude of its quantity in roadrunner (of the value itself for a single number). A value beyond the rule is a finding to be explained, never a new record.
