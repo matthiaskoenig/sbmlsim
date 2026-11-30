@@ -1,6 +1,6 @@
 """Probe models of the simulation engine, see the design of the engine.
 
-`PROBE` covers every row of the table of roadrunner operations of the design:
+`PROBE` covers every row of the table of operations of the design:
 initial assignments on species and parameters which depend on parameters, a
 parameter with an assignment rule, a species with only substance units and a
 compartment whose size is not one.
@@ -10,10 +10,6 @@ from typing import Any
 
 import antimony
 import numpy as np
-
-from sbmlsim.engine import Engine
-from sbmlsim.model import RoadrunnerSBMLModel, SBMLModel
-from sbmlsim.simulator import Simulator
 
 PROBE = """
 model probe
@@ -401,24 +397,6 @@ def wrong_length(covariates: dict[str, Any]) -> dict[str, Any]:
 def covariate_as_target(covariates: dict[str, Any]) -> dict[str, Any]:
     """A wrong population function, which returns a covariate."""
     return {"BW": covariates["BW"]}
-
-
-def roadrunner_model(model: SBMLModel) -> RoadrunnerSBMLModel:
-    """Get a model which a simulator of roadrunner loaded as a model of roadrunner."""
-    assert isinstance(model, RoadrunnerSBMLModel)
-    return model
-
-
-def roadrunner_simulator(**kwargs: Any) -> Simulator:
-    """Get a simulator of roadrunner, whatever the default engine is.
-
-    sbmlsim-core is the default engine of the package (`DEFAULT_ENGINE`),
-    so a test of what roadrunner itself does - its instance `r`, its pool of
-    workers, its tolerance vector, the regeneration of its model, the numbers
-    it computes bitwise - names roadrunner through this instead of relying on
-    the default (#607).
-    """
-    return Simulator(engine=Engine.ROADRUNNER, **kwargs)
 
 
 #: a model with an algebraic rule, which sbmlsim-core simulates with IDA

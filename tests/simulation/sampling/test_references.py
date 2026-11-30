@@ -5,15 +5,14 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.model import RoadrunnerSBMLModel, model_sbml, symbols
+from sbmlsim.model import model_sbml, symbols
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.simulation import Scan, Simulation, sampling
 from sbmlsim.simulation.sampling import parameters_of, references
 from sbmlsim.simulator import Simulator
 from tests.simulator.models import (
     SPECIES_KINDS,
     VOLUME_OF_THE_REST,
-    roadrunner_model,
-    roadrunner_simulator,
     sbml,
     sbml_minutes,
     sbml_pk,
@@ -32,7 +31,7 @@ def test_the_references_are_the_values_after_the_preinitialization() -> None:
 
 
 def test_the_changes_of_the_model_are_defaults() -> None:
-    model = RoadrunnerSBMLModel(source=sbml(), changes={"f": 3.0})
+    model = CoreSBMLModel(source=sbml(), changes={"f": 3.0})
     assert references(model, ["pinit"])["pinit"] == pytest.approx(6.0)
 
 
@@ -56,7 +55,7 @@ def test_the_parameters_of_a_model() -> None:
     assert "k2" in parameters_of(model, exclude="k1")
     assert "k1" not in parameters_of(model, exclude=lambda pid: pid.startswith("k"))
     assert {"A", "B", "X"} <= set(parameters_of(model, species=True))
-    zero = RoadrunnerSBMLModel(source=sbml(), changes={"k2": 0.0})
+    zero = CoreSBMLModel(source=sbml(), changes={"k2": 0.0})
     assert "k2" not in parameters_of(zero)
     assert "k2" in parameters_of(zero, exclude_zero=False)
 
@@ -83,7 +82,7 @@ def test_the_ids_of_the_sbml_are_read_once_per_model(
 
 def test_the_ids_of_the_sbml_are_the_same_for_every_engine() -> None:
     """The ids are read from the SBML of the model, whatever its engine."""
-    rr = roadrunner_model(roadrunner_simulator().load(sbml_pk()))
+    rr = Simulator().load(sbml_pk())
     core = Simulator().load(sbml_pk())
     assert rr.sbml_ids() == core.sbml_ids()
     assert "ke" in core.sbml_ids().constant_parameters
@@ -115,15 +114,15 @@ def test_the_references_leave_the_model_as_loaded() -> None:
 
     A fit reads the start values of its parameters from the model.
     """
-    model = roadrunner_model(roadrunner_simulator().load(sbml()))
+    model = Simulator().load(sbml())
     refs = references(
         model, ["k1", "pinit"], Simulation(end=1, preinit_changes={"f": 5.0, "k1": 2.0})
     )
     assert refs == {"k1": 2.0, "pinit": 10.0}
-    r = model.r_loaded
-    assert (r["k1"], r["f"], r["pinit"]) == (0.8, 2.0, 4.0)
+    values = [model.value(sid) for sid in ("k1", "f", "pinit")]
+    assert values == [0.8, 2.0, 4.0]
     parameters_of(model, simulation=Simulation(end=1, preinit_changes={"k1": 3.0}))
-    assert r["k1"] == 0.8
+    assert model.value("k1") == 0.8
 
 
 @pytest.mark.parametrize(
@@ -141,20 +140,20 @@ def test_a_simulation_after_the_references_is_the_simulation_alone(
     """
     simulation = Simulation(end=10, steps=20, preinit_changes={"FVpa": 0.005})
 
-    def run(model: RoadrunnerSBMLModel) -> np.ndarray:
+    def run(model: CoreSBMLModel) -> np.ndarray:
         model.set_selections(["time", "S", "[S]"])
         # the trace the references could leave is the state of the instance of
         # roadrunner, so the model of roadrunner is the one which is simulated
         # and a simulator of another engine would load one of its own (#607)
-        result = roadrunner_simulator(n_workers=1).run(model, simulation)
+        result = Simulator(n_workers=1).run(model, simulation)
         return np.stack([np.asarray(result[k].values) for k in ("S", "[S]")])
 
-    model = RoadrunnerSBMLModel(source=sbml(VOLUME_OF_THE_REST))
+    model = CoreSBMLModel(source=sbml(VOLUME_OF_THE_REST))
     references(
         model,
         ["S"],
         Simulation(end=1, preinit_changes={"FVpa": fraction, "[S]": concentration}),
     )
     np.testing.assert_array_equal(
-        run(model), run(RoadrunnerSBMLModel(source=sbml(VOLUME_OF_THE_REST)))
+        run(model), run(CoreSBMLModel(source=sbml(VOLUME_OF_THE_REST)))
     )

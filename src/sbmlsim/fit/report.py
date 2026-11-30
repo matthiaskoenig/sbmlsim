@@ -2184,7 +2184,7 @@ class FitReport:
         info: dict[str, str] = {
             "problem": self.problem.opid,
             # the engine which simulated the evaluations of the report
-            "engine": self.problem.engine.value,
+            "engine": self.problem.engine,
             "parameter sets": ", ".join(pset.sid for pset in self.parameter_sets),
             "fit mappings": ", ".join(
                 f"{count} {kind.value}"

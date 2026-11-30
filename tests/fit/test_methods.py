@@ -8,7 +8,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE
 from sbmlsim.fit import methods
 from sbmlsim.fit.derived import HookSummary
 from sbmlsim.fit.fisher import DEFAULT_STEP, FisherInformation
@@ -309,13 +308,13 @@ def test_provenance(fitted: Fitted) -> None:
 def test_without_result(fitted: Fitted) -> None:
     """A section without a result says so and still names the simulator.
 
-    The fit of the fixture runs on `sbmlsim.engine.DEFAULT_ENGINE`, the engine
+    The fit of the fixture runs on the engine
     core, which the methods cite with its CVODE where a fit of roadrunner
     cites libRoadRunner, see
     `tests.fit.test_evaluation_engines.test_the_methods_name_the_engine`.
     """
     problem, _ = fitted
-    assert problem.engine is DEFAULT_ENGINE
+    assert problem.engine == "core"
     section = methods_section(
         problem=problem,
         settings=FitSettings(),

@@ -250,7 +250,7 @@ print(res.variables)
 ['[Cve_hctz]', 'Aurine_hctz', 'Ri_hctz']
 ```
 
-The integrator settings go to the `Simulator`, by their names in roadrunner, or you set them later. Every setting is passed on to the integrator, and a name it does not know is an error. The settings apply to every model the simulator runs, also in worker processes. [Engines](#engines) lists the settings each engine takes. The simulator of this section is the one of the default engine, sbmlsim-core, whose request carries the tolerance of every state of the table below:
+The integrator settings go to the `Simulator`, by their names in roadrunner, or you set them later. Every setting is passed on to the integrator, and a name it does not know is an error. The settings apply to every model the simulator runs. [Engines](#engines) lists the settings the engine takes. The simulator of this section is the one of the default engine, sbmlsim-core, whose request carries the tolerance of every state of the table below:
 
 ```python
 simulator = Simulator(absolute_tolerance=1e-10, relative_tolerance=1e-10)
@@ -318,7 +318,7 @@ print(
 
 A scale is the largest magnitude over the steps of the integrator, not over a dense grid, so it misses the true peak of a state by the distance of the nearest step: on the HCTZ model `Cve_hctz` is short of its peak by `1.6e-5` relative in sbmlsim-core and by `1.9e-5` in roadrunner, while on a grid of 200001 points the two engines agree on the peak to `1.1e-11`. The scales of sbmlsim 0.60 and later, taken over the steps of the engine core, therefore differ from the ones of sbmlsim 0.59, taken over the steps of roadrunner, by about `1e-5` relative, which moves a scaled tolerance by as much and the integration not at all within its tolerance.
 
-Changing the units of a model, e.g. the drug in nmol, changes the integration only through these tolerances, so scaled tolerances replace a rescaled model, see [#435](https://github.com/matthiaskoenig/sbmlsim/issues/435). Compute the scales once, e.g. from the standard doses of a model, and store them with it, e.g. as the JSON of `AbsoluteTolerance.to_dict` in the settings of the simulator of its project: a simulation must not derive its tolerances from its own scenario. Scales of a standard dose keep the drug accurate to about `1e-7` from a hundredth to a hundred times the dose. COPASI and AMICI have one absolute tolerance and do not scale the states, while sbmlsim-core and roadrunner integrate with this vector, these scales included, see the engines below.
+Changing the units of a model, e.g. the drug in nmol, changes the integration only through these tolerances, so scaled tolerances replace a rescaled model, see [#435](https://github.com/matthiaskoenig/sbmlsim/issues/435). Compute the scales once, e.g. from the standard doses of a model, and store them with it, e.g. as the JSON of `AbsoluteTolerance.to_dict` in the settings of the simulator of its project: a simulation must not derive its tolerances from its own scenario. Scales of a standard dose keep the drug accurate to about `1e-7` from a hundredth to a hundred times the dose. sbmlsim-core integrates with this vector, these scales included.
 
 ### The first step after a change
 
@@ -375,27 +375,21 @@ An engine is the simulator which integrates a model. Every simulation is compile
 
 `sbmlsim` simulates SBML level 3. A document of a lower level is converted to level 3 version 2 with libsbml once, when the model is loaded, for every engine, and a level 3 document is used byte for byte as it is. A conversion for which libsbml logs an error is refused with a `ValueError`, because the converted model would silently lose what level 3 version 2 cannot hold: the `fast` attribute of a reaction is the example, and a level 2 model with a fast reaction cannot be loaded. A level 2 model with a `stoichiometryMath` is converted faithfully, the math becomes an assignment rule of a non-constant species reference, which roadrunner cannot integrate: such a model fails with a CVODE `CV_CONV_FAILURE` instead of a result (the cases 01435, 01437, 01439, 01441 and 01443 of the SBML Test Suite). A level 3 version 1 document is not converted and can still carry a fast reaction.
 
-The engine is a setting of the `Simulator`, and every model it runs is simulated with that engine. A model loaded with roadrunner is loaded again in COPASI, AMICI or sbmlsim-core from the same SBML, with its changes and selections, but without a state you set on it. Selecting an engine which is not installed raises an `ImportError` that names what to install, the extra of COPASI or of AMICI and, for sbmlsim-core, whose bindings every install of sbmlsim brings. Everything that runs through a simulator can use another engine, shown here for COPASI, and the same with `engine="amici"` or `engine="core"`:
+`sbmlsim` simulates every model with one engine, [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core), whose bindings are a dependency of sbmlsim and need no extra, see [Installation](installation.md). The engines roadrunner, COPASI and AMICI left sbmlsim in 0.60.0: [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare) compares the engine core with them on the same plans, the SBML Test Suite, BioModels and the PEtab suites, and publishes the agreement and the benchmarks. The argument `engine` of a `Simulator`, of `load_model` and of a fit and the setting `engine` of a project are deprecated: `"core"` is accepted with a `DeprecationWarning` and any other engine raises a `ValueError` naming sbmlsim-compare.
 
-- Simulations and scans: `Simulator(engine="copasi").run(model, simulation)`.
-- Simulation experiments: `ExperimentRunner(experiments, simulator=Simulator(engine="copasi"))` or `run_experiments(experiments, output_path, simulator=Simulator(engine="copasi"))`. The worker processes of a run use the engine of the simulator too.
-- Parameter fits evaluate in the engine core only: `OptimizationProblem(..., engine="copasi")`, `problem.set_simulator(Simulator(engine="copasi"))` and a `FitDefinition` of another engine are refused, naming the engine. A fit is a document of sbmlsim-core, which plans, simulates and evaluates it itself (see [Parameter fitting](fitting.md#running-the-optimization)); the predictions of a fit are checked with a second engine by simulating its experiments with the fitted values, e.g. `run_experiments(..., simulator=Simulator(engine="copasi"))`.
+The engine is part of the provenance: a `ScanResult` has it in `res.ds.attrs["engine"]`, the JSON of a simulation experiment and of a fit problem stores it, and the report of a fit names sbmlsim-core with its integrator.
 
-The engine is part of the provenance: a `ScanResult` has it in `res.ds.attrs["engine"]`, the JSON of a simulation experiment and of a fit problem stores it, and the report of a fit names sbmlsim-core with its integrator. The roadrunner path never imports COPASI, AMICI or the bindings of sbmlsim-core.
+The integrator settings keep the names of roadrunner. sbmlsim-core takes the settings its request has a field for (`REQUEST_SETTINGS` of `sbmlsim.model.model_core`: `relative_tolerance`, `absolute_tolerance`, `maximum_num_steps`, `maximum_time_step`, `initial_time_step`, `stiff`, `maximum_bdf_order`, `maximum_adams_order` and `minimum_time_step`) and ignores the other settings of roadrunner, e.g. `variable_step_size` or `multiple_steps`, with one report per model; `takes_integrator_setting` of a model answers whether the engine has a setting. A name no engine knows is an error. A parameter fit evaluates with the tolerances and the initial time step of the `FitSettings` it is initialized with.
 
-The Rust engine [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core) (`Simulator(engine="core")`) compiles a model to WebAssembly and runs the points of a scan on threads of the engine instead of in worker processes. Its bindings are a dependency of sbmlsim and need no extra, see [Installation](installation.md). What a load, a simulation and a scan cost in each of the four engines, and how closely each of them reproduces roadrunner, is measured in [Benchmarks](benchmarks.md).
-
-The integrator settings keep their roadrunner names in every engine. sbmlsim-core takes the settings its request has a field for (`REQUEST_SETTINGS` of `sbmlsim.model.model_core`: the four below, `initial_time_step`, `stiff`, `maximum_bdf_order`, `maximum_adams_order` and `minimum_time_step`), COPASI and AMICI take `relative_tolerance`, `absolute_tolerance`, `maximum_num_steps` and `maximum_time_step`. Each of them ignores the other settings of roadrunner, e.g. `variable_step_size`, `multiple_steps` or `jit_optimization`, with one warning or report per model; `takes_integrator_setting` of a model answers whether its engine has an equivalent of a setting, which a caller whose run depends on one asks before it sets it. A name no engine knows is an error. COPASI and AMICI have a single absolute tolerance, which is derived from the smallest tolerance of an `AbsoluteTolerance`, while sbmlsim-core takes one tolerance per state as roadrunner does, see the engines below. A parameter fit evaluates in sbmlsim-core with the tolerances and the initial time step of the `FitSettings` it is initialized with.
-
-sbmlsim-core, COPASI and AMICI refuse what they would simulate differently from roadrunner, with an error that names the feature; the sections of the engines list what each of them refuses. Since the plans of every engine come from sbmlsim-core, which compiles the model to read its kinds, units and symbols, roadrunner, COPASI and AMICI refuse every model the compiler of sbmlsim-core refuses as well, e.g. a draw of a distribution of `distrib` in a math, a fast reaction or a package the model requires: the simulation raises an `UnsupportedModelError` which names the engine, the model and the reason of the compiler (`roadrunner cannot run the model 'm': sbmlsim-core, which compiles the plans of every engine, refuses the model: ...`). The reference values of a sampling design, see [Sampling](sampling.md), are read with roadrunner whatever the engine, so a design draws the same values for every engine.
+The engine refuses what its compiler refuses, with an `UnsupportedModelError` that names the feature, e.g. a draw of a distribution of `distrib` in a math, a fast reaction or a package the model requires.
 
 ### sbmlsim-core
 
 [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core) is an implementation of SBML in Rust, the engine the sections below name first. Its python bindings are a runtime dependency of sbmlsim, which the factory also reads to write the web app of a model, so the engine needs no extra and no build of its own, see [Installation](installation.md).
 
-The engine compiles a model into a WebAssembly module with a description of its states, parameters and selections, which the runtime of the engine loads. Both are kept per SBML and per process: the HCTZ model compiles in 3 milliseconds and its module loads in 4, while the runtime, which compiles the engine itself, is created once per process and takes about 50 milliseconds. What a load, a simulation and a scan cost here and in the three other engines is measured in [Benchmarks](benchmarks.md).
+The engine compiles a model into a WebAssembly module with a description of its states, parameters and selections, which the runtime of the engine loads. Both are kept per SBML and per process: the HCTZ model compiles in 3 milliseconds and its module loads in 4, while the runtime, which compiles the engine itself, is created once per process and takes about 50 milliseconds. What a load, a simulation and a scan cost here and in the other engines is measured by [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare).
 
-The engine integrates with CVODE of SUNDIALS, as roadrunner does, and its absolute tolerance is one tolerance per state, computed as roadrunner computes its vector for CVODE, see [Absolute tolerances](#absolute-tolerances), so sbmlsim-core needs no factor on a single tolerance as COPASI and AMICI do. It is a build of CVODE of its own, which chooses its own steps, so a result is not roadrunner's bitwise and the error of the engine is not bounded by roadrunner's: measured against roadrunner at `absolute_tolerance=1e-16` and `relative_tolerance=1e-12`, the error of a scan of three doses of the HCTZ model is 1.0003 of roadrunner's, and 0.98 and 1.03 of it on the two other packaged models which have an error at all, while at `1e-10` and `1e-8` it is 1.24 of it.
+The engine integrates with CVODE of SUNDIALS, as roadrunner does, and its absolute tolerance is one tolerance per state, computed as roadrunner computes its vector for CVODE, see [Absolute tolerances](#absolute-tolerances), so it needs no factor on a single tolerance. It is a build of CVODE of its own, which chooses its own steps, so a result is not roadrunner's bitwise and the error of the engine is not bounded by roadrunner's: measured against roadrunner at `absolute_tolerance=1e-16` and `relative_tolerance=1e-12`, the error of a scan of three doses of the HCTZ model is 1.0003 of roadrunner's, and 0.98 and 1.03 of it on the two other packaged models which have an error at all, while at `1e-10` and `1e-8` it is 1.24 of it.
 
 The engine is stateless: a simulation is one request which carries the values before the initialization, the changes, the output and the settings of the integrator, and the engine answers with the table of the selections, so a model holds nothing of the simulations which ran. A scan hands the requests of a chunk to the engine as one batch, which runs its points on threads of the engine inside one python process: a run of sbmlsim-core starts no worker processes at all, and `n_workers` is the number of those threads.
 
@@ -417,119 +411,6 @@ The state a change is folded with is the one of a request which stops at the cha
 
 Beyond that the engine differs from roadrunner where their integrators differ: a change which sets a state exactly to the threshold of a strict comparison of a trigger fires that event right after the change, as in COPASI and AMICI, while the CVODE of roadrunner ignores a root which is 0 at the start of a segment; a change of an entity named `time` sets that entity, where roadrunner sets its clock; and events which accumulate, e.g. a bouncing ball at its accumulation point, and the roots of a condition which chatters share the budget of `maximum_num_steps` steps towards one output time, so a model which roadrunner finishes after millions of steps can end with `CV_TOO_MUCH_WORK` here.
 
-### roadrunner
-
-[libroadrunner](https://libroadrunner.org) is the default engine, installed with `sbmlsim`, and the reference the other engines are measured against. It compiles a model into machine code when it is loaded, at the optimization level `jit_optimization`, see [Compilation speed](models.md#compilation-speed), and integrates it with CVODE of SUNDIALS. Its absolute tolerance is one tolerance per state, from the kind of the state, see [Absolute tolerances](#absolute-tolerances). roadrunner finds and fires the events of the model during the integration, and `sbmlsim` fires the events a change makes true, which roadrunner does not see. It runs the plans sbmlsim-core compiles, so a model the compiler of sbmlsim-core refuses is refused with roadrunner as well, see [Engines](#engines).
-
-roadrunner is faster than COPASI and AMICI, between four and a half and eight and a half times on one simulation of the two physiologically based packaged models. sbmlsim-core costs about the same as roadrunner for one simulation, or less, and as little as a third as much for a serial scan, about half as much on the HCTZ model, depending on how much of the cost of a point is the integration, while for a warm parallel scan which of the two is ahead depends on the model and on the width of the output grid; [Benchmarks](benchmarks.md) measures all four. A scan in worker processes gives the results of a serial run bitwise.
-
-### COPASI
-
-[COPASI](https://copasi.org) is the second engine. The extra `copasi` installs python-copasi:
-
-```bash
-pip install "sbmlsim[copasi]"
-```
-
-COPASI integrates with LSODA. Its absolute tolerance is the smallest tolerance of an `AbsoluteTolerance` times `COPASI_ATOL_FACTOR` (`1e-2`, in `sbmlsim.model.model_copasi`). LSODA scales that tolerance with the initial value of every state, and the factor makes COPASI at least as accurate as roadrunner at equal settings, measured on the HCTZ model.
-
-COPASI refuses:
-
-- A model with an algebraic rule, a non-constant species reference (which is what the conversion to level 3 makes of a stoichiometry math), an initial assignment of a species reference or the `delay` csymbol raises a `ValueError` when it is loaded.
-- COPASI simulates conversion factors with the values they have when the model is loaded. A simulation which changes a conversion factor, or an entity its initial assignment reads, raises a `NotImplementedError`.
-- A model with a delayed event (an event with a `delay`) raises a `NotImplementedError` in a simulation with a change after the start or with a presimulation, before any point of a scan runs. Without these, COPASI simulates delayed events itself. In a model with a delayed event, a run in which an event of the model sets a trigger exactly to its threshold and COPASI misses its crossing raises a `NotImplementedError` as well.
-
-A COPASI result is not bitwise reproducible across loads of a model. COPASI sums the rates of the reactions of a species in an order that depends on the memory of its process ([basico#77](https://github.com/copasi/basico/issues/77)), so two loads differ in the last bit of a rate, and the integration amplifies it. Any memory the process freed before a load changes the order, e.g. a released COPASI model or memory of python, so a model loaded after another one was released differs from a first load as well. On the HCTZ model with a dose the loads differ by up to a few tens of times the tolerances of the integrator, while a rounding residue near 0 (see above) can differ in all its digits. A scan in worker processes agrees with a serial run within the integration. With roadrunner and AMICI the two are equal bitwise.
-
-COPASI walks a run in pieces after the events of the model when an event may set a trigger to its threshold, e.g. a dose of the model which moves the time of its next dose, `time > tnext` with `tnext = tnext + 2`: 1000 such doses take about 0.14 seconds, 14 times as long as without the walk.
-
-### AMICI
-
-[AMICI](https://github.com/AMICI-dev/AMICI) is the third engine. The extra `amici` installs AMICI, see [Optional packages](installation.md#optional-packages) for its build requirements:
-
-```bash
-pip install "sbmlsim[amici]"
-```
-
-AMICI integrates with CVODES of SUNDIALS. Its absolute tolerance is the smallest tolerance of an `AbsoluteTolerance` times `AMICI_ATOL_FACTOR` (`1e-3`, in `sbmlsim.model.model_amici`). CVODES in AMICI applies it to the concentration of a concentration species and to the amount of the other species, and the factor makes AMICI at least as accurate as roadrunner at equal settings, measured on the HCTZ model.
-
-AMICI compiles a model into a python extension before it simulates it, which takes about 9 seconds for the HCTZ model. The compiled models are cached in `~/.cache/sbmlsim/amici`, or in the directory of the environment variable `SBMLSIM_AMICI_CACHE`, keyed on the SBML, the version of AMICI, the python and the machine, so a model is compiled once and loaded from the cache afterwards (0.3 seconds for the HCTZ model). The worker processes of a scan, of a simulation experiment and of a fit load the models from the directory their parent loaded them from, also when the environment variable changed after the pool started. AMICI compiles a model with `ninja`, which the extra installs; `sbmlsim` finds it in the scripts of the python environment also when the environment is not activated ([AMICI#3505](https://github.com/AMICI-dev/AMICI/issues/3505)).
-
-AMICI integrates the model and finds the roots of the triggers of its events, while `sbmlsim` fires the events itself with the semantics of SBML: the order of the priorities, the persistence of the triggers, the values of the assignments at the trigger or at the execution and the events an assignment triggers. This covers what the events of AMICI do differently from roadrunner, the states of the triggers when an integration restarts from values set between two integrations ([AMICI#3507](https://github.com/AMICI-dev/AMICI/issues/3507)) and an event which moves the time of its own trigger ([AMICI#3425](https://github.com/AMICI-dev/AMICI/issues/3425)). AMICI evaluates a trigger which is exactly at its threshold at the start of an integration as true, also a strict one ([AMICI#3508](https://github.com/AMICI-dev/AMICI/issues/3508)), and does not find the crossing of a comparison which is exactly at its threshold when an integration starts. A comparison of a trigger or of a math of the model, e.g. the condition of a piecewise in a rate, which is exactly at its threshold at the start of an integration is therefore shifted by a little, so AMICI finds the crossing when the operands move, as roadrunner evaluates it in every step; COPASI, whose LSODA finds no such crossing either, shifts them in the same way. A parameter with an initial assignment keeps its value when an event changes what the assignment reads, as in roadrunner, while AMICI would make it follow its math ([AMICI#3506](https://github.com/AMICI-dev/AMICI/issues/3506)).
-
-AMICI outputs the states at given times only. The steps of the integrator, the default output of a `Simulation`, are a substitute with AMICI: a grid of 100 intervals of the same length per segment between two changes, refined where the linear interpolation between two rows misses the solution at their midpoint by more than the square root of the relative tolerance of the integrator times the largest value of the column in the segment (`1e-5` at the default `1e-10`), and every event of the model as two rows at its time, the states before and after it. Everything which interpolates the steps, a run with a `time=` grid, a band, `ScanResult.interpolate`, the figures and the NCA, is therefore as accurate as with the steps of roadrunner: on the HCTZ model the interpolated rows are within `6e-6` of the peak concentration, the steps of roadrunner within `3e-5`, at about twice the rows of roadrunner and three to four times the cost of the grid alone. With output times AMICI gives exactly those times.
-
-AMICI refuses:
-
-- A model with an algebraic rule, a non-constant species reference (which is what the conversion to level 3 makes of a stoichiometry math), an initial assignment of a species reference or of a conversion factor, the `delay` csymbol, the csymbol `rateOf` ([AMICI#3504](https://github.com/AMICI-dev/AMICI/issues/3504)), a fast reaction, a delayed event or a trigger which compares for equality, `a == b` or `a != b`, raises a `ValueError` when it is loaded. AMICI finds no root of an equality, and roadrunner fires such an event only where a step of its integrator lands on the equality.
-- AMICI 1.2 does not import a trigger with a negated comparison, e.g. `!(X <= 3)`, which raises when the model is loaded.
-- A simulation which sets a compartment whose size in the SBML is not a number and which has no initial assignment raises.
-
-A simulation of the HCTZ model at given output times takes about five times as long with AMICI as with roadrunner, see [Benchmarks](benchmarks.md), and a model with many events 5 to 30 times as long, since `sbmlsim` fires every event between two integrations of AMICI.
-
-### Differences between the engines
-
-Beyond what sbmlsim-core, COPASI and AMICI refuse, the engines differ where their integrators and their handling of events differ (the section of sbmlsim-core lists its own differences):
-
-- roadrunner fires a delayed event late in the steps of the integrator, at the end of the next step of CVODE. COPASI fires it at its time. The steps of LSODA can fail on a delayed event with "TCRIT behind TCUR", which raises a `RuntimeError`; output times work.
-- roadrunner does not fire an event whose trigger is true only within one step of CVODE, e.g. `X > 0.5 && X < 0.8`. COPASI fires it.
-- An event whose trigger becomes true within the rounding of the state just before the end fires before the end in roadrunner, which has one row at the end. COPASI fires it at the end, and its steps have the states before and after it there.
-- roadrunner evaluates the triggers of the events at time 0, also for a simulation with a negative start. COPASI and AMICI evaluate them at the start.
-- An event which sets a trigger of another event exactly to its threshold, e.g. `X = 0` and `X > 0`, fires the other event up to one resolution of the time (`1e-9` of the time of the simulation) later in COPASI than in roadrunner. A comparison of a math of the model which turns at a time, e.g. `time <= tend` in a rate, turns up to about the resolution of the time (`1e-9` of the time of the simulation) late in AMICI: an infusion of the length 0 delivers its rate times that resolution.
-- An output time at the exact root of a strict trigger of the time has the state before the event in AMICI. The row of roadrunner depends on where CVODE lands its root, the state before the event at `time > 0.1` and the state after it at `time > 1/3`, a time which is no double.
-- AMICI 1.2 computes the time of a trigger of the time with about eight digits: `time >= 1 + 1e-8` fires at 1 in AMICI and at `1 + 1e-8` in roadrunner.
-- Simultaneous events of the same priority execute in the order of the document in AMICI, roadrunner orders them at random.
-- A value that roadrunner computes as exactly 0 can be a tiny number in COPASI, about `1e-19` to `2e-16`. Compare such values with an absolute tolerance.
-
-### Comparing the engines
-
-At the default tolerances of the simulator, how closely COPASI agrees with roadrunner depends on the model: the largest difference relative to the largest value of a variable is about `1.3e-7` on the HCTZ model and `5e-5` on the midazolam model (`GU__MIDIM`). Verify a model in two engines with tight tolerances, e.g. `absolute_tolerance=1e-12` and `relative_tolerance=1e-10` as below, so that the comparison measures the engines and not the integration error.
-
-`DataSetsComparison` of `sbmlsim.comparison.diff` compares results column by column, row by row. The infusion runs once per engine at the same output times and with tight tolerances, here roadrunner, COPASI and sbmlsim-core, and every engine is compared with roadrunner. Every result has the two rows at the stop of the infusion after 1 hour:
-
-```python
-import pandas as pd
-
-from sbmlsim.comparison.diff import DataSetsComparison
-
-sampled = Simulation(
-    time_unit="hr", end=12, times=[0, 0.5, 1, 2, 4, 8, 12], changes=infusion.changes
-)
-engines = ("roadrunner", "copasi", "core")
-results = {
-    engine: Simulator(
-        engine=engine, absolute_tolerance=1e-12, relative_tolerance=1e-10
-    ).run(model, sampled)
-    for engine in engines
-}
-copasi = results["copasi"]
-print(copasi.ds.attrs["engine"])
-print(f"{copasi.q['[Cve_hctz]'].to('µM').round(3):~}")
-
-comparisons = {
-    engine: DataSetsComparison(
-        {"roadrunner": results["roadrunner"].ds, engine: results[engine].ds}
-    )
-    for engine in engines[1:]
-}
-print("equal:", all(c.is_equal() for c in comparisons.values()))
-agreement = pd.DataFrame({e: c.diff_rel.max() for e, c in comparisons.items()})
-print(agreement.to_string(float_format="{:.1e}".format))
-```
-
-```text title="Output"
-copasi
-[0.0 2.721 3.282 3.282 0.417 0.27 0.183 0.123] μM
-equal: True
-             copasi    core
-time        0.0e+00 0.0e+00
-Aurine_hctz 4.5e-10 2.2e-11
-Ri_hctz     0.0e+00 0.0e+00
-[Cve_hctz]  7.5e-09 6.2e-11
-```
-
-`is_equal` checks every value against the tolerances of the comparison, `DataSetsComparison.tol_abs` and `tol_rel`, and `diff_rel` holds the relative differences, the largest of each column per engine in the table. With `"amici"` among the engines, AMICI agrees with roadrunner on the infusion to `7.3e-9` relative in `[Cve_hctz]`. sbmlsim-core agrees with roadrunner the most closely of the three at these tolerances: on the packaged models the largest relative difference is `2.4e-11` on the HCTZ model and `1.7e-8` on the midazolam model, a factor of 16 to 660 below COPASI and AMICI, because sbmlsim-core integrates with the vector of absolute tolerances which roadrunner computes per state while the other two have a single one, see [Benchmarks](benchmarks.md) and [Absolute tolerances](#absolute-tolerances). Agreeing with roadrunner closely is not the same as being more accurate: the error of sbmlsim-core is not bounded by roadrunner's, see [sbmlsim-core](#sbmlsim-core). With `1e-6` for both tolerances, the residuals of the HCTZ fitting problem of `examples/hctz_fitting` differ between the engines by up to `3.8e-3` relative, the error of the integrators. With an absolute tolerance of `1e-12` and a relative one of `1e-10` they differ by at most `1.4e-7`.
-
 ## The semantics
 
 This is what happens in one simulation, in order. The rules are the ones of PEtab v2.
@@ -549,7 +430,7 @@ Species and compartments:
 Output:
 
 - An output time at a change after the start appears twice: the state before the change, then the state after it. This includes a change at the end. A change at the start gives one row.
-- The steps of the integrator include every change. An event of the model is also two rows at its time, before and after it, also at the end. An output time at the end sees the state after such an event. `sbmlsim` adds parameters to a model with events to tell these two rows apart, see [`model.event_rows`](api/model.event_rows.md).
+- The steps of the integrator include every change. An event of the model is also two rows at its time, before and after it, also at the end. An output time at the end sees the state after such an event.
 - With the steps of the integrator, an event with a delay fires at the end of the integrator step after its time, i.e. a little late.
 - Output times closer than the resolution of the time (`1e-9` times the largest of the absolute start, the absolute end and the length) are one output time, at the smallest of them.
 

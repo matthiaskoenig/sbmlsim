@@ -28,7 +28,7 @@ class EventSymbols:
     """An event of a model in the selections of roadrunner.
 
     The executor fires an event whose trigger a change of a simulation makes
-    true, which roadrunner does not, see `sbmlsim.simulator.executor`.
+    true, which roadrunner does not, see the executor of roadrunner of sbmlsim 0.59.
 
     Attributes:
         eid: id of the event, `EVENT_PREFIX` and the position of the event
@@ -158,7 +158,7 @@ class ModelSymbols:
             when the size of its compartment of an assignment rule changed.
         events: the symbols of the events.
         time_dependent: whether a math of the model reads the csymbol time or
-            delay, or an event has a delay, see `sbmlsim.simulator.executor`.
+            delay, or an event has a delay, see the executor of roadrunner of sbmlsim 0.59.
             roadrunner keeps a pending event at a time of its clock, so an
             event with a delay needs the absolute time.
     """

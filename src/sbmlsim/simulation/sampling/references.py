@@ -16,7 +16,6 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
-from sbmlsim.engine import Engine
 from sbmlsim.model.model_core import CoreSBMLModel, compiled_model
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.simulation.definition import Simulation
@@ -43,7 +42,7 @@ def _loaded(model: ModelLike) -> SBMLModel:
     """
     if isinstance(model, SBMLModel):
         return model
-    return load_model(model, Engine.CORE)
+    return load_model(model)
 
 
 def _engine_model(model: SBMLModel) -> Any:

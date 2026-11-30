@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 import numpy as np
 
-from sbmlsim.engine import COMPARE, Engine
+from sbmlsim.engine import COMPARE, CORE, engine_name
 from sbmlsim.verify.common import UsageError, load_project_of, report
 
 if TYPE_CHECKING:
@@ -407,10 +407,10 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
     does: with the settings of its integrator, on the engine core. `--atol`
     and `--rtol` override its tolerances (`--grid` is no setting of the
     simulator, it replaces the output times of the simulations). A project
-    which names another engine is dumped on the engine core as well, with a
-    warning: the comparison of engines is sbmlsim-compare's (`COMPARE`). The
-    option `--engine` is deprecated, accepted with a warning when it names the
-    engine core and refused otherwise.
+    which names another engine is refused: the comparison of engines is
+    sbmlsim-compare's (`COMPARE`). The option `--engine` is deprecated,
+    accepted with a warning when it names the engine core and refused
+    otherwise.
 
     Args:
         args: the arguments of the command.
@@ -423,16 +423,22 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
     Raises:
         UsageError: for a tolerance which is neither a number nor `model`,
             `model` for a tolerance the project does not have, or `--engine`
-            naming another engine than the engine core.
+            or the project naming another engine than the engine core.
     """
-    overrides: dict[str, Any] = {"engine": Engine.CORE}
+    named = project.simulator.engine
+    if named is not None and engine_name(named) != CORE:
+        raise UsageError(
+            f"The project names the engine '{engine_name(named)}': a dump runs on "
+            f"the engine core of sbmlsim; the comparison of engines is {COMPARE}."
+        )
+    overrides: dict[str, Any] = {}
     for name, text in (("absolute", args.atol), ("relative", args.rtol)):
         value = _tolerance(name, text, project, f"--{name[0]}tol")
         if value is not None:
             overrides[f"{name}_tolerance"] = value
     engine = getattr(args, "engine", None)
     if engine is not None:
-        if engine != Engine.CORE.value:
+        if engine != CORE:
             raise UsageError(
                 f"--engine {engine}: a dump runs on the engine core of sbmlsim; "
                 f"the comparison of engines is {COMPARE}."
@@ -442,13 +448,6 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
             "the engine core of sbmlsim; the comparison of engines is %s.",
             COMPARE,
         )
-    elif project.simulator.engine is not Engine.CORE:
-        logger.warning(
-            "The project names the engine '%s'; the dump runs on the engine core "
-            "of sbmlsim, the comparison of engines is %s.",
-            project.simulator.engine,
-            COMPARE,
-        )
     return project.simulator.model_copy(update=overrides)
 
 
@@ -456,8 +455,7 @@ def simulator_metadata(settings: SimulatorSettings) -> dict[str, str]:
     """Describe the simulator of a dump for its metadata.
 
     Everything which makes the numbers of a dump the numbers they are, as
-    text, so that `compare` says which engines and tolerances it compares. The
-    optimization level of the JIT is no part of it: it compiles the same model.
+    text, so that `compare` says which engines and tolerances it compares.
 
     Args:
         settings: the settings of the simulator.
@@ -465,7 +463,7 @@ def simulator_metadata(settings: SimulatorSettings) -> dict[str, str]:
     Returns:
         The engine and the settings of the integrator by their names.
     """
-    return {"engine": str(settings.engine)} | {
+    return {"engine": CORE} | {
         key: str(value) for key, value in sorted(settings.integrator_settings().items())
     }
 

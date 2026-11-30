@@ -35,7 +35,7 @@ from pathlib import Path
 
 from sbmlsim import log
 from sbmlsim.console import console
-from sbmlsim.engine import COMPARE, Engine
+from sbmlsim.engine import COMPARE, CORE
 from sbmlsim.testsuite import SemanticSuite, run_suite
 from sbmlsim.testsuite.cases import SUITE_BRANCH, SUITE_COMMIT
 from sbmlsim.testsuite.report import TestSuiteReport
@@ -88,7 +88,7 @@ def write_baseline(results: list[CaseResult], suite: SemanticSuite) -> Path:
         json.dumps(
             {
                 "suite_commit": suite.commit,
-                "engine": Engine.CORE.value,
+                "engine": CORE,
                 "n_cases": len(results),
                 "n_passed": len(results) - len(failures),
                 "expected_failures": failures,
@@ -147,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
     if options.engine is not None:
-        if options.engine != Engine.CORE.value:
+        if options.engine != CORE:
             parser.error(
                 f"--engine {options.engine}: the cases run on the engine core of "
                 f"sbmlsim; the comparison of engines is {COMPARE}."

@@ -15,7 +15,6 @@ from sbmlsim.fit.helpers import (
     select_mapping_collections,
     shared_fit_mappings,
 )
-from sbmlsim.project import SimulatorSettings
 from tests.project_toy import PROJECT
 
 
@@ -209,24 +208,23 @@ def test_filter_keys_takes_a_copy_of_the_ids() -> None:
     assert not selected("fm_b", None)  # ty: ignore[invalid-argument-type]
 
 
-def test_the_models_are_compiled_at_the_given_level() -> None:
-    """The experiments of the fit mappings load their models at the level."""
-    fit_mappings = FitMappings(
-        experiment_classes=[Beermann1976],
-        base_path=HCTZ_PATH,
-        data_path=DATA_PATH,
-        jit_optimization="O1",
-    )
-    assert str(fit_mappings.runner.jit_optimization) == "O1"
+def test_the_level_of_the_fit_mappings_is_deprecated() -> None:
+    """An optimization level is accepted with a warning and ignored."""
+    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+        fit_mappings = FitMappings(
+            experiment_classes=[Beermann1976],
+            base_path=HCTZ_PATH,
+            data_path=DATA_PATH,
+            jit_optimization="O1",
+        )
+    assert fit_mappings.runner.engine == "core"
 
 
-def test_the_fit_mappings_of_a_project_have_its_paths_and_level() -> None:
-    project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O1"))
+def test_the_fit_mappings_of_a_project_have_its_paths() -> None:
     fit_mappings = FitMappings.for_project(
-        project, project_checks.registered_experiments(project)
+        PROJECT, project_checks.registered_experiments(PROJECT)
     )
-    assert str(fit_mappings.runner.jit_optimization) == "O1"
-    assert fit_mappings.runner.base_path == (project.base_path or project.root)
+    assert fit_mappings.runner.base_path == (PROJECT.base_path or PROJECT.root)
 
 
 class _Stop(Exception):

@@ -8,11 +8,9 @@ from pathlib import Path, PureWindowsPath
 import pytest
 
 from examples.hctz_fitting import DATA_PATH
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
 from sbmlsim.fit.cli import FitDefinition, run_fit
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.provenance import (
-    ENGINE_PACKAGES,
     FitProvenance,
     GitInfo,
     checksum_key,
@@ -40,48 +38,11 @@ def repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_versions_name_the_simulation_stack() -> None:
-    """The stack of every fit, plus the package of the engine (#607).
-
-    `collect_versions` without an engine records the packages of
-    `DEFAULT_ENGINE`, so a record written without one, e.g. the `run.json` of
-    the run layer, names the engine the run used and not roadrunner.
-    """
+def test_versions_name_the_simulation_stack(repo: Path) -> None:
+    """The stack of every fit: sbmlsim, its engine sbmlsim-core and the numerics."""
     versions = collect_versions()
-    assert {"python", "sbmlsim", "libroadrunner", "scipy", "numpy"} <= set(versions)
-    assert set(ENGINE_PACKAGES[DEFAULT_ENGINE]) <= set(versions)
-    # the packages of the engines a fit of the default engine does not use
-    others = {
-        package
-        for engine, packages in ENGINE_PACKAGES.items()
-        if engine is not DEFAULT_ENGINE
-        for package in packages
-    } - set(ENGINE_PACKAGES[DEFAULT_ENGINE])
-    assert not others & set(versions), others & set(versions)
-
-    # roadrunner comes with the package, so its own call adds nothing
-    assert collect_versions(Engine.ROADRUNNER).keys() <= versions.keys()
-
-
-@pytest.mark.parametrize(
-    ("engine", "package"),
-    [
-        (Engine.COPASI, "python-copasi"),
-        (Engine.AMICI, "amici"),
-        (Engine.CORE, "sbmlsim-core"),
-    ],
-)
-def test_versions_of_a_fit_name_the_package_of_its_engine(
-    engine: Engine, package: str, repo: Path
-) -> None:
-    """A fit records the version of its engine, roadrunner draws the designs."""
-    try:
-        expected = importlib.metadata.version(package)
-    except importlib.metadata.PackageNotFoundError:
-        expected = "not installed"
-    versions = collect_versions(engine)
-    assert versions[package] == expected
-    assert {"sbmlsim", "libroadrunner", "scipy", "numpy"} <= set(versions)
+    assert set(versions) == {"python", "sbmlsim", "sbmlsim-core", "scipy", "numpy"}
+    assert versions["sbmlsim-core"] == importlib.metadata.version("sbmlsim-core")
     provenance = create_provenance(
         arguments={},
         seed=None,
@@ -89,10 +50,33 @@ def test_versions_of_a_fit_name_the_package_of_its_engine(
         base_path=repo,
         files=[],
         start_values={},
-        engine=engine,
     )
-    assert provenance.versions[package] == expected
+    assert provenance.versions["sbmlsim-core"] == versions["sbmlsim-core"]
     assert FitProvenance.from_dict(provenance.to_dict()) == provenance
+
+
+def test_the_provenance_of_a_fit_of_0_59_reads() -> None:
+    """A record of sbmlsim 0.59, which names libroadrunner, reads as it was written."""
+    stored = {
+        "created": "2026-11-20T10:00:00+00:00",
+        "arguments": {"size": 2},
+        "seed": 1234,
+        "run_seeds": [None, None],
+        "versions": {
+            "python": "3.14.0",
+            "sbmlsim": "0.59.1",
+            "libroadrunner": "2.12.0.dev714",
+            "scipy": "1.16.3",
+            "numpy": "2.5.4",
+            "sbmlsim-core": "0.49.1",
+        },
+        "git": None,
+        "files": {},
+        "start_values": {"k": 0.1},
+    }
+    provenance = FitProvenance.from_dict(stored)
+    assert provenance.versions["libroadrunner"] == "2.12.0.dev714"
+    assert provenance.seed == 1234
 
 
 def test_git_info_of_a_clean_and_a_dirty_tree(repo: Path) -> None:
@@ -205,7 +189,7 @@ def test_a_fit_stores_its_provenance(
     assert provenance.files, "the models and the data have checksums"
     assert provenance.start_values
     assert provenance.fixed_values == {"x": 1.5}
-    assert "python-copasi" not in provenance.versions
+    assert "libroadrunner" not in provenance.versions
     paths = sorted((tmp_path / run.problem.opid / "runs").glob("*.json"))
     assert len(paths) == 2
     for path in paths:

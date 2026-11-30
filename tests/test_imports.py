@@ -1,4 +1,4 @@
-"""What the modules of sbmlsim import: petab, torch and roadrunner only when needed.
+"""What the modules of sbmlsim import: petab, torch and the engine only when needed.
 
 petab.v2 imports its SciML extension and with it torch, which costs seconds in
 every process: in every worker of the tests, of a parallel fit and in every
@@ -7,7 +7,7 @@ example. PEtab is imported when a formula is compiled or a PEtab problem is read
 A library which must not load a simulator, e.g. the PBPK library of pkpdsim,
 imports the light modules (`sbmlsim.licenses`, `sbmlsim.distrib`,
 `sbmlsim.domains`, `sbmlsim.result.scan`, `sbmlsim.units`,
-`sbmlsim.release.settings`, `sbmlsim.release.archive`), which import no roadrunner.
+`sbmlsim.release.settings`, `sbmlsim.release.archive`), which import no engine.
 """
 
 import subprocess
@@ -44,14 +44,14 @@ def test_a_run_without_uncertain_values_does_not_import_the_uncertainty() -> Non
     """
     code = (
         "import sys\n"
-        "from sbmlsim.model import RoadrunnerSBMLModel\n"
+        "from sbmlsim.model.model_core import CoreSBMLModel\n"
         "from sbmlsim.resources import REPRESSILATOR_SBML\n"
         "from sbmlsim.simulation import Dimension, Scan, Simulation\n"
         "from sbmlsim.simulator import Simulator\n"
         "scan = Scan(Simulation(end=10, steps=10, preinit_changes={'n': 2.0}),"
         " [Dimension('d', values={'n': [1.5, 2.0]})])\n"
         "result = Simulator(n_workers=1).run("
-        "RoadrunnerSBMLModel(source=REPRESSILATOR_SBML), scan)\n"
+        "CoreSBMLModel(source=REPRESSILATOR_SBML), scan)\n"
         "assert result.ds.attrs['scan']\n"
         "print(sorted(m for m in ('sbmlsim.uncertainty', 'sbmlsim.fit')"
         " if m in sys.modules))"
@@ -165,19 +165,19 @@ def test_the_run_layer_imports_no_analysis() -> None:
         "sbmlsim.panel_sbml",
     ],
 )
-def test_a_light_module_does_not_import_roadrunner(module: str) -> None:
+def test_a_light_module_does_not_import_the_engine(module: str) -> None:
     """A library which must not load a simulator imports these modules.
 
     The PBPK library of pkpdsim reads the support of a distrib formula, the
     domains its models state for their quantities and the start values of a
     scan result, defines units and writes the license texts of a model without
-    loading roadrunner; a model package defines the release
+    loading the engine; a model package defines the release
     metadata of its project, and the panels of a model are read from and
     written into its SBML with libsbml alone.
     """
     code = (
         f"import sys, {module}; "
-        "print(sorted(m for m in ('roadrunner', 'COPASI', 'amici', 'sbmlsim_core') if m in sys.modules))"
+        "print(sorted(m for m in ('sbmlsim_core',) if m in sys.modules))"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
@@ -219,7 +219,7 @@ def test_a_release_imports_its_tools_when_it_runs() -> None:
         "import sys, sbmlsim.release, sbmlsim.release.settings, "
         "sbmlsim.release.hooks, sbmlsim.release.cli, sbmlsim.release.archive; "
         "print(sorted(m for m in ('jinja2', 'sbmlsim.release.workflow',"
-        " 'sbmlsim.credibility', 'sbmlsim.project', 'roadrunner', 'pymetadata.omex',"
+        " 'sbmlsim.credibility', 'sbmlsim.project', 'pymetadata.omex',"
         " 'sbmlsim_core') if m in sys.modules))"
     )
     result = subprocess.run(
@@ -242,7 +242,7 @@ def test_verify_imports_no_simulator_until_a_command_runs() -> None:
     """
     code = (
         "import sys, sbmlsim.verify.cli; "
-        "print(sorted(m for m in ('roadrunner', 'sbmlsim.simulator',"
+        "print(sorted(m for m in ('sbmlsim_core', 'sbmlsim.simulator',"
         " 'sbmlsim.experiment', 'sbmlsim.fit', 'sbmlsim.project', 'matplotlib',"
         " 'sbmlsim.credibility') if m in sys.modules))"
     )
@@ -258,10 +258,10 @@ def test_verify_imports_no_simulator_until_a_command_runs() -> None:
 
 
 def test_the_project_checks_import_no_analysis() -> None:
-    """The checks import the experiments, the fits and roadrunner when they run."""
+    """The checks import the experiments, the fits and the engine when they run."""
     code = (
         "import sys, sbmlsim.project_checks; "
-        "print(sorted(m for m in ('roadrunner', 'sbmlsim.fit', 'sbmlsim.experiment',"
+        "print(sorted(m for m in ('sbmlsim_core', 'sbmlsim.fit', 'sbmlsim.experiment',"
         " 'sbmlsim.run') if m in sys.modules))"
     )
     result = subprocess.run(
@@ -285,7 +285,7 @@ def test_a_project_with_sensitivity_analyses_imports_no_runner() -> None:
     code = (
         "import sys, sbmlsim, sbmlsim.project, tests.project_toy; "
         "print(sorted(m for m in ('sbmlsim.sensitivity.runner',"
-        " 'sbmlsim.sensitivity.parameters', 'roadrunner') if m in sys.modules))"
+        " 'sbmlsim.sensitivity.parameters', 'sbmlsim_core') if m in sys.modules))"
     )
     result = subprocess.run(
         [sys.executable, "-c", code],

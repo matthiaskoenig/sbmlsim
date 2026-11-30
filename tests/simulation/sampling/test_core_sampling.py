@@ -19,8 +19,8 @@ import pytest
 
 from sbmlsim import distrib
 from sbmlsim.domains import Domain, Values, domains
-from sbmlsim.engine import Engine, core_module
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.engine import core_module
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.model_sbml import load_model
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.sampling import (
@@ -228,7 +228,7 @@ def _distributions(given: dict[str, Any]) -> dict[str, Any]:
 
 def _design(case: dict[str, Any]) -> Any:
     given = case["input"]
-    model = load_model(MODELS / given["model"], Engine.CORE)
+    model = load_model(MODELS / given["model"])
     if case["case"].startswith("local"):
         domains_given = {
             t: Domain(_number(d["lower"]), _number(d["upper"]), Values(d["values"]))
@@ -324,7 +324,7 @@ REFERENCES = [c for c in _cases("references.json") if "targets" in c["input"]]
 @pytest.mark.parametrize("case", REFERENCES, ids=[c["case"] for c in REFERENCES])
 def test_the_references_are_the_ones_of_the_record(case: dict[str, Any]) -> None:
     given = case["input"]
-    model = load_model(MODELS / given["model"], Engine.CORE)
+    model = load_model(MODELS / given["model"])
     simulation = (
         None
         if given["simulation"] is None
@@ -346,13 +346,13 @@ def test_the_references_of_a_model_of_roadrunner_come_from_the_engine_core(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A model of roadrunner is not asked for its references (R1)."""
-    model = RoadrunnerSBMLModel(source=MODELS / "pk.xml")
+    model = CoreSBMLModel(source=MODELS / "pk.xml")
 
     def refused(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError("roadrunner was asked for a reference")
 
-    monkeypatch.setattr(RoadrunnerSBMLModel, "initialize", refused)
-    monkeypatch.setattr(RoadrunnerSBMLModel, "reset", refused)
+    monkeypatch.setattr(CoreSBMLModel, "initialize", refused)
+    monkeypatch.setattr(CoreSBMLModel, "reset", refused)
     found = references(model, ["ke", "V"])
     assert found["ke"] == ureg.Quantity(0.2, "1/hr")
     assert found["V"] == ureg.Quantity(10.0, "liter")

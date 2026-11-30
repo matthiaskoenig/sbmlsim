@@ -64,7 +64,6 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
@@ -420,7 +419,6 @@ def _urine(
         [parameter],
         base_path=path,
         data_path=path,
-        engine=Engine.CORE,
     )
 
 
@@ -457,7 +455,6 @@ def _dose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
 
 def _redose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
     """The dose of the fit, set at two changes of the plan."""
-    from sbmlsim.engine import Engine
     from sbmlsim.fit import FitMappingCollection, FitParameter
     from sbmlsim.fit.optimization import OptimizationProblem
     from tests.fit import fit_fixture_studies as studies
@@ -479,7 +476,6 @@ def _redose(path: Path) -> tuple[OptimizationProblem, FitSettings]:
         ],
         base_path=path,
         data_path=path,
-        engine=Engine.CORE,
     )
     return problem, _linear()
 
@@ -564,7 +560,6 @@ def _custom_validation(path: Path) -> tuple[OptimizationProblem, FitSettings]:
         ],
         base_path=path,
         data_path=path,
-        engine=Engine.CORE,
     )
     return problem, _linear()
 

@@ -13,7 +13,7 @@ from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.task import Task
-from tests.model.test_model_roadrunner_init import EXTERNAL_SBML, HIERARCHICAL_SBML
+from tests.model.hierarchical import EXTERNAL_SBML, HIERARCHICAL_SBML
 from tests.simulator.models import PROBE, sbml
 
 

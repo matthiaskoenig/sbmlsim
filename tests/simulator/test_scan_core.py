@@ -17,14 +17,14 @@ import xarray as xr
 pytest.importorskip("sbmlsim_core")
 
 from sbmlsim import parallel
-from sbmlsim.engine import Engine, UnsupportedModelError, import_core
+from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.model import load_model
 from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.result.scan import ScanResult
 from sbmlsim.simulation import PK, Change, Dimension, Formula, Scan, Simulation
 from sbmlsim.simulator import IntegratorSettings, ScanError, Simulator, executor_core
-from sbmlsim.simulator.executor import SteadyStateError
+from sbmlsim.simulator.executor_core import SteadyStateError
 
 #: the simulation of every scan, an oral dose of HCTZ over a day in minutes
 SIMULATION: Final[Simulation] = Simulation(
@@ -80,7 +80,7 @@ def _point_error(kind: str, message: str, flag: int | None = None) -> Any:
 @pytest.fixture(scope="module")
 def model_core() -> CoreSBMLModel:
     """Get the HCTZ model in sbmlsim-core, the reference model of the package."""
-    model = load_model(HCTZ_SBML, Engine.CORE)
+    model = load_model(HCTZ_SBML)
     assert isinstance(model, CoreSBMLModel)
     return model
 
@@ -91,7 +91,7 @@ def test_a_scan_of_the_core_does_not_start_a_pool(
     """The points of a scan of the engine run on its threads and not in a pool."""
     monkeypatch.setattr(parallel, "pool", _fail("a pool was started"))
     monkeypatch.setattr(parallel, "start_pool", _fail("a pool was started"))
-    result = Simulator(engine="core", n_workers=4).run(model_core, scan_of(32))
+    result = Simulator(n_workers=4).run(model_core, scan_of(32))
     assert result.ds.sizes["dose"] == 32
     assert np.isfinite(result.ds["[Cve_hctz]"].values).all()
 
@@ -105,8 +105,8 @@ def test_a_scan_does_not_depend_on_the_number_of_threads(
     engine holds no state between two requests, so the points of a scan never
     see the thread which ran them.
     """
-    one = Simulator(engine="core", n_workers=1).run(model_core, scan_of(64))
-    many = Simulator(engine="core", n_workers=8).run(model_core, scan_of(64))
+    one = Simulator(n_workers=1).run(model_core, scan_of(64))
+    many = Simulator(n_workers=8).run(model_core, scan_of(64))
     assert one.ds.attrs["engine"] == "core"
     xr.testing.assert_identical(one.ds, many.ds)
 
@@ -115,7 +115,7 @@ def test_a_scan_of_one_point_is_the_simulation_of_that_point(
     model_core: CoreSBMLModel,
 ) -> None:
     """A batch of one request is the simulation of that request, bitwise."""
-    simulator = Simulator(engine="core", n_workers=1)
+    simulator = Simulator(n_workers=1)
     scanned = simulator.run(model_core, Scan(SIMULATION, []))
     simulated = simulator.simulate(model_core, SIMULATION)
     compared = 0
@@ -138,9 +138,7 @@ def test_a_failed_point_is_flagged(model_core: CoreSBMLModel) -> None:
     roadrunner flags as well, see `test_simulator_core.py`.
     """
     scan = scan_of(0, doses=[10.0, float("nan"), 50.0])
-    result = Simulator(engine="core", n_workers=4).run(
-        model_core, scan, on_error="flag"
-    )
+    result = Simulator(n_workers=4).run(model_core, scan, on_error="flag")
     assert result.ds["status"].values.tolist() == [0, 1, 0]
     values = result.ds["[Cve_hctz]"].values
     assert np.isfinite(values[0]).all()
@@ -160,7 +158,7 @@ def test_a_batch_the_engine_refuses_names_the_workers_of_the_run(
     `n_workers` of the simulator decides, so the error of the run names it,
     see `sbmlsim.simulator.scan_core.run_core`.
     """
-    simulator = Simulator(engine="core", n_workers=2000)
+    simulator = Simulator(n_workers=2000)
     with pytest.raises(ValueError, match="'n_workers' of the run") as refused:
         simulator.run(model_core, scan_of(4))
     assert "2000 threads" in str(refused.value)
@@ -174,8 +172,8 @@ def test_the_batched_folds_of_a_chunk_are_the_folds_of_its_points(
 
     The segments of the points of a chunk run as one batch (#550), which is
     where they run and not what they compute: every point resumes from its
-    own state, so the scan is the one of roadrunner and the one of the points
-    simulated one by one.
+    own state, so the scan is the one of a model loaded of its own and the one
+    of the points simulated one by one.
     """
     day = 24 * 60
     simulation = Simulation(
@@ -193,9 +191,9 @@ def test_the_batched_folds_of_a_chunk_are_the_folds_of_its_points(
         [Dimension("ka", values={"GU__HCTZABS_k": [0.05, 0.1, 0.2, 0.4]})],
     )
 
-    core = Simulator(engine="core", n_workers=4, **TIGHT).run(model_core, scan)
-    one_by_one = Simulator(engine="core", n_workers=1, **TIGHT).run(model_core, scan)
-    roadrunner = Simulator(n_workers=1, **TIGHT).run(HCTZ_SBML, scan)
+    core = Simulator(n_workers=4, **TIGHT).run(model_core, scan)
+    one_by_one = Simulator(n_workers=1, **TIGHT).run(model_core, scan)
+    fresh = Simulator(n_workers=1, **TIGHT).run(HCTZ_SBML, scan)
 
     # the doses of a point accumulate with the absorption of that point
     dose = core["PODOSE_hctz"].values
@@ -204,7 +202,7 @@ def test_the_batched_folds_of_a_chunk_are_the_folds_of_its_points(
     np.testing.assert_array_equal(dose, one_by_one["PODOSE_hctz"].values)
     np.testing.assert_allclose(
         core["[Cve_hctz]"].values,
-        roadrunner["[Cve_hctz]"].values,
+        fresh["[Cve_hctz]"].values,
         rtol=1e-6,
         atol=1e-12,
     )
@@ -218,25 +216,23 @@ def test_the_first_failure_in_scan_order_is_raised(model_core: CoreSBMLModel) ->
     """
     scan = scan_of(0, doses=[10.0, float("nan"), 50.0, float("nan")])
     with pytest.raises(ScanError) as caught:
-        Simulator(engine="core", n_workers=4).run(model_core, scan, on_error="raise")
+        Simulator(n_workers=4).run(model_core, scan, on_error="raise")
     message = str(caught.value)
     assert "dose=1" in message
     assert "dose=3" not in message
 
 
-def test_the_observables_of_a_core_scan_are_the_ones_of_roadrunner() -> None:
-    """The observables of a batch are evaluated on its points as roadrunner's are."""
+def test_the_observables_of_a_core_scan_are_the_ones_of_a_serial_run() -> None:
+    """The observables of a batch are evaluated on its points as on one thread."""
     scan = scan_of(8)
-    core = Simulator(engine="core", n_workers=4, **TIGHT).run(
+    core = Simulator(n_workers=4, **TIGHT).run(HCTZ_SBML, scan, observables=OBSERVABLES)
+    serial = Simulator(n_workers=1, **TIGHT).run(
         HCTZ_SBML, scan, observables=OBSERVABLES
     )
-    roadrunner = Simulator(n_workers=1, **TIGHT).run(
-        HCTZ_SBML, scan, observables=OBSERVABLES
-    )
-    assert set(core.ds.data_vars) == set(roadrunner.ds.data_vars)
+    assert set(core.ds.data_vars) == set(serial.ds.data_vars)
     for name in ("pk.cmax", "pk.auc_inf_obs", "total"):
         np.testing.assert_allclose(
-            core.ds[name].values, roadrunner.ds[name].values, rtol=1e-6, err_msg=name
+            core.ds[name].values, serial.ds[name].values, rtol=1e-6, err_msg=name
         )
 
 
@@ -250,7 +246,7 @@ def test_a_failed_point_of_a_chunk_with_observables_is_flagged(
     without it.
     """
     scan = scan_of(0, doses=[10.0, float("nan"), 50.0])
-    result = Simulator(engine="core", n_workers=2).run(
+    result = Simulator(n_workers=2).run(
         model_core, scan, observables=OBSERVABLES, keep=["pk.cmax"], on_error="flag"
     )
     values = result.ds["pk.cmax"].values
@@ -301,7 +297,7 @@ def test_the_errors_of_a_scan_of_the_core_are_in_the_order_of_the_scan(
 ) -> None:
     """The failures of a batch are reported in the order of the scan, not of the threads."""
     doses = [10.0 if k % 2 else float("nan") for k in range(16)]
-    result: ScanResult = Simulator(engine="core", n_workers=8).run(
+    result: ScanResult = Simulator(n_workers=8).run(
         model_core, scan_of(0, doses=doses), on_error="flag"
     )
     errors = result.ds.attrs["errors"]

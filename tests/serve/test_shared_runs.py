@@ -6,10 +6,8 @@ which shares the simulation (`sbmlsim.serve.runner`). The tests compare every
 answer with the one of a runner which shares nothing (`max_run_bytes=0`), bitwise,
 on the page `patient` of the HCTZ demo, whose two panels share a simulation,
 and on a page whose two panels do not, and count the runs of the simulator.
-The project of the registry runs on the default engine of the package, the
-sbmlsim-core, the one engine which shares its runs (`SHARED_ENGINES`, #607).
-The name ends in `_engines` so that the job `amici engine` of the continuous
-integration runs the case of AMICI, which runs alone and shares nothing.
+The project of the registry runs on the engine core, whose curves do not
+change with the selections of a scan, which is why its runs are shared (#607).
 """
 
 import functools
@@ -36,32 +34,21 @@ from examples.panels.hctz import (
     PROJECT,
     SIMULATION,
 )
-from sbmlsim.engine import Engine
 from sbmlsim.panel import AppPage, Panel, PanelCurve
-from sbmlsim.project import Project, SimulatorSettings
+from sbmlsim.project import Project
 from sbmlsim.serve import app as app_module
 from sbmlsim.serve.app import create_app
 from sbmlsim.serve.runner import (
     MAX_RUN_BYTES,
-    SHARED_ENGINES,
     ModelEntry,
     ModelRegistry,
     PanelResult,
     PanelRunner,
 )
 from sbmlsim.simulator import Simulator
-from tests.engines import OTHER_ENGINES, require
 
 #: the seconds a wait which must succeed gives up after, i.e. a failed test
 TIMEOUT = 60.0
-#: the engines which share no run and run a panel alone with the curves of
-#: that panel, i.e. the ones outside `SHARED_ENGINES`: roadrunner (whose runs
-#: are shared up to sbmlsim 0.59), COPASI and AMICI
-ALONE_ENGINES: list[Engine] = [
-    engine
-    for engine in (Engine.ROADRUNNER, *OTHER_ENGINES)
-    if engine not in SHARED_ENGINES
-]
 #: the states of the page `patient` the shell asks for: the default, gridded
 #: over the creatinine clearance, and the patient of a severe impairment,
 #: gridded over the dose, and a point of a moderate one
@@ -154,21 +141,12 @@ SHARED_PROJECT: Project = PROJECT.replace(
 )
 
 
-@pytest.fixture(scope="module", params=sorted(SHARED_ENGINES), ids=lambda e: e.value)
-def registry(request: pytest.FixtureRequest) -> ModelRegistry:
-    """The demo on every engine which shares a run (`SHARED_ENGINES`).
-
-    Sharing is a claim about an engine, that its integrator takes its steps
-    whatever a scan selects, so every test of it runs on each of the engines
-    which make that claim and not only on the default engine (#607).
-    """
-    engine: Engine = request.param
-    if engine is not Engine.ROADRUNNER:
-        require(engine)
-    project = SHARED_PROJECT.replace(
-        simulator=SHARED_PROJECT.simulator.model_copy(update={"engine": engine})
+@pytest.fixture(scope="module")
+def registry() -> ModelRegistry:
+    """The demo on the engine core, whose runs are shared (#607)."""
+    return ModelRegistry(
+        {"hctz": ModelEntry(id="hctz", project=SHARED_PROJECT, title="HCTZ")}
     )
-    return ModelRegistry({"hctz": ModelEntry(id="hctz", project=project, title="HCTZ")})
 
 
 @pytest.fixture(scope="module")
@@ -387,32 +365,6 @@ def test_a_run_is_kept_by_its_last_use(
     assert len(runs) == 3
     shared.run("hctz", plasma, *second)
     assert len(runs) == 4
-
-
-def test_the_engines_which_share_a_run() -> None:
-    """A run is shared only where a curve does not change with the selections."""
-    assert frozenset({Engine.CORE}) == SHARED_ENGINES
-    assert ALONE_ENGINES == [Engine.ROADRUNNER, Engine.COPASI, Engine.AMICI]
-
-
-@pytest.mark.parametrize("engine", ALONE_ENGINES, ids=lambda one: one.value)
-def test_a_panel_of_another_engine_runs_alone(
-    engine: Engine, runs: list[list[str]]
-) -> None:
-    """A project which names another engine than the core runs every panel alone."""
-    if engine is not Engine.ROADRUNNER:
-        require(engine)
-    project = SHARED_PROJECT.replace(simulator=SimulatorSettings(engine=engine))
-    registry = ModelRegistry(
-        {"hctz": ModelEntry(id="hctz", project=project, title="HCTZ")}
-    )
-    shared = PanelRunner(registry)
-    values, grid = STATES[2]
-    for panel_id in PATIENT_PAGE.panels:
-        result = shared.run("hctz", registry.panel("hctz", panel_id), values, grid)
-        assert result.failed == ()
-    # one run per panel, each of the curves of its own panel
-    assert runs == [["[Cve_hctz]", "[Cki_plasma_hctz]"], ["Aurine_hctz"]]
 
 
 def test_a_runner_of_a_negative_number_of_bytes_is_refused(

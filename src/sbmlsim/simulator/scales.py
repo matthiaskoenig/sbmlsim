@@ -27,7 +27,6 @@ from collections.abc import Iterable
 
 import numpy as np
 
-from sbmlsim.engine import Engine
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.scan import Scan
@@ -67,7 +66,7 @@ def typical_scales(
     if not simulations:
         raise ValueError("The scales of the states need at least one simulation.")
     loaded: SBMLModel = simulator.load(model)
-    states = load_model(loaded, Engine.CORE).state_ids()
+    states = load_model(loaded).state_ids()
     largest = np.zeros(len(states))
     for simulation in simulations:
         result = simulator.run(loaded, simulation, keep=states)

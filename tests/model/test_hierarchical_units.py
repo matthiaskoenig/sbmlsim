@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.units import Q, _create_registry
-from tests.model.test_model_roadrunner_init import HIERARCHICAL_SBML
+from tests.model.hierarchical import HIERARCHICAL_SBML
 
 
 @pytest.mark.parametrize("file_source", [False, True])
@@ -23,11 +23,10 @@ def test_submodel_units_support_quantities_and_result_metadata(
         source = tmp_path / "hierarchical.xml"
         source.write_text(text, encoding="utf-8")
     registry = _create_registry()
-    model = RoadrunnerSBMLModel(source=source, ureg=registry)
+    model = CoreSBMLModel(source=source, ureg=registry)
     assert model.uinfo.ureg is registry
     assert model.uinfo["sub__A1"] == "mole"
     assert model.uinfo["[sub__A1]"] == "mole/litre"
-    assert not set(model.initial_helpers.values()) & set(model.uinfo)
     result = Simulator(n_workers=1).run(
         model,
         Simulation(end=1, steps=1, preinit_changes={"sub__A1": Q(12000, "millimole")}),

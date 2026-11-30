@@ -22,6 +22,7 @@ the guard of the roots across requests (sbmlsim-core 0.53.0) and is no chain
 with older ones; it is compared alike either way.
 """
 
+import gzip
 import hashlib
 import json
 from collections.abc import Callable
@@ -33,7 +34,6 @@ import pytest
 
 pytest.importorskip("sbmlsim_core")
 
-from sbmlsim.engine import Engine
 from sbmlsim.model import AbstractModel, load_model
 from sbmlsim.model.model_core import CoreSBMLModel, carries_root_guard
 from sbmlsim.resources import HCTZ_SBML
@@ -48,13 +48,8 @@ DATA: Final[Path] = Path(__file__).parents[1] / "data"
 RECORD: Final[Path] = DATA / "fold_chain_record.json"
 #: the model of the fold fixtures of the scans, `C -> T` at the rate `k C c`
 FOLD: Final[Path] = DATA / "models" / "scan_fold.xml"
-#: the machine perfusion model of pkdb_models of the benchmark, 919 states
-MACHINE_PERFUSION: Final[Path] = (
-    Path(__file__).parents[2]
-    / "benchmarks"
-    / "models"
-    / "machine_perfusion_liver_flat.xml"
-)
+#: the machine perfusion model of pkdb_models, 919 states, compressed
+MACHINE_PERFUSION: Final[Path] = DATA / "models" / "machine_perfusion_liver_flat.xml.gz"
 #: the groups of the flow study of the machine perfusion model with one and
 #: with two medium changes, the formulas `(1 - f)*[X_res] + f*X_fresh` of the
 #: reservoir, and the selections of the experiment
@@ -207,7 +202,8 @@ HCTZ_SELECTIONS: Final[list[str]] = [
 def _source(name: str) -> tuple[str | Path, list[str] | None]:
     """Get the source and the selections of the model of a case."""
     if name.startswith("mp_"):
-        return MACHINE_PERFUSION, list(FLOW["selections"])
+        sbml_text = gzip.decompress(MACHINE_PERFUSION.read_bytes()).decode("utf-8")
+        return sbml_text, list(FLOW["selections"])
     if name.startswith("hctz"):
         return HCTZ_SBML, HCTZ_SELECTIONS
     if name.startswith("piecewise"):
@@ -295,8 +291,8 @@ def _cases() -> list[Any]:
 def _simulator(name: str) -> Simulator:
     """Get the simulator of a case."""
     if name.startswith("mp_"):
-        return Simulator(engine="core", **MACHINE_PERFUSION_SETTINGS)
-    return Simulator(engine="core")
+        return Simulator(**MACHINE_PERFUSION_SETTINGS)
+    return Simulator()
 
 
 #: how a case is simulated: with the chain where the fold is one, with the fold
@@ -355,7 +351,7 @@ def record() -> dict[str, Any]:
 def _folded(name: str) -> Any:
     """Get the fold of the plan of a case, every segment simulated."""
     source, selections = _source(name)
-    model = load_model(AbstractModel(source, selections=selections), Engine.CORE)
+    model = load_model(AbstractModel(source, selections=selections))
     assert isinstance(model, CoreSBMLModel)
     plan = simulation_plan(model, CASES[name](), model_changes=False)
     return plan, executor_core._folded(plan, model, model.selections or ["time"])
@@ -385,7 +381,7 @@ def test_a_chain_is_the_simulation_from_the_start_bitwise(name: str) -> None:
 
 def test_a_species_which_stores_its_concentration_is_handed_over_as_it() -> None:
     """The resume sets the concentration of such a species, which it stores."""
-    model = load_model(AbstractModel(sbml(CONCENTRATION_RATE_RULE)), Engine.CORE)
+    model = load_model(AbstractModel(sbml(CONCENTRATION_RATE_RULE)))
     assert isinstance(model, CoreSBMLModel)
     assert model.stored_concentrations() == {"S"}
     targets = model.resume_targets()
@@ -405,7 +401,7 @@ def test_the_counterexample_of_the_review_is_the_simulation_from_the_start(
     the chain, ce3.py).
     """
     simulation = Simulation(end=6, steps=12, changes=[Change(at, {"k": "k * 1.3"})])
-    simulator = Simulator(engine="core")
+    simulator = Simulator()
     model = simulator.load(AbstractModel(sbml(CONCENTRATION_RATE_RULE)))
     chained = _bits(simulator.simulate(model, simulation).values)
     with pytest.MonkeyPatch.context() as patch:
@@ -467,7 +463,7 @@ def test_a_fold_which_does_not_resume_exactly_is_no_chain(
     source: str | Path, simulation: Simulation
 ) -> None:
     """Such a fold integrates its plan from the start, as before the chain."""
-    model = load_model(AbstractModel(source), Engine.CORE)
+    model = load_model(AbstractModel(source))
     assert isinstance(model, CoreSBMLModel)
     plan = simulation_plan(model, simulation, model_changes=False)
     fold = executor_core._folded(plan, model, model.selections or ["time"])
@@ -477,7 +473,7 @@ def test_a_fold_which_does_not_resume_exactly_is_no_chain(
 
 def test_the_forward_sensitivities_take_no_chain() -> None:
     """A request of the sensitivities is the one of the plan, which the engine refuses."""
-    model = load_model(AbstractModel(FOLD), Engine.CORE)
+    model = load_model(AbstractModel(FOLD))
     assert isinstance(model, CoreSBMLModel)
     plan = simulation_plan(
         model, Simulation(end=6, changes=FORMULAS), model_changes=False

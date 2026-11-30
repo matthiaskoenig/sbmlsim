@@ -539,7 +539,7 @@ A fit always returns numbers, but the data may not determine them. The profile l
 
 ## Running a fit from the command line
 
-Most of a fit is the same for every model, so `sbmlsim.fit.cli` provides it and a model only defines its fits. A `FitDefinition` is everything a fit needs: a function which returns the mapping collections, the parameters, the paths and the settings. `jit_optimization` of a definition is the optimization level its problems compile their models with, in the process and in every worker, see [Compilation speed](models.md#compilation-speed); a [project](project.md) gives its fits the level of its simulator settings. `run_fit` builds the problem, runs it and records its provenance; with `output_dir` every run is written to `<output_dir>/<opid>/runs`:
+Most of a fit is the same for every model, so `sbmlsim.fit.cli` provides it and a model only defines its fits. A `FitDefinition` is everything a fit needs: a function which returns the mapping collections, the parameters, the paths and the settings. `run_fit` builds the problem, runs it and records its provenance; with `output_dir` every run is written to `<output_dir>/<opid>/runs`:
 
 ```python
 from sbmlsim.fit.cli import FitDefinition, run_fit
@@ -580,11 +580,11 @@ workers             1 (threads of sbmlsim-core)
 converged           2/2 runs
 best cost           1.09898
 2 runs read back
-versions: python, sbmlsim, libroadrunner, scipy, numpy, sbmlsim-core
+versions: python, sbmlsim, sbmlsim-core, scipy, numpy
 checksums of 10 files
 ```
 
-The provenance records the arguments and seeds of the fit, the versions of python, sbmlsim, libroadrunner, SciPy and NumPy, the git revision of the model repository, and the SHA-256 checksums of the models and data files. It is stored in every run and in the result, and the report shows it. `run_fit(strategy=OptimizationStrategy.SINGLE)` fits every experiment on its own instead of all together. A `FitRun` creates its report with `report()`, its identifiability analyses with `fisher()` and `identifiability()` and the Laplace approximation of its posterior with `posterior()`.
+The provenance records the arguments and seeds of the fit, the versions of python, sbmlsim, sbmlsim-core, SciPy and NumPy, the git revision of the model repository, and the SHA-256 checksums of the models and data files. It is stored in every run and in the result, and the report shows it. `run_fit(strategy=OptimizationStrategy.SINGLE)` fits every experiment on its own instead of all together. A `FitRun` creates its report with `report()`, its identifiability analyses with `fisher()` and `identifiability()` and the Laplace approximation of its posterior with `posterior()`.
 
 `fit_cli` and `report_cli` turn a dictionary of definitions into command line tools. `examples/hctz_fitting/fitting/fitting.py` defines the fits of the HCTZ model and calls `fit_cli`; `run_report.py` calls `report_cli`:
 

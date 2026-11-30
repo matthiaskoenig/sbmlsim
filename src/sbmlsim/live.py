@@ -452,7 +452,7 @@ class _Derivation:
         """
         from sbmlsim.simulation.scan import DimensionKind
         from sbmlsim.simulator.plans import compile_scan
-        from sbmlsim.simulator.worker import point_plan
+        from sbmlsim.simulator.simulator import point_plan
 
         model = self.experiment._models[self.experiment._tasks[task].model_id]
         compiled = self._compiled.get(task)

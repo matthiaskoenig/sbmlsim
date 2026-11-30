@@ -73,7 +73,7 @@ the selections of every panel of the variant which shares the simulation
 (`_selections`) and kept (`MAX_RUN_BYTES`), so the requests of the other panels at
 that state read their curves out of it without integrating. A stored run is
 keyed on what decides its numbers (`_run_key`): the warm model, the sha256 of
-its SBML, the engine and the settings of its simulator, the times and the
+its SBML, the settings of its simulator, the times and the
 resolved scan, i.e. the values of the pre-initialization and of the grid by
 their targets, which `_scan` gives the simulator in the canonical order of the
 targets, so two panels which declare one state with their knobs in another
@@ -84,15 +84,14 @@ the model which ran it. A run is kept by its last use (`BoundedCache`), and a
 panel whose curves a stored run of its state lacks runs it again with the
 curves of both, so two groups of panels of one state do not evict each other.
 
-A run is shared only where sharing is bitwise, which is sbmlsim-core
-(`SHARED_ENGINES`): its integrator takes its steps whatever a scan selects, so
-a curve does not change with the selections a scan keeps and an answer read
-out of a shared run is the answer of a run of the panel alone, bitwise
-(measured in #607: the shared curves of two runs of one state which keep
-different selections are equal bitwise, on a grid and on the steps of the
-integrator, and two runs of one request agree bitwise). A panel of a project
-which names another engine is run alone, with its own curves, as a runner
-which shares nothing (`max_run_bytes=0`) runs every panel.
+A run is shared since sharing is bitwise on sbmlsim-core: its integrator takes
+its steps whatever a scan selects, so a curve does not change with the
+selections a scan keeps and an answer read out of a shared run is the answer of
+a run of the panel alone, bitwise (measured in #607: the shared curves of two
+runs of one state which keep different selections are equal bitwise, on a grid
+and on the steps of the integrator, and two runs of one request agree
+bitwise). A runner which shares nothing (`max_run_bytes=0`) runs every panel
+alone.
 """
 
 from __future__ import annotations
@@ -113,7 +112,7 @@ from pint.errors import PintError
 from pint.facets.plain import PlainUnit
 
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
-from sbmlsim.engine import Engine
+from sbmlsim.engine import CORE
 from sbmlsim.hashing import canonical_json_sha256, file_sha256
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
@@ -148,7 +147,6 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "MAX_RUN_BYTES",
     "MAX_WAITING",
-    "SHARED_ENGINES",
     "UNITLESS",
     "CurveBand",
     "DeliveredUnit",
@@ -214,10 +212,6 @@ MAX_RUN_BYTES: Final = 64 * 2**20
 #: other models and routes as long as fewer than 40 / `MAX_WAITING`, five,
 #: models are saturated at once
 MAX_WAITING: Final = 8
-
-#: the engines whose runs the panels of one simulation share, see the module:
-#: the engine core, whose curves do not change with the selections of a scan
-SHARED_ENGINES: Final = frozenset({Engine.CORE})
 
 #: the samples of the uncertainties of the models which are kept, one per
 #: model, number of draws and seed; a sample is drawn by reading the SBML and
@@ -1481,8 +1475,7 @@ class _Warm:
     Attributes:
         key: the model id and the SBML file of the model, see `_WarmKey`.
         sha256: the sha256 of the SBML file the model was loaded from.
-        model: the model, in the engine and at the optimization level of the
-            project.
+        model: the model, in the engine core.
         simulator: the serial simulator of the settings of the project.
         lock: the lock a run of the model holds, see the module.
     """
@@ -1774,9 +1767,7 @@ class PanelRunner:
         with warm.lock:
             curves = [curve.id for curve in panel.curves]
             runs = self._runs
-            shares = runs is not None and (
-                entry.project.simulator.engine in SHARED_ENGINES
-            )
+            shares = runs is not None
 
             def ran(resolved: _Resolved) -> ScanResult:
                 """Run a resolved scan, or read it out of the run it shares."""
@@ -1889,8 +1880,8 @@ class PanelRunner:
             variant: the variant of the model, its default variant without.
 
         Returns:
-            The model, in the engine and at the optimization level of the
-            project, with the integrator settings of its simulator.
+            The model, in the engine core, with the integrator settings of its
+            simulator.
 
         Raises:
             ValueError: if the project of the entry has no model variants.
@@ -1945,9 +1936,9 @@ class PanelRunner:
 def _load(entry: ModelEntry, path: Path, sha256: str) -> _Warm:
     """Load the model of an entry from an SBML file with its simulator.
 
-    The model is loaded in the engine and at the optimization level of the
-    project and the simulator is the serial one of its settings, so a project
-    which pins an engine or the tolerances of its integrator is honoured. The
+    The model is loaded in the engine core and the simulator is the serial one
+    of the settings of the project, so a project which pins the tolerances of
+    its integrator is honoured. The
     SBML was hashed before it is loaded (`PanelRunner.sha256`), so a file which
     is rewritten during the load gives a hash of another model and never the
     hash of this one to a model of another file.
@@ -1962,13 +1953,7 @@ def _load(entry: ModelEntry, path: Path, sha256: str) -> _Warm:
     """
     settings = entry.project.simulator
     simulator = settings.simulator(n_workers=1)
-    model = simulator.load(
-        load_model(
-            path,
-            settings.engine,
-            jit_optimization=settings.jit_optimization,
-        )
-    )
+    model = simulator.load(load_model(path))
     return _Warm(key=(entry.id, path), sha256=sha256, model=model, simulator=simulator)
 
 
@@ -2047,7 +2032,7 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
     """Get the key of a run, of what decides its numbers and not of the panel.
 
     It is the warm model, which a stored run is read on under its lock, the
-    sha256 of its SBML, the engine and the settings of the simulator of the
+    sha256 of its SBML, the engine, the settings of the simulator of the
     project, the times and the resolved scan: the values of the
     pre-initialization and of the dimension of the grid by their target, in
     the canonical order of the targets in which `_scan` gives them to the
@@ -2075,7 +2060,7 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
             "model": model_id,
             "path": str(path),
             "model_sha256": warm.sha256,
-            "engine": entry.project.simulator.engine.value,
+            "engine": CORE,
             "simulator": entry.project.simulator.model_dump(mode="json"),
             "start": _exact(panel.simulation.start),
             "end": _exact(panel.simulation.end),
