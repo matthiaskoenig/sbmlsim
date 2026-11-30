@@ -1,0 +1,146 @@
+{
+  "sid": "decay",
+  "opid": "decay",
+  "parameters": [
+    {
+      "pid": "k",
+      "start_value": 0.5,
+      "lower_bound": 0.01,
+      "upper_bound": 1.0,
+      "unit": "1/min",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    }
+  ],
+  "fits": [
+    {
+      "x": [
+        0.20040734999089502
+      ],
+      "x0": [
+        0.6480554374557808
+      ],
+      "cost": 1.8835675231905668e-06,
+      "success": true,
+      "status": "SolverConverged",
+      "message": "SolverConverged",
+      "duration": 0.000307011,
+      "nfev": 5,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "method": "trf",
+        "jac": "2-point",
+        "loss": "linear",
+        "x_scale": 1.0,
+        "max_nfev": 100,
+        "diff_step": 0.001,
+        "ftol": 1e-06,
+        "xtol": 1e-06,
+        "gtol": 1e-06,
+        "engine": "sbmlsim-core",
+        "jacobian": "difference_quotient"
+      }
+    },
+    {
+      "x": [
+        0.200407514111712
+      ],
+      "x0": [
+        0.05586048681132276
+      ],
+      "cost": 1.8835677080252818e-06,
+      "success": true,
+      "status": "SolverConverged",
+      "message": "SolverConverged",
+      "duration": 0.000213054,
+      "nfev": 5,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "method": "trf",
+        "jac": "2-point",
+        "loss": "linear",
+        "x_scale": 1.0,
+        "max_nfev": 100,
+        "diff_step": 0.001,
+        "ftol": 1e-06,
+        "xtol": 1e-06,
+        "gtol": 1e-06,
+        "engine": "sbmlsim-core",
+        "jacobian": "difference_quotient"
+      }
+    }
+  ],
+  "trajectories": [
+    [],
+    []
+  ],
+  "units": {
+    "k": "1/min"
+  },
+  "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LOG10",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+      "amount": 1e-10,
+      "concentration": 1e-10,
+      "other": 1e-10,
+      "ids": {},
+      "relative": null,
+      "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+  },
+  "provenance": {
+    "created": "2026-11-30T13:38:19+00:00",
+    "arguments": {
+      "size": 2,
+      "algorithm": "LEAST_SQUARE",
+      "strategy": "ALL",
+      "seed": 1,
+      "study_ids": null,
+      "timeout": null,
+      "optimizer": {
+        "sampling": "SamplingType.LOGUNIFORM_LHS"
+      },
+      "engine_fit": null,
+      "fixed_fits": []
+    },
+    "seed": 1,
+    "run_seeds": [
+      null,
+      null
+    ],
+    "versions": {
+      "python": "3.14.10",
+      "sbmlsim": "0.59.1",
+      "libroadrunner": "2.12.0.dev714",
+      "scipy": "1.18.1",
+      "numpy": "2.5.4",
+      "sbmlsim-core": "0.49.1"
+    },
+    "git": {
+      "root": "/project",
+      "sha": "7ad7c2c8e48fd1ed313a6dafa1ad77e402993946",
+      "dirty": false
+    },
+    "files": {
+      "tests/project_toy/models/toy.xml": "127df29798f6a448997c49cb1bb2a3d139ad8e9e10e0d8245113450e6f4dd445",
+      "tests/project_toy/models/toy_slow.xml": "1c9ac9c667408e1d7af802f41bef1941f52aefd995dae8e30d3d75648350bd0a"
+    },
+    "start_values": {
+      "k": 0.5
+    },
+    "fixed_values": {},
+    "sources": null
+  },
+  "optimizer_of": "engine"
+}
