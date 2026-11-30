@@ -144,6 +144,7 @@ from sbmlsim.credibility.verification import (
     check_record_from_dict,
     check_record_to_dict,
     relative_differences,
+    retired_option,
     verify,
 )
 from sbmlsim.fit.evaluation import Fold, criteria_metrics
@@ -182,7 +183,7 @@ logger = logging.getLogger(__name__)
 
 #: the packages whose versions the provenance records, besides the packages of
 #: the extensions and the battery hook of the project
-VERSIONED_PACKAGES: Final = ("sbmlsim", "sbmlutils", "libroadrunner")
+VERSIONED_PACKAGES: Final = ("sbmlsim", "sbmlutils", "sbmlsim-core")
 
 _VERDICT_LABELS: Final = {
     "supported": "supported",
@@ -1870,7 +1871,7 @@ def assess(
     *,
     verification: bool = True,
     battery: bool = True,
-    cross_simulator: bool = True,
+    cross_simulator: bool | None = None,
     lock: Path | None = None,
     uncertainty: PropagationSettings | None = None,
     variability: VariabilitySettings | None = None,
@@ -1893,8 +1894,9 @@ def assess(
             verification are not assessed without.
         battery: run the battery of the checks of the variants with the
             verification, see `sbmlsim.credibility.battery`.
-        cross_simulator: run the check `cross_simulator` of the battery, as
-            the settings of the battery say; `False` switches it off.
+        cross_simulator: deprecated and ignored, the check `cross_simulator`
+            of the battery is retired
+            (`sbmlsim.credibility.verification.RETIRED_CHECKS`).
         lock: write the lock of the evidence (`sbmlsim.credibility.lock`) into
             this directory instead of comparing the evidence with the lock of
             the project; the lock of the package is never written.
@@ -1933,6 +1935,8 @@ def assess(
     )
     from sbmlsim.fit.helpers import shared_fit_mappings
 
+    if cross_simulator is not None:
+        retired_option("cross_simulator", "assess")
     credibility = project.load_credibility()
     if not isinstance(credibility, Credibility):
         raise ValueError(
@@ -1961,11 +1965,7 @@ def assess(
             raise LockMismatchError(differences)
         state = None if differences is None else "matched"
     prepared = {e.name: e.prepare(project, credibility, fits) for e in extensions}
-    checks = (
-        verify(project, fits, battery=battery, cross_simulator=cross_simulator)
-        if verification
-        else None
-    )
+    checks = verify(project, fits, battery=battery) if verification else None
     propagation = (
         None if uncertainty is None else propagate_fits(project, fits, uncertainty)
     )
