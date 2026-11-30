@@ -1616,7 +1616,9 @@ def _rules(glibc: bool) -> dict[str, Rule]:
         analyses: Rule = {"rule": "rtol", "rtol": 1e-9, "relative_to": "field"}
     else:
         plain = {"rule": "rtol", "rtol": NATIVE_RTOL, "relative_to": "value"}
-        document = exact
+        # the data of a document carries the logarithms and exponentials of
+        # numpy, e.g. the standard deviation of a geometric mean
+        document = plain
         request = plain
         native = plain
         sensitivities = {"rule": "rtol", "rtol": 1e-6, "relative_to": "field"}
