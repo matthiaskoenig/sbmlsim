@@ -8,8 +8,6 @@ from typing import Any
 import numpy as np
 import pytest
 
-from sbmlsim.engine import JitOptimization
-from sbmlsim.model.model_roadrunner import load_roadrunner
 from sbmlsim.panel import (
     Choice,
     Knob,
@@ -30,6 +28,8 @@ from sbmlsim.panel_sbml import (
 )
 from sbmlsim.project import Project
 from sbmlsim.resources import REPRESSILATOR_SBML
+from sbmlsim.simulation import Simulation
+from sbmlsim.simulator import Simulator
 
 #: the model the panels are written into, a model of the package
 SBML_IN = REPRESSILATOR_SBML
@@ -574,15 +574,17 @@ def test_the_annotation_names_the_attributes_of_the_contract(panel: Panel) -> No
     assert "x_unit" not in annotation
 
 
-def test_the_annotated_model_still_loads_in_roadrunner(
+def test_the_annotated_model_still_simulates_as_before(
     tmp_path: Path, panel: Panel
 ) -> None:
     out = tmp_path / "m.xml"
     write_panels(SBML_IN, out, [panel])
-    before = load_roadrunner(SBML_IN, JitOptimization.O0).simulate(0, 10, 11)
-    after = load_roadrunner(out, JitOptimization.O0).simulate(0, 10, 11)
-    assert after.colnames == before.colnames
-    assert np.array_equal(np.asarray(after), np.asarray(before))
+    simulator = Simulator(n_workers=1)
+    simulation = Simulation(end=10, steps=10)
+    before = simulator.simulate(simulator.load(SBML_IN), simulation)
+    after = simulator.simulate(simulator.load(out), simulation)
+    assert after.columns == before.columns
+    assert np.array_equal(after.values, before.values)
 
 
 def test_a_path_which_is_no_file_is_an_error(tmp_path: Path) -> None:

@@ -129,7 +129,7 @@ def _settable(model: SBMLModel, ids: list[str], with_unit: bool) -> str | None:
 
 def model_cases(name: str) -> list[tuple[str, Scan]]:
     """Get the simulations and scans of a packaged model."""
-    model = load_model(MODELS[name], "roadrunner")
+    model = load_model(MODELS[name])
     symbols = model.symbols
     parameter = _settable(model, sorted(symbols.parameters), with_unit=False)
     species = _settable(model, sorted(symbols.species), with_unit=False)
@@ -277,16 +277,16 @@ def case_of(case: str) -> tuple[SBMLModel, Scan]:
     if kind == "fixture":
         path, scan, selections = _fixture_cases()[name]
         if selections is None:
-            return load_model(path, "roadrunner"), scan
+            return load_model(path), scan
         return _with_selections(path, selections), scan
-    return load_model(MODELS[kind], "roadrunner"), _model_cases(kind)[name]
+    return load_model(MODELS[kind]), _model_cases(kind)[name]
 
 
 def _with_selections(path: Path, selections: list[str]) -> SBMLModel:
     """Load a model with selections."""
     from sbmlsim.model import AbstractModel
 
-    return load_model(AbstractModel(path, selections=selections), "roadrunner")
+    return load_model(AbstractModel(path, selections=selections))
 
 
 def rust_key(model: SBMLModel, scan: Scan) -> dict[str, Any]:

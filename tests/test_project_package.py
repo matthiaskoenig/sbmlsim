@@ -256,7 +256,20 @@ def test_every_variant_is_a_file_of_its_own() -> None:
         PROJECT.replace(variants={"a": Path("toy.xml"), "b": TOY_PATH / "toy.xml"})
 
 
-def test_load_roadrunner_at_the_level_of_the_project(
+def test_load_model_in_the_engine_core_with_the_settings_of_the_project() -> None:
+    from sbmlsim.model.model_core import CoreSBMLModel
+
+    project = PROJECT.replace(simulator=SimulatorSettings(relative_tolerance=1e-8))
+    model = project.load_model("slow")
+    assert isinstance(model, CoreSBMLModel)
+    assert model.loaded_value("k") == 0.1
+    assert model.request_settings()["relative_tolerance"] == 1e-8
+    assert PROJECT.load_model().loaded_value("k") == 0.2
+    with pytest.raises(KeyError):
+        PROJECT.load_model("nothing")
+
+
+def test_load_roadrunner_is_deprecated_at_the_level_of_the_project(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import sbmlsim.model.model_roadrunner as model_roadrunner
@@ -270,10 +283,10 @@ def test_load_roadrunner_at_the_level_of_the_project(
 
     monkeypatch.setattr(model_roadrunner, "load_roadrunner", recording)
     project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O0"))
-    r = project.load_roadrunner("slow")
+    with pytest.warns(DeprecationWarning, match="Project.load_model"):
+        r = project.load_roadrunner("slow")
     assert calls == [(PROJECT.variant_path("slow"), JitOptimization.O0)]
     assert r.getValue("k") == pytest.approx(0.1)
-    assert PROJECT.load_roadrunner().getValue("k") == pytest.approx(0.2)
 
 
 # ----------------------------------------------------------------------------
