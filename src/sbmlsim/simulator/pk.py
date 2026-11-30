@@ -50,40 +50,6 @@ class DoseSpec:
     unit: str
 
 
-@dataclass(frozen=True)
-class PKNode:
-    """A PK observable compiled against the models of a run.
-
-    Attributes:
-        id: the id of the observable.
-        selection: the timecourse it analyses.
-        time_unit: the unit of the time.
-        unit: the unit of the timecourse.
-        dose: where its doses come from, `None` without doses.
-        route: the route of the doses, the name of a `pkpdutils.Route`.
-        options: the `pkpdutils.NCAOptions`, `None` for the defaults.
-        parameters: the parameters it gives, `flags` among them.
-    """
-
-    id: str
-    selection: str
-    time_unit: str
-    unit: str
-    dose: DoseSpec | None
-    route: str | None
-    options: Any
-    parameters: tuple[str, ...]
-
-    def output(self, parameter: str) -> str:
-        """Get the id of the value of a parameter, `<id>.<parameter>`."""
-        return f"{self.id}.{parameter}"
-
-    @property
-    def outputs(self) -> tuple[str, ...]:
-        """Get the ids of the values of its parameters."""
-        return tuple(self.output(parameter) for parameter in self.parameters)
-
-
 def doses_of(
     plan: Plan, dose: DoseSpec, *, zeros: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -190,7 +156,7 @@ def compile_pk(
     time_unit: str,
     dose_unit: str | None,
     plans: Sequence[Plan],
-) -> tuple[PKNode, dict[str, str]]:
+) -> dict[str, str]:
     """Compile a PK observable, see the module.
 
     Args:
@@ -206,7 +172,8 @@ def compile_pk(
             sets the target gives the parameters of the doses of every point.
 
     Returns:
-        The compiled observable and the unit of each of its outputs.
+        The unit of each of its outputs, `<id>.<parameter>`, `flags` the last
+        unless the observable names its parameters.
 
     Raises:
         ValueError: if the timecourse or the dose target has no unit, the
@@ -293,14 +260,4 @@ def compile_pk(
                 f"which pkpdutils does not derive for its dosing: {sorted(units)}."
             )
         parameters = tuple(dict.fromkeys((*observable.parameters, FLAGS)))
-    node = PKNode(
-        id=observable.id,
-        selection=observable.selection,
-        time_unit=time_unit,
-        unit=unit,
-        dose=dose,
-        route=route,
-        options=observable.options,
-        parameters=parameters,
-    )
-    return node, {node.output(p): units[p] for p in parameters}
+    return {f"{observable.id}.{p}": units[p] for p in parameters}
