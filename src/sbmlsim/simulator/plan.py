@@ -281,10 +281,10 @@ class Plan:
 
         The steady state after the end continues from the state the timecourse
         ended in, so no executor applies a pre-initialization of it: it is the
-        criterion and the horizon alone, for roadrunner, COPASI, AMICI and the
-        field `steady_state_after` of a request of the engine alike. Nothing
-        builds one with assignments, and one which carried them would be
-        dropped without a word by every engine, so it is refused here (#629).
+        criterion and the horizon alone, the field `steady_state_after` of a
+        request of the engine. Nothing builds one with assignments, and one
+        which carried them would be dropped without a word, so it is refused
+        here (#629).
 
         Raises:
             ValueError: if `steady_state_output` carries assignments.
