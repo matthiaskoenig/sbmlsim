@@ -586,7 +586,7 @@ A knob of the grid takes no value, a knob which a request leaves out runs at its
     "panel": "renal_plasma",
     "model_sha256": "e47e40b60ff28f8d3a12b0b99d09482ed3cba8e239dcb5cd9cc14cadae48f82c",
     "variant": "default",
-    "engine": "roadrunner",
+    "engine": "core",
     "sbmlsim": "0.22.0",
     "seconds": 0.2634315009927377,
     "created": "2026-11-13T06:49:03.777256+00:00"
@@ -713,7 +713,7 @@ Every answer of a simulation is stored under its `spec_hash`, the sha256 of the 
 
 The panels of a page ask for one state of their knobs at once, and the panels of a model which share a simulation (the same variant, `end`, `points`, `x_unit`, `preinit` and `derived`) share its run: the first request of a state runs the scan once with the curves of every panel of the variant which shares the simulation, and the requests of the other panels at that state read their curves out of it without integrating. Four panels of one simulation on a page cost one run and not four, and every answer is the one its panel gives alone, bitwise.
 
-A run is shared only where that holds, which is the engine core, the default engine (`SHARED_ENGINES`): its integrator takes its steps whatever a scan selects, so a curve does not change with the curves next to it. A panel of a project which names another engine runs alone, with its own curves.
+A run is shared because that holds for the engine core: its integrator takes its steps whatever a scan selects, so a curve does not change with the curves next to it.
 
 A run is kept under what decides its numbers and never under a panel: the warm model, the sha256 of its SBML, the engine and the settings of the simulator, the times and the values of the pre-initialization and of the grid as the panel resolves them, each number as its exact double and in the order of their targets, which is the order the simulator gets them in. A panel whose knobs resolve to the scan of another panel is therefore answered by its run, whatever its knobs are called and in whichever order it declares them, as long as the run keeps its curves; a panel whose curves the run of its state lacks runs the state again with the curves of both, so two groups of panels of one state do not replace each other's run. The requests of one model run one at a time under its lock, and a request reads the kept runs after it took the lock, so a request of a state which is running waits for that run and reads it. A curve of another panel which the model cannot select is left out of the shared run, so a panel never fails the run of another one.
 

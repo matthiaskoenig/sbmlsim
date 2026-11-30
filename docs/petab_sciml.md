@@ -26,8 +26,8 @@ python -m examples.sciml.neural_ode.fitting --runs=2 --cores=2
 | pattern | the network is evaluated | inputs | outputs |
 | --- | --- | --- | --- |
 | `pre_initialization` | once per simulation, with numpy, before the simulation | constants: formulas of parameters, arrays | changes of the simulation, i.e. parameters or initial values |
-| `rhs` | by roadrunner at every step, compiled into the model | formulas of species, parameters and time, arrays | parameters of the rate equations |
-| `observable` | by roadrunner at every step, compiled into the model | formulas of species, parameters and time, arrays | symbols of an observable |
+| `rhs` | by the engine at every step, compiled into the model | formulas of species, parameters and time, arrays | parameters of the rate equations |
+| `observable` | by the engine at every step, compiled into the model | formulas of species, parameters and time, arrays | symbols of an observable |
 
 For `rhs` and `observable`, `compile_network` writes the network into the model as parameters with assignment rules, one rule per unit. The output of an `rhs` network is a parameter of the model, which becomes variable; a rule or event that also sets it is refused. A layer that has no MathML (convolution, pooling, normalization, and `gelu` with the error function) cannot be compiled, so a network with such a layer has to run before the simulation.
 

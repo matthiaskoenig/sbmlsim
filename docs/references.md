@@ -6,7 +6,7 @@ The methods report of a fit, see [Report of a fit](fitting.md#report-of-a-fit), 
 
 ## Simulation
 
-**libRoadRunner.** The default SBML simulation engine.
+**libRoadRunner.** The engine of sbmlsim up to 0.59 and the reference of the semantics of the engine core and of the SBML Test Suite, see [SBML Test Suite](testsuite.md); the methods of a fit recorded with it cite it.
 
 > Welsh C, Xu J, Smith L, König M, Choi K, Sauro HM.
 > **libRoadRunner 2.0: a high performance SBML simulation and analysis library.**
@@ -18,7 +18,7 @@ The methods report of a fit, see [Report of a fit](fitting.md#report-of-a-fit), 
 > *Bioinformatics.* 2015;31(20):3315-3321.
 > [doi:10.1093/bioinformatics/btv363](https://doi.org/10.1093/bioinformatics/btv363)
 
-**COPASI.** The second simulation engine, see [Engines](simulation.md#engines), with its integrator LSODA.
+**COPASI.** An engine of sbmlsim up to 0.59, with its integrator LSODA; the comparison of the engine core with it is in sbmlsim-compare.
 
 > Hoops S, Sahle S, Gauges R, Lee C, Pahle J, Simus N, Singhal M, Xu L, Mendes P, Kummer U.
 > **COPASI - a COmplex PAthway SImulator.**
@@ -30,7 +30,7 @@ The methods report of a fit, see [Report of a fit](fitting.md#report-of-a-fit), 
 > *SIAM Journal on Scientific and Statistical Computing.* 1983;4(1):136-148.
 > [doi:10.1137/0904010](https://doi.org/10.1137/0904010)
 
-**AMICI.** The third simulation engine, see [Engines](simulation.md#engines), which compiles a model and integrates it with CVODES of SUNDIALS.
+**AMICI.** An engine of sbmlsim up to 0.59, which compiles a model and integrates it with CVODES of SUNDIALS, and the reference of the log-likelihoods of the [PEtab Benchmark Problems](petab_benchmark.md); the comparison of the engine core with it is in sbmlsim-compare.
 
 > Fröhlich F, Weindl D, Schälte Y, Pathirana D, Paszkowski Ł, Lines GT, Stapor P, Hasenauer J.
 > **AMICI: high-performance sensitivity analysis for large ordinary differential equation models.**

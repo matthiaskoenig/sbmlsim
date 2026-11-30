@@ -6,8 +6,7 @@ of the request, reaches the steady state of a presimulation, integrates in
 absolute time from the start in the segments between the changes, fires the
 events of the model and answers with the table of the selections, see
 `sbmlsim.model.model_core` and the documentation of sbmlsim-core. The executor
-therefore holds no loop over the segments and no semantics of its own, unlike
-the executors of COPASI and AMICI; the table becomes a `TimecourseResult` with
+therefore holds no loop over the segments and no semantics of its own; the table becomes a `TimecourseResult` with
 `output_columns` and `output_time`, so the column `time`, a later column `time` and a model
 with an entity named `time` are the ones of roadrunner.
 
@@ -140,8 +139,7 @@ the engine documents, and the one refusal which is left:
    is (#607, which a PEtab v2 condition that estimates a concentration
    needs).
 7. The engine integrates with the absolute tolerance of every state of
-   roadrunner (`CoreSBMLModel.request_settings`), so it needs no factor of
-   one tolerance as COPASI and AMICI do, but its own build of CVODE chooses
+   roadrunner (`CoreSBMLModel.request_settings`), but its own build of CVODE chooses
    its own steps and its own evaluation of the model as loaded can differ
    from roadrunner's by a unit in the last place, e.g. the volume of a
    compartment of an assignment rule of many terms, which scales the
