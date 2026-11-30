@@ -7,9 +7,7 @@ Every pool of the package comes from here:
 - `pool(n)` is a pool kept per process and number of workers, so that the
   start of the workers (the imports, roadrunner) is paid once per process and
   not once per run; `start_pool(n)` is a new pool which the caller stops, e.g.
-  the pool of a run of experiments, whose workers keep the loaded models, and
-  the one worker of a compilation of the battery of a credibility assessment
-  which a deadline may stop;
+  the pool of a run of experiments, whose workers keep the loaded models;
   `start_pool_soon(n)` starts one in a thread while the caller goes on, e.g.
   the pool of a run of experiments while they are initialized;
 - `resolve_workers` turns `n_workers` into the number of processes;

@@ -160,14 +160,17 @@ def test_the_uncertainty_and_the_cross_validations(
 
 
 @pytest.mark.usefixtures("project")
-def test_the_second_simulator_switched_off(tmp_path: Path) -> None:
+def test_the_field_of_the_retired_second_simulator_is_ignored(tmp_path: Path) -> None:
+    """`cross_simulator` of a spec is deprecated: accepted with a warning, ignored."""
     out = tmp_path / "out"
-    run.execute("credibility", {"project": REF, "cross_simulator": False}, out)
+    with pytest.warns(DeprecationWarning, match="'cross_simulator' of the kind"):
+        run.execute("credibility", {"project": REF, "cross_simulator": False}, out)
     record = CredibilityAssessment.from_json(out / CREDIBILITY_DIR / "credibility.json")
     assert record.verification is not None
     assert record.verification.battery is not None
-    cross = record.verification.battery.result("cross_simulator")
-    assert (cross.passed, cross.statement) == (None, "Not run.")
+    checks = [r.check.id for r in record.verification.battery.results]
+    assert "cross_simulator" not in checks
+    assert "non_negativity" in checks
 
 
 def test_an_invalid_declaration_is_a_configuration_error(

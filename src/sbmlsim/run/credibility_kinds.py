@@ -8,8 +8,8 @@ report into `out/credibility/` (`CREDIBILITY_DIR`,
 the battery hook of the project. The fields are the options of an
 assessment: `verification` (the decisive predictions with tightened
 tolerances and a second integration method), `battery` (the checks of the
-variants of the model) and `cross_simulator` (its check of the second engines,
-which `false` switches off alone), `uncertainty` (the propagation of the parameter
+variants of the model; `cross_simulator`, the field of its retired check of
+the second engines, is deprecated and ignored), `uncertainty` (the propagation of the parameter
 uncertainty of the adopted fits, `draws` and `seed`), `variability` (the
 predictive check with the declared variability of the subjects, `subjects`
 and `studies`), `lock` (the lock of the evidence is written into the out,
@@ -23,8 +23,7 @@ the adopted fits instead of the ones of the records of the project, and
 `credibility/credibility.json`), whose outputs are written again without an
 assessment, so a report of a record of pkpdsim 0.17 to 0.19 is written with
 the current template. An option of an assessment with a record is refused,
-also `verification`, `battery` or `cross_simulator` switched off, which a
-record cannot undo; a `cross_validation` input with none of the adopted fits is
+also `verification` or `battery` switched off, which a record cannot undo; a `cross_validation` input with none of the adopted fits is
 refused as well.
 
 The analyses are imported when the kind plans or runs, not when this module is
@@ -35,6 +34,7 @@ from __future__ import annotations
 
 import json
 import logging
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -73,8 +73,9 @@ class CredibilitySpec(Spec):
         verification: verify the decisive predictions.
         battery: run the battery of the checks of the variants with the
             verification.
-        cross_simulator: run the check `cross_simulator` of the battery, as
-            the settings of the battery say; `false` switches it off.
+        cross_simulator: deprecated and ignored, the check `cross_simulator`
+            of the battery is retired
+            (`sbmlsim.credibility.verification.RETIRED_CHECKS`).
         lock: write the lock of the evidence into the out instead of comparing
             the evidence with the lock of the project.
         uncertainty: propagate the parameter uncertainty of the adopted fits.
@@ -94,7 +95,7 @@ class CredibilitySpec(Spec):
     project: str
     verification: bool = True
     battery: bool = True
-    cross_simulator: bool = True
+    cross_simulator: bool | None = None
     lock: bool = False
     uncertainty: bool = False
     draws: int | None = Field(default=None, ge=2)
@@ -202,7 +203,6 @@ def _check_record_options(spec: CredibilitySpec) -> None:
             ("cross_validation", spec.cross_validation is not None),
             ("verification: false", not spec.verification),
             ("battery: false", not spec.battery),
-            ("cross_simulator: false", not spec.cross_simulator),
         )
         if value
     ]
@@ -312,6 +312,14 @@ def _run(spec: CredibilitySpec, ctx: RunContext) -> dict[str, Any]:
     from sbmlsim.credibility.declaration import DeclarationError
     from sbmlsim.credibility.report import print_summary, write_outputs
 
+    if spec.cross_simulator is not None:
+        message = (
+            "The field 'cross_simulator' of the kind credibility is deprecated and "
+            "ignored, it goes in the next release: the check cross_simulator of "
+            "the battery is retired, the comparison of engines is sbmlsim-compare's."
+        )
+        logger.warning(message)
+        warnings.warn(message, DeprecationWarning, stacklevel=2)
     _check_record_options(spec)
     project = _project(spec)
     extensions, hook = _declaration(project)
@@ -324,7 +332,6 @@ def _run(spec: CredibilitySpec, ctx: RunContext) -> dict[str, Any]:
                 spec.source_commit,
                 verification=spec.verification,
                 battery=spec.battery,
-                cross_simulator=spec.cross_simulator,
                 lock=ctx.out if spec.lock else None,
                 uncertainty=_propagation(spec),
                 variability=_variability(spec),

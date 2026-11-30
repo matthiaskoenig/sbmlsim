@@ -184,6 +184,50 @@ def test_a_baseline_of_pkpdsim_0_19() -> None:
     assert compare(baseline, current) == []
 
 
+def _with_check(data: dict, check: str, passed: bool | None) -> dict:
+    """Get a record with a check of the battery in every context, `None` without it."""
+    data = json.loads(json.dumps(data))
+    for context in data["contexts"]:
+        context["verification"] = [
+            r for r in context["verification"] if r["check"] != check
+        ]
+        if passed is not None:
+            context["verification"].append(
+                {
+                    "check": check,
+                    "factor": "numerical_code_verification",
+                    "n_points": 2,
+                    "max_difference": 1e-8,
+                    "at": "",
+                    "acceptance_changed": None,
+                    "passed": passed,
+                    "problems": [] if passed else ["differs"],
+                }
+            )
+    return data
+
+
+@pytest.mark.parametrize("passed", [True, False])
+def test_a_retired_check_is_no_regression(passed: bool) -> None:
+    """A check of the baseline which the newer record has not is retired (`cross_simulator`)."""
+    data = json.loads((DATA / "assessment-0.19.json").read_text(encoding="utf-8"))
+    before = CredibilityAssessment.from_dict(
+        _with_check(data, "cross_simulator", passed)
+    )
+    after = CredibilityAssessment.from_dict(_with_check(data, "cross_simulator", None))
+    baseline = scorecard({"credibility": before})
+    current = scorecard({"credibility": after})
+    assert set(baseline["verified"]) == {passed}
+    assert set(current["verified"]) == {True}
+    assert "cross_simulator" not in ",".join(current["failed_checks"])
+    assert compare(baseline, current) == []
+    # a check which is present in both and fails now is no retired one
+    failing = CredibilityAssessment.from_dict(_with_check(data, "rebuild", False))
+    if passed:
+        regressions = compare(baseline, scorecard({"credibility": failing}))
+        assert {r.what for r in regressions} == {"verified"}
+
+
 def test_the_pooling_of_an_extension() -> None:
     records = {"a": _assessment("a"), "b": _assessment("b", 2.0)}
     pooled = pool(records, ARMS, {"field": "health"})
