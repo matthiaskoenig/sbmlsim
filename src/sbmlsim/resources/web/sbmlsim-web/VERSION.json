@@ -1,9 +1,9 @@
 {
   "package": "sbmlsim-web",
-  "version": "0.7.7",
-  "integrity": "sha512-LzRhQFylK6vnLhgCuyXR2qKN4B1KDTjQ8dTLm5ObU3ole4bELpoNbu/sW/Y/s7Z24G7RYqdSsjD3Cqy0aAevAw==",
+  "version": "0.7.8",
+  "integrity": "sha512-cMcg7iP/E+Hren9O0adZkNhM8nhYq1qAqRkD8prnx8MZnxHOdBbDvwr4MO858UEvCToQGQ1niGui/IsUxmUGGQ==",
   "files": {
-    "sbmlsim-web.iife.js": "fbe888185da2d39cd9e35d22a6b6e0877002b43cb25af03b103ade6b394dde54",
+    "sbmlsim-web.iife.js": "8c8496811a010e3353b7f2f1cde3c5c4b82130e00d56379cfac57f0e976c3dca",
     "LICENSE": "f9a33e596f41cca4fe4ba32b876cd94044c9bf84a7302f41a1a5ac474f0729e8"
   }
 }
