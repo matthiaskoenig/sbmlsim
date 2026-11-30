@@ -2,14 +2,13 @@
 
 Every case is a test, so a failure names the case and the tests distribute
 over the workers of pytest-xdist. They are marked `testsuite` and deselected
-by default: they take longer than the rest of the tests together and they
-answer what libroadrunner supports, which a change to `sbmlsim` rarely moves.
+by default: they need the download of the suite and they answer what the
+engine core supports, which a change to `sbmlsim` rarely moves.
 `pytest -m testsuite` runs them and the release workflow does. A case is
 compared with
 `tests/data/testsuite_baseline.json`, which records the cases that do not
-pass: the suite is not fully green, libroadrunner does not support algebraic
-rules, delay equations or fast reactions, and a test which demanded a green
-suite could only be skipped.
+pass: the suite is not fully green, the engine core does not support fast
+reactions, and a test which demanded a green suite could only be skipped.
 
 The baseline fails in both directions. A case which passed and now fails is a
 regression. A case which is in the baseline and passes is a baseline which is
@@ -23,7 +22,7 @@ import pytest
 from sbmlsim.testsuite import SemanticSuite, run_case
 from sbmlsim.testsuite.cases import SUITE_COMMIT, SemanticCase
 
-#: the cases are the conformance of libroadrunner and not of a change, so they
+#: the cases are the conformance of the engine core and not of a change, so they
 #: are not part of a normal run: `pytest -m testsuite` runs them, and so does
 #: the release, see `.github/workflows/ci-cd.yml`
 pytestmark = pytest.mark.testsuite

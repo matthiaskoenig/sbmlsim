@@ -40,7 +40,7 @@ STATUS_DESCRIPTION: dict[CaseStatus, str] = {
     CaseStatus.NOT_READ: "the model could not be loaded, i.e. SBML which is not supported",
     CaseStatus.SIMULATION_ERROR: "the model was loaded and the integration failed",
     CaseStatus.MISSING_VARIABLE: "a compared variable was not produced by the simulation",
-    CaseStatus.REPEAT: "the results are right, a second simulation of the loaded model differs",
+    CaseStatus.REPEAT: "the results are right, a second simulation of the case differs",
     CaseStatus.NOT_CONVERTED: "the case could not be converted to SBML level 3 version 2",
 }
 
@@ -51,14 +51,15 @@ def versions() -> dict[str, str]:
     Returns:
         The packages which decide the results, by name.
     """
+    from importlib import metadata
+
     import libsbml
-    import roadrunner
 
     from sbmlsim import __version__
 
     return {
         "sbmlsim": __version__,
-        "libroadrunner": roadrunner.__version__.split(";")[0].strip(),
+        "sbmlsim-core": metadata.version("sbmlsim-core"),
         "libsbml": libsbml.getLibSBMLDottedVersion(),
     }
 

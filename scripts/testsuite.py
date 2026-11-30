@@ -20,7 +20,9 @@ uv run python scripts/testsuite.py submission --output dist
 
 `--commit latest` resolves the head of the branch `develop` of the suite
 instead of the pinned commit, e.g. to see what a newer commit changes before
-the scheduled pull request adopts it.
+the scheduled pull request adopts it. The cases run on the engine core of
+sbmlsim; `--engine` is deprecated, accepted for `core` with a warning and
+refused for another engine, whose comparison is sbmlsim-compare's.
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from pathlib import Path
 
 from sbmlsim import log
 from sbmlsim.console import console
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
+from sbmlsim.engine import COMPARE, Engine
 from sbmlsim.testsuite import SemanticSuite, run_suite
 from sbmlsim.testsuite.cases import SUITE_BRANCH, SUITE_COMMIT
 from sbmlsim.testsuite.report import TestSuiteReport
@@ -64,17 +66,13 @@ def load(commit: str) -> SemanticSuite:
     return SemanticSuite.load(resolve_commit(commit))
 
 
-def run(
-    suite: SemanticSuite,
-    workers: int | None = None,
-    engine: Engine = DEFAULT_ENGINE,
-) -> list[CaseResult]:
+def run(suite: SemanticSuite, workers: int | None = None) -> list[CaseResult]:
     """Run every timecourse case of the suite and report the outcome."""
     console.print(
         f"Running the SBML Test Suite '{suite.commit}' from {suite.path} "
-        f"with the engine '{engine.value}'"
+        f"on the engine core"
     )
-    results = run_suite(suite, workers=workers, engine=engine)
+    results = run_suite(suite, workers=workers)
     counts = Counter(r.status for r in results)
     n = len(results)
     console.print(f"[bold]{counts[CaseStatus.PASS]}/{n} cases pass[/bold]")
@@ -83,18 +81,14 @@ def run(
     return results
 
 
-def write_baseline(
-    results: list[CaseResult],
-    suite: SemanticSuite,
-    engine: Engine = DEFAULT_ENGINE,
-) -> Path:
+def write_baseline(results: list[CaseResult], suite: SemanticSuite) -> Path:
     """Write the expected outcomes the tests compare a run with."""
     failures = {r.cid: r.status.value for r in results if not r.passed}
     BASELINE_PATH.write_text(
         json.dumps(
             {
                 "suite_commit": suite.commit,
-                "engine": engine.value,
+                "engine": Engine.CORE.value,
                 "n_cases": len(results),
                 "n_passed": len(results) - len(failures),
                 "expected_failures": failures,
@@ -142,13 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "-e",
         "--engine",
-        type=Engine,
-        choices=list(Engine),
-        default=DEFAULT_ENGINE,
-        help=(
-            f"engine the cases are simulated with, the default engine "
-            f"'{DEFAULT_ENGINE.value}' by default; roadrunner is the reference"
-        ),
+        help="deprecated: the cases run on the engine core, which this may name",
     )
     parser.add_argument(
         "-w",
@@ -158,6 +146,16 @@ def main(argv: list[str] | None = None) -> int:
         help="processes the cases run in, the available cores by default",
     )
     options = parser.parse_args(argv)
+    if options.engine is not None:
+        if options.engine != Engine.CORE.value:
+            parser.error(
+                f"--engine {options.engine}: the cases run on the engine core of "
+                f"sbmlsim; the comparison of engines is {COMPARE}."
+            )
+        console.print(
+            "[yellow]--engine is deprecated and goes in the next release: the "
+            "cases run on the engine core.[/yellow]"
+        )
     log.enable_rich_logging()
 
     suite = load(options.commit)
@@ -168,16 +166,14 @@ def main(argv: list[str] | None = None) -> int:
     if options.command == "submission":
         # the submission needs the results of every case and not their outcome,
         # so it simulates in one pass of its own
-        write_submission(
-            suite, options.output, workers=options.workers, engine=options.engine
-        )
+        write_submission(suite, options.output, workers=options.workers)
         return 0
 
-    results = run(suite, workers=options.workers, engine=options.engine)
+    results = run(suite, workers=options.workers)
     if options.command == "report":
         TestSuiteReport(results, suite_commit=suite.commit).create(options.output)
     elif options.command == "baseline":
-        write_baseline(results, suite, options.engine)
+        write_baseline(results, suite)
     return 0
 
 
