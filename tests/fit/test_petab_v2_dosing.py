@@ -63,7 +63,7 @@ def _plan(simulation: Simulation) -> Plan:
 @functools.cache
 def _hctz() -> SBMLModel:
     """Get the HCTZ model, which the protocol changes."""
-    return load_model(HCTZ_SBML, "roadrunner")
+    return load_model(HCTZ_SBML)
 
 
 def _periods_of(simulation: Simulation) -> tuple[petab_v2.Problem, list]:

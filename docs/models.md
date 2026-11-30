@@ -25,7 +25,7 @@ RoadrunnerSBMLModel
 Hydrochlorothiazide (HCTZ) body model
 ```
 
-The model of the default engine is a `CoreSBMLModel`; a simulator of roadrunner gives a `RoadrunnerSBMLModel`, whose `r` is its `roadrunner.RoadRunner` instance, for anything `sbmlsim` does not cover. You can also create one directly with `RoadrunnerSBMLModel(source=HCTZ_SBML)` and pass it to the simulator, which loads it in its own engine. A hierarchical model (SBML `comp`) is flattened when it is loaded.
+The model of the default engine is a `CoreSBMLModel`; a simulator of roadrunner gives a `RoadrunnerSBMLModel`, whose `r` is its `roadrunner.RoadRunner` instance, for anything `sbmlsim` does not cover. `load_model(source)` of `sbmlsim.model.model_sbml` loads a model without a simulator, in the engine core unless it names another engine, and `Project.load_model(variant)` loads a variant of a [project](project.md) in the engine core with the integrator settings of the project; a simulator loads a model of another engine again in its own engine. A hierarchical model (SBML `comp`) is flattened when it is loaded.
 
 `sbmlsim.resources` ships four models, which the documentation, the examples and the tests use:
 

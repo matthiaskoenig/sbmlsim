@@ -12,7 +12,7 @@ import numpy as np
 from sbmlsim import Q
 from sbmlsim.data import Data
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.model import AbstractModel, RoadrunnerSBMLModel
+from sbmlsim.model import AbstractModel
 from sbmlsim.plot import Axis, Figure
 from sbmlsim.resources import DEMO_SBML
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation, sampling
@@ -34,7 +34,7 @@ class DemoExperiment(SimulationExperiment):
     @override
     def models(self) -> dict[str, AbstractModel | Path]:
         """Define models."""
-        return {"model": RoadrunnerSBMLModel(source=DEMO_SBML)}
+        return {"model": AbstractModel(source=DEMO_SBML)}
 
     @override
     def simulations(self) -> dict[str, Simulation | Scan]:

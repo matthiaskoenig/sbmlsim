@@ -50,6 +50,7 @@ import re
 import shutil
 import subprocess
 import sys
+import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -87,6 +88,7 @@ if TYPE_CHECKING:
     from sbmlsim.experiment.draws import UncertaintySettings
     from sbmlsim.fit.cli import FitDefinition
     from sbmlsim.fit.records import AdoptedRecords
+    from sbmlsim.model.model_core import CoreSBMLModel
     from sbmlsim.model.tolerances import AbsoluteTolerance
     from sbmlsim.panel_sbml import ModelPanels
     from sbmlsim.plot.plotting import FigureSettings
@@ -1366,14 +1368,47 @@ class Project(BaseModel):
             return next(iter(self.variants.values()))
         return _named("model variant", self.variants, variant)
 
+    def load_model(self, variant: str | None = None) -> CoreSBMLModel:
+        """Load a variant of the model in the engine core with the settings of the project.
+
+        The model gets the settings of the integrator of the simulator of the
+        project (`SimulatorSettings.integrator_settings`), as the experiments
+        of the project simulate it: the loader of the tests of a model, whose
+        values are read with `loaded_value` and which a `Simulator` of the
+        engine core simulates as it is.
+
+        Args:
+            variant: the name of the variant, the first variant without.
+
+        Returns:
+            The model of the engine core.
+
+        Raises:
+            ValueError: if the project has no model variants.
+            KeyError: for an unknown variant.
+            UnsupportedModelError: for a model the engine core does not
+                simulate.
+        """
+        from sbmlsim.model.model_core import CoreSBMLModel
+        from sbmlsim.model.model_sbml import load_model
+
+        model = load_model(self.variant_path(variant), Engine.CORE)
+        if not isinstance(model, CoreSBMLModel):  # pragma: no cover
+            raise TypeError("the engine core loads a model of the engine core")
+        model.set_integrator_settings(**self.simulator.integrator_settings())
+        return model
+
     def load_roadrunner(self, variant: str | None = None) -> roadrunner.RoadRunner:
         """Load a variant of the model in roadrunner at the level of the project.
+
+        Deprecated: `load_model` loads the model in the engine core, which
+        simulates every model of sbmlsim; this method goes in the next
+        release.
 
         The model is compiled with LLJIT at `SimulatorSettings.jit_optimization`
         (`sbmlsim.model.model_roadrunner.load_roadrunner`), as the experiments
         of the project load it, and not with roadrunner's default MCJIT, which
-        compiles a model with large initial assignments much slower: the
-        loader of the tests of a model.
+        compiles a model with large initial assignments much slower.
 
         Args:
             variant: the name of the variant, the first variant without.
@@ -1385,6 +1420,12 @@ class Project(BaseModel):
             ValueError: if the project has no model variants.
             KeyError: for an unknown variant.
         """
+        warnings.warn(
+            "Project.load_roadrunner is deprecated and goes in the next release: "
+            "Project.load_model loads the model in the engine core.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         from sbmlsim.model import model_roadrunner
 
         return model_roadrunner.load_roadrunner(
