@@ -1,0 +1,252 @@
+{
+ "source": {
+  "repository": "matthiaskoenig/sbmlsim-compare",
+  "commit": "6e6aee6132732437fa03bca90c393022a7957262",
+  "record": "records/before-switch/sbmlsim/scales.json",
+  "sha256": "1c9d1936e4b6398b42be897ae446295407118b55fefd99aba7599c76973ec4a0",
+  "recorded_at": "721f32dc2f7c5955109233063f3d182f5911def7",
+  "versions": {
+   "sbmlsim": "0.59.0",
+   "sbmlsim-core": "0.49.0",
+   "libroadrunner": "2.12.0.dev714",
+   "python-copasi": "4.48.311",
+   "sbmlutils": "0.19.1",
+   "numpy": "2.5.4",
+   "python": "3.14.10",
+   "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39"
+  },
+  "after": "typical_scales on the engine core: the same states, every scale within the agreement of the integrators (docs/benchmarks.md of sbmlsim)",
+  "rule": "After the switch the result of the engine core equals the reference of the core of this record (`core`, taken with the same sbmlsim-core in the same environment) within the native rule of sbmlsim (the same double where the C library is glibc, 1e-7 relative elsewhere) as long as sbmlsim-core is unchanged; otherwise every value lies within max(2 x the recorded difference of roadrunner and the core of that value, 2.7e-7 x the largest magnitude of its quantity in roadrunner, the criterion of docs/benchmarks.md of sbmlsim at atol 1e-12 and rtol 1e-10) of the value of roadrunner. A value beyond is a finding, never a new record."
+ },
+ "data": {
+  "settings": {
+   "roadrunner": {
+    "absolute_tolerance": {
+     "__repr__": "AbsoluteTolerance(amount=1e-10, concentration=1e-10, other=1e-10, ids=(), relative=None, scales=())"
+    },
+    "relative_tolerance": 1e-10
+   },
+   "default": {
+    "absolute_tolerance": {
+     "__repr__": "AbsoluteTolerance(amount=1e-10, concentration=1e-10, other=1e-10, ids=(), relative=None, scales=())"
+    },
+    "relative_tolerance": 1e-10
+   }
+  },
+  "repressilator": {
+   "simulation": {
+    "end": 100.0,
+    "preinit_changes": {}
+   },
+   "scales": {
+    "roadrunner": {
+     "PX": 774.6191439257026,
+     "PY": 1336.7277945469903,
+     "PZ": 1023.6996749556715,
+     "X": 21.654707199190483,
+     "Y": 31.21491898630361,
+     "Z": 14.440717864788583
+    },
+    "default": {
+     "PX": 774.6191441769014,
+     "PY": 1336.727788506121,
+     "PZ": 1023.6996729287505,
+     "X": 21.654707202807217,
+     "Y": 31.214918987967014,
+     "Z": 14.440717837252826
+    }
+   }
+  },
+  "demo": {
+   "simulation": {
+    "end": 100.0,
+    "preinit_changes": {}
+   },
+   "scales": {
+    "roadrunner": {},
+    "default": {}
+   }
+  },
+  "midazolam": {
+   "simulation": {
+    "end": 1440.0,
+    "preinit_changes": {
+     "PODOSE_mid": 10.0
+    }
+   },
+   "scales": {
+    "roadrunner": {
+     "PODOSE_mid": 10.0,
+     "GUTDOSE_mid": 3.6787308119757554,
+     "Cgu_blood_mid": 7.851028255201106e-06,
+     "Cki_blood_mid": 8.624631982774564e-07,
+     "Cli_blood_mid": 5.267040444687747e-06,
+     "Clu_blood_mid": 1.4897216895782752e-06,
+     "Cpa_blood_mid": 1.954403385730242e-06,
+     "Csp_blood_mid": 5.095427489501456e-07,
+     "Cre_blood_mid": 0.00015520396431913209,
+     "Car_mid": 0.00019157794260971043,
+     "Cve_mid": 0.00038316139149846665,
+     "Clu_mid": 7.299407928240245e-05,
+     "Cpa_mid": 9.5762137520571e-05,
+     "Csp_mid": 2.496774474194519e-05,
+     "Cre_mid": 0.006511531589388401,
+     "Cgu_blood_mid1oh": 2.113169950364985e-06,
+     "Cki_blood_mid1oh": 1.1656223382714512e-07,
+     "Cli_blood_mid1oh": 5.04382171977336e-06,
+     "Clu_blood_mid1oh": 9.392599804249846e-07,
+     "Cpa_blood_mid1oh": 1.2329693843805586e-06,
+     "Csp_blood_mid1oh": 3.212781779956164e-07,
+     "Cre_blood_mid1oh": 9.859351988411771e-05,
+     "Car_mid1oh": 0.00012078979477432074,
+     "Cve_mid1oh": 0.00024157977563638665,
+     "Clu_mid1oh": 4.602311533053403e-05,
+     "Cpa_mid1oh": 6.04148582176192e-05,
+     "Csp_mid1oh": 1.574249344148888e-05,
+     "Cre_mid1oh": 0.0042250578540405,
+     "Aurine_mid1oh": 0.03062756578161277,
+     "LI__mid": 0.00024560296270580357,
+     "LI__mid1oh": 0.00025939339145557674,
+     "GU__mid": 0.00038469614021085645,
+     "GU__mid1oh": 0.0001035452880389588
+    },
+    "default": {
+     "PODOSE_mid": 10.0,
+     "GUTDOSE_mid": 3.6787559313701337,
+     "Cgu_blood_mid": 7.850951706562371e-06,
+     "Cki_blood_mid": 8.624593675460287e-07,
+     "Cli_blood_mid": 5.267049420193783e-06,
+     "Clu_blood_mid": 1.48971844802945e-06,
+     "Cpa_blood_mid": 1.9544076466719282e-06,
+     "Csp_blood_mid": 5.095451112674598e-07,
+     "Cre_blood_mid": 0.00015520421916965507,
+     "Car_mid": 0.0001915771017416468,
+     "Cve_mid": 0.0003831608903591057,
+     "Clu_mid": 7.299446286323853e-05,
+     "Cpa_mid": 9.576157377971449e-05,
+     "Csp_mid": 2.4967810500559344e-05,
+     "Cre_mid": 0.006511534178132086,
+     "Cgu_blood_mid1oh": 2.113170023707799e-06,
+     "Cki_blood_mid1oh": 1.1656224441439899e-07,
+     "Cli_blood_mid1oh": 5.043830613070927e-06,
+     "Clu_blood_mid1oh": 9.392618374515108e-07,
+     "Cpa_blood_mid1oh": 1.2329644825438434e-06,
+     "Csp_blood_mid1oh": 3.212770179875859e-07,
+     "Cre_blood_mid1oh": 9.859354917223306e-05,
+     "Car_mid1oh": 0.00012078980689695087,
+     "Cve_mid1oh": 0.00024158043098809789,
+     "Clu_mid1oh": 4.602297512497708e-05,
+     "Cpa_mid1oh": 6.041482381666566e-05,
+     "Csp_mid1oh": 1.5742424106687045e-05,
+     "Cre_mid1oh": 0.004225045230844073,
+     "Aurine_mid1oh": 0.030627565791800825,
+     "LI__mid": 0.00024560300417179957,
+     "LI__mid1oh": 0.0002593922971784922,
+     "GU__mid": 0.0003846998862831086,
+     "GU__mid1oh": 0.0001035451969231448
+    }
+   }
+  },
+  "hctz": {
+   "simulation": {
+    "end": 1440.0,
+    "preinit_changes": {
+     "PODOSE_hctz": 25.0
+    }
+   },
+   "scales": {
+    "roadrunner": {
+     "ECF": 13.612500000000002,
+     "Vloop": 0.6806250000000001,
+     "Vurine": 3.1360136771842555,
+     "PODOSE_hctz": 25.0,
+     "GU__POSTOMACH_hctz": 24.93012792292048,
+     "na": 1905.7500000000005,
+     "na_loop": 97.86704035409979,
+     "na_urine": 214.22193618675152,
+     "cl": 1388.9304764449828,
+     "cl_loop": 69.42375000000001,
+     "cl_urine": 573.1125328989509,
+     "Cki_plasma_hctz": 1.2377115736899608e-06,
+     "Cli_plasma_hctz": 8.748337422760366e-06,
+     "Clu_plasma_hctz": 2.5253134763484536e-06,
+     "Cgu_plasma_hctz": 7.413045997191114e-06,
+     "Cre_plasma_hctz": 0.00027796714925058076,
+     "Car_hctz": 0.0006627616578847325,
+     "Cve_hctz": 0.0013255637250748037,
+     "Cpo_hctz": 1.6628513307632802e-05,
+     "Chv_hctz": 1.597938570378707e-05,
+     "Cli_hctz": 0.0008731474489543046,
+     "Clu_hctz": 0.0002524137413886999,
+     "Cre_hctz": 0.015936787007399405,
+     "Aurine_hctz": 0.047247533049631286,
+     "Afeces_hctz": 0.032562281699844584,
+     "Cgu_hctz": 0.014590565721465264
+    },
+    "default": {
+     "ECF": 13.612500000000002,
+     "Vloop": 0.6806250000000001,
+     "Vurine": 3.136013677185754,
+     "PODOSE_hctz": 25.0,
+     "GU__POSTOMACH_hctz": 24.930127944732046,
+     "na": 1905.7500000000005,
+     "na_loop": 97.86704290858819,
+     "na_urine": 214.22193618692276,
+     "cl": 1388.9304764253513,
+     "cl_loop": 69.42375000000001,
+     "cl_urine": 573.1125328992184,
+     "Cki_plasma_hctz": 1.2377104659329e-06,
+     "Cli_plasma_hctz": 8.74834370688246e-06,
+     "Clu_plasma_hctz": 2.5253117387895933e-06,
+     "Cgu_plasma_hctz": 7.413040754943955e-06,
+     "Cre_plasma_hctz": 0.00027796727874036315,
+     "Car_hctz": 0.0006627610660453368,
+     "Cve_hctz": 0.0013255629228037767,
+     "Cpo_hctz": 1.6628501177793054e-05,
+     "Chv_hctz": 1.5979396884693025e-05,
+     "Cli_hctz": 0.0008731473665659651,
+     "Clu_hctz": 0.0002524139730741462,
+     "Cre_hctz": 0.015936792057013045,
+     "Aurine_hctz": 0.047247533049633465,
+     "Afeces_hctz": 0.03256228169984738,
+     "Cgu_hctz": 0.014590570880644825
+    }
+   }
+  },
+  "test_scales.DRUG": {
+   "simulation": "tests/simulator/test_scales.py: the dose, the dose and its scan, no dose",
+   "scales": {
+    "roadrunner": {
+     "dose": {
+      "glc": 10.0,
+      "drug": 2e-06,
+      "gone": 1.9866668352964383e-06
+     },
+     "dose_and_scan": {
+      "glc": 10.0,
+      "drug": 6e-06,
+      "gone": 5.959660691917105e-06
+     },
+     "no_dose": {
+      "glc": 10.0
+     }
+    },
+    "default": {
+     "dose": {
+      "glc": 10.0,
+      "drug": 2e-06,
+      "gone": 1.986639345348072e-06
+     },
+     "dose_and_scan": {
+      "glc": 10.0,
+      "drug": 6e-06,
+      "gone": 5.959658005032555e-06
+     },
+     "no_dose": {
+      "glc": 10.0
+     }
+    }
+   }
+  }
+ }
+}
