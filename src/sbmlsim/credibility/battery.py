@@ -339,7 +339,8 @@ class BatterySettings:
         given = (cross_simulator, engines, compile_timeout)
         for name, value in zip(RETIRED_SETTINGS, given, strict=True):
             if value is not None:
-                retired_option(name, "BatterySettings")
+                # the caller of the generated `__init__`
+                retired_option(name, "BatterySettings", stacklevel=4)
         for name in (
             "horizon",
             "relative_tolerance",
@@ -413,7 +414,7 @@ class BatteryCase:
     def __post_init__(self, cross_simulator: bool | None) -> None:
         """Warn of the field of the retired check `cross_simulator`."""
         if cross_simulator is not None:
-            retired_option("cross_simulator", "BatteryCase")
+            retired_option("cross_simulator", "BatteryCase", stacklevel=4)
 
 
 @dataclass(frozen=True, kw_only=True)
