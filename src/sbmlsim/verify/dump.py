@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 import numpy as np
 
-from sbmlsim.engine import Engine
+from sbmlsim.engine import COMPARE, Engine
 from sbmlsim.verify.common import UsageError, load_project_of, report
 
 if TYPE_CHECKING:
@@ -47,10 +47,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-#: where the engines of sbmlsim are compared, which a dump names when it is
-#: asked for another engine
-COMPARE: str = "sbmlsim-compare (https://github.com/matthiaskoenig/sbmlsim-compare)"
 
 #: dimensions along which the simulations of a task are compared: the time of a
 #: grid and the points of a ragged timecourse
