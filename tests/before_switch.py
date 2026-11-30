@@ -1,11 +1,12 @@
 """The records of roadrunner before the switch to the engine core, and their rule.
 
-Five helpers of sbmlsim computed their results on roadrunner up to sbmlsim
+Six helpers of sbmlsim computed their results on roadrunner up to sbmlsim
 0.59 and compute them on the engine core since: the loading of a model
 (`load_model`, `Project.load_model`), the table of the parameters of a
 sensitivity analysis (`parameters_from_sbml`), the typical scales of the
 states (`typical_scales`), the tolerances of the panel bundles
-(`sbmlsim.serve.export`) and the dumps of `verify`. Their results on roadrunner
+(`sbmlsim.serve.export`), the dumps of `verify` and the battery of the
+credibility (`sbmlsim.credibility.battery`). Their results on roadrunner
 were recorded before the switch, each next to the same computation on the
 engine core in the same environment (the reference of the core, `core`), in
 the records of sbmlsim-compare; `tests/data/before_switch` holds the extracts
