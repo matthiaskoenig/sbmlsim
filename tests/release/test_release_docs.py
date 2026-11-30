@@ -681,7 +681,7 @@ def test_the_credibility_page_shows_the_battery(
     assert "| Check | Factor | Cases | Largest deviation | Result |" in battery
     assert "| steady state | `numerical_code_verification` | 4 | 1e-09 | " in battery
     assert "failed: broken |" in battery
-    assert "not applicable: The check cross_simulator. |" in battery
+    assert "not applicable: The check plausibility. |" in battery
 
 
 def test_the_credibility_page_escapes_a_table_cell(

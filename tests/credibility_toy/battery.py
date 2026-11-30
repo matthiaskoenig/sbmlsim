@@ -1,9 +1,9 @@
 """The battery hook of the toy credibility package: a dose of A.
 
 The battery simulates the toy model from no A, at its steady state, with a dose
-of A at 0, which the second engines repeat, and a late dose, which they do
-not; the check `decay` of the hook checks that every dose decays, and its
-section `doses` records the amount at the end of every case.
+of A at 0 and a late dose; the check `decay` of the hook checks that every
+dose decays, and its section `doses` records the amount at the end of every
+case.
 """
 
 import html
@@ -37,18 +37,14 @@ class DecayBattery(BatteryHook):
         "decay",
         "non_negativity",
         "steady_state",
-        "cross_simulator",
         "plausibility",
         "rebuild",
     )
 
     @override
     def settings(self) -> BatterySettings:
-        # the model starts at its steady state without A; COPASI is the second
-        # engine whether AMICI is installed or not
-        return BatterySettings(
-            horizon=60.0, steps=60, steady_state=True, engines=("copasi",)
-        )
+        # the model starts at its steady state without A
+        return BatterySettings(horizon=60.0, steps=60, steady_state=True)
 
     @override
     def read(self, variant: str, path: Path) -> object:
@@ -71,10 +67,7 @@ class DecayBattery(BatteryHook):
         return (
             BatteryCase(name="dose", changes={0.0: {"A": 1.0}}, added=frozenset({"A"})),
             BatteryCase(
-                name="late dose",
-                changes={30.0: {"A": 0.5}},
-                added=frozenset({"A"}),
-                cross_simulator=False,
+                name="late dose", changes={30.0: {"A": 0.5}}, added=frozenset({"A"})
             ),
         )
 

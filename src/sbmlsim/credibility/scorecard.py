@@ -271,7 +271,12 @@ def compare(
     share `tolerance`, an AFE by `tolerance` further from 1) and what every
     extension finds in its own columns (`EvidenceExtension.regressions`). A
     value which is no longer evaluable is worse, a new context or rule is
-    none. The scorecards are compared by the names of their columns.
+    none. The checks of the verification are compared through `verified`,
+    which the checks of the current record decide, so a check of the baseline
+    which the current record has not is retired and no regression, e.g.
+    `cross_simulator` since sbmlsim 0.60
+    (`sbmlsim.credibility.verification.RETIRED_CHECKS`). The scorecards are
+    compared by the names of their columns.
 
     Args:
         baseline: a scorecard, see `scorecard`, e.g. read from its TSV.

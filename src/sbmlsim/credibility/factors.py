@@ -10,6 +10,12 @@ solver error, use error) are assessed when an assessment is verified, see
 for a context of use with a statement of its own
 (`sbmlsim.credibility.extensions.ContextContribution.factors`), which
 `combine_factor` combines with the statement of the core.
+
+The platform statement of the numerical code verification cites the result of
+the engine core on the SBML Test Suite (`TESTSUITE_PASSED` of
+`TESTSUITE_CASES`) and the agreement report of the model in sbmlsim-compare
+(`sbmlsim.engine.COMPARE`), which compares the engine core with other
+simulators since the battery no longer has a check of a second simulator.
 """
 
 from __future__ import annotations
@@ -19,10 +25,26 @@ from dataclasses import dataclass
 from enum import StrEnum, unique
 from typing import TYPE_CHECKING, Final, TypedDict
 
+from sbmlsim.engine import COMPARE
+
 if TYPE_CHECKING:
     from sbmlsim.credibility.extensions import FactorStatement
 
-__all__ = ["FACTORS", "Factor", "FactorRecord", "FactorStatus", "combine_factor"]
+__all__ = [
+    "FACTORS",
+    "TESTSUITE_CASES",
+    "TESTSUITE_PASSED",
+    "Factor",
+    "FactorRecord",
+    "FactorStatus",
+    "combine_factor",
+]
+
+#: the timecourse cases of the SBML Test Suite at its pinned commit which the
+#: engine core passes and their number (`docs/testsuite.md`), the baseline
+#: `tests/data/testsuite_baseline.json`, which the tests compare them with
+TESTSUITE_PASSED: Final = 1754
+TESTSUITE_CASES: Final = 1789
 
 
 @unique
@@ -91,7 +113,14 @@ FACTORS: Final[tuple[Factor, ...]] = (
         id="numerical_code_verification",
         name="Numerical code verification",
         status=FactorStatus.PLATFORM,
-        statement="sbmlsim runs the SBML Test Suite and the PEtab test suite.",
+        statement=(
+            f"sbmlsim simulates with its engine sbmlsim-core, which passes "
+            f"{TESTSUITE_PASSED} of the {TESTSUITE_CASES} timecourse cases of the "
+            f"SBML Test Suite (the others have a fast reaction, which it does not "
+            f"simulate), and runs the PEtab test suite; the agreement of the "
+            f"simulations of the model with other simulators is its agreement "
+            f"report of {COMPARE}."
+        ),
     ),
     Factor(
         id="discretization_error",

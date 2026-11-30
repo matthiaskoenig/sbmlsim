@@ -4,9 +4,9 @@ The verification of the predictions (`sbmlsim.credibility.verification`) asks
 whether the numbers a context of use is decided on are the solution of the
 model. The battery asks whether the model itself is sound, independent of any
 data: every variant of the project (`sbmlsim.project.Project.variants`) is
-simulated with roadrunner from its initial state, without a change and with
-the cases of the battery hook of the project, and the results are checked
-against what every model must fulfil (`BATTERY_CHECKS`):
+simulated with the engine core (sbmlsim-core) from its initial state, without
+a change and with the cases of the battery hook of the project, and the
+results are checked against what every model must fulfil (`BATTERY_CHECKS`):
 
 - `non_negativity`: no species becomes negative beyond the floor of the
   integrator in any simulation.
@@ -17,18 +17,6 @@ against what every model must fulfil (`BATTERY_CHECKS`):
   check runs only when the settings say the model starts at its steady state
   (`BatterySettings.steady_state`, off by default) and is not applicable
   otherwise.
-- `cross_simulator`: a second engine of sbmlsim (`BatterySettings.engines`,
-  AMICI, COPASI and sbmlsim-core, each one which is installed) gives the
-  results of roadrunner without a change and with every case of the hook which
-  it repeats (`BatteryCase.cross_simulator`), within `LIMIT`; both run through
-  `sbmlsim.simulator.Simulator` on the same simulation, roadrunner compiled
-  at `O0`. What an engine does not simulate as roadrunner
-  (`sbmlsim.engine.UnsupportedModelError`, e.g. an algebraic rule in COPASI)
-  is no failure: the statement names it as not compared, and a check which
-  compared nothing is not applicable. AMICI compiles a variant in a worker of
-  a pool of its own (`sbmlsim.parallel.start_pool`) which is stopped after
-  `BatterySettings.compile_timeout`, so a compilation which takes too long
-  is not compared either.
 - `plausibility`: the initial state has finite values and positive
   compartments, and no value of an adopted fit lies at a bound of its fit
   (`BatterySettings.bound_margin`).
@@ -36,6 +24,15 @@ against what every model must fulfil (`BATTERY_CHECKS`):
   (`sbmlsim.project.Project.create_models` into a temporary directory),
   equal to the package but for the dates of the model history
   (`sbmlsim.project.Project.changed_outputs`).
+
+The check `cross_simulator`, which compared the results of roadrunner with
+the ones of the other engines of sbmlsim, is retired since the battery runs on
+the engine core (sbmlsim 0.60, `sbmlsim.credibility.verification.RETIRED_CHECKS`):
+the settings `cross_simulator`, `engines` and `compile_timeout` of
+`BatterySettings`, the field `cross_simulator` of `BatteryCase`, the option
+`cross_simulator` of `run_battery` and the id in `BatteryHook.order` are
+accepted for one release with a `DeprecationWarning` and ignored. The
+comparison of the engines is sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
 
 A domain adds its simulations and checks with a `BatteryHook`, which the
 project registers (`sbmlsim.project.CredibilitySettings.battery`): what it
@@ -50,8 +47,8 @@ data in the record of the battery (`Battery.sections`) which the report shows
 the ones of the hook (`BatteryHook.settings`), else the defaults, with the
 settings of the project over them
 (`sbmlsim.project.CredibilitySettings.battery_settings`, see
-`battery_settings_of`), so a project without a hook sets its engines, its
-horizon or its tolerances as well. A check without what it needs is not
+`battery_settings_of`), so a project without a hook sets its horizon or its
+tolerances as well. A check without what it needs is not
 applicable and assesses nothing. A hook also says which generic check does
 not apply to which variant (`BatteryHook.not_applicable`, e.g. no steady
 state for a model of another kind than the others): the check runs on the
@@ -68,8 +65,9 @@ import logging
 import math
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+import warnings
+from collections.abc import Mapping, Sequence
+from dataclasses import InitVar, dataclass
 from enum import StrEnum, unique
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
@@ -78,32 +76,30 @@ import numpy as np
 
 from sbmlsim.credibility.verification import (
     BATTERY_CHECKS,
-    CROSS_SIMULATOR,
-    LIMIT,
     LISTED_ISSUES,
     NON_NEGATIVITY,
     PLAUSIBILITY,
     REBUILD,
+    RETIRED_CHECKS,
     SCALE_FLOOR,
     STEADY_STATE,
     Check,
     check_of,
+    retired_option,
 )
-from sbmlsim.engine import UnsupportedModelError
-from sbmlsim.model.model_roadrunner import reset_all
 
 if TYPE_CHECKING:
     import libsbml
     import pandas as pd
-    import roadrunner
 
+    from sbmlsim.model import SBMLModel
     from sbmlsim.project import Project
     from sbmlsim.simulation import Simulation
+    from sbmlsim.simulator import Simulator
 
 __all__ = [
     "ABSOLUTE_TOLERANCE",
     "BOUND_MARGIN",
-    "COMPILE_TIMEOUT",
     "HORIZON",
     "RELATIVE_TOLERANCE",
     "STEADY_LIMIT",
@@ -118,7 +114,6 @@ __all__ = [
     "BatteryRun",
     "BatterySettings",
     "BatteryStatus",
-    "CompileTimeout",
     "accumulating_states",
     "battery_settings",
     "battery_settings_of",
@@ -126,7 +121,6 @@ __all__ = [
     "not_applicable_result",
     "read_build",
     "run_battery",
-    "with_deadline",
 ]
 
 logger = logging.getLogger(__name__)
@@ -145,19 +139,10 @@ STEADY_LIMIT: Final = 1e-6
 #: the share of the range of a bound (in the scale of the fit) within which a
 #: fitted value lies at the bound
 BOUND_MARGIN: Final = 1e-3
-#: the longest compilation of a variant by AMICI (s), see `BatterySettings`
-COMPILE_TIMEOUT: Final = 900.0
 
-#: the second engines of the check `cross_simulator`, by their name
-_ENGINE_LABELS: Final = {"amici": "AMICI", "copasi": "COPASI", "core": "sbmlsim-core"}
-
-#: the extra of sbmlsim which installs a second engine, `None` for the engine
-#: core, whose bindings are no extra (`sbmlsim.engine.import_core`)
-_ENGINE_EXTRAS: Final[dict[str, str | None]] = {
-    "amici": "amici",
-    "copasi": "copasi",
-    "core": None,
-}
+#: the settings of the retired check `cross_simulator`, accepted for one release
+#: and ignored, see `BatterySettings`
+RETIRED_SETTINGS: Final = ("cross_simulator", "engines", "compile_timeout")
 
 
 @unique
@@ -322,13 +307,10 @@ class BatterySettings:
         steady_state: whether the model starts at its steady state, so the
             check `steady_state` runs; it is not applicable without, e.g. for
             a decay or an oscillator.
-        cross_simulator: run the check `cross_simulator`.
-        engines: the second engines of the check `cross_simulator`, each one
-            which is installed is compared with roadrunner; AMICI and COPASI
-            come with an extra of sbmlsim, sbmlsim-core with the bindings
-            of sbmlsim-core (`_ENGINE_EXTRAS`).
-        compile_timeout: the longest compilation of a variant by AMICI (s);
-            a variant which takes longer is not compared with AMICI.
+        cross_simulator: deprecated and ignored, the settings of the retired
+            check `cross_simulator` (`RETIRED_SETTINGS`), no attributes.
+        engines: deprecated and ignored, see `cross_simulator`.
+        compile_timeout: deprecated and ignored, see `cross_simulator`.
     """
 
     horizon: float = HORIZON
@@ -338,25 +320,32 @@ class BatterySettings:
     steady_limit: float = STEADY_LIMIT
     bound_margin: float = BOUND_MARGIN
     steady_state: bool = False
-    cross_simulator: bool = True
-    engines: tuple[str, ...] = ("amici", "copasi", "core")
-    compile_timeout: float = COMPILE_TIMEOUT
+    cross_simulator: InitVar[bool | None] = None
+    engines: InitVar[Sequence[str] | None] = None
+    compile_timeout: InitVar[float | None] = None
 
-    def __post_init__(self) -> None:
-        """Check the settings, the engines as a tuple.
+    def __post_init__(
+        self,
+        cross_simulator: bool | None,
+        engines: Sequence[str] | None,
+        compile_timeout: float | None,
+    ) -> None:
+        """Check the settings, warn of the settings of the retired check.
 
         Raises:
-            ValueError: for a horizon, a tolerance, a limit or a timeout which
-                is not positive, fewer than one step and an unknown engine.
+            ValueError: for a horizon, a tolerance or a limit which is not
+                positive and fewer than one step.
         """
-        object.__setattr__(self, "engines", tuple(self.engines))
+        given = (cross_simulator, engines, compile_timeout)
+        for name, value in zip(RETIRED_SETTINGS, given, strict=True):
+            if value is not None:
+                retired_option(name, "BatterySettings")
         for name in (
             "horizon",
             "relative_tolerance",
             "absolute_tolerance",
             "steady_limit",
             "bound_margin",
-            "compile_timeout",
         ):
             if not getattr(self, name) > 0:
                 raise ValueError(
@@ -364,12 +353,6 @@ class BatterySettings:
                 )
         if self.steps < 1:
             raise ValueError(f"The battery needs a step, not {self.steps}.")
-        unknown = [e for e in self.engines if e not in _ENGINE_LABELS]
-        if unknown:
-            raise ValueError(
-                f"The second engines of the battery are of {sorted(_ENGINE_LABELS)}, "
-                f"not {unknown}."
-            )
 
     @property
     def times(self) -> np.ndarray:
@@ -396,7 +379,9 @@ def battery_settings_of(project: Project, hook: BatteryHook | None) -> BatterySe
     """
     settings = BatterySettings() if hook is None else hook.settings()
     overrides = dict(project.credibility_settings.battery_settings)
-    known = {f.name for f in dataclasses.fields(BatterySettings)}
+    known = {f.name for f in dataclasses.fields(BatterySettings)} | set(
+        RETIRED_SETTINGS
+    )
     unknown = sorted(set(overrides) - known)
     if unknown:
         raise ValueError(
@@ -416,14 +401,19 @@ class BatteryCase:
             value of every id at that time; times on the grid of the battery.
         added: the ids whose change is added to their value instead of setting
             it, e.g. the state of a dose.
-        cross_simulator: whether the check `cross_simulator` repeats the case
-            with the second engines.
+        cross_simulator: deprecated and ignored, the check `cross_simulator`
+            is retired; no attribute.
     """
 
     name: str
     changes: Mapping[float, Mapping[str, float]]
     added: frozenset[str] = frozenset()
-    cross_simulator: bool = True
+    cross_simulator: InitVar[bool | None] = None
+
+    def __post_init__(self, cross_simulator: bool | None) -> None:
+        """Warn of the field of the retired check `cross_simulator`."""
+        if cross_simulator is not None:
+            retired_option("cross_simulator", "BatteryCase")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -579,41 +569,70 @@ def read_build(
 
 
 class BatteryRun:
-    """The simulations of a variant with roadrunner on the grid of the battery.
+    """The simulations of a variant with the engine core on the grid of the battery.
 
     Attributes:
         build: the variant.
         settings: the settings of the battery.
-        r: the instance of roadrunner, compiled at `O0`.
+        simulator: the simulator of the engine core with the tolerances of the
+            battery.
+        model: the variant loaded in the engine core.
         columns: the selections of the results without the time, see
             `BatteryBuild.columns`.
         index: the column of every selection.
+        compartments: the compartments of the variant, in the order of the
+            model.
+        floating: the species of the variant without a boundary condition, in
+            the order of the model.
         values: the value of every global parameter in the initial state.
         zero: the simulation without a change.
         cases: the simulation of every case of the hook, by its name.
     """
 
     def __init__(self, build: BatteryBuild, settings: BatterySettings) -> None:
-        """Load a variant at `O0` with the tolerances of the battery.
+        """Load a variant in the engine core with the tolerances of the battery.
 
         Args:
             build: the variant.
             settings: the settings of the battery.
         """
-        from sbmlsim.model.model_roadrunner import load_roadrunner
+        import libsbml
+
+        from sbmlsim.engine import Engine
+        from sbmlsim.model import AbstractModel
+        from sbmlsim.simulator import Simulator
 
         start = time.perf_counter()
         self.build = build
         self.settings = settings
-        self.r: roadrunner.RoadRunner = load_roadrunner(build.sbml, "O0")
-        self.r.integrator.relative_tolerance = settings.relative_tolerance
-        self.r.integrator.absolute_tolerance = settings.absolute_tolerance
         self.columns = build.columns
-        self.r.timeCourseSelections = ["time", *self.columns]
         self.index = {sid: k for k, sid in enumerate(self.columns)}
-        reset_all(self.r)
+        self.simulator: Simulator = Simulator(
+            n_workers=1,
+            engine=Engine.CORE,
+            relative_tolerance=settings.relative_tolerance,
+            absolute_tolerance=settings.absolute_tolerance,
+        )
+        self.model: SBMLModel = self.simulator.load(
+            AbstractModel(
+                build.sbml,
+                base_path=build.path.parent,
+                selections=["time", *self.columns],
+            )
+        )
+        doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(build.sbml)
+        model: libsbml.Model = doc.getModel()
+        self.compartments: tuple[str, ...] = tuple(
+            c.getId() for c in model.getListOfCompartments()
+        )
+        self.floating: tuple[str, ...] = tuple(
+            sp.getId()
+            for sp in model.getListOfSpecies()
+            if not sp.getBoundaryCondition()
+        )
         self.values = {
-            pid: float(self.r[pid]) for pid in self.r.model.getGlobalParameterIds()
+            p.getId(): float(self.model.value(p.getId()))
+            for p in model.getListOfParameters()
         }
         logger.info(
             "Load the %s variant '%s' in %.1f s",
@@ -659,19 +678,17 @@ class BatteryRun:
                     f"is no time of the grid of the battery before its horizon "
                     f"{horizon:g}, a multiple of {step:g}."
                 )
-        r = self.r
-        reset_all(r)
-        times = sorted({0.0, *case.changes})
-        bounds = [*times, horizon]
-        rows: list[np.ndarray] = []
-        for k, start in enumerate(times):
-            for sid, value in case.changes.get(start, {}).items():
-                r[sid] = float(r[sid]) + value if sid in case.added else value
-            end = bounds[k + 1]
-            points = round((end - start) / step) + 1
-            result = np.asarray(r.simulate(start, end, points))[:, 1:]
-            rows.append(result if k == 0 else result[1:])
-        return np.vstack(rows)
+        result = self.simulator.simulate(self.model, _simulation(case, self.settings))
+        # the output at the time of a change after the start is two rows, the
+        # state before the change and the state after it: the first is kept
+        _, first = np.unique(np.asarray(result["time"], dtype=float), return_index=True)
+        rows = np.sort(first)
+        if not self.columns:
+            return np.empty((len(rows), 0))
+        values = np.column_stack(
+            [np.asarray(result[sid], dtype=float) for sid in self.columns]
+        )
+        return values[rows]
 
     def column(self, result: np.ndarray, sid: str) -> np.ndarray:
         """Get the values of a selection over the grid.
@@ -880,8 +897,7 @@ class BatteryHook:
 
         Args:
             check: the id of a generic check of the battery (`BATTERY_CHECKS`:
-                `non_negativity`, `steady_state`, `cross_simulator`,
-                `plausibility`, `rebuild`).
+                `non_negativity`, `steady_state`, `plausibility`, `rebuild`).
             data: what `read` returned for the variant.
 
         Returns:
@@ -938,17 +954,12 @@ def battery_settings(settings: BatterySettings, hook: BatteryHook | None) -> str
         The settings in words.
     """
     text = (
-        f"roadrunner CVODE BDF, rtol {settings.relative_tolerance:g}, atol "
+        f"sbmlsim-core CVODE BDF, rtol {settings.relative_tolerance:g}, atol "
         f"{settings.absolute_tolerance:g}; every simulation from 0 to "
         f"{settings.horizon:g} on a grid of {settings.steps} intervals."
     )
     if settings.steady_state:
         text += " The model starts at its steady state, which is checked."
-    if settings.cross_simulator:
-        text += (
-            f" Second simulators: {', '.join(settings.engines)}, a compilation "
-            f"longer than {settings.compile_timeout:g} s is not compared."
-        )
     described = "" if hook is None else hook.describe()
     return f"{text} {described}" if described else text
 
@@ -1025,23 +1036,20 @@ def _plausibility(
 ) -> None:
     """Check the values of the initial state and of the adopted fits."""
     for run in runs:
-        r = run.r
-        reset_all(r)
         name = run.build.variant
-        for cid in r.model.getCompartmentIds():
-            size = float(r[cid])
+        for cid in run.compartments:
+            size = float(run.model.value(cid))
             collector.cases += 1
             if not math.isfinite(size) or size <= 0.0:
                 collector.problems.append(
                     f"{name}: the compartment '{cid}' has the size {size:g}"
                 )
-        for pid in r.model.getGlobalParameterIds():
-            value = float(r[pid])
+        for pid, value in run.values.items():
             collector.cases += 1
             if not math.isfinite(value):
                 collector.problems.append(f"{name}: the parameter '{pid}' is {value}")
-        for sid in r.model.getFloatingSpeciesIds():
-            value = float(r[sid])
+        for sid in run.floating:
+            value = float(run.model.value(sid))
             collector.cases += 1
             if not math.isfinite(value) or value < 0.0:
                 collector.problems.append(
@@ -1136,268 +1144,6 @@ def _simulation(case: BatteryCase, settings: BatterySettings) -> Simulation:
     )
 
 
-class CompileTimeout(Exception):
-    """A compilation did not end within its deadline, see `with_deadline`."""
-
-
-def with_deadline(
-    function: Callable[..., Any], args: Sequence[Any], timeout: float
-) -> Any:  # what the function returns
-    """Call a function in a worker of a pool of its own, stopped after a deadline.
-
-    In a worker of a pool, which starts no pool, the function is called in
-    the process, without a deadline.
-
-    Args:
-        function: a module level function.
-        args: its arguments, picklable.
-        timeout: the deadline (s).
-
-    Returns:
-        What the function returns; an exception of the function is raised.
-
-    Raises:
-        CompileTimeout: if the function did not return within the deadline;
-            the worker is stopped.
-    """
-    from concurrent.futures import TimeoutError as FutureTimeout
-
-    from sbmlsim import parallel
-
-    if parallel.in_worker():
-        logger.warning(
-            "A worker of a pool calls %s without a deadline.",
-            getattr(function, "__qualname__", function),
-        )
-        return function(*args)
-    pool = parallel.start_pool(1)
-    try:
-        return pool.submit(function, *args).result(timeout=timeout)
-    except FutureTimeout as err:
-        raise CompileTimeout(f"took longer than {timeout:g} s") from err
-    finally:
-        parallel.stop(pool)
-
-
-def _compile_amici(sbml: str, selections: list[str], cache: str | None) -> None:
-    """Compile a variant with AMICI into the cache of compiled models of AMICI."""
-    from sbmlsim.engine import Engine, using_amici_cache
-    from sbmlsim.model import AbstractModel
-    from sbmlsim.model.model_sbml import load_model
-
-    with using_amici_cache(cache):
-        load_model(AbstractModel(sbml, selections=selections), Engine.AMICI)
-
-
-def _engine_model(
-    engine: str, build: BatteryBuild, settings: BatterySettings
-) -> tuple[Any, Any]:
-    """Load a variant in an engine with the tolerances of the battery.
-
-    roadrunner compiles the variant at `O0`; AMICI compiles it in a worker
-    with the deadline of the settings first, see `with_deadline`.
-
-    Returns:
-        The simulator and the model.
-
-    Raises:
-        UnsupportedModelError: if the engine does not simulate the variant as
-            roadrunner.
-        CompileTimeout: if AMICI did not compile the variant in time.
-    """
-    from sbmlsim.engine import Engine, amici_cache, using_amici_cache
-    from sbmlsim.model import AbstractModel
-    from sbmlsim.model.model_sbml import load_model
-    from sbmlsim.simulator import Simulator
-
-    simulator = Simulator(
-        n_workers=1,
-        engine=engine,
-        relative_tolerance=settings.relative_tolerance,
-        absolute_tolerance=settings.absolute_tolerance,
-    )
-    selections = ["time", *build.species, *build.states]
-    description = AbstractModel(build.sbml, selections=selections)
-    if engine == Engine.ROADRUNNER:
-        return simulator, simulator.load(
-            load_model(description, Engine.ROADRUNNER, jit_optimization="O0")
-        )
-    if engine == Engine.AMICI:
-        cache = amici_cache(Engine.AMICI, ())
-        with_deadline(
-            _compile_amici, (build.sbml, selections, cache), settings.compile_timeout
-        )
-        with using_amici_cache(cache):
-            return simulator, simulator.load(description)
-    return simulator, simulator.load(description)
-
-
-def _values(
-    simulator: Any,  # a Simulator, imported lazily
-    model: Any,  # its model
-    build: BatteryBuild,
-    case: BatteryCase,
-    settings: BatterySettings,
-) -> np.ndarray:
-    """Simulate a case with an engine, the amounts of the species and the states."""
-    result = simulator.simulate(model, _simulation(case, settings))
-    return np.column_stack([result[c] for c in (*build.species, *build.states)])
-
-
-def _installed(engine: str) -> bool:
-    """Check whether a second engine is installed.
-
-    The engine is imported through `sbmlsim.engine`, so the battery never
-    imports COPASI, AMICI or the bindings of sbmlsim-core statically.
-
-    Args:
-        engine: the name of the second engine, a key of `_ENGINE_LABELS`.
-
-    Returns:
-        Whether it is installed.
-    """
-    from sbmlsim.engine import import_amici, import_copasi, import_core
-
-    imports = {"amici": import_amici, "copasi": import_copasi, "core": import_core}
-    try:
-        imports[engine]()
-    except ImportError:
-        return False
-    return True
-
-
-def _install_hint(engines: Sequence[str]) -> str:
-    """Get how the second engines which are not installed are installed.
-
-    The extras of sbmlsim of AMICI and COPASI, and the bindings of
-    sbmlsim-core, which are no extra (`sbmlsim.engine.import_core`).
-
-    Args:
-        engines: the names of the second engines, keys of `_ENGINE_LABELS`.
-
-    Returns:
-        The sentence, with its full stop.
-    """
-    extras = [extra for e in engines if (extra := _ENGINE_EXTRAS[e]) is not None]
-    core = any(_ENGINE_EXTRAS[e] is None for e in engines)
-    if not extras:
-        return "install the bindings of sbmlsim-core."
-    hint = "install sbmlsim with the extra " + " or ".join(f"'{e}'" for e in extras)
-    if core:
-        hint += ", or the bindings of sbmlsim-core"
-    return f"{hint}."
-
-
-def _cross_simulator(
-    runs: Sequence[BatteryRun], settings: BatterySettings
-) -> BatteryResult:
-    """Compare the results of roadrunner with the results of the second engines.
-
-    A variant or a case an engine does not simulate as roadrunner, or a
-    variant AMICI does not compile in time, is not compared and named in the
-    statement; an error of an engine on anything else is a problem.
-    """
-    engines = [e for e in settings.engines if _installed(e)]
-    if not engines:
-        names = [_ENGINE_LABELS[e] for e in settings.engines]
-        missing = (
-            f"{names[0]} is not installed"
-            if len(names) == 1
-            else f"Neither {' nor '.join(names)} is installed"
-        )
-        return not_applicable_result(
-            CROSS_SIMULATOR, f"{missing}, {_install_hint(settings.engines)}"
-        )
-    labels = " and ".join(_ENGINE_LABELS[e] for e in engines)
-    statement = (
-        f"{labels} {'gives' if len(engines) == 1 else 'give'} the results of "
-        "roadrunner without a change and with every case of the battery hook "
-        f"it repeats, within {LIMIT:g}."
-    )
-    collector = BatteryCollector()
-    skipped: list[str] = []
-    floor = settings.absolute_tolerance
-    for run in runs:
-        build = run.build
-        columns = [*build.species, *build.states]
-        if not columns:
-            continue
-        cases = [
-            BatteryCase(name="without a change", changes={}),
-            *(c for c in build.cases if c.cross_simulator),
-        ]
-        try:
-            reference, model = _engine_model("roadrunner", build, settings)
-            expected = [_values(reference, model, build, c, settings) for c in cases]
-        except (RuntimeError, ValueError) as err:
-            collector.problems.append(f"{build.variant}: roadrunner failed: {err}")
-            continue
-        for engine in engines:
-            label = _ENGINE_LABELS[engine]
-            try:
-                simulator, model = _engine_model(engine, build, settings)
-            except UnsupportedModelError as err:
-                skipped.append(f"{build.variant}: not compared with {label}: {err}")
-                continue
-            except CompileTimeout as err:
-                skipped.append(
-                    f"{build.variant}: not compared with {label}: compiling {err}."
-                )
-                continue
-            except Exception as err:  # an error of an engine on a variant is the result
-                collector.problems.append(
-                    f"{build.variant}: {label} cannot simulate the variant: "
-                    f"{type(err).__name__}: {err}"
-                )
-                continue
-            for case, want in zip(cases, expected, strict=True):
-                try:
-                    actual = _values(simulator, model, build, case, settings)
-                except UnsupportedModelError as err:
-                    skipped.append(
-                        f"{build.variant} {case.name}: not compared with {label}: {err}"
-                    )
-                    continue
-                except (
-                    Exception
-                ) as err:  # an error of an engine on a case is the result
-                    collector.problems.append(
-                        f"{build.variant} {case.name}: {label} failed: "
-                        f"{type(err).__name__}: {err}"
-                    )
-                    continue
-                collector.cases += 1
-                scale = np.max(np.abs(want), axis=0)
-                limit = np.maximum(SCALE_FLOOR * scale, floor)
-                with np.errstate(invalid="ignore", divide="ignore"):
-                    difference = np.abs(actual - want) / np.maximum(
-                        np.maximum(np.abs(want), np.abs(actual)), limit
-                    )
-                difference = np.where(actual == want, 0.0, difference)
-                largest = np.nanmax(
-                    np.where(np.isfinite(difference), difference, np.inf), axis=0
-                )
-                k = int(np.argmax(largest))
-                at = f"{build.variant} {case.name} {label}: {columns[k]}"
-                collector.deviation(float(largest[k]), at)
-                if largest[k] > LIMIT:
-                    collector.problems.append(
-                        f"{build.variant} {case.name}: '{columns[k]}' differs "
-                        f"between {label} and roadrunner by {largest[k]:.2g}"
-                    )
-    if skipped:
-        statement = f"{statement} " + " ".join(
-            s if s.endswith(".") else f"{s}." for s in skipped
-        )
-        if not collector.cases and not collector.problems:
-            return not_applicable_result(
-                CROSS_SIMULATOR,
-                "No case was compared. "
-                + " ".join(s if s.endswith(".") else f"{s}." for s in skipped),
-            )
-    return collector.result(CROSS_SIMULATOR, statement)
-
-
 _STATEMENTS: Final = {
     NON_NEGATIVITY.id: (
         "No species becomes negative beyond {floor:g} of its largest value."
@@ -1432,6 +1178,17 @@ def _ordered(
     """
     if hook is not None and hook.order:
         order = list(hook.order)
+        retired = [check for check in order if check in RETIRED_CHECKS]
+        if retired:
+            warnings.warn(
+                f"The order of the battery hook '{hook.name}' names the retired "
+                f"checks {retired}, which are left out; naming them is deprecated "
+                f"and goes in the next release: "
+                + "; ".join(f"{c}: {RETIRED_CHECKS[c]}" for c in retired),
+                DeprecationWarning,
+                stacklevel=3,
+            )
+            order = [check for check in order if check not in RETIRED_CHECKS]
     else:
         own = () if hook is None else hook.checks
         order = [*(c.id for c in BATTERY_CHECKS), *(c.id for c in own)]
@@ -1463,7 +1220,7 @@ def run_battery(
     project: Project,
     *,
     rebuild: bool = True,
-    cross_simulator: bool = True,
+    cross_simulator: bool | None = None,
     hook: BatteryHook | None = None,
 ) -> Battery:
     """Run the battery of the checks of a project on its variants.
@@ -1471,9 +1228,8 @@ def run_battery(
     Args:
         project: the project, every variant of `Project.variants`.
         rebuild: run the check `rebuild`, which runs the factory.
-        cross_simulator: run the check `cross_simulator` with the second
-            engines which are installed, as the settings say; `False`
-            switches it off whatever the settings.
+        cross_simulator: deprecated and ignored, the check `cross_simulator`
+            is retired (`sbmlsim.credibility.verification.RETIRED_CHECKS`).
         hook: the battery hook, the one of the project
             (`sbmlsim.project.Project.battery_hook`) without.
 
@@ -1484,6 +1240,8 @@ def run_battery(
         ValueError: if the hook gives a result of a check it does not add, or
             misses one, and for invalid settings of the project.
     """
+    if cross_simulator is not None:
+        retired_option("cross_simulator", "run_battery")
     hook = project.battery_hook() if hook is None else hook
     settings = battery_settings_of(project, hook)
     builds = [read_build(name, path, hook) for name, path in project.variants.items()]
@@ -1536,11 +1294,6 @@ def run_battery(
             if collector.cases
             else not_applicable_result(check, nothing),
         )
-    results[CROSS_SIMULATOR.id] = (
-        named(CROSS_SIMULATOR, _cross_simulator(applying(CROSS_SIMULATOR), settings))
-        if cross_simulator and settings.cross_simulator
-        else not_applicable_result(CROSS_SIMULATOR, "Not run.")
-    )
     collector = BatteryCollector()
     _plausibility(project, applying(PLAUSIBILITY), collector, settings.bound_margin)
     results[PLAUSIBILITY.id] = named(
