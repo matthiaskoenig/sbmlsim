@@ -619,7 +619,7 @@ def test_assess_the_toy_package(credibility_project: Project) -> None:
     assert set(assessment.provenance.versions) == {
         "sbmlsim",
         "sbmlutils",
-        "libroadrunner",
+        "sbmlsim-core",
     }
     # renal claims healthy subjects, its evidence is of renal impairment only,
     # and it has 5 evaluable points of the 20 of its high risk

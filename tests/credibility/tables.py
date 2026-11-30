@@ -17,9 +17,9 @@ from sbmlsim.credibility import (
     VerificationSummary,
 )
 from sbmlsim.credibility.verification import (
-    CROSS_SIMULATOR,
     INTEGRATOR,
     LIMIT,
+    PLAUSIBILITY,
     SCALE_FLOOR,
     TIGHTENING,
     TOLERANCES,
@@ -154,7 +154,7 @@ def verification_of(
 
 
 def battery_of(failed: Check | None = None) -> Battery:
-    """Get a battery without a simulation: the second simulator is not applicable.
+    """Get a battery without a simulation: the plausibility is not applicable.
 
     Args:
         failed: a check which fails with the problem `broken`, every other
@@ -162,7 +162,7 @@ def battery_of(failed: Check | None = None) -> Battery:
     """
     results = []
     for check in BATTERY_CHECKS:
-        if check == CROSS_SIMULATOR:
+        if check == PLAUSIBILITY:
             status = BatteryStatus.NOT_APPLICABLE
         elif check == failed:
             status = BatteryStatus.FAILED
@@ -183,5 +183,5 @@ def battery_of(failed: Check | None = None) -> Battery:
     return Battery(
         results=tuple(results),
         sections={"doses": [{"variant": "default", "case": "dose", "end": 0.1}]},
-        settings="roadrunner CVODE BDF.",
+        settings="sbmlsim-core CVODE BDF.",
     )

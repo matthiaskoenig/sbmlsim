@@ -181,18 +181,10 @@ def test_the_runs_of_the_other_engines_do_not_import_the_engine_core() -> None:
 def test_every_engine_is_a_key_of_the_mappings_keyed_by_engine() -> None:
     """Every engine is a key of every mapping which is keyed by an engine.
 
-    The provenance of a fit, the battery of the credibility and the tests of
-    the engines each key a dictionary literal by the engine, which ty does not
-    check for exhaustiveness, and the validator of the battery reads only
-    `_ENGINE_LABELS`: a fifth engine added to that one alone passes every
-    check and raises a `KeyError` in `_ENGINE_EXTRAS` and in `_installed`.
-    This test fails at the first mapping which misses an engine instead.
+    The provenance of a fit and the tests of the engines each key a dictionary
+    literal by the engine, which ty does not check for exhaustiveness. This
+    test fails at the first mapping which misses an engine instead.
     """
-    from sbmlsim.credibility.battery import (
-        _ENGINE_EXTRAS,
-        _ENGINE_LABELS,
-        _installed,
-    )
     from sbmlsim.fit.provenance import ENGINE_PACKAGES
     from tests.engines import (
         _MODULES,
@@ -203,21 +195,15 @@ def test_every_engine_is_a_key_of_the_mappings_keyed_by_engine() -> None:
     )
 
     engines = set(Engine)
-    # the engines besides roadrunner, which is no second engine of the battery
-    # and has no package and no module of its own in the tests
+    # the engines besides roadrunner, which has no package and no module of
+    # its own in the tests
     others = engines - {Engine.ROADRUNNER}
     assert set(OTHER_ENGINES) == others
     assert set(ENGINE_PACKAGES) == engines
     assert set(INTEGRATORS) == engines
     assert set(PACKAGES) == others
     assert set(_MODULES) == others
-    # the mappings of the battery are keyed by the name of the engine
-    assert {Engine(name) for name in _ENGINE_LABELS} == others
-    assert {Engine(name) for name in _ENGINE_EXTRAS} == others
     for engine in others:
-        # the third mapping of the battery is a local of `_installed`, which
-        # answers for every engine it holds and raises a `KeyError` otherwise
-        _installed(engine.value)
         # `model_class` answers with the class of the engine and not with the
         # one of the branch it falls through to
         assert model_class(engine).engine is engine

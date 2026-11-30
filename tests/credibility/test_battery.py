@@ -9,7 +9,6 @@ import dataclasses
 import json
 import math
 import shutil
-import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar, override
@@ -38,15 +37,13 @@ from sbmlsim.credibility.battery import (
     BatteryCollector,
     BatteryContribution,
     BatterySettings,
-    CompileTimeout,
     accumulating_states,
     battery_settings_of,
     read_build,
-    with_deadline,
 )
+from sbmlsim.credibility.factors import TESTSUITE_CASES, TESTSUITE_PASSED
 from sbmlsim.credibility.report import battery_table
 from sbmlsim.credibility.verification import (
-    CROSS_SIMULATOR,
     NON_NEGATIVITY,
     PLAUSIBILITY,
     REBUILD,
@@ -86,9 +83,8 @@ def _sbml(path: Path, text: str) -> Path:
     return path
 
 
-#: the settings of the battery of the steady model: it starts at its steady
-#: state, COPASI is its second engine whether AMICI is installed or not
-STEADY_SETTINGS = {"steady_state": True, "engines": ["copasi"]}
+#: the settings of the battery of the steady model: it starts at its steady state
+STEADY_SETTINGS = {"steady_state": True}
 
 
 def _project(tmp_path: Path, extra: str = "", model: str = STEADY) -> Project:
@@ -102,20 +98,10 @@ def _project(tmp_path: Path, extra: str = "", model: str = STEADY) -> Project:
     )
 
 
-def _with_engines(project: Project, *engines: str) -> Project:
-    """Get the project with the second engines of its check `cross_simulator`."""
-    return project.replace(
-        credibility_settings=CredibilitySettings(
-            battery_settings={**STEADY_SETTINGS, "engines": list(engines)}
-        )
-    )
-
-
 def _battery(project: Project, **kwargs: object) -> Battery:
     return run_battery(
         project,
         rebuild=False,
-        cross_simulator=False,
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
 
@@ -127,7 +113,6 @@ def test_a_sound_model_passes(tmp_path: Path) -> None:
     assert statuses == {
         "non_negativity": BatteryStatus.PASSED,
         "steady_state": BatteryStatus.PASSED,
-        "cross_simulator": BatteryStatus.NOT_APPLICABLE,
         "plausibility": BatteryStatus.PASSED,
         "rebuild": BatteryStatus.NOT_APPLICABLE,
     }
@@ -135,9 +120,9 @@ def test_a_sound_model_passes(tmp_path: Path) -> None:
     assert battery.result(STEADY_STATE).cases == 1
     assert battery.result(NON_NEGATIVITY).cases == 2
     assert battery.sections == {}
-    assert battery.settings.startswith("roadrunner CVODE BDF, rtol 1e-10")
+    assert battery.settings.startswith("sbmlsim-core CVODE BDF, rtol 1e-10")
     assert "steady state" in battery.settings
-    assert "Second simulators:" in battery.settings and "900 s" in battery.settings
+    assert "Second simulators" not in battery.settings
 
 
 def test_the_accumulating_states(tmp_path: Path) -> None:
@@ -196,21 +181,6 @@ def _set_value(data: dict, pid: str, value: float) -> None:
         parameter_set["values"][pid] = value
 
 
-def _skip_without_copasi() -> None:
-    """Skip a test without COPASI, imported through sbmlsim, which keeps the locale."""
-    from sbmlsim.engine import import_copasi
-
-    try:
-        import_copasi()
-    except ImportError:
-        pytest.skip("COPASI is not installed")
-
-
-def _skip_without_core() -> None:
-    """Skip a test without the bindings of sbmlsim-core, which are no extra."""
-    pytest.importorskip("sbmlsim_core")
-
-
 def test_the_hook_of_the_toy_package(credibility_project: Project) -> None:
     battery = run_battery(credibility_project)
     assert [r.check.id for r in battery.results] == list(BATTERY.order)
@@ -222,11 +192,7 @@ def test_the_hook_of_the_toy_package(credibility_project: Project) -> None:
     assert battery.result(STEADY_STATE).status is BatteryStatus.PASSED
     assert battery.settings.endswith("A dose of 1 of A at 0 and of 0.5 at 30.")
     assert "from 0 to 60 on a grid of 60 intervals" in battery.settings
-    # COPASI repeats the case without a change and the dose, not the late dose
-    cross = battery.result(CROSS_SIMULATOR)
-    _skip_without_copasi()
-    assert (cross.status, cross.cases) == (BatteryStatus.PASSED, 2)
-    assert "COPASI" in cross.statement
+    assert "cross_simulator" not in [r.check.id for r in battery.results]
     # the toy package has no factory
     assert battery.result(REBUILD).status is BatteryStatus.NOT_APPLICABLE
 
@@ -267,9 +233,7 @@ end
 
 def test_an_oscillator_is_verified(tmp_path: Path) -> None:
     project = _project(tmp_path, model=OSCILLATOR).replace(
-        credibility_settings=CredibilitySettings(
-            battery_settings={"engines": ["copasi"]}
-        )
+        credibility_settings=CredibilitySettings()
     )
     battery = _battery(project)
     assert battery.result(STEADY_STATE).status is BatteryStatus.NOT_APPLICABLE
@@ -302,19 +266,59 @@ def test_the_settings_of_the_project(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match=r"\['horizn'\], which are no settings"):
         _battery(unknown)
-    off = _project(tmp_path).replace(
-        credibility_settings=CredibilitySettings(
-            battery_settings={"cross_simulator": False}
+
+
+def test_the_settings_of_the_retired_check_are_ignored(tmp_path: Path) -> None:
+    """The settings, the field and the option of `cross_simulator` warn and do nothing."""
+    expected = _battery(_project(tmp_path)).to_dict()
+    for settings in (
+        {"cross_simulator": False},
+        {"engines": ["copasi"]},
+        {"compile_timeout": 10.0},
+    ):
+        retired = _project(tmp_path).replace(
+            credibility_settings=CredibilitySettings(
+                battery_settings={**STEADY_SETTINGS, **settings}
+            )
         )
-    )
-    result = run_battery(off, rebuild=False).result(CROSS_SIMULATOR)
-    assert (result.status, result.statement) == (
-        BatteryStatus.NOT_APPLICABLE,
-        "Not run.",
+        with pytest.warns(DeprecationWarning, match="is deprecated and ignored"):
+            assert _battery(retired).to_dict() == expected
+    with pytest.warns(DeprecationWarning, match="'cross_simulator' of run_battery"):
+        battery = run_battery(_project(tmp_path), rebuild=False, cross_simulator=True)
+    assert battery.to_dict() == expected
+    with pytest.warns(DeprecationWarning, match="BatterySettings"):
+        settings = BatterySettings(engines=("amici",), compile_timeout=1.0)
+    assert "engines" not in {f.name for f in dataclasses.fields(settings)}
+    assert settings == BatterySettings()
+    with pytest.warns(DeprecationWarning, match="BatteryCase"):
+        case = BatteryCase(name="dose", changes={}, cross_simulator=False)
+    assert "cross_simulator" not in {f.name for f in dataclasses.fields(case)}
+    assert case == BatteryCase(name="dose", changes={})
+
+
+class _RetiredOrder(BatteryHook):
+    """A hook of an earlier release, whose order names the retired check."""
+
+    name: ClassVar[str] = "retired"
+    order: ClassVar[tuple[str, ...]] = (
+        "non_negativity",
+        "steady_state",
+        "cross_simulator",
+        "plausibility",
+        "rebuild",
     )
 
 
-#: a delayed event at 5 after the start, which roadrunner queues at a reset
+def test_an_order_which_names_the_retired_check(tmp_path: Path) -> None:
+    """The retired check of the order of a hook is left out with a warning."""
+    with pytest.warns(
+        DeprecationWarning, match="retired checks \\['cross_simulator'\\]"
+    ):
+        battery = _battery(_project(tmp_path), hook=_RetiredOrder())
+    assert [r.check for r in battery.results] == list(BATTERY_CHECKS)
+
+
+#: a delayed event at 5 after the start, queued at the start of every simulation
 DELAYED = """
 model delayed
   compartment V = 1;
@@ -325,7 +329,7 @@ end
 
 
 def test_the_cases_do_not_depend_on_their_order(tmp_path: Path) -> None:
-    """A reset queues the events at the time 0 at 0, whichever case ran before."""
+    """The events at the time 0 queue at 0, whichever case ran before."""
     path = _sbml(tmp_path / "delayed.xml", DELAYED)
     cases = (
         BatteryCase(name="late", changes={30.0: {"A": 1.0}}),
@@ -348,40 +352,6 @@ def test_a_change_off_the_grid_is_refused(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="no time of the grid"):
             run.run(BatteryCase(name="off", changes={at: {"A": 1.0}}))
     assert run.run(BatteryCase(name="on", changes={3.0: {"A": 1.0}})).shape[0] == 11
-
-
-def test_an_engine_limitation_is_no_failure(tmp_path: Path) -> None:
-    """COPASI makes the initial assignment of a species reference a constant."""
-    _skip_without_copasi()
-    path = _sbml(tmp_path / "flow.xml", STEADY.replace("{extra}", ""))
-    doc = libsbml.readSBMLFromFile(str(path))
-    model = doc.getModel()
-    model.getReaction("FLOW").getProduct(0).setId("srB")
-    assignment = model.createInitialAssignment()
-    assignment.setSymbol("srB")
-    assignment.setMath(libsbml.parseL3Formula("2"))
-    libsbml.writeSBMLToFile(doc, str(path))
-    project = Project(
-        name="flow",
-        root=tmp_path,
-        variants={"default": path},
-        credibility_settings=CredibilitySettings(
-            battery_settings={"engines": ["copasi"]}
-        ),
-    )
-    result = run_battery(project, rebuild=False).result(CROSS_SIMULATOR)
-    assert result.status is BatteryStatus.NOT_APPLICABLE
-    assert result.statement.startswith(
-        "No case was compared. default: not compared with COPASI: The model"
-    )
-    assert "species reference 'srB'" in result.statement
-
-
-def test_with_a_deadline() -> None:
-    """A function runs in a worker of a pool of its own, stopped after its deadline."""
-    assert with_deadline(math.sqrt, (4.0,), 60.0) == 2.0
-    with pytest.raises(CompileTimeout, match=r"took longer than 0\.5 s"):
-        with_deadline(time.sleep, (30.0,), 0.5)
 
 
 class _WrongHook(BatteryHook):
@@ -448,7 +418,7 @@ def test_a_hook_gives_the_results_of_its_checks(tmp_path: Path) -> None:
 
 
 def test_the_rebuild(tmp_path: Path) -> None:
-    passed = run_battery(TOY_PROJECT, cross_simulator=False).result(REBUILD)
+    passed = run_battery(TOY_PROJECT).result(REBUILD)
     assert passed.status is BatteryStatus.PASSED
     assert passed.cases == len(TOY_PROJECT.compared_outputs(tmp_path / "none"))
     root = tmp_path / "root"
@@ -466,7 +436,7 @@ def test_the_rebuild(tmp_path: Path) -> None:
         },
         factory_dir=models,
     )
-    failed = run_battery(changed, cross_simulator=False).result(REBUILD)
+    failed = run_battery(changed).result(REBUILD)
     assert failed.status is BatteryStatus.FAILED
     assert failed.problems == ("'models/toy.xml' differs from its rebuild",)
 
@@ -477,108 +447,9 @@ def _broken_factory(directory: Path) -> None:
 
 def test_a_factory_which_fails(tmp_path: Path) -> None:
     project = _project(tmp_path).replace(factory=_broken_factory, factory_dir=tmp_path)
-    result = run_battery(project, cross_simulator=False).result(REBUILD)
+    result = run_battery(project).result(REBUILD)
     assert result.status is BatteryStatus.FAILED
     assert result.problems == ("the factory failed: RuntimeError: broken",)
-
-
-def test_without_a_second_engine_the_cross_simulator_is_not_applicable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import sbmlsim.engine as engine
-
-    def missing() -> None:
-        raise ImportError("not installed")
-
-    monkeypatch.setattr(engine, "import_amici", missing)
-    monkeypatch.setattr(engine, "import_copasi", missing)
-    both = _project(tmp_path).replace(
-        credibility_settings=CredibilitySettings(
-            battery_settings={"engines": ["amici", "copasi"]}
-        )
-    )
-    battery = run_battery(both, rebuild=False)
-    result = battery.result(CROSS_SIMULATOR)
-    assert result.status is BatteryStatus.NOT_APPLICABLE
-    assert result.statement == (
-        "Neither AMICI nor COPASI is installed, install sbmlsim with the extra "
-        "'amici' or 'copasi'."
-    )
-    one = run_battery(_project(tmp_path), rebuild=False).result(CROSS_SIMULATOR)
-    assert one.statement == (
-        "COPASI is not installed, install sbmlsim with the extra 'copasi'."
-    )
-
-
-def test_the_second_simulator(tmp_path: Path) -> None:
-    _skip_without_copasi()
-    result = run_battery(_project(tmp_path), rebuild=False).result(CROSS_SIMULATOR)
-    assert result.status is BatteryStatus.PASSED, result.problems
-    assert result.cases == 1
-    assert result.largest < 1e-6
-    assert result.statement.startswith("COPASI gives the results of roadrunner")
-
-
-def test_the_engine_core_is_a_second_simulator(tmp_path: Path) -> None:
-    """sbmlsim-core gives the results of roadrunner, as COPASI and AMICI do."""
-    _skip_without_core()
-    result = run_battery(
-        _with_engines(_project(tmp_path), "core"), rebuild=False
-    ).result(CROSS_SIMULATOR)
-    assert result.status is BatteryStatus.PASSED, result.problems
-    assert result.cases == 1
-    assert result.largest < 1e-6
-    assert result.statement.startswith("sbmlsim-core gives the results of roadrunner")
-
-
-def test_the_core_is_a_second_simulator_by_default() -> None:
-    """Every assessment compares with the core, as it does with AMICI and COPASI."""
-    assert BatterySettings().engines == ("amici", "copasi", "core")
-
-
-def test_two_second_simulators_are_both_compared(tmp_path: Path) -> None:
-    """Every installed engine of the settings compares the cases of a variant."""
-    _skip_without_copasi()
-    _skip_without_core()
-    result = run_battery(
-        _with_engines(_project(tmp_path), "copasi", "core"), rebuild=False
-    ).result(CROSS_SIMULATOR)
-    assert result.status is BatteryStatus.PASSED, result.problems
-    assert result.cases == 2  # the case without a change in each engine
-    assert result.largest < 1e-6
-    assert result.statement.startswith(
-        "COPASI and sbmlsim-core give the results of roadrunner"
-    )
-
-
-def test_without_the_bindings_the_core_is_not_compared(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The bindings of sbmlsim-core are no extra, so the hint names them."""
-    import sbmlsim.engine as engine
-
-    def missing() -> None:
-        raise ImportError("not installed")
-
-    monkeypatch.setattr(engine, "import_core", missing)
-    alone = run_battery(
-        _with_engines(_project(tmp_path), "core"), rebuild=False
-    ).result(CROSS_SIMULATOR)
-    assert alone.status is BatteryStatus.NOT_APPLICABLE
-    assert alone.statement == (
-        "sbmlsim-core is not installed, install the bindings of sbmlsim-core."
-    )
-    monkeypatch.setattr(engine, "import_amici", missing)
-    monkeypatch.setattr(engine, "import_copasi", missing)
-    every = run_battery(
-        _with_engines(_project(tmp_path), "amici", "copasi", "core"), rebuild=False
-    ).result(CROSS_SIMULATOR)
-    assert every.status is BatteryStatus.NOT_APPLICABLE
-    assert every.statement == (
-        "Neither AMICI nor COPASI nor sbmlsim-core is installed, install "
-        "sbmlsim with the extra 'amici' or 'copasi', or the bindings of "
-        "sbmlsim-core."
-    )
 
 
 def test_the_settings_of_the_battery() -> None:
@@ -586,12 +457,10 @@ def test_the_settings_of_the_battery() -> None:
         BatterySettings(horizon=0.0)
     with pytest.raises(ValueError, match="needs a step"):
         BatterySettings(steps=0)
-    with pytest.raises(ValueError, match="second engines of the battery"):
-        BatterySettings(engines=("roadrunner",))
 
 
 def test_the_battery_round_trip(tmp_path: Path) -> None:
-    battery = run_battery(PROJECT.replace(root=tmp_path), cross_simulator=False)
+    battery = run_battery(PROJECT.replace(root=tmp_path))
     read = Battery.from_dict(json.loads(json.dumps(battery.to_dict())))
     assert read.to_dict() == battery.to_dict()
     assert read.sections == battery.sections
@@ -615,6 +484,26 @@ def test_the_battery_of_pkpdsim_0_19() -> None:
     ]
     assert battery.sections == {"fates": []}
     assert battery.result("rebuild").passed is True
+    # the retired check reads with the label and the factor it had
+    cross = battery.result("cross_simulator").check
+    assert (cross.label, cross.factor) == (
+        "second simulator",
+        "numerical_code_verification",
+    )
+
+
+def test_the_factor_cites_the_result_of_the_test_suite() -> None:
+    """The numbers of the statement are the ones of the baseline of the test suite."""
+    baseline = json.loads(
+        (Path(__file__).parents[1] / "data" / "testsuite_baseline.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert baseline["engine"] == "core"
+    assert (
+        baseline["n_passed"],
+        baseline["n_cases"],
+    ) == (TESTSUITE_PASSED, TESTSUITE_CASES)
 
 
 def _with_battery(battery: Battery) -> CredibilityAssessment:
@@ -645,7 +534,11 @@ def test_the_battery_in_an_assessment(tmp_path: Path) -> None:
         factors = {f["id"]: f for f in context.factors}
         code = factors["numerical_code_verification"]
         assert code["status"] == FactorStatus.ASSESSED.value
-        assert code["statement"].startswith("sbmlsim runs the SBML Test Suite")
+        assert code["statement"].startswith(
+            "sbmlsim simulates with its engine sbmlsim-core, which passes 1754 of "
+            "the 1789 timecourse cases of the SBML Test Suite"
+        )
+        assert "agreement report of sbmlsim-compare" in code["statement"]
         assert "Non-negativity of 4 cases" in code["statement"]
         assert factors["software_quality_assurance"]["status"] == "assessed"
     assert assessment.context("dose").verdict is Verdict.SUPPORTED
@@ -679,7 +572,7 @@ def test_the_outputs_of_the_battery(tmp_path: Path) -> None:
     html = (output / "index.html").read_text(encoding="utf-8")
     assert "Battery of the variants" in html
     assert '<table class="decay-doses">' in html
-    assert "battery of the variants</a>, 4 checks" in html
+    assert "battery of the variants</a>, 3 checks" in html
     # without the hook the battery shows its checks alone
     plain = write_outputs(assessment, tmp_path / "plain")
     assert not (plain / "doses.tsv").exists()
