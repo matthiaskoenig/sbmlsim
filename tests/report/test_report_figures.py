@@ -1,14 +1,20 @@
 """Test the figures of the reports: saved with their spec and inlined."""
 
 import json
+import math
+import re
 from pathlib import Path
+from typing import Any
 
+import numpy as np
 import pytest
 
-from sbmlsim.plot import Chart
+from sbmlsim.plot import Chart, ChartAxis
 from sbmlsim.report.figures import (
     FIGURE_SCRIPT,
+    PAGE_DIGITS,
     inline_figure,
+    page_spec,
     save_figure,
     write_figure_script,
 )
@@ -42,13 +48,13 @@ def test_another_format_is_refused(tmp_path: Path) -> None:
         save_figure(_chart(), tmp_path / "f.pdf")
 
 
-def test_an_inline_figure_is_its_svg_and_its_spec(tmp_path: Path) -> None:
+def test_an_inline_figure_is_its_spec(tmp_path: Path) -> None:
+    """A page carries the spec of an SVG, the SVG is the file beside it."""
     pytest.importorskip("sbmlsim_core")
     save_figure(_chart(), tmp_path / "f.svg", png_dpi=72.0)
     inline = inline_figure(tmp_path / "f.svg")
-    assert inline["svg"].startswith("<svg")
-    # the page gives inline SVG its namespace, it names no URL
-    assert "http" not in inline["svg"]
+    assert sorted(inline) == ["height", "spec_text", "width"]
+    assert (inline["width"], inline["height"]) == (504, 360)
     assert "</script>" not in inline["spec_text"]
     assert json.loads(inline["spec_text"].replace("<\\/", "</"))["title"]
     # a PNG and a figure without its spec are shown as images
@@ -70,3 +76,141 @@ def test_the_figure_script_is_written_once(tmp_path: Path) -> None:
     path.write_text("stale", encoding="utf-8")
     write_figure_script(tmp_path)
     assert path.read_text(encoding="utf-8") == text
+
+
+#: a number of a JSON text
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+
+
+def _lines_chart() -> Chart:
+    """Get a chart of long lines: curves of many draws, a band and a log axis."""
+    rng = np.random.default_rng(7)
+    t = np.linspace(0.0, 312.0, 2000)
+    chart = Chart(800.0, 600.0, rows=2, columns=2)
+    plot = chart.plot(0, 0)
+    for k in range(20):
+        # a pressure around 120, which a span of a few mmHg shows
+        y = 120.0 - (2.0 + 0.1 * k) * np.sin(t / 24.0) ** 2 + 1e-3 * rng.random(t.size)
+        plot.curve(t, y, width=0.5, opacity=0.1)
+    band = chart.plot(0, 1, x=ChartAxis(min=10.0, max=200.0))
+    mid = np.exp(-t / 50.0) * (1.0 + 0.01 * rng.random(t.size))
+    band.band(t, 0.8 * mid, 1.2 * mid, median=mid, label="band")
+    log = chart.plot(1, 0, y=ChartAxis(scale="log"))
+    y = np.exp(-t / 10.0) + 1e-9
+    log.curve(t, np.where(np.arange(t.size) == 500, math.nan, y), label="decay")
+    phase = chart.plot(1, 1)
+    for k in range(5):
+        c = (1.0 + 0.2 * k) * np.exp(-t / 30.0) * np.sin(t / 3.0) ** 2
+        phase.curve(c, 118.0 + c * 0.7 + 1e-4 * rng.random(t.size), width=0.5)
+    return chart
+
+
+def _without_ids(svg: str) -> str:
+    """Get an SVG without the ids of its clip paths, a hash of its spec."""
+    return re.sub(r"sbmlsim-[0-9a-f]{12}-", "sbmlsim-", svg)
+
+
+def _numbers(svg: str) -> list[float]:
+    """Get the numbers of an SVG."""
+    return [float(n) for n in _NUMBER.findall(svg)]
+
+
+def _columns(spec: dict[str, Any]) -> list[tuple[str, list[Any]]]:
+    """Get the columns of the lines of a spec."""
+    return [
+        (key, element[key])
+        for plot in spec["plots"]
+        for element in plot["elements"]
+        for key in ("x", "y", "low", "high", "median")
+        if element.get(key) is not None
+    ]
+
+
+def test_the_spec_of_a_page_is_compact(tmp_path: Path) -> None:
+    """A page carries the spec without whitespace and with bounded digits."""
+    pytest.importorskip("sbmlsim_core")
+    save_figure(_lines_chart(), tmp_path / "f.svg")
+    on_disk = (tmp_path / "f.json").read_text(encoding="utf-8")
+    text = inline_figure(tmp_path / "f.svg")["spec_text"]
+    assert "\n" not in text and ": " not in text and ", " not in text
+    assert len(text) < 0.45 * len(on_disk)
+    # a number of a line has at most the digits of the page and of its axis
+    lengths = [len(n.lstrip("-").replace(".", "")) for n in _NUMBER.findall(text)]
+    assert sum(lengths) / len(lengths) < 8
+    assert json.loads(text) == page_spec(json.loads(on_disk))
+
+
+def test_the_spec_of_a_page_draws_the_figure(tmp_path: Path) -> None:
+    """The figure drawn from the spec of a page is the figure of its file.
+
+    figures.js draws a figure of a page from its spec: the elements, the axes,
+    the ticks and their labels are the ones of the SVG of the file, a point is
+    at most one hundredth of a pixel apart (the precision of the SVG), and the
+    values read out with their four digits are the ones of the file.
+    """
+    core = pytest.importorskip("sbmlsim_core")
+    save_figure(_lines_chart(), tmp_path / "f.svg")
+    full = json.loads((tmp_path / "f.json").read_text(encoding="utf-8"))
+    page = json.loads(inline_figure(tmp_path / "f.svg")["spec_text"])
+    static = _without_ids((tmp_path / "f.svg").read_text(encoding="utf-8"))
+    assert _without_ids(core.render_svg(json.dumps(full))) == static
+    drawn = _without_ids(core.render_svg(json.dumps(page)))
+    assert drawn != static
+    assert _NUMBER.sub("#", drawn) == _NUMBER.sub("#", static)
+    a, b = _numbers(static), _numbers(drawn)
+    assert len(a) == len(b)
+    assert max(abs(u - v) for u, v in zip(a, b, strict=True)) <= 0.01 + 1e-9
+    for (key, before), (_, after) in zip(_columns(full), _columns(page), strict=True):
+        values = np.array([math.nan if v is None else v for v in before])
+        rounded = np.array([math.nan if v is None else v for v in after])
+        gaps = np.isnan(values)
+        assert np.array_equal(gaps, np.isnan(rounded)), key
+        values, rounded = values[~gaps], rounded[~gaps]
+        assert np.all(np.abs(rounded - values) <= 5e-6 * np.abs(values) + 1e-300)
+        # the extremes, which give the limits of the axes, keep their bits
+        assert rounded.min() == values.min() and rounded.max() == values.max()
+        # the read-out of four digits is the one of the file, or one unit of
+        # its last digit apart where the number rounds onto a half of it
+        shown = np.array([float(f"{v:.4g}") for v in values])
+        read = np.array([float(f"{v:.4g}") for v in rounded])
+        magnitude = np.where(values == 0, 1.0, np.abs(values))
+        unit = 10.0 ** (np.floor(np.log10(magnitude)) - 3)
+        assert np.all(np.abs(read - shown) <= 1.0001 * unit), key
+        assert np.mean(read == shown) >= 0.95, key
+
+
+def test_the_spec_of_a_page_keeps_the_ends_of_the_x_axis() -> None:
+    """The points around a given end of the x axis keep their bits."""
+    x = [0.0, 0.33333333333333331, 0.66666666666666663, 1.0000000000000002, 1.5]
+    y = [
+        1.1111111111111112,
+        2.2222222222222223,
+        3.3333333333333335,
+        4.444444444444445,
+        9.0,
+    ]
+    spec = {
+        "plots": [
+            {
+                "x": {"scale": "linear", "max": 1.0},
+                "y": {"scale": "linear"},
+                "elements": [
+                    {"kind": "curve", "x": x, "y": y},
+                    {"kind": "text", "x": 0.123456789},
+                    {"kind": "curve", "coordinates": "axes", "x": x, "y": y},
+                ],
+            }
+        ]
+    }
+    page = page_spec(spec, digits=2)
+    curve, text, axes = page["plots"][0]["elements"]
+    # an element which is no line of the data is kept
+    assert text == {"kind": "text", "x": 0.123456789}
+    assert axes == spec["plots"][0]["elements"][2]
+    # the last point inside the end and the first beyond it keep their bits,
+    # and so does the smallest and the largest value
+    assert curve["x"] == [0.0, 0.33, 0.66666666666666663, 1.0000000000000002, 1.5]
+    assert curve["y"][2:4] == y[2:4]
+    assert curve["y"][1] == 2.2
+    assert spec["plots"][0]["elements"][0]["x"] == x
+    assert PAGE_DIGITS == 6

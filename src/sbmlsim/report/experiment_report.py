@@ -67,15 +67,16 @@ def _link(path: PurePath) -> str:
 
 
 def _with_inline_figures(context: dict[str, Any], folder: Path) -> dict[str, Any]:
-    """Add the SVG and the spec of every figure to the context of its page.
+    """Add the spec of every SVG figure to the context of its page.
 
     Args:
         context: the context of an experiment page.
         folder: the directory of the experiment, where its figures are.
 
     Returns:
-        A copy of the context whose figures have `svg` and `spec_text` where
-        the files exist; a figure without both files has none.
+        A copy of the context whose figures have `spec_text` where the SVG
+        and its spec exist, see `inline_figure`; a figure without both files
+        has none.
         A page with an inline figure gets `figure_script`, the script of the
         figures in the directory of the report above the one of the
         experiment, see `write_figure_script`.
@@ -86,7 +87,7 @@ def _with_inline_figures(context: dict[str, Any], folder: Path) -> dict[str, Any
         if fig.get("static") and fig.get("spec"):
             entry.update(inline_figure(folder / f"{fig['path']}.svg"))
         figures[key] = entry
-    inline = any("svg" in entry for entry in figures.values())
+    inline = any("spec_text" in entry for entry in figures.values())
     script = f"../{FIGURE_SCRIPT}" if inline else None
     return {**context, "figures": figures, "figure_script": script}
 

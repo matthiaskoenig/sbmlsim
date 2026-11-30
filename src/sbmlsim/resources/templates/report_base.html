@@ -169,6 +169,8 @@ figure img, figure svg {
   border-radius: 8px; cursor: zoom-in;
 }
 figure[data-hydrated] svg { cursor: auto; }
+/* figures.js draws an interactive SVG in place of the image of a figure */
+figure[data-hydrated] > img { display: none !important; }
 figcaption { color: var(--fg-soft); font-size: 12.5px; margin-top: 6px; }
 
 .mapping { }

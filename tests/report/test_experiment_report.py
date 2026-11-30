@@ -20,7 +20,7 @@ from examples.hctz_fitting import DATA_PATH, HCTZ_PATH
 from examples.hctz_fitting.experiments.studies import Beermann1976
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.report.experiment_report import ExperimentReport, ReportResults
-from sbmlsim.report.figures import FIGURE_SCRIPT
+from sbmlsim.report.figures import FIGURE_SCRIPT, page_spec
 from sbmlsim.simulator import Simulator
 
 VOID_TAGS = {"img", "br", "hr", "meta", "link", "input", "source", "col"}
@@ -338,16 +338,23 @@ def test_an_experiment_without_a_source_file_has_a_report(tmp_path: Path) -> Non
     assert (tmp_path / "index.tex").exists()
 
 
-def test_experiment_page_inlines_svg_and_spec(report_dir: Path) -> None:
-    """Every figure is inline SVG with its spec, as hydrateFigures reads it."""
+def test_experiment_page_shows_the_svg_with_its_spec(report_dir: Path) -> None:
+    """Every figure is its SVG file with its spec inline, as hydrateFigures reads it.
+
+    The page carries the spec with the digits the figure shows, see
+    `page_spec`, and not a copy of the SVG, which is the file beside it.
+    """
     html = _html(report_dir / "Beermann1976" / "Beermann1976.html")
+    assert "<svg" not in html
     for fig in FIGURES:
         block = re.search(
             rf'<figure data-figure="{fig}">(.*?)</figure>', html, re.DOTALL
         )
         assert block, fig
-        assert "<svg" in block.group(1)
-        assert "<?xml" not in html and "<!DOCTYPE svg" not in html
+        assert (
+            f'<img loading="lazy" src="Beermann1976_{fig}.svg" alt="{fig}" width='
+            in (block.group(1))
+        )
         spec = re.search(
             rf'<script type="application/json" data-figure-spec="{fig}">(.*?)</script>',
             block.group(1),
@@ -357,7 +364,8 @@ def test_experiment_page_inlines_svg_and_spec(report_dir: Path) -> None:
         on_disk = (report_dir / "Beermann1976" / f"Beermann1976_{fig}.json").read_text(
             encoding="utf-8"
         )
-        assert json.loads(spec.group(1)) == json.loads(on_disk)
+        assert "\n" not in spec.group(1)
+        assert json.loads(spec.group(1)) == page_spec(json.loads(on_disk))
     assert "<iframe" not in html
 
 
