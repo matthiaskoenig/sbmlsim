@@ -10,12 +10,14 @@ import numpy as np
 import pytest
 
 from sbmlsim import parallel
+from sbmlsim.engine import Engine
 from sbmlsim.model import AbstractModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulator import Simulator
 from sbmlsim.testsuite import SemanticSuite, run_case, run_suite, write_submission
 from sbmlsim.testsuite.cases import SemanticCase
 from sbmlsim.testsuite.runner import CaseResult, CaseStatus, map_cases, simulate_case
+from sbmlsim.testsuite.submission import case_csv
 
 SETTINGS = """start: 0
 duration: 2.0
@@ -157,7 +159,7 @@ def _events_case(path: Path) -> SemanticCase:
 
 
 def test_a_case_is_simulated_twice_on_its_model(tmp_path: Path) -> None:
-    """The second simulation of the loaded model of a case is the first (#305).
+    """The second simulation of a case on the engine core is the first, bitwise.
 
     The events at t0 of the model fire on every simulation of it, so the case
     passes the repeat check.
@@ -196,8 +198,8 @@ def test_a_second_simulation_which_differs_is_a_repeat(
 def _delayed_event_rule_case(path: Path) -> SemanticCase:
     """Write a case of an event with a delay and a species of a rule.
 
-    Its expected results are the simulation of a fresh model, the case is
-    about the simulations after it on the loaded model.
+    Its expected results are a simulation of the engine core, the case is
+    about the second simulation.
     """
     from tests.simulator.models import DELAYED_EVENT_RULE, sbml
 
@@ -223,56 +225,60 @@ def _delayed_event_rule_case(path: Path) -> SemanticCase:
     return case
 
 
-def test_a_case_is_simulated_after_a_shorter_simulation_and_to_a_steady_state(
-    tmp_path: Path,
-) -> None:
-    """The repeat checks which integrate beyond the simulation before pass (#305).
-
-    A simulation after a shorter one and a steady state regenerate a model
-    with an event with a delay, which raised for a species of a rule.
-    """
+def test_a_case_of_a_delayed_event_is_deterministic(tmp_path: Path) -> None:
+    """A case of an event with a delay gives the same results a second time (#305)."""
     result = run_case(_delayed_event_rule_case(tmp_path))
     assert result.status is CaseStatus.PASS, result.message
 
 
-@pytest.mark.parametrize(
-    ("call", "message"),
-    [(4, "after a shorter one"), (6, "steady state")],
-    ids=["after a shorter one", "a steady state"],
-)
-def test_a_simulation_beyond_the_one_before_which_differs_is_a_repeat(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, call: int, message: str
+def test_the_cases_run_on_the_engine_core(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A simulation after a shorter one or to a steady state which differs is a `repeat`.
-
-    The simulations of the case: the first, the same again, the shorter one,
-    the full one after it, the steady state of a fresh model and the one of
-    the loaded model.
-    """
+    """The simulator of a case is the engine core, whatever the default engine."""
     import sbmlsim.testsuite.runner as runner
 
-    # a decay which reaches its steady state within the duration of the case
-    _case(tmp_path, "00001", k1=50.0)
-    case = SemanticCase.from_directory(tmp_path / "00001")
-    assert case is not None
-    calls: list[int] = []
+    engines: list[Engine] = []
     simulate = Simulator.simulate
 
-    def changed(self: Simulator, *args: Any, **kwargs: Any) -> TimecourseResult:
-        calls.append(1)
-        result = simulate(self, *args, **kwargs)
-        if len(calls) == call:
-            values = np.array(result.values, dtype=float)
-            values[-1, 1] = np.nextafter(values[-1, 1], np.inf)
-            return TimecourseResult(columns=result.columns, values=values)
-        return result
+    def recording(self: Simulator, *args: Any, **kwargs: Any) -> TimecourseResult:
+        engines.append(self.engine)
+        return simulate(self, *args, **kwargs)
 
-    monkeypatch.setattr(runner.Simulator, "simulate", changed)
-    result = run_case(case)
-    # the check stops at the simulation which differs
-    assert len(calls) == call
-    assert result.status is CaseStatus.REPEAT
-    assert message in result.message
+    monkeypatch.setattr(runner.Simulator, "simulate", recording)
+    _case(tmp_path, "00001")
+    case = SemanticCase.from_directory(tmp_path / "00001")
+    assert case is not None
+    assert run_case(case).status is CaseStatus.PASS
+    assert engines == [Engine.CORE, Engine.CORE]
+
+
+@pytest.mark.parametrize("engine", ["core", Engine.CORE])
+def test_the_engine_core_is_deprecated_as_an_argument(
+    tmp_path: Path, engine: str
+) -> None:
+    """Naming the engine core still runs the case, with a `DeprecationWarning`."""
+    _case(tmp_path, "00001")
+    case = SemanticCase.from_directory(tmp_path / "00001")
+    assert case is not None
+    with pytest.warns(DeprecationWarning, match="engine"):
+        assert run_case(case, engine=engine).status is CaseStatus.PASS
+    with pytest.warns(DeprecationWarning, match="engine"):
+        assert case_csv(case, engine=engine)[0] is not None
+
+
+@pytest.mark.parametrize("engine", ["roadrunner", Engine.COPASI, "amici"])
+def test_another_engine_is_refused(tmp_path: Path, engine: str) -> None:
+    """The cases run on the engine core, another engine names sbmlsim-compare."""
+    suite = _suite(tmp_path / "suite")
+    case = next(iter(suite.cases()))
+    with pytest.raises(ValueError, match="sbmlsim-compare"):
+        run_case(case, engine=engine)
+    with pytest.raises(ValueError, match="sbmlsim-compare"):
+        run_suite(suite, workers=1, engine=engine)
+    with pytest.raises(ValueError, match="sbmlsim-compare"):
+        case_csv(case, engine=engine)
+    with pytest.raises(ValueError, match="sbmlsim-compare"):
+        write_submission(suite, tmp_path / "submission", engine=engine)
 
 
 def _interrupted(case: SemanticCase) -> CaseResult:
@@ -315,3 +321,22 @@ def test_the_submission_holds_the_cases_which_could_be_simulated(
     assert manifest["n_cases"] == 4
     assert manifest["n_submitted"] == 3
     assert manifest["suite_commit"] == "test"
+    assert manifest["engine"] == "core"
+    assert sorted(manifest["versions"]) == ["libsbml", "sbmlsim", "sbmlsim-core"]
+
+
+def test_the_command_line_refuses_another_engine(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`--engine` of the script names the engine core or exits with 2."""
+    import importlib.util
+
+    script = Path(__file__).parent.parent.parent / "scripts" / "testsuite.py"
+    spec = importlib.util.spec_from_file_location("testsuite_script", script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with pytest.raises(SystemExit) as raised:
+        module.main(["run", "--engine", "roadrunner"])
+    assert raised.value.code == 2
+    assert "sbmlsim-compare" in capsys.readouterr().err

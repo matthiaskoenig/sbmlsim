@@ -346,7 +346,7 @@ class SemanticCase:
 
     @property
     def selections(self) -> list[str]:
-        """Get the roadrunner selections of the compared variables.
+        """Get the selections of the compared variables (the names of roadrunner).
 
         A variable of the `concentration` list is the concentration of a
         species, i.e. `[S1]`, everything else is read under its own

@@ -4,8 +4,8 @@ The [SBML Test Suite](https://github.com/sbmlteam/sbml-test-suite) is the
 conformance suite of SBML: every semantic case is a model with a settings file
 which says how to simulate it and a CSV of the results a correct simulator
 produces. Running it says which parts of SBML the simulation of `sbmlsim`, i.e.
-libroadrunner, gets right, and the results are what a submission to the SBML
-Test Suite Database is made of.
+its engine sbmlsim-core, gets right, and the results are what a submission to
+the SBML Test Suite Database is made of.
 
 This package is the library half of that: `SemanticCase` is a case on disk,
 `SemanticSuite` is a directory of them with the download and the cache of a

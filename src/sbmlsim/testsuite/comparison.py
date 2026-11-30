@@ -64,7 +64,7 @@ def compare_case(case: SemanticCase, observed: TimecourseResult) -> CaseComparis
 
     Both tables are the time followed by one column per variable of the case,
     in the order of the case: that is how the results of the suite are written
-    and how roadrunner answers `selections`. The columns are therefore matched
+    and how a simulation answers `selections`. The columns are therefore matched
     by position and not by name, which a case cannot be trusted on, since its
     model may carry a parameter named `time` and two variables may differ in
     case alone; cases 01820 and 01821 have the parameters `time`, `Time` and
