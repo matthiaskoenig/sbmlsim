@@ -57,6 +57,7 @@ nav = [
     { "PEtab SciML Test Suite" = "sciml_testsuite.md" },
   ] },
   { "References" = "references.md" },
+  { "Stable API" = "api-stability.md" },
   { "API reference" = [
     { "Overview" = "api/index.md" },
     { "sbmlsim" = [

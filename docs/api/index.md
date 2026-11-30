@@ -1,6 +1,6 @@
 # API reference
 
-The API reference is generated from the docstrings of the package.
+The API reference is generated from the docstrings of the package. The part of the API which stays the same within a minor release is listed in [Stable API](../api-stability.md).
 
 ## sbmlsim
 
