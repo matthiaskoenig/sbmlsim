@@ -1,7 +1,7 @@
-"""Translate the selections of roadrunner into the math of PEtab v2.
+"""Translate the selections into the math of PEtab v2.
 
-`sbmlsim` names an observable and the target of a change with a selection of
-roadrunner, where `S1` is the amount of a species and `[S1]` its concentration.
+`sbmlsim` names an observable and the target of a change with a selection,
+where `S1` is the amount of a species and `[S1]` its concentration.
 PEtab has no selections: an observable is a math expression over the entities
 of the model and the target of a condition is the identifier of an entity, and
 what the identifier of a species means is decided by the model:
@@ -24,7 +24,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-#: a roadrunner selection of a concentration, i.e. `[S1]`
+#: a selection of a concentration, i.e. `[S1]`
 CONCENTRATION = re.compile(r"^\[(?P<sid>.+)\]$")
 
 
@@ -32,7 +32,7 @@ def split_selection(selection: str) -> tuple[str, bool]:
     """Split a selection into the entity and whether it is a concentration.
 
     Args:
-        selection: selection of roadrunner, e.g. `[S1]` or `S1`.
+        selection: selection, e.g. `[S1]` or `S1`.
 
     Returns:
         The identifier of the entity and whether the selection is the
@@ -55,7 +55,7 @@ def observable_formula(selection: str, sbml_model: Any = None) -> str:
     """Get the PEtab math expression of a selection.
 
     Args:
-        selection: selection of roadrunner, e.g. `[S1]` or `Aurine`.
+        selection: selection, e.g. `[S1]` or `Aurine`.
         sbml_model: `libsbml.Model` of the problem. Without it the brackets are
             dropped, which is right when the selection and the model agree on
             amount and concentration.
@@ -89,7 +89,7 @@ def condition_target(selection: str, sbml_model: Any = None) -> str:
     model cannot be written.
 
     Args:
-        selection: selection of roadrunner which the change applies to.
+        selection: selection which the change applies to.
         sbml_model: `libsbml.Model` of the problem.
 
     Returns:
@@ -125,7 +125,7 @@ def condition_target(selection: str, sbml_model: Any = None) -> str:
 
 
 def selection_of_formula(formula: str, sbml_model: Any = None) -> str:
-    """Get the selection of roadrunner of a PEtab math expression.
+    """Get the selection of a PEtab math expression.
 
     This is the way back for a problem which does not carry the `sbmlsim`
     extension, i.e. a problem of another tool. Only an expression which is the
@@ -136,7 +136,7 @@ def selection_of_formula(formula: str, sbml_model: Any = None) -> str:
         sbml_model: `libsbml.Model` of the problem.
 
     Returns:
-        The selection of roadrunner which has the value of the expression.
+        The selection which has the value of the expression.
 
     Raises:
         ValueError: if the expression is not the identifier of an entity, i.e.
@@ -152,7 +152,7 @@ def selection_of_formula(formula: str, sbml_model: Any = None) -> str:
     species = _species(sbml_model, sid)
     if species is not None and not species.getHasOnlySubstanceUnits():
         # a concentration based species is its concentration in the math of
-        # SBML, which roadrunner selects with brackets
+        # SBML, which a selection names with brackets
         return f"[{sid}]"
     return sid
 
@@ -162,7 +162,7 @@ IDENTIFIER = re.compile(r"(?<![\w\[])([A-Za-z_]\w*)(?![\w\]])")
 
 
 def selection_of_target(target: str, sbml_model: Any = None) -> str:
-    """Get the selection of roadrunner of the target of a condition of PEtab.
+    """Get the selection of the target of a condition of PEtab.
 
     The target of a condition means what the model means: the concentration
     of a concentration based species, the amount of an amount based one.
@@ -181,7 +181,7 @@ def selection_of_target(target: str, sbml_model: Any = None) -> str:
 
 
 def selections_of_formula(formula: str, sbml_model: Any = None) -> str:
-    """Get a formula of PEtab in the selections of roadrunner.
+    """Get a formula of PEtab in the selections.
 
     Every identifier of a concentration based species becomes its
     concentration `[S]`, which is what the identifier means in the math of the
@@ -219,12 +219,12 @@ def is_entity(formula: str, sbml_model: Any = None) -> bool:
     return sbml_model.getElementBySId(sid) is not None
 
 
-#: a selection of roadrunner in a formula, i.e. `[S]` or an identifier
+#: a selection in a formula, i.e. `[S]` or an identifier
 _SELECTION = re.compile(r"\[([A-Za-z_]\w*)\]|(?<![\w\[])([A-Za-z_]\w*)(?![\w\]])")
 
 
 def formula_of_selections(formula: str, sbml_model: Any = None) -> str:
-    """Get the math of PEtab of a formula of the selections of roadrunner.
+    """Get the math of PEtab of a formula of the selections.
 
     The way back of `selections_of_formula`: every selection of a species
     which means something else than its identifier in the model is the

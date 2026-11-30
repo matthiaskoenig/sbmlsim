@@ -1252,8 +1252,8 @@ def _cvode_settings(settings: FitSettings) -> list[Part]:
 def _integrator_core(settings: FitSettings) -> Paragraph:
     """Write the simulator sbmlsim-core and its integrator CVODE.
 
-    sbmlsim-core integrates with the absolute tolerance of every state of
-    roadrunner, computed from the same kinds and overrides, see
+    sbmlsim-core integrates with an absolute tolerance per state, computed
+    from the kinds and overrides of the settings, see
     `sbmlsim.model.SBMLModel.request_settings`; the output of a
     simulation is a field of its request and not a variable step size.
     """

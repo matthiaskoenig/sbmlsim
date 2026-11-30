@@ -29,7 +29,7 @@ reads a domain is the sampler, which keeps the values of a design inside it
 
 The checks of a domain, `clip`, `contains`, its text and `domains` are the ones
 of sbmlsim-core (`sbmlsim_core.sampling`), which reads the SBML with its own
-reader; the import of this module loads neither roadrunner nor the bindings.
+reader; the import of this module does not load the bindings.
 `domain_of` reads the domain of an element of libsbml.
 """
 

@@ -47,7 +47,7 @@ the whole result in that form, `start_values` and `end_values` the first and
 the last value of every point in both layouts, `point_band` the quantiles and
 the median of the draws at a point, and `single_dimension` and
 `scan_dimensions` the dimensions of a scan. They import nothing of the
-simulator, so a library which must not load roadrunner reads results with
+simulator, so a library which must not load the engine reads results with
 them.
 
 `xarray` does the rest: `res["[X]"].sel(dose=10)`, `res.ds.to_dataframe()`.

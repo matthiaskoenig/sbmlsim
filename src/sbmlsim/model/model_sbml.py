@@ -390,8 +390,9 @@ class SBMLModel(AbstractModel):
     def default_selections(self) -> list[str]:
         """Get the selections of a model loaded without selections.
 
-        Every entity of the model which has a value, in the order libroadrunner
-        selects them by default, which sbmlsim keeps: the time, the amounts of
+        Every entity of the model which has a value, in the order the
+        selections of sbmlsim have always had (the default selections of
+        libroadrunner): the time, the amounts of
         the floating and of the boundary species, the global parameters, the
         species references with an id whose species is a boundary species
         (the other ones are entries of the stoichiometry matrix), the

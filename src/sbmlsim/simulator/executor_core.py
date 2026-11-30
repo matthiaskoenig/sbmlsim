@@ -6,66 +6,55 @@ of the request, reaches the steady state of a presimulation, integrates in
 absolute time from the start in the segments between the changes, fires the
 events of the model and answers with the table of the selections, see
 `sbmlsim.model.model_core` and the documentation of sbmlsim-core. The executor
-therefore holds no loop over the segments and no semantics of its own; the table becomes a `TimecourseResult` with
-`output_columns` and `output_time`, so the column `time`, a later column `time` and a model
-with an entity named `time` are the ones of roadrunner.
+therefore holds no loop over the segments and no semantics of its own; the
+table becomes a `TimecourseResult` with `output_columns` and `output_time`.
 
-The engine has the semantics of the executor of roadrunner, see
-the executor of roadrunner of sbmlsim 0.59: the values before the initialization, which the
-initial assignments see, the pre-equilibration of a steady state from the
-time 0 whatever the start, the changes of PEtab v2 (the values of a change set
-at once, a compartment which keeps the concentrations of its species, the
-events a change triggers fired with it) and the output of the steps of the
-integrator or of the given times, with two rows at the time of a change after
-the start, the state before the change and the state after it. A steady state
-after the end of a simulation, the output at the time `inf` of
+The semantics are the ones of PEtab v2: the values before the initialization,
+which the initial assignments see, the pre-equilibration of a steady state
+from the time 0 whatever the start, the changes (the values of a change set at
+once, a compartment which keeps the concentrations of its species, the events
+a change triggers fired with it) and the output of the steps of the integrator
+or of the given times, with two rows at the time of a change after the start,
+the state before the change and the state after it. A steady state after the
+end of a simulation, the output at the time `inf` of
 `Plan.steady_state_output`, is the field `steady_state_after` of the same
-request (`_steady_state_after`, sbmlsim-core 0.18.0, sbmlsim-core#60): the
-engine continues from the state the timecourse of that request ended in, with
-the triggers of its events as the timecourse left them, so an event which
-fired during the timecourse does not fire again, and its row is the last of
-the output, at the time `inf`. Its `from`, the time the integration to it
-starts at, is the end of the timecourse for a model whose math reads the time
-or whose events have a delay (`ModelSymbols.time_dependent`), where the
-executor of roadrunner continues at the clock of its model, and 0 for every
-other one, which is what `steady_state` of the executor of roadrunner of sbmlsim 0.59
-passes, so the two agree whatever the model.
+request (`_steady_state_after`): the engine continues from the state the
+timecourse of that request ended in, with the triggers of its events as the
+timecourse left them, so an event which fired during the timecourse does not
+fire again, and its row is the last of the output, at the time `inf`. Its
+`from`, the time the integration to it starts at, is the end of the timecourse
+for a model whose math reads the time or whose events have a delay
+(`ModelSymbols.time_dependent`), and 0 for every other one.
 
 A simulation which fails raises the error of its cause and not one of the
 bindings (`_failed`): a simulation the engine does not support is an
 `UnsupportedModelError`, which a run raises for the whole scan, a
 presimulation which reaches no steady state a `SteadyStateError`, and every
 other failure of the engine a `RuntimeError` with its message, so a point of a
-scan is flagged and an evaluation of a fit is infinite as with the other
-engines. A scan of the engine core does not run here, the planner of
-sbmlsim-core plans and runs it (`sbmlsim.simulator.scan_core`), and neither
-does a fit, which sbmlsim-core plans from its document
-(`sbmlsim.fit.core_problem`); this executor runs a single simulation
-(`Simulator.simulate`) and the forward sensitivities. A point of a fold which
-fails is reported by the error of its cause as well (`point_error`, the same
-mapping of the errors).
+scan is flagged and an evaluation of a fit is infinite. A scan does not run
+here, the planner of sbmlsim-core plans and runs it
+(`sbmlsim.simulator.scan_core`), and neither does a fit, which sbmlsim-core
+plans from its document (`sbmlsim.fit.core_problem`); this executor runs a
+single simulation (`Simulator.simulate`) and the forward sensitivities. A
+point of a fold which fails is reported by the error of its cause as well
+(`point_error`, the same mapping of the errors).
 
-The known differences to the executor of roadrunner, the first five of which
-the engine documents, and the one refusal which is left:
+The edges of the integrator and the one refusal:
 
 1. A change which sets a state exactly to the threshold of a strict
-   comparison of a trigger fires its event right after the change, as the
-   executors of COPASI and AMICI do; the CVODE of roadrunner ignores a root
-   which is 0 at the start of a segment.
+   comparison of a trigger fires its event right after the change.
 2. A change may set the variable of an assignment rule which has no math: the
-   engine ignores such a rule, as roadrunner does. A plan never carries such
-   a change, since `ModelSymbols.kind` refuses the variable of an assignment
-   rule as a target, so only a request built by hand reaches it.
-3. A change of an entity named `time` sets that entity, where the executor of
-   roadrunner sets the clock of roadrunner.
+   engine ignores such a rule. A plan never carries such a change, since
+   `ModelSymbols.kind` refuses the variable of an assignment rule as a
+   target, so only a request built by hand reaches it.
+3. A change of an entity named `time` sets that entity.
 4. Events which accumulate end the simulation with an error of the
    integration (`CV_TOO_MUCH_WORK`), e.g. the bouncing ball at its
-   accumulation point, which roadrunner falls through and goes on from: the
-   executions of the events within the relative tolerance of the last root
-   share the budget of `maximum_num_steps` steps towards one output time.
+   accumulation point: the executions of the events within the relative
+   tolerance of the last root share the budget of `maximum_num_steps` steps
+   towards one output time.
 5. The roots of a condition which chatters share that budget as well, so a
-   model which roadrunner finishes after millions of steps may end with
-   `CV_TOO_MUCH_WORK` here.
+   model which chatters for millions of steps may end with `CV_TOO_MUCH_WORK`.
 6. A value of a request is a number, so a value which a plan sets by a
    formula is folded before the request is sent and refused where the
    executor cannot fold it (`check_supported`).
@@ -74,27 +63,23 @@ the engine documents, and the one refusal which is left:
    the change, which the executor reads as the outputs of the segment which
    ends there: a request of its own, the one of the plan with its end at the
    time of the change and the symbols of the formula among its selections,
-   whose last row is that state (`_state_at`). The outputs of the engine are
-   the selections of roadrunner, which is what `apply_changes` of
-   the executor of roadrunner of sbmlsim 0.59 reads of the model of roadrunner, so a formula
-   of a parameter, a compartment, an amount `S` or a concentration `[S]` is
-   the value of roadrunner. The probe of a model with events carries
-   `before_events`, so the engine integrates to the time of the change and
-   does not fire the events there, which makes the last row of its output the
-   state the executor of roadrunner folds (`probe_before_events`,
-   sbmlsim-core 0.18.0, sbmlsim-core#19); only a symbol which is no output of
-   the engine is refused (`_check_change`), which only a plan built by hand
-   reaches, since the compiler of the plans refuses a symbol the model has not.
+   whose last row is that state (`_state_at`). A formula reads the outputs of
+   the engine, a parameter, a compartment, an amount `S` or a concentration
+   `[S]`. The probe of a model with events carries `before_events`, so the
+   engine integrates to the time of the change and does not fire the events
+   there, which makes the last row of its output the state the change is
+   applied to before the events of its time fire (`probe_before_events`);
+   only a symbol which is no output of the engine is refused
+   (`_check_change`), which only a plan built by hand reaches, since the
+   compiler of the plans refuses a symbol the model has not.
 
    The folded value is the state of a request which ends at the change, where
    the integrator stops, and not of the request of the plan, which integrates
    past it: the two differ by the error of the integration, 1.8e-8 of the
-   value at the default tolerances and 4.5e-12 at the tolerances the tests
-   compare the engines at, measured on a change in the middle of the probe
-   model of `tests.simulator.models`, which is the size of that error on that
-   model and no bound of it. So the step of a relative change is the one of
-   roadrunner within the integration and not exactly, which no other executor
-   needs a segment of its own for.
+   value at the default tolerances and 4.5e-12 at the relative tolerance
+   1e-12 and the absolute 1e-10, measured on a change in the middle of the
+   probe model of `tests.simulator.models`, which is the size of that error
+   on that model and no bound of it.
 
    A segment resumes from the state of the segment before it where the
    executor can set the whole state of the model with a change
@@ -107,48 +92,27 @@ the engine documents, and the one refusal which is left:
    costs one pass per change: measured on the HCTZ model with a dose a day
    and 200 output times, 3, 30 and 100 doses cost 8.8, 88 and 290 ms with the
    resume and 9.7, 562 and 5870 ms without it, against the 4.7, 35 and 116 ms
-   of the same protocol with the doses as numbers (roadrunner: 5.2, 40 and
-   133 ms). So a relative protocol costs about 2.5 times its numeric one
-   whatever the number of doses, and the fold of a plan with a single such
-   change asks for the symbols of its formula alone, since no later segment
-   resumes from it.
+   of the same protocol with the doses as numbers. So a relative protocol
+   costs about 2.5 times its numeric one whatever the number of doses, and
+   the fold of a plan with a single such change asks for the symbols of its
+   formula alone, since no later segment resumes from it.
 
    A formula before the initialization is folded where the executor
    evaluates it without the model: a formula of a parameter whose symbols
    are the values of the model as loaded or the numbers the same
    pre-initialization sets, see `_preinit_value`. The model of the engine is
    stateless, so the executor cannot set the values of a pre-initialization
-   on it and read what a formula reads, as the executor of roadrunner does,
-   and no request answers them either, since they are set before the
-   initialization of the simulation the request is. The target of the formula
-   may be any entity: the fold gives the number and the engine applies it
-   with the bookkeeping of the volumes and the amounts of its initialization,
-   which it does as every other executor does since sbmlsim-core 0.7.0, so a
-   formula of a compartment or of a species is folded as one of a parameter
-   is (#607, which a PEtab v2 condition that estimates a concentration
-   needs).
-7. The engine integrates with the absolute tolerance of every state of
-   roadrunner (`SBMLModel.request_settings`), but its own build of CVODE chooses
-   its own steps and its own evaluation of the model as loaded can differ
-   from roadrunner's by a unit in the last place, e.g. the volume of a
-   compartment of an assignment rule of many terms, which scales the
-   tolerance of a concentration species in it (two of the 28 states of the
-   HCTZ model): a result is not roadrunner's bitwise and the error of the
-   engine is not bounded by roadrunner's. Measured as the largest error of
-   a variable relative to its largest value, against roadrunner at the
-   relative tolerance 1e-12 and the absolute 1e-16, on the scan of three
-   doses of the HCTZ model of `tests.simulator.test_simulator_engines`: at
-   the defaults of `Simulator` the error of the engine is 1.0003 of
-   roadrunner's on that model and 0.98 and 1.03 of it on the two other
-   packaged models which have an error at all (the error of roadrunner is
-   exactly 0 on the demo and on the midazolam model, where the ratio is
-   undefined and not a percentage), and at the relative tolerance 1e-8 and
-   the absolute 1e-10 of the same scan it is 1.237 of it. `ACCURACY_MARGIN`
-   of that module is therefore no bound of the agreement of the two
-   integrators but a check of the class of the error: a core which does not
-   receive the tolerance vector of roadrunner is wrong by orders of
-   magnitude, while the step selection of two builds of CVODE moves the
-   error by a few percent at equal tolerances.
+   on it and read what a formula reads, and no request answers them either,
+   since they are set before the initialization of the simulation the
+   request is. The target of the formula may be any entity: the fold gives
+   the number and the engine applies it with the bookkeeping of the volumes
+   and the amounts of its initialization, so a formula of a compartment or of
+   a species is folded as one of a parameter is (#607, which a PEtab v2
+   condition that estimates a concentration needs).
+7. The engine integrates with an absolute tolerance per state
+   (`SBMLModel.request_settings`, see `sbmlsim.model.tolerances`) and its
+   own build of CVODE, which chooses its own steps; how its results agree
+   with other simulators is measured by sbmlsim-compare.
 """
 
 from __future__ import annotations
@@ -403,7 +367,7 @@ def request_of(
     A value of the request is a number, so every formula of the plan is folded
     here and a plan which one request cannot carry is refused
     (`check_supported`, which every request goes through): a request of the
-    engine is always the one of a plan it simulates as roadrunner.
+    engine is always the one of a plan it simulates with the semantics of the plan.
 
     A formula at a change reads the state of the model at the time of the
     change, so building the request simulates: the executor asks the engine
@@ -431,8 +395,8 @@ def request_of(
         The request, a dictionary of the fields of the contract.
 
     Raises:
-        UnsupportedModelError: for a plan the engine does not simulate as
-            roadrunner, see `check_supported`.
+        UnsupportedModelError: for a plan the engine does not simulate, see
+            `check_supported`.
         SteadyStateError: if the presimulation of a segment which a formula at
             a change is folded with reaches no steady state.
         RuntimeError: if the engine fails to simulate such a segment, see
@@ -492,8 +456,8 @@ def _fold_of(
         changes.
 
     Raises:
-        UnsupportedModelError: for a plan the engine does not simulate as
-            roadrunner, see `check_supported`.
+        UnsupportedModelError: for a plan the engine does not simulate, see
+            `check_supported`.
         ValueError: for a formula before the initialization which the
             executor cannot evaluate, see `_preinit_value`.
     """
@@ -522,10 +486,8 @@ def _fold_of(
 class _Fold:
     """The changes of one plan, folded into the numbers of its request.
 
-    A formula at a change is evaluated by the executor of roadrunner with the
-    state of the model at the time of the change (`apply_changes` of
-    the executor of roadrunner of sbmlsim 0.59), which a request carries no formula of: the
-    executor reads that state as the outputs of the segment which ends at the
+    A formula at a change is evaluated with the state of the model at the time
+    of the change, which a request carries no formula of: the executor reads that state as the outputs of the segment which ends at the
     change, with a request of its own, and sends the number. The changes are
     folded in their order, the one of their times, so the request of a segment
     carries the changes before it, already folded, and resumes from the state
@@ -680,7 +642,7 @@ class _Fold:
 
 
 def check_supported(plan: Plan, model: SBMLModel) -> None:
-    """Refuse a plan the engine does not simulate as roadrunner.
+    """Refuse a plan the engine does not simulate with its semantics.
 
     `request_of` checks every plan, and `Simulator.run` the plan of the first
     point of every simulation and model before it runs a point, see
@@ -755,12 +717,11 @@ def _failed(err: Exception, model: SBMLModel, core: ModuleType) -> Exception:
     - a presimulation which found no steady state is a `SteadyStateError`, the
       integration which reports the `STEADY_STATE_FLAG`.
     - every other integration which failed is a `RuntimeError`, a point a run
-      flags, as a failed integration of roadrunner is.
+      flags.
     - a request the engine refuses is a `RuntimeError` as well, so the point is
       flagged: a value which is not finite reaches the engine as such a
-      request, and roadrunner flags the point of a scan whose dimension
-      carries one (measured with `on_error="flag"`, where its integration
-      fails with `CV_CONV_FAILURE`), so a user sees the same of both engines.
+      request, so the point of a scan whose dimension carries one is flagged
+      as well (`on_error="flag"`).
     - an internal error of the engine, a trap of it or of the model, is a
       `RuntimeError` which says so, so the point is flagged without hiding
       what failed.
@@ -802,7 +763,7 @@ def _error_of(kind: str, message: str, flag: int | None, model: SBMLModel) -> Ex
     label = f"the model '{model.label}'"
     if kind == UNSUPPORTED:
         return UnsupportedModelError(
-            f"The engine 'core' does not simulate {label} as roadrunner: {message}"
+            f"The engine 'core' does not simulate {label}: {message}"
         )
     if kind == INTERNAL:
         from sbmlsim.model import model_core
@@ -866,11 +827,10 @@ def _steady_state_after(plan: Plan) -> dict[str, Any] | None:
     the time `inf`.
 
     `from` is the time the integration to the steady state starts at, which
-    is where the executor of roadrunner starts it: the end of the timecourse
-    for a model whose math reads the time or whose events have a delay
-    (`ModelSymbols.time_dependent`, where roadrunner continues at the clock of
-    its model) and 0 for every other one, as `steady_state` of
-    the executor of roadrunner of sbmlsim 0.59 passes `0.0` for a local model.
+    is the end of the timecourse for a model whose math reads the time or
+    whose events have a delay (`ModelSymbols.time_dependent`), which
+    continues at the clock of the model, and 0 for every other one, which is
+    integrated in local time.
 
     Args:
         plan: the plan, whose `steady_state_output` is the criterion and whose
@@ -1021,9 +981,8 @@ def _change_values(event: PlanEvent, state: Mapping[str, float]) -> list[list[An
     """Get the values of a change as the `(id, value)` pairs of the contract.
 
     Every formula is evaluated with the state at the time of the change and
-    `time` is that time, which is what `apply_changes` of
-    the executor of roadrunner of sbmlsim 0.59 does on the model of roadrunner: a value of a
-    change is evaluated before any of them is set, so the formulas of one
+    `time` is that time (PEtab v2): a value of a change is evaluated before
+    any of them is set, so the formulas of one
     change read the state before it.
 
     Args:
@@ -1055,20 +1014,16 @@ def probe_before_events(plan: Plan) -> bool:
     """Whether the probe of a change asks for the state before the events of its time.
 
     The formulas of a change read the state of the model **before** the
-    events of its time have fired, which is what `apply_changes` of
-    the executor of roadrunner of sbmlsim 0.59 reads on the model of roadrunner: the
-    executor of roadrunner applies a change to the state its segment stopped
-    at, one unit in the last place before the time (`segment_stop`), and
-    fires the events after it.
+    events of its time have fired: a change is applied before the events of
+    its time fire.
 
     A request answers the end of its interval with the state after the events
     of that time, so the probe of a model with events asks for the other one,
-    the field `before_events` of `simulation/1` (sbmlsim-core 0.18.0,
-    sbmlsim-core#19): the engine integrates to the time of the change and does
-    not fire the events there, so the last row of the output is the state
-    roadrunner folds, bitwise. A model without events has no such state to
-    tell apart and its request carries the field as false, which is the
-    request of before, bitwise.
+    the field `before_events` of `simulation/1`: the engine integrates to the
+    time of the change and does not fire the events there, so the last row of
+    the output is the state the change is applied to. A model without events
+    has no such state to tell apart and its request carries the field as
+    false.
 
     The field replaced a probe which ended one unit in the last place before
     the time of the change: the engine fires an event of a time for an end
@@ -1116,11 +1071,8 @@ def _segment_request(
     whose state the executor cannot set, starts at the start of the plan with
     its pre-initialization and its presimulation.
 
-    The outputs are the selections of roadrunner, `S` the amount of a
-    species, `[S]` its concentration and the id of a parameter or a
-    compartment, which is what `apply_changes` reads of the model of
-    roadrunner, so the amounts and the concentrations are the ones of
-    roadrunner. A symbol which is no output of the engine is refused before
+    The outputs are the selections, `S` the amount of a species, `[S]` its
+    concentration and the id of a parameter or a compartment. A symbol which is no output of the engine is refused before
     the request is built, see `_check_change`.
 
     Args:
@@ -1222,7 +1174,7 @@ def _segment_output(plan: Plan, start: float, time: float) -> Any:
 
 
 def _check_change(event: PlanEvent, model: SBMLModel) -> None:
-    """Refuse a change whose formula the executor cannot fold as roadrunner does.
+    """Refuse a change whose formula the executor cannot fold.
 
     A formula is folded with the state at the time of the change, which the
     executor reads as the outputs of the engine (`_state_at`), so a symbol
@@ -1234,13 +1186,7 @@ def _check_change(event: PlanEvent, model: SBMLModel) -> None:
     A model with events of its own is no refusal: the probe of such a model
     carries `before_events`, so the engine does not fire the events of the
     time of the change and the last row of its output is the state before
-    them, which is the state the executor of roadrunner folds (it evaluates
-    the triggers and applies the change before `fire_events`, see
-    the executor of roadrunner of sbmlsim 0.59 and `probe_before_events`). The
-    field is sbmlsim-core 0.18.0 (sbmlsim-core#19); before it the probe ended
-    one unit in the last place before the time of the change and a formula
-    which read a target an event of the model moves was refused, since the
-    engine fires an event of a time for an end within about 1e-9 of it.
+    them, the state the change is applied to (`probe_before_events`).
 
     Args:
         event: the assignments at one time.
@@ -1272,25 +1218,24 @@ def _preinit_value(
 ) -> float:
     """Get the value of a formula before the initialization, or refuse it.
 
-    Every executor sets the values of the pre-initialization of a plan and of
-    its steady state on the model and evaluates every formula of it against
-    the model with those values, before it sets the result of any of them
-    (the model of roadrunner of sbmlsim 0.59, which COPASI and AMICI follow). The
-    model of the engine is stateless, so the executor cannot set the values
+    The formulas of the pre-initialization of a plan and of its steady state
+    read the model with the values of that pre-initialization, every formula
+    evaluated before the result of any of them is set. The model of the
+    engine is stateless, so the executor cannot set the values
     and read what a formula reads: it folds the two cases whose symbols are
     known without the model and refuses the others.
 
     - the pre-initialization sets no number, only formulas: no value was set
       before the formulas are evaluated, so every symbol is the value of the
-      model as loaded (`SBMLModel.loaded_value`, which is what roadrunner
-      reads then, the assignment rules of the model included).
+      model as loaded (`SBMLModel.loaded_value`, the assignment rules of the
+      model included).
     - every symbol of the formula is a target which the same
       pre-initialization sets to a number: the symbol is that number.
 
     - the symbol is a constant parameter of the model, the variable of no
       initial assignment and of no rule (`_constant_parameter`): nothing the
       pre-initialization sets can move it, so the value of the model as
-      loaded is the one roadrunner reads there whatever else is set. The
+      loaded is its value there whatever else is set. The
       parameters of a PEtab problem are such parameters, which is what a
       condition like `[A] = initial_A1 + initial_A2` reads.
 
@@ -1312,8 +1257,8 @@ def _preinit_value(
     the pre-initialization sets as anything but a parameter is refused.
 
     The symbol `time` is the value of an entity of that name in the model as
-    loaded, which is what roadrunner reads (measured on a model with a
-    parameter `time`, case 01820), and otherwise the clock, 0 before the
+    loaded (a model with a parameter `time`, case 01820 of the SBML Test
+    Suite), and otherwise the clock, 0 before the
     initialization in both cases, since the pre-initialization does not set
     it. A compiled plan carries the clock in no such
     formula: a formula before the initialization reads parameters only
@@ -1359,7 +1304,7 @@ def _preinit_value(
                     f"it reads '{symbol}', which the model has no value of before "
                     f"the initialization",
                 ) from None
-            # the clock of the simulation, which roadrunner reads as 0 before
+            # the clock of the simulation, 0 before
             # the initialization whatever the pre-initialization sets, so it
             # is folded in both cases
             values.append(0.0)
@@ -1383,8 +1328,8 @@ def _constant_parameter(model: SBMLModel, symbol: str) -> bool:
 
     Such a parameter is the variable of no initial assignment and of no rule,
     so its value is the one its SBML states and nothing a pre-initialization
-    sets can move it: the value of the model as loaded is the one roadrunner
-    reads when it evaluates a formula of the pre-initialization, whatever
+    sets can move it: the value of the model as loaded is its value when a
+    formula of the pre-initialization is evaluated, whatever
     else that pre-initialization sets (`_preinit_value`). The parameters of a
     PEtab problem are such parameters, which is why a condition like
     `[A] = initial_A1 + initial_A2` is folded.

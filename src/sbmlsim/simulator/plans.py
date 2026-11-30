@@ -9,8 +9,9 @@ the time unit of the model, every quantity in the unit of its target, the
 kinds of the targets, the changes merged into one event per time and the
 output times), the values of the dimensions of values in the units of the
 model and the times of the dimensions with `at` in its time unit. The
-executors of roadrunner, COPASI and AMICI run these plans, and so does the
-fit; a scan of the engine core is planned and run by sbmlsim-core as a whole,
+executor of the engine core runs a plan (`sbmlsim.simulator.executor_core`),
+and so does a simulator of another engine which builds on the stable API,
+e.g. sbmlsim-compare; a scan is planned and run by sbmlsim-core as a whole,
 see `sbmlsim.simulator.scan_core`.
 
 The model a plan is compiled against is the model of the engine as
@@ -354,8 +355,7 @@ def scan_error(err: Exception) -> Exception:
 
     The failed point of a scan of `on_error="raise"` (the kind `point`) is the
     `ScanError` of `sbmlsim.simulator.simulator` with the labels and values of
-    the point, a simulation the engine does not simulate as roadrunner does
-    (`unsupported`) an `UnsupportedModelError`, and a request which does not
+    the point, a simulation the engine does not simulate (`unsupported`) an `UnsupportedModelError`, and a request which does not
     fit itself or its models (`request`, `units`) a `ValueError`.
     """
     from sbmlsim.simulator.simulator import ScanError

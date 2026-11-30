@@ -385,8 +385,8 @@ class NoiseModel:
     squares, the default, does not use it.
 
     Attributes:
-        formula: the noise formula in the math of PEtab over the selections of
-            roadrunner, e.g. `0.05`, `sd` or `sigma_a + 0.1 * sd`, see
+        formula: the noise formula in the math of PEtab over the selections,
+            e.g. `0.05`, `sd` or `sigma_a + 0.1 * sd`, see
             `ObservableModel`. Its symbols are the `placeholders`, the
             `observable` and the `symbols`, i.e. selections of the simulation
             or `parameters`.
@@ -498,7 +498,7 @@ class NoiseModel:
 class ObservableModel:
     """An observable which is a formula of the selections of a simulation.
 
-    The formula is the math of PEtab over the selections of roadrunner, i.e.
+    The formula is the math of PEtab over the selections, i.e.
     `[S]` is the concentration of a species and `S` its amount, e.g.
     `scale * ([pSTAT] + [ppSTAT])`, see `sbmlsim.simulator.formula`. A
     placeholder is a symbol which has a value per measurement, e.g. an offset

@@ -164,7 +164,7 @@ The parameters are the ones pkpdutils derives for the route and dosing, e.g. `pk
 
 A `Custom` observable calls a function `function(time, values)` once per simulation. `time` holds the time points in the time unit of the model and `values` a dict with the timecourses of the `symbols`, each in its unit. A time appears twice at a change after the start or an event (the states before and after it). The function returns a float, or an array of the length of `time` with `kind=ObservableKind.TIMECOURSE` (`ObservableKind` is in `sbmlsim.simulation`). You give the unit of the result.
 
-The function must be defined at the top level of a module, so that it can be sent to the worker processes of a scan; a lambda or a closure raises. `examples/observables.py` has `time_above`, the time during which `mid` (in ng/ml) is above 25 ng/ml:
+The function must be defined at the top level of a module, so that it pickles, e.g. for the workers of a run of experiments; a lambda or a closure raises. `examples/observables.py` has `time_above`, the time during which `mid` (in ng/ml) is above 25 ng/ml:
 
 ```python
 from examples.observables import time_above

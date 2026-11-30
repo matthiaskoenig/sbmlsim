@@ -405,9 +405,7 @@ GAPS: tuple[Gap, ...] = (
         "belongs to is not part of it",
         detail="the reader builds one simulation experiment for the problem, so "
         "a task selects the observables of the whole problem and not those of "
-        "the experiment it came from. roadrunner returns slightly different "
-        "values for a different selection list, i.e. the round trip of the HCTZ "
-        "example agrees to 7e-6 in the cost and not exactly",
+        "the experiment it came from",
     ),
     Gap(
         id="integrator",

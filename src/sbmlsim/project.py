@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     from sbmlsim.uncertainty import UncertaintyModel
 else:
     # the module stays light: it imports neither the experiments, the fits nor
-    # roadrunner. pydantic reads the annotations of the fields at runtime, where
+    # the engine. pydantic reads the annotations of the fields at runtime, where
     # these types are `Any`; the validators check the instances (`_instance_of`)
     # and the methods import the modules when they run.
     SimulationExperiment = FitDefinition = AbsoluteTolerance = Any
@@ -442,8 +442,8 @@ class SimulatorSettings(BaseModel):
             default of `Simulator`.
         relative_tolerance: the relative tolerance of the integrator; `None`
             for the default of `Simulator`.
-        jit_optimization: deprecated and ignored, the optimization level of
-            roadrunner, see `sbmlsim.engine.check_jit_optimization`; read as
+        jit_optimization: deprecated and ignored, an optimization level of
+            the compilation of the model, see `sbmlsim.engine.check_jit_optimization`; read as
             `None`.
         integrator: the other settings of the integrator, see
             `sbmlsim.simulator.Simulator`, e.g. `{"maximum_num_steps": 10000}`.

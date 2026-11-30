@@ -24,8 +24,8 @@ of a run and every model of a dimension of models, each with its own tolerance
 per state. A setting of a model which the simulator does not set stays.
 
 sbmlsim simulates with the engine core alone; the argument `engine` of the
-simulator is deprecated, see `sbmlsim.engine.check_engine`. The engines
-roadrunner, COPASI and AMICI are sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
+simulator is deprecated, see `sbmlsim.engine.check_engine`. Other simulators
+are compared with it by sbmlsim-compare (`sbmlsim.engine.COMPARE`).
 """
 
 from __future__ import annotations

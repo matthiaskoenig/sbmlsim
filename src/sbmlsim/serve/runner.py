@@ -50,8 +50,10 @@ convert is refused once and alike whether a run converts the values or only the
 units of the panel are asked for.
 
 A model and its simulator are loaded once per model id and SBML file and kept
-warm, and every run of one of them holds its lock: roadrunner instances are
-not thread safe and a service runs its sync endpoints in a thread pool.
+warm, and every run of one of them holds its lock: a model keeps the instance
+of the engine its simulations run on (`SBMLModel.instance`), which is not
+shared between threads at once, and a service runs its sync endpoints in a
+thread pool.
 
 A request which waits for the lock of a model, or for its load, holds a thread
 of that pool, so the requests of one model could take every thread of the
