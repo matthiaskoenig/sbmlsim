@@ -60,10 +60,17 @@ from sbmlsim.model.model_sbml import (
     SBMLModel,
 )
 from sbmlsim.model.symbols import ModelSymbols
-from sbmlsim.model.tolerances import AbsoluteTolerance, state_tolerances
+from sbmlsim.model.tolerances import (
+    AbsoluteTolerance,
+    StateTolerance,
+    state_tolerances,
+    tolerance_frame,
+)
 from sbmlsim.units import UnitRegistry
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from sbmlsim.simulator.plan import Assignment
 
 logger = logging.getLogger(__name__)
@@ -454,10 +461,10 @@ class CoreSBMLModel(SBMLModel):
         #: the executors of the batches of this model by their threads, see
         #: `batch_executor`
         self._executors: dict[int, Any] = {}
-        #: the absolute tolerance `_tolerance_values` was computed for
+        #: the absolute tolerance `_state_tolerances` was computed for
         self._tolerance_of: AbsoluteTolerance | None = None
         #: the absolute tolerance of every state, see `_request_tolerance`
-        self._tolerance_values: list[float] | None = None
+        self._state_tolerances: list[StateTolerance] | None = None
         #: the targets of `resume_targets` with the selections they were
         #: computed for, `_selections_version`
         self._resume_targets: tuple[int, list[str] | None] | None = None
@@ -695,20 +702,33 @@ class CoreSBMLModel(SBMLModel):
         Returns:
             The tolerance of every state in the order of `state_ids`.
         """
+        states = self._tolerances_of_states()
+        return {"per_state": [state.absolute_tolerance for state in states]}
+
+    def _tolerances_of_states(self) -> list[StateTolerance]:
+        """Get the absolute tolerance of every state, see `_request_tolerance`."""
         if (
-            self._tolerance_values is None
+            self._state_tolerances is None
             or self._tolerance_of != self.absolute_tolerance
         ):
-            states = state_tolerances(
+            self._state_tolerances = state_tolerances(
                 self.state_ids(),
                 self.symbols,
                 self._initial_volumes(),
                 self.absolute_tolerance,
                 initial_values=self._loaded_values,
             )
-            self._tolerance_values = [state.absolute_tolerance for state in states]
             self._tolerance_of = self.absolute_tolerance
-        return {"per_state": list(self._tolerance_values)}
+        return self._state_tolerances
+
+    def tolerances(self) -> pd.DataFrame:
+        """Get the absolute tolerance of every state, as a request carries it.
+
+        Returns:
+            The table of `sbmlsim.model.tolerances.tolerance_frame`, a row per
+            state in the order of `state_ids`.
+        """
+        return tolerance_frame(self._tolerances_of_states(), self.symbols)
 
     def resume_targets(self) -> list[str] | None:
         """Get the targets a segment which resumes sets the state with, or `None`.

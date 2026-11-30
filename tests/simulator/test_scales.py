@@ -3,12 +3,13 @@
 import numpy as np
 import pytest
 
-from sbmlsim.model import AbstractModel, RoadrunnerSBMLModel
+from sbmlsim.model import AbstractModel
+from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.scales import typical_scales
-from tests.simulator.models import roadrunner_simulator, sbml
+from tests.simulator.models import sbml
 
 #: a dose of a drug in nM next to a large state in mM, in one compartment
 DRUG = """
@@ -55,13 +56,11 @@ def test_scaled_tolerances_integrate_a_small_state_as_accurately_as_a_large_one(
         changes=[Change(0, {"[drug]": 1e-6})],
         times=np.linspace(0, 5, 51).tolist(),
     )
-    # the vector of CVODE of the scaled tolerances is roadrunner's, which
-    # the model below is read for
-    scales = typical_scales(roadrunner_simulator(n_workers=1), model, dose)
+    scales = typical_scales(Simulator(n_workers=1), model, dose)
     exact = 2e-6 * np.exp(-np.linspace(0, 5, 51))
 
     def error(tolerance: AbsoluteTolerance) -> float:
-        simulator = roadrunner_simulator(
+        simulator = Simulator(
             n_workers=1, absolute_tolerance=tolerance, relative_tolerance=1e-8
         )
         drug = simulator.run(simulator.load(model), dose, keep=["drug"]).ds["drug"]
@@ -71,9 +70,13 @@ def test_scaled_tolerances_integrate_a_small_state_as_accurately_as_a_large_one(
     scaled = AbsoluteTolerance(relative=1e-8, scales=scales)
     assert error(loose) > 1e-6
     assert error(scaled) < 1e-6
-    loaded = roadrunner_simulator(n_workers=1, absolute_tolerance=scaled).load(model)
-    assert isinstance(loaded, RoadrunnerSBMLModel)
+    loaded = Simulator(n_workers=1, absolute_tolerance=scaled).load(model)
+    assert isinstance(loaded, CoreSBMLModel)
     tolerances = loaded.tolerances()
+    assert list(tolerances["sid"]) == loaded.state_ids()
     by_id = tolerances.set_index("sid")
     assert by_id.loc["drug", "absolute_tolerance"] == pytest.approx(1e-8 * 2e-6)
     assert by_id.loc["drug", "scale"] == pytest.approx(2e-6)
+    # the tolerances of the table are the ones of a request of the engine
+    per_state = loaded.request_settings()["absolute_tolerance"]
+    assert per_state == {"per_state": list(tolerances["absolute_tolerance"])}
