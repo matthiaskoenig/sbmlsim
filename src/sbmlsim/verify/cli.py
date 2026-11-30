@@ -6,7 +6,6 @@ import argparse
 import logging
 from collections.abc import Callable, Sequence
 
-from sbmlsim.engine import Engine
 from sbmlsim.run.cli import EXIT_CONFIGURATION, EXIT_USAGE
 from sbmlsim.verify.common import ProjectNotLoaded, UsageError, add_project_arguments
 from sbmlsim.verify.compare import compare, ranges
@@ -66,8 +65,7 @@ def parser() -> argparse.ArgumentParser:
     )
     s.add_argument(
         "--engine",
-        choices=[engine.value for engine in Engine],
-        help="the engine which simulates, that of the project by default",
+        help="deprecated: a dump runs on the engine core, which this may name",
     )
     s.add_argument(
         "--reduced-selections",
