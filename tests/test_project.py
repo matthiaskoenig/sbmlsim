@@ -4,6 +4,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -11,7 +12,6 @@ from pydantic import ValidationError
 
 import sbmlsim.project as project_module
 from sbmlsim.atomic import write_text_atomic
-from sbmlsim.engine import Engine
 from sbmlsim.project import (
     ADOPTED_FILE,
     Project,
@@ -126,36 +126,59 @@ def test_a_project_is_frozen_and_forbids_extra_fields(tmp_path: Path) -> None:
 
 
 def test_simulator_settings() -> None:
-    settings = SimulatorSettings(
-        engine="roadrunner", integrator={"relative_tolerance": 1e-8}
-    )
-    assert settings.engine is Engine.ROADRUNNER
+    settings = SimulatorSettings(integrator={"maximum_num_steps": 1000})
+    assert settings.engine is None
     simulator = settings.simulator(n_workers=1)
-    assert simulator.engine is Engine.ROADRUNNER
+    assert simulator.engine == "core"
     assert simulator.n_workers == 1
-    with pytest.raises(ValidationError):
-        SimulatorSettings(engine="none")
+    assert simulator.integrator_settings["maximum_num_steps"] == 1000
+
+
+#: the simulator settings of a project as sbmlsim 0.59 stored them
+#: (`model_dump(mode="json")`), with the engine and the optimization level
+STORED_0_59: dict[str, Any] = {
+    "engine": "core",
+    "absolute_tolerance": None,
+    "relative_tolerance": 1e-08,
+    "jit_optimization": "O0",
+    "integrator": {},
+}
+
+
+def test_the_engine_and_the_optimization_level_are_deprecated() -> None:
+    """The settings of 0.59 load with a warning, the two fields are ignored."""
+    with pytest.warns(DeprecationWarning) as caught:
+        settings = SimulatorSettings.model_validate(STORED_0_59)
+    assert {"engine", "jit_optimization"} <= {
+        name
+        for w in caught
+        for name in ("engine", "jit_optimization")
+        if f"`{name}`" in str(w.message)
+    }
+    assert settings.engine is None and settings.jit_optimization is None
+    assert settings.relative_tolerance == 1e-8
+    assert settings.simulator(n_workers=1).engine == "core"
+    with pytest.raises(ValidationError, match="sbmlsim-compare"):
+        SimulatorSettings(engine="roadrunner")
+    with pytest.raises(ValidationError, match="sbmlsim-compare"):
+        SimulatorSettings.model_validate({"engine": "copasi"})
 
 
 @pytest.mark.parametrize(
-    ("engine", "n_workers", "scan_workers", "expected"),
+    ("n_workers", "scan_workers", "expected"),
     [
         # the engine core runs a scan on threads: every CPU, which a process
         # of the run shares with the busy others, not the processes of the run
-        (Engine.CORE, 7, None, 20),
-        (Engine.CORE, None, None, None),
+        (7, None, 20),
+        (None, None, None),
         # one process gives the engine core every CPU as well
-        (Engine.CORE, 1, None, 20),
-        (Engine.CORE, 1, 1, 1),
-        (Engine.CORE, 7, 3, 3),
-        # another engine runs a scan in processes
-        (Engine.ROADRUNNER, 7, None, 7),
-        (Engine.ROADRUNNER, 7, 1, 1),
+        (1, None, 20),
+        (1, 1, 1),
+        (7, 3, 3),
     ],
 )
-def test_the_simulator_of_a_run_of_experiments_has_the_workers_of_its_engine(
+def test_the_simulator_of_a_run_of_experiments_has_every_cpu(
     monkeypatch: pytest.MonkeyPatch,
-    engine: Engine,
     n_workers: int | None,
     scan_workers: int | None,
     expected: int | None,
@@ -166,7 +189,7 @@ def test_the_simulator_of_a_run_of_experiments_has_the_workers_of_its_engine(
     done and 13 of 20 CPUs idled.
     """
     monkeypatch.setattr(project_module.cgroup, "available_cpus", lambda: 20)
-    assert project_module._scan_workers(engine, n_workers, scan_workers) == expected
+    assert project_module._scan_workers(n_workers, scan_workers) == expected
 
 
 def test_the_callables_build_deterministic_objects(project: Project) -> None:

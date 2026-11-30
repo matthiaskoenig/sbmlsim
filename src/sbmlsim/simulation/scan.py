@@ -15,7 +15,7 @@ of three things:
   quantity; a formula per point is a dimension of simulations.
 - `simulations`: labels to simulations. Every point simulates its own
   simulation, which replaces the simulation of the scan.
-- `models`: labels to models (an `AbstractModel`, a `RoadrunnerSBMLModel` or
+- `models`: labels to models (an `AbstractModel`, a `SBMLModel` or
   a path). Every point simulates its own model, which replaces the model of
   the run.
 

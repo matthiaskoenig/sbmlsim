@@ -80,7 +80,7 @@ in the names of sbmlsim-core, and the absolute tolerance of every state is the
 one the project's settings give it in the engine core
 (`CoreSBMLModel.request_settings`).
 
-A bundle runs on sbmlsim-core whatever engine the project simulates with. Its
+A bundle runs on sbmlsim-core. Its
 recipe is no plan and reaches no executor, so the refusals of
 `sbmlsim.simulator.executor_core.check_supported`, which every plan of the
 engine passes, do not reach it; none of them is one a declaration of a panel
@@ -105,7 +105,6 @@ import numpy as np
 
 import sbmlsim
 from sbmlsim.atomic import atomic_directory
-from sbmlsim.engine import Engine
 from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.model_sbml import SBMLModel, load_model
@@ -811,7 +810,7 @@ def _tolerances(entry: ModelEntry, model: SBMLModel, path: Path) -> dict[str, fl
         of the engine (`CoreSBMLModel.request_settings`).
     """
     if not isinstance(model, CoreSBMLModel):
-        loaded = load_model(path, Engine.CORE)
+        loaded = load_model(path)
         loaded.set_integrator_settings(
             **{
                 "absolute_tolerance": AbsoluteTolerance(),

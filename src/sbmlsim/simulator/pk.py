@@ -1,10 +1,8 @@
-"""The non-compartmental analysis of a `PK` observable, with pkpdutils.
+"""The parameters of a `PK` observable, found with pkpdutils.
 
-A PK observable analyses one timecourse of every simulation of a chunk with
-`pkpdutils.nca`: the timecourses are handed over as `Timecourses.from_arrays`
-with the time points of every simulation (padded with `NaN` to a length which
-depends on the simulation alone, see `evaluate_pk`), and the doses the plan of every point
-assigns to the dose target. Every parameter pkpdutils derives is a value per
+A PK observable is the non-compartmental analysis (`pkpdutils.nca`) of one
+timecourse of every simulation, which the planner of sbmlsim-core runs for a
+scan of the engine core. Every parameter pkpdutils derives is a value per
 simulation `<id>.<parameter>`, and `<id>.flags` the flags of the analysis
 (`pkpdutils.NCAFlag`).
 
@@ -14,14 +12,10 @@ volume) and on the options. `compile_pk` finds them and their units by an
 analysis of a synthetic timecourse for every plan of a run, dosed at every
 time the plan assigns the dose target, a zero value included, so every point
 of the result has the same variables whatever the order of the values of a
-dimension; a point whose dose is zero has `NaN` for the parameters of that
-dose. The points of a chunk are analysed in groups of the same number of
-doses and of the same padded length, the next power of two of their number of
-time points, which depends on a point alone, so a parameter does not depend
-on the chunking.
+dimension.
 
-pkpdutils is imported when a PK observable is compiled or evaluated, not on
-the import of sbmlsim: it imports pandas, scipy and xarray, about a second.
+pkpdutils is imported when a PK observable is compiled, not on the import of
+sbmlsim: it imports pandas, scipy and xarray, about a second.
 """
 
 from __future__ import annotations
@@ -33,7 +27,6 @@ from typing import Any
 import numpy as np
 
 from sbmlsim.result.scan import FLAGS
-from sbmlsim.result.timecourse import without_states_before
 from sbmlsim.simulation.observables import PK
 from sbmlsim.simulator.plan import Plan
 
@@ -311,106 +304,3 @@ def compile_pk(
         parameters=parameters,
     )
     return node, {node.output(p): units[p] for p in parameters}
-
-
-#: the shortest length of the padded timecourses of `evaluate_pk`
-MIN_PADDED_LENGTH: int = 16
-
-
-def _padded(n_points: int) -> int:
-    """Get the length a timecourse of a number of time points is padded to.
-
-    The next power of two, at least `MIN_PADDED_LENGTH`: it depends on the
-    timecourse alone, so a parameter does not depend on the other points of
-    a chunk, see `evaluate_pk`.
-    """
-    return max(MIN_PADDED_LENGTH, 1 << max(0, int(n_points) - 1).bit_length())
-
-
-def _manual_terminal_phase(options: Any) -> bool:
-    """Check whether the options regress given points of the terminal phase.
-
-    pkpdutils indexes the points in the columns of a row, a negative index from
-    its end, so the rows of such an analysis are not padded.
-    """
-    if options is None:
-        return False
-    from pkpdutils.nca.options import TerminalMethod
-
-    return options.terminal.method is TerminalMethod.MANUAL
-
-
-def _pad(rows: np.ndarray, length: int) -> np.ndarray:
-    """Get the rows cut or padded with `NaN` to a length."""
-    padded = np.full((rows.shape[0], length), np.nan)
-    width = min(length, rows.shape[1])
-    padded[:, :width] = rows[:, :width]
-    return padded
-
-
-def evaluate_pk(
-    node: PKNode, time: np.ndarray, values: np.ndarray, plans: Sequence[Plan]
-) -> dict[str, np.ndarray]:
-    """Analyse the timecourses of the points of a chunk.
-
-    The points are analysed in groups of the same number of doses and of the
-    same padded length, the next power of two of their number of time points
-    (`_padded`), padded with `NaN`, which pkpdutils leaves out. The length
-    depends on a point alone: pkpdutils sums a row pairwise, and a padding to
-    the longest point of a chunk would change the last bits of a parameter
-    with the chunking. The steps of the integrator give every point its own
-    number of time points; a group per number was a call of pkpdutils per
-    point, half the time of a scan of midazolam over three doses, the
-    padding changes a parameter by at most a few units in the last place.
-    The points of a manual terminal phase index the columns of a row, such an
-    analysis groups the points by their number of time points unpadded.
-
-    Args:
-        node: the observable.
-        time: the time points `(n_points, n_rows)`, padded with `NaN`.
-        values: the timecourse, of the shape of `time`.
-        plans: the plan of every point, with its values.
-
-    Returns:
-        The output id of every parameter -> its values `(n_points, 1)`, `NaN`
-        where pkpdutils gives no value for a point.
-    """
-    # pkpdutils takes a time once: the state after a change at its time
-    time, values = without_states_before(
-        time,
-        values,
-        [p.output_change_times for p in plans],
-    )
-    finite = np.isfinite(time)
-    n = time.shape[0]
-    out = {output: np.full((n, 1), np.nan) for output in node.outputs}
-    empty = (np.empty(0), np.empty(0))
-    doses = [empty if node.dose is None else doses_of(p, node.dose) for p in plans]
-    counts = np.array([times.size for times, _ in doses], dtype=int)
-    points = finite.sum(axis=1)
-    manual = _manual_terminal_phase(node.options)
-    lengths = np.array([n if manual else _padded(n) for n in points], dtype=int)
-    groups = np.unique(np.stack([counts, lengths], axis=1), axis=0)
-    for count, length in groups:
-        rows = np.flatnonzero((counts == count) & (lengths == length) & (points > 0))
-        if rows.size == 0:
-            continue
-        result = _analyse(
-            time_unit=node.time_unit,
-            unit=node.unit,
-            dose_unit=None if node.dose is None else node.dose.unit,
-            route=node.route,
-            options=node.options,
-            time=_pad(time[rows], length),
-            values=_pad(values[rows], length),
-            dose_times=np.array([doses[r][0] for r in rows]).reshape(rows.size, count),
-            dose_amounts=np.array([doses[r][1] for r in rows]).reshape(
-                rows.size, count
-            ),
-        )
-        for parameter in node.parameters:
-            if parameter in result.ds:
-                out[node.output(parameter)][rows, 0] = np.asarray(
-                    result.ds[parameter].values, dtype=float
-                )
-    return out

@@ -600,7 +600,6 @@ class BatteryRun:
         """
         import libsbml
 
-        from sbmlsim.engine import Engine
         from sbmlsim.model import AbstractModel
         from sbmlsim.simulator import Simulator
 
@@ -611,7 +610,6 @@ class BatteryRun:
         self.index = {sid: k for k, sid in enumerate(self.columns)}
         self.simulator: Simulator = Simulator(
             n_workers=1,
-            engine=Engine.CORE,
             relative_tolerance=settings.relative_tolerance,
             absolute_tolerance=settings.absolute_tolerance,
         )

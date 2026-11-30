@@ -9,6 +9,9 @@ import pandas as pd
 import pytest
 
 from sbmlsim import interpolation as ip
+from sbmlsim.model import AbstractModel
+from sbmlsim.simulation import Simulation
+from sbmlsim.simulator import Simulator
 
 x = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
 y = [0.0, 2.0, 1.0, 1.5, 2.5, 3.5]
@@ -18,16 +21,14 @@ data1 = pd.DataFrame({"time": x, "y": y, "z": z})
 
 def f_interpolation(method: str, tmp_path: Path) -> None:
     """Create different interpolations."""
-    roadrunner = pytest.importorskip("roadrunner")
     tmp_f = tmp_path / "tests.xml"
     interpolation = ip.Interpolation(data=data1, method=method)
     interpolation.write_sbml_to_file(tmp_f)
     assert tmp_f.exists()
     assert tmp_f.is_file()
 
-    r = roadrunner.RoadRunner(str(tmp_f))
-    r.timeCourseSelections = ["time", "y", "z"]
-    s = r.simulate(0, 5, steps=5)
+    model = AbstractModel(source=tmp_f, selections=["time", "y", "z"])
+    s = Simulator().simulate(model, Simulation(end=5, steps=5))
     for k in range(len(data1)):
         # all interpolations must go through the datapoints
         assert s["y"][k] == pytest.approx(data1["y"][k])
@@ -100,7 +101,6 @@ def test_unsorted_data_equals_sorted_data(method: str) -> None:
 
 def test_example() -> None:
     """Test the interpolation example."""
-    pytest.importorskip("roadrunner")
     from examples.interpolation.interpolation import interpolation_example
 
     chart = interpolation_example()
@@ -285,10 +285,10 @@ def test_standalone_column_not_sid_raises() -> None:
 @pytest.mark.parametrize("method", METHODS)
 def test_standalone_holds_end_values(method: str) -> None:
     """Simulated beyond the data, the last value is held."""
-    roadrunner = pytest.importorskip("roadrunner")
     sbml = ip.Interpolation(data=data1, method=method).write_sbml_to_string()
-    r = roadrunner.RoadRunner(sbml)
-    s = r.simulate(0, 10, 11, selections=["time", "y", "z"])
+    assert sbml is not None
+    model = AbstractModel(source=sbml, selections=["time", "y", "z"])
+    s = Simulator().simulate(model, Simulation(end=10, steps=10))
     assert s["y"][-1] == pytest.approx(3.5)
     assert s["z"][-1] == pytest.approx(0.3)
 

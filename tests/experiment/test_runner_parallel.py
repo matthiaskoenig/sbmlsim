@@ -13,7 +13,6 @@ from typing import Any, override
 import pytest
 
 from sbmlsim import parallel
-from sbmlsim.engine import Engine
 from sbmlsim.experiment import ExperimentResult, ExperimentRunner, SimulationExperiment
 from sbmlsim.experiment import runner as runner_module
 from sbmlsim.experiment.runner import (
@@ -23,7 +22,6 @@ from sbmlsim.experiment.runner import (
     _start_early_pool,
     _warm,
 )
-from sbmlsim.model.model_roadrunner import resolve_jit_optimization
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.scan_core import core_threads
@@ -232,39 +230,6 @@ def test_the_experiments_without_a_scan_run_in_a_pool_beside_a_pooled_simulator(
     assert _process(tmp_path / "explicit", "First")["pid"] != os.getpid()
 
 
-def test_an_experiment_whose_scans_need_the_pool_of_the_simulator_runs_here(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A scan of a simulator with a pool runs in this process, not in a worker (#554).
-
-    Roadrunner runs the points of a scan in processes, which a worker cannot
-    start; the engine core runs them on threads, which a worker has, see
-    `test_an_experiment_of_the_engine_core_runs_its_scans_in_a_worker`.
-
-    An experiment runs its scans serially in a worker, so an experiment of a
-    scan which the simulator would run in a pool of its own is faster here:
-    it runs in this process and the experiments which have no such scan run
-    in the pool beside it, also when the run named its workers itself, which
-    skipped this guard and left every scan of such a run on one core.
-    """
-    with caplog.at_level(logging.DEBUG, logger="sbmlsim.experiment.runner"):
-        results = _run(
-            tmp_path,
-            2,
-            [Scanned, First, Second, Third],
-            Simulator(4, engine="roadrunner"),
-        )
-
-    assert [r.error for r in results] == [None, None, None, None]
-    assert _process(tmp_path, "Scanned")["pid"] == os.getpid()
-    for sid in ("First", "Second", "Third"):
-        assert _process(tmp_path, sid)["pid"] != os.getpid(), sid
-    assert (
-        "1 experiments run in this process: the simulator runs the scans in a pool of 4 workers"
-        in caplog.text
-    )
-
-
 def test_an_experiment_of_the_engine_core_runs_its_scans_in_a_worker(
     tmp_path: Path,
 ) -> None:
@@ -276,9 +241,7 @@ def test_an_experiment_of_the_engine_core_runs_its_scans_in_a_worker(
     pool of every CPU runs in its worker, on the share of the worker of the
     CPUs (`parallel.worker_cores`).
     """
-    results = _run(
-        tmp_path, 2, [Scanned, First, Second, Third], Simulator(4, engine="core")
-    )
+    results = _run(tmp_path, 2, [Scanned, First, Second, Third], Simulator(4))
 
     assert [r.error for r in results] == [None, None, None, None]
     for sid in ("Scanned", "First", "Second", "Third"):
@@ -497,7 +460,7 @@ def test_a_worker_runs_the_scans_of_the_engine_core_on_its_share(
     whatever its share of the CPUs was. The worker counts itself busy while it
     runs the experiment, and among the ones which run threads while it scans.
     """
-    results = _run(tmp_path, 2, [Threads, First], Simulator(4, engine="core"))
+    results = _run(tmp_path, 2, [Threads, First], Simulator(4))
 
     assert [r.error for r in results] == [None, None]
     assert _process(tmp_path, "Threads")["pid"] != os.getpid()
@@ -560,9 +523,7 @@ def test_the_engine_core_runs_one_experiment_of_such_a_scan_here(
     """
     monkeypatch.setattr(parallel, "POOL_THRESHOLD", SCAN_POINTS)
 
-    results = _run(
-        tmp_path, 2, [Scanned, LargerScan, First, Second], Simulator(engine="core")
-    )
+    results = _run(tmp_path, 2, [Scanned, LargerScan, First, Second], Simulator())
 
     assert [r.error for r in results] == [None, None, None, None]
     assert _process(tmp_path, "LargerScan")["pid"] == os.getpid()
@@ -570,11 +531,13 @@ def test_the_engine_core_runs_one_experiment_of_such_a_scan_here(
         assert _process(tmp_path, sid)["pid"] != os.getpid(), sid
 
 
-def test_a_run_of_nothing_but_such_experiments_is_serial(tmp_path: Path) -> None:
+def test_a_run_of_nothing_but_such_experiments_is_serial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A pool of one experiment is no pool, so the run is serial with its reason."""
-    results = _run(
-        tmp_path, 2, [Scanned, First], Simulator(n_workers=4, engine="roadrunner")
-    )
+    monkeypatch.setattr(parallel, "POOL_THRESHOLD", SCAN_POINTS)
+
+    results = _run(tmp_path, 2, [Scanned, First], Simulator())
 
     assert [r.error for r in results] == [None, None]
     assert _process(tmp_path, "Scanned")["pid"] == os.getpid()
@@ -582,21 +545,22 @@ def test_a_run_of_nothing_but_such_experiments_is_serial(tmp_path: Path) -> None
 
 
 def test_the_timings_name_the_experiments_which_ran_in_this_process(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The table of the timings says what was overridden and why (#554)."""
+    monkeypatch.setattr(parallel, "POOL_THRESHOLD", SCAN_POINTS)
     _runner(
         Scanned,
         First,
         Second,
         Third,
-        simulator=Simulator(n_workers=4, engine="roadrunner"),
+        simulator=Simulator(),
     ).run_experiments(output_path=tmp_path, n_workers=2, progress=True)
 
     words = " ".join(capsys.readouterr().out.split())
     assert (
-        "on 2 workers, 1 in this process (the simulator runs the scans in a pool "
-        "of 4 workers)" in words
+        f"on 2 workers, 1 in this process (its scan of {SCAN_POINTS} points runs on "
+        "the threads of this process)" in words
     )
 
 
@@ -707,7 +671,6 @@ def _early(
         False,
         Path("."),
         Path("."),
-        resolve_jit_optimization(None),
     )
 
 
@@ -771,7 +734,7 @@ def test_the_early_pool_has_the_workers_of_the_run() -> None:
 def test_no_early_pool_where_the_run_starts_none_before_its_scans(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """No pool for a serial run, nor before the pool of a simulator of processes."""
+    """No pool for a serial run, a class a worker cannot import or a run in a worker."""
 
     class Local(First):
         pass
@@ -779,11 +742,6 @@ def test_no_early_pool_where_the_run_starts_none_before_its_scans(
     assert _early([First, Second], 1) is None
     assert _early(CLASSES[:EXPERIMENTS_PER_WORKER], None) is None
     assert _early([Local, Second], 2) is None
-    assert _early([First, Second], 2, Simulator(engine=Engine.ROADRUNNER)) is None
-    # roadrunner which runs every scan serially starts no pool of its own
-    early = _early([First, Second], 2, Simulator(n_workers=1, engine="roadrunner"))
-    assert early is not None
-    early.pending.stop()
     monkeypatch.setattr(parallel, "in_worker", lambda: True)
     assert _early([First, Second], 2) is None
 
@@ -812,7 +770,7 @@ def test_a_worker_warms_with_an_experiment_of_the_run(
 
     _warm(job)
 
-    models = parallel._CACHE[("experiment models", job.engine, job.jit_optimization)]
+    models = parallel._CACHE["experiment models"]
     assert isinstance(models, dict)
     assert list(models) == list(runner.models)
     # nothing is written, the experiment is not run

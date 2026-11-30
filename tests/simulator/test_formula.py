@@ -357,13 +357,13 @@ def test_a_function_of_a_reciprocal_reads_its_whole_argument() -> None:
 MATHML_VALUES = {"x": 1.7, "y": 0.4, "z": -2.5}
 
 #: formulas which cover every construct of the math of PEtab, and whether
-#: roadrunner computes them bitwise as numpy does: the operations IEEE 754
+#: the engine core computes them bitwise as numpy does: the operations IEEE 754
 #: rounds correctly (arithmetic, `sqrt`, comparisons, `abs`, `piecewise`) are
 #: the same on every platform, while the elementary functions (`exp`, `log`,
 #: the trigonometric and hyperbolic functions and `pow` of a fraction) are the
-#: ones of the libm of numpy and of roadrunner, which may differ in the last
+#: ones of the libm of numpy and of the engine, which may differ in the last
 #: bits by platform (`arcsin` on windows and on python 3.15), a logarithm of a
-#: base is `log(x) / log(b)` in roadrunner and `log10` or `log2` in numpy, and
+#: base is `log(x) / log(b)` in the engine and `log10` or `log2` in numpy, and
 #: a function of a reciprocal of a sum rounds twice
 MATHML_FORMULAS = [
     ("x / 90", True),
@@ -403,10 +403,11 @@ MATHML_FORMULAS = [
 ]
 
 
-def _evaluated_by_roadrunner(mathml: str, values: dict[str, float]) -> float:
-    """Evaluate MathML as the initial assignment of a parameter in roadrunner."""
+def _evaluated_by_the_engine(mathml: str, values: dict[str, float]) -> float:
+    """Evaluate MathML as the initial assignment of a parameter in the engine core."""
     import libsbml
-    import roadrunner
+
+    from sbmlsim.model import load_model
 
     doc = libsbml.SBMLDocument(3, 2)
     model = doc.createModel()
@@ -426,18 +427,17 @@ def _evaluated_by_roadrunner(mathml: str, values: dict[str, float]) -> float:
     assignment.setSymbol("out")
     assignment.setMath(math)
     assert doc.checkInternalConsistency() == 0
-    r = roadrunner.RoadRunner(libsbml.writeSBMLToString(doc))
-    return float(r.getValue("out"))
+    return load_model(libsbml.writeSBMLToString(doc)).loaded_value("out")
 
 
 @pytest.mark.parametrize(("formula", "bitwise"), MATHML_FORMULAS)
 def test_the_mathml_of_a_formula_computes_the_compiled_formula(
     formula: str, bitwise: bool
 ) -> None:
-    """The MathML is the formula of `compile_formula`, evaluated by roadrunner."""
+    """The MathML is the formula of `compile_formula`, evaluated by the engine core."""
     compiled = compile_formula(formula)
     expected = compiled.evaluate([MATHML_VALUES[s] for s in compiled.symbols])
-    actual = _evaluated_by_roadrunner(formula_mathml(formula), MATHML_VALUES)
+    actual = _evaluated_by_the_engine(formula_mathml(formula), MATHML_VALUES)
     if bitwise:
         assert actual == expected
     else:
@@ -448,7 +448,7 @@ def test_the_mathml_of_a_formula_names_the_identifiers_of_the_model() -> None:
     mathml = formula_mathml("min(crcl / 110, 1)", {"crcl": "panel_knob__crcl"})
     assert "<ci> panel_knob__crcl </ci>" in mathml
     assert "crcl <" not in mathml.replace("panel_knob__crcl", "")
-    assert _evaluated_by_roadrunner(mathml, {"panel_knob__crcl": 55.0}) == 0.5
+    assert _evaluated_by_the_engine(mathml, {"panel_knob__crcl": 55.0}) == 0.5
 
 
 def test_the_mathml_of_a_formula_writes_numbers_as_their_doubles() -> None:
@@ -457,7 +457,7 @@ def test_the_mathml_of_a_formula_writes_numbers_as_their_doubles() -> None:
     assert '<cn type="real"> 0.1 </cn>' in mathml
     assert '<cn type="real"> 12345678901234567000.0 </cn>' in mathml
     assert (
-        _evaluated_by_roadrunner(formula_mathml("1e-300 * x"), {"x": 2.0})
+        _evaluated_by_the_engine(formula_mathml("1e-300 * x"), {"x": 2.0})
         == 1e-300 * 2.0
     )
 

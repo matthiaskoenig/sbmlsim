@@ -87,6 +87,7 @@ from sbmlsim.events import emit
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.result.netcdf import json_attributes
 from sbmlsim.result.scan import (
+    MAX_ERRORS,
     POINT,
     STATUS,
     LostErrors,
@@ -100,7 +101,6 @@ from sbmlsim.simulation.sampling.distributions import encode_number, with_unit
 from sbmlsim.simulation.sampling.references import references
 from sbmlsim.simulation.scan import Design, Dimension, Scan
 from sbmlsim.simulator.simulator import Simulator, settings_record
-from sbmlsim.simulator.worker import MAX_ERRORS
 from sbmlsim.uncertainty.sources import UncertaintyModel, Variable
 from sbmlsim.uncertainty.statistics import (
     first_order_given_data,
@@ -607,7 +607,9 @@ def _model_fingerprint(model: SBMLModel) -> str:
     """Get the SHA-256 of what a loaded model simulates.
 
     Its engine, the SBML it loaded (`SBMLModel.sbml`), its added parameters,
-    its changes, its selections and its optimization level.
+    its changes and its selections. The last entry, the optimization level of
+    a model of roadrunner up to sbmlsim 0.59, is `"None"`, so a checkpoint of
+    a propagation of 0.59 on the engine core keeps its fingerprint.
     """
     content = repr(
         (
@@ -616,7 +618,7 @@ def _model_fingerprint(model: SBMLModel) -> str:
             sorted((str(k), repr(v)) for k, v in (model.parameters or {}).items()),
             sorted((str(k), str(v)) for k, v in (model.changes or {}).items()),
             repr(model.selections),
-            str(getattr(model, "jit_optimization", None)),
+            "None",
         )
     )
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
@@ -771,7 +773,7 @@ class Propagation:
         self._configuration: dict[str, Any] = json_attributes(
             {
                 "model": _model_fingerprint(self._loaded),
-                "engine": self._simulator.engine.value,
+                "engine": self._simulator.engine,
                 "integrator_settings": settings_record(
                     self._simulator.integrator_settings
                 ),

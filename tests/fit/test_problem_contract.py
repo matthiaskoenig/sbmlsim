@@ -12,7 +12,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings
 from sbmlsim.fit.objects import MappingKind
 from sbmlsim.fit.optimization import OptimizationProblem
@@ -236,5 +235,5 @@ def test_a_problem_of_another_engine_is_refused() -> None:
             definition.parameters,
             base_path=definition.base_path,
             data_path=definition.data_path,
-            engine=Engine.ROADRUNNER,
+            engine="roadrunner",
         )

@@ -32,7 +32,6 @@ from sbmlsim.fit.petab_v2.testsuite import (
     CaseResult,
     PetabSuite,
 )
-from tests.engines import require_core_fit
 
 pytestmark = pytest.mark.petab_testsuite
 
@@ -146,7 +145,6 @@ def test_the_baseline_matches_the_suite(suite: PetabSuite, baseline: dict) -> No
 @pytest.mark.parametrize("cid", _engine_ids(), ids=_engine_ids())
 def test_a_case_is_a_problem_of_sbmlsim_core(cid: str, suite: PetabSuite) -> None:
     """A case initializes on sbmlsim-core and evaluates at its nominal parameters."""
-    require_core_fit()
     problem = _engine_problem(suite, cid)
     x = np.asarray(problem.to_scale(problem.xmodel), dtype=float)
 
@@ -166,7 +164,6 @@ def test_the_cost_of_the_likelihood_of_a_case_is_its_negative_log_likelihood(
     cost at the nominal parameters is the negative log-likelihood of the
     solution of the case, within the tolerance of the solution.
     """
-    require_core_fit()
     case = suite.case(cid, SBML)
     reader = PetabReader.from_yaml(case.problem_file)
     problem = reader.to_optimization_problem(opid=f"case_{cid}")

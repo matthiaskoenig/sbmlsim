@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import (
     ALGORITHMS,
@@ -632,41 +631,21 @@ def test_the_definition_names_the_engine_of_its_problem(
 ) -> None:
     """A fit evaluates in the engine core: a definition of another one is refused."""
     assert definition_hctz_pk.engine is None
-    assert definition_hctz_pk.problem(opid="default").engine is DEFAULT_ENGINE
-    assert dataclasses.replace(definition_hctz_pk, engine="core").engine is Engine.CORE
-    with pytest.raises(ValueError, match="engine core, not with 'roadrunner'"):
-        dataclasses.replace(definition_hctz_pk, engine="roadrunner")
-
-
-def test_the_definition_refuses_an_unknown_engine(
-    definition_hctz_pk: FitDefinition,
-) -> None:
-    """The name of an engine which does not exist is an error."""
-    with pytest.raises(ValueError, match="Unknown engine"):
-        dataclasses.replace(definition_hctz_pk, engine="nonexistent")
+    assert definition_hctz_pk.problem(opid="default").engine == "core"
+    with pytest.warns(DeprecationWarning, match="engine"):
+        assert dataclasses.replace(definition_hctz_pk, engine="core").engine is None
+    for engine in ("roadrunner", "copasi", "nonexistent"):
+        with pytest.raises(ValueError, match="sbmlsim-compare"):
+            dataclasses.replace(definition_hctz_pk, engine=engine)
 
 
 def test_the_fits_of_a_project_run_on_the_engine_core() -> None:
-    """A fit evaluates in the engine core, whatever engine the project simulates on."""
-    from sbmlsim.project import SimulatorSettings
+    """A fit evaluates in the engine core."""
     from tests.project_toy import PROJECT
 
     base = PROJECT.load_fit_definitions()
     assert base
-    assert {d.problem(opid="x").engine for d in base.values()} == {DEFAULT_ENGINE}
-
-    project = PROJECT.replace(simulator=SimulatorSettings(engine="roadrunner"))
-    definitions = project.load_fit_definitions()
-    assert {d.problem(opid="x").engine for d in definitions.values()} == {Engine.CORE}
-
-
-def test_a_definition_of_another_engine_is_refused() -> None:
-    """The engine a definition states is the engine core or refused."""
-    from tests.project_toy import PROJECT
-
-    for definition in PROJECT.load_fit_definitions().values():
-        with pytest.raises(ValueError, match="engine core, not with 'copasi'"):
-            dataclasses.replace(definition, engine=Engine.COPASI)
+    assert {d.problem(opid="x").engine for d in base.values()} == {"core"}
 
 
 @pytest.mark.parametrize("n_cores", [1, 2])
@@ -679,7 +658,7 @@ def test_a_project_on_the_engine_core_fits_on_it(tmp_path: Path, n_cores: int) -
     from sbmlsim.project import SimulatorSettings
     from tests.project_toy import PROJECT
 
-    project = PROJECT.replace(simulator=SimulatorSettings(engine="core"))
+    project = PROJECT.replace(simulator=SimulatorSettings())
     runs = run_fit(
         definition=project.fit("DECAY"),
         opid="core",
@@ -688,7 +667,7 @@ def test_a_project_on_the_engine_core_fits_on_it(tmp_path: Path, n_cores: int) -
         seed=1234,
     )
     run = runs["core"]
-    assert run.problem.engine is Engine.CORE
+    assert run.problem.engine == "core"
     assert run.result.size == n_cores
     assert all(fit.success for fit in run.result.fits)
     assert min(fit.cost for fit in run.result.fits) < 1e-3

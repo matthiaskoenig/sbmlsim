@@ -41,7 +41,6 @@ directory of the records of the adopted fits (`Project.fits_dir`):
 `import sbmlsim` does not import this module.
 """
 
-import dataclasses
 import importlib
 import json
 import logging
@@ -50,7 +49,6 @@ import re
 import shutil
 import subprocess
 import sys
-import warnings
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -68,7 +66,7 @@ from pydantic import (
 
 from sbmlsim import cgroup
 from sbmlsim.atomic import write_text_atomic
-from sbmlsim.engine import DEFAULT_ENGINE, Engine, JitOptimization
+from sbmlsim.engine import check_engine, check_jit_optimization
 from sbmlsim.figure_formats import figure_formats_of
 from sbmlsim.panel import App, ExperimentFigure, MapPanel, Panel
 from sbmlsim.reference import check_reference
@@ -77,8 +75,6 @@ from sbmlsim.simulation import Observable, Scan, Simulation
 from sbmlsim.webapp import APP_SUFFIX
 
 if TYPE_CHECKING:
-    import roadrunner
-
     from sbmlsim.credibility.battery import BatteryHook
     from sbmlsim.experiment import (
         ExperimentResult,
@@ -439,31 +435,45 @@ class SimulatorSettings(BaseModel):
     `simulator`.
 
     Attributes:
-        engine: the engine which simulates the models.
+        engine: deprecated and ignored: `"core"` warns and any other engine
+            raises, see `sbmlsim.engine.check_engine`; read as `None`.
         absolute_tolerance: the absolute tolerance of the integrator, one value
             or an `AbsoluteTolerance` per kind and state; `None` for the
             default of `Simulator`.
         relative_tolerance: the relative tolerance of the integrator; `None`
             for the default of `Simulator`.
-        jit_optimization: the optimization level LLJIT compiles the models of
-            the experiments, the fits and the tests of the project with
-            (`JitOptimization`, `"O0"` to `"O3"`), `None` for the level of
-            `resolve_jit_optimization`. `"O0"` compiles a model with large
-            initial assignments several times faster and simulates a little
-            slower. The fits of the project carry it into their problems and
-            workers, see `Project.load_fit_definitions`.
-        integrator: the other settings of the integrator by their names in
-            roadrunner, see `sbmlsim.simulator.Simulator`, e.g.
-            `{"variable_step_size": False}`.
+        jit_optimization: deprecated and ignored, the optimization level of
+            roadrunner, see `sbmlsim.engine.check_jit_optimization`; read as
+            `None`.
+        integrator: the other settings of the integrator, see
+            `sbmlsim.simulator.Simulator`, e.g. `{"maximum_num_steps": 10000}`.
     """
 
     model_config = _CONFIG
 
-    engine: Engine = DEFAULT_ENGINE
+    engine: str | None = None
     absolute_tolerance: float | AbsoluteTolerance | None = None
     relative_tolerance: float | None = None
-    jit_optimization: JitOptimization | None = None
+    jit_optimization: str | None = None
     integrator: dict[str, Any] = {}
+
+    @field_validator("engine", mode="before")
+    @classmethod
+    def _deprecated_engine(cls, value: Any) -> None:
+        """Accept the deprecated engine core with a warning and ignore it.
+
+        Raises:
+            ValueError: for another engine than the engine core.
+        """
+        check_engine(value, "SimulatorSettings(engine=...)", stacklevel=2)
+
+    @field_validator("jit_optimization", mode="before")
+    @classmethod
+    def _deprecated_jit_optimization(cls, value: Any) -> None:
+        """Accept the deprecated optimization level of roadrunner and ignore it."""
+        check_jit_optimization(
+            value, "SimulatorSettings(jit_optimization=...)", stacklevel=2
+        )
 
     @field_validator("absolute_tolerance")
     @classmethod
@@ -497,8 +507,8 @@ class SimulatorSettings(BaseModel):
         if names:
             raise ValueError(
                 f"The integrator settings name {names}, which are no settings of "
-                "the integrator: the engine and the optimization level are fields "
-                "of the simulator settings, the processes belong to a run."
+                "the integrator: the processes belong to a run, the engine and the "
+                "optimization level of roadrunner are no settings any more."
             )
         for name in ("absolute_tolerance", "relative_tolerance"):
             if getattr(self, name) is not None and name in self.integrator:
@@ -512,7 +522,7 @@ class SimulatorSettings(BaseModel):
         """Get the settings of the integrator, the tolerances with the others.
 
         Returns:
-            The settings by their names in roadrunner.
+            The settings by their names, see `IntegratorSettings`.
         """
         settings = dict(self.integrator)
         if self.absolute_tolerance is not None:
@@ -532,9 +542,7 @@ class SimulatorSettings(BaseModel):
         """
         from sbmlsim.simulator import Simulator
 
-        return Simulator(
-            n_workers=n_workers, engine=self.engine, **self.integrator_settings()
-        )
+        return Simulator(n_workers=n_workers, **self.integrator_settings())
 
 
 class FigureOutputs(BaseModel):
@@ -1392,45 +1400,11 @@ class Project(BaseModel):
         from sbmlsim.model.model_core import CoreSBMLModel
         from sbmlsim.model.model_sbml import load_model
 
-        model = load_model(self.variant_path(variant), Engine.CORE)
+        model = load_model(self.variant_path(variant))
         if not isinstance(model, CoreSBMLModel):  # pragma: no cover
             raise TypeError("the engine core loads a model of the engine core")
         model.set_integrator_settings(**self.simulator.integrator_settings())
         return model
-
-    def load_roadrunner(self, variant: str | None = None) -> roadrunner.RoadRunner:
-        """Load a variant of the model in roadrunner at the level of the project.
-
-        Deprecated: `load_model` loads the model in the engine core, which
-        simulates every model of sbmlsim; this method goes in the next
-        release.
-
-        The model is compiled with LLJIT at `SimulatorSettings.jit_optimization`
-        (`sbmlsim.model.model_roadrunner.load_roadrunner`), as the experiments
-        of the project load it, and not with roadrunner's default MCJIT, which
-        compiles a model with large initial assignments much slower.
-
-        Args:
-            variant: the name of the variant, the first variant without.
-
-        Returns:
-            The roadrunner instance.
-
-        Raises:
-            ValueError: if the project has no model variants.
-            KeyError: for an unknown variant.
-        """
-        warnings.warn(
-            "Project.load_roadrunner is deprecated and goes in the next release: "
-            "Project.load_model loads the model in the engine core.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from sbmlsim.model import model_roadrunner
-
-        return model_roadrunner.load_roadrunner(
-            self.variant_path(variant), self.simulator.jit_optimization
-        )
 
     def panels_of(self, variant: str | None = None) -> dict[str, Panel]:
         """Get the interactive panels of a variant of the model.
@@ -2142,8 +2116,7 @@ class Project(BaseModel):
         """Initialize experiments of the project, as its runs do.
 
         The experiments get the paths of the project (its `base_path`, else its
-        `root`, and its `data_path`) and their models are compiled at its level
-        (`SimulatorSettings.jit_optimization`).
+        `root`, and its `data_path`).
 
         Args:
             experiment_classes: the classes of the experiments.
@@ -2162,7 +2135,6 @@ class Project(BaseModel):
             data_path=self.data_path,
             simulator=simulator,
             on_error=on_error,
-            jit_optimization=self.simulator.jit_optimization,
         )
 
     def run_experiments(
@@ -2280,13 +2252,10 @@ class Project(BaseModel):
             figure_settings=self.figure_settings,
             n_workers=n_workers,
             progress=progress,
-            simulator=settings.simulator(
-                _scan_workers(settings.engine, n_workers, scan_workers)
-            ),
+            simulator=settings.simulator(_scan_workers(n_workers, scan_workers)),
             figure_formats=list(formats),
             save_results=save_results,
             reduced_selections=reduced_selections,
-            jit_optimization=settings.jit_optimization,
             uncertainty=run,
             png_dpi=self.figures.savefig_dpi,
         )
@@ -2300,14 +2269,9 @@ class Project(BaseModel):
     # fits
     # ------------------------------------------------------------------------
     def load_fit_definitions(self) -> dict[str, FitDefinition]:
-        """Get the fit problems by their subset, at the level of the project.
+        """Get the fit problems by their subset.
 
-        A definition without an optimization level gets the one of the
-        simulator of the project (`SimulatorSettings.jit_optimization`), so its
-        problems compile their models at it in every process. The engine of
-        the simulator is not given to a definition: a fit evaluates in the
-        engine core, whatever engine the experiments of the project run on
-        (`sbmlsim.fit.core_problem`).
+        A fit evaluates in the engine core (`sbmlsim.fit.core_problem`).
 
         Returns:
             The definitions by subset, empty for a project without fits.
@@ -2332,21 +2296,7 @@ class Project(BaseModel):
                 f"The project '{self.name}' has a fit subset '{ALL_SUBSETS}', the "
                 "name of every adopted fit of a report: rename the subset."
             )
-        simulator = self.simulator
-        defaults: dict[str, Any] = {}
-        if simulator.jit_optimization is not None:
-            defaults["jit_optimization"] = simulator.jit_optimization
-        resolved = {}
-        for subset, definition in fits.items():
-            missing = {
-                key: value
-                for key, value in defaults.items()
-                if getattr(definition, key) is None
-            }
-            resolved[subset] = (
-                dataclasses.replace(definition, **missing) if missing else definition
-            )
-        return resolved
+        return dict(fits)
 
     def fit(self, subset: str) -> FitDefinition:
         """Get a fit problem.
@@ -2640,9 +2590,7 @@ def _link_or_copy(source: Path, target: Path) -> None:
         shutil.copy2(source, target)
 
 
-def _scan_workers(
-    engine: Engine, n_workers: int | None, scan_workers: int | None
-) -> int | None:
+def _scan_workers(n_workers: int | None, scan_workers: int | None) -> int | None:
     """Get the workers of the simulator of a run of experiments.
 
     `scan_workers` as given, else `n_workers`, the processes of the run; the
@@ -2658,7 +2606,7 @@ def _scan_workers(
     """
     if scan_workers is not None:
         return scan_workers
-    if engine is Engine.CORE and n_workers is not None:
+    if n_workers is not None:
         return cgroup.available_cpus()
     return n_workers
 

@@ -40,13 +40,8 @@ Models and the changes of a model, see [Models](../models.md).
 | --- | --- |
 | [model.model](model.model.md) | `AbstractModel`, the model of a simulation experiment with its changes and selections |
 | [model.model_sbml](model.model_sbml.md) | `SBMLModel`, the SBML model independent of its engine, and `load_model`, which loads a model in an engine |
-| [model.model_roadrunner](model.model_roadrunner.md) | `RoadrunnerSBMLModel`, the roadrunner instance of an SBML model with its units and parameter changes |
-| [model.model_copasi](model.model_copasi.md) | `CopasiSBMLModel`, an SBML model loaded in COPASI, with the values and selections of roadrunner |
-| [model.model_amici](model.model_amici.md) | `AmiciSBMLModel`, an SBML model compiled with AMICI, with the values and selections of roadrunner, the cache of the compiled models and the refused features |
 | [model.model_core](model.model_core.md) | `CoreSBMLModel`, an SBML model compiled to WebAssembly by sbmlsim-core, with the values and selections of roadrunner, the compiled modules and the settings of a request |
-| [model.comparisons](model.comparisons.md) | the comparisons of the maths of a model, which COPASI and AMICI shift at their threshold |
 | [model.model_resources](model.model_resources.md) | `Source`, resolving the source of a model, i.e., a file or the SBML itself |
-| [model.event_rows](model.event_rows.md) | `with_event_markers`, the markers which tell the rows of the events of the model, and `at_event_times`, which gives the two rows of an event in the steps of the integrator the time of the event |
 | [model.symbols](model.symbols.md) | `ModelSymbols`, the entities of a model a simulation changes and its initial assignments |
 | [model.provenance](model.provenance.md) | the record of what was added to a derived model, i.e. the compiled networks, and its inverse |
 
@@ -69,16 +64,8 @@ Execution of simulations.
 | --- | --- |
 | [simulator.simulator](simulator.simulator.md) | `Simulator`, simulations and scans of models, serially or in a pool of processes |
 | [simulator.plan](simulator.plan.md) | `Plan`, a simulation compiled against a model, without units |
-| [simulator.executor](simulator.executor.md) | `execute`, running a plan on roadrunner with the semantics of PEtab v2 |
-| [simulator.executor_copasi](simulator.executor_copasi.md) | `execute`, running a plan on COPASI with the semantics of the roadrunner executor, and the known differences |
-| [simulator.executor_amici](simulator.executor_amici.md) | `execute`, running a plan on AMICI with the semantics of the roadrunner executor, the executor firing the events, and the known differences |
 | [simulator.executor_core](simulator.executor_core.md) | `execute`, running a plan as one request of sbmlsim-core with the semantics of the roadrunner executor, the batches of a scan and the known differences |
-| [simulator.segments](simulator.segments.md) | `simulate_segments`, the segments of a plan between its changes, shared by the executors of COPASI and AMICI |
-| [simulator.engines](simulator.engines.md) | `execute_plan`, running a plan with the executor of the engine of a model |
-| [simulator.changes](simulator.changes.md) | the changes of a plan and the events a change fires, shared by the engines |
 | [simulator.formula](simulator.formula.md) | the formulas of the changes of a simulation, compiled and read as linear forms |
-| [simulator.worker](simulator.worker.md) | the chunks of a scan, run on one plan and one model in a worker |
-| [simulator.shared](simulator.shared.md) | the large arrays of a chunk result in shared memory, from a worker to the parent |
 | [simulator.observables](simulator.observables.md) | the compiled observables of a scan and their evaluation on the native solutions |
 | [simulator.pk](simulator.pk.md) | the non-compartmental analysis of a `PK` observable with pkpdutils |
 | [task.task](task.task.md) | `Task`, a simulation applied to a model |

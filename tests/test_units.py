@@ -462,12 +462,12 @@ def test_a_unit_id_with_a_factor_is_a_quantity() -> None:
 
 def test_a_unit_id_with_a_factor_of_two_models_is_a_quantity_of_each() -> None:
     """A second model's factor unit of the same id, defined as `<id>_<n>`, resolves."""
-    from sbmlsim.model import RoadrunnerSBMLModel
+    from sbmlsim.model.model_core import CoreSBMLModel
 
-    a = RoadrunnerSBMLModel(
+    a = CoreSBMLModel(
         source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 5.0, 0, 1),))
     )
-    b = RoadrunnerSBMLModel(
+    b = CoreSBMLModel(
         source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 11.0, 0, 1),))
     )
     names = {a.uinfo.unit_ids["u_collision"], b.uinfo.unit_ids["u_collision"]}
@@ -514,10 +514,10 @@ def test_a_copy_of_the_units_information_owns_its_dicts() -> None:
 
 
 def test_a_model_creates_quantities_of_its_unit_ids() -> None:
-    """`RoadrunnerSBMLModel.Q` is the quantity of the units of its model."""
-    from sbmlsim.model import RoadrunnerSBMLModel
+    """`CoreSBMLModel.Q` is the quantity of the units of its model."""
+    from sbmlsim.model.model_core import CoreSBMLModel
 
-    model = RoadrunnerSBMLModel(
+    model = CoreSBMLModel(
         source=_sbml_with_units(mg_per_min=(MILLIGRAM, PER_MINUTE), kg=(KILOGRAM,))
     )
     dose = model.Q(2.0, "mg_per_min/kg")
@@ -528,12 +528,12 @@ def test_a_model_creates_quantities_of_its_unit_ids() -> None:
 def test_a_quantity_of_a_model_takes_a_unit_of_pint() -> None:
     """A unit of pint, e.g. the units of a quantity, is taken as it is, as by `Q`."""
     from sbmlsim import Q
-    from sbmlsim.model import RoadrunnerSBMLModel
+    from sbmlsim.model.model_core import CoreSBMLModel
     from sbmlsim.units import ureg
 
     source = _sbml_with_units(mg_per_min=(MILLIGRAM, PER_MINUTE))
     uinfo = UnitsInformation.from_sbml(source)
-    model = RoadrunnerSBMLModel(source=source)
+    model = CoreSBMLModel(source=source)
     rate = model.Q(2.0, "mg_per_min")
     for unit in [ureg.mg, Q(1.0, "mg/min").units, rate.units]:
         for quantity in [uinfo.quantity(3.0, unit), model.Q(3.0, unit)]:
@@ -841,10 +841,10 @@ def test_a_change_of_no_entity_of_the_model_raises(quantity: bool) -> None:
 def test_a_model_with_a_change_in_a_wrong_unit_raises() -> None:
     """The changes of a model are converted when it is loaded."""
     from sbmlsim import Q
-    from sbmlsim.model import RoadrunnerSBMLModel
+    from sbmlsim.model.model_core import CoreSBMLModel
 
     with pytest.raises(ValueError, match="'X'"):
-        RoadrunnerSBMLModel(REPRESSILATOR_SBML, changes={"X": Q(5.0, "s")})
+        CoreSBMLModel(REPRESSILATOR_SBML, changes={"X": Q(5.0, "s")})
 
 
 @pytest.mark.parametrize(
@@ -1172,7 +1172,7 @@ def test_the_unit_kind_avogadro_is_the_count_of_its_version(
         "dimensionless"
     ).magnitude == pytest.approx(1.0 / value, rel=1e-12)
     # loads on the engine core
-    model = load_model(_avogadro_model(version), engine="core")
+    model = load_model(_avogadro_model(version))
     assert model.uinfo["k"] == uinfo["k"]
 
 
@@ -1235,21 +1235,18 @@ def test_the_unit_kind_celsius_is_the_temperature_in_degrees_celsius(
     assert step.dimensionality == {"[temperature]": -1, "[time]": -1}
 
 
-@pytest.mark.parametrize("engine", ["core", "roadrunner"])
 @pytest.mark.parametrize("units", ["temperature", "celsius"])
 def test_a_model_of_the_unit_kind_celsius_simulates_with_its_temperatures(
-    tmp_path: Path, engine: str, units: str
+    tmp_path: Path, units: str
 ) -> None:
-    """A temperature in °C or K is set as the °C of the model, in every engine."""
+    """A temperature in °C or K is set as the °C of the model."""
     from sbmlsim import Q
     from sbmlsim.simulation import Dimension, Scan, Simulation
     from sbmlsim.simulator import Simulator
 
-    if engine == "core":
-        pytest.importorskip("sbmlsim_core")
     path = tmp_path / "celsius.xml"
     path.write_text(celsius_model(units), encoding="utf-8")
-    simulator = Simulator(n_workers=1, engine=engine)
+    simulator = Simulator(n_workers=1)
     model = simulator.load(path)
 
     result = simulator.simulate(model, Simulation(end=1.0))

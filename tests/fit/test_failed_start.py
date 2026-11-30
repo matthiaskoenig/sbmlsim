@@ -22,7 +22,6 @@ from sbmlsim.fit.options import FitSettings, ParameterScaleType
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
-from tests.engines import require_core_fit
 from tests.simulator.models import sbml
 
 GROWTH = """
@@ -76,7 +75,6 @@ class GrowthExperiment(SimulationExperiment):
 @pytest.fixture
 def problem(tmp_path: Path) -> OptimizationProblem:
     """Get the initialized problem which fits `k` from `k = 0.5`."""
-    require_core_fit()
     MODEL_PATH["path"] = tmp_path / "growth.xml"
     MODEL_PATH["path"].write_text(sbml(GROWTH), encoding="utf-8")
     problem = OptimizationProblem(

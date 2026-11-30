@@ -41,7 +41,6 @@ from sbmlsim.model.model_core import INTERRUPT, TIMEOUT_VARIABLE
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.simulator import ScanError
-from tests.engines import require_core_fit
 from tests.fit.deadline_fit import FIT_DEFINITIONS, OSCILLATOR
 from tests.simulator.models import sbml
 
@@ -57,7 +56,6 @@ ROOT = Path(__file__).parents[2]
 @pytest.fixture
 def definition() -> FitDefinition:
     """Get the fit of the oscillator."""
-    require_core_fit()
     return FIT_DEFINITIONS["OSC"]
 
 
@@ -170,7 +168,7 @@ def test_a_deadline_which_fires_in_a_point_of_a_scan_names_itself(
     process_deadline: None,
 ) -> None:
     pytest.importorskip("sbmlsim_core")
-    simulator = Simulator(engine="core")
+    simulator = Simulator()
     model = simulator.load(AbstractModel(source=sbml(OSCILLATOR)))
     scan = Scan(
         Simulation(end=200.0, times=list(np.linspace(0.0, 200.0, 2001))),
@@ -206,7 +204,6 @@ def test_the_run_layer_fails_a_fit_whose_every_run_failed(
     End to end as the command of the reported fit, `python -m sbmlsim.run
     fit`, with the deadline of `SBMLSIM_CORE_TIMEOUT_MS`.
     """
-    require_core_fit()
     spec = tmp_path / "fit.json"
     spec.write_text(
         json.dumps(
