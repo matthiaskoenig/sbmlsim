@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use sbmlsim, please cite it as below."
 title: "sbmlsim: SBML simulation made easy"
-abstract: "sbmlsim is a collection of python utilities for the simulation of models in the Systems Biology Markup Language (SBML) built on libroadrunner: simulation experiments, parameter scans, parameter fitting, sensitivity analysis, PEtab problems including hybrid PEtab SciML problems, and reports."
+abstract: "sbmlsim is a collection of python utilities for the simulation of models in the Systems Biology Markup Language (SBML) built on sbmlsim-core: simulation experiments, parameter scans, parameter fitting, sensitivity analysis, PEtab problems including hybrid PEtab SciML problems, and reports."
 type: software
 authors:
   - family-names: "König"
