@@ -121,8 +121,17 @@ _LINE_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
     "area": ("from", "to"),
 }
 
-#: the largest integer a double holds exactly, beyond which a number is kept
+#: the bound below which a double holds every integer and its rounding to an
+#: integer is exact (2**53 is the largest), beyond which a number is kept
 _EXACT: Final = 2.0**52
+
+#: the significant digits of a value the read-out of `figures.js` shows
+#: (`formatValue` of sbmlsim-core: `toPrecision(4)`, `toExponential(3)`)
+READOUT_DIGITS: Final = 4
+
+#: the magnitudes between which the read-out writes a value as a decimal and
+#: outside of which in the exponential notation
+_READOUT_DECIMAL: Final = (1e-3, 1e5)
 
 
 def page_spec(spec: Mapping[str, Any], digits: int = PAGE_DIGITS) -> dict[str, Any]:
@@ -134,14 +143,15 @@ def page_spec(spec: Mapping[str, Any], digits: int = PAGE_DIGITS) -> dict[str, A
     in decades, at most one): the error is at most `5e-6` of the span with
     the default, which moves a point of a panel of a thousand pixels by
     `0.005` pixels, below the hundredth of a pixel the SVG writes and the
-    tolerance of the thinning of the lines, and at most `5e-6` of the number,
-    so the read-out of its four digits is the one of the number. What derives
-    the axes keeps its bits: the smallest and the largest value of a column
-    (also of the points inside the ends the spec gives the x axis), the
-    points around such an end, and a number whose rounding would cross an end
-    or leave the extent of its column, so the limits and the ticks of the
-    figure do not move. Every other element (and a line in the coordinates of
-    the axes) and every other field is kept.
+    tolerance of the thinning of the lines, and at most `5e-6` of the number.
+    A number whose read-out of four digits would change keeps its bits
+    (`_read_otherwise`), so the read-out of every point is the one of the
+    file. What derives the axes keeps its bits: the smallest and the largest
+    value of a column (also of the points inside the ends the spec gives the
+    x axis), the points around such an end, and a number whose rounding would
+    cross an end or leave the extent of its column, so the limits and the
+    ticks of the figure do not move. Every other element (and a line in the
+    coordinates of the axes) and every other field is kept.
 
     Args:
         spec: a `figure/1` spec.
@@ -290,6 +300,38 @@ def _extremes(values: np.ndarray, shown: np.ndarray) -> tuple[float, float]:
     return float(values[shown].min()), float(values[shown].max())
 
 
+def _read_otherwise(values: np.ndarray, out: np.ndarray) -> np.ndarray:
+    """Get the rounded numbers whose read-out may differ from the one of theirs.
+
+    The read-out rounds a value to `READOUT_DIGITS` significant digits, a tie
+    away from zero. A rounding of the value to at least one more digit is
+    monotone and has every half of the last digit of the read-out on its
+    grid, so it changes the read-out only when it lands on such a half, where
+    the binary number decides, or when it crosses a magnitude at which the
+    read-out changes its notation. Such a number and one whose read-out digit
+    differs in an approximate computation are marked, so with `PAGE_DIGITS`
+    the read-out of every number is the one of the file.
+
+    Args:
+        values: the numbers.
+        out: the rounded numbers.
+
+    Returns:
+        Whether a rounded number keeps the bits of its number.
+    """
+    changed = (out != values) & np.isfinite(values) & (values != 0)
+    magnitude = np.abs(np.where(changed, values, 1.0))
+    unit = np.power(10.0, np.floor(np.log10(magnitude)) - (READOUT_DIGITS - 1))
+    before = magnitude / unit
+    after = np.abs(np.where(changed, out, 1.0)) / unit
+    half = np.abs(after - np.floor(after) - 0.5) < 1e-6
+    digit = np.floor(before + 0.5) != np.floor(after + 0.5)
+    notation = np.zeros(values.shape, dtype=bool)
+    for bound in _READOUT_DECIMAL:
+        notation |= (magnitude < bound) != (np.abs(out) < bound)
+    return changed & (half | digit | notation)
+
+
 def _rounded(
     values: np.ndarray,
     axis: Mapping[str, Any],
@@ -327,10 +369,12 @@ def _rounded(
         r = np.where(e < 0, np.round(scaled) / scale, np.round(scaled) * scale)
     out[usable] = np.where(np.abs(scaled) < _EXACT, r, v)
 
+    # the read-out of four digits is the one of the number
+    keep = _read_otherwise(values, out)
+
     # what derives the limits of the axes keeps its bits
     low, high = _ends(axis)
     subsets = [shown] if inside is None else [shown, shown & inside]
-    keep = np.zeros(values.shape, dtype=bool)
     for subset in subsets:
         smallest, largest = _extremes(values, subset)
         keep |= subset & ((values == smallest) | (values == largest))

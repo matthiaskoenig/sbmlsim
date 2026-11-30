@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,6 @@ import pytest
 from sbmlsim.plot import Chart, ChartAxis
 from sbmlsim.report.figures import (
     FIGURE_SCRIPT,
-    PAGE_DIGITS,
     inline_figure,
     page_spec,
     save_figure,
@@ -105,6 +105,24 @@ def _lines_chart() -> Chart:
     return chart
 
 
+def _readout(value: float) -> tuple[Any, ...]:
+    """Get the read-out of a value by figures.js (`formatValue`).
+
+    Four significant digits of the binary number, a tie away from zero
+    (`toPrecision(4)` and `toExponential(3)`), as a decimal from `1e-3` to
+    below `1e5` and in the exponential notation otherwise.
+    """
+    if value == 0 or not math.isfinite(value):
+        return (repr(value),)
+    exact = Decimal(value)
+    exponent = exact.copy_abs().adjusted()
+    digits = exact.scaleb(-exponent).quantize(Decimal("1.000"), ROUND_HALF_UP)
+    if abs(digits) >= 10:
+        digits, exponent = (digits / 10).quantize(Decimal("1.000")), exponent + 1
+    decimal = 1e-3 <= abs(value) < 1e5
+    return (decimal, str(digits), exponent)
+
+
 def _without_ids(svg: str) -> str:
     """Get an SVG without the ids of its clip paths, a hash of its spec."""
     return re.sub(r"sbmlsim-[0-9a-f]{12}-", "sbmlsim-", svg)
@@ -169,14 +187,47 @@ def test_the_spec_of_a_page_draws_the_figure(tmp_path: Path) -> None:
         assert np.all(np.abs(rounded - values) <= 5e-6 * np.abs(values) + 1e-300)
         # the extremes, which give the limits of the axes, keep their bits
         assert rounded.min() == values.min() and rounded.max() == values.max()
-        # the read-out of four digits is the one of the file, or one unit of
-        # its last digit apart where the number rounds onto a half of it
-        shown = np.array([float(f"{v:.4g}") for v in values])
-        read = np.array([float(f"{v:.4g}") for v in rounded])
-        magnitude = np.where(values == 0, 1.0, np.abs(values))
-        unit = 10.0 ** (np.floor(np.log10(magnitude)) - 3)
-        assert np.all(np.abs(read - shown) <= 1.0001 * unit), key
-        assert np.mean(read == shown) >= 0.95, key
+        # the read-out of four digits is the one of the file
+        assert [_readout(v) for v in rounded] == [_readout(v) for v in values], key
+
+
+def test_the_read_out_of_a_page_is_the_one_of_the_file() -> None:
+    """A number rounded onto a half of the last digit of its read-out keeps its bits.
+
+    Rounding to six digits lands on a half of the fourth digit for about one
+    number in two hundred, where the binary number decides the read-out; such
+    numbers, the ones around them and the magnitudes where the read-out
+    changes its notation are the cases here, with log-uniform numbers.
+    """
+    rng = np.random.default_rng(3)
+    halves = np.array([1.0625, 2.0315, 9.9995, 123.45, 0.0012345, 47.115, 1.5e-6])
+    near = np.concatenate([halves * (1 + d) for d in (-3e-7, -1e-9, 1e-9, 3e-7)])
+    edges = np.array([0.000999999, 0.00099999949, 99999.99, 99999.9999, 9.9999996])
+    common = 10.0 ** rng.uniform(-8, 8, 200_000)
+    values = np.concatenate([near, -near, edges, -edges, common])
+    spec = {
+        "plots": [
+            {
+                "x": {"scale": "linear"},
+                "y": {"scale": "linear"},
+                "elements": [
+                    {
+                        "kind": "curve",
+                        "x": values.tolist(),
+                        "y": values[::-1].tolist(),
+                    }
+                ],
+            }
+        ]
+    }
+    curve = page_spec(spec)["plots"][0]["elements"][0]
+    for key in ("x", "y"):
+        before = spec["plots"][0]["elements"][0][key]
+        after = curve[key]
+        assert sum(a != b for a, b in zip(after, before, strict=True)) > 0.9 * len(
+            before
+        )
+        assert [_readout(v) for v in after] == [_readout(v) for v in before], key
 
 
 def test_the_spec_of_a_page_keeps_the_ends_of_the_x_axis() -> None:
@@ -202,15 +253,14 @@ def test_the_spec_of_a_page_keeps_the_ends_of_the_x_axis() -> None:
             }
         ]
     }
-    page = page_spec(spec, digits=2)
+    page = page_spec(spec)
     curve, text, axes = page["plots"][0]["elements"]
     # an element which is no line of the data is kept
     assert text == {"kind": "text", "x": 0.123456789}
     assert axes == spec["plots"][0]["elements"][2]
     # the last point inside the end and the first beyond it keep their bits,
     # and so does the smallest and the largest value
-    assert curve["x"] == [0.0, 0.33, 0.66666666666666663, 1.0000000000000002, 1.5]
+    assert curve["x"] == [0.0, 0.333333, 0.66666666666666663, 1.0000000000000002, 1.5]
     assert curve["y"][2:4] == y[2:4]
-    assert curve["y"][1] == 2.2
+    assert curve["y"][1] == 2.22222
     assert spec["plots"][0]["elements"][0]["x"] == x
-    assert PAGE_DIGITS == 6
