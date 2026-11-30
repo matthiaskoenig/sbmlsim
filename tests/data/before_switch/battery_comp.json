@@ -1,0 +1,41 @@
+{
+ "source": {
+  "what": "the battery of sbmlsim 0.59 (BatteryRun on roadrunner at O0) on the hierarchical variant tests/data/before_switch/battery_comp.xml: the compartments, global parameters and floating species of the flattened model as roadrunner reads them after reset_all, and the result of the check plausibility",
+  "recorded_at": "37f964fb, the last commit whose battery ran on roadrunner (the battery of sbmlsim 0.59)",
+  "script": "BatteryRun of that commit on the variant, reset_all, then the compartments, global parameters and floating species of its roadrunner instance and run_battery(rebuild=False, cross_simulator=False).result(PLAUSIBILITY)",
+  "versions": {
+   "sbmlsim": "0.59.1",
+   "sbmlsim-core": "0.49.1",
+   "libroadrunner": "2.12.0.dev714",
+   "python-libsbml": "5.21.2"
+  },
+  "rule": "the battery on the engine core reads the same entities of the flattened model with the same values (no integration, exactly) and gives the same result of plausibility"
+ },
+ "data": {
+  "compartments": {
+   "C": 1.0,
+   "sub__Cs": 2.0
+  },
+  "parameters": {
+   "k": 0.5,
+   "sub__kp": 3.0
+  },
+  "floating": {
+   "A": 2.0,
+   "sub__S": -1.0
+  },
+  "plausibility": {
+   "check": "plausibility",
+   "label": "plausibility of the values",
+   "factor": "use_error",
+   "status": "failed",
+   "cases": 6,
+   "largest": null,
+   "at": "",
+   "problems": [
+    "default: the species 'sub__S' starts at -1"
+   ],
+   "statement": "The initial state has finite values, positive compartments and species which are not negative, and no fitted value lies within 0.001 of the range of a bound."
+  }
+ }
+}

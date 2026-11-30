@@ -28,7 +28,7 @@ from sbmlsim.sensitivity.parameters import parameters_from_sbml
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.scales import typical_scales
-from tests.before_switch import array, beyond, record, same_core
+from tests.before_switch import RECORDS, array, beyond, record, same_core
 from tests.project_toy import PROJECT as TOY
 from tests.simulator.models import sbml
 from tests.simulator.test_scales import DRUG
@@ -377,3 +377,30 @@ def test_the_battery_is_the_recorded_one(
                 )
                 <= 1.0
             ), (variant, label)
+
+
+def test_the_battery_of_a_hierarchical_variant_is_the_recorded_one() -> None:
+    """The plausibility reads the flattened model, as the battery of 0.59 did.
+
+    The variant has a submodel with a compartment, a parameter and a negative
+    species, which the flattened model names `sub__Cs`, `sub__kp` and
+    `sub__S`; the check finds the species of the submodel.
+    """
+    from sbmlsim.credibility.battery import (
+        BatteryRun,
+        battery_settings_of,
+        read_build,
+        run_battery,
+    )
+    from sbmlsim.credibility.verification import PLAUSIBILITY
+
+    recorded = record("battery_comp.json")["data"]
+    path = RECORDS / "battery_comp.xml"
+    project = Project(name="comp", root=RECORDS, variants={"default": path})
+    run = BatteryRun(read_build("default", path), battery_settings_of(project, None))
+    model = run.model
+    assert {c: model.value(c) for c in run.compartments} == recorded["compartments"]
+    assert run.values == recorded["parameters"]
+    assert {s: model.value(s) for s in run.floating} == recorded["floating"]
+    result = run_battery(project, rebuild=False).result(PLAUSIBILITY)
+    assert result.to_dict() == recorded["plausibility"]
