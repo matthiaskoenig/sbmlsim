@@ -1899,11 +1899,17 @@ class FigureSettings:
         """Check the settings which take one of some values.
 
         Raises:
-            TypeError: if `band_alpha` is no number.
+            TypeError: if `band_alpha` is no number, also `None`: a figure has
+                an opacity of its bands and leaves none to the renderer.
             ValueError: if `legend_scope` is none of `LEGEND_SCOPES`,
                 `legend_loc` none of the locations of a legend or
                 `band_alpha` outside of `[0, 1]`.
         """
+        if self.band_alpha is None:
+            raise TypeError(
+                "The alpha of the bands of a figure is a number within [0, 1], "
+                "not None."
+            )
         object.__setattr__(
             self, "band_alpha", _check_alpha(self.band_alpha, "the bands of a figure")
         )

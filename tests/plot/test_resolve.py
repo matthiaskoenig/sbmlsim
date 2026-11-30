@@ -1186,6 +1186,9 @@ def test_the_opacity_of_bands_is_a_figure_setting(
     settings = FigureSettings(band_alpha=alpha)  # ty: ignore[invalid-argument-type]
     assert type(settings.band_alpha) is float
     assert FigureSettings(band_alpha=1).band_alpha == 1.0
+    # a figure has an opacity of its bands, `None` would leave it to the renderer
+    with pytest.raises(TypeError, match="number"):
+        FigureSettings(band_alpha=None)  # ty: ignore[invalid-argument-type]
     for wrong in ("0.3", True):
         with pytest.raises(TypeError, match="number"):
             FigureSettings(band_alpha=wrong)  # ty: ignore[invalid-argument-type]
