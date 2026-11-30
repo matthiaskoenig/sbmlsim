@@ -16,6 +16,7 @@ import numpy as np
 from pint.errors import UndefinedUnitError
 from pint.facets.plain import PlainUnit
 
+from sbmlsim import parallel
 from sbmlsim.data import Data, DataSet, check_sel
 from sbmlsim.engine import Engine
 from sbmlsim.experiment import progress
@@ -1411,7 +1412,7 @@ class SimulationExperiment:
         try:
             for fig_format in formats:
                 path = self._figure_path(results_path, key, fig_format)
-                paths.append(chart.save(path, dpi=dpi))
+                paths.append(chart.save(path, dpi=dpi, threads=parallel.png_threads()))
         except Exception as err:
             # a figure which is reported as failed has no file
             for path in paths:

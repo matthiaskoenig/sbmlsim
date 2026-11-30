@@ -767,3 +767,31 @@ def test_no_pool_is_started_soon_in_a_worker_or_under_fork(
         context = multiprocessing.get_context("fork")
         monkeypatch.setattr(parallel, "process_context", lambda: context)
         assert parallel.start_pool_soon(2) is None
+
+
+def test_a_process_beside_its_pool_draws_a_png_on_its_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The experiment a run keeps in its process draws its PNGs on its share of the CPUs.
+
+    The renderer drew them on every CPU, besides the workers of the pool.
+    """
+    monkeypatch.setattr(parallel.cgroup, "available_cpus", lambda: 8)
+    assert parallel.png_threads() is None
+    executor = parallel.start_pool(3)
+    try:
+        with parallel.beside(executor):
+            # idle workers leave the CPUs to the process beside them
+            assert parallel.png_threads() == parallel.worker_cores() == 8
+            # three workers in python take one CPU each
+            busy = parallel._COUNTERS[executor][1]
+            with busy.get_lock():
+                busy.value += 3
+            try:
+                assert parallel.png_threads() == 5
+            finally:
+                with busy.get_lock():
+                    busy.value -= 3
+        assert parallel.png_threads() is None
+    finally:
+        parallel.stop(executor)

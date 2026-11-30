@@ -22,7 +22,8 @@ Every pool of the package comes from here:
 
 A worker draws the PNG of a figure on one thread (`PNG_THREADS`): the
 renderer of sbmlsim-core draws it on every CPU of the process otherwise, and
-the workers of a pool would each start every CPU.
+the workers of a pool would each start every CPU. A process which runs a task
+beside its pool draws a PNG on its share of the CPUs (`png_threads`).
 
 Ctrl-C belongs to the process of the user: a terminal sends SIGINT to every
 process of the job, the workers ignore it and the parent stops a pool whose
@@ -300,6 +301,22 @@ def worker_cores() -> int:
         The number of cores, at least one.
     """
     return worker_share().cores
+
+
+def png_threads() -> int | None:
+    """Get the threads this process draws the PNG of a figure on.
+
+    A process which runs a task beside a pool of its own (`beside`) draws it
+    on its share of the CPUs (`worker_cores`), as its other threads; the
+    renderer of sbmlsim-core would take every CPU, besides the workers of the
+    pool. A worker of a pool draws it on `PNG_THREADS`, set as the variable
+    `PNG_THREADS_VARIABLE` when it starts, and any other process on every CPU.
+
+    Returns:
+        The threads of `Chart.png` and `Chart.save`, `None` for the default
+        of the renderer (the variable, else every CPU).
+    """
+    return worker_cores() if _BESIDE is not None else None
 
 
 def shares_cpus() -> bool:
