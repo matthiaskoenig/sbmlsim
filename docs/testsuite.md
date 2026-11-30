@@ -19,28 +19,13 @@ uv run python scripts/testsuite.py report --output site/testsuite/report
 
 The cases run in parallel, one process per core. `--workers` sets the number of processes, and `--workers 1` runs everything in one process. `--commit latest` runs the head of the branch `develop` of the suite instead of the pinned commit.
 
-The cases run on sbmlsim-core, the engine of `sbmlsim`. The option `--engine` (and the argument `engine` of `run_case`, `run_suite` and `write_submission`) is deprecated and goes in the next release: `core` is accepted with a warning, another engine is refused. Other simulators are run on the suite and compared with sbmlsim-core by [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare).
+The cases run on sbmlsim-core, the engine of `sbmlsim`. Other simulators, libroadrunner, COPASI and AMICI, are run on the suite and compared with sbmlsim-core by [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare).
 
 The cases are cached in `~/.cache/sbmlsim/test-suite/<commit>/` (or under `XDG_CACHE_HOME` when it is set). If you keep the cases somewhere else, for example on a machine without network access, point `SBMLSIM_TEST_SUITE_PATH` at that directory.
 
 ## What is run
 
 The cases come from the branch `develop` of the suite, pinned to a commit (`SUITE_COMMIT` in `sbmlsim.testsuite.cases`), and not from a release: the releases of the suite are rare, and a case fixed upstream would wait for the next one. Case 01511, whose output grid stepped across the window of its trigger in release 3.5.0, was fixed in [d6dcd2c](https://github.com/sbmlteam/sbml-test-suite/commit/d6dcd2cc6408d5eb881638ac6ce7a05fd7d2e4d1) and passes since. The pinned commit has 1789 timecourse cases, and **1754 of them pass on sbmlsim-core**. The 35 that do not are the 35 cases of a fast reaction, which the compiler of the engine does not support: 33 are refused when the model is read and 2 when it is converted (see [cases which are refused or cannot be integrated](#cases-which-are-refused-or-cannot-be-integrated)). There is no case the engine reads and then simulates outside the tolerances of the suite.
-
-How the engines compared on the same 1789 cases, measured with sbmlsim 0.59, the last release with roadrunner as an engine (the comparison of engines continues in sbmlsim-compare):
-
-| engine | pass | not read | integration failed | not converted |
-|---|---|---|---|---|
-| core (the default) | **1754** | 33 | 0 | 2 |
-| roadrunner (the reference) | 1576 | 206 | 5 | 2 |
-
-The 35 cases sbmlsim-core does not pass are **a strict subset of the 213 roadrunner does not**: there is no case which passes on roadrunner and fails on sbmlsim-core. The 178 cases sbmlsim-core passes and roadrunner does not are
-
-| why roadrunner refuses them | cases |
-|---|---|
-| `Unable to support algebraic rules` (sbmlsim-core simulates them with SUNDIALS IDA since sbmlsim-core 0.10.0) | 123 |
-| `Unable to support delay differential equations` (an integrator of its own for the delays since sbmlsim-core 0.11.0) | 50 |
-| `CV_CONV_FAILURE` on a `stoichiometryMath` (see [roadrunner and the stoichiometry math](#roadrunner-and-the-stoichiometry-math)) | 5 |
 
 Only the timecourse cases run, each in SBML level 3, which is the only level `sbmlsim` simulates:
 
@@ -64,7 +49,7 @@ A case that does not pass gets one of six outcomes. The report shows them separa
 | outcome | meaning |
 | --- | --- |
 | `tolerance` | the case was simulated and the results are wrong |
-| `not_read` | the model could not be loaded, e.g. because it has an algebraic rule |
+| `not_read` | the model could not be loaded, e.g. because it has a fast reaction |
 | `not_converted` | the newest encoding of the case is below level 3 and libsbml could not convert it to level 3 version 2 without dropping something, so `sbmlsim` refuses it instead of simulating a different model |
 | `simulation_error` | the model was loaded and the integration failed |
 | `missing_variable` | the simulation ran but did not produce a variable the case compares |
@@ -72,15 +57,11 @@ A case that does not pass gets one of six outcomes. The report shows them separa
 
 `repeat` comes from an extra check. `sbmlsim` simulates a loaded model many times, for example once for every point of a scan, so each simulation must be independent of the ones before it. sbmlsim-core is stateless: a simulation is one request that carries everything it needs, and the model keeps nothing of the simulations before it. The check holds it to that and to its determinism: after a case passes, a simulation of half its duration runs on the loaded model and then the case again, and that run must match the first one exactly, bit for bit. sbmlsim-core orders simultaneous events of the same priority itself and draws no random numbers, so this holds for the cases tagged `RandomEventExecution` as well. Every case that passes also passes this check.
 
-Up to sbmlsim 0.59 the check ran three simulations of the loaded model after the first one (the same again, after a shorter one and after a steady state), which found the state roadrunner kept from one simulation to the next.
-
 ## Cases which are refused or cannot be integrated
 
-`not_converted` is a refusal and no failure of the simulation. libsbml records what it cannot convert in its error log and still returns success, so `sbmlsim` refuses a conversion for which libsbml logged an error. The two cases are 01397 and 01572, whose only encodings are SBML level 2 and whose reaction is a fast reaction: level 3 version 2 has no `fast` attribute, so the converted model would simulate the reaction as a slow one and give wrong results at the start. The other 33 of the 35 cases with a fast reaction have `l3v1` as their newest encoding, which is level 3 and so is not converted and keeps the attribute.
+`not_converted` is a refusal and no failure of the simulation. libsbml records what it cannot convert in its error log and still returns success, so `sbmlsim` refuses a conversion for which libsbml logged an error. The two cases are 01397 and 01572, whose only encodings are SBML level 2 and whose reaction is a fast reaction: level 3 version 2 has no `fast` attribute, so the converted model would simulate the reaction as a slow one and give wrong results at the start. The other 33 of the 35 cases with a fast reaction have `l3v1` as their newest encoding, which is level 3 and so is not converted and keeps the attribute; the compiler of the engine refuses them (`not_read`).
 
-### roadrunner and the stoichiometry math
-
-The cases 01435, 01437, 01439, 01441 and 01443 end as `simulation_error`. They are level 2 models with a `stoichiometryMath`, which level 3 does not have. libsbml converts it into an assignment rule of the species reference, marks the reference as non-constant and leaves its stoichiometry unset. That is a correct level 3 translation, and it logs nothing, so the conversion is not refused. libroadrunner cannot integrate such a model: CVODE stops at the start of the integration with `CV_CONV_FAILURE`. These five cases passed before `sbmlsim` converted every model to level 3. This is a limitation of libroadrunner and `sbmlsim` did not work around it; **sbmlsim-core integrates all five**, so they pass, and this section is about roadrunner alone.
+The cases 01435, 01437, 01439, 01441 and 01443 are level 2 models with a `stoichiometryMath`, which level 3 does not have. libsbml converts it into an assignment rule of the species reference, marks the reference as non-constant and leaves its stoichiometry unset. That is a correct level 3 translation, it logs nothing, so the conversion is not refused, and the engine integrates the converted models: all five pass.
 
 ## Part of the tests of sbmlsim
 

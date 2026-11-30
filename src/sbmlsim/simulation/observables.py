@@ -1,6 +1,6 @@
 """Observables: what a scan computes from every simulation.
 
-An observable reads the selections of roadrunner (`S` amount, `[S]`
+An observable reads the selections (`S` amount, `[S]`
 concentration, `time`, parameters, compartments, reactions) and other
 observables by id:
 
@@ -126,7 +126,7 @@ def _check_function(function: Any, name: str) -> None:
         raise ValueError(
             f"The function '{qualname}' of the observable '{name}' is no function "
             f"of a module but a lambda or a closure; define it at the top level "
-            f"of a module, so that it pickles for the workers of a scan."
+            f"of a module, so that it pickles, e.g. for the workers of a run of experiments."
         )
 
 
@@ -364,7 +364,7 @@ class Custom(Observable):
 
     Attributes:
         function: the function, defined at the top level of a module so that
-            it pickles for the workers of a scan.
+            it pickles, e.g. for the workers of a run of experiments.
         unit: the unit of its values.
         symbols: the selections and observables it reads.
         kind: a value per simulation (`SCALAR`) or a timecourse.

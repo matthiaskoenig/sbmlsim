@@ -18,7 +18,7 @@ are the ones of PEtab v2:
 A value is a `Quantity`, a number in the unit of its target in the model, or
 a formula: a string of the math of PEtab over the symbols of the model, in the
 units of the model. `S` is the amount of a species and `[S]` its
-concentration, as in the selections of roadrunner. A value can also be an
+concentration, as in the selections. A value can also be an
 `sbmlsim.uncertainty.Uncertain`, a value with its distribution: the
 simulation simulates its nominal value, which is the value of the change
 (`Change.values`, `Simulation.preinit_changes`), and keeps the declaration

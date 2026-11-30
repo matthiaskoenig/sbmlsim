@@ -607,9 +607,9 @@ def _model_fingerprint(model: SBMLModel) -> str:
     """Get the SHA-256 of what a loaded model simulates.
 
     Its engine, the SBML it loaded (`SBMLModel.sbml`), its added parameters,
-    its changes and its selections. The last entry, the optimization level of
-    a model of roadrunner up to sbmlsim 0.59, is `"None"`, so a checkpoint of
-    a propagation of 0.59 on the engine core keeps its fingerprint.
+    its changes and its selections. The last entry, an optimization level of
+    the compilation which a model has not, is `"None"`, so the fingerprint of
+    a checkpoint written by an earlier release keeps its value.
     """
     content = repr(
         (

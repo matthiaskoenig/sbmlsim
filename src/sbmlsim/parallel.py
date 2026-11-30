@@ -167,7 +167,7 @@ def process_context() -> BaseContext:
     A start method set with `multiprocessing.set_start_method` is used, else
     the default of the platform: `forkserver` on linux, `spawn` on macOS and
     windows. No default forks, the process of a simulation runs the threads of
-    roadrunner and of the linear algebra, and a fork of a process with threads
+    the engine and of the linear algebra, and a fork of a process with threads
     may deadlock in the child.
 
     Every pool of sbmlsim comes from this module, see `pool` and `start_pool`,

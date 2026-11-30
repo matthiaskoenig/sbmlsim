@@ -595,9 +595,9 @@ class PanelChange(BaseModel):
     Attributes:
         time: the time of the change, in the time unit of the model, within
             the simulation.
-        target: the entity of the model the change sets, a selection of
-            roadrunner: `S` the amount of a species, `[S]` its concentration,
-            the id of a parameter or a compartment.
+        target: the entity of the model the change sets, a selection: `S`
+            the amount of a species, `[S]` its concentration, the id of a
+            parameter or a compartment.
         value: the value, in the unit of the target in the model.
     """
 

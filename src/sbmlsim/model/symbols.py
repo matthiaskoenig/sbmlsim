@@ -1,6 +1,6 @@
 """The symbols of a model which a simulation can change.
 
-A target of a change is named like a selection of roadrunner: `S` is the
+A target of a change is named like a selection: `S` is the
 amount of a species, `[S]` its concentration, a parameter or a compartment is
 its id. `ModelSymbols` reads what the targets of a model are from its SBML once
 and answers what kind a target is, which the compile step and the executor
@@ -25,10 +25,10 @@ EVENT_PREFIX = "__sbmlsim_event_"
 
 @dataclass(frozen=True)
 class EventSymbols:
-    """An event of a model in the selections of roadrunner.
+    """An event of a model in the selections.
 
-    The executor fires an event whose trigger a change of a simulation makes
-    true, which roadrunner does not, see the executor of roadrunner of sbmlsim 0.59.
+    An event whose trigger a change of a simulation makes true fires right
+    after the change (PEtab v2).
 
     Attributes:
         eid: id of the event, `EVENT_PREFIX` and the position of the event
@@ -158,9 +158,9 @@ class ModelSymbols:
             when the size of its compartment of an assignment rule changed.
         events: the symbols of the events.
         time_dependent: whether a math of the model reads the csymbol time or
-            delay, or an event has a delay, see the executor of roadrunner of sbmlsim 0.59.
-            roadrunner keeps a pending event at a time of its clock, so an
-            event with a delay needs the absolute time.
+            delay, or an event has a delay: such a model is integrated in
+            absolute time, an event with a delay is pending at a time of the
+            clock of the model.
     """
 
     parameters: frozenset[str]
