@@ -180,19 +180,22 @@ RETIRED_CHECKS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 
-def retired_option(name: str, where: str) -> None:
+def retired_option(name: str, where: str, stacklevel: int = 3) -> None:
     """Warn of a deprecated option of a retired check, which is ignored.
 
     Args:
         name: the option, e.g. `cross_simulator`.
         where: what has the option, e.g. `run_battery`.
+        stacklevel: the frame the warning is attributed to, counted from this
+            function: 3 is the caller of the function which calls it, 4 the
+            caller of a dataclass whose `__post_init__` calls it.
     """
     warnings.warn(
         f"The option '{name}' of {where} is deprecated and ignored, it goes in "
         f"the next release: the check cross_simulator of the battery is "
         f"{RETIRED_CHECKS['cross_simulator']}.",
         DeprecationWarning,
-        stacklevel=3,
+        stacklevel=stacklevel,
     )
 
 
