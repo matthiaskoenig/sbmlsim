@@ -36,7 +36,7 @@ from sbmlsim.simulation.sampling.model_distributions import (
     uncertainty_dimension,
     uncertainty_name,
 )
-from tests.serve.conftest import SIMULATE
+from tests.serve.conftest import DATA_PANEL, PANEL, SIMULATE
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
@@ -252,6 +252,12 @@ def test_the_draws_of_a_request_are_the_ones_the_panel_declares(
 
 def test_the_route_answers_the_band_and_hashes_the_draws(client: TestClient) -> None:
     pytest.importorskip("fastapi")
+    # the declaration states the most draws a request may ask for, which
+    # sbmlsim-web reads into `max_draws` of its event `sbmlsim-result` and
+    # bounds the draws control of an app by; a panel without a band states none
+    declared = client.get(PANEL).json()["simulation"]["uncertainty"]
+    assert declared["max_draws"] == UNCERTAINTY.max_draws
+    assert client.get(DATA_PANEL).json()["simulation"]["uncertainty"] is None
     plain = client.post(SIMULATE, json={})
     assert plain.status_code == 200
     assert plain.json()["uncertainty"] is None
