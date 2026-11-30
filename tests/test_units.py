@@ -461,12 +461,12 @@ def test_a_unit_id_with_a_factor_is_a_quantity() -> None:
 
 def test_a_unit_id_with_a_factor_of_two_models_is_a_quantity_of_each() -> None:
     """A second model's factor unit of the same id, defined as `<id>_<n>`, resolves."""
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model import SBMLModel
 
-    a = CoreSBMLModel(
+    a = SBMLModel(
         source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 5.0, 0, 1),))
     )
-    b = CoreSBMLModel(
+    b = SBMLModel(
         source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 11.0, 0, 1),))
     )
     names = {a.uinfo.unit_ids["u_collision"], b.uinfo.unit_ids["u_collision"]}
@@ -513,10 +513,10 @@ def test_a_copy_of_the_units_information_owns_its_dicts() -> None:
 
 
 def test_a_model_creates_quantities_of_its_unit_ids() -> None:
-    """`CoreSBMLModel.Q` is the quantity of the units of its model."""
-    from sbmlsim.model.model_core import CoreSBMLModel
+    """`SBMLModel.Q` is the quantity of the units of its model."""
+    from sbmlsim.model import SBMLModel
 
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=_sbml_with_units(mg_per_min=(MILLIGRAM, PER_MINUTE), kg=(KILOGRAM,))
     )
     dose = model.Q(2.0, "mg_per_min/kg")
@@ -527,12 +527,12 @@ def test_a_model_creates_quantities_of_its_unit_ids() -> None:
 def test_a_quantity_of_a_model_takes_a_unit_of_pint() -> None:
     """A unit of pint, e.g. the units of a quantity, is taken as it is, as by `Q`."""
     from sbmlsim import Q
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model import SBMLModel
     from sbmlsim.units import ureg
 
     source = _sbml_with_units(mg_per_min=(MILLIGRAM, PER_MINUTE))
     uinfo = UnitsInformation.from_sbml(source)
-    model = CoreSBMLModel(source=source)
+    model = SBMLModel(source=source)
     rate = model.Q(2.0, "mg_per_min")
     for unit in [ureg.mg, Q(1.0, "mg/min").units, rate.units]:
         for quantity in [uinfo.quantity(3.0, unit), model.Q(3.0, unit)]:
@@ -840,10 +840,10 @@ def test_a_change_of_no_entity_of_the_model_raises(quantity: bool) -> None:
 def test_a_model_with_a_change_in_a_wrong_unit_raises() -> None:
     """The changes of a model are converted when it is loaded."""
     from sbmlsim import Q
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model import SBMLModel
 
     with pytest.raises(ValueError, match="'X'"):
-        CoreSBMLModel(REPRESSILATOR_SBML, changes={"X": Q(5.0, "s")})
+        SBMLModel(REPRESSILATOR_SBML, changes={"X": Q(5.0, "s")})
 
 
 @pytest.mark.parametrize(

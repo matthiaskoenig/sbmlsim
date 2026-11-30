@@ -9,7 +9,7 @@ import warnings
 import numpy as np
 import pytest
 
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulation import Change, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
@@ -24,9 +24,9 @@ SEL = ["time", "[A]", "[B]", "X", "C", "k1"]
 A_STEADY = 0.6 / 1.4
 
 
-def run(sim: Simulation, model: CoreSBMLModel | None = None) -> TimecourseResult:
+def run(sim: Simulation, model: SBMLModel | None = None) -> TimecourseResult:
     """Run a simulation of the probe model."""
-    model = model or CoreSBMLModel(source=sbml())
+    model = model or SBMLModel(source=sbml())
     plan = simulation_plan(model, sim, model_changes=False)
     return execute(plan, model, SEL)
 
@@ -52,7 +52,7 @@ def test_preinit_reaches_initial_assignment() -> None:
 
 def test_second_run_on_the_same_instance_uses_the_model_value() -> None:
     """A value of an earlier simulation does not leak into the next one."""
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     run(
         Simulation(
             end=1, preinit_changes={"b0": 0.0}, changes=[Change(0.5, {"k1": 3.0})]
@@ -115,7 +115,7 @@ def test_compartment_change_with_a_species_of_an_assignment_rule() -> None:
     other concentration species keeps its concentration, an amount species
     its amount.
     """
-    model = CoreSBMLModel(source=sbml(SPECIES_KINDS))
+    model = SBMLModel(source=sbml(SPECIES_KINDS))
     selections = ["time", "V", "[F]", "[R]", "NR", "[RR]", "[B]", "[I]", "N"]
     plan = simulation_plan(
         model,
@@ -252,7 +252,7 @@ def test_steady_state_of_a_model_with_a_rate_rule_of_a_stoichiometry() -> None:
     every state: a steady state failed with a `ValueError` of numpy (#307,
     cases 01452, 01563 and 01633 of the SBML Test Suite with a steady state).
     """
-    model = CoreSBMLModel(source=STOICHIOMETRY_RULE)
+    model = SBMLModel(source=STOICHIOMETRY_RULE)
     plan = simulation_plan(
         model,
         Simulation(end=1, presimulation=SteadyState(), times=[0]),
@@ -266,7 +266,7 @@ def test_steady_state_of_a_model_with_a_rate_rule_of_a_stoichiometry() -> None:
 def test_steady_state_not_reached_raises() -> None:
     """A model which does not reach a steady state fails with the time."""
     growth = sbml("model g\n  x' = 1\n  x = 0\nend")
-    model = CoreSBMLModel(source=growth)
+    model = SBMLModel(source=growth)
     plan = simulation_plan(
         model,
         Simulation(end=1, presimulation=SteadyState(max_time=100)),
@@ -278,7 +278,7 @@ def test_steady_state_not_reached_raises() -> None:
 
 def test_parameter_with_initial_assignment_preinit() -> None:
     """A parameter with an initial assignment is set before the initialization."""
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     res = run(Simulation(end=1, preinit_changes={"pinit": 7.0}, times=[0]), model)
     assert res["X"][0] == pytest.approx(21.0)
     res = run(Simulation(end=1, times=[0]), model)
@@ -287,7 +287,7 @@ def test_parameter_with_initial_assignment_preinit() -> None:
 
 def test_selections_without_time_get_it() -> None:
     """The result always has the time as its first column."""
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     plan = simulation_plan(model, Simulation(end=1, times=[0, 1]), model_changes=False)
     res = execute(plan, model, ["[A]"])
     assert res.columns == ("time", "[A]")
@@ -308,7 +308,7 @@ def test_a_later_time_column_of_an_entity_time_is_its_value(
     times: list[float] | None,
 ) -> None:
     """A selection `time` of a model with an entity `time` is its value (case 01820)."""
-    model = CoreSBMLModel(source=sbml(ENTITY_TIME).replace('id="tt"', 'id="time"'))
+    model = SBMLModel(source=sbml(ENTITY_TIME).replace('id="tt"', 'id="time"'))
     assert "time" in model.symbols.parameters
     simulation = Simulation(end=3, changes=[Change([1.5, 3], {"k1": 2.0})], times=times)
     res = run_on(model, simulation, ["time", "time", "A"])
@@ -326,7 +326,7 @@ def test_change_at_the_end_keeps_the_earlier_output() -> None:
 def test_steady_state_error_names_the_model() -> None:
     """The error of a steady state names the model even without an id."""
     growth = sbml("model g\n  x' = 1\n  x = 0\nend")
-    model = CoreSBMLModel(source=growth)
+    model = SBMLModel(source=growth)
     plan = simulation_plan(
         model,
         Simulation(end=1, presimulation=SteadyState(max_time=10)),
@@ -351,7 +351,7 @@ def test_preinit_formula_of_parameters() -> None:
 
 def test_preinit_formula_reads_only_parameters() -> None:
     """A formula before the initialization cannot read a species, which has no value yet."""
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     with pytest.raises(ValueError, match=r"'\[A\]'.*parameter"):
         simulation_plan(
             model,
@@ -402,7 +402,7 @@ def _horizon_run(trigger: str, simulation: str) -> float:
     Returns:
         The number of firings at the end.
     """
-    model = CoreSBMLModel(source=sbml(TIME_TRIGGER.replace("TRIGGER", trigger)))
+    model = SBMLModel(source=sbml(TIME_TRIGGER.replace("TRIGGER", trigger)))
     res = run_on(model, HORIZON_SIMULATIONS[simulation][0], ["time", "n", "X"])
     assert res["X"][-1] == pytest.approx(0.0, abs=1e-6)
     return float(res["n"][-1])
@@ -461,7 +461,7 @@ end
 
 def test_an_event_which_makes_its_trigger_false_fires_in_every_horizon() -> None:
     """An event whose assignments make its trigger false fires through the horizons."""
-    model = CoreSBMLModel(source=sbml(PERIODIC))
+    model = SBMLModel(source=sbml(PERIODIC))
     res = run_on(model, Simulation(end=0.5, presimulation=SteadyState()), ["time", "n"])
     assert res["n"][-1] > 100
 
@@ -480,7 +480,7 @@ end
 
 def test_a_change_triggers_an_event() -> None:
     """An event whose trigger a change makes true fires at the time of the change."""
-    model = CoreSBMLModel(source=sbml(EVENT_MODEL))
+    model = SBMLModel(source=sbml(EVENT_MODEL))
     plan = simulation_plan(
         model,
         Simulation(
@@ -502,7 +502,7 @@ def test_a_change_triggers_an_event() -> None:
 
 def test_an_event_fires_once_after_a_change() -> None:
     """The event of a change does not fire again when the integration continues."""
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=sbml(
             "model ev4\n  X = 0\n  Y = 0\n  E: at (X > 1), t0=true: Y = Y + 1\nend"
         )
@@ -524,7 +524,7 @@ def test_an_event_at_the_time_of_a_change_fires_after_it(
 
     The steps of the integrator (`times=None`) end before the event as well.
     """
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=sbml(
             "model ev_time\n  compartment C = 4\n  species S in C = 3\n  S' = 1\n"
             "  E: at (time >= 10), t0=true: C = 2 * C\nend"
@@ -558,7 +558,7 @@ end
 
 def test_an_event_of_a_change_at_the_start_after_a_pre_equilibration() -> None:
     """The change at the start after the steady state triggers the event."""
-    model = CoreSBMLModel(source=sbml(COUNTER))
+    model = SBMLModel(source=sbml(COUNTER))
     simulation = Simulation(
         end=1, steps=2, presimulation=SteadyState(), changes=[Change(0, {"X": 2.0})]
     )
@@ -569,7 +569,7 @@ def test_an_event_of_a_change_at_the_start_after_a_pre_equilibration() -> None:
 
 def test_an_event_of_a_change_at_the_end() -> None:
     """The change at the end triggers the event, its output is after both."""
-    model = CoreSBMLModel(source=sbml(COUNTER))
+    model = SBMLModel(source=sbml(COUNTER))
     simulation = Simulation(end=1, steps=2, changes=[Change(1, {"X": 2.0})])
     plan = simulation_plan(model, simulation, model_changes=False)
     result = execute(plan, model, ["time", "X", "Y"])
@@ -622,7 +622,7 @@ def test_the_states_at_a_change_from_a_negative_start() -> None:
 
 def test_the_state_before_a_change_is_before_the_event_it_triggers() -> None:
     """An event a change triggers fires after the change, not before it."""
-    model = CoreSBMLModel(source=sbml(COUNTER))
+    model = SBMLModel(source=sbml(COUNTER))
     simulation = Simulation(
         end=2, times=[0, 1, 2], changes=[Change(1, {"X": 2.0}), Change(2, {"X": 0.0})]
     )
@@ -643,7 +643,7 @@ def test_the_states_before_the_changes_are_the_ends_of_the_segments(
     end; the output has every change of the steps, and the changes at its
     times of an output of times.
     """
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     simulation = Simulation(end=2, changes=CHANGES, times=times, time_shift=3)
     plan = simulation_plan(model, simulation, model_changes=False)
     assert plan.change_times == (1.0, 2.0)
@@ -666,7 +666,7 @@ def test_the_states_after_the_changes(times: list[float] | None) -> None:
 
     An output of times without the time of a change has no row at it.
     """
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     result = run(Simulation(end=2, changes=CHANGES, times=times), model)
     if times is None:
         before, after = _rows_at(result, 1.0)
@@ -678,7 +678,7 @@ def test_the_states_after_the_changes(times: list[float] | None) -> None:
 
 def test_a_plan_without_changes_after_the_start_has_one_row_per_time() -> None:
     """A change at the start is the initial condition, it has one row."""
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     plan = simulation_plan(
         model, Simulation(end=1, changes=CHANGES[:1], times=[0, 1]), model_changes=False
     )
@@ -693,7 +693,7 @@ PK_SEL = ["time", "[C]", "Aurine", "Aelim"]
 
 
 def run_on(
-    model: CoreSBMLModel, sim: Simulation, selections: list[str]
+    model: SBMLModel, sim: Simulation, selections: list[str]
 ) -> TimecourseResult:
     """Run a simulation of a model."""
     plan = simulation_plan(model, sim, model_changes=False)
@@ -709,7 +709,7 @@ def test_a_change_to_its_own_value_changes_nothing() -> None:
     change, which moves the solution by its error, 1.4e-5 here, as with
     exact output times.
     """
-    model = CoreSBMLModel(source=sbml_pk(urine=True))
+    model = SBMLModel(source=sbml_pk(urine=True))
     steps = run_on(
         model, Simulation(end=48, changes=[PK_DOSE, Change(24, {"ka": 1.0})]), PK_SEL
     )
@@ -727,7 +727,7 @@ def test_a_change_to_its_own_value_changes_nothing() -> None:
 
 def test_the_steps_end_in_the_state_at_the_end() -> None:
     """The last output of the steps is the state at the end, not an interpolation."""
-    model = CoreSBMLModel(source=sbml_pk(urine=True))
+    model = SBMLModel(source=sbml_pk(urine=True))
     steps = run_on(model, Simulation(end=24, changes=[PK_DOSE]), PK_SEL)
     exact = run_on(model, Simulation(end=24, changes=[PK_DOSE], times=[0, 24]), PK_SEL)
     assert steps.time[-1] == 24.0
@@ -736,7 +736,7 @@ def test_the_steps_end_in_the_state_at_the_end() -> None:
 
 def test_the_states_before_the_changes_of_the_steps_are_exact() -> None:
     """The state before a change of the steps is the one of exact output times."""
-    model = CoreSBMLModel(source=sbml_pk(urine=True))
+    model = SBMLModel(source=sbml_pk(urine=True))
     changes = [PK_DOSE, Change(24, {"Aurine": 0.0})]
     states = [
         _rows_at(
@@ -769,7 +769,7 @@ def test_an_event_after_the_end_of_a_segment_fires_at_its_time() -> None:
     event at ln(10); roadrunner fired it at the change, and the decay
     continued from the state at the event.
     """
-    model = CoreSBMLModel(source=sbml(DECAY))
+    model = SBMLModel(source=sbml(DECAY))
     result = run_on(
         model, Simulation(end=4, changes=[Change(2.25, {"k": 1.0})]), ["time", "S", "Y"]
     )
@@ -786,12 +786,10 @@ def test_a_simulation_leaves_no_event_of_roadrunner_pending() -> None:
     which roadrunner kept and fired at the start of the next simulation, in
     an output row of its own.
     """
-    model = CoreSBMLModel(source=sbml(DECAY))
+    model = SBMLModel(source=sbml(DECAY))
     run_on(model, Simulation(end=2.25), ["time", "S", "Y"])
     second = run_on(model, Simulation(end=1), ["time", "S", "Y"])
-    fresh = run_on(
-        CoreSBMLModel(source=sbml(DECAY)), Simulation(end=1), ["time", "S", "Y"]
-    )
+    fresh = run_on(SBMLModel(source=sbml(DECAY)), Simulation(end=1), ["time", "S", "Y"])
     np.testing.assert_array_equal(second.values, fresh.values)
 
 
@@ -802,7 +800,7 @@ def test_the_last_output_of_the_steps_is_at_the_end() -> None:
     end shifted back is `(0.9 - 0.2) + 0.2 = 0.8999999999999999`; the output
     at the end is the state after the change at the end.
     """
-    model = CoreSBMLModel(source=sbml())
+    model = SBMLModel(source=sbml())
     assert not model.symbols.time_dependent
     result = run_on(
         model,
@@ -845,7 +843,7 @@ end
 )
 def test_the_steps_of_a_negative_end_warn_nothing(simulation: Simulation) -> None:
     """A negative end is reached without a warning (roadrunner warned that it was not)."""
-    model = CoreSBMLModel(source=sbml(CLOCK))
+    model = SBMLModel(source=sbml(CLOCK))
     assert model.symbols.time_dependent
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -879,7 +877,7 @@ def test_a_change_after_the_start_has_the_states_before_and_after_it(
     changes at its times; a change at the start is the initial condition and
     has one row.
     """
-    model = CoreSBMLModel(source=sbml(LINEAR))
+    model = SBMLModel(source=sbml(LINEAR))
     result = run_on(
         model,
         Simulation(
@@ -906,7 +904,7 @@ def test_a_change_at_the_end_has_the_states_before_and_after_it(
     times: list[float] | None,
 ) -> None:
     """The last two rows are the states before and after the change at the end."""
-    model = CoreSBMLModel(source=sbml(LINEAR))
+    model = SBMLModel(source=sbml(LINEAR))
     result = run_on(
         model,
         Simulation(end=2, changes=[Change(2, {"X": 0.0})], times=times),
@@ -934,7 +932,7 @@ def test_an_event_at_the_end_has_the_states_before_and_after_it(case: str) -> No
     after the event, which a time of a grid at an event sees.
     """
     sbml_model, end, column, before, after = END_EVENTS[case]
-    model = CoreSBMLModel(source=sbml(sbml_model))
+    model = SBMLModel(source=sbml(sbml_model))
     steps = run_on(model, Simulation(end=end), ["time", column])
     assert steps.time[-2:].tolist() == [end, end]
     assert steps.time[-3] < end
@@ -957,7 +955,7 @@ def test_an_event_at_a_change_at_the_end_fires_after_the_change(
     The output has the state before both and the state after both; a dose
     before the change would have been overwritten by it.
     """
-    model = CoreSBMLModel(source=sbml(DOSE_EVENT))
+    model = SBMLModel(source=sbml(DOSE_EVENT))
     result = run_on(
         model,
         Simulation(end=2, changes=[Change(2, {"A": 5.0})], times=times),
@@ -977,7 +975,7 @@ def test_an_event_of_the_dynamics_at_a_change_at_the_end_fires(
     No change makes its trigger true, CVODE locates it a few ulps after the
     end, which is at the end.
     """
-    model = CoreSBMLModel(source=sbml(SAWTOOTH))
+    model = SBMLModel(source=sbml(SAWTOOTH))
     result = run_on(
         model,
         Simulation(end=2, changes=[Change(2, {"k": 2.0})], times=times),
@@ -1014,7 +1012,7 @@ def test_a_dose_at_the_end_0_from_a_negative_start(times: list[float] | None) ->
     from which CVODE failed to integrate across the dose at 0
     (CV_CONV_FAILURE).
     """
-    model = CoreSBMLModel(source=sbml(DOSE_AT))
+    model = SBMLModel(source=sbml(DOSE_AT))
     assert model.symbols.time_dependent
     result = run_on(model, Simulation(start=-4, end=0, times=times), ["time", "A", "Y"])
     at = result.time == 0.0
@@ -1034,7 +1032,7 @@ def test_a_dose_at_a_change_at_0_from_a_negative_start(
     for a change at 0 inside the simulation, and a change at the end 0 gave
     `NaN` before it and the dose twice.
     """
-    model = CoreSBMLModel(source=sbml(DOSE_AT))
+    model = SBMLModel(source=sbml(DOSE_AT))
     output = None if times is None else [t for t in times if t <= end]
     result = run_on(
         model,
@@ -1065,7 +1063,7 @@ def test_a_change_a_few_units_in_the_last_place_before_the_end(
     for _ in range(ulps):
         c = float(np.nextafter(c, -np.inf))
     te = {"before": start + 1.0, "change": c, "end": end}[at]
-    model = CoreSBMLModel(source=sbml(DOSE_AT))
+    model = SBMLModel(source=sbml(DOSE_AT))
     result = run_on(
         model,
         Simulation(
@@ -1107,7 +1105,7 @@ def test_a_dose_at_two_changes_a_few_units_in_the_last_place_apart(
     c2 = _ulps_after(c1, ulps)
     te = {"first": c1, "between": _ulps_after(c1, 1), "second": c2}[at]
     start, end = c1 - 1.0, c1 + 1.0
-    model = CoreSBMLModel(source=sbml(DOSE_AT))
+    model = SBMLModel(source=sbml(DOSE_AT))
     result = run_on(
         model,
         Simulation(
@@ -1138,7 +1136,7 @@ def test_a_dose_a_few_units_in_the_last_place_before_a_change_fires_once() -> No
     wrong = []
     for te in np.round(np.linspace(1.0, 3.0, 41), 6)[::4]:
         te = float(te)
-        model = CoreSBMLModel(
+        model = SBMLModel(
             source=sbml(
                 f"model d\n  var A = 0\n  var Y = 0\n  k = 0.1\n  A' = -k * A\n"
                 f"  E: at (time >= {te!r}): A = A + 10, Y = Y + 1\nend"
@@ -1170,7 +1168,7 @@ def test_a_dose_at_a_change_and_a_change_of_a_grid_one_unit_after_it(
     """
     grid = np.arange(0.0, 1.0, 0.1)
     assert grid[3] == _ulps_after(0.3, 1)
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=sbml(
             "model dose\n  var A = 1\n  var Y = 0\n  te = 0.3\n  k = 0.5\n"
             "  r = 0\n  A' = -k * A + r\n"
@@ -1205,7 +1203,7 @@ def test_a_change_a_few_units_in_the_last_place_after_the_start(
     reset: a dose at the change from the start -2 was dropped, a dose at the
     start 1, which roadrunner does not fire at the start, fired.
     """
-    model = CoreSBMLModel(source=sbml(DOSE_AT))
+    model = SBMLModel(source=sbml(DOSE_AT))
     results = []
     for ulps in (1, 3, 40):
         c1 = _ulps_after(start, ulps)
@@ -1254,7 +1252,7 @@ def test_an_event_within_the_resolution_before_the_end_is_in_the_chain_at_it(
     chain of the event and the end, as `grid_weights` sees it.
     """
     assert delta < time_tolerance(0.0, 2.5)
-    model = CoreSBMLModel(source=sbml(LATE_EVENT.format(time=2.5 - delta)))
+    model = SBMLModel(source=sbml(LATE_EVENT.format(time=2.5 - delta)))
     changes = [Change(2.5, {"k": 2.0})] if change else []
     result = run_on(model, Simulation(end=2.5, changes=changes), ["time", "X", "Y"])
     near = result.time > 2.5 - 1e-6
@@ -1269,7 +1267,7 @@ def _states_at_a_change(c: float) -> list[tuple[float, bool, float, float]]:
     The steps of the integrator and an output of times with the change, the
     dose of 10 fires after the change.
     """
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=sbml(
             f"model d\n  var A = 0\n  k = 0.1\n  A' = -k * A\n"
             f"  E: at (time >= {c!r}): A = A + 10\nend"
@@ -1368,7 +1366,7 @@ def test_a_later_time_column_is_the_time_of_the_rows(
     """
     source = sbml() if model == "local" else sbml(TIME_EVENT)
     res = run_on(
-        CoreSBMLModel(source=source),
+        SBMLModel(source=source),
         TIME_COLUMN_SIMULATIONS[simulation],
         selections,
     )
@@ -1385,7 +1383,7 @@ def test_an_event_in_the_last_step_after_a_change_fires_after_it() -> None:
     of CVODE before every change ends after the reset, which libroadrunner
     2.11 applied before the change (roadrunner #1384).
     """
-    model = CoreSBMLModel(source=sbml(SAWTOOTH))
+    model = SBMLModel(source=sbml(SAWTOOTH))
     times = [j - 0.002 for j in range(1, 11)]
     result = run_on(
         model,
@@ -1398,7 +1396,7 @@ def test_an_event_in_the_last_step_after_a_change_fires_after_it() -> None:
     assert result["Y"][-1] == 10.0
     # the states are the ones of exact output times
     exact = run_on(
-        CoreSBMLModel(source=sbml(SAWTOOTH)),
+        SBMLModel(source=sbml(SAWTOOTH)),
         Simulation(end=10.5, changes=[Change(times, {"k": 1.0})], times=times),
         ["time", "X", "Y"],
     )
@@ -1413,7 +1411,7 @@ def test_a_segment_whose_last_step_ends_after_an_event_keeps_an_event_inside() -
     The segment up to the change at 1.998 has the reset at 1 inside, and its
     last step ends after the reset at 2, which fires after the change.
     """
-    model = CoreSBMLModel(source=sbml(SAWTOOTH))
+    model = SBMLModel(source=sbml(SAWTOOTH))
     result = run_on(
         model,
         Simulation(end=2.5, changes=[Change(1.998, {"k": 1.0})]),
@@ -1452,7 +1450,7 @@ def test_two_close_events_in_a_segment_whose_last_step_ends_after_an_event() -> 
     """
     end = 2.5
     second = 1.0 + 1.5 * time_tolerance(0.0, end)
-    model = CoreSBMLModel(source=sbml(TWINS.format(second=second)))
+    model = SBMLModel(source=sbml(TWINS.format(second=second)))
     assert model.symbols.time_dependent
     result = run_on(
         model,
@@ -1478,7 +1476,7 @@ def test_an_event_after_the_end_fires_once_before_the_steady_state(
     event after it which the integration after the end found, fired once: the
     steady state starts at the time of the model, not at the end again.
     """
-    model = CoreSBMLModel(
+    model = SBMLModel(
         source=sbml(
             f"model m\n  var Y = 0\n  X = 1\n  X' = -X\n"
             f"  E: at (time >= 2 + {delta!r}): Y = Y + 1\nend"
@@ -1560,7 +1558,7 @@ def test_a_delayed_event_pending_closer_after_the_start_than_cvode_integrates(
         .replace(" 123.5 ", f" {pending - trigger!r} ")
         .replace(" 654.5 ", f" {trigger!r} ")
     )
-    model = CoreSBMLModel(source=source, settings={"relative_tolerance": 1e-10})
+    model = SBMLModel(source=source, settings={"relative_tolerance": 1e-10})
     simulation = Simulation(end=4, changes=[change] if change else [], times=times)
     result = run_on(model, simulation, ["time", "X", "p"])
     p = np.asarray(result["p"])

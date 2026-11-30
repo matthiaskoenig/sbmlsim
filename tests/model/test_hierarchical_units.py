@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.units import Q, _create_registry
@@ -23,7 +23,7 @@ def test_submodel_units_support_quantities_and_result_metadata(
         source = tmp_path / "hierarchical.xml"
         source.write_text(text, encoding="utf-8")
     registry = _create_registry()
-    model = CoreSBMLModel(source=source, ureg=registry)
+    model = SBMLModel(source=source, ureg=registry)
     assert model.uinfo.ureg is registry
     assert model.uinfo["sub__A1"] == "mole"
     assert model.uinfo["[sub__A1]"] == "mole/litre"
