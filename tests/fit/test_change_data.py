@@ -18,6 +18,7 @@ import pytest
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit.metrics import FitMetrics
 from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
@@ -26,6 +27,7 @@ from sbmlsim.fit.options import (
     ResidualType,
     WeightingPointsType,
 )
+from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
@@ -54,6 +56,22 @@ COSTS_058 = {
     0.3: 1.394924958377486,
     0.5: 0.012704314144917305,
     0.9: 1.5088374788793324,
+}
+
+#: the residuals sbmlsim 0.58 computed for this problem at a value of `k`, its
+#: `residuals` and the `residuals_weighted` of its complete data alike; the
+#: residual of the point of the weight 0 was `-0.0`, which is `0.0` now
+RESIDUALS_058 = {
+    0.3: [0.0, -0.5989298023893244, -1.2057372561359787, -0.9886003630034426],
+    0.5: [0.0, 0.06677322620142838, -0.10842367233566831, 0.09588676566521118],
+    0.9: [0.0, 1.0580467306225172, 1.1201715727382215, 0.8021394649353978],
+}
+
+#: the `IWRES` of the data points sbmlsim 0.58 computed, `-residuals_weighted`
+IWRES_058 = {
+    0.3: [0.0, 0.5989298023893244, 1.2057372561359787, 0.9886003630034426],
+    0.5: [0.0, -0.06677322620142838, 0.10842367233566831, -0.09588676566521118],
+    0.9: [0.0, -1.0580467306225172, -1.1201715727382215, -0.8021394649353978],
 }
 
 
@@ -141,14 +159,34 @@ def test_the_residuals_of_a_negative_mean_are_the_ones_of_sbmlsim_058(
     assert weights[0] == 0.0
     # the residuals of sbmlsim 0.58: divided by the mean, which is negative
     expected = (predictions - reference) / np.mean(reference) * np.sqrt(weights)
-    np.testing.assert_allclose(np.abs(residuals), np.abs(expected), rtol=1e-12)
+    np.testing.assert_allclose(residuals, expected, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(residuals, RESIDUALS_058[k], rtol=1e-6, atol=1e-12)
+    # the point of the weight 0 carries no information: `0.0`, never `-0.0`
     assert residuals[0] == 0.0
+    assert np.copysign(1.0, residuals[0]) == 1.0
     cost = 0.5 * float(np.sum(np.square(expected)))
     assert problem.cost_least_square(x) == pytest.approx(cost, rel=1e-12)
     assert cost == pytest.approx(COSTS_058[k], rel=1e-6)
-    # the residuals of the complete data are the ones of 0.58 with their sign
-    np.testing.assert_allclose(data["residuals_weighted"][0], expected, rtol=1e-12)
+    # the residuals of the complete data are the residuals, with their sign
+    np.testing.assert_array_equal(data["residuals_weighted"][0], residuals)
     assert data["cost"][0] == pytest.approx(cost, rel=1e-12)
+    # the jacobian of the residuals has their sign: the first row is zero, the
+    # others the derivative of `(f - y) / mean * sqrt(w)` in `k`
+    jacobian = np.asarray(problem.jacobian(x)[0], dtype=float)
+    h = 1e-6
+    ahead = np.asarray(problem.residuals(np.array([k + h])), dtype=float)
+    behind = np.asarray(problem.residuals(np.array([k - h])), dtype=float)
+    np.testing.assert_allclose(
+        jacobian[:, 0], (ahead - behind) / (2 * h), rtol=1e-3, atol=1e-6
+    )
+    # the IWRES of the metrics, sbmlsim 0.58's `-residuals_weighted`
+    iwres = (
+        FitMetrics(problem, ParameterSet(sid="k", values={"k": k}))
+        .datapoints_df()["IWRES"]
+        .to_numpy()
+    )
+    np.testing.assert_allclose(iwres, IWRES_058[k], rtol=1e-6, atol=1e-12)
+    assert np.copysign(1.0, iwres[0]) == 1.0
 
 
 def test_a_fit_of_a_negative_mean_runs(problem: OptimizationProblem) -> None:
