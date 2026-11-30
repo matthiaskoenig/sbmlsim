@@ -2,8 +2,7 @@
 
 import pytest
 
-from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.model.symbols import TargetKind
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
@@ -12,7 +11,7 @@ from tests.simulator.models import sbml
 
 def test_added_parameters_are_parameters_of_the_model() -> None:
     """An added parameter has its value, is a target and is not selected by default."""
-    model = CoreSBMLModel(source=sbml(), parameters={"scale": 2.0})
+    model = SBMLModel(source=sbml(), parameters={"scale": 2.0})
     assert model.loaded_value("scale") == pytest.approx(2.0)
     assert model.symbols.kind("scale") is TargetKind.PARAMETER
     assert model.selections is not None
@@ -25,11 +24,11 @@ def test_added_parameters_are_parameters_of_the_model() -> None:
 def test_an_added_parameter_must_be_new() -> None:
     """An id of an entity of the model is not added."""
     with pytest.raises(ValueError, match="'k1'"):
-        CoreSBMLModel(source=sbml(), parameters={"k1": 1.0})
+        SBMLModel(source=sbml(), parameters={"k1": 1.0})
 
 
 def test_the_abstract_model_carries_the_parameters() -> None:
     """The parameters of an abstract model reach the loaded model."""
     abstract = AbstractModel(source=sbml(), parameters={"offset": 0.5})
-    model = CoreSBMLModel.from_abstract_model(abstract)
+    model = SBMLModel.from_abstract_model(abstract)
     assert model.loaded_value("offset") == pytest.approx(0.5)

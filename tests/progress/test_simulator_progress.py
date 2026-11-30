@@ -7,16 +7,16 @@ import logging
 import pytest
 
 from sbmlsim import progress
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from tests.simulator.models import sbml
 
 
 @pytest.fixture
-def model() -> CoreSBMLModel:
+def model() -> SBMLModel:
     """The model of the tests of the simulator."""
-    return CoreSBMLModel(source=sbml())
+    return SBMLModel(source=sbml())
 
 
 @pytest.fixture

@@ -15,8 +15,7 @@ from sbmlsim.data import Data, DataSet, to_quantity
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.experiment.runner import model_key
 from sbmlsim.fit import FitData, FitMapping
-from sbmlsim.model import AbstractModel
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.plot import Axis, Curve, Figure, Plot, SubPlot
 from sbmlsim.plot.padding import without_padding
 from sbmlsim.report.experiment_report import ExperimentReport, ReportResults
@@ -140,13 +139,13 @@ class ModelChanged(FitMappingExperiment):
 def model_loads(monkeypatch: pytest.MonkeyPatch) -> list[AbstractModel]:
     """Record every model which is loaded and compiled."""
     loads: list[AbstractModel] = []
-    original = CoreSBMLModel.from_abstract_model
+    original = SBMLModel.from_abstract_model
 
-    def counted(abstract_model: AbstractModel, **kwargs: Any) -> CoreSBMLModel:
+    def counted(abstract_model: AbstractModel, **kwargs: Any) -> SBMLModel:
         loads.append(abstract_model)
         return original(abstract_model, **kwargs)
 
-    monkeypatch.setattr(CoreSBMLModel, "from_abstract_model", staticmethod(counted))
+    monkeypatch.setattr(SBMLModel, "from_abstract_model", staticmethod(counted))
     return loads
 
 

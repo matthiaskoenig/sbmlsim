@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.model.model_core import core_model
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.executor_core import execute
@@ -32,7 +31,7 @@ def test_the_plans_of_points_equal_the_points_of_a_run() -> None:
     result = simulator.run(model, scan)
     assert len(plans) == 2
     for (i, j), point in zip(positions, plans, strict=True):
-        native = execute(point, core_model(model), ["time", "[C]"])
+        native = execute(point, model, ["time", "[C]"])
         np.testing.assert_allclose(
             native["[C]"], result.ds["[C]"].values[i, j], rtol=1e-10
         )
@@ -68,8 +67,8 @@ def test_the_point_of_a_scan_without_dimensions_is_its_simulation() -> None:
         Scan(simulation, []), model, plan, np.zeros((1, 0), dtype=int)
     )
     np.testing.assert_allclose(
-        execute(point, core_model(model), ["time", "[C]"])["[C]"],
-        execute(plan, core_model(model), ["time", "[C]"])["[C]"],
+        execute(point, model, ["time", "[C]"])["[C]"],
+        execute(plan, model, ["time", "[C]"])["[C]"],
     )
 
 

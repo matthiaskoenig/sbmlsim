@@ -10,7 +10,7 @@ import pytest
 import xarray as xr
 
 from sbmlsim import Q
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model import SBMLModel
 from sbmlsim.result import ScanResult
 from sbmlsim.result.scan import INDEX, MAX_ERRORS, POINT, STATUS, LostErrors
 from sbmlsim.simulation import Dimension, Formula, Scan, Simulation
@@ -34,8 +34,8 @@ BLOCKS = (range(5), range(5, 12))
 
 
 @pytest.fixture
-def model() -> CoreSBMLModel:
-    return CoreSBMLModel(source=sbml(PIECES))
+def model() -> SBMLModel:
+    return SBMLModel(source=sbml(PIECES))
 
 
 @pytest.fixture
@@ -64,13 +64,13 @@ def _scan(k1: tuple[float, ...] = (0.1, 1.0, 5.0)) -> Scan:
 
 
 def _parts(
-    simulator: Simulator, model: CoreSBMLModel, scan: Scan, **kwargs: Any
+    simulator: Simulator, model: SBMLModel, scan: Scan, **kwargs: Any
 ) -> list[ScanResult]:
     return [simulator.run(model, scan, points=points, **kwargs) for points in BLOCKS]
 
 
 def test_blocks_combine_to_the_scan_on_a_grid(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     scan = _scan()
     time = np.linspace(0, 10, 11)
@@ -97,7 +97,7 @@ def test_blocks_combine_to_the_scan_on_a_grid(
 
 
 def test_blocks_combine_to_the_scan_ragged(
-    simulator: Simulator, model: CoreSBMLModel, tmp_path: Path
+    simulator: Simulator, model: SBMLModel, tmp_path: Path
 ) -> None:
     scan = _scan()
     full = simulator.run(model, scan)
@@ -116,7 +116,7 @@ def test_blocks_combine_to_the_scan_ragged(
 
 
 def test_blocks_combine_with_values_per_simulation(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     scan = _scan()
     observables = [Formula("s1", "S1"), Formula("s1max", "max(S1)")]
@@ -127,7 +127,7 @@ def test_blocks_combine_with_values_per_simulation(
 
 
 def test_blocks_combine_with_failed_points(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     # `kb = 1` blows up before the end, at the points 2, 6 and 10
     scan = Scan(
@@ -150,7 +150,7 @@ def test_blocks_combine_with_failed_points(
 
 
 def test_combine_keeps_at_most_the_errors_of_a_result(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     n = MAX_ERRORS + 4
     scan = Scan(Simulation(end=10), [Dimension("blow", values={"kb": [1.0] * n})])
@@ -165,7 +165,7 @@ def test_combine_keeps_at_most_the_errors_of_a_result(
 
 
 def test_blocks_combine_with_a_dimension_of_simulations(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     scan = Scan(
         Simulation(end=10),
@@ -189,7 +189,7 @@ def test_blocks_combine_with_a_dimension_of_simulations(
 
 
 def test_a_scan_without_dimensions_is_one_block(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     simulation = Simulation(end=10)
     full = simulator.run(model, simulation)
@@ -200,7 +200,7 @@ def test_a_scan_without_dimensions_is_one_block(
         simulator.run(model, simulation, points=range(2))
 
 
-def test_blocks_in_a_pool_equal_serial_blocks(model: CoreSBMLModel) -> None:
+def test_blocks_in_a_pool_equal_serial_blocks(model: SBMLModel) -> None:
     scan = _scan()
     points = range(2, 9)
     serial = Simulator(n_workers=1).run(model, scan, points=points)
@@ -208,7 +208,7 @@ def test_blocks_in_a_pool_equal_serial_blocks(model: CoreSBMLModel) -> None:
     xr.testing.assert_identical(pooled.ds, serial.ds)
 
 
-def test_combine_names_a_gap(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_combine_names_a_gap(simulator: Simulator, model: SBMLModel) -> None:
     scan = _scan()
     parts = [
         simulator.run(model, scan, points=points) for points in (range(5), range(6, 12))
@@ -218,14 +218,14 @@ def test_combine_names_a_gap(simulator: Simulator, model: CoreSBMLModel) -> None
 
 
 def test_combine_names_missing_points_at_the_end(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     parts = [simulator.run(model, _scan(), points=range(5))]
     with pytest.raises(ValueError, match=r"miss.*5.*12"):
         ScanResult.combine(parts)
 
 
-def test_combine_refuses_overlap(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_combine_refuses_overlap(simulator: Simulator, model: SBMLModel) -> None:
     scan = _scan()
     parts = [
         simulator.run(model, scan, points=points) for points in (range(6), range(5, 12))
@@ -235,7 +235,7 @@ def test_combine_refuses_overlap(simulator: Simulator, model: CoreSBMLModel) -> 
 
 
 def test_combine_refuses_blocks_of_other_scans(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     parts = [
         simulator.run(model, _scan(), points=range(5)),
@@ -245,9 +245,7 @@ def test_combine_refuses_blocks_of_other_scans(
         ScanResult.combine(parts)
 
 
-def test_combine_refuses_a_whole_result(
-    simulator: Simulator, model: CoreSBMLModel
-) -> None:
+def test_combine_refuses_a_whole_result(simulator: Simulator, model: SBMLModel) -> None:
     full = simulator.run(model, _scan())
     with pytest.raises(ValueError, match="block"):
         ScanResult.combine([full])
@@ -255,27 +253,25 @@ def test_combine_refuses_a_whole_result(
         ScanResult.combine([])
 
 
-def test_points_outside_the_scan_raise(
-    simulator: Simulator, model: CoreSBMLModel
-) -> None:
+def test_points_outside_the_scan_raise(simulator: Simulator, model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="range"):
         simulator.run(model, _scan(), points=range(10, 13))
 
 
-def test_empty_points_raise(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_empty_points_raise(simulator: Simulator, model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="empty"):
         simulator.run(model, _scan(), points=range(3, 3))
 
 
-def test_points_with_a_step_raise(simulator: Simulator, model: CoreSBMLModel) -> None:
+def test_points_with_a_step_raise(simulator: Simulator, model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="step"):
         simulator.run(model, _scan(), points=range(0, 6, 2))
 
 
 def test_blocks_combine_over_a_dimension_of_models(simulator: Simulator) -> None:
     models = {
-        "low": CoreSBMLModel(source=sbml(PIECES)),
-        "high": CoreSBMLModel(source=sbml(PIECES.replace("S1 = 10", "S1 = 20"))),
+        "low": SBMLModel(source=sbml(PIECES)),
+        "high": SBMLModel(source=sbml(PIECES.replace("S1 = 10", "S1 = 20"))),
     }
     scan = Scan(
         Simulation(end=10),
@@ -294,7 +290,7 @@ def test_blocks_combine_over_a_dimension_of_models(simulator: Simulator) -> None
 
 
 def test_a_block_allocates_for_its_points_only(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     # 10^7 points; their positions alone would take 240 MB
     scan = Scan(
@@ -321,7 +317,7 @@ def test_a_block_allocates_for_its_points_only(
 
 
 def test_a_block_names_its_points_when_points_fail(
-    simulator: Simulator, model: CoreSBMLModel, caplog: pytest.LogCaptureFixture
+    simulator: Simulator, model: SBMLModel, caplog: pytest.LogCaptureFixture
 ) -> None:
     scan = Scan(Simulation(end=10), [Dimension("blow", values={"kb": [0, 1, 1, 0]})])
     with caplog.at_level(logging.WARNING):
@@ -330,7 +326,7 @@ def test_a_block_names_its_points_when_points_fail(
 
 
 def test_a_block_has_no_summary_and_no_interpolation(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     part = simulator.run(model, _scan(), points=range(3))
     assert part.is_block
@@ -343,7 +339,7 @@ def test_a_block_has_no_summary_and_no_interpolation(
     ).is_block
 
 
-def test_index_is_a_reserved_name(model: CoreSBMLModel) -> None:
+def test_index_is_a_reserved_name(model: SBMLModel) -> None:
     with pytest.raises(ValueError, match="_index"):
         Scan(Simulation(end=1), [Dimension(INDEX, values={"k1": [1.0, 2.0]})])
     scan = Scan(
@@ -371,7 +367,7 @@ def _failing_scan() -> Scan:
 
 @pytest.mark.parametrize("grid", [False, True])
 def test_a_part_of_a_block_equals_the_run_of_its_points(
-    model: CoreSBMLModel, tmp_path: Path, grid: bool
+    model: SBMLModel, tmp_path: Path, grid: bool
 ) -> None:
     """A run of a span cut into parts equals a run per part, also in a file."""
     scan = _failing_scan()
@@ -395,7 +391,7 @@ def test_a_part_of_a_block_equals_the_run_of_its_points(
 
 
 def test_a_part_whose_errors_are_not_kept_raises(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     n = MAX_ERRORS + 4
     scan = Scan(Simulation(end=10), [Dimension("blow", values={"kb": [1.0] * n})])
@@ -409,7 +405,7 @@ def test_a_part_whose_errors_are_not_kept_raises(
 
 
 def test_a_part_needs_a_block_with_its_points(
-    simulator: Simulator, model: CoreSBMLModel
+    simulator: Simulator, model: SBMLModel
 ) -> None:
     whole = simulator.run(model, _scan())
     with pytest.raises(ValueError, match="no block"):

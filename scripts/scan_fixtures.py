@@ -24,8 +24,8 @@ per case into `--out`:
   requests of `simulation/1` and the selections of the model;
 - `engine_rounds`, every call of the engine in its order, one list of requests
   per call: a call of `simulate_many` of a batch executor of the model
-  (`CoreSBMLModel.batch_executor`) is one round with its requests, a call of
-  `simulate` of an instance (`CoreSBMLModel.instance`) a round of one;
+  (`SBMLModel.batch_executor`) is one round with its requests, a call of
+  `simulate` of an instance (`SBMLModel.instance`) a round of one;
 - `result`, the arrays of the `ScanResult`: `sizes` (the dimensions of the
   dataset with their sizes, in their order), `dims` (the dimensions of the
   scan), `coords` and `variables` (each with its dimensions, its unit, and
@@ -839,7 +839,7 @@ def model_units() -> dict[str, tuple[dict[str, str], str]]:
     Raises:
         ValueError: for more models than `MAX_MODEL_UNITS`.
     """
-    from sbmlsim.model.model_core import CoreSBMLModel
+    from sbmlsim.model import SBMLModel
 
     loaded: list[tuple[Path, dict[str, str], str]] = []
     seen: set[str] = set()
@@ -853,7 +853,7 @@ def model_units() -> dict[str, tuple[dict[str, str], str]]:
         level = logging.getLogger().level
         logging.getLogger().setLevel(logging.CRITICAL)
         try:
-            model: Any = CoreSBMLModel(source=path)
+            model: Any = SBMLModel(source=path)
         except Exception as err:
             model = err
         finally:
