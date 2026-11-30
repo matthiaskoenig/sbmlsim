@@ -21,9 +21,9 @@ def __getattr__(name: str) -> Any:
             migration of the model of roadrunner.
     """
     if name == "JitOptimization":
-        from sbmlsim import engine
+        from sbmlsim.engine import deprecated_name
 
-        return engine.__getattr__(name)
+        return deprecated_name(__name__, name)
     if name == "RoadrunnerSBMLModel":
         from sbmlsim.engine import COMPARE
 

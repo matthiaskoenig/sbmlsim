@@ -83,8 +83,8 @@ def test_run_json_records_sources_and_environment(
     record = _json(out / "run.json")
     assert _json(out / "summary.json")["workers"] == 2
     assert record["sources"] == sources
+    # the optimization level of roadrunner is ignored, the run does not record it
     assert record["environment"] == {
-        "SBMLSIM_JIT_OPTIMIZATION": "O0",
         "SIMRUN_ATTEMPT": "1",
         "SIMRUN_PROVENANCE": str(provenance),
     }
