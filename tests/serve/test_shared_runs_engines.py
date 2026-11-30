@@ -54,10 +54,13 @@ from tests.engines import OTHER_ENGINES, require
 
 #: the seconds a wait which must succeed gives up after, i.e. a failed test
 TIMEOUT = 60.0
-#: the engines of `OTHER_ENGINES` which share no run and run a panel alone
-#: with the curves of that panel, i.e. the ones outside `SHARED_ENGINES`
+#: the engines which share no run and run a panel alone with the curves of
+#: that panel, i.e. the ones outside `SHARED_ENGINES`: roadrunner (whose runs
+#: are shared up to sbmlsim 0.59), COPASI and AMICI
 ALONE_ENGINES: list[Engine] = [
-    engine for engine in OTHER_ENGINES if engine not in SHARED_ENGINES
+    engine
+    for engine in (Engine.ROADRUNNER, *OTHER_ENGINES)
+    if engine not in SHARED_ENGINES
 ]
 #: the states of the page `patient` the shell asks for: the default, gridded
 #: over the creatinine clearance, and the patient of a severe impairment,
@@ -389,14 +392,16 @@ def test_a_run_is_kept_by_its_last_use(
 def test_the_engines_which_share_a_run() -> None:
     """A run is shared only where a curve does not change with the selections."""
     assert frozenset({Engine.CORE}) == SHARED_ENGINES
-    assert ALONE_ENGINES == [Engine.COPASI, Engine.AMICI]
+    assert ALONE_ENGINES == [Engine.ROADRUNNER, Engine.COPASI, Engine.AMICI]
 
 
 @pytest.mark.parametrize("engine", ALONE_ENGINES, ids=lambda one: one.value)
 def test_a_panel_of_another_engine_runs_alone(
     engine: Engine, runs: list[list[str]]
 ) -> None:
-    require(engine)
+    """A project which names another engine than the core runs every panel alone."""
+    if engine is not Engine.ROADRUNNER:
+        require(engine)
     project = SHARED_PROJECT.replace(simulator=SimulatorSettings(engine=engine))
     registry = ModelRegistry(
         {"hctz": ModelEntry(id="hctz", project=project, title="HCTZ")}
