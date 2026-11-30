@@ -145,7 +145,10 @@ dependencies = [
 	# 0.50.0 the labels of a log axis at round values, the legends inside a
 	# plot only over no data and the PNG on threads (`threads=`,
 	# `SBMLSIM_CORE_PNG_THREADS`)
-	"sbmlsim-core>=0.51.0",
+	# 0.51.0 the median of a band above its area (`median_z`), 0.51.1 an event
+	# at the time of a change fires after it, short segments and the chain of
+	# events before the end of a segment (sbmlsim-core#216, #217, #218)
+	"sbmlsim-core>=0.51.1",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
