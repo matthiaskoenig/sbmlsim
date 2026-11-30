@@ -396,7 +396,8 @@ class ToyPhase(ToyDecay):
     def figures(self) -> dict[str, Figure]:
         figures = super().figures()
         (plot,) = figures["fig_decay"].get_plots()
-        plot.curves.append(
+        # added with an order, as `Plot.curve` and `Plot.add_data` add a curve
+        plot.add_curve(
             Curve(
                 x=Data(index="[A]", task="task_decay"),
                 y=Data(index="[A]", task="task_decay"),
@@ -456,6 +457,10 @@ def test_a_curve_over_another_variable_draws_the_fitted_values(
     assert len({line.y.sid for line in lines}) == 3
     assert all(line.name is None for line in lines)
     assert all(line.kwargs["alpha"] == 0.3 for line in lines)
+    # every line of a draw is drawn before the curve of the fitted values
+    (fitted,) = [c.order for c in plot.curves if c.y.task_id == "task_decay_fitted"]
+    assert fitted is not None
+    assert all(line.order is not None and line.order < fitted for line in lines)
     assert isinstance(exp._simulations["decay_fitted"], Simulation)
     assert exp._tasks["task_decay_fitted"].simulation_id == "decay_fitted"
 

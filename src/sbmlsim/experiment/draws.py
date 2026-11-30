@@ -534,6 +534,16 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
                     order=curve.order,
                     yaxis_position=curve.yaxis_position,
                 )
+            # the orders of the lines of the draws below every other one, so
+            # the curve of the fitted values is drawn over its draws
+            orders = [
+                c.order
+                for c in (*curves, *plot.areas, *plot.bands)
+                if c.order is not None
+            ]
+            lowest = min(orders, default=0)
+            for k, line in enumerate(draw_curves):
+                line.order = lowest - len(draw_curves) + k
             plot.curves = draw_curves + curves
 
 
