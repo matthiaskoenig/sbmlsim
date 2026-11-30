@@ -43,6 +43,79 @@ def test_the_constant_parameters_and_compartments_of_the_model() -> None:
     assert parameters["k"].type is ParameterType.NA
 
 
+#: a hierarchical model: the top level has the compartment `Vt`, the parameter
+#: `pt`, which replaces the parameter `p` of its submodel `sub` through a port,
+#: and the parameter `q`, whose initial assignment reads both
+HIERARCHICAL = """<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version1/core" level="3" version="1"
+  xmlns:comp="http://www.sbml.org/sbml/level3/version1/comp/version1"
+  comp:required="true">
+  <model id="top">
+    <listOfCompartments>
+      <compartment id="Vt" size="2" spatialDimensions="3" constant="true"/>
+    </listOfCompartments>
+    <listOfParameters>
+      <parameter id="q" constant="true"/>
+      <parameter id="pt" value="3" constant="true"/>
+    </listOfParameters>
+    <listOfInitialAssignments>
+      <initialAssignment symbol="q">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <apply><times/><ci>pt</ci><ci>Vt</ci></apply>
+        </math>
+      </initialAssignment>
+    </listOfInitialAssignments>
+    <comp:listOfSubmodels>
+      <comp:submodel comp:id="sub" comp:modelRef="inner"/>
+    </comp:listOfSubmodels>
+    <comp:listOfReplacedElements/>
+  </model>
+  <comp:listOfModelDefinitions>
+    <comp:modelDefinition id="inner">
+      <listOfParameters>
+        <parameter id="p" value="5" constant="true"/>
+      </listOfParameters>
+      <comp:listOfPorts>
+        <comp:port comp:id="p_port" comp:idRef="p"/>
+      </comp:listOfPorts>
+    </comp:modelDefinition>
+  </comp:listOfModelDefinitions>
+</sbml>
+"""
+
+
+def test_the_parameters_of_a_hierarchical_model(tmp_path: Path) -> None:
+    """The top level of a hierarchical model, its values from the flattened model.
+
+    `pt` replaces the parameter `p` of the submodel and keeps its value 3,
+    `q` is the value its initial assignment computes in the flattened model.
+    """
+    path = tmp_path / "hierarchical.xml"
+    path.write_text(
+        HIERARCHICAL.replace(
+            '<parameter id="pt" value="3" constant="true"/>',
+            '<parameter id="pt" value="3" constant="true">'
+            "<comp:listOfReplacedElements><comp:replacedElement "
+            'comp:submodelRef="sub" comp:portRef="p_port"/>'
+            "</comp:listOfReplacedElements></parameter>",
+        ).replace("    <comp:listOfReplacedElements/>\n", ""),
+        encoding="utf-8",
+    )
+    # `q` has no value in the SBML, which leaves it out by default
+    assert [(p.uid, p.value) for p in parameters_from_sbml(path)] == [
+        ("pt", 3.0),
+        ("Vt", 2.0),
+    ]
+    every = parameters_from_sbml(path, exclude_na=False)
+    assert [(p.uid, p.value) for p in every] == [
+        ("q", 6.0),
+        ("pt", 3.0),
+        ("Vt", 2.0),
+    ]
+    derived = parameters_from_sbml(path, exclude_na=False, exclude_derived=True)
+    assert [p.uid for p in derived] == ["pt", "Vt"]
+
+
 def test_parameters_are_excluded() -> None:
     assert [p.uid for p in parameters_from_sbml(MODEL_PATH, exclude_ids={"Vc"})] == [
         "k"
