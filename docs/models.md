@@ -177,9 +177,7 @@ A change is a quantity, which is converted into the unit of the model, or a plai
 By default a simulation records every species (amount and concentration), parameter, reaction and compartment of the model. `selections` records only what you need, which makes large models and scans faster and their results smaller:
 
 ```python
-small = SBMLModel(
-    source=HCTZ_SBML, selections=["time", "[Cve_hctz]", "Aurine_hctz"]
-)
+small = SBMLModel(source=HCTZ_SBML, selections=["time", "[Cve_hctz]", "Aurine_hctz"])
 print(simulator.run(small, dose))
 ```
 
