@@ -2,11 +2,16 @@
 
 Every test computes a result on the engine core and compares it with the
 record of roadrunner taken before the switch and the reference of the core
-next to it, with the rule of `tests.before_switch`.
+next to it, with the rule of `tests.before_switch`. A quantity which involves
+no integration (a value the SBML states or an initial assignment computes, a
+tolerance, a setting) is the reference of the core exactly, by the native
+rule whatever the version of sbmlsim-core (`EXACT`).
 """
 
 from __future__ import annotations
 
+import dataclasses
+import math
 import pickle
 from pathlib import Path
 from typing import Any
@@ -18,6 +23,7 @@ from sbmlsim import resources
 from sbmlsim.model import AbstractModel
 from sbmlsim.model.model_core import CoreSBMLModel
 from sbmlsim.model.model_sbml import load_model
+from sbmlsim.project import Project
 from sbmlsim.sensitivity.parameters import parameters_from_sbml
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator import Simulator
@@ -28,6 +34,11 @@ from tests.simulator.models import sbml
 from tests.simulator.test_scales import DRUG
 
 pytest.importorskip("sbmlsim_core")
+
+#: the native rule against the reference of the core, also with another
+#: version of sbmlsim-core than the recorded one: the quantities which involve
+#: no integration are the same doubles
+EXACT = True
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,7 +75,6 @@ def _settings(settings: dict[str, Any]) -> dict[str, Any]:
 def test_a_model_loads_in_the_engine_core_as_recorded(name: str) -> None:
     """`load_model` without an engine is the engine core: values, states, tolerances."""
     data = record("models.json")["data"]
-    native = same_core("models.json")
     recorded, core = data[name], data[name]["core"]
     model = load_model(MODELS[name])
     assert isinstance(model, CoreSBMLModel)
@@ -76,7 +86,7 @@ def test_a_model_loads_in_the_engine_core_as_recorded(name: str) -> None:
     got = [values[sid] for sid in ids]
     rr = [recorded["values"][sid] for sid in ids]
     ref = [core["values"][sid] for sid in ids]
-    assert beyond(got, rr, ref, native=native) <= 1.0
+    assert beyond(got, rr, ref, native=EXACT) <= 1.0
 
     simulator = Simulator(n_workers=1)
     assert _settings(simulator.integrator_settings) == data["settings"]
@@ -91,7 +101,7 @@ def test_a_model_loads_in_the_engine_core_as_recorded(name: str) -> None:
             [tolerances[sid] for sid in states],
             [recorded["tolerances"][sid] for sid in states],
             [core["tolerances"][sid] for sid in states],
-            native=native,
+            native=EXACT,
         )
         <= 1.0
     )
@@ -111,7 +121,7 @@ def test_a_variant_of_a_project_loads_in_the_engine_core_as_recorded(
             [model.loaded_value(sid) for sid in ids],
             [recorded[sid]["value"] for sid in ids],
             [recorded[sid]["core"] for sid in ids],
-            native=same_core("models.json"),
+            native=EXACT,
         )
         <= 1.0
     )
@@ -137,7 +147,7 @@ def test_the_parameters_of_a_model_are_the_recorded_ones(name: str) -> None:
                 [p.value for p in table],
                 [row["value"] for row in rows],
                 [row["core"] for row in rows],
-                native=same_core("parameters.json"),
+                native=EXACT,
             )
             <= 1.0
         ), options
@@ -224,7 +234,7 @@ def test_the_tolerances_of_a_panel_bundle_are_the_recorded_ones(
                 [got[sid] for sid in states],
                 [rr[sid] for sid in states],
                 [core[sid] for sid in states],
-                native=same_core("panels.json"),
+                native=EXACT,
             )
             <= 1.0
         ), key
@@ -269,3 +279,101 @@ def test_a_dump_of_verify_is_the_recorded_one(name: str, tmp_path: Path) -> None
         for sid, mappings in dump["ranges"].items()
     }
     assert ranges == recorded["ranges"] == core["ranges"]
+
+
+@pytest.fixture(scope="module")
+def battery_projects(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Project]:
+    """Get the projects of the battery record by their names in it.
+
+    The toy credibility package with its adopted fit, fitted as the record
+    fitted it (`CREDIBILITY_FIT`).
+    """
+    from sbmlsim import run
+    from tests.credibility.conftest import CREDIBILITY_FIT
+    from tests.credibility_toy import PROJECT as CREDIBILITY
+
+    out = tmp_path_factory.mktemp("credibility") / "out"
+    run.execute("fit", CREDIBILITY_FIT, out, workers=1)
+    credibility = CREDIBILITY.replace(
+        fits_dir=out / "fits", adopted=out / "adopted.json"
+    )
+    return {"project_toy": TOY, "credibility_toy": credibility}
+
+
+@pytest.mark.parametrize("name", ["project_toy", "credibility_toy"])
+def test_the_battery_is_the_recorded_one(
+    name: str, battery_projects: dict[str, Project]
+) -> None:
+    """The battery on the engine core: every check but the retired one as recorded.
+
+    The statuses, the cases, the places and the statements of the checks are
+    the ones of roadrunner, their largest deviations and the sections of the
+    hook within the rule; `cross_simulator` is retired. Every simulation of
+    every variant is the one of the record, the parameters exactly.
+    """
+    from sbmlsim.credibility.battery import (
+        BatteryRun,
+        battery_settings_of,
+        read_build,
+        run_battery,
+    )
+    from sbmlsim.credibility.verification import RETIRED_CHECKS
+
+    recorded = record("battery.json")["data"][name]
+    project = battery_projects[name]
+    battery = run_battery(project)
+    results = {r.check.id: r for r in battery.results}
+    expected = {
+        r["check"]: r
+        for r in recorded["battery"]["results"]
+        if r["check"] not in RETIRED_CHECKS
+    }
+    assert list(results) == list(expected)
+    for check, result in results.items():
+        want = expected[check]
+        assert result.status.value == want["status"], check
+        assert result.cases == want["cases"], check
+        assert result.at == want["at"], check
+        assert list(result.problems) == want["problems"], check
+        assert result.statement == want["statement"], check
+        largest = math.nan if want["largest"] is None else want["largest"]
+        assert beyond([result.largest], [largest], [largest], native=False) <= 1.0
+    sections = battery.sections.get("doses", [])
+    recorded_sections = recorded["battery"]["sections"].get("doses", [])
+    assert [(d["variant"], d["case"]) for d in sections] == [
+        (d["variant"], d["case"]) for d in recorded_sections
+    ]
+    ends = [d["end"] for d in recorded_sections]
+    got = [d["end"] for d in sections]
+    assert beyond(got, ends, ends, native=False) <= 1.0
+    # the settings of the record are the ones of the battery but the retired
+    settings = dataclasses.asdict(battery_settings_of(project, project.battery_hook()))
+    retired = {"cross_simulator", "engines", "compile_timeout", "integrator"}
+    assert settings == {
+        key: value for key, value in recorded["settings"].items() if key not in retired
+    }
+
+    native = same_core("battery.json")
+    hook = project.battery_hook()
+    run_settings = battery_settings_of(project, hook)
+    assert sorted(recorded["runs"]) == sorted(project.variants)
+    for variant, path in project.variants.items():
+        run = BatteryRun(read_build(variant, path, hook), run_settings)
+        runs = recorded["runs"][variant]
+        assert run.columns == runs["columns"]
+        assert run.values == runs["parameters"]
+        simulations = dict(run.results())
+        assert list(simulations) == list(runs["simulations"])
+        for label, values in simulations.items():
+            simulation = runs["simulations"][label]
+            rr = array(simulation["values"])
+            assert (
+                beyond(
+                    values[simulation["rows"]],
+                    rr,
+                    simulation["core"],
+                    native=native,
+                    magnitude=float(np.max(np.abs(rr), initial=0.0)),
+                )
+                <= 1.0
+            ), (variant, label)
