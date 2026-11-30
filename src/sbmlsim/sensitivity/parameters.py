@@ -124,8 +124,10 @@ def parameters_from_sbml(
 
     The constant parameters, the constant compartments and the constant or
     boundary species, in the order of the model, with their values after the
-    initialization (the concentration of a species with only substance units).
-    A parameter whose value is not a number (`exclude_na`) or is close to zero
+    initialization (the concentration of a species with only substance units),
+    which the engine core computes, as it computes the references of a design
+    (`sbmlsim.simulation.sampling.references`), so a value an initial
+    assignment computes, e.g. a volume, is the one of a simulation. A parameter whose value is not a number (`exclude_na`) or is close to zero
     (`exclude_zero`), and every id of `exclude_ids`, is left out; so is every
     derived parameter, compartment and species (`exclude_derived`).
 
@@ -142,25 +144,42 @@ def parameters_from_sbml(
     Returns:
         The parameters, without bounds.
     """
-    from sbmlsim.engine import JitOptimization
-    from sbmlsim.model.model_roadrunner import load_roadrunner
+    from sbmlsim.simulation.sampling.references import references
 
-    # the values only: compiled with LLJIT at O0, which compiles fastest and
-    # gives the values of roadrunner's default MCJIT bitwise
-    r = load_roadrunner(sbml_path, JitOptimization.O0)
     model: libsbml.Model = libsbml.readSBMLFromFile(str(sbml_path)).getModel()
     excluded = set(exclude_ids or ())
     parameters: list[SensitivityParameter] = []
 
+    def selection(sbase: libsbml.SBase) -> str:
+        """Get the selection of the value of a parameter, a concentration of a species."""
+        uid = sbase.getId()
+        if isinstance(sbase, libsbml.Species) and sbase.getHasOnlySubstanceUnits():
+            return f"[{uid}]"
+        return uid
+
+    candidates: list[libsbml.SBase] = [
+        *(p for p in model.getListOfParameters() if p.getConstant()),
+        *(c for c in model.getListOfCompartments() if c.getConstant()),
+        *(
+            s
+            for s in model.getListOfSpecies()
+            if s.getConstant() or s.getBoundaryCondition()
+        ),
+    ]
+    # the values after the initialization, computed by the engine core in one
+    # request (`references/1`), as the references of a design
+    found = references(sbml_path, sorted({selection(sbase) for sbase in candidates}))
+    values = {
+        target: float(getattr(value, "magnitude", value))
+        for target, value in found.items()
+    }
+
     def parameter(sbase: libsbml.SBase) -> SensitivityParameter:
         uid = sbase.getId()
-        selection = uid
-        if isinstance(sbase, libsbml.Species) and sbase.getHasOnlySubstanceUnits():
-            selection = f"[{uid}]"
         return SensitivityParameter(
             uid=uid,
             name=sbase.getName() if sbase.isSetName() else uid,
-            value=float(r.getValue(selection)),
+            value=values[selection(sbase)],
             unit=udef_to_string(
                 sbase.getDerivedUnitDefinition(), model=None, format="str"
             ),
@@ -170,14 +189,14 @@ def parameters_from_sbml(
         if p.getConstant():
             if exclude_na and np.isnan(p.getValue()):
                 excluded.add(p.getId())
-            if exclude_zero and np.isclose(r.getValue(p.getId()), 0.0):
+            if exclude_zero and np.isclose(values[p.getId()], 0.0):
                 excluded.add(p.getId())
             parameters.append(parameter(p))
     for c in model.getListOfCompartments():
         if c.getConstant():
             if exclude_na and np.isnan(c.getSize()):
                 excluded.add(c.getId())
-            if exclude_zero and np.isclose(r.getValue(c.getId()), 0.0):
+            if exclude_zero and np.isclose(values[c.getId()], 0.0):
                 excluded.add(c.getId())
             parameters.append(parameter(c))
     for s in model.getListOfSpecies():
