@@ -6,8 +6,8 @@ entities of the model its outputs set, and in which of three places it runs.
 | pattern | inputs | outputs | executed by |
 | --- | --- | --- | --- |
 | `PRE_INITIALIZATION` | constants: formulas of parameters, arrays | parameters and initial values, set before the simulation | numpy, once per simulation |
-| `RHS` | formulas of species, parameters and time, arrays | parameters of the rate equations | roadrunner, as assignment rules |
-| `OBSERVABLE` | formulas of species, parameters and time, arrays | symbols of an observable | roadrunner, as assignment rules |
+| `RHS` | formulas of species, parameters and time, arrays | parameters of the rate equations | the engine, as assignment rules |
+| `OBSERVABLE` | formulas of species, parameters and time, arrays | symbols of an observable | the engine, as assignment rules |
 
 A network before the simulation is evaluated by `derived_changes`, which a
 fit calls for every simulation with the values of its parameters. The

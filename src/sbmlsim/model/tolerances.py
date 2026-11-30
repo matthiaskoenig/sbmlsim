@@ -1,8 +1,8 @@
 """The absolute tolerances of the integrator, one per state of a model.
 
 CVODE weighs the error of a state `x` with `1 / (rtol * |x| + atol)`. sbmlsim
-sets `atol` of every state by its kind instead of handing roadrunner one value,
-which roadrunner scales by the initial value or by the volume of a state:
+sets `atol` of every state by its kind instead of one value for every state,
+which would not scale with the initial value or the volume of a state:
 
 | kind | states | absolute tolerance |
 | --- | --- | --- |
@@ -160,10 +160,9 @@ class AbsoluteTolerance:
     def smallest(self) -> float:
         """Get the smallest tolerance of the kinds and of the single states.
 
-        The one absolute tolerance of an engine which has no tolerance per
-        state, COPASI and AMICI, is derived from it; the scaled tolerances of
-        `relative` are tolerances per state, which these engines do not
-        have.
+        The one absolute tolerance of an integrator which has no tolerance
+        per state is derived from it; the scaled tolerances of `relative` are
+        tolerances per state, which such an integrator does not have.
         """
         return min(self.distinct_values())
 

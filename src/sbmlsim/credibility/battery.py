@@ -25,14 +25,13 @@ results are checked against what every model must fulfil (`BATTERY_CHECKS`):
   equal to the package but for the dates of the model history
   (`sbmlsim.project.Project.changed_outputs`).
 
-The check `cross_simulator`, which compared the results of roadrunner with
-the ones of the other engines of sbmlsim, is retired since the battery runs on
-the engine core (sbmlsim 0.60, `sbmlsim.credibility.verification.RETIRED_CHECKS`):
-the settings `cross_simulator`, `engines` and `compile_timeout` of
-`BatterySettings`, the field `cross_simulator` of `BatteryCase`, the option
-`cross_simulator` of `run_battery` and the id in `BatteryHook.order` are
-accepted for one release with a `DeprecationWarning` and ignored. The
-comparison of the engines is sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
+The battery compares no simulators, the comparison with other simulators is
+sbmlsim-compare's (`sbmlsim.engine.COMPARE`): the check `cross_simulator` is
+retired (`sbmlsim.credibility.verification.RETIRED_CHECKS`), and the settings
+`cross_simulator`, `engines` and `compile_timeout` of `BatterySettings`, the
+field `cross_simulator` of `BatteryCase`, the option `cross_simulator` of
+`run_battery` and the id in `BatteryHook.order` are deprecated, accepted with
+a `DeprecationWarning` and ignored.
 
 A domain adds its simulations and checks with a `BatteryHook`, which the
 project registers (`sbmlsim.project.CredibilitySettings.battery`): what it

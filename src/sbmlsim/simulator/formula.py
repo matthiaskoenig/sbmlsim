@@ -1,7 +1,7 @@
-"""Formulas of the math of PEtab over the selections of roadrunner.
+"""Formulas of the math of PEtab over the selections.
 
-A formula is a string of the math of PEtab whose symbols are selections of
-roadrunner: `S` is the amount of a species, `[S]` its concentration and `time`
+A formula is a string of the math of PEtab whose symbols are selections:
+`S` is the amount of a species, `[S]` its concentration and `time`
 the time. The brackets are not math, so `[S]` is replaced by an identifier
 before the formula is parsed and mapped back afterwards; so is an identifier
 with a dot, the parameter of a PK observable, e.g. `hctz.cmax`.
@@ -188,7 +188,7 @@ def _parser() -> Callable[[str], sp.Basic]:
 def _escaped(formula: str) -> tuple[str, dict[str, str]]:
     """Get a formula the parser of PEtab reads, with its selections escaped.
 
-    The math of PEtab has identifiers, and two selections of roadrunner are
+    The math of PEtab has identifiers, and two selections are
     none: the concentration of a species, `[S]`, whose brackets the parser
     does not read at all, and the dotted name of an observable, `pk.cmax`,
     which it reads as something else. Both become an identifier of a prefix
@@ -215,7 +215,7 @@ def _escaped(formula: str) -> tuple[str, dict[str, str]]:
 
 
 def _selection(name: str, names: Mapping[str, str]) -> str:
-    """Get the selection of roadrunner an escaped identifier stands for.
+    """Get the selection an escaped identifier stands for.
 
     Args:
         name: the identifier of the escaped formula.

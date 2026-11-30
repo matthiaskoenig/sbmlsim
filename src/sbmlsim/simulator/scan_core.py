@@ -27,7 +27,7 @@ dimension of models hands the planner the loaded model of every key of
 
 The errors of the planner are the ones of sbmlsim: a request which does not
 fit the model or a time or a value which cannot be converted is a
-`ValueError`, a simulation the engine does not simulate as roadrunner does an
+`ValueError`, a simulation the engine does not simulate an
 `UnsupportedModelError`, and the failed point of a scan of
 `on_error="raise"` the `ScanError` of `sbmlsim.simulator.simulator` with the
 labels and values of the point.
@@ -228,8 +228,8 @@ def run_core(
 
     Raises:
         ValueError: for a request which does not fit the model.
-        UnsupportedModelError: for a simulation the engine does not simulate
-            as roadrunner does.
+        UnsupportedModelError: for a simulation the engine does not
+            simulate.
         ScanError: for the first point which fails, with `on_error="raise"`.
     """
     scan_planner = planner()

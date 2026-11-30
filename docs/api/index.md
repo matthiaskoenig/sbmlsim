@@ -13,7 +13,7 @@ The top level modules: data, units and the shared output.
 | [units](units.md) | unit registry of a model and unit conversions with pint |
 | [distrib](distrib.md) | the grammar of the distrib formulas of the fitted parameters (`normal`, `lognormal`, `uniform`, truncated), without a simulator |
 | [licenses](licenses.md) | the license texts of a model (CC BY-SA 4.0, MIT) and `write_license`, which writes them byte for byte |
-| [engine](engine.md) | `Engine`, the engines which simulate a model, roadrunner, COPASI, AMICI and sbmlsim-core of sbmlsim-core, the imports of the optional COPASI and AMICI and of the bindings of sbmlsim-core and the directory of the compiled models of AMICI the workers of a pool load from |
+| [engine](engine.md) | the engine of sbmlsim, sbmlsim-core: the import of its bindings, `UnsupportedModelError` and the checks of the deprecated `engine` and `jit_optimization` arguments |
 | [sbml_math](sbml_math.md) | the math of SBML as sympy expressions and numpy functions, the math of the events of a model |
 | [serialization](serialization.md) | JSON serialization of experiments |
 | [figure_formats](figure_formats.md) | the formats of the files of a figure: SVG, PNG and the spec of its chart as JSON |
@@ -39,8 +39,8 @@ Models and the changes of a model, see [Models](../models.md).
 | module | description |
 | --- | --- |
 | [model.model](model.model.md) | `AbstractModel`, the model of a simulation experiment with its changes and selections |
-| [model.model_sbml](model.model_sbml.md) | `SBMLModel`, the SBML model independent of its engine, and `load_model`, which loads a model in an engine |
-| [model.model_core](model.model_core.md) | `CoreSBMLModel`, an SBML model compiled to WebAssembly by sbmlsim-core, with the values and selections of roadrunner, the compiled modules and the settings of a request |
+| [model.model_sbml](model.model_sbml.md) | `SBMLModel`, the SBML model of sbmlsim, compiled by sbmlsim-core, and `load_model` |
+| [model.model_core](model.model_core.md) | the runtime of sbmlsim-core, the compiled models of a process and the settings of a request |
 | [model.model_resources](model.model_resources.md) | `Source`, resolving the source of a model, i.e., a file or the SBML itself |
 | [model.symbols](model.symbols.md) | `ModelSymbols`, the entities of a model a simulation changes and its initial assignments |
 | [model.provenance](model.provenance.md) | the record of what was added to a derived model, i.e. the compiled networks, and its inverse |
@@ -62,12 +62,15 @@ Execution of simulations.
 
 | module | description |
 | --- | --- |
-| [simulator.simulator](simulator.simulator.md) | `Simulator`, simulations and scans of models, serially or in a pool of processes |
+| [simulator.simulator](simulator.simulator.md) | `Simulator`, simulations and scans of models on the threads of the engine |
 | [simulator.plan](simulator.plan.md) | `Plan`, a simulation compiled against a model, without units |
-| [simulator.executor_core](simulator.executor_core.md) | `execute`, running a plan as one request of sbmlsim-core with the semantics of the roadrunner executor, the batches of a scan and the known differences |
+| [simulator.plans](simulator.plans.md) | `compile_scan`, the planner of sbmlsim-core, which compiles the simulations of a scan against its models into plans |
+| [simulator.scan_core](simulator.scan_core.md) | `run_core`, a scan run by the planner of sbmlsim-core on the threads of the engine |
+| [simulator.executor_core](simulator.executor_core.md) | `execute`, running a plan as one request of sbmlsim-core, and the folds of the formulas at a change |
 | [simulator.formula](simulator.formula.md) | the formulas of the changes of a simulation, compiled and read as linear forms |
-| [simulator.observables](simulator.observables.md) | the compiled observables of a scan and their evaluation on the native solutions |
-| [simulator.pk](simulator.pk.md) | the non-compartmental analysis of a `PK` observable with pkpdutils |
+| [simulator.observables](simulator.observables.md) | the compiled observables of a scan: their order, kinds and units |
+| [simulator.pk](simulator.pk.md) | the parameters of a `PK` observable, the non-compartmental analysis of pkpdutils, and its doses |
+| [simulator.scales](simulator.scales.md) | `typical_scales`, the typical magnitude of every state, for tolerances relative to the scale of a state |
 | [task.task](task.task.md) | `Task`, a simulation applied to a model |
 
 ## sbmlsim.experiment, sbmlsim.result
@@ -84,6 +87,7 @@ Simulation experiments and their results, see [Simulation experiments](../experi
 | [result.timecourse](result.timecourse.md) | `TimecourseResult`, the array of the selections of a single timecourse simulation |
 | [result.scan](result.scan.md) | `ScanResult`, the result of a scan as an xarray dataset with units, and the functions of a point: its timecourse with the state after a change, the start and end values, the band of the draws |
 | [result.netcdf](result.netcdf.md) | the compressed netCDF files of `ScanResult` and `SensitivityResult` |
+| [result.from_core](result.from_core.md) | the `ScanResult` of the answer of the planner of sbmlsim-core |
 
 ## sbmlsim.plot, sbmlsim.report
 

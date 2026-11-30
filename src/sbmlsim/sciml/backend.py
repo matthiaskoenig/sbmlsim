@@ -299,8 +299,8 @@ class SympyBackend(Backend):
         The expression needs no maximum: an exponential overflows only in the
         sum of a unit whose value is below the smallest number, and the unit
         is its limit `0`. A maximum would be a part of every exponential, and
-        roadrunner inlines the assignment rules: the rules of a softmax over
-        `n` units would grow with `n**3` instead of `n**2`.
+        a simulator which inlines the assignment rules would grow the rules of
+        a softmax over `n` units with `n**3` instead of `n**2`.
 
         Args:
             x: the expressions.

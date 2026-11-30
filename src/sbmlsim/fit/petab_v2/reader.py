@@ -1314,7 +1314,7 @@ class PetabReader:
         An observable whose formula is the identifier of an entity of the
         model is the selection of the entity, which keeps its unit. Every
         other observable is an `ObservableModel`: its formula in the
-        selections of roadrunner, evaluated on the simulation at the
+        selections, evaluated on the simulation at the
         measurements, with the observable parameters of every measurement as
         the values of its placeholders. The observable model is read once.
 
@@ -1611,11 +1611,11 @@ class PetabReader:
         return kind
 
     def _selection_of(self, key: str) -> str:
-        """Get the selection of roadrunner which observes an observable.
+        """Get the selection which observes an observable.
 
         Without the `sbmlsim` extension the formula of the observable is what
         the fit observes, i.e. the problem of another tool. The math of PEtab
-        and the selections of roadrunner do not agree on the amount and the
+        and the selections do not agree on the amount and the
         concentration of a species, see `sbmlsim.fit.petab_v2.symbols`.
         """
         observable_id = self.observable_id(key)
