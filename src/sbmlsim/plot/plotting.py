@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import numbers
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, fields, replace
@@ -238,11 +239,19 @@ class Fill:
 def _check_alpha(alpha: float | None, owner: str) -> float | None:
     """Check an opacity, `None` or a number within `[0, 1]`.
 
+    Returns:
+        The opacity as a float, `None` for `None`.
+
     Raises:
+        TypeError: for an opacity which is no number, e.g. a text or a bool.
         ValueError: for an opacity outside of `[0, 1]`.
     """
     if alpha is None:
         return None
+    if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real):
+        raise TypeError(
+            f"The alpha of {owner} is a number within [0, 1], not {alpha!r}."
+        )
     value = float(alpha)
     if not 0.0 <= value <= 1.0:
         raise ValueError(f"The alpha of {owner} is within [0, 1], not {alpha!r}.")
@@ -272,6 +281,7 @@ class BandStyle:
         """Check the opacity.
 
         Raises:
+            TypeError: for an opacity which is no number.
             ValueError: for an opacity outside of `[0, 1]`.
         """
         object.__setattr__(self, "alpha", _check_alpha(self.alpha, "a band style"))
@@ -1034,10 +1044,10 @@ class Band(AbstractCurve):
     `sbmlsim.plot.points.band_lines`; `over` gives one band per point of
     other dimensions, in the colours of a curve over them.
 
-    The fills of the bands of a plot are drawn beneath every line of it, the
-    medians and the other curves, in the order of the bands (`order`, then
-    the order they were added in), so a band added first lies beneath the
-    others; see `sbmlsim.plot.resolve.BAND_Z`.
+    The areas of the bands (and shaded areas) of a plot are drawn beneath
+    every line of it, the medians and the curves, in the order of the bands
+    (`order`, then the order they were added in), so a band added first lies
+    beneath the others; see `sbmlsim.plot.resolve.AREA_Z`.
     """
 
     def __init__(
@@ -1081,6 +1091,7 @@ class Band(AbstractCurve):
             ValueError: if the quantiles are not increasing within `[0, 1]`,
                 `across` is in `over`, `over` names more than one dimension,
                 or the alpha is outside of `[0, 1]`.
+            TypeError: if the alpha is no number.
         """
         super().__init__(
             sid=sid,
@@ -1888,11 +1899,14 @@ class FigureSettings:
         """Check the settings which take one of some values.
 
         Raises:
+            TypeError: if `band_alpha` is no number.
             ValueError: if `legend_scope` is none of `LEGEND_SCOPES`,
                 `legend_loc` none of the locations of a legend or
                 `band_alpha` outside of `[0, 1]`.
         """
-        _check_alpha(self.band_alpha, "the bands of a figure")
+        object.__setattr__(
+            self, "band_alpha", _check_alpha(self.band_alpha, "the bands of a figure")
+        )
         if self.legend_scope not in LEGEND_SCOPES:
             raise ValueError(
                 f"The legend_scope of a figure is one of {list(LEGEND_SCOPES)}, "

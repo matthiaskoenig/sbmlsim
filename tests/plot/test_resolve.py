@@ -21,7 +21,7 @@ from sbmlsim.plot.plotting import (
     YAxisPosition,
 )
 from sbmlsim.plot.points import Grids, _grid, nan_quantile
-from sbmlsim.plot.resolve import BAND_Z, _PlotBuilder, figure_chart
+from sbmlsim.plot.resolve import AREA_Z, MEDIAN_Z, _PlotBuilder, figure_chart
 from sbmlsim.simulator import Simulator
 from tests.plot.scan_experiment import ScanFigures
 
@@ -375,7 +375,7 @@ def test_band_quantiles_and_median(experiment: SimulationExperiment) -> None:
         ),
     )
     chart = figure_chart(experiment, figure)
-    band, median = chart.spec()["plots"][0]["elements"]
+    (band,) = chart.spec()["plots"][0]["elements"]
     assert band["kind"] == "band"
     y = Data("[C]", task="task_draws").get_data(experiment, to_units="mg/l")
     values = np.asarray(y.transpose("time", "draw").values)
@@ -384,14 +384,8 @@ def test_band_quantiles_and_median(experiment: SimulationExperiment) -> None:
     assert band["median"] == pytest.approx(nan_quantile(values, 0.5))
     assert band["style"]["color"] == "#1f77b4"
     assert band["style"]["fill"]["opacity"] == pytest.approx(BAND_ALPHA)
-    # the area beneath the lines, its median a curve of its legend group
-    assert band["z"] == BAND_Z
-    assert band["style"]["line"]["type"] == "none"
-    assert median["kind"] == "curve"
-    assert median["y"] == band["median"]
-    assert median["style"]["color"] == "#1f77b4"
-    assert median["legend"] == band["legend"]
-    assert "label" not in median
+    # the area beneath the lines, the median at the place of a line
+    assert (band["z"], band["median_z"]) == (AREA_Z, MEDIAN_Z)
     assert _legend(chart.svg()) == ["C (5-95 %)"]
 
 
@@ -440,6 +434,8 @@ def test_shaded_area(experiment: SimulationExperiment) -> None:
     assert area["style"]["fill"]["opacity"] == pytest.approx(0.4, abs=0.01)
     # the alpha of the colour is the opacity of the fill, once
     assert area["style"]["opacity"] == 1.0
+    # beneath every line, among the areas of the bands in the order of its curve
+    assert area["z"] == AREA_Z
     assert _legend(chart.svg()) == ["range"]
 
 
@@ -1110,22 +1106,15 @@ def test_the_areas_of_bands_are_drawn_beneath_every_line(
     """The area of a band covers neither the median of another band nor a curve."""
     chart, spec = _chart_of(experiment, _dose_bands)
     elements = spec["elements"]
-    areas = [e for e in elements if e["kind"] == "band"]
-    lines = [e for e in elements if e["kind"] == "curve"]
-    assert [a["label"] for a in areas] == [
+    # one element per band, its area at AREA_Z, its median at MEDIAN_Z
+    assert [e["kind"] for e in elements] == ["band"] * 3 + ["curve"]
+    assert [e["label"] for e in elements[:3]] == [
         "placebo (5-95 %)",
         "a (5-95 %)",
         "b (5-95 %)",
     ]
-    assert all(a["z"] == BAND_Z for a in areas)
-    # the medians in the colours of their bands, then the curve, in the plot
-    assert [line.get("z") for line in lines] == [None] * 4
-    assert [line["style"]["color"] for line in lines] == [
-        "#000000",
-        "#1f77b4",
-        "#d62728",
-        "#000000",
-    ]
+    assert all((e["z"], e["median_z"]) == (AREA_Z, MEDIAN_Z) for e in elements[:3])
+    assert elements[3].get("z") is None
     assert _legend(chart.svg()) == [
         "placebo (5-95 %)",
         "a (5-95 %)",
@@ -1139,17 +1128,33 @@ def test_the_areas_of_bands_are_drawn_beneath_every_line(
         for g in root.iter(f"{SVG}g")
         if "sbmlsim-element" in g.get("class", "")
     ]
-    assert drawn == ["sbmlsim-band"] * 3 + ["sbmlsim-curve"] * 4
+    assert drawn == ["sbmlsim-band"] * 3 + ["sbmlsim-median"] * 3 + ["sbmlsim-curve"]
 
 
-def test_the_swatch_of_a_band_is_its_area_and_its_median(
-    experiment: SimulationExperiment,
-) -> None:
-    """The legend entry of a band of two elements draws it as one, as before."""
-    _, spec = _chart_of(experiment, _dose_bands)
-    band = next(e for e in spec["elements"] if e["kind"] == "band")
-    swatch = spec["legend_swatches"][band["legend"]]
-    assert swatch == {**band["style"], "line": {"type": "solid", "width": 2.0}}
+def test_a_pick_on_a_median_is_its_band(experiment: SimulationExperiment) -> None:
+    """The read-out of a median shows its band: its label, low, high and median.
+
+    A median drawn as a curve of its own was read out as that curve, its id
+    and x and y, at a pointer on or near the median line.
+    """
+    chart, spec = _chart_of(experiment, _dose_bands)
+    core = import_core()
+    text = chart.to_json()
+    bands = {e["id"]: e for e in spec["elements"] if e["kind"] == "band"}
+    hits = []
+    for x in range(0, int(chart.width), 7):
+        for y in range(0, int(chart.height), 7):
+            hit = core.pick(text, float(x), float(y), 8.0)
+            if hit is not None:
+                hits.append(hit)
+    on_bands = [h for h in hits if h["element"] in bands]
+    assert len(on_bands) > 100
+    assert all(
+        set(h["values"]) == {"x", "low", "high", "median"}
+        and h["label"] == bands[h["element"]]["label"]
+        for h in on_bands
+    )
+    assert {h["element"] for h in hits} <= {*bands, spec["elements"][-1]["id"]}
 
 
 def test_a_band_has_a_fill_and_an_opacity_of_its_own(
@@ -1158,11 +1163,9 @@ def test_a_band_has_a_fill_and_an_opacity_of_its_own(
     """A light grey area under a black median, more opaque than the others."""
     _, spec = _chart_of(experiment, lambda p: _dose_bands(p, fill="0.8", alpha=0.35))
     placebo, a, _ = (e for e in spec["elements"] if e["kind"] == "band")
+    # the median in the colour of the band, the area in its fill
     assert placebo["style"]["color"] == "#000000"
     assert placebo["style"]["fill"] == {"color": "#cccccc", "opacity": 0.35}
-    median = next(e for e in spec["elements"] if e["kind"] == "curve")
-    assert median["style"]["color"] == "#000000"
-    assert spec["legend_swatches"][placebo["legend"]]["fill"]["color"] == "#cccccc"
     assert a["style"]["fill"] == {"opacity": BAND_ALPHA}
 
 
@@ -1178,12 +1181,24 @@ def test_the_opacity_of_bands_is_a_figure_setting(
     assert [a["style"]["fill"]["opacity"] for a in areas] == [0.5, 0.1, 0.1]
     with pytest.raises(ValueError, match="within"):
         FigureSettings(band_alpha=1.5)
+    # a number of any type is stored as a float, a text or a bool is refused
+    alpha = np.float32(0.25)
+    settings = FigureSettings(band_alpha=alpha)  # ty: ignore[invalid-argument-type]
+    assert type(settings.band_alpha) is float
+    assert FigureSettings(band_alpha=1).band_alpha == 1.0
+    for wrong in ("0.3", True):
+        with pytest.raises(TypeError, match="number"):
+            FigureSettings(band_alpha=wrong)  # ty: ignore[invalid-argument-type]
+        with pytest.raises(TypeError, match="number"):
+            BandStyle(alpha=wrong)  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValueError, match="within"):
         Band(Data("time", task="t"), Data("[C]", task="t"), across="draw", alpha=-0.1)
 
 
-def test_a_band_of_no_colour_is_one_element(experiment: SimulationExperiment) -> None:
-    """The renderer gives two elements of no colour two colours: one element."""
+def test_a_band_of_no_colour_has_its_median_over_the_areas(
+    experiment: SimulationExperiment,
+) -> None:
+    """A band in the colour of the renderer is drawn as a band of a colour."""
     _, spec = _chart_of(
         experiment,
         lambda p: p.band(
@@ -1193,8 +1208,7 @@ def test_a_band_of_no_colour_is_one_element(experiment: SimulationExperiment) ->
     (band,) = spec["elements"]
     assert "median" in band
     assert "color" not in band["style"]
-    assert band["z"] == BAND_Z
-    assert band["style"]["line"]["type"] == "solid"
+    assert (band["z"], band["median_z"]) == (AREA_Z, MEDIAN_Z)
 
 
 def test_the_order_of_bands_is_the_order_of_their_areas(
