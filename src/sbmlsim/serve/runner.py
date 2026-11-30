@@ -39,7 +39,9 @@ A panel declares its units as text, which may be a unit id of its model, e.g.
 `mmole_per_l`, so every such text is resolved in the registry of the model
 (`DeliveredUnit`, `PanelUnits`, `_resolved`): the runner is the one place which
 holds the model and therefore the one place which resolves them, for the x and
-the curves of a run and for the study data of the same panel alike. The unit of
+the curves of a run and for the study data of the same panel alike, and a
+result names every unit in the short form of pint, as the axes of the figures
+of sbmlsim do (`shown_unit`: `h`, `μM`). The unit of
 a curve is the one rule `curve_unit` states, the unit it declares and else the
 unit the model gives its selection, so a series of the study data under a curve
 is delivered in the unit that curve is drawn in whether the panel declares it
@@ -1131,12 +1133,14 @@ class DeliveredUnit:
     model, e.g. `mmole_per_l`: the text is resolved in the registry of the
     model (`sbmlsim.model.model_sbml.SBMLModel.Q`), which is the only registry
     which knows these ids, and the values are converted with the resolved unit
-    while a result reports the declared text, see the module.
+    while a result reports it in the short form of pint (`shown_unit`), the
+    form the axes of the figures of sbmlsim name a unit in, see the module.
 
     Attributes:
-        text: the unit as the panel declares it or as the model gives it,
-            which a result reports, e.g. `PanelResult.units` and
-            `sbmlsim.serve.data.PanelSeries.unit`; empty for values which
+        text: the unit as the panel declares it or as the model gives it, in
+            the short form of pint (`hr` is `h`, `uM` is `μM`, `mmole/liter`
+            is `mmol/l`), which a result reports, e.g. `PanelResult.units`
+            and `sbmlsim.serve.data.PanelSeries.unit`; empty for values which
             carry no unit, which both of them report as `None`.
         unit: that unit, the one the values are converted to, `None` for
             values which carry none (`UNITLESS`), which are delivered as they
@@ -2278,12 +2282,37 @@ def _resolved(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
     if not text:
         return UNITLESS
     try:
-        return DeliveredUnit(text=text, unit=model.Q(1.0, text).units)
+        unit = model.Q(1.0, text).units
     except _UNIT_ERRORS as err:
         raise ValueError(
             f"The unit '{text}' of {what} is no unit of pint and no unit of the "
             f"model: {err}"
         ) from err
+    return DeliveredUnit(text=shown_unit(unit, text), unit=unit)
+
+
+def shown_unit(unit: PlainUnit, text: str) -> str:
+    """Get the text a result names a unit with: the short form of pint.
+
+    It is the form the axes of the figures of sbmlsim name a unit in
+    (`sbmlsim.plot.resolve`), so a panel and the figures of the same model
+    label one unit alike: `hr` is `h`, `uM` and `µM` are `μM`, a unit id of a
+    model is its expression (`mg_per_min` is `mg/min`).
+
+    Args:
+        unit: the resolved unit.
+        text: the unit as it is declared or as the model gives it.
+
+    Returns:
+        The short form of the unit, `text` where it has none, i.e. for a
+        dimensionless unit, whose short form is empty, and for one pint does
+        not format.
+    """
+    try:
+        short = f"{unit:~P}"
+    except _UNIT_ERRORS:
+        return text
+    return short or text
 
 
 def _checked(

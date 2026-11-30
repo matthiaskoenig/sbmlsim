@@ -97,7 +97,7 @@ def test_the_study_data_of_the_page_is_measured_at_a_stop(client: TestClient) ->
     data = client.get(f"{URINE}/data").json()["series"]
     assert len(data) == 1
     # the times of the study are delivered in the hours of the axis
-    assert data[0]["x_unit"] == "hr"
+    assert data[0]["x_unit"] == "h"
     assert data[0]["x"][:2] == [0.0, 12.0]
 
 

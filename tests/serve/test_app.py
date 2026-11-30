@@ -316,7 +316,7 @@ def test_simulate_answers_a_grid_with_provenance_and_a_hash(
     assert [axis["id"] for axis in body["dims"]] == ["egfr"]
     assert len(body["dims"][0]["values"]) == stages
     assert body["units"]["x"] == "min"
-    assert body["units"]["[Cve_hctz]"] == "uM"
+    assert body["units"]["[Cve_hctz]"] == "μM"
     assert body["status"] == {"ok": True, "points": stages, "failed": []}
     provenance = body["provenance"]
     assert provenance["sbmlsim"] == sbmlsim.__version__

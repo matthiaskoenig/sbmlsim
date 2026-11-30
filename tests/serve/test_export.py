@@ -181,7 +181,7 @@ def test_a_panel_without_derived_targets_runs_on_its_variant(
             "factor": pytest.approx(1000.0),
         },
     }
-    assert run["units"] == {"x": "min", "[Cve_hctz]": "uM", "[Cki_plasma_hctz]": "uM"}
+    assert run["units"] == {"x": "min", "[Cve_hctz]": "μM", "[Cki_plasma_hctz]": "μM"}
     assert run["preinit"] == [["BW", 75.0], ["PODOSE_hctz", 0.0]]
     assert (run["start"], run["end"], run["points"]) == (0.0, 1440.0, 50)
     assert len(run["x"]) == run["points"] + 1
@@ -204,7 +204,7 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
         "parameter": parameter,
         "unit": "ml/min",
     }
-    assert plasma["units"]["x"] == "hr"
+    assert plasma["units"]["x"] == "h"
     assert bundle["models"][key]["selections"] == sorted(
         {"[Cve_hctz]", "[Cki_plasma_hctz]", "Aurine_hctz"}
     )

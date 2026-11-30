@@ -35,6 +35,7 @@ from sbmlsim.serve.runner import (
     PanelRunner,
     UnknownModel,
     UnknownPanel,
+    shown_unit,
 )
 from sbmlsim.units import ureg
 
@@ -105,7 +106,7 @@ def test_the_curves_carry_the_units_of_the_model(
     # the panel declares no x unit, so the x is in the time unit of the model,
     # which is the unit of the `end` of the panel
     assert result.units["x"] == "min"
-    assert result.units["[Cve_hctz]"] == "uM"
+    assert result.units["[Cve_hctz]"] == "μM"
 
 
 def test_a_declared_x_unit_delivers_the_time_axis_in_it(
@@ -115,7 +116,7 @@ def test_a_declared_x_unit_delivers_the_time_axis_in_it(
         update={"simulation": panel.simulation.model_copy(update={"x_unit": "hr"})}
     )
     result = runner.run("hctz", in_hours, {"egfr": 1.0, "dose": 25.0}, {})
-    assert result.units["x"] == "hr"
+    assert result.units["x"] == "h"
     # the `end` of the panel stays in the time unit of the model, a day of it
     assert len(result.x) == panel.simulation.points + 1
     assert result.x[0] == 0.0
@@ -139,7 +140,7 @@ def test_the_units_of_a_panel_are_the_ones_of_its_result(
     assert units.x.text == "min"
     urine = units.series[URINE.id]
     assert urine is not None
-    assert urine.text == "umol"
+    assert urine.text == "μmol"
     result = runner.run("hctz", with_data, {"egfr": 1.0, "dose": 25.0}, {})
     assert units.x.text == result.units["x"]
 
@@ -152,7 +153,7 @@ def test_the_x_unit_a_panel_declares_is_the_unit_of_its_units(
     )
     units = runner.units(registry.entry("hctz"), in_hours)
     assert units.x is not None
-    assert units.x.text == "hr"
+    assert units.x.text == "h"
     assert units.x.unit == ureg.Unit("hour")
 
 
@@ -173,10 +174,10 @@ def test_a_unit_id_of_the_model_is_resolved_for_the_x_and_for_the_data(
     )
     units = runner.units(registry.entry("hctz"), declared)
     assert units.x is not None
-    assert (units.x.text, units.x.unit) == ("KI__min", ureg.Unit("minute"))
+    assert (units.x.text, units.x.unit) == ("min", ureg.Unit("minute"))
     series = units.series[URINE.id]
     assert series is not None
-    assert (series.text, series.unit) == ("substance", ureg.Unit("mole"))
+    assert (series.text, series.unit) == ("mol", ureg.Unit("mole"))
     result = runner.run("hctz", declared, {"egfr": 1.0}, {})
     assert result.units["x"] == units.x.text
     assert result.units["Aurine_hctz"] == series.text
@@ -239,7 +240,7 @@ def test_y_limits_of_curves_of_one_unit_are_served(
         }
     )
     units = runner.units(registry.entry("hctz"), limited)
-    assert units.x.text == "hr"
+    assert units.x.text == "h"
     result = runner.run("hctz", limited, {"egfr": 1.0}, {})
     assert result.x[-1] == pytest.approx(END / 60)
 
@@ -273,7 +274,7 @@ def test_y_limits_of_curves_of_different_units_are_refused(
         with pytest.raises(ValueError, match="do not share") as error:
             refuses()
         message = str(error.value)
-        for named in ("'renal_plasma'", "'[Cve_hctz]' in 'uM'", "'nM'"):
+        for named in ("'renal_plasma'", "'[Cve_hctz]' in 'μM'", "'nM'"):
             assert named in message
 
 
@@ -295,7 +296,7 @@ def test_y_limits_of_curves_of_one_unit_spelled_otherwise_are_served(
 
 @pytest.mark.parametrize(
     ("x_unit", "x_max", "end"),
-    [(None, END + 1.0, "1440.0 in 'min'"), ("hr", 25.0, "24.0 in 'hr'")],
+    [(None, END + 1.0, "1440.0 in 'min'"), ("hr", 25.0, "24.0 in 'h'")],
 )
 def test_an_x_max_beyond_the_end_of_the_simulation_is_refused(
     runner: PanelRunner,
@@ -324,7 +325,9 @@ def test_an_x_max_beyond_the_end_of_the_simulation_is_refused(
         assert "'renal_plasma'" in message
     # the end itself is a limit, in either unit
     at_end = bogus.model_copy(update={"x_max": END if x_unit is None else 24.0})
-    assert runner.units(registry.entry("hctz"), at_end).x.text == (x_unit or "min")
+    assert runner.units(registry.entry("hctz"), at_end).x.text == (
+        "min" if x_unit is None else "h"
+    )
 
 
 def test_a_unit_of_a_series_which_is_no_unit_is_refused(
@@ -347,14 +350,14 @@ def test_a_curve_without_a_unit_carries_the_one_of_the_model(
     without = panel.model_copy(update={"curves": (curve,), "data": ()})
     declared = runner.run("hctz", panel, {"egfr": 1.0, "dose": 25.0}, {})
     result = runner.run("hctz", without, {"egfr": 1.0, "dose": 25.0}, {})
-    assert result.units["[Cve_hctz]"] == "mmol/litre"
+    assert result.units["[Cve_hctz]"] == "mmol/l"
     # the study data under such a curve is delivered in that unit as well
     under = without.model_copy(
         update={"data": (URINE.model_copy(update={"curve": "[Cve_hctz]"}),)}
     )
     series = runner.units(registry.entry("hctz"), under).series
     assert series[URINE.id] == DeliveredUnit(
-        text="mmol/litre", unit=ureg.Unit("mmol/litre")
+        text="mmol/l", unit=ureg.Unit("mmol/litre")
     )
     # the declared unit converts the values of the model, it does not relabel them
     assert result.curves["[Cve_hctz]"][0][-1] * 1000.0 == pytest.approx(
@@ -1043,3 +1046,21 @@ def test_concurrent_runs_of_one_model_do_not_interleave(
     for result in results:
         assert result.failed == serial.failed
         assert result.curves == serial.curves
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("hr", "h"),
+        ("uM", "μM"),
+        ("µM", "μM"),
+        ("mmole/liter", "mmol/l"),
+        ("ml/min", "ml/min"),
+        ("percent", "percent"),
+        # a dimensionless unit has no short form and keeps its text
+        ("dimensionless", "dimensionless"),
+    ],
+)
+def test_a_result_names_a_unit_as_the_figures_do(text: str, shown: str) -> None:
+    """The short form of pint, which the axes of the figures of sbmlsim name."""
+    assert shown_unit(ureg.Unit(text), text) == shown

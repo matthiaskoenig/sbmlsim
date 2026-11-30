@@ -260,13 +260,14 @@ They are the bounds of the declaration and of a request alike, so a request over
 A unit a panel declares is a promise its model has to keep, and this is the one rule behind it. A panel which does not follow it declares a unit its model cannot deliver, which is a failure of every request of that panel and not of the one declaration.
 
 - **The unit of a curve is the unit it declares, else the unit the model gives that selection.** `<curve id="[Cve_hctz]" unit="uM"/>` is delivered in `uM`; `<curve id="Aurine_hctz"/>` is delivered in the unit the model carries `Aurine_hctz` in.
+- **A result names a unit in the short form of pint**, the form the axes of the static figures of sbmlsim name it in, so a panel and the figures of one model label a unit alike: a curve declared in `uM` is named `μM`, an `x_unit` of `hr` is named `h`, a concentration the model carries in `mmole/liter` is named `mmol/l`, and a unit id of the model is named by its expression. A dimensionless unit, whose short form is empty, keeps its text.
 - **A declared unit which the values of the model cannot convert to is refused**, where the units of a panel are resolved and therefore alike on a run and on the study data: `<curve id="Cve_hctz" unit="uM"/>` on a model which carries `Cve_hctz` as an amount raises `The unit 'uM' of the curve 'Cve_hctz' is no unit of its values, which the model gives in 'mmol'.`, which the service logs with its traceback and answers with its fixed 500. The concentration of that species is the selection `[Cve_hctz]`, which is `mmol/litre` and converts.
 - **The delivered unit is identical on `simulate` and on the study data**, unless a series declares a unit of its own. The `units` of a simulation and the `unit` of a series of `paneldata/1` of the same panel are the same text for one axis, and so are `units["x"]` and the `x_unit` of a series, so the points of a study and the curve above them share a scale.
 - **"No unit" is `null` on both contracts.** A curve whose selection the model gives no unit, and a model whose time has no unit, deliver their values as they are; a dataset under them must carry no unit either.
 - **A unit may be a unit id of the model**, e.g. `mmole_per_l`, because every unit of a panel is resolved in the unit registry of its model, the only registry which knows these ids.
 - **The x** is the `xUnit` of the simulation, else the time unit of the model; `end` and `points` stay in the time unit of the model whatever `xUnit` is, so `end="1440"` of a model of minutes is one day delivered on an axis of hours.
 - **A knob** takes its values in the unit it declares, else in the unit of its target; the values of a request and the `values` of an axis of a result are in that unit, which the result names.
-- **The limits of the value axis** (`yMin`, `yMax`) are in the unit the curves of the panel are delivered in, so the curves of a panel with such a limit are delivered in one unit, compared as a unit and not as a text (`uM` and `umol/l` are one); a panel whose curves are of different units and which declares one is refused where its units are resolved, alike on a run and on the study data, e.g. `The limits of the value axis of the panel 'renal_plasma' are in the unit its curves are delivered in, which they do not share: the curve '[Cve_hctz]' in 'uM', the curve '[Cki_plasma_hctz]' in 'nM'.`. **The end of the time axis** (`xMax`) is in the unit of the x and lies within the simulation, whose `end` is converted from the time unit of the model into it; one beyond it is refused there as well.
+- **The limits of the value axis** (`yMin`, `yMax`) are in the unit the curves of the panel are delivered in, so the curves of a panel with such a limit are delivered in one unit, compared as a unit and not as a text (`uM` and `umol/l` are one); a panel whose curves are of different units and which declares one is refused where its units are resolved, alike on a run and on the study data, e.g. `The limits of the value axis of the panel 'renal_plasma' are in the unit its curves are delivered in, which they do not share: the curve '[Cve_hctz]' in 'μM', the curve '[Cki_plasma_hctz]' in 'nM'.`. **The end of the time axis** (`xMax`) is in the unit of the x and lies within the simulation, whose `end` is converted from the time unit of the model into it; one beyond it is refused there as well.
 - **A series of the study data** which declares a `unit` of its own is delivered in it as it is and is not checked against its curve, so a series may be drawn on a scale of its own; `conversion` is applied to the values and their error before. A series whose `id` is no curve of the panel is delivered in the unit of its own dataset.
 
 ## The app of a model
@@ -477,7 +478,7 @@ A knob of the grid takes no value, a knob which a request leaves out runs at its
       [6.348035595914937e-61, 0.28847389926841266, 0.3823005712958242]
     ]
   },
-  "units": {"x": "hr", "[Cve_hctz]": "uM", "[Cki_plasma_hctz]": "uM"},
+  "units": {"x": "h", "[Cve_hctz]": "μM", "[Cki_plasma_hctz]": "μM"},
   "provenance": {
     "model": "hctz",
     "panel": "renal_plasma",
@@ -522,7 +523,7 @@ The declaration states what a client may ask for, so a page reads the number fro
   "x": [0.0, 1.0, 2.0],
   "dims": [],
   "curves": {"[Cve_hctz]": [[0.0, 0.42, 0.61]]},
-  "units": {"x": "hr", "[Cve_hctz]": "uM"},
+  "units": {"x": "h", "[Cve_hctz]": "μM"},
   "status": {"ok": true, "points": 1, "failed": []},
   "uncertainty": {
     "draws": 16,
@@ -551,8 +552,8 @@ The study data of `renal_urine` is `paneldata/1`, on the axis of its curves and 
       "x": [0.0, 12.0, 96.0, 168.0],
       "y": [0.0, 10.110849848841115, 13.873026536781996, 13.889821968424588],
       "yerr": null,
-      "x_unit": "hr",
-      "unit": "umol",
+      "x_unit": "h",
+      "unit": "μmol",
       "count": [1, 1, 1, 1]
     }
   ]

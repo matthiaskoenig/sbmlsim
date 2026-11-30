@@ -10,7 +10,9 @@ a proposal and not a declaration: `restrict_to_model` checks them against the
 compiled one and a declaration which skips that step is refused by the registry
 of the service, naming the first id the model has not. A caller which wants the readouts of a
 part split otherwise than by their unit, e.g. the substances of one compartment
-in one plot, passes a `Grouping`.
+in one plot, passes a `Grouping`, and a caller which draws the readouts in
+other units than the ones of the model, e.g. a concentration in µM where the
+model counts mmole/liter, passes the unit of every readout (`Drawn`).
 """
 
 import json
@@ -39,6 +41,9 @@ CONTRACT = "figurereadouts/1"
 
 Grouping = Callable[[str, Mapping[str, str]], tuple[str, str]]
 """The group of a readout within its key and the label of its curve."""
+
+Drawn = Callable[[Mapping[str, str]], str | None]
+"""The unit the curve of a readout is drawn in, `None` for the unit of the sidecar."""
 
 
 def panel_id(key: str, prefix: str = "") -> str:
@@ -133,6 +138,36 @@ def _group_of(
     return answer
 
 
+def _drawn_of(entry: dict[str, str], drawn: Drawn | None, where: str) -> str | None:
+    """Ask for the unit the curve of a readout is drawn in.
+
+    Args:
+        entry: the readout of the sidecar.
+        drawn: the unit of a readout, see `Drawn`; `None` keeps the unit of
+            the sidecar.
+        where: the key and the sidecar, which a problem names.
+
+    Returns:
+        The unit the callable answers, else the unit of the sidecar, `None`
+        for a readout of neither.
+
+    Raises:
+        ContractError: naming the key and the readout, for a callable which
+            raises or answers with something which is no text.
+    """
+    if drawn is not None:
+        what = f"The unit of the readout '{entry['id']}' of {where}"
+        try:
+            answer = drawn(entry)
+        except Exception as error:
+            raise ContractError(f"{what} raised {error!r}.") from error
+        if answer is not None and not isinstance(answer, str):
+            raise ContractError(f"{what} is no text: {answer!r}.")
+        if answer:
+            return answer
+    return entry.get("unit") or None
+
+
 def panels_from_figure(
     svg: Path,
     readouts: Path,
@@ -143,12 +178,16 @@ def panels_from_figure(
     credit: str = "",
     prefix: str = "",
     group: Grouping | None = None,
+    unit: Drawn | None = None,
 ) -> tuple[dict[str, Panel], AppFigure]:
     """Turn the readouts sidecar of a figure into panels and the app figure.
 
-    The curves of a panel share one value axis, so a key whose readouts have
-    several units opens one panel per unit, in the order the units first
-    appear. `group` splits a key further: it answers for every readout with
+    The curves of a panel share one value axis, so a key whose readouts are
+    drawn in several units opens one panel per unit, in the order the units
+    first appear. A readout is drawn in the unit of the sidecar, the unit of
+    the model, unless `unit` answers another one for it, which the service
+    converts the values of the model to and names on the axis (the PK models
+    draw a concentration in µM and an amount in µmol). `group` splits a key further: it answers for every readout with
     the group of that readout within its key and the label of its curve, so
     the substances of one compartment of the drawing share a panel (pkpdsim
     labels a readout `"<substance>, <Organ> <compartment>"`, so a grouping of
@@ -186,6 +225,11 @@ def panels_from_figure(
         group: the grouping of the readouts of a key, see `Grouping`; without
             it the readouts of one unit are one group and the label of the
             sidecar is the label of the curve.
+        unit: the unit the curve of a readout is drawn in, see `Drawn`; it
+            is given the readout of the sidecar (`id`, `label`, `unit` and
+            `kind`) and answers `None` or an empty text for the unit of the
+            sidecar. Without it every curve is drawn in the unit of the
+            sidecar.
 
     Returns:
         The panels by id (the title the label of the key and its group, the
@@ -203,7 +247,8 @@ def panels_from_figure(
     Raises:
         ContractError: for a sidecar of another contract or a malformed key,
             or two keys of one panel id; naming the key and the readout, for a
-            grouping which raises or answers with no pair of texts; naming the
+            grouping which raises or answers with no pair of texts and for a
+            `unit` which raises or answers with no text; naming the
             drawing and the reason, for a blank drawing or title or any other
             figure the app refuses.
         OSError: for a file which cannot be read.
@@ -221,9 +266,8 @@ def panels_from_figure(
                 if group is None
                 else _group_of(key, entry, group, readouts)
             )
-            by_part.setdefault((entry.get("unit") or None, name), []).append(
-                (entry, curve)
-            )
+            drawn = _drawn_of(entry, unit, f"the key '{key}' of '{readouts}'")
+            by_part.setdefault((drawn, name), []).append((entry, curve))
         parts = list(by_part.items())
         base = panel_id(key, prefix)
         kinds = [list(dict.fromkeys(e["kind"] for e, _ in part)) for _, part in parts]
@@ -233,7 +277,7 @@ def panels_from_figure(
         if len(set(suffixes)) < len(suffixes):
             suffixes = [f"{s}_{n}" for n, s in enumerate(suffixes, 1)]
         ids: list[str] = []
-        for ((_, name), part), suffix in zip(parts, suffixes, strict=True):
+        for ((shown, name), part), suffix in zip(parts, suffixes, strict=True):
             stem = base if len(parts) == 1 else f"{base}_{suffix}"
             heading = label if len(parts) == 1 or not named else f"{label}, {name}"
             # a part of more than `MAX_CURVES` readouts becomes several panels
@@ -261,7 +305,7 @@ def panels_from_figure(
                         title=of_the_panel,
                         y_label=" / ".join(dict.fromkeys(e["kind"] for e, _ in piece)),
                         curves=tuple(
-                            PanelCurve(id=e["id"], label=c, unit=e.get("unit") or None)
+                            PanelCurve(id=e["id"], label=c, unit=shown)
                             for e, c in piece
                         ),
                         knobs=knobs,

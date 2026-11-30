@@ -378,6 +378,68 @@ def test_a_group_which_raises_names_the_key(tmp_path: Path) -> None:
         panels_from_figure(SVG, path, simulation=SIMULATION, title="T", group=boom)
 
 
+def _in_micro(readout: Mapping[str, str]) -> str | None:
+    """Draw a concentration in µM and an amount in µmol, the rest as it is."""
+    return {"concentration": "µM", "amount": "µmol"}.get(readout["kind"])
+
+
+def test_a_unit_draws_a_readout_in_another_unit_than_the_sidecar() -> None:
+    panels, _ = panels_from_figure(
+        SVG, READOUTS, simulation=SIMULATION, title="T", unit=_in_micro
+    )
+    assert {c.unit for c in panels["li_gli"].curves} == {"µM"}
+    assert [c.unit for c in panels["urine_amount"].curves] == ["µmol"]
+    # a readout the callable answers `None` for keeps the unit of the sidecar
+    assert [c.unit for c in panels["urine_rate"].curves] == ["mmol/h"]
+
+
+def test_readouts_drawn_in_one_unit_share_a_panel(tmp_path: Path) -> None:
+    path = _sidecar(
+        tmp_path,
+        {
+            "x": {
+                "label": "X",
+                "readouts": [_readout("a", unit="mM"), _readout("b", unit="uM")],
+            }
+        },
+    )
+    panels, figure = panels_from_figure(
+        SVG, path, simulation=SIMULATION, title="T", unit=_in_micro
+    )
+    assert figure.panels["x"] == ("x",)
+    assert [c.unit for c in panels["x"].curves] == ["µM", "µM"]
+
+
+@pytest.mark.parametrize("answer", [None, ""])
+def test_no_answer_of_a_unit_keeps_the_unit_of_the_sidecar(
+    tmp_path: Path, answer: str | None
+) -> None:
+    path = _sidecar(tmp_path, {"x": {"label": "X", "readouts": [_readout("a")]}})
+    panels, _ = panels_from_figure(
+        SVG, path, simulation=SIMULATION, title="T", unit=lambda _: answer
+    )
+    assert panels["x"].curves[0].unit == "mM"
+
+
+def test_a_unit_which_raises_or_answers_no_text_names_the_readout(
+    tmp_path: Path,
+) -> None:
+    def boom(readout: Mapping[str, str]) -> str | None:
+        raise RuntimeError("no")
+
+    path = _sidecar(tmp_path, {"li": {"label": "Liver", "readouts": [_readout("C")]}})
+    with pytest.raises(ContractError, match="'C' of the key 'li'"):
+        panels_from_figure(SVG, path, simulation=SIMULATION, title="T", unit=boom)
+    with pytest.raises(ContractError, match="no text: 3"):
+        panels_from_figure(
+            SVG,
+            path,
+            simulation=SIMULATION,
+            title="T",
+            unit=lambda _: 3,  # ty: ignore[invalid-argument-type]
+        )
+
+
 def _built() -> tuple[dict[str, Panel], AppFigure]:
     return panels_from_figure(SVG, READOUTS, simulation=SIMULATION, title="T")
 
