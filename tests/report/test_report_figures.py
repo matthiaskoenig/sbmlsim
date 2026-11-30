@@ -217,24 +217,21 @@ def test_the_read_out_of_a_page_is_the_one_of_the_file() -> None:
     edges = np.array([0.000999999, 0.00099999949, 99999.99, 99999.9999, 9.9999996])
     common = 10.0 ** rng.uniform(-8, 8, 200_000)
     values = np.concatenate([near, -near, edges, -edges, common])
+    columns: dict[str, list[float]] = {
+        "x": values.tolist(),
+        "y": values[::-1].tolist(),
+    }
     spec = {
         "plots": [
             {
                 "x": {"scale": "linear"},
                 "y": {"scale": "linear"},
-                "elements": [
-                    {
-                        "kind": "curve",
-                        "x": values.tolist(),
-                        "y": values[::-1].tolist(),
-                    }
-                ],
+                "elements": [{"kind": "curve", **columns}],
             }
         ]
     }
     curve = page_spec(spec)["plots"][0]["elements"][0]
-    for key in ("x", "y"):
-        before = spec["plots"][0]["elements"][0][key]
+    for key, before in columns.items():
         after = curve[key]
         assert sum(a != b for a, b in zip(after, before, strict=True)) > 0.9 * len(
             before
