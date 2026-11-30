@@ -5,8 +5,6 @@ import pytest
 from pydantic import ValidationError
 
 from examples.panels.hctz import PROJECT
-from sbmlsim.engine import Engine
-from sbmlsim.model.model_sbml import load_model
 from sbmlsim.panel import (
     MAX_DOSES,
     Choice,
@@ -140,7 +138,7 @@ def test_the_doses_are_changes_of_the_simulation(runner: PanelRunner) -> None:
         "hctz", PANEL, {"dose": 25.0, "interval": 12.0, "days": 2.0}, {}
     )
     # by hand: the first dose at the start, then 25 mg at 12 h, 24 h and 36 h
-    model = load_model(PROJECT.variant_path(None), Engine.ROADRUNNER)
+    model = PROJECT.load_model()
     simulation = Simulation(
         end=END,
         preinit_changes={"BW": 75.0, "PODOSE_hctz": model.Q(25.0, "mg")},

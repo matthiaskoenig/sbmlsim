@@ -8,7 +8,7 @@ from typing import override
 from sbmlsim import Q
 from sbmlsim.data import Data
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.model import AbstractModel, RoadrunnerSBMLModel
+from sbmlsim.model import AbstractModel
 from sbmlsim.plot import Axis, Figure
 from sbmlsim.plot.plotting import (
     ColorType,
@@ -34,8 +34,8 @@ class AssignmentExperiment(SimulationExperiment):
     def models(self) -> dict[str, AbstractModel | Path]:
         """Define models, with and without a change of the dose."""
         return {
-            "model": RoadrunnerSBMLModel(source=MODEL_PATH),
-            "model_changes": RoadrunnerSBMLModel(
+            "model": AbstractModel(source=MODEL_PATH),
+            "model_changes": AbstractModel(
                 source=MODEL_PATH,
                 changes={"D": Q(2.0, "mmole")},
             ),

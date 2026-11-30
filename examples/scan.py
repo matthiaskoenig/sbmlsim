@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from sbmlsim.model import RoadrunnerSBMLModel
+from sbmlsim.model.model_sbml import load_model
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.result import ScanResult
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
@@ -20,7 +20,7 @@ def _simulation() -> Simulation:
 
 def run_scan0d() -> ScanResult:
     """Perform a parameter 0D scan, i.e., simple simulation."""
-    model = RoadrunnerSBMLModel(REPRESSILATOR_SBML)
+    model = load_model(REPRESSILATOR_SBML)
     return Simulator().run(model, Scan(_simulation()))
 
 
@@ -29,7 +29,7 @@ def run_scan1d() -> ScanResult:
 
     Scanning a single parameter.
     """
-    model = RoadrunnerSBMLModel(REPRESSILATOR_SBML)
+    model = load_model(REPRESSILATOR_SBML)
     scan1d = Scan(
         simulation=_simulation(),
         dimensions=[
@@ -41,7 +41,7 @@ def run_scan1d() -> ScanResult:
 
 def run_scan2d() -> ScanResult:
     """Perform a 2D parameter scan."""
-    model = RoadrunnerSBMLModel(REPRESSILATOR_SBML)
+    model = load_model(REPRESSILATOR_SBML)
     scan2d = Scan(
         simulation=_simulation(),
         dimensions=[
@@ -54,7 +54,7 @@ def run_scan2d() -> ScanResult:
 
 def run_scan1d_distribution() -> ScanResult:
     """Perform a parameter scan by sampling from a distribution."""
-    model = RoadrunnerSBMLModel(REPRESSILATOR_SBML)
+    model = load_model(REPRESSILATOR_SBML)
     rng = np.random.default_rng(seed=1234)
     scan1d = Scan(
         simulation=_simulation(),
