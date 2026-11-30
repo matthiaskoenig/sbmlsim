@@ -3,7 +3,7 @@
 {% from "figure.html" import figure %}
 {#- a plot of the page: its figure, its caption and the links of its files -#}
 {% macro figure_of(plot) -%}
-{% call figure(plot.key, plot.svg, plot.spec_text, plot.src, plot.caption) -%}
+{% call figure(plot.key, plot.spec_text, plot.src, plot.caption, plot.width, plot.height) -%}
 <figcaption>{{ plot.caption }}{% if plot.hint %}<span class="hint" tabindex="0" data-tip="{{ plot.hint }}">?</span>{% endif %} <span class="files"><a href="{{ plot.src }}">{{ plot.src.rsplit('.', 1)[-1] }}</a>{% if plot.spec %} <a href="{{ plot.spec }}">spec</a>{% endif %}</span></figcaption>
 {%- endcall %}
 {%- endmacro %}

@@ -1418,8 +1418,8 @@ class FitReport:
 
         Returns:
             `key`, `src` and `spec`, the file of its spec where it exists,
-            the fields, and `svg` and `spec_text` of an SVG with its spec,
-            which the page shows inline, see `inline_figure`.
+            the fields, and `spec_text` of an SVG with its spec, which the
+            page carries inline, see `inline_figure`.
         """
         path = plots_dir / f"{name}.{self.image_format}"
         spec = path.with_suffix(".json")

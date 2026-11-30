@@ -1,24 +1,36 @@
-"""The figures of the reports: saved with their spec and inlined into a page.
+"""The figures of the reports: saved with their spec, shown with it on a page.
 
 A figure of a report is a `Chart` of the renderer of sbmlsim-core, saved as
 its image (`svg` or `png`) and its spec (`json`), see `save_figure`. A page
-shows the SVG inline with its spec in a script next to it, see
-`inline_figure`: `<figure data-figure="<key>">` holds the SVG and
-`<script type="application/json" data-figure-spec="<key>">` the spec, so a
-page can read what a figure draws. The script `figures.js` beside the pages of
-a report (`write_figure_script`, the script of sbmlsim-core, which carries its
-renderer) draws every such figure again from its spec and makes it
-interactive: a click on a legend entry hides its group, a click on a curve
-selects it and the point under the pointer is read out. It loads nothing from
-the network, and a page without it shows the static figures.
+shows the image of a figure, and of an SVG with its spec the spec inline in a
+script next to it, see `inline_figure`: `<figure data-figure="<key>">` holds
+the image and `<script type="application/json" data-figure-spec="<key>">` the
+spec, so a page can read what a figure draws. The script `figures.js` beside
+the pages of a report (`write_figure_script`, the script of sbmlsim-core,
+which carries its renderer) draws every such figure again from its spec as an
+SVG in place of the image and makes it interactive: a click on a legend entry
+hides its group, a click on a curve selects it and the point under the
+pointer is read out. It loads nothing from the network, and a page without it
+shows the images.
+
+The spec a page carries is the one of the file with the digits its figure
+shows, see `page_spec`, written without whitespace, and the SVG is the file
+beside the page and not a copy inline: a line of an uncertainty run is drawn
+once per draw, and the numbers of the spec with the 17 digits of a double and
+its indentation, together with the copy of the SVG, made the page of the HCTZ
+experiment over its draws 53 MB.
 """
 
 from __future__ import annotations
 
-import re
+import json
+import math
+from collections.abc import Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
+
+import numpy as np
 
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.engine import core_module
@@ -31,7 +43,7 @@ __all__ = [
     "IMAGE_FORMATS",
     "figure_script",
     "inline_figure",
-    "inline_svg",
+    "page_spec",
     "save_figure",
     "script_json",
     "write_figure_script",
@@ -43,30 +55,6 @@ IMAGE_FORMATS: tuple[str, ...] = ("svg", "png")
 #: the script which makes the inline figures of the pages of a report
 #: interactive, beside the pages, see `write_figure_script`
 FIGURE_SCRIPT: Final = "figures.js"
-
-_XML_DECLARATION = re.compile(r"^\s*<\?xml[^>]*\?>\s*", re.IGNORECASE)
-_DOCTYPE = re.compile(r"<!DOCTYPE[^>]*>\s*", re.IGNORECASE)
-#: the namespaces of an SVG file, which an HTML page gives inline SVG itself
-_NAMESPACES = re.compile(
-    r'\s+xmlns(?::xlink)?="http://www\.w3\.org/(?:2000/svg|1999/xlink)"'
-)
-
-
-def inline_svg(text: str) -> str:
-    """Get the text of an SVG file as markup of an HTML page.
-
-    Args:
-        text: the SVG file.
-
-    Returns:
-        The SVG without the XML declaration and the DOCTYPE, which an HTML
-        page must not carry inside its body, and without the namespaces of
-        its root, which the HTML parser gives an inline SVG, so a page which
-        needs no network names no URL.
-    """
-    text = _DOCTYPE.sub("", _XML_DECLARATION.sub("", text, count=1), count=1).strip()
-    root = text.find(">")
-    return _NAMESPACES.sub("", text[:root]) + text[root:]
 
 
 def script_json(text: str) -> str:
@@ -121,24 +109,309 @@ def save_figure(
     return written
 
 
+#: the significant digits of a number of a line of the spec a page carries,
+#: of the smaller of the number and the span of its axis, see `page_spec`
+PAGE_DIGITS: Final = 6
+
+#: the columns of the lines of a spec on the y axis of their element by its
+#: kind, next to their `x`
+_LINE_COLUMNS: Final[Mapping[str, tuple[str, ...]]] = {
+    "curve": ("y",),
+    "band": ("low", "high", "median"),
+    "area": ("from", "to"),
+}
+
+#: the bound below which a double holds every integer and its rounding to an
+#: integer is exact (2**53 is the largest), beyond which a number is kept
+_EXACT: Final = 2.0**52
+
+#: the significant digits of a value the read-out of `figures.js` shows
+#: (`formatValue` of sbmlsim-core: `toPrecision(4)`, `toExponential(3)`)
+READOUT_DIGITS: Final = 4
+
+#: the magnitudes between which the read-out writes a value as a decimal and
+#: outside of which in the exponential notation
+_READOUT_DECIMAL: Final = (1e-3, 1e5)
+
+
+def page_spec(spec: Mapping[str, Any], digits: int = PAGE_DIGITS) -> dict[str, Any]:
+    """Get the spec of a figure with the digits a page shows of its lines.
+
+    The numbers of the lines (the columns of the curves, bands and areas) are
+    rounded to `digits` significant digits of the smaller of the number and
+    the span of its axis (on a logarithmic axis of the number times the span
+    in decades, at most one): the error is at most `5e-6` of the span with
+    the default, which moves a point of a panel of a thousand pixels by
+    `0.005` pixels, below the hundredth of a pixel the SVG writes and the
+    tolerance of the thinning of the lines, and at most `5e-6` of the number.
+    A number whose read-out of four digits would change keeps its bits
+    (`_read_otherwise`), so the read-out of every point is the one of the
+    file. What derives the axes keeps its bits: the smallest and the largest
+    value of a column (also of the points inside the ends the spec gives the
+    x axis), the points around such an end, and a number whose rounding would
+    cross an end or leave the extent of its column, so the limits and the
+    ticks of the figure do not move. Every other element and every other
+    field is kept, also a line in the coordinates of the axes and a curve
+    with error bars, whose ends `v ± err` the axes span as well (data points,
+    few numbers).
+
+    Args:
+        spec: a `figure/1` spec.
+        digits: the significant digits.
+
+    Returns:
+        A new spec, whose plots and lines are new dictionaries.
+    """
+    out = dict(spec)
+    if isinstance(spec.get("plots"), list):
+        out["plots"] = [_page_plot(plot, digits) for plot in spec["plots"]]
+    return out
+
+
+def _page_plot(plot: Mapping[str, Any], digits: int) -> dict[str, Any]:
+    """Get a plot of a spec with its lines rounded, see `page_spec`."""
+    out = dict(plot)
+    elements = plot.get("elements")
+    if not isinstance(elements, list):
+        return out
+    lines = {
+        i: ("x", *(c for c in _LINE_COLUMNS[e["kind"]] if e.get(c) is not None))
+        for i, e in enumerate(elements)
+        if e.get("kind") in _LINE_COLUMNS
+        and e.get("x") is not None
+        and e.get("coordinates", "data") == "data"
+        and e.get("xerr") is None
+        and e.get("yerr") is None
+    }
+    if not lines:
+        return out
+    x_axis = plot.get("x") or {}
+    columns = {i: {c: _array(elements[i][c]) for c in cs} for i, cs in lines.items()}
+    window = {i: _inside(x_axis, a["x"]) for i, a in columns.items()}
+    spans = {"x": _span(x_axis, [a["x"] for a in columns.values()])}
+    for name in {elements[i].get("axis", "y") for i in lines}:
+        axis = plot.get(name) or {}
+        values = [
+            a[c][window[i]]
+            for i, a in columns.items()
+            if elements[i].get("axis", "y") == name
+            for c in lines[i][1:]
+        ]
+        spans[name] = _span(axis, values)
+    rounded = list(elements)
+    for i, element in enumerate(elements):
+        if i not in lines:
+            continue
+        name = element.get("axis", "y")
+        kept = _around_ends(window[i])
+        new = dict(element)
+        for c in lines[i]:
+            axis_name = "x" if c == "x" else name
+            axis = plot.get(axis_name) or {}
+            if axis.get("scale", "linear") not in ("linear", "log"):
+                continue
+            inside = None if c == "x" else window[i]
+            values = _rounded(
+                columns[i][c], axis, spans[axis_name], digits, kept, inside
+            )
+            new[c] = [None if math.isnan(v) else v for v in values.tolist()]
+        rounded[i] = new
+    out["elements"] = rounded
+    return out
+
+
+def _array(values: Sequence[float | None]) -> np.ndarray:
+    """Get the values of a column as numbers, a gap `NaN`."""
+    return np.array([math.nan if v is None else v for v in values], dtype=float)
+
+
+def _ends(axis: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    """Get the ends the spec of an axis gives, its `frame` without `min`/`max`."""
+    low, high = axis.get("min"), axis.get("max")
+    frame = axis.get("frame")
+    if frame is not None and low is None and high is None:
+        low, high = frame["low"], frame["high"]
+    return low, high
+
+
+def _inside(axis: Mapping[str, Any], x: np.ndarray) -> np.ndarray:
+    """Get whether the points are within the ends the spec gives the x axis."""
+    low, high = axis.get("min"), axis.get("max")
+    inside = np.ones(x.shape, dtype=bool)
+    if low is not None:
+        inside &= x >= low
+    if high is not None:
+        inside &= x <= high
+    return inside
+
+
+def _shown(axis: Mapping[str, Any], values: np.ndarray) -> np.ndarray:
+    """Get whether values are points of an axis: finite, positive on a log one."""
+    shown = np.isfinite(values)
+    if axis.get("scale") == "log":
+        shown &= values > 0
+    return shown
+
+
+def _span(axis: Mapping[str, Any], values: list[np.ndarray]) -> float:
+    """Get the span of an axis in its coordinates, `inf` for none.
+
+    The span is the one of the ends the spec gives, else of the values shown
+    within them, in decades on a logarithmic axis and at most its
+    `max_decades`: never more than the span the renderer draws.
+    """
+    log = axis.get("scale") == "log"
+    low, high = _ends(axis)
+    smallest, largest = math.inf, -math.inf
+    for v in values:
+        shown = _shown(axis, v)
+        if low is not None:
+            shown &= v >= low
+        if high is not None:
+            shown &= v <= high
+        if shown.any():
+            smallest = min(smallest, float(v[shown].min()))
+            largest = max(largest, float(v[shown].max()))
+    lo = smallest if low is None else low
+    hi = largest if high is None else high
+    if log:
+        if not (lo > 0 and hi > 0):
+            return math.inf
+        decades = axis.get("max_decades")
+        span = math.log10(hi) - math.log10(lo)
+        return min(span, 6.0 if decades is None else float(decades))
+    span = hi - lo
+    return span if math.isfinite(span) and span > 0 else math.inf
+
+
+def _around_ends(inside: np.ndarray) -> np.ndarray:
+    """Get the points of a line around an end the spec gives the x axis.
+
+    The renderer cuts a line at such an end and interpolates the point where
+    it crosses it from the two points around it, which keep their bits.
+    """
+    kept = np.zeros(inside.shape, dtype=bool)
+    crossing = inside[1:] != inside[:-1]
+    kept[1:] |= crossing
+    kept[:-1] |= crossing
+    return kept
+
+
+def _extremes(values: np.ndarray, shown: np.ndarray) -> tuple[float, float]:
+    """Get the smallest and the largest value shown, `NaN` for none."""
+    if not shown.any():
+        return math.nan, math.nan
+    return float(values[shown].min()), float(values[shown].max())
+
+
+def _read_otherwise(values: np.ndarray, out: np.ndarray) -> np.ndarray:
+    """Get the rounded numbers whose read-out may differ from the one of theirs.
+
+    The read-out rounds a value to `READOUT_DIGITS` significant digits, a tie
+    away from zero. A rounding of the value to at least one more digit is
+    monotone and has every half of the last digit of the read-out on its
+    grid, so it changes the read-out only when it lands on such a half, where
+    the binary number decides, or when it crosses a magnitude at which the
+    read-out changes its notation. Such a number and one whose read-out digit
+    differs in an approximate computation are marked, so with `PAGE_DIGITS`
+    the read-out of every number is the one of the file.
+
+    Args:
+        values: the numbers.
+        out: the rounded numbers.
+
+    Returns:
+        Whether a rounded number keeps the bits of its number.
+    """
+    changed = (out != values) & np.isfinite(values) & (values != 0)
+    magnitude = np.abs(np.where(changed, values, 1.0))
+    unit = np.power(10.0, np.floor(np.log10(magnitude)) - (READOUT_DIGITS - 1))
+    before = magnitude / unit
+    after = np.abs(np.where(changed, out, 1.0)) / unit
+    half = np.abs(after - np.floor(after) - 0.5) < 1e-6
+    digit = np.floor(before + 0.5) != np.floor(after + 0.5)
+    notation = np.zeros(values.shape, dtype=bool)
+    for bound in _READOUT_DECIMAL:
+        notation |= (magnitude < bound) != (np.abs(out) < bound)
+    return changed & (half | digit | notation)
+
+
+def _rounded(
+    values: np.ndarray,
+    axis: Mapping[str, Any],
+    span: float,
+    digits: int,
+    kept: np.ndarray,
+    inside: np.ndarray | None,
+) -> np.ndarray:
+    """Get the values of a column of a line rounded, see `page_spec`.
+
+    Args:
+        values: the column, a gap `NaN`.
+        axis: the spec of its axis.
+        span: the span of the axis in its coordinates, `inf` for none.
+        digits: the significant digits.
+        kept: the points which keep their bits.
+        inside: the points inside the ends the spec gives the x axis, for a
+            column on a y axis.
+    """
+    shown = _shown(axis, values)
+    magnitude = np.abs(values)
+    if axis.get("scale") == "log":
+        magnitude = magnitude * min(1.0, span)
+    elif math.isfinite(span):
+        magnitude = np.minimum(magnitude, span)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        exponent = np.floor(np.log10(magnitude)) - (digits - 1)
+    usable = shown & np.isfinite(exponent) & (np.abs(exponent) <= 300) & ~kept
+    out = values.copy()
+    e = exponent[usable]
+    v = values[usable]
+    scale = np.power(10.0, np.abs(e))
+    with np.errstate(over="ignore", invalid="ignore"):
+        scaled = np.where(e < 0, v * scale, v / scale)
+        r = np.where(e < 0, np.round(scaled) / scale, np.round(scaled) * scale)
+    out[usable] = np.where(np.abs(scaled) < _EXACT, r, v)
+
+    # the read-out of four digits is the one of the number
+    keep = _read_otherwise(values, out)
+
+    # what derives the limits of the axes keeps its bits
+    low, high = _ends(axis)
+    subsets = [shown] if inside is None else [shown, shown & inside]
+    for subset in subsets:
+        smallest, largest = _extremes(values, subset)
+        keep |= subset & ((values == smallest) | (values == largest))
+        keep |= subset & ((out < smallest) | (out > largest))
+    for end in (low, high):
+        if end is not None:
+            keep |= (values < end) != (out < end)
+            keep |= (values > end) != (out > end)
+    out[keep] = values[keep]
+    return out
+
+
 def inline_figure(path: Path) -> dict[str, Any]:
-    """Get the SVG and the spec of a saved figure for a page.
+    """Get the spec of a saved figure for a page.
 
     Args:
         path: the image of the figure, see `save_figure`.
 
     Returns:
-        `svg`, the markup of the SVG, and `spec_text`, the spec for a script
-        element, for an SVG with its spec next to it; empty otherwise, e.g. for
-        a PNG, which a page shows as an image.
+        `spec_text`, the spec with the digits its figure shows (`page_spec`)
+        as compact JSON for a script element, and `width` and `height`, the
+        size of the figure in pixels, which the image of the page reserves
+        before it is loaded, for an SVG with its spec next to it, which
+        `figures.js` draws; empty otherwise, e.g. for a PNG, which a page
+        shows as an image only.
     """
-    spec = path.with_suffix(".json")
-    if path.suffix.lower() != ".svg" or not path.is_file() or not spec.is_file():
+    path_spec = path.with_suffix(".json")
+    if path.suffix.lower() != ".svg" or not path.is_file() or not path_spec.is_file():
         return {}
-    return {
-        "svg": inline_svg(path.read_text(encoding="utf-8")),
-        "spec_text": script_json(spec.read_text(encoding="utf-8")),
-    }
+    spec = json.loads(path_spec.read_text(encoding="utf-8"))
+    text = json.dumps(page_spec(spec), allow_nan=False, separators=(",", ":"))
+    size = {k: round(spec[k]) for k in ("width", "height") if spec.get(k)}
+    return {"spec_text": script_json(text), **size}
 
 
 @cache
