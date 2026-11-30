@@ -596,7 +596,29 @@ def test_a_file_is_read_in_the_encoding_of_its_declaration(tmp_path: Path) -> No
     text = text.replace("<model ", '<model name="Ödem" ', 1)
     path = tmp_path / "latin.xml"
     path.write_bytes(text.encode("latin-1"))
-    assert 'name="Ödem"' in load_model(path).sbml
+    model = load_model(path)
+    assert 'name="Ödem"' in model.sbml
+    assert 'encoding="UTF-8"' in model.sbml
+    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(model.sbml)
+    assert doc.getModel().getName() == "Ödem"
+
+
+def test_a_file_of_utf_16_is_read(tmp_path: Path) -> None:
+    """A file with the byte order mark of UTF-16 is read as UTF-16."""
+    text = probe_sbml().replace('encoding="UTF-8"', 'encoding="UTF-16"', 1)
+    path = tmp_path / "utf16.xml"
+    path.write_bytes(text.encode("utf-16"))
+    # the text names the encoding it is read in
+    assert load_model(path).sbml == probe_sbml()
+
+
+def test_an_unknown_encoding_names_the_file(tmp_path: Path) -> None:
+    """An encoding python does not know is refused naming the file and it."""
+    text = probe_sbml().replace('encoding="UTF-8"', 'encoding="no-such-codec"', 1)
+    path = tmp_path / "unknown.xml"
+    path.write_bytes(text.encode("utf-8"))
+    with pytest.raises(ValueError, match="no-such-codec"):
+        load_model(path)
 
 
 def test_a_url_is_no_source(tmp_path: Path) -> None:

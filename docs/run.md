@@ -368,7 +368,7 @@ except run.OutInUse as err:
 
 ## Verify
 
-`python -m sbmlsim.run verify <subcommand>` checks that a change of a model changes only what it is meant to change: a refactoring, an update of sbmlsim or a refresh of the study data should leave the simulations of the model as they were. It is a family of local commands like `plan` and `list`, not a kind: it compares the results of checkouts on this machine, writes only where it is told to (`--out`) and has no units, no merge and no simrun task type. The result of a command goes to stdout, the progress and the problems are logged on stderr. The exit code is 0 when nothing differs, 1 when a difference is found and 2 for a command that cannot be run as it was asked (an unknown project or experiment, a bad option, a missing directory).
+`python -m sbmlsim.run verify <subcommand>` checks that a change of a model changes only what it is meant to change: a refactoring, an update of sbmlsim or a refresh of the study data should leave the simulations of the model as they were. It is a family of local commands like `plan` and `list`, not a kind: it compares the results of checkouts on this machine, writes only where it is told to (`--out`) and has no units, no merge and no simrun task type. The result of a command goes to stdout, the progress and the problems are logged on stderr. The exit code is 0 when nothing differs, 1 when a difference is found, 2 for a command that cannot be run as it was asked (an unknown experiment, a bad option, a missing directory) and 4 for a project which cannot be loaded (an unknown project, or settings it refuses, e.g. an engine other than the engine core), as for the kinds of the run layer.
 
 ```bash
 git worktree add --detach ../base develop
