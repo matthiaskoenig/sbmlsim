@@ -19,8 +19,8 @@ uv run python scripts/petab_benchmark.py report --output results/benchmark
 uv run python scripts/petab_benchmark.py baseline --processes 8
 ```
 
-A problem is read and simulated in sbmlsim-core, a problem of `CORE_GAPS`
-with `PetabReader`.
+A problem is read and simulated in sbmlsim-core; a problem of `CORE_GAPS`,
+which the core does not run yet, is skipped with its gap (`skipped`).
 """
 
 from __future__ import annotations
@@ -105,8 +105,8 @@ def report(output: Path) -> Path:
     results = json.loads((output / RESULTS_FILE).read_text(encoding="utf-8"))
     lines = [
         "| problem | status | simulations | max difference | llh | llh AMICI "
-        "| read [s] | initialize [s] | simulate [s] | llh [s] | message |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
+        "| read [s] | simulate [s] | message |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |",
     ]
 
     def number(value: float | None, digits: str = ".4g") -> str:
@@ -120,9 +120,7 @@ def report(output: Path) -> Path:
             f"| {number(r['max_difference'], '.2e')} | {number(r['llh'], '.10g')} "
             f"| {number(r['llh_reference'], '.10g')} "
             f"| {number(timings.get('read'), '.2f')} "
-            f"| {number(timings.get('initialize'), '.2f')} "
-            f"| {number(timings.get('simulate'), '.3f')} "
-            f"| {number(timings.get('llh'), '.3f')} | {message[:300]} |"
+            f"| {number(timings.get('simulate'), '.3f')} | {message[:300]} |"
         )
     path = output / "benchmark.md"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
