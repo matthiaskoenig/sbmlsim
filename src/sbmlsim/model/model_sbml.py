@@ -557,13 +557,13 @@ def description(model: SBMLModel) -> AbstractModel:
 
 def load_model(
     model: AbstractModel | str | Path,
-    engine: Engine | str,
+    engine: Engine | str = Engine.CORE,
     *,
     ureg: UnitRegistry | None = None,
     jit_optimization: JitOptimization | str | None = None,
     reload: bool = False,
 ) -> SBMLModel:
-    """Load a model in an engine.
+    """Load a model in an engine, the engine core without one.
 
     A model of the engine is the model itself, as it is: `ureg` and
     `jit_optimization` do not apply to it, unless `reload` loads it again. A
@@ -572,7 +572,7 @@ def load_model(
 
     Args:
         model: a loaded model, the description of a model or its path or SBML.
-        engine: the engine or its name.
+        engine: the engine or its name, the engine core by default.
         ureg: the unit registry of the units of the model, the registry of
             the package without one; a loaded model which is loaded again
             keeps its own without one.
