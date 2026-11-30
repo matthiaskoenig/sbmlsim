@@ -3492,6 +3492,12 @@ class OptimizationProblem(ObjectJSONEncoder):
                     # the evaluation measurements of no information, whose
                     # weighted residuals and cost are `NaN` here as in 0.57
                     weighted = np.full_like(weighted, np.nan)
+                elif normalized and mean < 0.0:
+                    # sbmlsim-core divides by the magnitude of a negative mean,
+                    # e.g. of the change of a quantity from its baseline, whose
+                    # square is the one of 0.58: the weighted residuals keep
+                    # the sign of the residuals divided by the mean
+                    weighted = -weighted
                 cost = 0.5 * float(np.sum(np.power(weighted, 2)))
             curve = curve_of.get(k)
             if curve is None or curve["refused"] is not None:
