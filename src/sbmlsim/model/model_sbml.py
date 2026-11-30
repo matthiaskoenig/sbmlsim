@@ -10,6 +10,7 @@ model is created.
 
 from __future__ import annotations
 
+import codecs
 import logging
 import math
 import re
@@ -682,23 +683,43 @@ _ENCODING = re.compile(
 )
 
 
+#: the encoding of the XML declaration of a text
+_DECLARED = re.compile(r'^(\s*<\?xml[^>]*?encoding\s*=\s*["\'])[A-Za-z0-9._-]+(["\'])')
+
+
 def read_sbml_file(path: Path) -> str:
     """Read an SBML file in the encoding of its XML declaration, UTF-8 without one.
 
-    A byte order mark of UTF-8 is dropped.
+    A byte order mark of UTF-8 is dropped, a file with the byte order mark
+    of UTF-16 is read as UTF-16. The SBML is text, which libsbml and the
+    engine read as UTF-8, so the XML declaration of a file of another
+    encoding names UTF-8 in it (`_DECLARED`).
 
     Args:
         path: the SBML file.
 
     Returns:
         The SBML.
+
+    Raises:
+        ValueError: for an encoding which python does not know.
     """
     data = path.read_bytes()
-    match = _ENCODING.match(data)
-    encoding = match.group(1).decode("ascii") if match else "utf-8"
+    if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        encoding = "utf-16"
+    else:
+        match = _ENCODING.match(data)
+        encoding = match.group(1).decode("ascii") if match else "utf-8"
     if encoding.lower().replace("_", "-") in ("utf-8", "utf8"):
-        encoding = "utf-8-sig"
-    return data.decode(encoding)
+        return data.decode("utf-8-sig")
+    try:
+        text = data.decode(encoding)
+    except LookupError as err:
+        raise ValueError(
+            f"The SBML file '{path}' declares the encoding '{encoding}', which is "
+            f"no encoding python knows."
+        ) from err
+    return _DECLARED.sub(r"\1UTF-8\2", text, count=1)
 
 
 def _flat_level3(

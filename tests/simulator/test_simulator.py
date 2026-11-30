@@ -86,7 +86,6 @@ def test_the_selections_of_a_model() -> None:
 def test_the_time_is_selected_once(
     model: CoreSBMLModel,
     selections: list[str],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The time is the first column of a run, wherever the model selects it.
 
