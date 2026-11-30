@@ -1,0 +1,23 @@
+{
+  "environment": {
+    "SBMLSIM_JIT_OPTIMIZATION": "O0"
+  },
+  "finished": "2026-11-30T13:38:00+00:00",
+  "git": null,
+  "host": "host",
+  "kind": "dummy",
+  "python": "3.14.10",
+  "sources": null,
+  "spec_hash": "7e47f80d8b85dd61637b5f5bb2db4d82335eeb42c88149d6cf294cc45ea9690e",
+  "started": "2026-11-30T13:38:00+00:00",
+  "status": "done",
+  "versions": {
+    "libroadrunner": "2.12.0.dev714",
+    "numpy": "2.5.4",
+    "python": "3.14.10",
+    "sbmlsim": "0.59.1",
+    "sbmlsim-core": "0.49.1",
+    "scipy": "1.18.1"
+  },
+  "workers": 1
+}
