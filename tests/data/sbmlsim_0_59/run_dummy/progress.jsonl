@@ -1,0 +1,6 @@
+{"time": "2026-11-30T13:38:00.145+00:00", "event": "progress", "state": "started", "kind": "dummy", "label": "units", "completed": 0, "total": 3, "depth": 0, "elapsed": 1.3208016753196716e-05, "eta": null, "uid": 1, "error": null, "resources": {"cores": 20, "workers": 1, "cpu_percent": null, "rss": 226844672, "memory_used": 19740766208, "memory_total": 67093471232}}
+{"time": "2026-11-30T13:38:00.145+00:00", "event": "dummy.unit", "index": 0}
+{"time": "2026-11-30T13:38:00.145+00:00", "event": "progress", "state": "running", "kind": "dummy", "label": "units", "completed": 1, "total": 3, "depth": 0, "elapsed": 0.014290936989709735, "eta": 0.02858477202244103, "uid": 1, "error": null, "resources": {"cores": 20, "workers": 1, "cpu_percent": null, "rss": 226844672, "memory_used": 19740766208, "memory_total": 67093471232}}
+{"time": "2026-11-30T13:38:00.145+00:00", "event": "dummy.unit", "index": 1}
+{"time": "2026-11-30T13:38:00.145+00:00", "event": "dummy.unit", "index": 2}
+{"time": "2026-11-30T13:38:00.145+00:00", "event": "progress", "state": "finished", "kind": "dummy", "label": "units", "completed": 3, "total": 3, "depth": 0, "elapsed": 0.01458371599437669, "eta": 0.0, "uid": 1, "error": null, "resources": {"cores": 20, "workers": 1, "cpu_percent": null, "rss": 226844672, "memory_used": 19740766208, "memory_total": 67093471232}}

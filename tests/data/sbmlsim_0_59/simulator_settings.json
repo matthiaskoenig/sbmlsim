@@ -1,0 +1,7 @@
+{
+  "engine": "core",
+  "absolute_tolerance": null,
+  "relative_tolerance": 1e-08,
+  "jit_optimization": "O0",
+  "integrator": {}
+}
