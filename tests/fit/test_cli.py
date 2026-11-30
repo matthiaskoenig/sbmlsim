@@ -223,7 +223,7 @@ def test_report_cli_reads_the_records_of_the_fit(
     )
     for name in ["optimization_result.json", "identifiability.json", "fisher.json"]:
         assert (results_dir / name).exists(), name
-    assert (results_dir / "plots" / "traces.svg").exists()
+    assert (results_dir / "plots" / "waterfall.svg").exists()
     assert (results_dir / "plots" / "profiles.svg").exists()
 
     html = (results_dir / "index.html").read_text(encoding="utf-8")
@@ -630,14 +630,12 @@ def test_report_from_records_of_a_fit_of_some_studies(
 def test_the_definition_names_the_engine_of_its_problem(
     definition_hctz_pk: FitDefinition,
 ) -> None:
-    """A definition with an engine creates problems which optimize on it."""
+    """A fit evaluates in the engine core: a definition of another one is refused."""
     assert definition_hctz_pk.engine is None
     assert definition_hctz_pk.problem(opid="default").engine is DEFAULT_ENGINE
-    # an engine which is not the default, so the assertion is about the
-    # definition and not about the default
-    definition = dataclasses.replace(definition_hctz_pk, engine="roadrunner")
-    assert definition.engine is Engine.ROADRUNNER
-    assert definition.problem(opid="rr").engine is Engine.ROADRUNNER
+    assert dataclasses.replace(definition_hctz_pk, engine="core").engine is Engine.CORE
+    with pytest.raises(ValueError, match="engine core, not with 'roadrunner'"):
+        dataclasses.replace(definition_hctz_pk, engine="roadrunner")
 
 
 def test_the_definition_refuses_an_unknown_engine(
@@ -648,8 +646,8 @@ def test_the_definition_refuses_an_unknown_engine(
         dataclasses.replace(definition_hctz_pk, engine="nonexistent")
 
 
-def test_the_fits_of_a_project_run_on_its_engine() -> None:
-    """A definition without an engine takes the engine of the project."""
+def test_the_fits_of_a_project_run_on_the_engine_core() -> None:
+    """A fit evaluates in the engine core, whatever engine the project simulates on."""
     from sbmlsim.project import SimulatorSettings
     from tests.project_toy import PROJECT
 
@@ -657,27 +655,18 @@ def test_the_fits_of_a_project_run_on_its_engine() -> None:
     assert base
     assert {d.problem(opid="x").engine for d in base.values()} == {DEFAULT_ENGINE}
 
-    # an engine which is not the default, so the project and not the default
-    # is what reaches the definitions
     project = PROJECT.replace(simulator=SimulatorSettings(engine="roadrunner"))
     definitions = project.load_fit_definitions()
-    assert {d.problem(opid="x").engine for d in definitions.values()} == {
-        Engine.ROADRUNNER
-    }
+    assert {d.problem(opid="x").engine for d in definitions.values()} == {Engine.CORE}
 
 
-def test_the_engine_of_a_definition_wins_over_the_one_of_the_project() -> None:
-    """The engine a definition states is kept by the project."""
-    from sbmlsim.project import SimulatorSettings
+def test_a_definition_of_another_engine_is_refused() -> None:
+    """The engine a definition states is the engine core or refused."""
     from tests.project_toy import PROJECT
 
-    stated = {
-        subset: dataclasses.replace(definition, engine=Engine.COPASI)
-        for subset, definition in PROJECT.load_fit_definitions().items()
-    }
-    project = PROJECT.replace(fits=stated, simulator=SimulatorSettings(engine="core"))
-    definitions = project.load_fit_definitions()
-    assert {d.problem(opid="x").engine for d in definitions.values()} == {Engine.COPASI}
+    for definition in PROJECT.load_fit_definitions().values():
+        with pytest.raises(ValueError, match="engine core, not with 'copasi'"):
+            dataclasses.replace(definition, engine=Engine.COPASI)
 
 
 @pytest.mark.parametrize("n_cores", [1, 2])

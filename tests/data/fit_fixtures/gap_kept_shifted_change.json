@@ -1,0 +1,568 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "gap_kept_shifted_change",
+ "description": "a group of explicit output times from a negative start, shifted by 24 h, with the reset of the urine at 1/3 h between them, a time which does not come back from the time of the plan shifted: its timecourse and the maximum and the mean of the run",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "urine_shifted",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "ke",
+     "target": "ke",
+     "external": false,
+     "versioned": false,
+     "unit": "1/hr",
+     "resolved_unit": "1/hr",
+     "lower": 0.01,
+     "upper": 1.0,
+     "start": 0.2,
+     "start_value": 0.5,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "ShiftedChangeStudy|fm_shifted_coarse",
+     "experiment": "ShiftedChangeStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "shifted_coarse",
+     "mappings": [
+      0,
+      1,
+      2
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "ke",
+       "target": "ke",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": -24,
+        "end": 24,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           -24
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           0.3333333333333333
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": 6,
+        "time_shift": 24
+       },
+       "dimensions": []
+      },
+      "observables": [
+       {
+        "type": "Formula",
+        "id": "urine_max",
+        "formula": "max(Aurine)",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_mean",
+        "formula": "mean(Aurine)",
+        "unit": null
+       }
+      ],
+      "keep": [
+       "Aurine",
+       "time",
+       "urine_max",
+       "urine_mean"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ShiftedChangeStudy.fm_shifted_coarse",
+     "experiment": "ShiftedChangeStudy",
+     "mapping": "fm_shifted_coarse",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine",
+      "unit": "mg"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine",
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       88.66040943380983,
+       98.97128033766003,
+       0.9353946603457878,
+       1.0202530872280635
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ShiftedChangeStudy.fm_shifted_coarse_max",
+     "experiment": "ShiftedChangeStudy",
+     "mapping": "fm_shifted_coarse_max",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_max",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       98.97128055249001
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ShiftedChangeStudy.fm_shifted_coarse_mean",
+     "experiment": "ShiftedChangeStudy",
+     "mapping": "fm_shifted_coarse_mean",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_mean",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       98.97128055249001
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [
+   {
+    "code": "observable",
+    "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the group 0 has a timecourse on output times it adds to the times of its simulation"
+   }
+  ],
+  "gaps_of_a_jacobian": [
+   {
+    "code": "observable",
+    "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the group 0 has a timecourse on output times it adds to the times of its simulation"
+   }
+  ],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [
+     {
+      "code": "observable",
+      "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the group 0 has a timecourse on output times it adds to the times of its simulation"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "observable",
+      "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the group 0 has a timecourse on output times it adds to the times of its simulation"
+     },
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "observable",
+     "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the group 0 has a timecourse on output times it adds to the times of its simulation"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "observable",
+     "message": "the data of the group 0 is read from observables of its experiment which need the output of its simulation: the group 0 has a timecourse on output times it adds to the times of its simulation"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": null,
+  "residual_rows": null,
+  "points": [
+   {
+    "x": [
+     0.2
+    ],
+    "residuals": [
+     -3.822384824126601,
+     1.6621299891994568e-09,
+     -0.09783500192338501,
+     -0.06634480413986577,
+     -2.1316785137059924e-07,
+     -53.83804671631043
+    ],
+    "cost": 1456.5799366459876,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      122.98870216065296
+     ],
+     [
+      23.60752182963992
+     ],
+     [
+      -18.337087353841053
+     ],
+     [
+      -22.003866246522318
+     ],
+     [
+      23.60752182963992
+     ],
+     [
+      36.9848030533344
+     ]
+    ]
+   },
+   {
+    "x": [
+     0.22000000000000003
+    ],
+    "residuals": [
+     -1.5815934924589214,
+     0.37584335365443167,
+     -0.39450610675412745,
+     -0.4168656771630431,
+     0.3758431388244503,
+     -53.15657615478466
+    ],
+    "cost": 1414.3674774136798,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      102.20657153474662
+     ],
+     [
+      14.961091237652369
+     ],
+     [
+      -11.974677611232881
+     ],
+     [
+      -13.949733813241115
+     ],
+     [
+      14.961091237652369
+     ],
+     [
+      31.4083353630096
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      84.83802460968323,
+      98.97128033932216,
+      0.8375596584224028,
+      0.9539082830881978
+     ],
+     "residuals_weighted": [
+      -3.822384824126601,
+      1.6621299891994568e-09,
+      -0.09783500192338501,
+      -0.06634480413986577
+     ],
+     "cost": 7.312299532175527
+    },
+    {
+     "prediction": [
+      98.97128033932216
+     ],
+     "residuals_weighted": [
+      -2.1316785137059924e-07
+     ],
+     "cost": 2.2720266428978944e-14
+    },
+    {
+     "prediction": [
+      45.133233836179585
+     ],
+     "residuals_weighted": [
+      -53.83804671631043
+     ],
+     "cost": 1449.267637113812
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": -24.0,
+     "end": 24.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": -24.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 0.3333333333333333,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      -24.0,
+      -16.0,
+      -8.0,
+      0.0,
+      0.3333333333333333,
+      8.0,
+      16.0,
+      24.0
+     ],
+     "time_shift": 24.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": null
+ },
+ "fits": null,
+ "analyses": null
+}

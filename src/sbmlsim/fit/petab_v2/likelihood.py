@@ -19,10 +19,10 @@ the noise formula gives its scale `s`, which are the definitions of PEtab v2:
 `log_prior` the log density of the prior of every parameter, which
 `unnorm_log_posterior` adds to the log-likelihood.
 
-The four functions take an `OptimizationProblem`, which is simulated and
-evaluated here on the engine of the problem, or the YAML file of a problem of
-PEtab, which is read, simulated and evaluated in sbmlsim-core, see
-`sbmlsim.fit.petab_v2.core`. The problem of a file is the problem PEtab
+The four functions take an `OptimizationProblem`, whose likelihood
+sbmlsim-core evaluates from the document of the problem (`_twin`), or the
+YAML file of a problem of PEtab, which is read, simulated and evaluated in
+sbmlsim-core, see `sbmlsim.fit.petab_v2.core`. The problem of a file is the problem PEtab
 defines, with what the extension `sbmlsim` says of its simulation, the one of
 `from_petab` is a problem of `sbmlsim`, which is evaluated as it is
 initialized.
@@ -34,23 +34,26 @@ The functions of arrays (`log_density`, `normalized_residuals`,
 
 from __future__ import annotations
 
+import copy
 import logging
 import os
+import weakref
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, TypeIs
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any, TypeIs
 
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
 from sbmlsim.fit.objects import NoiseDistribution, NoiseModel
-from sbmlsim.fit.options import ResidualType
+from sbmlsim.fit.options import LossFunctionType, ObjectiveType, ResidualType
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.log import some_ids
 from sbmlsim.units import UndefinedUnitError, ureg
 
 if TYPE_CHECKING:
-    from sbmlsim.fit.optimization import MappingEvaluation, OptimizationProblem
+    from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.fit.petab_v2.core import PetabEvaluation
 
 logger = logging.getLogger(__name__)
@@ -480,48 +483,92 @@ def _check_problem(problem: OptimizationProblem) -> None:
         )
 
 
-def _noise_terms(
-    problem: OptimizationProblem,
-    pset: ParameterSet,
-    evaluations: Mapping[int, MappingEvaluation] | None = None,
-) -> list[tuple[str, np.ndarray, np.ndarray, np.ndarray, NoiseDistribution]]:
-    """Simulate a problem and get the noise of its training data.
+def _twin(problem: OptimizationProblem, pset: ParameterSet) -> tuple[Any, np.ndarray]:
+    """Get the problem of sbmlsim-core of the likelihood of a problem, and a point.
+
+    The document of the problem (`OptimizationProblem.document`)
+    with the objective `likelihood` and no loss function, so its cost is the
+    negative log-likelihood of the training data under the noise models of
+    the mappings, whatever the settings of the fit: its residual, its weights
+    and its loss function do not enter. A parameter of a noise formula which
+    is no parameter of the fit takes its value from the parameter set, else
+    its nominal value. It is built once per problem of the engine
+    (`OptimizationProblem.core`) and such values, and kept.
 
     Args:
-        problem: initialized optimization problem.
-        pset: the parameters to simulate at.
-        evaluations: the evaluations of the problem at the parameters, which
-            are simulated if they are not given.
+        problem: the initialized problem.
+        pset: the parameters the likelihood is evaluated at.
 
     Returns:
-        Per fit mapping of the training data its name, the measurements, the
-        simulations, the scale of the noise and the distribution.
+        The `sbmlsim_core.fitproblem.DocumentProblem` of the likelihood and the
+        point of the parameters in the space the optimizer searches.
 
     Raises:
-        ValueError: if a simulation failed or if the noise model of a mapping
-            cannot be evaluated.
+        CoreProblemError: if sbmlsim-core refuses the likelihood, e.g. a
+            measurement which is not positive under a logarithmic noise.
     """
+    from sbmlsim.fit.core_problem import build
+    from sbmlsim.simulator.plans import jsonable
+
     pset = problem.bind_parameter_set(pset)
-    if evaluations is None:
-        evaluations = problem.evaluations(pset.x(problem.pids, problem.parameter_units))
-    terms = []
-    for k in problem.training_indices:
-        key = f"{problem.experiment_keys[k]}.{problem.mapping_keys[k]}"
-        noise = noise_model_of(problem, k)
-        measurement = np.asarray(problem.y_references[k], dtype=float)
-        simulation = evaluations[k].prediction
-        try:
-            sigma = noise_values(
-                noise,
-                size=measurement.size,
-                values=pset.values,
-                simulation=simulation,
-                selections=evaluations[k].selections,
-            )
-        except ValueError as err:
-            raise ValueError(f"'{problem.opid}', fit mapping '{key}': {err}") from err
-        terms.append((key, measurement, simulation, sigma, noise.distribution))
-    return terms
+    x = np.asarray(
+        problem.to_scale(pset.x(problem.pids, problem.parameter_units)), dtype=float
+    )
+    fitted = set(problem.pids)
+    noise = {
+        parameter.pid: float(pset.values[parameter.pid])
+        for k in problem.training_indices
+        for parameter in noise_model_of(problem, k).parameters
+        if parameter.pid in pset.values and parameter.pid not in fitted
+    }
+    key = (problem.core, tuple(sorted(noise.items())))
+    kept = _TWINS.get(problem)
+    if kept is not None and kept[0] == key:
+        return kept[1], x
+    settings = replace(
+        problem.settings_initialized,
+        objective=ObjectiveType.LIKELIHOOD,
+        loss_function=LossFunctionType.LINEAR,
+    )
+    # the document of the problem, of which the twin changes a copy
+    document = copy.deepcopy(problem.document)
+    document["settings"] = jsonable(settings.to_dict())
+    for mapping in document["mappings"]:
+        for parameter in mapping["noise"]["parameters"]:
+            if parameter["id"] in noise:
+                parameter["value"] = noise[parameter["id"]]
+    twin = build(problem, document)
+    _TWINS[problem] = (key, twin)
+    return twin, x
+
+
+#: the problem of the likelihood of a problem, kept per problem with the
+#: problem of the engine and the values of the noise it was built for, see
+#: `_twin`
+_TWINS: weakref.WeakKeyDictionary[OptimizationProblem, tuple[Any, Any]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def normalized_of_data(data: np.ndarray, distribution: NoiseDistribution) -> np.ndarray:
+    """Get the normalized residuals of the residuals of the data of a likelihood.
+
+    The inverse of the residual of the data of `likelihood_residuals`: the
+    normalized residual for the normal distributions and `sign(r) sqrt(2 |r|)`
+    of it for the Laplace distributions, with the sign of
+    `simulation - measurement`.
+
+    Args:
+        data: the residuals of the data.
+        distribution: distribution of the noise.
+
+    Returns:
+        The normalized residuals with the sign of `simulation - measurement`.
+    """
+    data = np.asarray(data, dtype=float)
+    if distribution in {NoiseDistribution.NORMAL, NoiseDistribution.LOG_NORMAL}:
+        return data
+    return np.sign(data) * np.square(data) / 2.0
 
 
 def _is_problem_file(
@@ -532,23 +579,15 @@ def _is_problem_file(
 
 
 def _evaluation_of_file(
-    problem: str | os.PathLike[str],
-    parameters: ParameterSet | None,
-    evaluations: Mapping[int, MappingEvaluation] | None = None,
+    problem: str | os.PathLike[str], parameters: ParameterSet | None
 ) -> PetabEvaluation:
     """Evaluate the problem of a file in sbmlsim-core.
 
     Raises:
-        ValueError: if evaluations are given, which are the ones of an
-            optimization problem, or if a simulation failed.
+        ValueError: if a simulation failed.
     """
     from sbmlsim.fit.petab_v2 import core
 
-    if evaluations is not None:
-        raise ValueError(
-            f"'{problem}': the evaluations of an optimization problem are no "
-            f"evaluations of a problem of PEtab, which sbmlsim-core simulates."
-        )
     evaluation = core.evaluate(problem, parameters)
     if evaluation.failures:
         raise ValueError(f"'{problem}': " + "; ".join(evaluation.failures))
@@ -558,14 +597,14 @@ def _evaluation_of_file(
 def log_likelihood(
     problem: OptimizationProblem | str | os.PathLike[str],
     parameters: ParameterSet | None = None,
-    evaluations: Mapping[int, MappingEvaluation] | None = None,
 ) -> float:
     """Get the log-likelihood of the training data of a problem.
 
-    The problem is simulated at the parameters and the log density of every
-    measurement of the training data is summed, see `log_density`. The noise
-    model of a fit mapping is `noise_model_of`. The settings of the fit, i.e.
-    the residual, the weights and the loss function, do not enter.
+    The log density of every measurement of the training data summed, see
+    `log_density`, under the noise model of its fit mapping
+    (`noise_model_of`): the negative cost of the likelihood of the problem,
+    which sbmlsim-core evaluates (`_twin`). The settings of the fit, i.e. the
+    residual, the weights and the loss function, do not enter.
 
     The YAML file of a problem of PEtab is read, simulated and evaluated in
     sbmlsim-core, see `sbmlsim.fit.petab_v2.core.evaluate`: at the nominal
@@ -579,52 +618,50 @@ def log_likelihood(
         parameters: parameters to evaluate the log-likelihood at, with the
             values of the parameters of the fit and, optionally, of parameters
             of the noise formulas. `nominal_parameters` by default.
-        evaluations: `problem.evaluations` at the parameters, of the training
-            data at least, which saves the simulation; not for a file.
 
     Returns:
         The log-likelihood.
 
     Raises:
         ValueError: if the problem is not initialized, if its residuals are
-            relative to the baseline, if a simulation failed or if the noise
-            model of a mapping cannot be evaluated.
+            relative to the baseline, if a simulation failed or if
+            sbmlsim-core refuses the likelihood.
         KeyError: if the parameters lack a parameter of the fit, or name a
             parameter a problem of PEtab does not estimate.
     """
     if _is_problem_file(problem):
-        return _evaluation_of_file(problem, parameters, evaluations).llh
+        return _evaluation_of_file(problem, parameters).llh
     _check_problem(problem)
     pset = parameters if parameters is not None else nominal_parameters(problem)
-    total = 0.0
-    for key, measurement, simulation, sigma, distribution in _noise_terms(
-        problem, pset, evaluations
-    ):
-        try:
-            density = log_density(
-                measurement, simulation, sigma, distribution=distribution
-            )
-        except ValueError as err:
-            raise ValueError(f"'{problem.opid}', fit mapping '{key}': {err}") from err
-        total += float(np.sum(density))
-    return total
+    twin, x = _twin(problem, pset)
+    from sbmlsim.fit.core_problem import core_call
+
+    cost = float(core_call(problem.opid, lambda: twin.cost(x), twin))
+    if not np.isfinite(cost):
+        mappings = [problem.mapping_keys[k] for k in problem.training_indices]
+        raise ValueError(
+            f"'{problem.opid}': the simulation of the training data {mappings} "
+            f"failed for the parameters '{pset.values}', so it has no "
+            f"log-likelihood."
+        )
+    return -cost
 
 
 def chi2(
     problem: OptimizationProblem | str | os.PathLike[str],
     parameters: ParameterSet | None = None,
-    evaluations: Mapping[int, MappingEvaluation] | None = None,
 ) -> float:
     """Get the chi2 of the training data of a problem.
 
     The sum of the squares of the `normalized_residuals` of the training
-    data, which is the `chi2` of PEtab.
+    data, which is the `chi2` of PEtab, of the residuals of the data of the
+    likelihood of the problem which sbmlsim-core evaluates (`_twin`,
+    `normalized_of_data`).
 
     Args:
         problem: initialized optimization problem, or the YAML file of a
             problem of PEtab, see `log_likelihood`.
         parameters: parameters to evaluate chi2 at, see `log_likelihood`.
-        evaluations: see `log_likelihood`.
 
     Returns:
         The chi2.
@@ -634,19 +671,23 @@ def chi2(
         KeyError: see `log_likelihood`.
     """
     if _is_problem_file(problem):
-        return _evaluation_of_file(problem, parameters, evaluations).chi2
+        return _evaluation_of_file(problem, parameters).chi2
     _check_problem(problem)
     pset = parameters if parameters is not None else nominal_parameters(problem)
+    twin, x = _twin(problem, pset)
+    from sbmlsim.fit.core_problem import core_call
+
+    evaluated = core_call(problem.opid, lambda: twin.evaluate(x), twin)
+    training = set(problem.training_indices)
     total = 0.0
-    for key, measurement, simulation, sigma, distribution in _noise_terms(
-        problem, pset, evaluations
-    ):
-        try:
-            residuals = normalized_residuals(
-                measurement, simulation, sigma, distribution=distribution
-            )
-        except ValueError as err:
-            raise ValueError(f"'{problem.opid}', fit mapping '{key}': {err}") from err
+    for evaluation in evaluated:
+        k = int(evaluation["mapping"])
+        if k not in training:
+            continue
+        residuals = normalized_of_data(
+            np.asarray(evaluation["weighted"], dtype=float),
+            noise_model_of(problem, k).distribution,
+        )
         total += float(np.sum(np.square(residuals)))
     return total
 
@@ -758,7 +799,6 @@ def log_prior(
 def unnorm_log_posterior(
     problem: OptimizationProblem | str | os.PathLike[str],
     parameters: ParameterSet | None = None,
-    evaluations: Mapping[int, MappingEvaluation] | None = None,
 ) -> float:
     """Get the unnormalized log posterior of a problem.
 
@@ -770,7 +810,6 @@ def unnorm_log_posterior(
             problem of PEtab, see `log_likelihood`.
         parameters: parameters to evaluate it at, `nominal_parameters` by
             default.
-        evaluations: see `log_likelihood`.
 
     Returns:
         The unnormalized log posterior.
@@ -780,13 +819,9 @@ def unnorm_log_posterior(
         KeyError: see `log_likelihood`.
     """
     if _is_problem_file(problem):
-        return _evaluation_of_file(
-            problem, parameters, evaluations
-        ).unnorm_log_posterior
+        return _evaluation_of_file(problem, parameters).unnorm_log_posterior
     pset = parameters if parameters is not None else nominal_parameters(problem)
-    return log_likelihood(problem, pset, evaluations) + float(
-        sum(log_prior(problem, pset).values())
-    )
+    return log_likelihood(problem, pset) + float(sum(log_prior(problem, pset).values()))
 
 
 #: the orders of the differences of the gradient
@@ -984,11 +1019,10 @@ def gradient(
     per fall back and call.
 
     A difference divides the error of a simulation by the step, so the
-    problem is initialized with `FitSettings` of tight tolerances and
-    `variable_step_size=False`: with a variable step size the data is
-    interpolated on the steps of the integrator, which differ between two
-    simulations, and the simulations of one problem differ by `1e-6` however
-    tight the tolerances are. The gradient logs a warning in this case.
+    problem is initialized with `FitSettings` of tight tolerances. A group
+    which keeps the output of its simulation reads the data on the steps of
+    the integrator, which differ between two simulations, so its simulations
+    differ by the tolerance of the integrator however small the step is.
 
     The error of the central difference of three points grows with the
     square of the step and the third derivative. The log-likelihood of a

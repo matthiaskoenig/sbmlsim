@@ -65,7 +65,7 @@ def main() -> None:
         "--runs", type=int, default=20, help="number of optimization runs"
     )
     parser.add_argument(
-        "--cores", type=int, default=1, help="workers of the parallel fit"
+        "--cores", type=int, default=1, help="threads of sbmlsim-core of the fit"
     )
     parser.add_argument("--seed", type=int, default=1234, help="seed of the fit")
     parser.add_argument(

@@ -121,6 +121,10 @@ def test_report_from_optimization_result(
 ) -> None:
     """The report of a fit shows the fitted parameters alone."""
     opt_result = _fit(op_hctz_iv, fit_settings)
+    # the runs of a record of sbmlsim 0.57, whose optimizer ran in python,
+    # carry the cost of every step, which the report draws as their traces
+    opt_result.trajectories = [[3.0, 2.0, 1.0] for _ in opt_result.fits]
+    opt_result.df_traces = OptimizationResult.process_traces(opt_result.trajectories)
     report = FitReport.from_optimization_result(
         problem=op_hctz_iv,
         opt_result=opt_result,
@@ -1052,7 +1056,6 @@ def test_the_settings_state_the_absolute_tolerance(
 # ---------------------------------------------------------------------------
 #: the figures of the report document, which LaTeX includes as PNG
 DOCUMENT_FIGURES = [
-    "traces",
     "waterfall",
     "goodness_of_fit",
     "bland_altman",
@@ -1133,7 +1136,7 @@ def test_the_report_tab_holds_the_document(report_dir: Path, fitted) -> None:
     for label in re.findall(r'<a href="#([^"]+)">', html):
         assert f'id="{label}"' in html, label
     # its figures open full size as the others do, the downloads are linked
-    assert '<figure id="fig:traces' in html
+    assert '<figure id="fig:waterfall' in html
     for name in ["report.pdf", "report.typ", "report.tex", "references.bib"]:
         assert f'href="{name}"' in html, name
 
@@ -1243,9 +1246,9 @@ def test_a_png_report_has_no_copies(tmp_path: Path, fitted) -> None:
     )
     out = report.create(output_dir=tmp_path)
     plots = sorted(path.name for path in (out / "plots").iterdir())
-    assert "traces.png" in plots
+    assert "waterfall.png" in plots
     assert not [name for name in plots if name.endswith(".svg")]
-    assert "plots/traces.png" in (out / "report.tex").read_text(encoding="utf-8")
+    assert "plots/waterfall.png" in (out / "report.tex").read_text(encoding="utf-8")
 
 
 def test_the_document_of_a_report(fitted_report) -> None:
@@ -2085,8 +2088,8 @@ def test_fit_report_imports_no_matplotlib(tmp_path: Path) -> None:
     """Building a report with every figure imports no matplotlib.
 
     The report of a fit of two runs with the profiles of its parameters and
-    the figures of the mappings: traces, waterfall, the agreement, the costs,
-    the mappings and the profiles.
+    the figures of the mappings: waterfall, the agreement, the costs, the
+    mappings and the profiles.
     """
     script = f"""
 import sys
@@ -2123,7 +2126,7 @@ report = FitReport.from_optimization_result(
 )
 out = report.create(output_dir=Path({str(tmp_path)!r}), name="report")
 plots = out / "plots"
-for name in ("traces", "waterfall", "goodness_of_fit", "cost_bar", "profiles"):
+for name in ("waterfall", "goodness_of_fit", "cost_bar", "profiles"):
     assert (plots / f"{{name}}.svg").exists(), name
 assert list(plots.glob("profile_*.svg"))
 assert len(list(plots.glob("*_fm_*.svg"))) == len(problem.mapping_keys)

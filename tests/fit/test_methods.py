@@ -3,11 +3,12 @@
 import itertools
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
+from sbmlsim.engine import DEFAULT_ENGINE
 from sbmlsim.fit import methods
 from sbmlsim.fit.derived import HookSummary
 from sbmlsim.fit.fisher import DEFAULT_STEP, FisherInformation
@@ -19,8 +20,11 @@ from sbmlsim.fit.methods import (
     methods_section,
 )
 from sbmlsim.fit.objects import MappingKind
-from sbmlsim.fit.optimization import OptimizationProblem, _optimizer_metadata
+from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
+    RUN_IN_PYTHON,
+    RUN_IN_THE_ENGINE,
+    RUN_MIXED,
     DataAtChangeType,
     FitSettings,
     LossFunctionType,
@@ -167,14 +171,7 @@ def test_text_follows_the_settings(fitted: Fitted) -> None:
     assert "seed 1234" in html
 
 
-def test_only_what_the_fit_used(
-    fitted: Fitted, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    problem, _ = fitted
-    # the variable step size is a setting of libRoadRunner, which the text
-    # names only for a problem of that engine; the problem is the one of the
-    # session, so monkeypatch puts its engine back
-    monkeypatch.setattr(problem, "engine", Engine.ROADRUNNER)
+def test_only_what_the_fit_used(fitted: Fitted) -> None:
     html = _html(_section(fitted, FitSettings()))
     assert "standard least squares problem" in html
     assert "coefficient of variation" not in html
@@ -206,7 +203,9 @@ def test_only_what_the_fit_used(
     assert "first data point" in html
     assert "weight 0" in html
     assert "natural log space" in html
-    assert "without the variable step size" in html
+    # the variable step size is a setting of libRoadRunner, which no problem
+    # of the engine core simulates with
+    assert "variable step size" not in html
     assert "1 state of its own" in html
     assert "state after the change" in html
 
@@ -330,15 +329,37 @@ def test_without_result(fitted: Fitted) -> None:
     assert "sbmlsim-core" in html
 
 
+#: the arguments a run of differential evolution of sbmlsim 0.56 records, the
+#: defaults of scipy, which polished by L-BFGS-B and updated after every trial
+SCIPY_DE_RECORD: dict[str, Any] = {
+    "strategy": "best1bin",
+    "maxiter": 1000,
+    "popsize": 15,
+    "tol": 0.01,
+    "mutation": [0.5, 1],
+    "recombination": 0.7,
+    "rng": 1,
+    "polish": True,
+    "init": "latinhypercube",
+    "atol": 0,
+    "updating": "immediate",
+}
+
+
 def test_differential_evolution(fitted: Fitted) -> None:
+    """A record of the defaults of scipy, which earlier releases wrote."""
     _, result = fitted
-    metadata = _optimizer_metadata(
-        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION, {"rng": 1}
-    )
     for fit in result.fits:
         fit.algorithm = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION.name
-        fit.optimizer_kwargs = metadata
+        fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
+    assert result.provenance is not None
+    # the runs of scipy drew from seeds of their own, which the record has
+    result.provenance = replace(
+        result.provenance, seed=1234, run_seeds=[11 + k for k in range(result.size)]
+    )
     html = _html(_section(fitted))
+    assert "a seed of every run derived from the seed 1234 of the fit" in html
+    assert "advanced by the index of the run" not in html
     assert "differential evolution" in html
     assert "best1bin" in html
     assert "trust region reflective" not in html
@@ -348,18 +369,62 @@ def test_differential_evolution(fitted: Fitted) -> None:
 
 
 def test_differential_evolution_once_per_generation(fitted: Fitted) -> None:
-    """The default of a fit, which evaluates the generations on workers."""
-    _, result = fitted
-    metadata = _optimizer_metadata(
-        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION,
-        {"rng": 1, "updating": "deferred"},
+    """The defaults of a fit of sbmlsim-core, which evaluates a generation at once."""
+    problem, result = fitted
+    metadata = problem.optimizer_metadata(
+        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION, {}
     )
     for fit in result.fits:
         fit.algorithm = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION.name
         fit.optimizer_kwargs = metadata
+    assert result.provenance is not None
+    # a run of sbmlsim-core has no seed of its own
+    result.provenance = replace(
+        result.provenance, seed=1234, run_seeds=[None] * result.size
+    )
     html = _html(_section(fitted))
+    assert "the stream of the seed 1234 of the fit advanced by the index" in html
+    assert "a seed of every run derived" not in html
     assert "updated once per generation" in html
     assert "after every trial vector" not in html
+    assert "polished with the least squares optimizer of the fit" in html
+    assert "of sbmlsim-core" in html
+
+
+@pytest.mark.parametrize(
+    "algorithm",
+    [
+        OptimizationAlgorithmType.LEAST_SQUARE,
+        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION,
+    ],
+)
+def test_the_optimizer_is_the_one_of_where_it_ran(
+    fitted: Fitted, algorithm: OptimizationAlgorithmType
+) -> None:
+    """A record of a fit whose optimizer ran in python names SciPy and not sbmlsim-core.
+
+    A report regenerated from the records of sbmlsim 0.57, whose optimizer ran in python,
+    and from a record which did not say where it ran, of sbmlsim 0.27 or earlier, names the
+    optimizer of SciPy, as the overview of its report says, and a result combined of both
+    places names the two.
+    """
+    _, result = fitted
+    for fit in result.fits:
+        fit.algorithm = algorithm.name
+        if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
+            fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
+    texts = {}
+    for place in (RUN_IN_THE_ENGINE, RUN_IN_PYTHON, None, RUN_MIXED):
+        result.optimizer_of = place
+        texts[place] = _html(_section(fitted))
+    engine = "of sbmlsim-core, the algorithm of"
+    assert engine in texts[RUN_IN_THE_ENGINE]
+    for place in (RUN_IN_PYTHON, None):
+        assert engine not in texts[place]
+        assert "sbmlsim-core" not in texts[place].split("SciPy")[0]
+        assert "some runs in python" not in texts[place]
+    assert engine not in texts[RUN_MIXED]
+    assert "some runs in python and the others in sbmlsim-core" in texts[RUN_MIXED]
 
 
 def test_identifiability(fitted: Fitted) -> None:
@@ -401,6 +466,15 @@ def test_identifiability(fitted: Fitted) -> None:
     fisher_only = _section(fitted, fisher=_fisher(problem))
     assert "methods:identifiability" in _keys(fisher_only)
     assert "profile likelihood" not in _html(fisher_only)
+    # a scan starts at the scale of its parameter and a step which rises too
+    # fast is corrected by its curvature
+    assert "starting at the scale of its parameter" in html
+    assert "reduced by the curvature its rise" in html
+    # the jacobian of the forward sensitivities takes no step
+    sensitivities = replace(_fisher(problem), step=0.0, jacobian_of="sensitivities")
+    text = _html(_section(fitted, fisher=sensitivities))
+    assert "forward sensitivities" in text and "finite differences" not in text
+    assert "finite differences" in html
 
 
 def test_an_unsupported_setting_raises(

@@ -53,7 +53,6 @@ if TYPE_CHECKING:
 
     from sbmlsim.credibility.records import FitTable
     from sbmlsim.fit.optimization import OptimizationProblem
-    from sbmlsim.fit.pool import EvaluationPool
     from sbmlsim.fit.records import ParameterCorrelation, ParameterUncertainty
     from sbmlsim.fit.report import FitReport
     from sbmlsim.project import Project
@@ -257,21 +256,15 @@ def _same_points(points: pd.DataFrame, reference: pd.DataFrame) -> bool:
 
 
 def _evaluate(
-    report: FitReport,
-    draws: FitDraws,
-    reference: pd.DataFrame,
-    workers: int = 1,
-    pool: EvaluationPool | None = None,
+    report: FitReport, draws: FitDraws, reference: pd.DataFrame
 ) -> tuple[np.ndarray, int]:
     """Evaluate a fit at its draws.
 
-    The draws are evaluated in this process when an evaluation of the
-    problem runs its simulations on the threads of its engine
-    (`sbmlsim.fit.pool.evaluates_on_threads`), else in a pool of `workers`
-    processes, or in the workers of `pool`, which holds the problem of the fit
-    by its subset, see `sbmlsim.fit.pool.map_evaluations`; a draw is a
-    function of its values alone, so the predictions are the ones of one
-    process.
+    The draws are evaluated in this process: an evaluation of the problem
+    runs its simulations on the threads of sbmlsim-core, and a worker of a
+    pool would initialize the problem again, which costs more than the draws
+    of a fit gain from processes over threads. A draw is a function of its
+    values alone, so the predictions do not depend on the threads.
 
     Returns:
         The predictions, one column per draw, and the number of failed draws.
@@ -279,37 +272,23 @@ def _evaluate(
     Raises:
         ValueError: if the points of a draw are not the reference points.
     """
-    from sbmlsim.fit.pool import chunks, evaluates_on_threads, map_evaluations
-
-    if evaluates_on_threads(report.problem):
-        # a worker would initialize the problem again, which costs more than
-        # the draws of a fit gain from the processes over the threads
-        workers, pool = 1, None
     predictions = np.full((len(reference), len(draws.values)), np.nan)
     failed = 0
-    evaluated = map_evaluations(
-        report.problem,
-        report.settings,
-        _evaluate_draws,
-        chunks(len(draws.values), workers if pool is None else pool.workers),
-        workers,
-        (draws, reference),
-        pool=pool,
-        key=draws.subset,
+    evaluated = _evaluate_draws(
+        report.problem, (draws, reference), range(len(draws.values))
     )
-    for chunk in evaluated:
-        for k, values in chunk:
-            if values is None:
-                failed += 1
-            else:
-                predictions[:, k] = values
+    for k, values in evaluated:
+        if values is None:
+            failed += 1
+        else:
+            predictions[:, k] = values
     return predictions, failed
 
 
 def _evaluate_draws(
     problem: OptimizationProblem, state: tuple[FitDraws, pd.DataFrame], task: range
 ) -> list[tuple[int, np.ndarray | None]]:
-    """Evaluate some draws of a fit, a task of `_evaluate`.
+    """Evaluate some draws of a fit, see `_evaluate`.
 
     Returns:
         The index of every draw and its predictions, `None` for a draw which
@@ -353,8 +332,6 @@ def propagate_fits(
     project: Project,
     fits: FitTable,
     settings: PropagationSettings,
-    workers: int = 1,
-    pool: EvaluationPool | None = None,
 ) -> FitPropagation:
     """Evaluate the adopted fits of a project at the draws of their parameters.
 
@@ -363,10 +340,6 @@ def propagate_fits(
         fits: the fresh evaluation of the fits with their reports, see
             `sbmlsim.credibility.records.evaluate_fits`.
         settings: the settings of the propagation.
-        workers: the processes the draws of a fit are evaluated in.
-        pool: a started pool which holds the problem of every fit by its
-            subset, whose workers evaluate the draws instead of a pool per
-            fit, see `sbmlsim.fit.pool.EvaluationPool`.
 
     Returns:
         The predictions per draw.
@@ -393,9 +366,7 @@ def propagate_fits(
         )
         rows = table.index[table["fit"] == subset]
         start = time.perf_counter()
-        values, failed[subset] = _evaluate(
-            report, draws, table.loc[rows], workers, pool
-        )
+        values, failed[subset] = _evaluate(report, draws, table.loc[rows])
         logger.info(
             "Evaluate the fit '%s' at %s draws in %.1f s",
             subset,

@@ -1,0 +1,424 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "gap_parameter_value_change",
+ "description": "a parameter of the fit which a change of the plan sets, the dose",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "dose",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "PODOSE",
+     "target": "PODOSE",
+     "external": false,
+     "versioned": false,
+     "unit": "mg",
+     "resolved_unit": "mg",
+     "lower": 10.0,
+     "upper": 1000.0,
+     "start": 0.0,
+     "start_value": 100.0,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "UrineStudy|fm_shifted",
+     "experiment": "UrineStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "shifted",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "PODOSE",
+       "target": "PODOSE",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": -24,
+        "end": 24,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           -24
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 24
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "Aurine",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "UrineStudy.fm_shifted",
+     "experiment": "UrineStudy",
+     "mapping": "fm_shifted",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine",
+      "unit": "mg"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine",
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       88.66040943380983,
+       98.97128033766003,
+       0.9353946603457878,
+       1.0202530872280635
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [
+   {
+    "code": "parameter_value",
+    "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time -24.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+   }
+  ],
+  "gaps_of_a_jacobian": [
+   {
+    "code": "parameter_value",
+    "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time -24.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+   }
+  ],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [
+     {
+      "code": "parameter_value",
+      "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time -24.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "parameter_value",
+      "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time -24.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+     },
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameter_value",
+     "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time -24.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameter_value",
+     "message": "the parameter 'PODOSE' writes 'PODOSE', which the simulation of the group 0 sets at the time -24.0 as well: a value of a request of the engine is a number, and the parameter of the condition overrides the pre-initialization of the request alone, so the value would hold the target where the fit started"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": null,
+  "residual_rows": null,
+  "points": [
+   {
+    "x": [
+     10.0
+    ],
+    "residuals": [
+     -79.79436849165155,
+     -89.07415256783986,
+     -0.8418548104715199,
+     -0.9182274771433385
+    ],
+    "cost": 7151.448879940991,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      0.8866040942572795
+     ],
+     [
+      0.9897130888173677
+     ],
+     [
+      0.009353682653475137
+     ],
+     [
+      0.010202249546849007
+     ]
+    ]
+   },
+   {
+    "x": [
+     11.0
+    ],
+    "residuals": [
+     -78.90776439739474,
+     -88.08443977600531,
+     -0.8325008814696684,
+     -0.9080249644489846
+    ],
+    "cost": 6993.410689950588,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.01,
+    "jacobian": [
+     [
+      0.8866040942590753
+     ],
+     [
+      0.9897128267696913
+     ],
+     [
+      0.00935352237408573
+     ],
+     [
+      0.010202389943445274
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      8.86604094215828,
+      9.897127769820168,
+      0.09353984987426793,
+      0.10202561008472494
+     ],
+     "residuals_weighted": [
+      -79.79436849165155,
+      -89.07415256783986,
+      -0.8418548104715199,
+      -0.9182274771433385
+     ],
+     "cost": 7151.448879940991
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": -24.0,
+     "end": 24.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": -24.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      -24.0,
+      -12.0,
+      0.0,
+      12.0,
+      24.0
+     ],
+     "time_shift": 24.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": null
+ },
+ "fits": null,
+ "analyses": null
+}

@@ -7,8 +7,8 @@ The model `lotka_volterra_neural_ode.xml` has the species `prey` and
 seconds of the Lotka-Volterra system with noise, `data.tsv`.
 
 The experiment simulates the model with the network, which the fit compiles
-into its `base_path` as `COMPILED_MODEL`: the workers of a parallel fit load
-the model from that file.
+into its `base_path` as `COMPILED_MODEL`: a problem loads the model from that
+file, also one which was pickled and initializes itself again.
 """
 
 from pathlib import Path

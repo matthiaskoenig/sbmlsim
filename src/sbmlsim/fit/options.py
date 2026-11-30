@@ -61,21 +61,58 @@ class OptimizationStrategy(StrEnum):
 
 
 class OptimizationAlgorithmType(Enum):
-    """Type of optimization.
+    """Type of optimization, run by the optimizers of sbmlsim-core.
 
-    `least square` : Least square is a local optimization method and works well in
-    combination with many start values, i.e., many repeats of the optimization problem.
-    See https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.least_squares.html
-    for more information.
+    `least square` : the trust region reflective of
+    `scipy.optimize.least_squares`, a local optimization method which works well
+    in combination with many start values, i.e., many repeats of the
+    optimization problem.
 
-    `differential evolution` : Differential evolution is a global optimization method
-    and normally is run with a limited number of repeats. See
-    https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.differential_evolution.html#scipy.optimize.differential_evolution
-    for more information.
+    `differential evolution` : the differential evolution of
+    `scipy.optimize.differential_evolution` with the least squares polish of its
+    best member, a global optimization method which is normally run with a
+    limited number of repeats.
+
+    Both take the arguments of their optimizer of scipy which sbmlsim-core runs,
+    see `sbmlsim.fit.optimization.OptimizationProblem.check_optimizer_arguments`.
     """
 
     LEAST_SQUARE = 1
     DIFFERENTIAL_EVOLUTION = 2
+
+
+class SamplingType(Enum):
+    """Type of sampling of the start values of the runs of a least squares fit.
+
+    The start values are drawn by sbmlsim-core from the streams of the seed of
+    the fit (`sbmlsim_core.fitproblem.starts`), the same on every platform: a
+    parameter with an infinite bound starts from its start value in every run, a
+    parameter which a logarithmic sampling draws is log-uniform in its bounds (a
+    lower bound which is not positive replaced by `1e-10`), every other one, and
+    a parameter on the linear scale of its own (`FitParameter.scale`), uniform.
+    The LHS options are latin hypercube sampling types. `START` does not sample:
+    every run starts from the start values of the parameters, which is what a
+    fit needs when the start values are a solution to improve, e.g. the nominal
+    values of a model or the trained network of a hybrid problem, instead of a
+    point of the bounds. The runs are identical then, so one run is enough for a
+    local optimizer.
+    """
+
+    LOGUNIFORM = 1
+    UNIFORM = 2
+    LOGUNIFORM_LHS = 3
+    UNIFORM_LHS = 4
+    START = 5
+
+    @property
+    def is_log(self) -> bool:
+        """Check if the samples are drawn in logarithmic space."""
+        return self in {SamplingType.LOGUNIFORM, SamplingType.LOGUNIFORM_LHS}
+
+    @property
+    def is_lhs(self) -> bool:
+        """Check if latin hypercube sampling is used."""
+        return self in {SamplingType.UNIFORM_LHS, SamplingType.LOGUNIFORM_LHS}
 
 
 class ResidualType(Enum):
@@ -344,7 +381,11 @@ class FitSettings:
         loss_function: loss function applied to the squared residuals.
         weighting_curves: weighting of the curves (fit mappings).
         weighting_points: weighting of the data points within a curve.
-        variable_step_size: use a variable step size in the solver.
+        variable_step_size: kept with the settings of a fit and in its
+            records, no setting of the integrator: CVODE takes variable steps
+            and the output of a simulation is the one of its plan, the steps
+            of the integrator or the times of its data, as the executor of
+            roadrunner set it from the plan in sbmlsim 0.57.
         relative_tolerance: relative tolerance of the simulator.
         absolute_tolerance: absolute tolerance of the simulator, one per kind
             of state, see `sbmlsim.model.tolerances`; a float is the same for

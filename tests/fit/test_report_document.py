@@ -98,8 +98,8 @@ def test_the_sections_of_the_results(fitted_report: Reported) -> None:
         f"tab:provenance:{fit_id}",
     ]
     figures = [b for b in _blocks(section.blocks) if isinstance(b, Figure)]
+    # a fit of the engine has no traces of its runs, and one run no waterfall
     assert [f.label for f in figures] == [
-        f"fig:traces:{fit_id}",
         f"fig:goodness_of_fit:{fit_id}",
         f"fig:bland_altman:{fit_id}",
     ]

@@ -26,7 +26,6 @@ from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS
 from sbmlsim.engine import Engine
 from sbmlsim.fit import FitParameter, FitSettings, project_fits
 from sbmlsim.fit.cli import FitDefinition, load_fit_records, problem_of_records, run_fit
-from sbmlsim.fit.fit_core import engine_problem, fit_request
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.project_fits import fixed_values
 from sbmlsim.project import Project
@@ -101,7 +100,6 @@ def test_a_fit_simulates_its_fixed_values_whatever_the_model_holds(
             size=1,
             seed=1,
             fixed_values=fixed,
-            engine_fit=False,
             max_nfev=1,
         )[name]
         for name, fixed in (("stale", None), ("held", {"Kp_hctz": KP}))
@@ -124,17 +122,16 @@ def test_a_fit_simulates_its_fixed_values_whatever_the_model_holds(
 def test_the_request_of_the_engine_carries_the_fixed_values(
     fit_settings: FitSettings, stale_model: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The fit of sbmlsim-core simulates the fixed values, not the model's."""
+    """The problem of sbmlsim-core simulates the fixed values, not the model's."""
     require_core_fit()
     rebuilt = _rebuilt(fit_settings, monkeypatch)
     held = _problem("held", fit_settings, fixed={"Kp_hctz": KP})
     held.set_simulator(Simulator(n_workers=1, engine=Engine.CORE))
     assert all(s.preinit_changes["Kp_hctz"] == KP for s in held.simulations)
-    core = engine_problem(held, fit_request(held), threads=1)
     for factor in (1.0, 1.3):
         x = held.to_scale(held.xmodel * factor)
         np.testing.assert_allclose(
-            np.asarray(core.residuals(x), dtype=float),
+            np.asarray(held.residuals(x), dtype=float),
             _residuals(rebuilt, factor),
             rtol=1e-9,
             atol=1e-12,

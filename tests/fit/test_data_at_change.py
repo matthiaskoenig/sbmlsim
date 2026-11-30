@@ -7,6 +7,7 @@ fit compares with the state before the change (`data_at_change="before"`),
 while the results of a run keep the state after it, `0`.
 """
 
+import dataclasses
 import logging
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,12 @@ from sbmlsim.fit import (
 )
 from sbmlsim.fit.objects import ObservableModel
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import DataAtChangeType, FitSettings, ParameterScaleType
+from sbmlsim.fit.options import (
+    DataAtChangeType,
+    FitSettings,
+    ObjectiveType,
+    ParameterScaleType,
+)
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.petab_v2 import EXTENSION_VERSION, to_petab
 from sbmlsim.fit.petab_v2.gaps import gaps_of_problem, measurements_at_changes
@@ -481,7 +487,6 @@ def _predictions(problem: OptimizationProblem) -> dict[str, np.ndarray]:
 def test_the_urine_at_the_reset_is_the_collected_amount(tmp_path: Path) -> None:
     """A timecourse which outputs the times of the data sees the state before."""
     problem = _problem(["fm_urine"], tmp_path)
-    assert problem._group_graphs == [None]
     prediction = _predictions(problem)["fm_urine"]
     np.testing.assert_allclose(prediction, TRUTH["urine"], rtol=1e-5)
     assert problem.cost_least_square(np.array([TRUE_KE])) == pytest.approx(
@@ -660,7 +665,6 @@ def test_a_group_with_observables_sees_the_state_before(tmp_path: Path) -> None:
     """
     problem = _problem(DENSE, tmp_path)
     assert len(problem.mapping_groups) == 1
-    assert problem._group_graphs[0] is not None
     before = _predictions(problem)
     after = _predictions(_problem(DENSE, tmp_path, DataAtChangeType.AFTER))
     for key, factor in (("fm_urine", 1.0), ("fm_twice", 2.0)):
@@ -679,7 +683,6 @@ def test_a_grid_without_the_time_of_the_change(tmp_path: Path) -> None:
     """
     problem = _problem(["fm_coarse", "fm_coarse_max"], tmp_path)
     assert 24.0 not in COARSE
-    assert 24.0 in problem.plans[0].times
     before = _predictions(problem)
     after = _predictions(
         _problem(["fm_coarse", "fm_coarse_max"], tmp_path, DataAtChangeType.AFTER)
@@ -744,7 +747,6 @@ def test_a_timecourse_over_another_selection(tmp_path: Path) -> None:
     """
     problem = _problem(["fm_urine", "fm_over"], tmp_path)
     assert len(problem.mapping_groups) == 1
-    assert problem._group_graphs[0] is not None
     predictions = _predictions(problem)
     assert predictions["fm_urine"][1] == pytest.approx(
         TRUTH["urine"][1], rel=STEPS_RTOL
@@ -764,9 +766,6 @@ def test_two_mappings_of_one_time_near_a_change(tmp_path: Path, dense: bool) -> 
     """The reset and a time closer to it than the resolution, in two mappings."""
     mappings = ["fm_urine", "fm_noisy"] + (["fm_cmax"] if dense else [])
     problem = _problem(mappings, tmp_path)
-    if not dense:
-        # both times are one output time, next to the start
-        assert len(problem.plans[0].times) == len(TIMES) + 1
     predictions = _predictions(problem)
     assert predictions["fm_noisy"][1] == predictions["fm_urine"][1]
     assert predictions["fm_noisy"][1] == pytest.approx(
@@ -920,10 +919,19 @@ def test_an_observable_model_and_a_noise_model_at_a_change(
     assert by_key["fm_model"].prediction[1] == pytest.approx(
         2 * TRUTH["urine"][1], rel=STEPS_RTOL
     )
-    noise = by_key["fm_noise"].selections
-    assert noise["Aurine"][1] == pytest.approx(TRUTH["urine"][1], rel=STEPS_RTOL)
-    assert set(noise) == {"Aurine", "PODOSE"}
-    assert by_key["fm_depot_noise"].selections["PODOSE"] == pytest.approx([100.0])
+    assert by_key["fm_noise"].prediction[1] == pytest.approx(
+        TRUTH["urine"][1], rel=STEPS_RTOL
+    )
+    assert by_key["fm_depot_noise"].prediction == pytest.approx([100.0])
+    # the noise models are columns of the simulation, read at the state before the
+    # reset as their observables are (the likelihood of the group)
+    likelihood = _problem(mappings + (["fm_cmax"] if dense else []), tmp_path)
+    likelihood.initialize(
+        dataclasses.replace(
+            likelihood.settings_initialized, objective=ObjectiveType.LIKELIHOOD
+        )
+    )
+    assert np.isfinite(likelihood.cost_least_square(x))
 
 
 def test_a_timecourse_reads_the_values_per_simulation_of_the_run(
@@ -1178,37 +1186,24 @@ def sawtooth_prediction(tmp_path: Path, task: str, trigger: str) -> np.ndarray:
         data_path=tmp_path,
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
-    assert problem._group_graphs[0] is not None
     k = problem.mapping_keys.index(f"fm_x_{task}")
     return problem.predictions(np.array([1.0]), problem.indices())[k]
 
 
 def test_a_timecourse_observable_is_simulated_at_the_data(tmp_path: Path) -> None:
-    """An observable without reductions is evaluated at the start and the data times."""
+    """An observable without reductions is the timecourse it is a formula of."""
     problem = _problem(["fm_twice", "fm_urine"], tmp_path)
-    assert problem._group_graphs == [None]
-    assert problem._group_pointwise[0] is not None
-    assert problem.plans[0].times == (0.0, *TIMES)
     predictions = _predictions(problem)
     np.testing.assert_allclose(predictions["fm_twice"], 2 * TRUTH["urine"], rtol=1e-5)
     np.testing.assert_array_equal(predictions["fm_twice"], 2 * predictions["fm_urine"])
 
 
-@pytest.mark.parametrize("mapping", ["fm_ratio", "fm_share"])
-def test_an_observable_of_the_whole_timecourse_keeps_the_output(
-    tmp_path: Path, mapping: str
-) -> None:
-    """A value per simulation or a reduction needs the output of the simulation."""
-    problem = _problem([mapping], tmp_path)
-    assert problem._group_graphs[0] is not None
-    assert problem._group_pointwise == [None]
-    assert problem._curve_plans == [None]
-
-
 def test_a_group_simulates_the_selections_of_its_mappings(tmp_path: Path) -> None:
     """The selections of a mapping are its own, not the ones of the other mappings."""
-    problem = _problem(["fm_urine", "fm_model", "fm_over"], tmp_path)
+    problem = _problem(["fm_urine", "fm_model"], tmp_path)
     selections = dict(zip(problem.mapping_keys, problem.selections, strict=True))
+    over = _problem(["fm_over"], tmp_path)
+    selections.update(zip(over.mapping_keys, over.selections, strict=True))
     assert sorted(selections["fm_urine"]) == ["Aurine", "time"]
     assert sorted(selections["fm_model"]) == ["Aurine", "time"]
     assert sorted(selections["fm_over"]) == ["Aelim", "[C]"]

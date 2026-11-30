@@ -37,7 +37,6 @@ from sbmlsim.simulator.executor_core import (
     INTEGRATOR_STEPS,
     STEADY_STATE_FLAG,
     _failed,
-    form_of,
     request_of,
 )
 from sbmlsim.simulator.plan import Assignment, Plan, PlanEvent
@@ -1484,223 +1483,13 @@ def _urine_plan(
     return model, simulation_plan(model, simulation, model_changes=False)
 
 
-def test_a_change_of_a_linear_formula_is_a_form_of_the_request() -> None:
-    """A formula at a change is a form, and the request simulates nothing to build it."""
-    model, plan = _urine_plan({10.0: "0.5 * Aurine"})
-    request = request_of(plan, model, ["time", "Aurine"], forms=True)
-    assert request["changes"][0]["forms"] == [
-        {"target": "Aurine", "constant": 0.0, "terms": [["Aurine", 0.5]]}
-    ]
-    assert request["changes"][0]["values"] == []
-    # nothing to fold: the engine is not asked for a single segment
-    segments: list[dict[str, object]] = []
-
-    def refuse(requests: list[dict[str, object]]) -> list[object]:
-        segments.extend(requests)
-        return []
-
-    folded = executor_core.requests_of(
-        [(plan, ["time", "Aurine"])], model, refuse, forms=True
-    )
-    assert segments == []
-    assert not isinstance(folded[0], Exception)
-
-
-def test_a_form_simulates_as_the_fold_it_replaces() -> None:
-    """The result of a request of forms is the result of the folded request, bitwise.
-
-    `1 + 0.5 * Aurine` is the case a real protocol hits, a single term of a
-    dyadic factor: the engine evaluates the form as `1 + 0.5 * value` and
-    `apply_changes` evaluates the formula as `1 + 0.5 * Aurine`, which is the
-    same expression tree over the same double, so the two agree bitwise. A
-    non-dyadic factor or three terms do not, see
-    `test_a_form_of_several_terms_simulates_as_the_fold`.
-    """
-    model, plan = _urine_plan({10.0: "1 + 0.5 * Aurine", 25.0: "3"}, dose=True)
-    columns = ["time", "Aurine", "Aelim", "[C]"]
-    folded = request_of(plan, model, columns)
-    formed = request_of(plan, model, columns, forms=True)
-    assert formed["changes"][1].get("forms")
-    assert not folded["changes"][1].get("forms")
-    # the fold reads the collection the dose filled, so the change is not zero
-    assert folded["changes"][1]["values"][0][1] > 1.0
-    a = model.instance().simulate(folded)
-    b = model.instance().simulate(formed)
-    assert list(a.columns) == list(b.columns)
-    assert np.array_equal(a.values, b.values)
-
-
-def test_a_form_of_the_time_simulates_as_the_fold_it_replaces() -> None:
-    """A term of the time is the constant of the form, which is the folded number.
-
-    The fold evaluates `0.5 * Aurine + time` with the time of the change, and
-    the form carries `10 + 0.5 * Aurine` at the change at 10: the same sum
-    over the same doubles, so the two requests agree bitwise (#650).
-    """
-    model, plan = _urine_plan({10.0: "0.5 * Aurine + time"}, dose=True)
-    columns = ["time", "Aurine", "Aelim", "[C]"]
-    folded = request_of(plan, model, columns)
-    formed = request_of(plan, model, columns, forms=True)
-
-    assert formed["changes"][1]["forms"] == [
-        {"target": "Aurine", "constant": 10.0, "terms": [["Aurine", 0.5]]}
-    ]
-    assert not folded["changes"][1].get("forms")
-    # the fold reads the collection the dose filled, so the change is not the
-    # time alone
-    assert folded["changes"][1]["values"][0][1] > 10.0
-
-    a = model.instance().simulate(folded)
-    b = model.instance().simulate(formed)
-    assert list(a.columns) == list(b.columns)
-    assert np.array_equal(a.values, b.values)
-
-
-def test_one_formula_at_many_times_is_one_entry_of_the_cache_of_the_forms() -> None:
-    """The time is no part of the key of `_form_terms` (#650).
-
-    A protocol carries one formula at every one of its doses, and the forms of
-    a plan are read three times each, so the time belongs outside the cached
-    call: it is folded into the constant by `form_of` instead.
-    """
-    from sbmlsim.simulator.executor_core import _form_terms
-
-    model, _ = _urine_plan({})
-    assignment = Assignment(
-        "Aurine", TargetKind.SPECIES_AMOUNT, formula="0.5 * Aurine + 2 * time"
-    )
-    _form_terms.cache_clear()
-
-    forms = [form_of(assignment, model, t) for t in range(8)]
-    assert all(form is not None for form in forms)
-    constants = [form["constant"] for form in forms if form is not None]
-
-    assert constants == [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]
-    assert _form_terms.cache_info().misses == 1
-    assert _form_terms.cache_info().hits == 7
-
-
-def test_a_change_of_a_concentration_formula_is_a_form_of_the_request() -> None:
-    """A formula which reads the concentration of a species is a form (#630).
-
-    `linear_form` parsed the formula as it is written, and the parser of the
-    math of PEtab does not read the brackets of a concentration: `[C] + 1`
-    raised, every caller took it for a formula which is no form and folded it
-    into the number of the point the request was built at. It is escaped for
-    the parser now as `compile_formula` escapes it, so the engine evaluates it
-    from its own state at the change, and the four cases of the PEtab v2 test
-    suite which set a concentration this way are fits of the engine again.
-    """
-    model = load_model(sbml_pk(urine=True), Engine.CORE)
-    assert isinstance(model, CoreSBMLModel)
-    simulation = Simulation(
-        end=40,
-        changes=[
-            Change(0.0, {"PODOSE": Q(100, "mg")}),
-            Change(10.0, {"[C]": "[C] + 1"}),
-        ],
-        times=np.linspace(0, 40, 41).tolist(),
-    )
-    plan = simulation_plan(model, simulation, model_changes=False)
-    columns = ["time", "Aurine", "[C]"]
-
-    formed = request_of(plan, model, columns, forms=True)
-    assert formed["changes"][1]["forms"] == [
-        {"target": "[C]", "constant": 1.0, "terms": [["[C]", 1.0]]}
-    ]
-    assert formed["changes"][1]["values"] == []
-
-    # the form is the fold at the point the request was built at
-    folded = request_of(plan, model, columns)
-    assert not folded["changes"][1].get("forms")
-    a = model.instance().simulate(folded)
-    b = model.instance().simulate(formed)
-    assert list(a.columns) == list(b.columns)
-    assert np.array_equal(a.values, b.values)
-
-
-def test_a_plan_of_a_formula_which_is_no_form_folds_everything() -> None:
-    """A form and a fold never meet in one request."""
-    model, plan = _urine_plan({10.0: "0.5 * Aurine", 20.0: "Aurine * Aurine"})
-    request = request_of(plan, model, ["time", "Aurine"], forms=True)
-    assert all(not change.get("forms") for change in request["changes"])
-    assert all(change["values"] for change in request["changes"])
-
-
-def test_a_form_reads_a_concentration_with_its_factor() -> None:
-    """A term of a form may be a concentration, the target an amount (#630).
-
-    The parser of PEtab math reads no `[S]`, so `2 * [C] + 1` raised out of
-    `linear_form` and every caller folded it; `linear_form` escapes the
-    selections of roadrunner for the parser now. The target of a form must be
-    settable and a term need only be readable, so the amount `Aurine` is set
-    from the concentration of another species.
-    """
-    model, plan = _urine_plan({10.0: "2 * [C] + 1"})
-    request = request_of(plan, model, ["time", "Aurine"], forms=True)
-    assert request["changes"][0]["forms"] == [
-        {"target": "Aurine", "constant": 1.0, "terms": [["[C]", 2.0]]}
-    ]
-    assert request["changes"][0]["values"] == []
-
-
-def test_a_form_of_no_symbol_is_the_number_of_the_formula() -> None:
-    """A formula of numbers alone is a form of no terms, which the engine takes."""
-    model, _ = _urine_plan({})
-    assignment = Assignment("Aurine", TargetKind.SPECIES_AMOUNT, formula="2 + 3")
-
-    assert form_of(assignment, model, 0.0) == {
-        "target": "Aurine",
-        "constant": 5.0,
-        "terms": [],
-    }
-
-
-def test_a_term_of_the_time_folds_into_the_constant_of_a_form() -> None:
-    """The time at a change is known where the request is built (#650).
-
-    `time` is no term of a form, which the engine evaluates from its own
-    state: it is the time of the change, so its factor is the constant of the
-    form at that time and the formula keeps the plan in the engine.
-    """
-    model, _ = _urine_plan({})
-    assignment = Assignment("Aurine", TargetKind.SPECIES_AMOUNT, formula="2 * time")
-
-    assert form_of(assignment, model, 3.0) == {
-        "target": "Aurine",
-        "constant": 6.0,
-        "terms": [],
-    }
-    assert form_of(assignment, model, 5.0) == {
-        "target": "Aurine",
-        "constant": 10.0,
-        "terms": [],
-    }
-
-
-def test_a_form_of_the_time_and_of_an_entity_carries_both() -> None:
-    """The time is the constant and the entity the term of one form."""
-    model, _ = _urine_plan({})
-    assignment = Assignment(
-        "Aurine", TargetKind.SPECIES_AMOUNT, formula="0.5 * Aurine + time + 1"
-    )
-
-    assert form_of(assignment, model, 4.0) == {
-        "target": "Aurine",
-        "constant": 5.0,
-        "terms": [["Aurine", 0.5]],
-    }
-
-
 def test_a_formula_of_an_entity_named_time_reads_the_clock_of_the_change() -> None:
     """`time` of a formula is the clock of the change, not an entity of that name.
 
     A model may declare an entity named `time` (case 01820), and
     `apply_changes` of `sbmlsim.simulator.changes` reads `time` of a formula
     as the time of the change whatever the model: `2 * time` at the time 2 is
-    4, where a form over that entity would read its value, 10. So the form
-    carries it as the constant 4 and no term, as the docstring of `form_of`,
-    `docs/fitting.md` and `CLAUDE.md` say.
+    4, where the value of that entity is 10, so the fold is 4.
     """
     source = sbml(ENTITY_TIME).replace('id="tt"', 'id="time"')
     model = load_model(source, Engine.CORE)
@@ -1709,75 +1498,15 @@ def test_a_formula_of_an_entity_named_time_reads_the_clock_of_the_change() -> No
         end=4, times=[0.0, 2.0, 4.0], changes=[Change(2, {"A": "2 * time"})]
     )
     plan = simulation_plan(model, simulation, model_changes=False)
-    assignment = plan.events[0].assignments[0]
 
-    assert form_of(assignment, model, 2.0) == {
-        "target": "A",
-        "constant": 4.0,
-        "terms": [],
-    }
-
-    request = request_of(plan, model, ["time", "A"], forms=True)
+    request = request_of(plan, model, ["time", "A"])
 
     # twice the time of the change, not twice the value 10 of the entity
-    assert request["changes"][0]["forms"] == [
-        {"target": "A", "constant": 4.0, "terms": []}
-    ]
-    assert request["changes"][0]["values"] == []
+    assert request["changes"][0]["values"] == [["A", 4.0]]
 
 
-@pytest.mark.parametrize(
-    "formula",
-    ["Aurine / 90 + Aelim * 3", "Aelim + Aurine + Aelim", "Aurine / 90"],
-    ids=["many terms with a division", "a repeated id", "a division"],
-)
-def test_a_form_of_several_terms_simulates_as_the_fold(formula: str) -> None:
-    """Forms with several terms, a repeated id and a division match the fold.
-
-    Not bitwise: the two evaluate different expression trees over the same
-    doubles, so a unit in the last place is expected and the agreement is
-    relative. `linear_form` reads `x / 90` as the factor `fl(1/90)`, so the
-    engine computes `fl(fl(1/90) * x)` where the fold computes `fl(x / 90)`,
-    which differ by one unit in the last place for about a quarter of the
-    doubles, and the terms of a sum of three are reassociated the same way,
-    see the known differences of `sbmlsim.simulator.executor_core`.
-    """
-    model, plan = _urine_plan({10.0: formula}, dose=True)
-    columns = ["time", "Aurine", "Aelim"]
-    folded = request_of(plan, model, columns)
-    formed = request_of(plan, model, columns, forms=True)
-    assert formed["changes"][1].get("forms")
-    # the fold reads the collection the dose filled, so the change is not zero
-    assert folded["changes"][1]["values"][0][1] > 0.1
-    a = model.instance().simulate(folded)
-    b = model.instance().simulate(formed)
-    np.testing.assert_allclose(b.values, a.values, rtol=1e-12, atol=1e-14)
-
-
-def test_the_form_of_a_formula_is_read_once_for_a_protocol_of_many_changes() -> None:
-    """Reading a linear form with sympy is cached by the formula and its entities.
-
-    `is_formed` and `_change_of` both ask for the form of every formula of a
-    plan and the gap of a fit asks a third time, while a protocol carries one
-    formula at every one of its doses: at 0.6 ms per call of `linear_form` a
-    protocol of 97 doses spent 0.14 s on one formula, which is the path the
-    forms exist to make fast.
-    """
-    model, plan = _urine_plan(
-        {float(t): "0.5 * Aurine" for t in range(1, 40)}, dose=True
-    )
-    executor_core._form_terms.cache_clear()
-
-    request = request_of(plan, model, ["time", "Aurine"], forms=True)
-
-    assert all(change.get("forms") for change in request["changes"][1:])
-    info = executor_core._form_terms.cache_info()
-    assert info.misses == 1
-    assert info.hits > len(request["changes"])
-
-
-def test_a_formula_of_a_reaction_is_no_form_and_folds() -> None:
-    """A reaction is no entity the engine reads as a term, so such a formula folds."""
+def test_a_formula_of_a_reaction_folds() -> None:
+    """A formula of a reaction is folded into the number of the change."""
     model, plan = _urine_plan({10.0: "0.5 * Aurine"})
     event = PlanEvent(
         10.0,
@@ -1785,6 +1514,6 @@ def test_a_formula_of_a_reaction_is_no_form_and_folds() -> None:
     )
     # the compiler of the plans refuses a reaction, so the plan is built by hand
     plan = replace(plan, events=(event,))
-    request = request_of(plan, model, ["time", "Aurine"], forms=True)
+    request = request_of(plan, model, ["time", "Aurine"])
     assert "forms" not in request["changes"][0]
     assert request["changes"][0]["values"]

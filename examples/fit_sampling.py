@@ -1,15 +1,19 @@
 """Example showing the sampling of parameter start values for a fit.
 
-The sampling types of `sbmlsim.fit.sampling` are compared on three parameters with
-logarithmic bounds; `START` does not sample and shows the one point every run starts
-from. The figure is written to `fit_sampling.svg` in the working directory.
+The sampling types of `sbmlsim.fit.options.SamplingType` are compared on the three
+parameters of the PK fit of the HCTZ example, whose bounds span decades; `START`
+does not sample and shows the one point every run starts from. The start values
+are the ones sbmlsim-core draws for the runs of a fit of the seed
+(`OptimizationProblem.start_values`). The figure is written to `fit_sampling.svg`
+in the working directory.
 """
 
 import pandas as pd
 
+from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS
 from sbmlsim.console import console
 from sbmlsim.fit import FitParameter
-from sbmlsim.fit.sampling import SamplingType, create_samples
+from sbmlsim.fit.options import SamplingType
 from sbmlsim.plot import Chart, ChartAxis
 
 PAD = 1.4  # factor between a bound and the edge of a panel, so no marker is cut
@@ -61,35 +65,15 @@ def plot_samples(
 
 def run_sampling_example() -> None:
     """Create and plot samples for all sampling types."""
-    parameters: list[FitParameter] = [
-        FitParameter(
-            pid="p1",
-            start_value=100.0,
-            lower_bound=10,
-            upper_bound=1e4,
-            unit="dimensionless",
-        ),
-        FitParameter(
-            pid="p2",
-            start_value=10.0,
-            lower_bound=1,
-            upper_bound=1e3,
-            unit="dimensionless",
-        ),
-        FitParameter(
-            pid="p3",
-            start_value=10.0,
-            lower_bound=1,
-            upper_bound=1e3,
-            unit="dimensionless",
-        ),
-    ]
+    definition = FIT_DEFINITIONS["PK"]
+    problem = definition.problem(opid="fit_sampling")
+    problem.initialize(definition.settings)
+    parameters: list[FitParameter] = problem.parameters
     samples: dict[str, pd.DataFrame] = {}
     for sampling in SamplingType:
         console.rule(title=sampling.name, align="left", style="white")
-        df = create_samples(
-            parameters=parameters, size=10, sampling=sampling, seed=1234
-        )
+        starts = problem.start_values(size=10, sampling=sampling, seed=1234)
+        df = pd.DataFrame(starts, columns=pd.Index(problem.pids))
         console.print(df)
         samples[sampling.name] = df
 

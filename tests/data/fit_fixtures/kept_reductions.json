@@ -1,0 +1,1970 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "kept_reductions",
+ "description": "a group which keeps its output: PK parameters and formulas of max, min, mean and at",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "observables",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "ke",
+     "target": "ke",
+     "external": false,
+     "versioned": false,
+     "unit": "1/hr",
+     "resolved_unit": "1/hr",
+     "lower": 0.01,
+     "upper": 1.0,
+     "start": 0.2,
+     "start_value": 0.5,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "ReductionStudy|fm_urine",
+     "experiment": "ReductionStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "collected",
+     "mappings": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "ke",
+       "target": "ke",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           24
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [
+       {
+        "type": "PK",
+        "id": "pk",
+        "selection": "[C]",
+        "dose": "PODOSE",
+        "route": "oral",
+        "options": null,
+        "parameters": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_max",
+        "formula": "max(Aurine)",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_min",
+        "formula": "min(Aurine)",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_mean",
+        "formula": "mean(Aurine)",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_at",
+        "formula": "at(Aurine, 30)",
+        "unit": null
+       },
+       {
+        "type": "Formula",
+        "id": "urine_max_g",
+        "formula": "max(Aurine)",
+        "unit": "g"
+       },
+       {
+        "type": "Formula",
+        "id": "twice_max",
+        "formula": "max(2 * Aurine)",
+        "unit": null
+       }
+      ],
+      "keep": [
+       "Aurine",
+       "time",
+       "pk.cmax",
+       "pk.auc_last",
+       "urine_max",
+       "urine_min",
+       "urine_mean",
+       "urine_at",
+       "urine_max_g",
+       "twice_max"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ReductionStudy.fm_urine",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_urine",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine",
+      "unit": "mg"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine",
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       88.66040943380983,
+       98.97128033766003,
+       0.9353946603457878,
+       1.0202530872280635
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_cmax",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_cmax",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "pk.cmax",
+      "unit": "milligram / liter"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       6.686893288556521
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_auc",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_auc",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "pk.auc_last",
+      "unit": "hour * milligram / liter"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       49.99022290366671
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_urine_max",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_urine_max",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_max",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       98.97128055249001
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_min",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_min",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_min",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       9.897128055249002,
+       19.794256110498004
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_mean",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_mean",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_mean",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       59.382768331494006,
+       49.48564027624501
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_at",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_at",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_at",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       79.17702444199202,
+       89.07415249724102
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_grams_max",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_grams_max",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "urine_max_g",
+      "unit": "gram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       0.09897128055249002,
+       0.10886840860773903
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "ReductionStudy.fm_twice_max",
+     "experiment": "ReductionStudy",
+     "mapping": "fm_twice_max",
+     "group": 0,
+     "kind": "training",
+     "observation": "scalar",
+     "x": null,
+     "y": {
+      "id": "twice_max",
+      "unit": "milligram"
+     },
+     "source": "observable",
+     "observable_model": null,
+     "selections": [],
+     "data": {
+      "x": null,
+      "y": [
+       197.94256110498003,
+       188.04543304973103
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "ke",
+     "start": 0.2,
+     "lower": 0.01,
+     "upper": 1.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "ReductionStudy|collected|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 48.0,
+      "output": "integrator_steps",
+      "preinit": [
+       [
+        "ke",
+        0.2
+       ]
+      ],
+      "changes": [
+       {
+        "time": 0.0,
+        "values": [
+         [
+          "PODOSE",
+          100.0
+         ]
+        ]
+       },
+       {
+        "time": 24.0,
+        "values": [
+         [
+          "Aurine",
+          0.0
+         ]
+        ]
+       }
+      ],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Aurine",
+       "[C]",
+       "sbmlsim_observable__g0__twice_max__reduced"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_urine",
+     "condition": "ReductionStudy|collected|0",
+     "column": "Aurine",
+     "values": [
+      88.66040943380983,
+      98.97128033766003,
+      0.9353946603457878,
+      1.0202530872280635
+     ],
+     "reduction": {
+      "kind": "at",
+      "time_shift": 0.0,
+      "tolerance": 4.8000000000000006e-08,
+      "changes": [
+       24.0
+      ],
+      "before": [
+       false,
+       true,
+       false,
+       false
+      ]
+     },
+     "times": [
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_cmax",
+     "condition": "ReductionStudy|collected|0",
+     "column": "[C]",
+     "values": [
+      6.686893288556521
+     ],
+     "reduction": {
+      "kind": "pk",
+      "parameter": "cmax",
+      "time_shift": 0.0,
+      "changes": [
+       24.0
+      ],
+      "batch": {
+       "sample_dims": [
+        "_sim"
+       ],
+       "sample_shape": [
+        1
+       ],
+       "n_time": 128,
+       "times": [
+        0.0,
+        0.5,
+        1.0,
+        1.5,
+        2.0,
+        2.5,
+        3.0,
+        3.5,
+        4.0,
+        4.5,
+        5.0,
+        5.5,
+        6.0,
+        6.5,
+        7.0,
+        7.5,
+        8.0,
+        8.5,
+        9.0,
+        9.5,
+        10.0,
+        10.5,
+        11.0,
+        11.5,
+        12.0,
+        12.5,
+        13.0,
+        13.5,
+        14.0,
+        14.5,
+        15.0,
+        15.5,
+        16.0,
+        16.5,
+        17.0,
+        17.5,
+        18.0,
+        18.5,
+        19.0,
+        19.5,
+        20.0,
+        20.5,
+        21.0,
+        21.5,
+        22.0,
+        22.5,
+        23.0,
+        23.5,
+        24.0,
+        24.5,
+        25.0,
+        25.5,
+        26.0,
+        26.5,
+        27.0,
+        27.5,
+        28.0,
+        28.5,
+        29.0,
+        29.5,
+        30.0,
+        30.5,
+        31.0,
+        31.5,
+        32.0,
+        32.5,
+        33.0,
+        33.5,
+        34.0,
+        34.5,
+        35.0,
+        35.5,
+        36.0,
+        36.5,
+        37.0,
+        37.5,
+        38.0,
+        38.5,
+        39.0,
+        39.5,
+        40.0,
+        40.5,
+        41.0,
+        41.5,
+        42.0,
+        42.5,
+        43.0,
+        43.5,
+        44.0,
+        44.5,
+        45.0,
+        45.5,
+        46.0,
+        46.5,
+        47.0,
+        47.5,
+        48.0,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "values": [
+        0.0,
+        0.20351310405553402,
+        0.3330646058580221,
+        0.41092134189996254,
+        0.4529341724580625,
+        0.4703650273628819,
+        0.4711953764760207,
+        0.461063177905642,
+        0.4439336678097905,
+        0.42257948437315074,
+        0.39892421515982585,
+        0.37428812113834,
+        0.34956380228270817,
+        0.32534169636980126,
+        0.3019996613631025,
+        0.2797668498611046,
+        0.2587691881218953,
+        0.23906169729918397,
+        0.22065140797176347,
+        0.2035135540341749,
+        0.18760296903622206,
+        0.1728620614848906,
+        0.15922635409982652,
+        0.14662829158132407,
+        0.13499982060871019,
+        0.1242741019677035,
+        0.11438661173672691,
+        0.10527581475777766,
+        0.09688354087574522,
+        0.08915515670318555,
+        0.08203959869413631,
+        0.07548931403760112,
+        0.0694601421216586,
+        0.06391115950591733,
+        0.058804504350873865,
+        0.054105191283718934,
+        0.049780924155510616,
+        0.04580191165209152,
+        0.04214068896547123,
+        0.03877194750231503,
+        0.0356723737504601,
+        0.03282049783485101,
+        0.030196551893599398,
+        0.027782338137761382,
+        0.025561106285428046,
+        0.023517439953688605,
+        0.021637151530902482,
+        0.019907185022245588,
+        0.018315526353559458,
+        0.016851120624971284,
+        0.015503795821524134,
+        0.014264192509622067,
+        0.013123699072990975,
+        0.012074392068383918,
+        0.011108981308262562,
+        0.010220759304388977,
+        0.009403554732162889,
+        0.008651689600324197,
+        0.007959939834127376,
+        0.007323499002193805,
+        0.006737944937931844,
+        0.00619920902569589,
+        0.0057035479397758515,
+        0.005247517640925342,
+        0.004827949450517246,
+        0.0044419280366326626,
+        0.004086771159517257,
+        0.003760011035951388,
+        0.0034593771932486944,
+        0.0031827806938908706,
+        0.0029282996212886083,
+        0.0026941657258919803,
+        0.002478752138915013,
+        0.00228056206834214,
+        0.0020982183986987175,
+        0.0019304541223397653,
+        0.0017761035357832325,
+        0.0016340941399259447,
+        0.0015034391878684834,
+        0.0013832308285730108,
+        0.0012726337987167152,
+        0.0011708796189116456,
+        0.001077261253965479,
+        0.0009911282000815997,
+        0.0009118819648630763,
+        0.0008389719087142034,
+        0.0007718914187442337,
+        0.0007101743885881825,
+        0.000653391979685119,
+        0.0006011496415099828,
+        0.0005530843700542574,
+        0.0005088621855062413,
+        0.00046817581160473365,
+        0.00043074254054126275,
+        0.00039630226857523965,
+        0.00036461568871259926,
+        0.00033546262788984767,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "sd": null,
+       "se": null,
+       "n": null,
+       "nominal_time": null,
+       "lloq": null,
+       "max_doses": 1,
+       "dose_amount": [
+        100.0
+       ],
+       "dose_time": [
+        0.0
+       ],
+       "dose_duration": [
+        null
+       ],
+       "time_unit": "hr",
+       "unit": "mg/litre",
+       "dose_unit": "mg",
+       "substance": "substance",
+       "substances": null,
+       "route": "oral",
+       "routes": null,
+       "tissue": null,
+       "coords": [],
+       "contract": "batch/1"
+      },
+      "options": {
+       "kind": "concentration",
+       "auc_method": "linear_log",
+       "terminal": {
+        "method": "best_fit",
+        "min_points": 3,
+        "exclude_cmax": true,
+        "n_points": null,
+        "points": null,
+        "min_adj_r2": null,
+        "tie_tolerance": 0.0001,
+        "relative_warning": 1e-08,
+        "keep_candidates": false,
+        "windows": null
+       },
+       "lloq": null,
+       "lloq_relative": null,
+       "blq": "nan",
+       "c0_method": "log_back_extrapolation",
+       "extrapolation_warning": 0.2,
+       "acceptance": {
+        "r2_adj_min": null,
+        "extrapolation_max": null,
+        "span_min": null,
+        "n_points_min": null,
+        "exclude": false
+       },
+       "partial_aucs": {},
+       "tau": null,
+       "tau_tolerance": 0.1,
+       "intervals": true,
+       "units": {},
+       "effect_threshold": null,
+       "n_workers": null,
+       "chunk_rows": 5000,
+       "uncertainty": null,
+       "n_boot": 1000,
+       "seed": null,
+       "ci_level": 0.95,
+       "bootstrap_spread": "se",
+       "bootstrap_distribution": "normal",
+       "delta_step": 0.01
+      }
+     },
+     "noise": [
+      1.0
+     ]
+    },
+    {
+     "id": "fm_auc",
+     "condition": "ReductionStudy|collected|0",
+     "column": "[C]",
+     "values": [
+      49.99022290366671
+     ],
+     "reduction": {
+      "kind": "pk",
+      "parameter": "auc_last",
+      "time_shift": 0.0,
+      "changes": [
+       24.0
+      ],
+      "batch": {
+       "sample_dims": [
+        "_sim"
+       ],
+       "sample_shape": [
+        1
+       ],
+       "n_time": 128,
+       "times": [
+        0.0,
+        0.5,
+        1.0,
+        1.5,
+        2.0,
+        2.5,
+        3.0,
+        3.5,
+        4.0,
+        4.5,
+        5.0,
+        5.5,
+        6.0,
+        6.5,
+        7.0,
+        7.5,
+        8.0,
+        8.5,
+        9.0,
+        9.5,
+        10.0,
+        10.5,
+        11.0,
+        11.5,
+        12.0,
+        12.5,
+        13.0,
+        13.5,
+        14.0,
+        14.5,
+        15.0,
+        15.5,
+        16.0,
+        16.5,
+        17.0,
+        17.5,
+        18.0,
+        18.5,
+        19.0,
+        19.5,
+        20.0,
+        20.5,
+        21.0,
+        21.5,
+        22.0,
+        22.5,
+        23.0,
+        23.5,
+        24.0,
+        24.5,
+        25.0,
+        25.5,
+        26.0,
+        26.5,
+        27.0,
+        27.5,
+        28.0,
+        28.5,
+        29.0,
+        29.5,
+        30.0,
+        30.5,
+        31.0,
+        31.5,
+        32.0,
+        32.5,
+        33.0,
+        33.5,
+        34.0,
+        34.5,
+        35.0,
+        35.5,
+        36.0,
+        36.5,
+        37.0,
+        37.5,
+        38.0,
+        38.5,
+        39.0,
+        39.5,
+        40.0,
+        40.5,
+        41.0,
+        41.5,
+        42.0,
+        42.5,
+        43.0,
+        43.5,
+        44.0,
+        44.5,
+        45.0,
+        45.5,
+        46.0,
+        46.5,
+        47.0,
+        47.5,
+        48.0,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "values": [
+        0.0,
+        0.20351310405553402,
+        0.3330646058580221,
+        0.41092134189996254,
+        0.4529341724580625,
+        0.4703650273628819,
+        0.4711953764760207,
+        0.461063177905642,
+        0.4439336678097905,
+        0.42257948437315074,
+        0.39892421515982585,
+        0.37428812113834,
+        0.34956380228270817,
+        0.32534169636980126,
+        0.3019996613631025,
+        0.2797668498611046,
+        0.2587691881218953,
+        0.23906169729918397,
+        0.22065140797176347,
+        0.2035135540341749,
+        0.18760296903622206,
+        0.1728620614848906,
+        0.15922635409982652,
+        0.14662829158132407,
+        0.13499982060871019,
+        0.1242741019677035,
+        0.11438661173672691,
+        0.10527581475777766,
+        0.09688354087574522,
+        0.08915515670318555,
+        0.08203959869413631,
+        0.07548931403760112,
+        0.0694601421216586,
+        0.06391115950591733,
+        0.058804504350873865,
+        0.054105191283718934,
+        0.049780924155510616,
+        0.04580191165209152,
+        0.04214068896547123,
+        0.03877194750231503,
+        0.0356723737504601,
+        0.03282049783485101,
+        0.030196551893599398,
+        0.027782338137761382,
+        0.025561106285428046,
+        0.023517439953688605,
+        0.021637151530902482,
+        0.019907185022245588,
+        0.018315526353559458,
+        0.016851120624971284,
+        0.015503795821524134,
+        0.014264192509622067,
+        0.013123699072990975,
+        0.012074392068383918,
+        0.011108981308262562,
+        0.010220759304388977,
+        0.009403554732162889,
+        0.008651689600324197,
+        0.007959939834127376,
+        0.007323499002193805,
+        0.006737944937931844,
+        0.00619920902569589,
+        0.0057035479397758515,
+        0.005247517640925342,
+        0.004827949450517246,
+        0.0044419280366326626,
+        0.004086771159517257,
+        0.003760011035951388,
+        0.0034593771932486944,
+        0.0031827806938908706,
+        0.0029282996212886083,
+        0.0026941657258919803,
+        0.002478752138915013,
+        0.00228056206834214,
+        0.0020982183986987175,
+        0.0019304541223397653,
+        0.0017761035357832325,
+        0.0016340941399259447,
+        0.0015034391878684834,
+        0.0013832308285730108,
+        0.0012726337987167152,
+        0.0011708796189116456,
+        0.001077261253965479,
+        0.0009911282000815997,
+        0.0009118819648630763,
+        0.0008389719087142034,
+        0.0007718914187442337,
+        0.0007101743885881825,
+        0.000653391979685119,
+        0.0006011496415099828,
+        0.0005530843700542574,
+        0.0005088621855062413,
+        0.00046817581160473365,
+        0.00043074254054126275,
+        0.00039630226857523965,
+        0.00036461568871259926,
+        0.00033546262788984767,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+       ],
+       "sd": null,
+       "se": null,
+       "n": null,
+       "nominal_time": null,
+       "lloq": null,
+       "max_doses": 1,
+       "dose_amount": [
+        100.0
+       ],
+       "dose_time": [
+        0.0
+       ],
+       "dose_duration": [
+        null
+       ],
+       "time_unit": "hr",
+       "unit": "mg/litre",
+       "dose_unit": "mg",
+       "substance": "substance",
+       "substances": null,
+       "route": "oral",
+       "routes": null,
+       "tissue": null,
+       "coords": [],
+       "contract": "batch/1"
+      },
+      "options": {
+       "kind": "concentration",
+       "auc_method": "linear_log",
+       "terminal": {
+        "method": "best_fit",
+        "min_points": 3,
+        "exclude_cmax": true,
+        "n_points": null,
+        "points": null,
+        "min_adj_r2": null,
+        "tie_tolerance": 0.0001,
+        "relative_warning": 1e-08,
+        "keep_candidates": false,
+        "windows": null
+       },
+       "lloq": null,
+       "lloq_relative": null,
+       "blq": "nan",
+       "c0_method": "log_back_extrapolation",
+       "extrapolation_warning": 0.2,
+       "acceptance": {
+        "r2_adj_min": null,
+        "extrapolation_max": null,
+        "span_min": null,
+        "n_points_min": null,
+        "exclude": false
+       },
+       "partial_aucs": {},
+       "tau": null,
+       "tau_tolerance": 0.1,
+       "intervals": true,
+       "units": {},
+       "effect_threshold": null,
+       "n_workers": null,
+       "chunk_rows": 5000,
+       "uncertainty": null,
+       "n_boot": 1000,
+       "seed": null,
+       "ci_level": 0.95,
+       "bootstrap_spread": "se",
+       "bootstrap_distribution": "normal",
+       "delta_step": 0.01
+      }
+     },
+     "noise": [
+      1.0
+     ]
+    },
+    {
+     "id": "fm_urine_max",
+     "condition": "ReductionStudy|collected|0",
+     "column": "Aurine",
+     "values": [
+      98.97128055249001
+     ],
+     "reduction": {
+      "kind": "max",
+      "factor": 1.0
+     },
+     "noise": [
+      1.0
+     ]
+    },
+    {
+     "id": "fm_min",
+     "condition": "ReductionStudy|collected|0",
+     "column": "Aurine",
+     "values": [
+      9.897128055249002,
+      19.794256110498004
+     ],
+     "reduction": {
+      "kind": "min",
+      "factor": 1.0
+     },
+     "noise": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_mean",
+     "condition": "ReductionStudy|collected|0",
+     "column": "Aurine",
+     "values": [
+      59.382768331494006,
+      49.48564027624501
+     ],
+     "reduction": {
+      "kind": "mean",
+      "factor": 1.0,
+      "time_shift": 0.0
+     },
+     "noise": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_at",
+     "condition": "ReductionStudy|collected|0",
+     "column": "Aurine",
+     "values": [
+      79.17702444199202,
+      89.07415249724102
+     ],
+     "reduction": {
+      "kind": "at",
+      "factor": 1.0,
+      "time_shift": 0.0
+     },
+     "times": [
+      30.0,
+      30.0
+     ],
+     "noise": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_grams_max",
+     "condition": "ReductionStudy|collected|0",
+     "column": "Aurine",
+     "values": [
+      0.09897128055249002,
+      0.10886840860773903
+     ],
+     "reduction": {
+      "kind": "max",
+      "factor": 0.001
+     },
+     "noise": [
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_twice_max",
+     "condition": "ReductionStudy|collected|0",
+     "column": "sbmlsim_observable__g0__twice_max__reduced",
+     "values": [
+      197.94256110498003,
+      188.04543304973103
+     ],
+     "reduction": {
+      "kind": "max",
+      "factor": 1.0
+     },
+     "noise": [
+      1.0,
+      1.0
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16
+  ],
+  "points": [
+   {
+    "x": [
+     0.2
+    ],
+    "residuals": [
+     -0.0005461699701783118,
+     2.148299813597987e-07,
+     -4.09404960166615e-06,
+     -2.540864574296364e-07,
+     0.0,
+     0.0,
+     0.0,
+     -9.897128055249002,
+     -19.794256110498004,
+     -21.367831386915647,
+     -11.470703331666648,
+     -78.45901672909716,
+     -88.35614478434616,
+     0.0,
+     -0.009897128055249005,
+     0.0,
+     9.897128055248999
+    ],
+    "cost": 7569.25292052765,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      121.90361873114732
+     ],
+     [
+      23.40333366394043
+     ],
+     [
+      -20.16025506737855
+     ],
+     [
+      -23.007536381483078
+     ],
+     [
+      -8.320979415400219
+     ],
+     [
+      -249.78146673746562
+     ],
+     [
+      23.40333366394043
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      40.33821198551651
+     ],
+     [
+      40.33821198551651
+     ],
+     [
+      -14.478968807381985
+     ],
+     [
+      -14.478968807381985
+     ],
+     [
+      0.02340333366394043
+     ],
+     [
+      0.02340333366394043
+     ],
+     [
+      46.80666732788086
+     ],
+     [
+      46.80666732788086
+     ]
+    ]
+   },
+   {
+    "x": [
+     0.22000000000000003
+    ],
+    "residuals": [
+     2.190867166121663,
+     0.37584337950406166,
+     -0.3291717972841156,
+     -0.37070155004659133,
+     -0.1629208169777483,
+     -4.543065103296364,
+     0.3758431646740803,
+     -9.897128055249002,
+     -19.794256110498004,
+     -20.609323981655976,
+     -10.712195926406977,
+     -78.6986458885427,
+     -88.5957739437917,
+     0.00037584316467408063,
+     -0.009521284890574924,
+     0.7516863293481606,
+     10.64881438459716
+    ],
+    "cost": 7605.9528321421885,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      98.0582705735541
+     ],
+     [
+      14.831995010375977
+     ],
+     [
+      -13.21285936149578
+     ],
+     [
+      -14.676670089364052
+     ],
+     [
+      -7.782566845802744
+     ],
+     [
+      -206.53405197136703
+     ],
+     [
+      14.831995010375977
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      35.612504961699415
+     ],
+     [
+      35.612504961699415
+     ],
+     [
+      -9.82161333557854
+     ],
+     [
+      -9.82161333557854
+     ],
+     [
+      0.014831995010375977
+     ],
+     [
+      0.014831995010375977
+     ],
+     [
+      29.663990020751953
+     ],
+     [
+      29.663990020751953
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      88.65986326383965,
+      98.97128055249001,
+      0.9353905662961861,
+      1.020252833141606
+     ],
+     "residuals_weighted": [
+      -0.0005461699701783118,
+      2.148299813597987e-07,
+      -4.09404960166615e-06,
+      -2.540864574296364e-07
+     ],
+     "cost": 1.4915925413928384e-07
+    },
+    {
+     "prediction": [
+      6.686893288556521
+     ],
+     "residuals_weighted": [
+      0.0
+     ],
+     "cost": 0.0
+    },
+    {
+     "prediction": [
+      49.99022290366671
+     ],
+     "residuals_weighted": [
+      0.0
+     ],
+     "cost": 0.0
+    },
+    {
+     "prediction": [
+      98.97128055249001
+     ],
+     "residuals_weighted": [
+      0.0
+     ],
+     "cost": 0.0
+    },
+    {
+     "prediction": [
+      0.0,
+      0.0
+     ],
+     "residuals_weighted": [
+      -9.897128055249002,
+      -19.794256110498004
+     ],
+     "cost": 244.88285935499223
+    },
+    {
+     "prediction": [
+      38.01493694457836,
+      38.01493694457836
+     ],
+     "residuals_weighted": [
+      -21.367831386915647,
+      -11.470703331666648
+     ],
+     "cost": 294.0806265513829
+    },
+    {
+     "prediction": [
+      0.7180077128948587,
+      0.7180077128948587
+     ],
+     "residuals_weighted": [
+      -78.45901672909716,
+      -88.35614478434616
+     ],
+     "cost": 6981.312813624544
+    },
+    {
+     "prediction": [
+      0.09897128055249002,
+      0.09897128055249002
+     ],
+     "residuals_weighted": [
+      0.0,
+      -0.009897128055249005
+     ],
+     "cost": 4.897657187099847e-05
+    },
+    {
+     "prediction": [
+      197.94256110498003,
+      197.94256110498003
+     ],
+     "residuals_weighted": [
+      0.0,
+      9.897128055248999
+     ],
+     "cost": 48.97657187099841
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 48.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 24.0,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "integrator",
+     "times": [],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "m": {
+    "constants": {},
+    "rules": {},
+    "observables": {
+     "sbmlsim_observable__g0__twice_max__reduced": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><times/><cn type=\"real\"> 2.0 </cn><ci> Aurine </ci></apply></math>"
+    }
+   }
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

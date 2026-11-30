@@ -1,0 +1,780 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "likelihood_formula",
+ "description": "an observable formula of two species and a noise placeholder of fixed values per measurement",
+ "core_version": "0.46.0",
+ "models": {
+  "lv": {
+   "file": "lv-d7447550ed7c.xml",
+   "sha256": "d7447550ed7c4500f85894a0aa4c894542d7deb1de5bbae511233b6c8546ffe1"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "PetabExperiment",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": false,
+    "relative_tolerance": 1e-12,
+    "absolute_tolerance": {
+     "amount": 1e-12,
+     "concentration": 1e-12,
+     "other": 1e-12,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "likelihood"
+   },
+   "models": [
+    "lv"
+   ],
+   "parameters": [
+    {
+     "id": "alpha",
+     "target": "alpha",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.0,
+     "upper": 15.0,
+     "start": 1.3,
+     "start_value": 1.3,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    },
+    {
+     "id": "beta",
+     "target": "beta",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.0,
+     "upper": 15.0,
+     "start": 0.9,
+     "start_value": 0.9,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "PetabExperiment|both",
+     "experiment": "PetabExperiment",
+     "model": "lv",
+     "task_model": "lv",
+     "simulation": "e1",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "alpha",
+       "target": "alpha",
+       "factor": 1.0
+      },
+      {
+       "parameter": "beta",
+       "target": "beta",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 10.0,
+        "preinit_changes": {},
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "predator",
+       "prey",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-12,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12,
+         1e-12
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "prey",
+       "predator",
+       "alpha",
+       "beta",
+       "gamma",
+       "delta",
+       "v1",
+       "v2",
+       "v3",
+       "v4",
+       "default",
+       "[prey]",
+       "[predator]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "PetabExperiment.both",
+     "experiment": "PetabExperiment",
+     "mapping": "both",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "second",
+      "dimension": null
+     },
+     "y": {
+      "id": "both",
+      "unit": "dimensionless"
+     },
+     "source": "formula",
+     "observable_model": {
+      "formula": "predator + prey",
+      "placeholders": [],
+      "placeholder_values": [],
+      "unit": "dimensionless"
+     },
+     "selections": [
+      "predator",
+      "prey",
+      "time"
+     ],
+     "data": {
+      "x": [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0,
+       10.0
+      ],
+      "y": [
+       0.1996,
+       0.4843,
+       1.6064,
+       5.4941,
+       3.0782,
+       0.1952,
+       0.2965,
+       0.9041,
+       3.1091,
+       8.8516
+      ],
+      "sd": [
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.1,
+       0.1,
+       0.1,
+       0.1,
+       0.1
+      ],
+      "error": "SD",
+      "log_sd": null,
+      "count": null,
+      "measured": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ]
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": true,
+      "formula": "sd",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [
+       "sd"
+      ],
+      "placeholder_values": [
+       [
+        0.05
+       ],
+       [
+        0.05
+       ],
+       [
+        0.05
+       ],
+       [
+        0.05
+       ],
+       [
+        0.05
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ]
+      ],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [],
+   "fixed": [
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "alpha",
+     "start": 1.3,
+     "lower": 0.0,
+     "upper": 15.0,
+     "scale": "lin"
+    },
+    {
+     "id": "beta",
+     "start": 0.9,
+     "lower": 0.0,
+     "upper": 15.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "PetabExperiment|e1|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 10.0,
+      "output": {
+       "times": [
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0
+       ]
+      },
+      "preinit": [
+       [
+        "alpha",
+        1.3
+       ],
+       [
+        "beta",
+        0.9
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "predator",
+       "prey",
+       "time",
+       "sbmlsim_observable__both"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-12,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12,
+         1e-12
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "both",
+     "condition": "PetabExperiment|e1|0",
+     "column": "sbmlsim_observable__both",
+     "times": [
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "values": [
+      0.1996,
+      0.4843,
+      1.6064,
+      5.4941,
+      3.0782,
+      0.1952,
+      0.2965,
+      0.9041,
+      3.1091,
+      8.8516
+     ],
+     "noise": [
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "points": [
+   {
+    "x": [
+     1.3,
+     0.9
+    ],
+    "residuals": [
+     18.449712706466627,
+     3.8931275514031425,
+     1.3511449768822192,
+     2.8381938478039004,
+     133.97369813827845,
+     19.955048704602977,
+     3.9227276728341676,
+     0.9946370867941201,
+     0.6838121604724146,
+     12.238003082122404,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855
+    ],
+    "cost": 9422.29702531783,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      5.2944071017778835,
+      -13.083684742450714
+     ],
+     [
+      20.025482659156502,
+      -27.250719964504242
+     ],
+     [
+      92.71359076866737,
+      -82.38913953304291
+     ],
+     [
+      400.13364828549896,
+      -260.05852460861206
+     ],
+     [
+      -674.975011898921,
+      362.44271993637085
+     ],
+     [
+      -110.16137416546161,
+      48.57186019420624
+     ],
+     [
+      -5.873724474356724,
+      -3.7629681080579758
+     ],
+     [
+      55.18902574594204,
+      -39.662649631500244
+     ],
+     [
+      232.38026958245496,
+      -139.10098612308502
+     ],
+     [
+      534.787343098567,
+      -273.88585925102234
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.4300000000000002,
+     0.9900000000000001
+    ],
+    "residuals": [
+     17.980662374718886,
+     4.057112367025251,
+     6.36024041825356,
+     34.62865002007033,
+     77.94770927328658,
+     12.585519790091574,
+     3.4822051633428583,
+     5.796990526495003,
+     24.354727918031077,
+     4.3051309951235694,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855
+    ],
+    "cost": 4218.207251865694,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      4.9068529705901245,
+      -12.082814872264862
+     ],
+     [
+      20.348846287160484,
+      -27.426398247480392
+     ],
+     [
+      106.27930105982958,
+      -93.52734833955765
+     ],
+     [
+      480.6464777126178,
+      -306.9143605232239
+     ],
+     [
+      -605.1524852539275,
+      315.759973526001
+     ],
+     [
+      -58.17966204839986,
+      24.7206911444664
+     ],
+     [
+      9.36896770775735,
+      -12.067426815629005
+     ],
+     [
+      90.6627090660842,
+      -62.44016110897064
+     ],
+     [
+      395.32211735531996,
+      -231.57586932182312
+     ],
+     [
+      -657.7860283684896,
+      349.4513928890228
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      1.1220856353233315,
+      0.6789563775701571,
+      1.673957248844111,
+      5.6360096923901954,
+      9.776884906913923,
+      2.190704870460298,
+      0.6887727672834167,
+      1.003563708679412,
+      3.1774812160472417,
+      10.07540030821224
+     ],
+     "residuals_weighted": [
+      18.449712706466627,
+      3.8931275514031425,
+      1.3511449768822192,
+      2.8381938478039004,
+      133.97369813827845,
+      19.955048704602977,
+      3.9227276728341676,
+      0.9946370867941201,
+      0.6838121604724146,
+      12.238003082122404
+     ],
+     "cost": 9422.297025317826
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "lv": {
+    "constants": {},
+    "rules": {},
+    "observables": {
+     "sbmlsim_observable__both": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><plus/><ci> predator </ci><ci> prey </ci></apply></math>"
+    }
+   }
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

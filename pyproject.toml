@@ -142,7 +142,7 @@ dependencies = [
 	# the domains, the designs and the references of their targets), the chaos
 	# fit, the classes of the IPCS and the propagation of uncertainty
 	# (`sbmlsim_core.uncertainty`)
-	"sbmlsim-core>=0.46.0",
+	"sbmlsim-core>=0.48.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

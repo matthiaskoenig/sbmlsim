@@ -4,7 +4,6 @@ import dataclasses
 import json
 import math
 from pathlib import Path
-from types import SimpleNamespace
 
 import libsbml
 import numpy as np
@@ -48,7 +47,6 @@ from sbmlsim.credibility.verification import (
     _tightened_settings,
     build_problems,
     relative_differences,
-    second_method_reason,
     tightened,
     verify,
 )
@@ -162,40 +160,6 @@ def test_a_verified_context() -> None:
     assert "acceptance unchanged" in factors["discretization_error"]["statement"]
     assert assessment.verification is not None
     assert assessment.verification.limit == LIMIT
-
-
-class _Model:
-    """A model which takes the settings it is given, for `second_method_reason`."""
-
-    def __init__(self, label: str, takes: bool) -> None:
-        self.label = label
-        self._takes = takes
-
-    def takes_integrator_setting(self, setting: str) -> bool:
-        assert setting == "maximum_bdf_order"
-        return self._takes
-
-
-def _fits_with_models(*models: _Model) -> FitTable:
-    """Get a table of fits whose one report has the models."""
-    fits = fit_table()
-    report = SimpleNamespace(problem=SimpleNamespace(models=list(models)))
-    return dataclasses.replace(fits, reports={"DECAY": report})
-
-
-def test_second_method_reason_is_none_where_every_model_takes_the_setting() -> None:
-    fits = _fits_with_models(_Model("decay", True), _Model("other", True))
-    assert second_method_reason(fits) is None
-
-
-def test_second_method_reason_names_the_models_which_drop_the_setting() -> None:
-    fits = _fits_with_models(_Model("decay", False), _Model("other", True))
-    reason = second_method_reason(fits)
-    assert reason is not None
-    assert "'decay'" in reason
-    assert "'other'" not in reason
-    assert "maximum_bdf_order" in reason
-    assert "The engine of the model '" in reason
 
 
 def test_a_check_which_is_not_applicable_has_no_record_and_no_factor() -> None:
@@ -476,6 +440,8 @@ def test_an_alternative_is_the_problem_initialized_with_its_settings(
     checks evaluated them before they evaluated the problem of the report
     within `OptimizationProblem.integrating`; the report evaluates as before.
     """
+    from sbmlsim.fit.core_problem import document_problem
+    from sbmlsim.fit.problem_contract import fit_problem
     from sbmlsim.fit.report import FitReport, evaluate_metrics
 
     fits = evaluate_fits(credibility_project)
@@ -491,6 +457,10 @@ def test_an_alternative_is_the_problem_initialized_with_its_settings(
     if check == INTEGRATOR:
         for model in {id(m): m for m in fresh.problem.models}.values():
             model.set_integrator_settings(maximum_bdf_order=SECOND_METHOD_ORDER)
+        # the problem of sbmlsim-core is built from the document of the
+        # settings of the models, which `initialize` read before the method
+        fresh.problem._document = fit_problem(fresh.problem)
+        fresh.problem._core = document_problem(fresh.problem)
     expected = fresh.metrics(fresh.reference_set).datapoints_df()
 
     points = _alternative_points(report, check, TIGHTENING)

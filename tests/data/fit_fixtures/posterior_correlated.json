@@ -1,0 +1,1161 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "posterior_correlated",
+ "description": "the posterior of two correlated normal priors, with the analyses",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "observables-8c0978b165fa.xml",
+   "sha256": "8c0978b165fa5ea4aaac6e267aa67f11cf1e798b07b2c99f99f9bc030ebc3b86"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "observables",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-10,
+    "absolute_tolerance": {
+     "amount": 1e-12,
+     "concentration": 1e-12,
+     "other": 1e-12,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "posterior"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "p1",
+     "target": "p1",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.1,
+     "upper": 10.0,
+     "start": 1.2,
+     "start_value": 1.0,
+     "scale": "lin",
+     "prior": {
+      "distribution": "normal",
+      "parameters": [
+       1.3,
+       0.2
+      ]
+     },
+     "groups": [
+      0
+     ]
+    },
+    {
+     "id": "p2",
+     "target": "p2",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.1,
+     "upper": 10.0,
+     "start": 2.0,
+     "start_value": 1.0,
+     "scale": "lin",
+     "prior": {
+      "distribution": "normal",
+      "parameters": [
+       1.9,
+       0.3
+      ]
+     },
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": {
+    "targets": [
+     "p1",
+     "p2"
+    ],
+    "matrix": [
+     [
+      1.0,
+      0.5
+     ],
+     [
+      0.5,
+      1.0
+     ]
+    ],
+    "kind": "correlation",
+    "scale": "linear",
+    "units": null
+   },
+   "groups": [
+    {
+     "id": "ObservablesExperiment|y",
+     "experiment": "ObservablesExperiment",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "s",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "p1",
+       "target": "p1",
+       "factor": 1.0
+      },
+      {
+       "parameter": "p2",
+       "target": "p2",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 3,
+        "preinit_changes": {},
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "time",
+       "y"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-10,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "A",
+       "p1",
+       "p2",
+       "y",
+       "q",
+       "C",
+       "[A]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ObservablesExperiment.y",
+     "experiment": "ObservablesExperiment",
+     "mapping": "y",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "second",
+      "dimension": null
+     },
+     "y": {
+      "id": "y",
+      "unit": ""
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "time",
+      "y"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       1.0,
+       2.0,
+       3.0
+      ],
+      "y": [
+       3.1,
+       3.3,
+       3.0,
+       3.4
+      ],
+      "sd": [
+       0.1,
+       0.1,
+       0.1,
+       0.1
+      ],
+      "error": "SD",
+      "log_sd": null,
+      "count": null,
+      "measured": [
+       true,
+       true,
+       true,
+       true
+      ]
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "sd",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [
+       "sd"
+      ],
+      "placeholder_values": [
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ]
+      ],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [],
+   "fixed": [
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "p1",
+     "start": 1.2,
+     "lower": 0.1,
+     "upper": 10.0,
+     "scale": "lin"
+    },
+    {
+     "id": "p2",
+     "start": 2.0,
+     "lower": 0.1,
+     "upper": 10.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "ObservablesExperiment|s|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 3.0,
+      "output": {
+       "times": [
+        0.0,
+        1.0,
+        2.0,
+        3.0
+       ]
+      },
+      "preinit": [
+       [
+        "p1",
+        1.2
+       ],
+       [
+        "p2",
+        2.0
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "y"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-10,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "y",
+     "condition": "ObservablesExperiment|s|0",
+     "column": "y",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0
+     ],
+     "values": [
+      3.1,
+      3.3,
+      3.0,
+      3.4
+     ],
+     "noise": [
+      0.1,
+      0.1,
+      0.1,
+      0.1
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   },
+   "prior_correlation": {
+    "parameters": [
+     0,
+     1
+    ],
+    "log": [
+     false,
+     false
+    ],
+    "location": [
+     1.3,
+     1.9
+    ],
+    "scale": [
+     0.2,
+     0.3
+    ],
+    "inverse": [
+     [
+      1.0,
+      0.0
+     ],
+     [
+      -0.5773502691896258,
+      1.1547005383792517
+     ]
+    ],
+    "offsets": [],
+    "lower": [
+     0.1,
+     0.1
+    ],
+    "upper": [
+     10.0,
+     10.0
+    ]
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   8,
+   9
+  ],
+  "points": [
+   {
+    "x": [
+     1.2,
+     2.0
+    ],
+    "residuals": [
+     1.0000000000000009,
+     -0.9999999999999964,
+     2.0000000000000018,
+     -1.9999999999999973,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     -0.5000000000000004,
+     0.6735753140545642
+    ],
+    "cost": -1.3021090738822068,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      9.999999900658926,
+      10.0
+     ],
+     [
+      9.999999900658926,
+      10.0
+     ],
+     [
+      9.999999900658926,
+      10.0
+     ],
+     [
+      9.999999900658926,
+      10.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.32,
+     2.2
+    ],
+    "residuals": [
+     4.200000000000004,
+     2.2000000000000064,
+     5.200000000000005,
+     1.2000000000000055,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     0.10000000000000009,
+     1.09696551146029
+    ],
+    "cost": 19.432705740932676,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      9.99999994581396,
+      9.99999994581396
+     ],
+     [
+      9.99999994581396,
+      9.99999994581396
+     ],
+     [
+      9.99999994581396,
+      9.99999994581396
+     ],
+     [
+      9.99999994581396,
+      9.99999994581396
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      3.2,
+      3.2,
+      3.2,
+      3.2
+     ],
+     "residuals_weighted": [
+      1.0000000000000009,
+      -0.9999999999999964,
+      2.0000000000000018,
+      -1.9999999999999973
+     ],
+     "cost": -0.5345862391574769
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "m": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   }
+  }
+ },
+ "fits": null,
+ "analyses": {
+  "parameter_set": {
+   "p1": 1.2,
+   "p2": 2.0
+  },
+  "fisher": {
+   "opid": "observables",
+   "sid": "recorded",
+   "pids": [
+    "p1",
+    "p2"
+   ],
+   "values": [
+    1.2,
+    2.0
+   ],
+   "scale": "LINEAR",
+   "scales": [
+    "LINEAR",
+    "LINEAR"
+   ],
+   "matrix": [
+    [
+     399.9999920527141,
+     399.99999602635705
+    ],
+    [
+     399.99999602635705,
+     400.0
+    ]
+   ],
+   "cost": -0.5345862391574769,
+   "n": 4,
+   "alpha": 0.95,
+   "rank_tolerance": 1e-08,
+   "step": 0.0,
+   "jacobian_of": "sensitivities",
+   "units": [
+    "dimensionless",
+    "dimensionless"
+   ],
+   "targets": [
+    "p1",
+    "p2"
+   ],
+   "objective": "posterior",
+   "inverse": [
+    [
+     0.0006249999999999998,
+     0.0006250000062088171
+    ],
+    [
+     0.0006250000062088171,
+     0.0006250000124176343
+    ]
+   ],
+   "spectrum": [
+    799.9999920527141,
+    0.0
+   ]
+  },
+  "posterior": {
+   "opid": "observables",
+   "sid": "recorded",
+   "method": "laplace",
+   "objective": "posterior",
+   "pids": [
+    "p1",
+    "p2"
+   ],
+   "targets": [
+    "p1",
+    "p2"
+   ],
+   "values": [
+    1.2,
+    2.0
+   ],
+   "units": [
+    "dimensionless",
+    "dimensionless"
+   ],
+   "scales": [
+    "LINEAR",
+    "LINEAR"
+   ],
+   "covariance": [
+    [
+     0.014545454655902892,
+     -0.013636363600781395
+    ],
+    [
+     -0.013636363600781395,
+     0.015194805031036769
+    ]
+   ],
+   "lower_bounds": [
+    0.1,
+    0.1
+   ],
+   "upper_bounds": [
+    10.0,
+    10.0
+   ],
+   "n": 4,
+   "sigma2": 1.0,
+   "step": 0.0,
+   "problems": []
+  },
+  "metrics": {
+   "datapoints": {
+    "columns": [
+     "experiment",
+     "mapping",
+     "kind",
+     "x",
+     "DV",
+     "PRED",
+     "IPRED",
+     "RES",
+     "IRES",
+     "NRES",
+     "IWRES",
+     "observable",
+     "observation",
+     "DV_SD",
+     "N",
+     "x_unit",
+     "unit"
+    ],
+    "rows": [
+     [
+      "ObservablesExperiment",
+      "y",
+      "training",
+      0.0,
+      3.1,
+      3.2,
+      3.2,
+      -0.10000000000000009,
+      -0.10000000000000009,
+      -0.03125000000000003,
+      -1.0000000000000009,
+      "y",
+      "timecourse",
+      0.1,
+      null,
+      "second",
+      ""
+     ],
+     [
+      "ObservablesExperiment",
+      "y",
+      "training",
+      1.0,
+      3.3,
+      3.2,
+      3.2,
+      0.09999999999999964,
+      0.09999999999999964,
+      0.03124999999999989,
+      0.9999999999999964,
+      "y",
+      "timecourse",
+      0.1,
+      null,
+      "second",
+      ""
+     ],
+     [
+      "ObservablesExperiment",
+      "y",
+      "training",
+      2.0,
+      3.0,
+      3.2,
+      3.2,
+      -0.20000000000000018,
+      -0.20000000000000018,
+      -0.06250000000000006,
+      -2.0000000000000018,
+      "y",
+      "timecourse",
+      0.1,
+      null,
+      "second",
+      ""
+     ],
+     [
+      "ObservablesExperiment",
+      "y",
+      "training",
+      3.0,
+      3.4,
+      3.2,
+      3.2,
+      0.19999999999999973,
+      0.19999999999999973,
+      0.06249999999999992,
+      1.9999999999999973,
+      "y",
+      "timecourse",
+      0.1,
+      null,
+      "second",
+      ""
+     ]
+    ]
+   },
+   "mappings": {
+    "columns": [
+     "experiment",
+     "mapping",
+     "kind",
+     "n",
+     "MSE",
+     "RMSE",
+     "NRMSE",
+     "RMSE_w",
+     "R2",
+     "within_2fold",
+     "GMFE",
+     "AFE",
+     "within_1.25fold",
+     "within_1.5fold",
+     "within_1sd",
+     "within_2sd"
+    ],
+    "rows": [
+     [
+      "ObservablesExperiment",
+      "y",
+      "training",
+      4,
+      0.02499999999999998,
+      0.15811388300841892,
+      0.0494105884401309,
+      1.5811388300841889,
+      0.0,
+      100.0,
+      1.0480390796896821,
+      1.00122348258714,
+      100.0,
+      100.0,
+      25.0,
+      75.0
+     ]
+    ]
+   },
+   "summary": {
+    "columns": [
+     "parameter_set",
+     "kind",
+     "n",
+     "k",
+     "cost",
+     "MSE",
+     "RMSE",
+     "NRMSE",
+     "RMSE_w",
+     "R2",
+     "within_2fold",
+     "AIC",
+     "BIC",
+     "GMFE",
+     "AFE",
+     "within_1.25fold",
+     "within_1.5fold",
+     "within_1sd",
+     "within_2sd"
+    ],
+    "rows": [
+     [
+      "recorded",
+      "training",
+      4,
+      2,
+      4.999999999999996,
+      0.02499999999999998,
+      0.15811388300841892,
+      0.0494105884401309,
+      1.5811388300841889,
+      0.0,
+      100.0,
+      -10.755517816455749,
+      -11.982929094215967,
+      1.0480390796896821,
+      1.00122348258714,
+      100.0,
+      100.0,
+      25.0,
+      75.0
+     ]
+    ]
+   }
+  },
+  "profile": {
+   "settings": {
+    "alpha": 0.95,
+    "degrees_of_freedom": 1,
+    "initial_step": 0.1,
+    "min_step": 0.01,
+    "max_step": 1.0,
+    "step_factor": 2.0,
+    "max_cost_fraction": 0.2,
+    "max_points": 10,
+    "flatness": 0.05,
+    "reoptimize": true,
+    "optimizer_kwargs": {},
+    "scan_timeout": null,
+    "timeout": null
+   },
+   "result": {
+    "opid": "observables",
+    "parameter_set": {
+     "sid": "recorded",
+     "values": {
+      "p1": 1.2,
+      "p2": 2.0
+     },
+     "units": {
+      "p1": "dimensionless",
+      "p2": "dimensionless"
+     },
+     "cost": null,
+     "provenance": null
+    },
+    "parameters": [
+     {
+      "pid": "p1",
+      "start_value": 1.0,
+      "lower_bound": 0.1,
+      "upper_bound": 10.0,
+      "unit": "dimensionless",
+      "target": null,
+      "scale": null,
+      "prior": {
+       "distribution": "normal",
+       "parameters": [
+        1.3,
+        0.2
+       ]
+      },
+      "description": null
+     },
+     {
+      "pid": "p2",
+      "start_value": 1.0,
+      "lower_bound": 0.1,
+      "upper_bound": 10.0,
+      "unit": "dimensionless",
+      "target": null,
+      "scale": null,
+      "prior": {
+       "distribution": "normal",
+       "parameters": [
+        1.9,
+        0.3
+       ]
+      },
+      "description": null
+     }
+    ],
+    "settings": {
+     "alpha": 0.95,
+     "degrees_of_freedom": 1,
+     "initial_step": 0.1,
+     "min_step": 0.01,
+     "max_step": 1.0,
+     "step_factor": 2.0,
+     "max_cost_fraction": 0.2,
+     "max_points": 10,
+     "flatness": 0.05,
+     "reoptimize": true,
+     "optimizer_kwargs": {},
+     "scan_timeout": null,
+     "timeout": null
+    },
+    "fit_settings": {
+     "residual": "ABSOLUTE",
+     "parameter_scale": "LINEAR",
+     "loss_function": "LINEAR",
+     "weighting_curves": [],
+     "weighting_points": "NO_WEIGHTING",
+     "variable_step_size": true,
+     "relative_tolerance": 1e-10,
+     "absolute_tolerance": {
+      "amount": 1e-12,
+      "concentration": 1e-12,
+      "other": 1e-12,
+      "ids": {},
+      "relative": null,
+      "scales": {}
+     },
+     "initial_time_step": 0.0,
+     "data_at_change": "before",
+     "objective": "posterior"
+    },
+    "cost": -1.3021090738822068,
+    "profiles": {
+     "p1": {
+      "pid": "p1",
+      "values": [
+       1.0379195246736739,
+       1.0583727513157357,
+       1.0788259779577976,
+       1.0992792045998594,
+       1.1197324312419212,
+       1.1489096838637534,
+       1.1780869364855855,
+       1.2,
+       1.2219130635144144,
+       1.2657391905432436,
+       1.3533914446009017,
+       1.4123187307036638,
+       1.4463943565045825,
+       1.4804699823055012,
+       1.5024246335022264,
+       1.5243792846989517,
+       1.546333935895677,
+       1.561773342893435
+      ],
+      "costs": [
+       0.707126358703448,
+       0.3529797004347017,
+       0.02759353767083894,
+       -0.2690321295880551,
+       -0.5368973013420941,
+       -0.8692386759476278,
+       -1.1430523457023014,
+       -1.3021090738822068,
+       -1.444356969025506,
+       -1.6136114453873347,
+       -1.555969957226921,
+       -1.220303207184969,
+       -0.9172597264206388,
+       -0.5343873018377394,
+       -0.24542012969152438,
+       0.0766850037101392,
+       0.4319280983672229,
+       0.7015956790960729
+      ],
+      "paths": [
+       [
+        1.0379195246736739,
+        2.145700445342137
+       ],
+       [
+        1.0583727513157357,
+        2.126525545367156
+       ],
+       [
+        1.0788259779577976,
+        2.1073506453922706
+       ],
+       [
+        1.0992792045998594,
+        2.0881757454172876
+       ],
+       [
+        1.1197324312419212,
+        2.0690008446038357
+       ],
+       [
+        1.1489096838637534,
+        2.0416471702821717
+       ],
+       [
+        1.1780869364855855,
+        2.014293496963377
+       ],
+       [
+        1.2,
+        2.0
+       ],
+       [
+        1.2219130635144144,
+        1.9732065029552965
+       ],
+       [
+        1.2657391905432436,
+        1.9321195088658079
+       ],
+       [
+        1.3533914446009017,
+        1.849945520715314
+       ],
+       [
+        1.4123187307036638,
+        1.7947011899669838
+       ],
+       [
+        1.4463943565045825,
+        1.7627552907769788
+       ],
+       [
+        1.4804699823055012,
+        1.7308093915884566
+       ],
+       [
+        1.5024246335022264,
+        1.7102269060920143
+       ],
+       [
+        1.5243792846989517,
+        1.6896444205949261
+       ],
+       [
+        1.546333935895677,
+        1.6690619350978246
+       ],
+       [
+        1.561773342893435,
+        1.6545874910374356
+       ]
+      ],
+      "converged": [
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true,
+       true
+      ],
+      "index_optimum": 7,
+      "ci_lower": 1.0612555428330526,
+      "ci_upper": 1.538620449029948,
+      "identifiability": "identifiable"
+     }
+    },
+    "incomplete": {},
+    "profiles_of": "python"
+   }
+  }
+ }
+}

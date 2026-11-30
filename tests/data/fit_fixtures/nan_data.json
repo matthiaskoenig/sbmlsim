@@ -1,0 +1,519 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "nan_data",
+ "description": "a missing measurement and a missing error under error weighting",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "nan",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "ERROR_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "ke",
+     "target": "ke",
+     "external": false,
+     "versioned": false,
+     "unit": "1/hr",
+     "resolved_unit": "1/hr",
+     "lower": 0.01,
+     "upper": 1.0,
+     "start": 0.2,
+     "start_value": 0.5,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "NanStudy|fm_nan",
+     "experiment": "NanStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "collected",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "ke",
+       "target": "ke",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           24
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "Aurine",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "NanStudy.fm_nan",
+     "experiment": "NanStudy",
+     "mapping": "fm_nan",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine",
+      "unit": "mg"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine",
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       48.0
+      ],
+      "y": [
+       88.66040943380983,
+       98.97128033766003,
+       1.0202530872280635
+      ],
+      "sd": [
+       0.5,
+       1.0,
+       1.0
+      ],
+      "error": "SD",
+      "log_sd": null,
+      "count": null,
+      "measured": [
+       true,
+       false,
+       true
+      ]
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       177.32081886761966,
+       98.97128033766003,
+       1.0202530872280635
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "sd",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [
+       "sd"
+      ],
+      "placeholder_values": [
+       [
+        0.5
+       ],
+       [
+        1.0
+       ],
+       [
+        1.0
+       ]
+      ],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "ke",
+     "start": 0.2,
+     "lower": 0.01,
+     "upper": 1.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "NanStudy|collected|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 48.0,
+      "output": {
+       "times": [
+        0.0,
+        12.0,
+        24.0,
+        48.0
+       ]
+      },
+      "preinit": [
+       [
+        "ke",
+        0.2
+       ]
+      ],
+      "changes": [
+       {
+        "time": 0.0,
+        "values": [
+         [
+          "PODOSE",
+          100.0
+         ]
+        ]
+       },
+       {
+        "time": 24.0,
+        "values": [
+         [
+          "Aurine",
+          0.0
+         ]
+        ]
+       }
+      ],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Aurine",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_nan",
+     "condition": "NanStudy|collected|0",
+     "column": "Aurine",
+     "times": [
+      12.0,
+      24.0,
+      48.0
+     ],
+     "values": [
+      88.66040943380983,
+      98.97128033766003,
+      1.0202530872280635
+     ],
+     "noise": [
+      0.07509657598878937,
+      0.10051836265133535,
+      0.9900247257841274
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2
+  ],
+  "points": [
+   {
+    "x": [
+     0.2
+    ],
+    "residuals": [
+     0.0,
+     2.0924123674618576e-06,
+     -2.521308277677367e-07
+    ],
+    "cost": 2.2208797349090898e-12,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      1623.285856661126
+     ],
+     [
+      232.82645127357262
+     ],
+     [
+      -23.23935529333183
+     ]
+    ]
+   },
+   {
+    "x": [
+     0.22000000000000003
+    ],
+    "residuals": [
+     29.17420799506516,
+     3.7390519505544852,
+     -0.3744366588266055
+    ],
+    "cost": 432.62756221987127,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      1305.7618468006356
+     ],
+     [
+      147.5550796805477
+     ],
+     [
+      -14.824549038601331
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      88.66040943380983,
+      98.9712805479859,
+      1.02025283761231
+     ],
+     "residuals_weighted": [
+      0.0,
+      2.0924123674618576e-06,
+      -2.521308277677367e-07
+     ],
+     "cost": 2.2208797349090898e-12
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 48.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 24.0,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      12.0,
+      24.0,
+      48.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "m": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   }
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

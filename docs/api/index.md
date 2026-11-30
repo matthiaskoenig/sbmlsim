@@ -116,20 +116,21 @@ Parameter fitting, see [Parameter fitting](../fitting.md).
 | --- | --- |
 | [fit.objects](fit.objects.md) | `FitParameter`, `FitMapping`, `FitData` and `FitMappingCollection`, the objects of a fit problem |
 | [fit.optimization](fit.optimization.md) | `OptimizationProblem`, the residuals and cost of a fit problem |
+| [fit.problem_contract](fit.problem_contract.md) | the document `fitproblem/1` of an initialized problem, which sbmlsim-core plans the requests of a fit from |
+| [fit.core_problem](fit.core_problem.md) | the problem of a fit in sbmlsim-core, built once from its document: the residuals, the fits and the analyses of a problem, and the refusals of the core |
 | [fit.options](fit.options.md) | `FitSettings` and the options of the optimization, i.e., algorithms, residuals, weighting and loss functions |
 | [fit.parameters](fit.parameters.md) | `ParameterSet` and `ParameterSets`, the fitted parameters a report is created from |
 | [fit.parameter_mapping](fit.parameter_mapping.md) | which parameter writes which entity in which simulation, the coverage of versioned parameters |
 | [fit.derived](fit.derived.md) | derived changes of a simulation, the protocol a network before the simulation implements, and the summary of a hook for the console and the report |
 | [fit.result](fit.result.md) | `OptimizationResult`, the result of an optimization |
-| [fit.runner](fit.runner.md) | running optimizations serially or in parallel |
+| [fit.runner](fit.runner.md) | running optimizations in sbmlsim-core |
 | [fit.report](fit.report.md) | `FitReport`, the figures and reports of one or more parameter sets |
 | [fit.cli](fit.cli.md) | `FitDefinition` and the general command line tools which run and report a fit |
 | [fit.display](fit.display.md) | the sections of the console output of a fit: the problem, the parameters, the settings and the data |
-| [fit.sampling](fit.sampling.md) | sampling of initial parameter values |
 | [fit.metrics](fit.metrics.md) | `FitMetrics` and the metrics of a fit: PRED, IPRED, residuals, MSE, RMSE, R² and AIC |
 | [fit.identifiability](fit.identifiability.md) | `profile_likelihood`, the confidence intervals and the classification of the parameters from the profiles |
 | [fit.fisher](fit.fisher.md) | `fisher_information`, the standard errors, correlations and constrained directions from one jacobian |
-| [fit.variability](fit.variability.md) | `Variability`, the relative distributions of the subjects of a fit problem; `subject_predictions` and `predictive_check`, the visual predictive check of the mappings with virtual groups |
+| [fit.variability](fit.variability.md) | `Variability`, the relative distributions of the subjects of a fit problem; `predictive_check`, the visual predictive check of the mappings with virtual groups, which sbmlsim-core runs |
 | [fit.helpers](fit.helpers.md) | helpers for fitting |
 | [fit.petab_omex](fit.petab_omex.md) | COMBINE archives of PEtab v2 problems |
 

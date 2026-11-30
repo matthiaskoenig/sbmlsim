@@ -222,12 +222,8 @@ def test_sbmlsim_core_evaluates_the_problems_as_they_read_back(
     tight = replace(settings, relative_tolerance=1e-10, absolute_tolerance=1e-12)
     read.initialize(tight)
     nominal = PetabReader.from_yaml(yaml_file).nominal_parameters(read)
-    evaluations = read.evaluations(nominal.x(read.pids), read.indices())
-
     evaluation = core.evaluate(yaml_file, settings=tight)
 
     assert evaluation.failures == []
-    assert evaluation.llh == pytest.approx(
-        log_likelihood(read, nominal, evaluations), rel=1e-9
-    )
-    assert evaluation.chi2 == pytest.approx(chi2(read, nominal, evaluations), rel=1e-9)
+    assert evaluation.llh == pytest.approx(log_likelihood(read, nominal), rel=1e-9)
+    assert evaluation.chi2 == pytest.approx(chi2(read, nominal), rel=1e-9)

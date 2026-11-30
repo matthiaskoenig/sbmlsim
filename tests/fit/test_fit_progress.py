@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
 from sbmlsim import progress
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, OptimizationAlgorithmType
@@ -46,11 +44,14 @@ def test_a_fit_without_progress_reports_nothing(
     assert recorder.events == []
 
 
-@pytest.mark.slow
-def test_a_fit_reports_the_points_of_its_jacobians(
+def test_a_fit_reports_nothing_nested_in_its_runs(
     recorder, op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """A jacobian on the workers of a fit reports its points, nested in the fit."""
+    """A fit reports its runs as the engine finishes them, nothing nested in it.
+
+    The jacobians of a run are evaluated in the engine, which reports a run
+    and not its steps.
+    """
     with progress.reporter(recorder):
         run_optimization(
             problem=op_hctz_pk,
@@ -61,14 +62,15 @@ def test_a_fit_reports_the_points_of_its_jacobians(
             max_nfev=3,
         )
     kinds = {(e.kind, e.depth) for e in recorder.events}
-    assert ("fit", 0) in kinds
-    assert ("jacobian", 1) in kinds
+    assert kinds == {("fit", 0)}
 
 
-def test_an_identifiability_reports_its_scans_and_their_points(
-    recorder, fitted
-) -> None:
-    """The scans are the steps of the analysis, the points those of a scan."""
+def test_an_identifiability_reports_its_profiles(recorder, fitted) -> None:
+    """The profiles are the steps of the analysis, which sbmlsim-core walks.
+
+    sbmlsim-core answers with every profile at once, so the scans and their
+    points report no progress of their own.
+    """
     import copy
 
     from sbmlsim.fit.identifiability import ProfileSettings, profile_likelihood
@@ -89,12 +91,8 @@ def test_an_identifiability_reports_its_scans_and_their_points(
         )
     analysis = [e for e in recorder.events if e.kind == "identifiability"]
     assert analysis
-    assert (analysis[-1].completed, analysis[-1].total) == (2, 2)
+    assert (analysis[-1].completed, analysis[-1].total) == (1, 1)
     assert analysis[0].label == "profiling"
-    scans = [e for e in recorder.events if e.kind == "scan"]
-    assert scans
-    assert {e.depth for e in scans} == {1}
-    assert any(e.label.endswith("up") for e in scans)
 
 
 def test_a_fit_report_reports_a_figure_per_mapping(recorder, fitted, tmp_path) -> None:

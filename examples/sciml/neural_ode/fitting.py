@@ -49,11 +49,10 @@ from examples.sciml.neural_ode.experiment import (
 from examples.sciml.neural_ode.network import NETWORK_ID, build_network
 from sbmlsim.fit import FitMappingCollection, FitSettings, MappingKind, display
 from sbmlsim.fit.cli import FitDefinition, FitRun, run_fit
-from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.options import ParameterScaleType, SamplingType
 from sbmlsim.fit.petab_v2 import to_petab
 from sbmlsim.fit.petab_v2.likelihood import log_likelihood, nominal_parameters
 from sbmlsim.fit.petab_v2.reader import PetabReader
-from sbmlsim.fit.sampling import SamplingType
 from sbmlsim.sciml import (
     Hybridization,
     NetworkInput,

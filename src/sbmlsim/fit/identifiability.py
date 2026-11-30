@@ -41,7 +41,7 @@ The shape of the profile classifies the parameter (Raue et al. 2009):
 
 The scans run in logarithmic parameter space, as the optimization does. Every
 scan starts at the scale of its parameter, `sqrt(2 max_rise)` times the
-standard error of the Fisher information of the optimum (`first_steps`), so
+standard error of the Fisher information of the optimum, so
 the first step is the one the profile allows and not one step for every
 parameter. The step along a profile is adaptive (Schälte et al. 2023): a step
 which raises the cost by more than a fraction of the threshold is reduced and
@@ -60,13 +60,19 @@ interval (Borisov & Metelkin 2020). A scan which finds a lower cost than the
 optimum reports it: the fit did not converge, and the threshold is taken
 relative to the lowest cost of all profiles.
 
-The scans are independent, so they run in the worker pool of the fit runner,
-two scans per parameter. An analysis of fewer scans than one re-optimization
-spreads over, e.g. a profile of a single parameter, runs its scans one after
-another instead and evaluates the points of the jacobian of every
-re-optimization on all workers, see `sbmlsim.fit.runner.split_cores`. A
-parallel analysis needs the same `if __name__ == "__main__":` guard as a
-parallel fit.
+sbmlsim-core walks the analysis from the document of the problem
+(`profile_likelihood`, `sbmlsim.fit.core_problem.analyses`): the scans one
+after another, the evaluations of a fit of the other parameters on the threads
+of the engine, so the profiles do not depend on the number of threads and the
+profile of a parameter alone is its profile in an analysis of several. A point
+whose evaluation fails has an infinite cost and did not converge, and inside
+the fit of the other parameters at a point a failed evaluation is the residual
+`1e3` of every row of the engine, where sbmlsim 0.57 gave the residuals of a
+failure of its python, so a fit which passes a region where the model fails
+can take another path. A `timeout` of the settings gives up the scans which
+have not begun when it passed, counted from the start of the scans; sbmlsim
+0.57 also gave up a scan between two of its points, and a `scan_timeout`, the
+time of a single scan, is refused.
 
 References:
     Raue A, Kreutz C, Maiwald T, Bachmann J, Schilling M, Klingmüller U,
@@ -107,10 +113,8 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import ExitStack
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -119,30 +123,21 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import scipy.optimize
 
-from sbmlsim.engine import Engine, core_module
+from sbmlsim.engine import core_module
 from sbmlsim.events import emit
-from sbmlsim.fit import display, fit_core, runner
+from sbmlsim.fit import display, runner
+from sbmlsim.fit.core_problem import analyses, analysis_set
 from sbmlsim.fit.derived import group_parameters, hook_summaries
-from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.objects import FitParameter
-from sbmlsim.fit.optimization import (
-    FitTimeout,
-    OptimizationProblem,
-    PoolError,
-    ResidualsEvaluator,
-)
+from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
-    RUN_IN_PYTHON,
-    RUN_IN_THE_ENGINE,
     FitSettings,
     OptimizationAlgorithmType,
     ParameterScaleType,
     run_place,
 )
 from sbmlsim.fit.parameters import ParameterSet, dump_json, load_json
-from sbmlsim.progress import activity as progress_activity
 
 if TYPE_CHECKING:
     # the chart is imported when a profile is drawn, not with the analysis
@@ -167,11 +162,6 @@ def chi2_ppf(alpha: float, df: int) -> float:
     stats = core_module("stats")
 
     return float(stats.chi2_ppf(alpha, df))
-
-
-#: numerical tolerance in logarithmic parameter space, a parameter closer to
-#: its bound than this is at the bound
-BOUND_TOLERANCE = 1e-9
 
 
 class Identifiability(StrEnum):
@@ -226,12 +216,12 @@ class ProfileSettings:
         initial_step: first step of a scan in decades of the parameter, where
             the analysis has no scale of it: a scan starts at the scale of its
             parameter where the Fisher information of the optimum gives one,
-            see `first_steps`.
+            see the module.
         min_step: smallest step in decades, a step is not reduced below it.
         max_step: largest step in decades.
         step_factor: factor a step which rises slowly is enlarged by; a step
             which rises too fast is reduced by the curvature of the profile,
-            see `_scan_direction`.
+            see the module.
         max_cost_fraction: largest increase of the cost a single step may
             cause, as a fraction of the distance between the minimal cost and
             the threshold. A step with a larger increase is reduced and
@@ -253,16 +243,14 @@ class ProfileSettings:
             `FitSettings.loss_function`. The step of the finite differences
             is the one of a fit, `OptimizationProblem.optimizer_arguments`,
             unless `diff_step` is given.
-        scan_timeout: seconds without any scan finishing after which the scans
-            which run or wait are given up, `None` for no limit. It bounds a
-            scan which does not return, which stopped a parallel analysis with
-            no message and no result at all (#522); the parameters of the
-            scans which were given up have no profile and are named in
-            `incomplete`, and the analysis writes the profiles it has.
-        timeout: seconds after which the whole analysis is given up, `None`
-            for no limit, so that an overnight run is bounded and writes what
-            it has. It is the budget of the scans and, in a serial analysis,
-            is checked before every scan.
+        scan_timeout: seconds a scan in python of sbmlsim 0.57 could take,
+            which a record keeps; an analysis refuses it, since sbmlsim-core
+            has no time of a single scan, see `profile_likelihood`.
+        timeout: seconds after which the analysis is given up, `None` for no
+            limit, so that an overnight run is bounded and writes what it
+            has: the scans which have not begun when it passed, counted from
+            the start of the scans, are given up, and their parameters have
+            no profile and are named in `incomplete` (#522).
     """
 
     alpha: float = 0.95
@@ -624,13 +612,14 @@ class IdentifiabilityResult:
         profiles: profile of every analysed parameter by parameter id.
         duration: duration of the analysis in seconds.
         incomplete: why a parameter which was analysed has no profile, by
-            parameter id, e.g. the scan which the `scan_timeout` or the
-            `timeout` of the settings gave up (#522). Empty for an analysis
-            whose every parameter has a profile.
-        profiles_of: where the profiles were walked, `RUN_IN_THE_ENGINE` or
-            `RUN_IN_PYTHON` (`RUN_MIXED` for a result whose parts were not all
-            walked in one place, see `combine`); `None` for a result which did
-            not record it, i.e. one of sbmlsim 0.27 or earlier.
+            parameter id, e.g. the scan which the `timeout` of the settings
+            gave up (#522), or the `scan_timeout` of a record of sbmlsim
+            0.57. Empty for an analysis whose every parameter has a profile.
+        profiles_of: where the profiles were walked, `RUN_IN_THE_ENGINE`,
+            or `RUN_IN_PYTHON` of a record of sbmlsim 0.57 (`RUN_MIXED` for
+            a result whose parts were not all walked in one place, see
+            `combine`); `None` for a result which did not record it, i.e. one
+            of sbmlsim 0.27 or earlier.
     """
 
     opid: str
@@ -957,330 +946,44 @@ class IdentifiabilityResult:
 
 
 # ----------------------------------------------------------------------------
-# the scans
+# the analysis
 # ----------------------------------------------------------------------------
-#: a point of a scan: the full parameter vector in logarithmic space, the cost
-#: and whether the optimization of the other parameters converged
-ProfilePoint = tuple[np.ndarray, float, bool]
+#: why the scans of python cannot be asked for, see `profile_likelihood`
+PYTHON_PROFILES_REMOVED = (
+    "the profiles are walked by sbmlsim-core; the scans of python were removed, "
+    "so they cannot be asked for (engine_profiles=False)"
+)
+
+#: why a `scan_timeout` is refused, see `profile_likelihood`
+SCAN_TIMEOUT_REFUSED = (
+    "sbmlsim-core walks the scans of an analysis one after another in one "
+    "process and gives up the scans which have not begun at the `timeout` of "
+    "the settings, counted from the start of the scans; it has no time of a "
+    "single scan, so a `scan_timeout` cannot be given, give a `timeout`"
+)
 
 
-def _scaled_bounds(problem: OptimizationProblem) -> tuple[np.ndarray, np.ndarray]:
-    """Get the bounds of the parameters in the space of the optimizer.
-
-    The scans run in the space the fit searches, i.e. every parameter in its
-    own scale, which is the `parameter_scale` of the settings for a parameter
-    without one, so that a step of the scan is a step of the optimizer.
-    """
-    return (
-        problem.to_scale([p.lower_bound for p in problem.parameters]),
-        problem.to_scale([p.upper_bound for p in problem.parameters]),
-    )
-
-
-def _evaluate_point(
-    problem: OptimizationProblem,
-    theta: np.ndarray,
-    index: int,
-    settings: ProfileSettings,
-    jacobian: ResidualsEvaluator | None = None,
-) -> ProfilePoint:
-    """Evaluate a point of a scan.
-
-    The parameter `index` of `theta` is fixed, the other parameters are
-    optimized from their values in `theta` if the settings say so.
+def check_engine_settings(
+    profile_settings: ProfileSettings, engine_profiles: bool | None = None
+) -> None:
+    """Check what sbmlsim-core walks of the settings of an analysis.
 
     Args:
-        problem: initialized optimization problem.
-        theta: parameter vector in logarithmic space, the start of the
-            optimization of the other parameters.
-        index: index of the fixed parameter.
-        settings: settings of the analysis.
-        jacobian: evaluates the points of the jacobian of the re-optimization
-            of the other parameters on the workers of the fit, see
-            `OptimizationProblem.jacobian_map`; the jacobian is the serial one
-            bitwise. The scans of a parallel analysis are the tasks of the
-            pool and get none.
+        profile_settings: the settings of the analysis.
+        engine_profiles: whether the profiles are walked in the engine, which
+            they always are; `False` is refused.
 
-    Returns:
-        The point: the parameter vector the cost was reached with, the cost
-        and whether the evaluation converged.
+    Raises:
+        ValueError: for `engine_profiles=False` and for a `scan_timeout`,
+            naming them.
     """
-    theta = np.array(theta, dtype=float)
-    free = np.array([k != index for k in range(len(theta))])
-
-    try:
-        if not settings.reoptimize or not np.any(free):
-            cost = problem.cost_least_square(theta)
-            return theta, cost, bool(np.isfinite(cost))
-
-        lower, upper = _scaled_bounds(problem)
-
-        def embed(theta_free: np.ndarray) -> np.ndarray:
-            """Put the free parameters into the vector of all parameters."""
-            theta_full = theta.copy()
-            theta_full[free] = theta_free
-            return theta_full
-
-        def residuals(theta_free: np.ndarray) -> np.ndarray:
-            """Residuals as a function of the free parameters."""
-            return problem.residuals(embed(theta_free))  # ty: ignore[invalid-return-type]
-
-        arguments = problem.optimizer_arguments(
-            OptimizationAlgorithmType.LEAST_SQUARE, settings.optimizer_kwargs
+    if engine_profiles is False:
+        raise ValueError(PYTHON_PROFILES_REMOVED + ".")
+    if profile_settings.scan_timeout is not None:
+        raise ValueError(
+            f"The profile settings have the scan_timeout "
+            f"{profile_settings.scan_timeout} s: {SCAN_TIMEOUT_REFUSED}."
         )
-        if jacobian is not None:
-            arguments["workers"] = problem.jacobian_map(jacobian, embed=embed)
-        # the start must be within the bounds, a warm start from the previous
-        # point is, the optimum of the fit is by the checks of the problem
-        x0 = np.clip(theta[free], lower[free], upper[free])
-        opt_result = scipy.optimize.least_squares(
-            fun=residuals,
-            x0=x0,
-            bounds=(lower[free], upper[free]),
-            **arguments,
-        )
-        theta_opt = theta.copy()
-        theta_opt[free] = opt_result.x
-        cost = problem.cost_least_square(theta_opt)
-        return theta_opt, cost, bool(opt_result.success and np.isfinite(cost))
-    except (RuntimeError, FitTimeout, ValueError) as err:
-        logger.error(
-            "'%s': the scan of '%s' failed at '%s': %s",
-            problem.opid,
-            problem.pids[index],
-            problem.from_scale(theta)[index],
-            err,
-        )
-        return theta, float("inf"), False
-
-
-def _scan_direction(
-    problem: OptimizationProblem,
-    theta_optimum: np.ndarray,
-    cost_optimum: float,
-    index: int,
-    direction: int,
-    settings: ProfileSettings,
-    first_step: float | None = None,
-    jacobian: ResidualsEvaluator | None = None,
-) -> list[ProfilePoint]:
-    """Scan a parameter from the optimum in one direction.
-
-    The step is adaptive: a step which raises the cost by more than
-    `max_cost_fraction` of the distance to the threshold is reduced by the
-    curvature its own rise gives and repeated, a step which raises it by
-    little is enlarged by `step_factor`. The other parameters start from the
-    previous point. The scan ends when the cost crosses the threshold, at the
-    bound of the parameter, after `max_points` or when an evaluation fails.
-
-    Args:
-        problem: initialized optimization problem.
-        theta_optimum: optimum in logarithmic space.
-        cost_optimum: cost at the optimum.
-        index: index of the scanned parameter.
-        direction: `-1` towards the lower bound, `+1` towards the upper bound.
-        settings: settings of the analysis.
-        first_step: the step the scan starts at, the scale of the parameter
-            where the analysis knows it (`first_steps`); `initial_step` of the
-            settings without.
-        jacobian: evaluates the jacobian of every point on the workers of the
-            fit, see `_evaluate_point`.
-
-    Returns:
-        The points of the scan, from the optimum outward, without the optimum.
-    """
-    # the points of a scan which runs in this process, see `sbmlsim.progress`;
-    # a scan which runs in a worker of the fit reports nothing, its task is a
-    # step of the activity of the analysis
-    with progress_activity(
-        "scan",
-        f"{problem.pids[index]} {'up' if direction > 0 else 'down'}",
-        total=settings.max_points,
-    ) as scanned:
-        lower, upper = _scaled_bounds(problem)
-        bound = upper[index] if direction > 0 else lower[index]
-        threshold = settings.threshold(cost_optimum)
-        max_rise = settings.max_cost_fraction * settings.delta / 2.0
-
-        points: list[ProfilePoint] = []
-        theta_prev, cost_prev = np.array(theta_optimum, dtype=float), cost_optimum
-        step = settings.initial_step if first_step is None else first_step
-
-        while len(points) < settings.max_points:
-            if abs(theta_prev[index] - bound) <= BOUND_TOLERANCE:
-                # the parameter is at its bound, the interval is open
-                break
-
-            while True:
-                value = theta_prev[index] + direction * step
-                if (direction > 0 and value >= bound) or (
-                    direction < 0 and value <= bound
-                ):
-                    value = bound
-                theta_start = theta_prev.copy()
-                theta_start[index] = value
-                theta, cost, converged = _evaluate_point(
-                    problem, theta_start, index, settings, jacobian=jacobian
-                )
-                rise = cost - cost_prev
-                if converged and rise > max_rise and step > settings.min_step:
-                    # the rise of a step which is walked again is the curvature
-                    # of the profile there, which is locally quadratic in the
-                    # step: the step whose rise is half of what a step may
-                    # raise the cost by is `step * sqrt(max_rise / (2 rise))`,
-                    # which reaches the scale of the profile in one correction
-                    # where a fixed factor needs several and discards the
-                    # re-optimization which measured each of them (#647).
-                    # `rise > max_rise` keeps the factor below `1 / sqrt(2)`,
-                    # so the step always shrinks, and a rise which is not
-                    # finite takes it to `min_step` at once
-                    step = max(
-                        step * math.sqrt(max_rise / (2.0 * rise)), settings.min_step
-                    )
-                    continue
-                break
-
-            points.append((theta, cost, converged))
-            scanned.advance()
-            if not converged or cost >= threshold:
-                break
-            if rise < max_rise / settings.step_factor:
-                # the profile changes slowly, larger steps
-                step = min(step * settings.step_factor, settings.max_step)
-            theta_prev, cost_prev = theta, cost
-
-        return points
-
-
-def _scan_task(
-    problem: OptimizationProblem,
-    task: Mapping[str, Any],
-    jacobian: ResidualsEvaluator | None = None,
-) -> list[ProfilePoint]:
-    """Run the scan of a task, see `_scan_direction`."""
-    return _scan_direction(
-        problem=problem,
-        theta_optimum=np.asarray(task["theta_optimum"], dtype=float),
-        cost_optimum=float(task["cost_optimum"]),
-        index=int(task["index"]),
-        direction=int(task["direction"]),
-        settings=task["settings"],
-        first_step=task.get("first_step"),
-        jacobian=jacobian,
-    )
-
-
-def _worker_scan(
-    token: str,
-    problem: OptimizationProblem,
-    settings: FitSettings,
-    task: dict[str, Any],
-) -> tuple[int, int, list[ProfilePoint]]:
-    """Run a scan in a worker process of the pool of the fit.
-
-    Returns:
-        The index of the parameter, the direction and the points of the scan.
-    """
-    initialized = runner.worker_problem(token, problem, settings)
-    with runner.worker_progress():
-        points = _scan_task(initialized, task)
-    return int(task["index"]), int(task["direction"]), points
-
-
-def _assemble_profile(
-    problem: OptimizationProblem,
-    pid: str,
-    theta_optimum: np.ndarray,
-    cost_optimum: float,
-    index: int,
-    scans: Mapping[int, list[ProfilePoint]],
-) -> ParameterProfile:
-    """Combine the scans of both directions into the profile of a parameter.
-
-    The scans run in the space the optimizer searches every parameter in, the
-    profile has the values of the parameters, i.e. every parameter is
-    converted back with its own scale.
-    """
-    lower = list(reversed(scans.get(-1, [])))
-    upper = scans.get(+1, [])
-    points = [*lower, (np.asarray(theta_optimum), cost_optimum, True), *upper]
-    paths = np.array([problem.from_scale(theta) for theta, _, _ in points], dtype=float)
-    return ParameterProfile(
-        pid=pid,
-        values=paths[:, index],
-        costs=np.array([cost for _, cost, _ in points], dtype=float),
-        paths=paths,
-        converged=np.array([converged for _, _, converged in points], dtype=bool),
-        index_optimum=len(lower),
-    )
-
-
-def first_steps(
-    problem: OptimizationProblem,
-    settings: FitSettings,
-    parameter_set: ParameterSet,
-    profile_settings: ProfileSettings,
-    pids: Sequence[str],
-    n_cores: int = 1,
-) -> list[float]:
-    """Get the first step of the scan of every parameter from its scale.
-
-    A profile is quadratic around the optimum, the cost rising by
-    `d² / (2 s²)` over a distance `d` with `s` the standard error of the
-    parameter in the space the scans run in, so the step which raises the cost
-    by the most a step may raise it, `max_cost_fraction` of the distance to
-    the threshold, is `sqrt(2 max_rise) s`. A scan which starts there walks
-    the profile at its scale from its first point, where one which starts at
-    `initial_step` corrects that step down to the scale and discards the
-    re-optimization which measured every correction (#647).
-
-    The standard errors are the ones of the Fisher information of the optimum
-    (`sbmlsim.fit.fisher.fisher_information`), whose jacobian is the forward
-    sensitivities of the engine where the problem has them and the central
-    differences of python otherwise, so the step of a parameter costs a
-    fraction of the point it saves. A direction the data does not constrain
-    has no standard error and keeps `initial_step`, and an information which
-    cannot be computed leaves every parameter with it: a first step is where a
-    scan starts and not a result of the analysis, so a failure of it is
-    reported and the analysis runs.
-
-    Args:
-        problem: optimization problem, initialized with the settings.
-        settings: settings of the fit, which define the cost.
-        parameter_set: the optimum the profiles are walked around.
-        profile_settings: settings of the analysis.
-        pids: the parameters to profile, in the order of the profiles.
-        n_cores: the workers of the jacobian of the information, which is the
-            threads of its batch in the engine.
-
-    Returns:
-        The first step of every parameter of `pids`, in its order, in the
-        space the scans run in and within `[min_step, max_step]`.
-    """
-    max_rise = profile_settings.max_cost_fraction * profile_settings.delta / 2.0
-    steps = [profile_settings.initial_step] * len(pids)
-    try:
-        information = fisher_information(
-            problem, settings, parameter_set, n_cores=n_cores
-        )
-    except Exception as err:
-        logger.warning(
-            "'%s': the scans start at the step '%s' of the settings, the Fisher "
-            "information of the optimum, which gives the scale of a parameter, "
-            "could not be computed (%s).",
-            problem.opid,
-            profile_settings.initial_step,
-            err,
-        )
-        return steps
-    errors = dict(zip(information.pids, information.standard_errors, strict=True))
-    for i, pid in enumerate(pids):
-        step = math.sqrt(2.0 * max_rise) * float(errors.get(pid, float("nan")))
-        if math.isfinite(step) and step > 0.0:
-            steps[i] = min(
-                max(step, profile_settings.min_step), profile_settings.max_step
-            )
-    return steps
 
 
 def profile_likelihood(
@@ -1298,7 +1001,13 @@ def profile_likelihood(
     """Analyse the identifiability of the parameters of a fit.
 
     Computes the profile likelihood of every parameter around the parameter set
-    and classifies the parameters, see the module documentation.
+    and classifies the parameters, see the module documentation. sbmlsim-core
+    walks the analysis from the document of the problem
+    (`sbmlsim.fit.core_problem.analyses`): the first steps from the Fisher
+    information of the optimum, the scans one after another, the fits of the
+    other parameters at their points by the trust region of a fit, the
+    intervals and the classification, on the threads of the engine. A point
+    whose evaluation fails has an infinite cost and did not converge.
 
     Args:
         problem: optimization problem, initialized with the settings.
@@ -1309,45 +1018,33 @@ def profile_likelihood(
             elements of a network by default. The elements of a network are
             profiled when they are named: one scan per element is impractical
             for hundreds of elements.
-        n_cores: number of worker processes, the scans of the parameters run
-            in parallel, or, for fewer scans than one re-optimization spreads
-            over, the scans run one after another and the points of the
-            jacobian of every re-optimization run on all workers, see
-            `sbmlsim.fit.runner.split_cores`. A parallel analysis needs the
-            `if __name__ == "__main__":` guard like a parallel fit.
-        serial: run the scans in this process, whatever `n_cores` says.
-        show_progress: show the progress of the scans on the console.
+        n_cores: the threads of sbmlsim-core the analysis runs on, see
+            `sbmlsim.fit.runner.resolve_n_cores`; the profiles do not depend
+            on them.
+        serial: walk on one thread, whatever `n_cores` says.
+        show_progress: show the progress of the analysis on the console.
         on_profile: called in the calling process with the result of one
-            profile as soon as both scans of its parameter finished, e.g. to
-            store the profiles while the analysis runs; its duration is the
-            time since the profile before it finished. The results of all
-            profiles combine to the result of the analysis, see
-            `IdentifiabilityResult.combine`. An analysis which walks in the
-            engine answers with all of its profiles at once, so it calls the
-            callback for every one of them when the answer is there.
-        engine_profiles: whether the whole analysis runs in the engine, i.e.
-            the walks of the profiles, the optimizations of their points and
-            the evaluations of those, see `sbmlsim.fit.fit_core`: `None` walks
-            there if the engine can walk it
-            (`fit_core.gaps_of_the_profiles`, which a problem of the engine
-            core of a profile of the other parameters passes), `True` requires
-            it and `False` scans in python, which evaluates the points through
-            the engine.
+            profile for every profile, once the engine answered with all of
+            them; the duration of the first is the duration of the analysis.
+            The results of all profiles combine to the result of the analysis,
+            see `IdentifiabilityResult.combine`.
+        engine_profiles: whether the profiles are walked in the engine,
+            which they always are: `None` and `True` walk there, and `False`,
+            the scans of python, is refused: they were removed.
 
     Returns:
         The profiles with the confidence intervals and the classification.
 
     Raises:
         KeyError: if a parameter id is not a parameter of the problem.
-        ValueError: if the parameter set is outside of the bounds of the problem,
-            if there is no parameter to profile, if the arguments of the
-            optimizer change the loss, which is `FitSettings.loss_function`,
-            or if `engine_profiles` is required and the engine cannot walk the
-            profiles.
-        TypeError: if an argument of the optimizer is not an argument of
-            `scipy.optimize.least_squares`.
+        ValueError: if `engine_profiles` is `False`, the settings have a
+            `scan_timeout`, the parameter set is outside of the bounds of the
+            problem or not positive on a logarithmic scale, there is no
+            parameter to profile, or an argument of the optimizer is none
+            sbmlsim-core runs, naming it.
     """
     profile_settings = profile_settings or ProfileSettings()
+    check_engine_settings(profile_settings, engine_profiles)
     # the other parameters are optimized as a fit optimizes them
     problem.check_optimizer_arguments(
         OptimizationAlgorithmType.LEAST_SQUARE, profile_settings.optimizer_kwargs
@@ -1385,172 +1082,58 @@ def profile_likelihood(
         )
 
     parameter_set = problem.bind_parameter_set(parameter_set)
-    x = parameter_set.x(problem.pids)
-    lower, upper = _scaled_bounds(problem)
-    negative = {
-        pid: (float(value), scale.name)
-        for pid, value, scale in zip(
-            problem.pids, x, problem.scales_initialized, strict=True
-        )
-        if scale.is_log and value <= 0.0
-    }
-    if negative:
-        raise ValueError(
-            f"'{problem.opid}': the parameters must be positive, the scans run in "
-            f"the logarithmic space of a parameter, got the values and scales "
-            f"'{negative}'."
-        )
-    theta_optimum = problem.to_scale(x)
-    outside = [
-        pid
-        for pid, value, lb, ub in zip(
-            problem.pids, theta_optimum, lower, upper, strict=True
-        )
-        if value < lb - BOUND_TOLERANCE or value > ub + BOUND_TOLERANCE
-    ]
-    if outside:
-        raise ValueError(
-            f"'{problem.opid}': the parameters '{outside}' of '{parameter_set.sid}' "
-            f"are outside of the bounds of the problem."
-        )
-    # the optimum is within the bounds up to rounding, a parameter at its bound
-    # after a round trip through JSON must not start a scan outside
-    theta_optimum = np.clip(theta_optimum, lower, upper)
-
-    ts = time.time()
-    cost_optimum = problem.cost_least_square(theta_optimum)
     threads = 1 if serial else runner.resolve_n_cores(n_cores)
-    # every scan starts at the scale of its parameter, the same step in python
-    # and in the engine, so no scan corrects `initial_step` down to that scale
-    # and discards a re-optimization at every correction (#647)
-    steps = first_steps(
-        problem, settings, parameter_set, profile_settings, pids, n_cores=threads
-    )
-    tasks: list[dict[str, Any]] = [
-        {
-            "index": problem.pids.index(pid),
-            "direction": direction,
-            "theta_optimum": theta_optimum,
-            "cost_optimum": cost_optimum,
-            "settings": profile_settings,
-            "first_step": step,
-        }
-        for pid, step in zip(pids, steps, strict=True)
-        for direction in (-1, +1)
-    ]
-    # a worker cannot start workers of its own, so the workers go either to the
-    # scans or to the jacobian of the re-optimization of one point: one
-    # parameter is fixed, the others are optimized, see `split_cores`
-    scan_workers, jacobian_workers = runner.split_cores(
-        OptimizationAlgorithmType.LEAST_SQUARE,
-        size=len(tasks),
-        n_cores=1 if serial else runner.resolve_n_cores(n_cores),
-        kwargs=profile_settings.optimizer_kwargs,
-        n_parameters=(
-            max(len(problem.parameters) - 1, 1) if profile_settings.reoptimize else 1
-        ),
-    )
-    parallel = scan_workers > 1
-    parallel_jacobian = jacobian_workers > 1
-
-    # the engine walks the sides of every profile next to each other on the
-    # threads of one batch, where the scans in python are a process each
-    in_the_engine = False
-    if engine_profiles is not False:
-        gaps = fit_core.gaps_of_the_profiles(problem, profile_settings)
-        if engine_profiles and gaps:
-            raise ValueError(
-                f"'{problem.opid}': the profiles cannot be walked in the engine: "
-                + "; ".join(f"{gap.code}: {gap.message}" for gap in gaps)
-                + "."
-            )
-        in_the_engine = not gaps
-        if gaps:
-            logger.info(
-                "%s: the profiles are not walked in the engine: %s",
-                problem.opid,
-                "; ".join(f"{gap.code}: {gap.message}" for gap in gaps),
-            )
-
     display.section("Identifiability", icon=display.ICON_IDENTIFIABILITY)
     display.key_values(
         {
             "problem": problem.opid,
             "parameter set": parameter_set.sid,
-            "cost": f"{cost_optimum:.6g}",
-            "threshold": (
-                f"{profile_settings.threshold(cost_optimum):.6g} "
-                f"(alpha={profile_settings.alpha}, "
-                f"df={profile_settings.degrees_of_freedom}, "
-                f"delta/2={profile_settings.delta / 2:.4g})"
-            ),
             "profiles": ", ".join(pids),
             "reoptimize": profile_settings.reoptimize,
-            "scans": (
-                f"{len(tasks)} on {threads} thread(s) of the engine"
-                if in_the_engine
-                else (
-                    f"{len(tasks)} one after another, the jacobian of a point on "
-                    f"{jacobian_workers} core(s)"
-                    if parallel_jacobian
-                    else f"{len(tasks)} on {scan_workers} core(s)"
-                )
-            ),
+            "scans": f"{2 * len(pids)} on {threads} thread(s) of the engine",
         }
     )
+    ts = time.time()
+    request = {
+        "parameter_set": analysis_set(problem, parameter_set),
+        "profile": {"settings": profile_settings.to_dict(), "pids": pids},
+    }
+    with runner.optimization_progress(
+        "profiling",
+        len(pids),
+        show_progress,
+        unit="profiles",
+        workers=threads,
+        kind="identifiability",
+    ) as progress:
+        answer = analyses(problem, request, threads)["profile"]
+        runner._advance(progress, len(pids))
+    duration = time.time() - ts
 
     # the units of pint, with the unit ids of the models resolved, which a
     # design of the profiles reads, see `profile_parameters`
     result_parameter_set = replace(
         parameter_set, units={**parameter_set.units, **problem.parameter_units}
     )
-    scans: dict[int, dict[int, list[ProfilePoint]]] = {
-        task["index"]: {} for task in tasks
+    profiles = {
+        pid: ParameterProfile.from_dict(profile)
+        for pid, profile in answer["profiles"].items()
     }
-    assembled: dict[str, ParameterProfile] = {}
-    incomplete: dict[str, str] = {}
-    last_finished = ts
-    deadline = (
-        None
-        if profile_settings.timeout is None
-        else time.monotonic() + profile_settings.timeout
+    result = IdentifiabilityResult(
+        opid=problem.opid,
+        parameter_set=result_parameter_set,
+        parameters=problem.parameters,
+        settings=profile_settings,
+        fit_settings=settings,
+        # a cost which is no number is `null` in an answer of sbmlsim-core
+        cost=float("nan") if answer["cost"] is None else float(answer["cost"]),
+        # a parameter whose scan was given up has no profile
+        profiles=profiles,
+        duration=duration,
+        incomplete=dict(answer["incomplete"]),
+        profiles_of=str(answer["profiles_of"]),
     )
-
-    def _give_up(task: Mapping[str, Any], err: BaseException) -> None:
-        """Record a scan which was given up, so its parameter has no profile.
-
-        A parameter needs both of its scans for a profile, so one which was
-        given up leaves it without one; the reason is kept per parameter and
-        the first one is the one reported (#522).
-        """
-        pid = problem.pids[task["index"]]
-        side = "below" if task["direction"] < 0 else "above"
-        logger.error(
-            "'%s': the scan of '%s' %s the optimum was given up (%s), so the "
-            "parameter has no profile.",
-            problem.opid,
-            pid,
-            side,
-            err,
-        )
-        incomplete.setdefault(pid, f"the scan {side} the optimum: {err}")
-
-    def collect(index: int, direction: int, points: list[ProfilePoint]) -> None:
-        """Keep the scan, the profile once both of its scans finished."""
-        nonlocal last_finished
-        scans[index][direction] = points
-        if len(scans[index]) < 2:
-            return
-        pid = problem.pids[index]
-        assembled[pid] = _assemble_profile(
-            problem=problem,
-            pid=pid,
-            theta_optimum=theta_optimum,
-            cost_optimum=cost_optimum,
-            index=index,
-            scans=scans[index],
-        )
-        now = time.time()
+    for k, pid in enumerate(profiles):
         emit("identifiability.profile", opid=problem.opid, pid=pid)
         if on_profile is not None:
             on_profile(
@@ -1562,111 +1145,25 @@ def profile_likelihood(
                     parameters=deepcopy(problem.parameters),
                     settings=deepcopy(profile_settings),
                     fit_settings=deepcopy(settings),
-                    cost=cost_optimum,
-                    profiles={pid: deepcopy(assembled[pid])},
-                    duration=now - last_finished,
-                    profiles_of=(RUN_IN_THE_ENGINE if in_the_engine else RUN_IN_PYTHON),
+                    cost=result.cost,
+                    profiles={pid: deepcopy(profiles[pid])},
+                    duration=duration if k == 0 else 0.0,
+                    profiles_of=result.profiles_of,
                 )
             )
-        last_finished = now
-
-    with runner.optimization_progress(
-        "profiling",
-        len(tasks),
-        show_progress,
-        unit="scans",
-        workers=scan_workers,
-        kind="identifiability",
-    ) as progress:
-        if in_the_engine:
-            walked = fit_core.profile_points(
-                problem,
-                profile_settings,
-                theta_optimum,
-                pids,
-                steps,
-                threads=threads,
-            )
-            for pid, (below, above) in walked.items():
-                index = problem.pids.index(pid)
-                for direction, points in ((-1, below), (+1, above)):
-                    runner._advance(progress)
-                    collect(index, direction, points)
-        elif parallel:
-            with runner.worker_pool(problem, settings, scan_workers) as pool:
-                for key, outcome in pool.run(
-                    _worker_scan,
-                    dict(enumerate(tasks)),
-                    timeout=profile_settings.scan_timeout,
-                    deadline=deadline,
-                ):
-                    if isinstance(outcome, TimeoutError | PoolError):
-                        _give_up(tasks[key], outcome)
-                        runner._advance(progress)
-                        continue
-                    if isinstance(outcome, Exception):
-                        raise outcome
-                    index, direction, points = outcome
-                    runner._advance(progress)
-                    collect(index, direction, points)
-        else:
-            with ExitStack() as stack:
-                jacobian: runner.JacobianPool | None = None
-                if parallel_jacobian:
-                    # the scans run here, their re-optimizations on the
-                    # workers; sbmlsim-core simulates the points of a
-                    # jacobian at once on the threads of one worker, see
-                    # `runner.FitPool.threads`
-                    batched = problem.engine is Engine.CORE
-                    jacobian = runner.JacobianPool(
-                        stack.enter_context(
-                            runner.worker_pool(
-                                problem,
-                                settings,
-                                1 if batched else jacobian_workers,
-                                threads=jacobian_workers if batched else 1,
-                            )
-                        )
-                    )
-                    jacobian.start()
-                for task in tasks:
-                    if deadline is not None and time.monotonic() >= deadline:
-                        _give_up(
-                            task,
-                            TimeoutError(
-                                f"the analysis reached its timeout of "
-                                f"{profile_settings.timeout} s before this scan "
-                                f"started"
-                            ),
-                        )
-                        runner._advance(progress)
-                        continue
-                    points = _scan_task(problem, task, jacobian=jacobian)
-                    runner._advance(progress)
-                    collect(task["index"], task["direction"], points)
-
-    result = IdentifiabilityResult(
-        opid=problem.opid,
-        parameter_set=result_parameter_set,
-        parameters=problem.parameters,
-        settings=profile_settings,
-        fit_settings=settings,
-        cost=cost_optimum,
-        # a parameter whose scan was given up has no profile, see `_give_up`
-        profiles={pid: assembled[pid] for pid in pids if pid in assembled},
-        duration=time.time() - ts,
-        incomplete=incomplete,
-        profiles_of=RUN_IN_THE_ENGINE if in_the_engine else RUN_IN_PYTHON,
-    )
-    if incomplete:
+    for pid, reason in result.incomplete.items():
+        logger.error(
+            "'%s': the parameter '%s' has no profile: %s.", problem.opid, pid, reason
+        )
+    if result.incomplete:
         logger.warning(
             "'%s': %s of the %s analysed parameters have no profile, %s; the "
-            "analysis wrote the profiles it has, see the 'scan_timeout' and "
-            "the 'timeout' of its settings.",
+            "analysis wrote the profiles it has, see the 'timeout' of its "
+            "settings.",
             problem.opid,
-            len(incomplete),
+            len(result.incomplete),
             len(pids),
-            sorted(incomplete),
+            sorted(result.incomplete),
         )
     if result.better_optimum:
         logger.warning(

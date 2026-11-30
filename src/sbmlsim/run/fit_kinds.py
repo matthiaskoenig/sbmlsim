@@ -83,9 +83,8 @@ if TYPE_CHECKING:
     from sbmlsim.fit.fisher import FisherInformation
     from sbmlsim.fit.identifiability import ProfileSettings
     from sbmlsim.fit.optimization import OptimizationProblem
-    from sbmlsim.fit.options import FitSettings
+    from sbmlsim.fit.options import FitSettings, SamplingType
     from sbmlsim.fit.parameters import ParameterSet
-    from sbmlsim.fit.sampling import SamplingType
     from sbmlsim.run.context import RunContext
 
 __all__ = [
@@ -153,10 +152,10 @@ class JacobianSpec(Spec):
     Attributes:
         engine_jacobian: whether the jacobian is the forward sensitivities of
             sbmlsim-core (`sbmlsim.fit.fisher.fisher_information`): without it
-            the sensitivities are taken where the problem has no gap of a
-            jacobian and the central differences of python otherwise, `true`
-            requires them and fails naming the gaps, `false` takes the
-            differences.
+            the sensitivities are taken where the problem has them and the
+            central differences of sbmlsim-core otherwise, `true` requires
+            them and fails naming why the problem has none, `false` is
+            refused, the central differences of python were removed.
     """
 
     engine_jacobian: bool | None = None
@@ -183,13 +182,14 @@ class ProfileSpec(Spec):
             distance between the minimal cost and the threshold, on both
             sides, is flat.
         reoptimize: optimize the other parameters at every point.
-        scan_timeout: the seconds without any scan finishing after which the
-            scans which run or wait are given up, no limit without; the
-            parameters of the scans which were given up have no profile and
-            are named in the result (#522).
-        timeout: the seconds after which the whole analysis is given up, no
-            limit without, so that a long run is bounded and writes what it
-            has.
+        scan_timeout: the seconds a scan in python of sbmlsim 0.57 could
+            take; refused by the plan, sbmlsim-core has no time of a single
+            scan (`sbmlsim.fit.identifiability.SCAN_TIMEOUT_REFUSED`).
+        timeout: the seconds after which the analysis is given up, no limit
+            without, so that a long run is bounded and writes what it has:
+            the scans which have not begun when it passed, counted from the
+            start of the scans, are given up, and their parameters have no
+            profile and are named in the result (#522).
         optimizer: arguments of the least squares optimizer of the other
             parameters, `ProfileSettings.optimizer_kwargs`.
         pids: the parameters to profile, distinct parameters of the problem;
@@ -197,9 +197,9 @@ class ProfileSpec(Spec):
             parameter which is no element of a network (the plan of the kind
             `identifiability` sets them).
         engine_profiles: whether the profiles are walked in the engine
-            (`profile_likelihood`): without it the engine walks them if it
-            can, `true` requires it and fails naming the gaps, `false` scans
-            in python.
+            (`profile_likelihood`), which they always are: without it and with
+            `true`; `false`, the scans of python, is refused by the plan: they
+            were removed.
     """
 
     alpha: float = 0.95
@@ -233,12 +233,11 @@ class FitSpec(FitProblemSpec, SplitSpec, JacobianSpec):
         studies: the studies of the problem to fit, all without.
         timeout: the seconds a single run may take, no limit without.
         optimizer: further arguments of the optimizer, see `run_fit`.
-        engine_fit: whether the whole fit runs in the engine, i.e. its
-            optimizer, the runs of its starts and their evaluations
-            (`sbmlsim.fit.runner.run_optimization`): without it the engine
-            runs the fit if it can, `true` requires it and fails naming the
-            gaps, `false` optimizes in python, which evaluates the objective
-            through the engine. The record of the fit says where its optimizer
+        engine_fit: the fit runs in the engine, its optimizer, the runs of
+            its starts and their evaluations
+            (`sbmlsim.fit.runner.run_optimization`), without it and with
+            `true`; `false`, the optimizer of python, is refused by the plan:
+            it was removed. The record of the fit says where its optimizer
             ran (`OptimizationResult.optimizer_of`), the summary of the run as
             well.
         start: the point least squares starts from instead of samples of the
@@ -354,9 +353,8 @@ class AdoptSpec(Spec):
 class IdentifiabilitySpec(FitProblemSpec, SplitSpec, ProfileSpec, JacobianSpec):
     """The spec of the profile likelihoods of the parameters of a fit.
 
-    The settings of the profiles are the ones of `ProfileSpec`, where they are
-    walked among them (`engine_profiles`), and the jacobian of the Fisher
-    information is the one of `JacobianSpec`.
+    The settings of the profiles are the ones of `ProfileSpec`, and the
+    jacobian of the Fisher information is the one of `JacobianSpec`.
 
     Attributes:
         fit: the records of the fit, the input `fit`.
@@ -605,7 +603,14 @@ def _write_fisher(
     }
     if posterior:
         summary.update(
-            _write_posterior(directory, problem, settings, parameter_set, fisher)
+            _write_posterior(
+                directory,
+                problem,
+                settings,
+                parameter_set,
+                fisher,
+                n_cores=kwargs.get("n_cores"),
+            )
         )
     return summary
 
@@ -616,11 +621,18 @@ def _write_posterior(
     settings: FitSettings,
     parameter_set: ParameterSet,
     fisher: FisherInformation | None = None,
+    n_cores: int | None = None,
 ) -> dict[str, Any]:
-    """Compute the Laplace posterior, write `posterior.json` and summarize it."""
+    """Compute the Laplace posterior, write `posterior.json` and summarize it.
+
+    `n_cores` are the threads of sbmlsim-core which evaluate it, the workers of
+    the run.
+    """
     from sbmlsim.fit.posterior import posterior_laplace
 
-    posterior = posterior_laplace(problem, settings, parameter_set, fisher=fisher)
+    posterior = posterior_laplace(
+        problem, settings, parameter_set, fisher=fisher, n_cores=n_cores
+    )
     posterior.write(directory / POSTERIOR_FILE)
     return {"posterior_problems": len(posterior.problems)}
 
@@ -665,7 +677,7 @@ def _sampling(value: Any) -> SamplingType:
     Raises:
         ConfigurationError: for a value which is no sampling.
     """
-    from sbmlsim.fit.sampling import SamplingType
+    from sbmlsim.fit.options import SamplingType
 
     if isinstance(value, SamplingType):
         return value
@@ -694,19 +706,50 @@ def _optimizer_arguments(spec: FitSpec) -> dict[str, Any]:
     return arguments
 
 
+def _check_jacobian(spec: JacobianSpec) -> None:
+    """Check the jacobian of the Fisher information of a spec.
+
+    Raises:
+        ConfigurationError: for the jacobian of python (`engine_jacobian:
+            false`), which was removed, before any work of the run is done.
+    """
+    from sbmlsim.fit.fisher import PYTHON_JACOBIAN_REMOVED
+
+    if spec.engine_jacobian is False:
+        raise ConfigurationError(
+            f"The Fisher information is invalid: {PYTHON_JACOBIAN_REMOVED}."
+        )
+
+
+def _plan_fisher(spec: FisherSpec) -> FisherSpec:
+    """Plan the Fisher information of a fit.
+
+    Raises:
+        ConfigurationError: for the jacobian of python.
+    """
+    _check_jacobian(spec)
+    return spec
+
+
 def _check_fit_arguments(spec: FitSpec, definition: FitDefinition) -> None:
     """Check the studies and the arguments of the optimizer of a fit.
 
     Raises:
         ConfigurationError: for a study which is no study of the problem, an
-            argument of the optimizer which is a setting of the spec, and one
-            which the optimizer does not accept.
+            argument of the optimizer which is a setting of the spec, one
+            which the optimizer does not accept, and a fit in python.
     """
     import inspect
 
     from sbmlsim.fit.cli import ALGORITHM_KWARGS, ALGORITHMS, run_fit
     from sbmlsim.fit.optimization import OptimizationProblem
-    from sbmlsim.fit.runner import run_optimization
+    from sbmlsim.fit.runner import PYTHON_OPTIMIZER_REMOVED, run_optimization
+
+    if spec.engine_fit is False:
+        raise ConfigurationError(
+            f"The fit cannot run in python (engine_fit: false): "
+            f"{PYTHON_OPTIMIZER_REMOVED}."
+        )
 
     if spec.studies:
         try:
@@ -737,10 +780,8 @@ def _check_fit_arguments(spec: FitSpec, definition: FitDefinition) -> None:
     }
     try:
         OptimizationProblem.check_optimizer_arguments(algorithm, arguments)
-    except (TypeError, ValueError) as err:
-        raise ConfigurationError(
-            f"The arguments of the optimizer are invalid: {err}"
-        ) from err
+    except ValueError as err:
+        raise ConfigurationError(str(err)) from err
 
 
 def _start_point(spec: FitSpec, definition: FitDefinition) -> dict[str, float]:
@@ -889,9 +930,11 @@ def _plan_fit(spec: FitSpec) -> FitSpec:
     Raises:
         ConfigurationError: for an unknown problem or study, an id which is
             no name of a directory, invalid arguments of the optimizer, an
-            invalid start or profile settings, an adopted fit without its
-            identifiability and a remainder which can become negative.
+            invalid start or profile settings, the jacobian of python, an
+            adopted fit without its identifiability and a remainder which can
+            become negative.
     """
+    _check_jacobian(spec)
     definition = _definition(spec)
     opid = _plan_opid(spec)
     _check_fit_arguments(spec, definition)
@@ -973,12 +1016,12 @@ def _run_repeats(
     Raises:
         KeyboardInterrupt: if the fit was interrupted (Ctrl-C), also after
             some of the repeats finished, which are kept.
-        RuntimeError: naming the repeats which were lost otherwise, e.g. by a
-            worker which died.
+        RuntimeError: naming the repeats which were lost otherwise, e.g. a
+            repeat whose file could not be written.
     """
     from sbmlsim.fit.cli import ALGORITHMS, run_fit
+    from sbmlsim.fit.options import SamplingType
     from sbmlsim.fit.project_fits import FIXED_FITS, with_start
-    from sbmlsim.fit.sampling import SamplingType
 
     logger.info("'%s': the repeats %s of %d run.", opid, indices, spec.repeats)
     definition = _definition(spec)
@@ -1140,7 +1183,14 @@ def _fit_posterior(spec: FitSpec, records: Path, ctx: RunContext) -> dict[str, A
         if spec.identifiability and spec.fisher and fisher_path.exists()
         else None
     )
-    return _write_posterior(records, problem, settings, parameter_set, fisher)
+    return _write_posterior(
+        records,
+        problem,
+        settings,
+        parameter_set,
+        fisher,
+        n_cores=ctx.workers or available_cpus(),
+    )
 
 
 def _fit_report(spec: FitSpec, opid: str, records: Path, ctx: RunContext) -> None:
@@ -1233,12 +1283,14 @@ def _profile_settings(spec: ProfileSpec) -> ProfileSettings:
     """Get the settings of the profiles of a spec.
 
     Raises:
-        ConfigurationError: for settings out of their range.
+        ConfigurationError: for settings out of their range, a `scan_timeout`
+            and profiles in python (`engine_profiles: false`), which
+            sbmlsim-core does not walk.
     """
-    from sbmlsim.fit.identifiability import ProfileSettings
+    from sbmlsim.fit.identifiability import ProfileSettings, check_engine_settings
 
     try:
-        return ProfileSettings(
+        settings = ProfileSettings(
             alpha=spec.alpha,
             degrees_of_freedom=spec.degrees_of_freedom,
             initial_step=spec.initial_step,
@@ -1253,14 +1305,22 @@ def _profile_settings(spec: ProfileSpec) -> ProfileSettings:
             timeout=spec.timeout,
             optimizer_kwargs=spec.optimizer,
         )
+        check_engine_settings(settings, spec.engine_profiles)
     except ValueError as err:
         raise ConfigurationError(f"The profile settings are invalid: {err}") from err
+    return settings
 
 
 def _plan_identifiability(spec: IdentifiabilitySpec) -> IdentifiabilitySpec:
-    """Plan the profiles: the parameters, one unit each."""
+    """Plan the profiles: the parameters, one unit each.
+
+    Raises:
+        ConfigurationError: for invalid profile settings, the jacobian of python
+            and parameters which are no distinct parameters of the problem.
+    """
     from sbmlsim.fit.derived import group_parameters, hook_summaries
 
+    _check_jacobian(spec)
     definition = _definition(spec)
     _profile_settings(spec)
     pids = spec.pids
@@ -1316,7 +1376,12 @@ def _profile_file(ctx: RunContext, pid: str) -> Path:
 def _profile(
     spec: IdentifiabilitySpec, ctx: RunContext, pids: list[str], n_cores: int
 ) -> None:
-    """Profile parameters, every profile written to its file once it finished."""
+    """Profile parameters, every profile written to its file.
+
+    sbmlsim-core walks the profiles of `pids` in one analysis and answers with
+    all of them, so the files are written once the analysis answered, one per
+    profile; a resumed run walks the profiles which have no file.
+    """
     from sbmlsim.fit.identifiability import IdentifiabilityResult, profile_likelihood
 
     problem, settings, parameter_set = _stored_fit(spec, _records_dir(spec.fit))
@@ -1639,6 +1704,7 @@ FISHER: Kind[FisherSpec] = Kind(
     name="fisher",
     spec=FisherSpec,
     run=_run_fisher,
+    plan=_plan_fisher,
     inputs=("fit",),
     uses_cores=False,
     description="Fisher information of a fit",

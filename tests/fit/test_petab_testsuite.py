@@ -19,10 +19,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from sbmlsim.engine import Engine
-from sbmlsim.fit import fit_core
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ObjectiveType
+from sbmlsim.fit.petab_v2.likelihood import log_likelihood
 from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.fit.petab_v2.testsuite import (
     CASE_SETTINGS,
@@ -34,7 +33,6 @@ from sbmlsim.fit.petab_v2.testsuite import (
     PetabSuite,
 )
 from tests.engines import require_core_fit
-from tests.fit.test_likelihood_objective import LOGARITHM_RTOL
 
 pytestmark = pytest.mark.petab_testsuite
 
@@ -60,7 +58,7 @@ def _case_ids() -> list[tuple[str, str]]:
 
 
 def _engine_ids() -> list[str]:
-    """Get the cases of the group `sbml`, which the fit of the engine runs on."""
+    """Get the cases of the group `sbml`, which are problems of sbmlsim-core."""
     suite = PetabSuite.cached()
     return [] if suite is None else list(suite.case_ids(SBML))
 
@@ -69,7 +67,6 @@ def _engine_problem(suite: PetabSuite, cid: str) -> OptimizationProblem:
     """Get the problem of a case, initialized on sbmlsim-core."""
     reader = PetabReader.from_yaml(suite.case(cid, SBML).problem_file)
     problem = reader.to_optimization_problem(opid=f"case_{cid}")
-    problem.engine = Engine.CORE
     problem.initialize(CASE_SETTINGS)
     return problem
 
@@ -141,127 +138,46 @@ def test_the_baseline_matches_the_suite(suite: PetabSuite, baseline: dict) -> No
         assert expected["reason"] != "reason missing", f"'{key}' has no reason"
 
 
-# the cases as fits of sbmlsim-core: a case which has no gap is fitted by the
-# engine itself, and its residuals are the residuals of the problem
-
-
-#: the cases of the group `sbml` which are no fit of sbmlsim-core, each with
-#: the code of its gap, see `sbmlsim.fit.fit_core.gaps_of`: 0025, whose
-#: parameters have a prior and no bounds, is the only one left. The gaps which
-#: are gone: the values before the initialization which read a parameter the
-#: fit estimates are the `derived` of a condition (sbmlsim-core 0.17.0), the
-#: state of the model before the events of the time of a change is the
-#: `before_events` of a request and the steady state after the end of a
-#: simulation of a model with events its `steady_state_after` (both
-#: sbmlsim-core 0.18.0), a change of a linear formula over the entities of the
-#: model is the `forms` of a change (sbmlsim-core 0.20.0), and the four cases
-#: which set a concentration at a change by a formula which reads one, `C +
-#: [S]` (0016, 0031) and `[A] + 5` (0028, 0030), are forms as well since
-#: `linear_form` reads the brackets of a concentration, which the parser of
-#: the math of PEtab does not (#630)
-ENGINE_GAPS: dict[str, str] = {
-    "0025": "parameter",
-}
-
-#: the cases whose likelihood the engine does not fit, by the gap which keeps
-#: them out, see `_gaps_of_the_objective` (#613): the bounds of the parameters
-#: of 0025, which are no bounds of an optimizer of the engine, as they keep it
-#: out of a fit of least squares. The gaps which are gone: a noise whose scale
-#: the fit moves, because it reads an estimated parameter (0015, 0021) or a
-#: parameter of the model (0024), is the `noise_column` of the `likelihood` of
-#: its curve, a column of the model of the fit (sbmlsim-core 0.24.0), and the
-#: change of a formula of a concentration of the four cases of `ENGINE_GAPS`
-#: is a form (#630)
-ENGINE_LIKELIHOOD_GAPS: dict[str, str] = {
-    "0025": "parameter",
-}
+# the cases as problems of sbmlsim-core: every case of a model is a problem the
+# engine fits, of least squares and of the likelihood PEtab defines its
+# objective as, whose cost is the negative log-likelihood
 
 
 @pytest.mark.parametrize("cid", _engine_ids(), ids=_engine_ids())
-def test_the_engine_fits_the_case_as_the_problem_computes_it(
-    cid: str, suite: PetabSuite
-) -> None:
-    """A case is a fit of the engine, or has the gap which keeps it out.
-
-    The residuals the engine computes from the request are the ones the
-    problem computes at the nominal parameters, point for point, which is what
-    makes the fit of the engine the fit of the problem.
-    """
+def test_a_case_is_a_problem_of_sbmlsim_core(cid: str, suite: PetabSuite) -> None:
+    """A case initializes on sbmlsim-core and evaluates at its nominal parameters."""
     require_core_fit()
     problem = _engine_problem(suite, cid)
-    gaps = fit_core.gaps_of(problem)
-    expected = ENGINE_GAPS.get(cid)
-
-    if expected is not None:
-        assert gaps, f"'{cid}' is a fit of the engine now, remove it from ENGINE_GAPS"
-        assert {gap.code for gap in gaps} == {expected}, [gap.message for gap in gaps]
-        return
-
-    assert gaps == [], [gap.message for gap in gaps]
-    core = fit_core.loaded_model(problem).fit_problem(
-        fit_core.fit_request(problem), threads=1
-    )
     x = np.asarray(problem.to_scale(problem.xmodel), dtype=float)
-    reference = np.asarray(problem.residuals(x), dtype=float)
 
-    residuals = np.asarray(core.residuals(x), dtype=float)
+    residuals = np.asarray(problem.residuals(x), dtype=float)
 
-    assert residuals.shape == reference.shape
-    np.testing.assert_array_equal(residuals, reference)
+    assert residuals.size
+    assert np.isfinite(problem.cost_least_square(x))
 
 
 @pytest.mark.parametrize("cid", _engine_ids(), ids=_engine_ids())
-def test_the_engine_fits_the_likelihood_of_the_case_as_the_problem_does(
+def test_the_cost_of_the_likelihood_of_a_case_is_its_negative_log_likelihood(
     cid: str, suite: PetabSuite
 ) -> None:
-    """A case is a likelihood fit of the engine, or has the gap which keeps it out.
+    """The likelihood of a case is the objective PEtab defines (#613).
 
-    PEtab defines the objective of a problem as its likelihood, which is what
-    a problem read without the `sbmlsim` extension is fitted with, so this is
-    the objective of the cases as PEtab means them (#613). The residuals of
-    the engine are the residuals of the data the problem computes, point for
-    point: the problem adds the residuals of the scales of the noise, which
-    are constant for a noise the fit does not move and which the cost of a
-    run of the engine carries as `likelihood_constant`.
+    A problem read without the `sbmlsim` extension is fitted with it, and its
+    cost at the nominal parameters is the negative log-likelihood of the
+    solution of the case, within the tolerance of the solution.
     """
     require_core_fit()
-    reader = PetabReader.from_yaml(suite.case(cid, SBML).problem_file)
+    case = suite.case(cid, SBML)
+    reader = PetabReader.from_yaml(case.problem_file)
     problem = reader.to_optimization_problem(opid=f"case_{cid}")
-    problem.engine = Engine.CORE
     problem.initialize(
         dataclasses.replace(CASE_SETTINGS, objective=ObjectiveType.LIKELIHOOD)
     )
-    gaps = fit_core.gaps_of(problem)
-    expected = ENGINE_LIKELIHOOD_GAPS.get(cid)
+    nominal = reader.nominal_parameters(problem)
+    x = np.asarray(problem.to_scale(nominal.x(problem.pids)), dtype=float)
 
-    if expected is not None:
-        assert gaps, (
-            f"'{cid}' is a likelihood fit of the engine now, remove it from "
-            f"ENGINE_LIKELIHOOD_GAPS"
-        )
-        assert {gap.code for gap in gaps} == {expected}, [gap.message for gap in gaps]
-        return
+    cost = problem.cost_least_square(x)
 
-    assert gaps == [], [gap.message for gap in gaps]
-    core = fit_core.loaded_model(problem).fit_problem(
-        fit_core.fit_request(problem), threads=1
-    )
-    x = np.asarray(problem.to_scale(problem.xmodel), dtype=float)
-    # a likelihood gives every mapping the residuals of its data and then the
-    # ones of the scale of its noise; `_residual_rows` is where each row of
-    # the request sits among them
-    whole = np.asarray(problem.residuals(x), dtype=float)
-    assert whole.size == fit_core._data_rows(problem)
-    reference = whole[fit_core._residual_rows(problem)]
-    request = fit_core.fit_request(problem)
-    # the scale row of a curve which carries a `likelihood` is the one row
-    # whose logarithm the engine evaluates itself, see `LOGARITHM_RTOL`
-    exact = not any("likelihood" in curve for curve in request["curves"])
-
-    residuals = np.asarray(core.residuals(x), dtype=float)
-
-    assert residuals.shape == reference.shape
-    if exact:
-        np.testing.assert_array_equal(residuals, reference)
-    else:
-        np.testing.assert_allclose(residuals, reference, rtol=LOGARITHM_RTOL, atol=0.0)
+    solution = case.solution
+    assert abs(cost + solution["llh"]) <= solution["tol_llh"], (cost, solution["llh"])
+    assert cost == pytest.approx(-log_likelihood(problem, nominal), rel=1e-12)

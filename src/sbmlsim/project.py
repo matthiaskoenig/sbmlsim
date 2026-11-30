@@ -2202,11 +2202,10 @@ class Project(BaseModel):
 
         A definition without an optimization level gets the one of the
         simulator of the project (`SimulatorSettings.jit_optimization`), so its
-        problems compile their models at it in every process. A definition
-        without an engine gets the engine of the simulator
-        (`SimulatorSettings.engine`), so its problems optimize on it (the
-        default engine of the package, `DEFAULT_ENGINE`, is what a definition
-        without an engine runs on, so it stays without).
+        problems compile their models at it in every process. The engine of
+        the simulator is not given to a definition: a fit evaluates in the
+        engine core, whatever engine the experiments of the project run on
+        (`sbmlsim.fit.core_problem`).
 
         Returns:
             The definitions by subset, empty for a project without fits.
@@ -2235,10 +2234,6 @@ class Project(BaseModel):
         defaults: dict[str, Any] = {}
         if simulator.jit_optimization is not None:
             defaults["jit_optimization"] = simulator.jit_optimization
-        if simulator.engine is not DEFAULT_ENGINE:
-            # the default engine of the package is what a definition without an
-            # engine runs on anyway
-            defaults["engine"] = simulator.engine
         resolved = {}
         for subset, definition in fits.items():
             missing = {

@@ -54,12 +54,11 @@ def _python(path: Path, values: dict[str, float] | None = None) -> dict[str, flo
         pset = ParameterSet(
             pset.sid, {**pset.values, **values}, pset.units, provenance="test"
         )
-    evaluations = problem.evaluations(pset.x(problem.pids), problem.indices())
     return {
-        "llh": log_likelihood(problem, pset, evaluations),
-        "chi2": chi2(problem, pset, evaluations),
+        "llh": log_likelihood(problem, pset),
+        "chi2": chi2(problem, pset),
         "log_prior": float(sum(log_prior(problem, pset).values())),
-        "unnorm_log_posterior": unnorm_log_posterior(problem, pset, evaluations),
+        "unnorm_log_posterior": unnorm_log_posterior(problem, pset),
     }
 
 
@@ -125,14 +124,3 @@ def test_a_problem_is_read_once_for_many_points(tmp_path: Path) -> None:
 def test_a_parameter_the_problem_does_not_estimate_is_refused(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match="gamma"):
         core.evaluate(_problem(tmp_path), {"gamma": 1.0})
-
-
-def test_the_evaluations_of_a_problem_are_none_of_a_file(tmp_path: Path) -> None:
-    """A file is simulated by the core, evaluations of python do not enter."""
-    path = _problem(tmp_path)
-    reader = PetabReader.from_yaml(path)
-    problem = reader.to_optimization_problem()
-    problem.initialize(TIGHT)
-    evaluations = problem.evaluations(problem.xmodel, problem.indices())
-    with pytest.raises(ValueError, match="evaluations"):
-        log_likelihood(path, evaluations=evaluations)

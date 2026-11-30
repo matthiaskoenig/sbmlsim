@@ -22,13 +22,18 @@ from typing import Any
 
 import libsbml
 
-from sbmlsim.engine import DEFAULT_ENGINE, Engine
 from sbmlsim.fit.derived import hook_summaries
-from sbmlsim.fit.fisher import FisherInformation
+from sbmlsim.fit.fisher import SENSITIVITIES, FisherInformation
 from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
 from sbmlsim.fit.objects import MappingKind, NoiseDistribution
-from sbmlsim.fit.optimization import OptimizationProblem, default_diff_step
+from sbmlsim.fit.optimization import (
+    LEAST_SQUARES_POLISH,
+    OptimizationProblem,
+    default_diff_step,
+)
 from sbmlsim.fit.options import (
+    RUN_IN_PYTHON,
+    RUN_MIXED,
     DataAtChangeType,
     FitSettings,
     LossFunctionType,
@@ -36,13 +41,13 @@ from sbmlsim.fit.options import (
     OptimizationAlgorithmType,
     ParameterScaleType,
     ResidualType,
+    SamplingType,
     WeightingCurvesType,
     WeightingPointsType,
 )
 from sbmlsim.fit.posterior import PRIOR_STEP, ParameterPosterior
 from sbmlsim.fit.provenance import FitProvenance
 from sbmlsim.fit.result import OptimizationResult
-from sbmlsim.fit.sampling import SamplingType
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.report.document import (
     Block,
@@ -892,7 +897,7 @@ def _optimization(
     if result is not None and result.fits:
         blocks.extend(_runs(problem, result))
 
-    blocks.append(_integrator(settings, problem.engine))
+    blocks.append(_integrator(settings))
     if problem.hybridizations:
         summaries = hook_summaries(problem.hybridizations)
         blocks.append(
@@ -928,10 +933,12 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
     if algorithm is None:
         blocks.append(p("The optimizer of the runs of this fit was not recorded."))
     elif algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
-        blocks.append(_least_squares(kwargs, n))
+        blocks.append(_least_squares(kwargs, n, result.optimizer_of))
         blocks.append(_start_values(problem, provenance))
     else:
-        blocks.append(_differential_evolution(kwargs, n, provenance))
+        blocks.append(
+            _differential_evolution(kwargs, n, provenance, result.optimizer_of)
+        )
     # a fit in the engine has the cost of its runs, not of their steps
     traced = any(result.trajectories)
     if n > 1 and traced:
@@ -962,15 +969,40 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
     return blocks
 
 
-def _least_squares(kwargs: Mapping[str, Any], n: int) -> Paragraph:
-    """Write the options of `scipy.optimize.least_squares`."""
+def _optimizer_of(optimizer_of: str | None, of_scipy: str) -> list[Part]:
+    """Write where the optimizer of a fit ran, after the name of its algorithm.
+
+    A fit whose optimizer ran in python ran the one of SciPy (a record of
+    sbmlsim 0.57 or earlier, and one which did not record where it ran, of
+    sbmlsim 0.27 or earlier), a fit of sbmlsim-core its port of it, and a
+    result combined of both names the two.
+
+    Args:
+        optimizer_of: `OptimizationResult.optimizer_of`.
+        of_scipy: the optimizer of SciPy, e.g. "the least squares optimizer of
+            SciPy".
+    """
+    if optimizer_of is None or optimizer_of == RUN_IN_PYTHON:
+        return [f" of {of_scipy} ", SCIPY]
+    if optimizer_of == RUN_MIXED:
+        return [
+            f" of {of_scipy} ",
+            SCIPY,
+            ", some runs in python and the others in sbmlsim-core",
+        ]
+    return [f" of sbmlsim-core, the algorithm of {of_scipy} ", SCIPY]
+
+
+def _least_squares(
+    kwargs: Mapping[str, Any], n: int, optimizer_of: str | None
+) -> Paragraph:
+    """Write the options of the least squares optimizer, scipy's arguments."""
     method = _text(LEAST_SQUARES_TEXT, str(kwargs.get("method", "trf")), "method")
     jac = kwargs.get("jac", "2-point")
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with ",
         *method,
-        " of the least squares optimizer of SciPy ",
-        SCIPY,
+        *_optimizer_of(optimizer_of, "the least squares optimizer of SciPy"),
         ", with a Jacobian of ",
     ]
     if isinstance(jac, str):
@@ -1038,16 +1070,18 @@ def _start_values(
 
 
 def _differential_evolution(
-    kwargs: Mapping[str, Any], n: int, provenance: FitProvenance | None
+    kwargs: Mapping[str, Any],
+    n: int,
+    provenance: FitProvenance | None,
+    optimizer_of: str | None,
 ) -> Paragraph:
-    """Write the options of `scipy.optimize.differential_evolution`."""
+    """Write the options of the differential evolution."""
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with differential "
         "evolution ",
         Cite(("Storn1997",)),
-        " of SciPy ",
-        SCIPY,
-        " within the bounds of the parameters",
+        *_optimizer_of(optimizer_of, "SciPy"),
+        ", within the bounds of the parameters",
     ]
     options: list[list[Part]] = []
     if "strategy" in kwargs:
@@ -1091,7 +1125,7 @@ def _differential_evolution(
         parts.append(
             " The population was updated once per generation, the scheme of Storn "
             "and Price, so the result of a seed does not depend on the number of "
-            "workers which evaluated it."
+            "threads which evaluated it."
         )
     elif updating == "immediate":
         parts.append(
@@ -1102,13 +1136,27 @@ def _differential_evolution(
         parts.append(" The initial population of a run was drawn ")
         parts.extend(_text(POPULATION_TEXT, init, "initial population"))
         if provenance is not None and provenance.seed is not None:
-            parts.append(
-                f", with a seed of every run derived from the seed {provenance.seed} "
-                "of the fit"
-            )
+            if any(seed is not None for seed in provenance.run_seeds):
+                # a record of sbmlsim 0.57 or earlier, whose runs of scipy
+                # drew from seeds of their own
+                parts.append(
+                    f", with a seed of every run derived from the seed "
+                    f"{provenance.seed} of the fit"
+                )
+            else:
+                parts.append(
+                    f", every run from the stream of the seed {provenance.seed} "
+                    "of the fit advanced by the index of the run"
+                )
         parts.append(".")
     polish = kwargs.get("polish")
-    if polish is True:
+    if polish == LEAST_SQUARES_POLISH:
+        parts.append(
+            " The best member of the final population was polished with the "
+            "least squares optimizer of the fit, whose optimum replaced it when "
+            "it converged to a lower cost."
+        )
+    elif polish is True:
         parts.append(
             " The best member of the final population was polished with the "
             "L-BFGS-B method of SciPy."
@@ -1155,51 +1203,27 @@ def _tolerance(tolerance: AbsoluteTolerance) -> list[Part]:
     return parts
 
 
-def _integrator(settings: FitSettings, engine: Engine = DEFAULT_ENGINE) -> Paragraph:
-    """Write the simulator and its integrator.
+def _integrator(settings: FitSettings) -> Paragraph:
+    """Write the simulator and its integrator, sbmlsim-core, see `_integrator_core`.
 
     Args:
         settings: the settings of the fit, with the settings of the integrator.
-        engine: the engine the problem simulates with, see
-            `OptimizationProblem.engine`.
 
     Returns:
         The paragraph.
     """
-    if engine is Engine.COPASI:
-        return _integrator_copasi(settings)
-    if engine is Engine.AMICI:
-        return _integrator_amici(settings)
-    if engine is Engine.CORE:
-        return _integrator_core(settings)
-    step = (
-        " It ran with the variable step size of libRoadRunner, i.e. with an output "
-        "at every step of the integrator."
-        if settings.variable_step_size
-        else " It ran without the variable step size of libRoadRunner, i.e. with "
-        "the output at the time points of the simulation."
-    )
-    parts: list[Part] = [
-        "The models were simulated with libRoadRunner ",
-        Cite(("Welsh2023",)),
-        " and its integrator CVODE ",
-        Cite(("Hindmarsh2005",)),
-        *_cvode_settings(settings, step),
-    ]
-    return p(*parts)
+    return _integrator_core(settings)
 
 
-def _cvode_settings(settings: FitSettings, step: str = "") -> list[Part]:
-    """Write the settings of CVODE which roadrunner and sbmlsim-core share.
+def _cvode_settings(settings: FitSettings) -> list[Part]:
+    """Write the settings of CVODE of sbmlsim-core.
 
-    The relative tolerance and the absolute tolerance of every state, which
-    both integrate with (`sbmlsim.model.tolerances`), the output of the
-    simulation (`step`, the variable step size of roadrunner, which the engine
-    core has not), the first step of the integrator and the data at a change.
+    The relative tolerance and the absolute tolerance of every state
+    (`sbmlsim.model.tolerances`), the first step of the integrator and the
+    data at a change.
 
     Args:
         settings: the settings of the fit, with the settings of the integrator.
-        step: the sentence of the output of the simulation, empty for none.
 
     Returns:
         The parts after the integrator of the paragraph.
@@ -1211,8 +1235,6 @@ def _cvode_settings(settings: FitSettings, step: str = "") -> list[Part]:
         *_tolerance(AbsoluteTolerance.of(settings.absolute_tolerance)),
         ".",
     ]
-    if step:
-        parts.append(step)
     if settings.initial_time_step > 0:
         parts.extend(
             [
@@ -1232,68 +1254,13 @@ def _integrator_core(settings: FitSettings) -> Paragraph:
 
     sbmlsim-core integrates with the absolute tolerance of every state of
     roadrunner, computed from the same kinds and overrides, see
-    `sbmlsim.model.model_core.CoreSBMLModel.request_settings`, so it has no
-    factor of one tolerance as COPASI and AMICI have; the output of a
+    `sbmlsim.model.model_core.CoreSBMLModel.request_settings`; the output of a
     simulation is a field of its request and not a variable step size.
     """
     return p(
         "The models were simulated with sbmlsim-core and its integrator CVODE ",
         Cite(("Hindmarsh2005",)),
         *_cvode_settings(settings),
-    )
-
-
-def _integrator_copasi(settings: FitSettings) -> Paragraph:
-    """Write the simulator COPASI and its integrator LSODA.
-
-    COPASI has one absolute tolerance, the smallest of the tolerances of the
-    kinds and of the states times `COPASI_ATOL_FACTOR`, see
-    `sbmlsim.model.model_copasi.CopasiSBMLModel.set_integrator_settings`; it
-    has no variable step size and no initial time step of CVODE.
-    """
-    # a problem of the engine COPASI has imported COPASI already
-    from sbmlsim.model.model_copasi import COPASI_ATOL_FACTOR
-
-    smallest = AbsoluteTolerance.of(settings.absolute_tolerance).smallest()
-    return p(
-        "The models were simulated with COPASI ",
-        Cite(("Hoops2006",)),
-        " and its integrator LSODA ",
-        Cite(("Petzold1983",)),
-        " with the relative tolerance ",
-        _number(settings.relative_tolerance),
-        " and the absolute tolerance ",
-        _number(smallest * COPASI_ATOL_FACTOR),
-        f", the smallest absolute tolerance of the fit times {COPASI_ATOL_FACTOR:g}, "
-        "which COPASI scales for every state. ",
-        _text(DATA_AT_CHANGE_TEXT, settings.data_at_change, "data at a change"),
-    )
-
-
-def _integrator_amici(settings: FitSettings) -> Paragraph:
-    """Write the simulator AMICI and its integrator CVODES.
-
-    AMICI has one absolute tolerance of every state, the smallest of the
-    tolerances of the kinds and of the states times `AMICI_ATOL_FACTOR`, see
-    `sbmlsim.model.model_amici.AmiciSBMLModel.set_integrator_settings`; it has
-    no variable step size and no initial time step of roadrunner.
-    """
-    # the module of the model of AMICI does not import AMICI
-    from sbmlsim.model.model_amici import AMICI_ATOL_FACTOR
-
-    smallest = AbsoluteTolerance.of(settings.absolute_tolerance).smallest()
-    return p(
-        "The models were compiled and simulated with AMICI ",
-        Cite(("Froehlich2021",)),
-        " and its integrator CVODES ",
-        Cite(("Hindmarsh2005",)),
-        " with the relative tolerance ",
-        _number(settings.relative_tolerance),
-        " and the absolute tolerance ",
-        _number(smallest * AMICI_ATOL_FACTOR),
-        f", the smallest absolute tolerance of the fit times {AMICI_ATOL_FACTOR:g}, "
-        "which AMICI applies to every state. ",
-        _text(DATA_AT_CHANGE_TEXT, settings.data_at_change, "data at a change"),
     )
 
 
@@ -1458,7 +1425,8 @@ def _profiles(result: IdentifiabilityResult) -> list[Block]:
     if ps.reoptimize:
         scan = [
             "At every point of a scan the other parameters were re-optimized from "
-            "the previous point with the least squares optimizer of SciPy"
+            "the previous point with the least squares optimizer of SciPy, which "
+            "sbmlsim-core runs"
         ]
         # the step of a fit, the square root of the relative tolerance of the
         # integrator, unless the analysis gives one
@@ -1481,16 +1449,33 @@ def _profiles(result: IdentifiabilityResult) -> list[Block]:
             " A scan ran from the optimum in both directions in the space of the "
             "optimizer, with steps in ",
             *units,
-            ", starting at ",
+            ", starting at the scale of its parameter, ",
+            Math(
+                r"\sqrt{2 \Delta F_{\max}}\, \mathrm{SE}_j",
+                'sqrt(2 Delta F_max) "SE"_j',
+            ),
+            " with the standard error of the Fisher information at the optimum "
+            "and the largest rise of a step ",
+            Math(r"\Delta F_{\max}", "Delta F_max"),
+            ", or at ",
             _number(ps.initial_step),
-            f". A step which raised the objective by more than "
-            f"{ps.max_cost_fraction:g} of the distance between the objective at the "
-            "optimum and the threshold was reduced by the factor ",
-            _number(ps.step_factor),
-            " and repeated, down to ",
+            f" without a standard error. A step which raised the objective by "
+            f"more than {ps.max_cost_fraction:g} of the distance between the "
+            "objective at the optimum and the threshold, ",
+            Math(r"\Delta F_{\max}", "Delta F_max"),
+            ", was reduced by the curvature its rise ",
+            Math(r"\Delta F", "Delta F"),
+            " gives, to ",
+            Math(
+                r"h \sqrt{\Delta F_{\max} / (2 \Delta F)}",
+                "h sqrt(Delta F_max / (2 Delta F))",
+            ),
+            ", and repeated, down to ",
             _number(ps.min_step),
             ", and the step after one which raised it by less than that divided "
-            "by the factor was enlarged by the factor, up to ",
+            "by the factor ",
+            _number(ps.step_factor),
+            " was enlarged by the factor, up to ",
             _number(ps.max_step),
             ". A scan stopped at the threshold, at the bound of the parameter, at "
             f"a point which failed or after {ps.max_points} points.",
@@ -1573,15 +1558,24 @@ def _fisher(fisher: FisherInformation, preferred: bool) -> list[Block]:
             ),
             " with respect to the parameters ",
             Math(r"\vec{p}", "arrow(p)"),
-            " in the space of the optimizer, computed by central finite differences "
-            "with the step ",
-            Math(
-                rf"h_j = \epsilon \max(|p_j|, 1),\ \epsilon = {step.latex}",
-                f"h_j = epsilon max(|p_j|, 1), space epsilon = {step.typst}",
+            *(
+                [
+                    " in the space of the optimizer, the forward sensitivities "
+                    "which sbmlsim-core integrates with the states:"
+                ]
+                if fisher.jacobian_of == SENSITIVITIES
+                else [
+                    " in the space of the optimizer, computed by central finite "
+                    "differences with the step ",
+                    Math(
+                        rf"h_j = \epsilon \max(|p_j|, 1),\ \epsilon = {step.latex}",
+                        f"h_j = epsilon max(|p_j|, 1), space epsilon = {step.typst}",
+                    ),
+                    " of the parameter ",
+                    Math("p_j", "p_j"),
+                    ":",
+                ]
             ),
-            " of the parameter ",
-            Math("p_j", "p_j"),
-            ":",
         ),
     ]
     if scaled:

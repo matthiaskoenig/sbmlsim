@@ -23,8 +23,7 @@ from sbmlsim.data import Data, DataSet
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit import FitData, FitMapping, FitMappingCollection, FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import FitSettings
-from sbmlsim.fit.sampling import SamplingType
+from sbmlsim.fit.options import FitSettings, SamplingType
 from sbmlsim.model import AbstractModel
 from sbmlsim.plot import Axis, Figure
 from sbmlsim.resources import MIDAZOLAM_SBML

@@ -1,0 +1,686 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "likelihood_noise_parameter",
+ "description": "the likelihood of a noise whose scale is the estimated parameter",
+ "core_version": "0.46.0",
+ "models": {
+  "lv": {
+   "file": "lv-ee615d867688.xml",
+   "sha256": "ee615d867688d8ef5e397786571b7b2a0e07e4dd2128c64ab92ae4b567e2efe8"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "PetabExperiment",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": false,
+    "relative_tolerance": 1e-12,
+    "absolute_tolerance": {
+     "amount": 1e-12,
+     "concentration": 1e-12,
+     "other": 1e-12,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "likelihood"
+   },
+   "models": [
+    "lv"
+   ],
+   "parameters": [
+    {
+     "id": "sigma",
+     "target": "sigma",
+     "external": false,
+     "versioned": false,
+     "unit": null,
+     "resolved_unit": null,
+     "lower": 1e-06,
+     "upper": 10.0,
+     "start": 1.0,
+     "start_value": 1.0,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "PetabExperiment|prey_o",
+     "experiment": "PetabExperiment",
+     "model": "lv",
+     "task_model": "lv",
+     "simulation": "e1",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "sigma",
+       "target": "sigma",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 10.0,
+        "preinit_changes": {
+         "alpha": {
+          "value": 1.3,
+          "unit": "dimensionless"
+         },
+         "beta": {
+          "value": 0.9,
+          "unit": "dimensionless"
+         }
+        },
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "prey",
+       "sigma",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-12,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12,
+         1e-12
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "prey",
+       "predator",
+       "alpha",
+       "beta",
+       "gamma",
+       "delta",
+       "v1",
+       "v2",
+       "v3",
+       "v4",
+       "default",
+       "[prey]",
+       "[predator]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "PetabExperiment.prey_o",
+     "experiment": "PetabExperiment",
+     "mapping": "prey_o",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "second",
+      "dimension": null
+     },
+     "y": {
+      "id": "prey",
+      "unit": ""
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "prey",
+      "sigma",
+      "time"
+     ],
+     "data": {
+      "x": [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0,
+       10.0
+      ],
+      "y": [
+       0.1996,
+       0.4843,
+       1.6064,
+       5.4941,
+       3.0782,
+       0.1952,
+       0.2965,
+       0.9041,
+       3.1091,
+       8.8516
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": true,
+      "formula": "sigma",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": [
+       "sigma"
+      ]
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "sigma",
+     "start": 1.0,
+     "lower": 1e-06,
+     "upper": 10.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "PetabExperiment|e1|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 10.0,
+      "output": {
+       "times": [
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0
+       ]
+      },
+      "preinit": [
+       [
+        "alpha",
+        1.3
+       ],
+       [
+        "beta",
+        0.9
+       ],
+       [
+        "sigma",
+        1.0
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "prey",
+       "sigma",
+       "time",
+       "sbmlsim_observable__noise__prey_o"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-12,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12,
+         1e-12
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "prey_o",
+     "condition": "PetabExperiment|e1|0",
+     "column": "prey",
+     "times": [
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "values": [
+      0.1996,
+      0.4843,
+      1.6064,
+      5.4941,
+      3.0782,
+      0.1952,
+      0.2965,
+      0.9041,
+      3.1091,
+      8.8516
+     ],
+     "likelihood": {
+      "distribution": "normal",
+      "noise_column": "sbmlsim_observable__noise__prey_o"
+     }
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19
+  ],
+  "points": [
+   {
+    "x": [
+     1.0
+    ],
+    "residuals": [
+     4.323447244086731e-05,
+     -4.653770830681525e-05,
+     -4.879375943356301e-05,
+     3.965664876837138e-05,
+     1.3481287846506262e-05,
+     -4.623829008176816e-05,
+     -2.4468016415757354e-06,
+     4.080650628068838e-05,
+     3.2000533519038754e-05,
+     -1.3098571821856808e-05,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303,
+     10.09147546528303
+    ],
+    "cost": 9.189385338634338,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      -4.323447244086731e-05
+     ],
+     [
+      4.653770830681525e-05
+     ],
+     [
+      4.879375943356301e-05
+     ],
+     [
+      -3.965664876837138e-05
+     ],
+     [
+      -1.3481287846506262e-05
+     ],
+     [
+      4.623829008176816e-05
+     ],
+     [
+      2.4468016415757354e-06
+     ],
+     [
+      -4.080650628068838e-05
+     ],
+     [
+      -3.2000533519038754e-05
+     ],
+     [
+      1.3098571821856808e-05
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ],
+     [
+      0.09909353725728486
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.1
+    ],
+    "residuals": [
+     3.930406585533392e-05,
+     -4.230700755165022e-05,
+     -4.4357963121420916e-05,
+     3.605149888033762e-05,
+     1.22557162240966e-05,
+     -4.203480916524378e-05,
+     -2.2243651287052138e-06,
+     3.709682389153489e-05,
+     2.9091394108217045e-05,
+     -1.190779256532437e-05,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563,
+     10.100915672651563
+    ],
+    "cost": 10.142487135534225,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      -3.573096876578249e-05
+     ],
+     [
+      3.846091574764118e-05
+     ],
+     [
+      4.0325420800966064e-05
+     ],
+     [
+      -3.277408971362619e-05
+     ],
+     [
+      -1.1141560143352478e-05
+     ],
+     [
+      3.821346267043071e-05
+     ],
+     [
+      2.0221501060475088e-06
+     ],
+     [
+      -3.3724385173201715e-05
+     ],
+     [
+      -2.644672177325663e-05
+     ],
+     [
+      1.0825265909818867e-05
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ],
+     [
+      0.09000084087686104
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      0.19964323447244087,
+      0.4842534622916932,
+      1.6063512062405665,
+      5.494139656648769,
+      3.0782134812878463,
+      0.19515376170991824,
+      0.2964975531983584,
+      0.9041408065062807,
+      3.1091320005335192,
+      8.851586901428178
+     ],
+     "residuals_weighted": [
+      4.323447244086731e-05,
+      -4.653770830681525e-05,
+      -4.879375943356301e-05,
+      3.965664876837138e-05,
+      1.3481287846506262e-05,
+      -4.623829008176816e-05,
+      -2.4468016415757354e-06,
+      4.080650628068838e-05,
+      3.2000533519038754e-05,
+      -1.3098571821856808e-05
+     ],
+     "cost": 9.189385338634338
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10.0,
+     "preinit": [
+      {
+       "target": "alpha",
+       "kind": "parameter",
+       "value": 1.3
+      },
+      {
+       "target": "beta",
+       "kind": "parameter",
+       "value": 0.9
+      }
+     ],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "lv": {
+    "constants": {},
+    "rules": {},
+    "observables": {
+     "sbmlsim_observable__noise__prey_o": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><ci> sigma </ci></math>"
+    }
+   }
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

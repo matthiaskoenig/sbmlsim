@@ -50,12 +50,7 @@ def test_export_after_an_evaluation_writes_the_definition(
     problem = _hctz(fit_settings)
     x = np.asarray(problem.x0, dtype=float)
     problem.cost_least_square(problem.to_scale(x))
-    # an evaluation simulates the plans with the parameters, the definition
-    # stays as it is
-    assert any(
-        set(problem.pids) & {a.target for a in problem.evaluated_plan(k, x).preinit}
-        for k in range(len(problem.mapping_groups))
-    )
+    # an evaluation simulates with the parameters, the definition stays as it is
     assert not any(
         set(problem.pids) & {a.target for a in plan.preinit} for plan in problem.plans
     )

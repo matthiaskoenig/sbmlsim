@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.docs_outputs import DOCS_DIR, PAGES, parse, run_page
+from scripts.docs_outputs import DOCS_DIR, PAGES, WALL_CLOCK, _clean, parse, run_page
 
 #: the advice of a failure
 REGENERATE = "run `uv run python scripts/docs_outputs.py {page}`"
@@ -49,3 +49,19 @@ def test_every_page_with_code_is_run() -> None:
         if parse(path.read_text(encoding="utf-8"))[1]
     }
     assert pages <= set(PAGES), f"pages whose code is not run: {pages - set(PAGES)}"
+
+
+def test_the_wall_clock_time_of_a_run_is_no_output_of_a_page() -> None:
+    """The optimizer time of a fit differs from run to run and is left out of a page."""
+    printed = (
+        "best cost           0.0496035\noptimizer time      0.1 s\n   run      cost"
+    )
+    assert (
+        _clean(printed, Path("/nowhere"))
+        == "best cost           0.0496035\n   run      cost"
+    )
+    assert WALL_CLOCK.match("optimizer time      12 s")
+    pages = [(DOCS_DIR / page).read_text(encoding="utf-8") for page in PAGES]
+    assert not [
+        line for text in pages for line in text.splitlines() if WALL_CLOCK.match(line)
+    ]

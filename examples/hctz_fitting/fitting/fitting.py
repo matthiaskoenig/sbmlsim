@@ -56,8 +56,8 @@ FIT_SETTINGS = FitSettings(
 def filter_iv(fit_mapping_key: str, fit_mapping: FitMapping) -> bool:
     """Only the iv data.
 
-    A module level function, not a lambda, because a filter is called in the
-    workers of a parallel fit, which get the definition pickled.
+    A module level function, not a lambda, because a filter is pickled with the
+    definition of the problem, by its name.
     """
     metadata = fit_mapping.metadata
     return isinstance(metadata, HCTZMappingMetaData) and metadata.route is Route.IV

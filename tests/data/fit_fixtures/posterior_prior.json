@@ -1,0 +1,736 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "posterior_prior",
+ "description": "the posterior of a normal prior of a PEtab problem",
+ "core_version": "0.46.0",
+ "models": {
+  "lv": {
+   "file": "lv-d7447550ed7c.xml",
+   "sha256": "d7447550ed7c4500f85894a0aa4c894542d7deb1de5bbae511233b6c8546ffe1"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "PetabExperiment",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": false,
+    "relative_tolerance": 1e-12,
+    "absolute_tolerance": {
+     "amount": 1e-12,
+     "concentration": 1e-12,
+     "other": 1e-12,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "posterior"
+   },
+   "models": [
+    "lv"
+   ],
+   "parameters": [
+    {
+     "id": "alpha",
+     "target": "alpha",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.1,
+     "upper": 15.0,
+     "start": 1.3,
+     "start_value": 1.3,
+     "scale": "lin",
+     "prior": {
+      "distribution": "normal",
+      "parameters": [
+       1.3,
+       0.1
+      ]
+     },
+     "groups": [
+      0
+     ]
+    },
+    {
+     "id": "beta",
+     "target": "beta",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.1,
+     "upper": 15.0,
+     "start": 0.9,
+     "start_value": 0.9,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "PetabExperiment|prey_o",
+     "experiment": "PetabExperiment",
+     "model": "lv",
+     "task_model": "lv",
+     "simulation": "e1",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "alpha",
+       "target": "alpha",
+       "factor": 1.0
+      },
+      {
+       "parameter": "beta",
+       "target": "beta",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 10.0,
+        "preinit_changes": {},
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "prey",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-12,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12,
+         1e-12
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "prey",
+       "predator",
+       "alpha",
+       "beta",
+       "gamma",
+       "delta",
+       "v1",
+       "v2",
+       "v3",
+       "v4",
+       "default",
+       "[prey]",
+       "[predator]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "PetabExperiment.prey_o",
+     "experiment": "PetabExperiment",
+     "mapping": "prey_o",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "second",
+      "dimension": null
+     },
+     "y": {
+      "id": "prey",
+      "unit": ""
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "prey",
+      "time"
+     ],
+     "data": {
+      "x": [
+       1.0,
+       2.0,
+       3.0,
+       4.0,
+       5.0,
+       6.0,
+       7.0,
+       8.0,
+       9.0,
+       10.0
+      ],
+      "y": [
+       0.1996,
+       0.4843,
+       1.6064,
+       5.4941,
+       3.0782,
+       0.1952,
+       0.2965,
+       0.9041,
+       3.1091,
+       8.8516
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": true,
+      "formula": "0.05",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [],
+   "fixed": [
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "alpha",
+     "start": 1.3,
+     "lower": 0.1,
+     "upper": 15.0,
+     "scale": "lin"
+    },
+    {
+     "id": "beta",
+     "start": 0.9,
+     "lower": 0.1,
+     "upper": 15.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "PetabExperiment|e1|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 10.0,
+      "output": {
+       "times": [
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        5.0,
+        6.0,
+        7.0,
+        8.0,
+        9.0,
+        10.0
+       ]
+      },
+      "preinit": [
+       [
+        "alpha",
+        1.3
+       ],
+       [
+        "beta",
+        0.9
+       ]
+      ],
+      "changes": [],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "prey",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-12,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12,
+         1e-12
+        ]
+       }
+      }
+     }
+    }
+   ],
+   "curves": [
+    {
+     "id": "prey_o",
+     "condition": "PetabExperiment|e1|0",
+     "column": "prey",
+     "times": [
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "values": [
+      0.1996,
+      0.4843,
+      1.6064,
+      5.4941,
+      3.0782,
+      0.1952,
+      0.2965,
+      0.9041,
+      3.1091,
+      8.8516
+     ],
+     "noise": [
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.05
+     ]
+    }
+   ],
+   "priors": [
+    {
+     "parameter": 0,
+     "kind": "normal",
+     "parameters": [
+      1.3,
+      0.1
+     ],
+     "offset": 3.767293119578746,
+     "normalizer": -2.220446049250313e-16,
+     "lower": 0.1,
+     "upper": 15.0
+    }
+   ],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   20
+  ],
+  "points": [
+   {
+    "x": [
+     1.3,
+     0.9
+    ],
+    "residuals": [
+     0.0008646894488173462,
+     -0.000930754166136305,
+     -0.0009758751886712602,
+     0.0007931329753674277,
+     0.00026962575693012525,
+     -0.0009247658016353633,
+     -4.893603283151471e-05,
+     0.0008161301256137676,
+     0.0006400106703807751,
+     -0.00026197143643713616,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     1.0
+    ],
+    "cost": -22.151581328293048,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      3.8357009108249955,
+      -8.7518759816885
+     ],
+     [
+      18.293602363421368,
+      -24.04239386320114
+     ],
+     [
+      89.67033945597136,
+      -78.79089027643204
+     ],
+     [
+      370.5179104438195,
+      -235.72505354881287
+     ],
+     [
+      -986.1321495129512,
+      605.82892537117
+     ],
+     [
+      -4.374637884589342,
+      -3.2869987562298775
+     ],
+     [
+      27.203459349962383,
+      -23.293997421860695
+     ],
+     [
+      115.35159062880736,
+      -79.6795254945755
+     ],
+     [
+      454.5623467518733,
+      -269.87672448158264
+     ],
+     [
+      193.6208156438974,
+      -27.398765087127686
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.4300000000000002,
+     0.9900000000000001
+    ],
+    "residuals": [
+     -0.27623028038251063,
+     0.22342507293583558,
+     4.9270937971849715,
+     29.226612631569537,
+     -42.159596674670446,
+     -0.44796939451062223,
+     1.8090240795784607,
+     10.004802830928849,
+     45.85873312662948,
+     -123.61015813540088,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     9.790118105482762,
+     1.6401219466856733
+    ],
+    "cost": 10049.739853800163,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      3.5656793759419365,
+      -8.101412244141102
+     ],
+     [
+      18.68977246584592,
+      -24.393601194024086
+     ],
+     [
+      102.8139236923698,
+      -89.53227579593658
+     ],
+     [
+      415.23491335915514,
+      -254.6465528011322
+     ],
+     [
+      -254.66484112756234,
+      146.6191168129444
+     ],
+     [
+      4.256352469637677,
+      -7.71210290491581
+     ],
+     [
+      39.16343619356622,
+      -32.0056913793087
+     ],
+     [
+      181.69206214117835,
+      -123.0157470703125
+     ],
+     [
+      744.5135041550321,
+      -430.98270416259766
+     ],
+     [
+      -1582.7989219785568,
+      896.2597668170929
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      0.19964323447244087,
+      0.4842534622916932,
+      1.6063512062405665,
+      5.494139656648769,
+      3.0782134812878463,
+      0.19515376170991824,
+      0.2964975531983584,
+      0.9041408065062807,
+      3.1091320005335192,
+      8.851586901428178
+     ],
+     "residuals_weighted": [
+      0.0008646894488173462,
+      -0.000930754166136305,
+      -0.0009758751886712602,
+      0.0007931329753674277,
+      0.00026962575693012525,
+      -0.0009247658016353633,
+      -4.893603283151471e-05,
+      0.0008161301256137676,
+      0.0006400106703807751,
+      -0.00026197143643713616
+     ],
+     "cost": -20.767934768503608
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 10.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0,
+      5.0,
+      6.0,
+      7.0,
+      8.0,
+      9.0,
+      10.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "lv": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   }
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

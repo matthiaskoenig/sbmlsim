@@ -8,7 +8,6 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings, ParameterSet
 from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.identifiability import ProfileSettings, profile_likelihood
@@ -18,12 +17,11 @@ from sbmlsim.fit.options import (
     OptimizationAlgorithmType,
     ParameterScaleType,
     ResidualType,
+    SamplingType,
 )
 from sbmlsim.fit.petab_v2.likelihood import gradient, log_likelihood, log_prior
 from sbmlsim.fit.report import FitReport
 from sbmlsim.fit.result import OptimizationResult
-from sbmlsim.simulation import Simulation
-from sbmlsim.simulator import Simulator
 from tests.fit.scalar_experiment import (
     TRUE_V,
     BlowupStudy,
@@ -112,13 +110,25 @@ def test_model_start_values_use_parameter_units(
 def test_report_snapshots_inputs_and_reuses_defensive_evaluation_artifact(
     scalar_problem: OptimizationProblem,
 ) -> None:
+    """A report computes the tables of a set once and hands out copies.
+
+    The metrics of a set of the report are one answer of sbmlsim-core and its
+    complete data one evaluation, both kept until the values of the set change.
+    """
+    from sbmlsim.fit import metrics as metrics_module
+
     problem = scalar_problem
     original = ParameterSet("fit", {"V": 10000.0}, {"V": "ml"})
     report = FitReport(problem, problem.settings_initialized, original)
     assert report.reference_set.values == {"V": 10.0}
-    with patch.object(
-        report.problem, "_simulate_groups", wraps=report.problem._simulate_groups
-    ) as simulations:
+    with (
+        patch.object(
+            metrics_module, "analyses", wraps=metrics_module.analyses
+        ) as tables,
+        patch.object(
+            report.problem, "_complete_data", wraps=report.problem._complete_data
+        ) as simulations,
+    ):
         report.metrics_df()
         report.metrics_mappings_df()
         report.datapoints_df()
@@ -126,13 +136,13 @@ def test_report_snapshots_inputs_and_reuses_defensive_evaluation_artifact(
         points = report.points(original)
         prediction = float(points.IPRED.iloc[0])
         assert report.metrics(original).cost() == 0.0
-        assert simulations.call_count == 1
+        assert tables.call_count == 1
         points.loc[0, "IPRED"] = -100.0
         data = report.residual_data(original)
         data["y_obsip"][0][0] = -200.0
         assert report.points(original).IPRED.iloc[0] == prediction
         assert report.residual_data(original)["y_obsip"][0][0] == prediction
-        assert simulations.call_count == 1
+        assert (tables.call_count, simulations.call_count) == (1, 1)
         # an edit of the given set does not reach the report, the edited set
         # is evaluated as it is
         original.values["V"] = 20000.0
@@ -141,15 +151,16 @@ def test_report_snapshots_inputs_and_reuses_defensive_evaluation_artifact(
         assert report.points(report.reference_set).IPRED.iloc[0] == prediction
         # an edit of a set of the report replaces its evaluation
         report.reference_set.values["V"] = 20.0
-        calls = simulations.call_count
+        calls = tables.call_count
         assert report.points(report.reference_set).IPRED.iloc[0] == pytest.approx(
             prediction / 2
         )
-        assert simulations.call_count == calls + 1
-        assert len(report._res_data) == len(report._points) == 1
+        assert tables.call_count == calls + 1
+        assert len(report._metrics) == len(report._points) == 1
         report.reference_set.values["V"] = 30.0
         report.points(report.reference_set)
-        assert len(report._res_data) == len(report._points) == 1
+        assert len(report._metrics) == len(report._points) == 1
+        assert report._res_data == {}
 
 
 def test_report_evaluates_another_set_of_the_same_id(
@@ -170,7 +181,8 @@ def test_report_evaluates_another_set_of_the_same_id(
     assert report.metrics(other).cost() > report.metrics(report.reference_set).cost()
     assert report.metrics(other).parameter_set.values == {"V": 20000.0}
     # only the sets of the report are kept
-    assert len(report._res_data) == len(report._points) == 1
+    assert len(report._metrics) == len(report._points) == 1
+    assert report._res_data == {}
     assert report.points(report.reference_set).IPRED.iloc[0] == prediction
 
 
@@ -226,8 +238,11 @@ def test_start_updates_and_optimizer_options_survive_result_round_trip(
     problem = scalar_problem
     problem.parameters[0].start_value = 20.0
     assert problem.x0 == [20.0]
-    fit, trace = problem.optimize_run(max_nfev=1, diff_step=0.012)
+    (fit,), (trace,) = problem.optimize(
+        size=1, sampling=SamplingType.START, max_nfev=1, diff_step=0.012
+    )
     np.testing.assert_array_equal(fit.x0, [20.0])
+    assert trace == []
     problem.x0 = [15.0]
     assert problem.parameters[0].start_value == 15.0
     result = OptimizationResult(
@@ -249,21 +264,21 @@ def test_objective_options_fail_before_optimization(
     scalar_problem: OptimizationProblem, options: dict[str, Any]
 ) -> None:
     problem = scalar_problem
-    with pytest.raises(ValueError, match=r"FitSettings\.loss_function"):
+    (name,) = options
+    with pytest.raises(ValueError, match=f"'{name}'"):
         problem.check_optimizer_arguments(
             OptimizationAlgorithmType.LEAST_SQUARE, options
         )
-    fit, _ = problem.optimize_run(**options)
-    assert not fit.success
-    assert "FitSettings.loss_function" in fit.message
+    with pytest.raises(ValueError, match=f"'{name}'"):
+        problem.optimize(size=1, **options)
 
 
 @pytest.mark.parametrize(
     ("options", "error", "match"),
     [
-        ({"loss": "soft_l1"}, ValueError, r"FitSettings\.loss_function"),
-        ({"f_scale": 2.0}, ValueError, r"FitSettings\.loss_function"),
-        ({"maxiter": 3}, TypeError, r"\['maxiter'\]"),
+        ({"loss": "soft_l1"}, ValueError, r"'loss'"),
+        ({"f_scale": 2.0}, ValueError, r"loss_function of the settings"),
+        ({"maxiter": 3}, ValueError, r"'maxiter'"),
     ],
 )
 def test_profile_options_fail_before_the_scans(
@@ -286,14 +301,11 @@ def test_profile_options_fail_before_the_scans(
 
 
 @pytest.mark.parametrize("algorithm", ["unknown", 123])
-def test_unsupported_algorithm_remains_a_failed_run(
+def test_an_unsupported_algorithm_is_refused(
     scalar_problem: OptimizationProblem, algorithm: Any
 ) -> None:
-    fit, trace = scalar_problem.optimize_run(algorithm=algorithm)
-    assert not fit.success and trace == []
-    assert "optimizer is not supported" in fit.message
-    assert fit.algorithm == str(algorithm)
-    assert fit.optimizer_kwargs == {}
+    with pytest.raises(ValueError, match="optimizer is not supported"):
+        scalar_problem.optimize(size=1, algorithm=algorithm)
 
 
 def test_the_start_values_are_the_values_of_the_model_as_loaded(
@@ -313,30 +325,4 @@ def test_the_start_values_are_the_values_of_the_model_as_loaded(
         data_path=tmp_path,
     )
     problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
-    np.testing.assert_array_equal(problem.xmodel, [TRUE_V])
-
-
-def test_the_start_values_are_read_from_the_model_as_loaded(tmp_path: Path) -> None:
-    """A simulation which left the model pre-initialized does not change `xmodel` (#315).
-
-    The problem is one of roadrunner: the state the test is about is the one
-    of an instance of roadrunner, which a simulation of it leaves
-    pre-initialized, while a model of sbmlsim-core is stateless and holds
-    nothing of the simulations which ran.
-    """
-    problem = OptimizationProblem(
-        "lifecycle_rr",
-        [FitMappingCollection(experiment=ScalarStudy, mappings=["fm_cmax"])],
-        [FitParameter("V", 5.0, 1.0, 100.0, unit="l")],
-        base_path=tmp_path,
-        data_path=tmp_path,
-        engine=Engine.ROADRUNNER,
-    )
-    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
-    model = problem.models[0]
-    Simulator(n_workers=1, engine=Engine.ROADRUNNER).run(
-        model, Simulation(end=1, steps=2, preinit_changes={"V": 3 * TRUE_V})
-    )
-    assert model.r_loaded["V"] == 3 * TRUE_V
-    problem._store_model_parameters()
     np.testing.assert_array_equal(problem.xmodel, [TRUE_V])

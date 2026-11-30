@@ -43,7 +43,6 @@ if TYPE_CHECKING:
     from sbmlsim.credibility.declaration import QuantityOfInterest
     from sbmlsim.credibility.records import FitTable
     from sbmlsim.credibility.uncertainty import FitPropagation
-    from sbmlsim.fit.pool import EvaluationPool
     from sbmlsim.fit.report import FitReport
     from sbmlsim.fit.variability import PredictiveCheck, Variability
     from sbmlsim.project import Project
@@ -298,8 +297,7 @@ def predictive_checks(
     variability: Variability,
     settings: VariabilitySettings,
     propagation: FitPropagation | None = None,
-    workers: int = 1,
-    pool: EvaluationPool | None = None,
+    workers: int | None = None,
 ) -> PredictiveChecks:
     """Get the predictive check of every adopted fit of a project.
 
@@ -312,10 +310,8 @@ def predictive_checks(
         propagation: the draws of the parameters of the fits, see
             `sbmlsim.credibility.uncertainty.propagate_fits`; the subjects vary
             around the adopted parameters without.
-        workers: the processes the subjects of a check are evaluated in.
-        pool: a started pool which holds the problem of every fit by its
-            subset, whose workers evaluate the subjects instead of a pool per
-            fit, see `sbmlsim.fit.pool.EvaluationPool`.
+        workers: the threads of sbmlsim-core the subjects of a check are
+            simulated on, every CPU of the process without.
 
     Returns:
         The bands of the points of the fits.
@@ -354,9 +350,6 @@ def predictive_checks(
             seed=settings.seed,
             studies=settings.studies,
             workers=workers,
-            settings=report.settings,
-            pool=pool,
-            key=subset,
         )
         logger.info(
             "The predictive check of the fit '%s' with %s subjects at %s vectors "

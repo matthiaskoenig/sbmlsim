@@ -5,6 +5,7 @@ The fit, its profiles, its Fisher information, its report and its PEtab problem.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,9 @@ import numpy as np
 import pytest
 
 from sbmlsim import run
+from sbmlsim.engine import import_core
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import RUN_IN_PYTHON
+from sbmlsim.fit.options import RUN_IN_THE_ENGINE
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
 from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ProfileSpec
@@ -104,25 +106,28 @@ def test_fit_writes_the_records(fit_out: Path) -> None:
 
 
 def test_the_records_of_a_fit_say_where_its_optimizer_ran(fit_out: Path) -> None:
-    """The fit of the fixture has `max_nfev`, a gap, so python optimizes it."""
+    """A fit runs in sbmlsim-core, which its records say."""
     records = fit_out / "IV"
-    assert _json(fit_out / "summary.json")["optimizer_of"] == RUN_IN_PYTHON
-    assert _json(records / "optimization_result.json")["optimizer_of"] == RUN_IN_PYTHON
-    assert _json(records / "runs" / "IV_run_0.json")["optimizer_of"] == RUN_IN_PYTHON
-    assert _result(fit_out).optimizer_of == RUN_IN_PYTHON
+    assert _json(fit_out / "summary.json")["optimizer_of"] == RUN_IN_THE_ENGINE
+    assert (
+        _json(records / "optimization_result.json")["optimizer_of"] == RUN_IN_THE_ENGINE
+    )
+    assert (
+        _json(records / "runs" / "IV_run_0.json")["optimizer_of"] == RUN_IN_THE_ENGINE
+    )
+    assert _result(fit_out).optimizer_of == RUN_IN_THE_ENGINE
 
 
-def test_a_fit_which_must_run_in_the_engine_fails_with_its_gaps(
-    tmp_path: Path,
-) -> None:
-    """`engine_fit` requires the fit of the engine, which `max_nfev` keeps out."""
-    with pytest.raises(ValueError, match="cannot run in the engine"):
-        run.execute(
-            "fit",
-            {**FIT, "repeats": 1, "engine_fit": True},
-            tmp_path / "out",
-            workers=1,
-        )
+def test_a_fit_in_python_is_refused_by_the_plan(tmp_path: Path) -> None:
+    """`engine_fit: false` asks for the optimizer of python, which was removed."""
+    with pytest.raises(ConfigurationError, match="optimizer of python was removed"):
+        run.plan("fit", {**FIT, "repeats": 1, "engine_fit": False})
+
+
+def test_an_argument_the_engine_does_not_run_is_refused_by_the_plan() -> None:
+    """An argument of scipy which sbmlsim-core does not run is named by the plan."""
+    with pytest.raises(ConfigurationError, match="'method'"):
+        run.plan("fit", {**FIT, "optimizer": {"method": "lm"}})
 
 
 def test_fit_plan_draws_a_seed() -> None:
@@ -166,18 +171,68 @@ def test_fit_resume_runs_the_missing_repeats(
     out = tmp_path / "out"
     shutil.copytree(fit_out, out)
     (out / "IV" / "runs" / "IV_run_2.json").unlink()
-    calls: list[int] = []
-    optimize_run = OptimizationProblem.optimize_run
+    calls: list[list[int]] = []
+    optimize = OptimizationProblem.optimize
 
     def counted(self: OptimizationProblem, *args: Any, **kwargs: Any) -> Any:
-        calls.append(kwargs.get("run", -1))
-        return optimize_run(self, *args, **kwargs)
+        calls.append(list(kwargs.get("indices") or []))
+        return optimize(self, *args, **kwargs)
 
-    monkeypatch.setattr(OptimizationProblem, "optimize_run", counted)
+    monkeypatch.setattr(OptimizationProblem, "optimize", counted)
     run.execute("fit", FIT, out, workers=1, resume=True)
 
-    assert calls == [2]
+    assert calls == [[2]]
     _assert_same_fits(_result(out), _result(fit_out))
+
+
+def test_a_fit_with_a_failing_repeat_completes_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A repeat which fails is a repeat of the fit: written, merged and kept on resume.
+
+    The first repeat the engine reports is failed as sbmlsim-core fails a run
+    with an error of its own (the status `Failed` and its message).
+    """
+    fit_of = OptimizationProblem._fit_of
+    reported: list[int] = []
+
+    def failing(
+        self: OptimizationProblem, run: dict[str, Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        reported.append(1)
+        if len(reported) == 1:
+            run = {
+                **run,
+                "status": import_core().FIT_FAILED_RUN,
+                "message": "the repeat explodes",
+                "values": run["start"],
+                "cost": float("inf"),
+            }
+        return fit_of(self, run, *args, **kwargs)
+
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", failing)
+    out = tmp_path / "out"
+    run.execute("fit", FIT, out, workers=1)
+    runs = out / "IV" / "runs"
+    assert len(list(runs.glob("*.json"))) == 3
+    result = _result(out)
+    assert result.size == 3
+    failed = [fit for fit in result.fits if not fit.success]
+    assert any("the repeat explodes" in fit.message for fit in failed)
+    assert _json(out / "run.json")["status"] == "done"
+
+    # a resume runs the repeat whose file is missing and keeps the failed one
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", fit_of)
+    good = next(
+        path
+        for path in sorted(runs.glob("*.json"))
+        if "the repeat explodes" not in path.read_text(encoding="utf-8")
+    )
+    good.unlink()
+    run.execute("fit", FIT, out, workers=1, resume=True)
+    resumed = _result(out)
+    assert resumed.size == 3
+    assert any("the repeat explodes" in fit.message for fit in resumed.fits)
 
 
 def test_fit_adopt_needs_the_identifiability() -> None:
@@ -249,10 +304,12 @@ def test_identifiability_split_equals_whole(
 def test_the_records_of_an_analysis_say_where_it_was_walked(
     identifiability_out: Path,
 ) -> None:
-    """The analysis of the fixture has `max_nfev`, a gap, so python walks it."""
-    assert _json(identifiability_out / "summary.json")["profiles_of"] == RUN_IN_PYTHON
+    """sbmlsim-core walks the profiles, also of an argument `max_nfev`."""
+    assert _json(identifiability_out / "summary.json")["profiles_of"] == (
+        RUN_IN_THE_ENGINE
+    )
     assert _json(identifiability_out / "identifiability.json")["profiles_of"] == (
-        RUN_IN_PYTHON
+        RUN_IN_THE_ENGINE
     )
     # the Fisher information of the merge says where its jacobian comes from
     summary = _json(identifiability_out / "summary.json")
@@ -260,6 +317,52 @@ def test_the_records_of_an_analysis_say_where_it_was_walked(
         summary["jacobian_of"]
         == _json(identifiability_out / "fisher.json")["jacobian_of"]
     )
+
+
+@pytest.mark.parametrize(
+    ("setting", "refusal"),
+    [
+        ({"engine_profiles": False}, "scans of python were removed"),
+        ({"scan_timeout": 60.0}, "scan_timeout 60.0 s"),
+    ],
+)
+def test_what_sbmlsim_core_does_not_walk_is_refused_by_the_plan(
+    setting: dict[str, Any], refusal: str
+) -> None:
+    """The scans of python and the time of a single scan, of an analysis and a fit."""
+    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+        run.plan("identifiability", {**IDENTIFIABILITY, **setting})
+    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+        run.plan(
+            "fit",
+            {**FIT, "repeats": 1, "identifiability": True, "profile": setting},
+        )
+
+
+def test_the_jacobian_of_python_is_refused_by_the_plan(tmp_path: Path) -> None:
+    """`engine_jacobian: false` of a fit, an analysis and a Fisher information.
+
+    A spec of sbmlsim 0.58 still parses, and is refused before any repeat or profile runs,
+    not by the merge after them.
+    """
+    refusal = "central differences of python were removed"
+    for kind, spec in [
+        ("fit", {**FIT, "repeats": 1, "fisher": True}),
+        ("identifiability", IDENTIFIABILITY),
+        ("fisher", {"project": PROJECT, "subset": "IV"}),
+    ]:
+        with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+            run.plan(kind, {**spec, "engine_jacobian": False})
+    # the run is refused by its plan as well, with nothing written into its out
+    out = tmp_path / "out"
+    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+        run.execute(
+            "fit",
+            {**FIT, "repeats": 1, "fisher": True, "engine_jacobian": False},
+            out,
+            workers=1,
+        )
+    assert not out.exists() or not any(out.iterdir())
 
 
 def test_identifiability_plan_profiles_every_parameter() -> None:
@@ -483,15 +586,21 @@ def test_fit_plan_refuses_an_unknown_sampling(sampling: Any) -> None:
 def test_an_interrupted_fit_is_interrupted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Ctrl-C after some repeats finished keeps them and ends the run."""
-    optimize_run = OptimizationProblem.optimize_run
+    """Ctrl-C after some repeats finished keeps them and ends the run.
+
+    The engine reports the repeats of a fit of one thread in their order, and
+    the second one is interrupted when it is reported.
+    """
+    fit_of = OptimizationProblem._fit_of
+    reported: list[int] = []
 
     def interrupted(self: OptimizationProblem, *args: Any, **kwargs: Any) -> Any:
-        if kwargs.get("run") == 1:
+        reported.append(1)
+        if len(reported) == 2:
             raise KeyboardInterrupt
-        return optimize_run(self, *args, **kwargs)
+        return fit_of(self, *args, **kwargs)
 
-    monkeypatch.setattr(OptimizationProblem, "optimize_run", interrupted)
+    monkeypatch.setattr(OptimizationProblem, "_fit_of", interrupted)
     out = tmp_path / "out"
     with pytest.raises(KeyboardInterrupt):
         run.execute("fit", FIT, out, workers=1)

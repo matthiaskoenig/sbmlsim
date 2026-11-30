@@ -1,0 +1,437 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "gap_objective_prior_exponential",
+ "description": "an exponential prior, a kind sbmlsim 0.57 does not send to the engine",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "observables-8c0978b165fa.xml",
+   "sha256": "8c0978b165fa5ea4aaac6e267aa67f11cf1e798b07b2c99f99f9bc030ebc3b86"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "observables",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-10,
+    "absolute_tolerance": {
+     "amount": 1e-12,
+     "concentration": 1e-12,
+     "other": 1e-12,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "posterior"
+   },
+   "models": [
+    "m"
+   ],
+   "parameters": [
+    {
+     "id": "p1",
+     "target": "p1",
+     "external": false,
+     "versioned": false,
+     "unit": "dimensionless",
+     "resolved_unit": "dimensionless",
+     "lower": 0.1,
+     "upper": 10.0,
+     "start": 1.2,
+     "start_value": 1.0,
+     "scale": "lin",
+     "prior": {
+      "distribution": "exponential",
+      "parameters": [
+       2.0
+      ]
+     },
+     "groups": [
+      0
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "ObservablesExperiment|y",
+     "experiment": "ObservablesExperiment",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "s",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "p1",
+       "target": "p1",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 3,
+        "preinit_changes": {},
+        "changes": [],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "time",
+       "y"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-10,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-12
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "A",
+       "p1",
+       "p2",
+       "y",
+       "q",
+       "C",
+       "[A]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "ObservablesExperiment.y",
+     "experiment": "ObservablesExperiment",
+     "mapping": "y",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "second",
+      "dimension": null
+     },
+     "y": {
+      "id": "y",
+      "unit": ""
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "time",
+      "y"
+     ],
+     "data": {
+      "x": [
+       0.0,
+       1.0,
+       2.0,
+       3.0
+      ],
+      "y": [
+       3.1,
+       3.3,
+       3.0,
+       3.4
+      ],
+      "sd": [
+       0.1,
+       0.1,
+       0.1,
+       0.1
+      ],
+      "error": "SD",
+      "log_sd": null,
+      "count": null,
+      "measured": [
+       true,
+       true,
+       true,
+       true
+      ]
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "sd",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [
+       "sd"
+      ],
+      "placeholder_values": [
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ],
+       [
+        0.1
+       ]
+      ],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [
+   {
+    "code": "objective",
+    "message": "the prior of 'p1' is 'exponential', whose log density is no expression of the contract 'fit/1'; the engine evaluates the priors ['laplace', 'log-laplace', 'log-normal', 'log-uniform', 'normal', 'uniform']"
+   }
+  ],
+  "gaps_of_a_jacobian": [
+   {
+    "code": "objective",
+    "message": "the prior of 'p1' is 'exponential', whose log density is no expression of the contract 'fit/1'; the engine evaluates the priors ['laplace', 'log-laplace', 'log-normal', 'log-uniform', 'normal', 'uniform']"
+   }
+  ],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [
+     {
+      "code": "objective",
+      "message": "the prior of 'p1' is 'exponential', whose log density is no expression of the contract 'fit/1'; the engine evaluates the priors ['laplace', 'log-laplace', 'log-normal', 'log-uniform', 'normal', 'uniform']"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "objective",
+      "message": "the prior of 'p1' is 'exponential', whose log density is no expression of the contract 'fit/1'; the engine evaluates the priors ['laplace', 'log-laplace', 'log-normal', 'log-uniform', 'normal', 'uniform']"
+     },
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-08,
+     "step_tolerance": 1e-08,
+     "cost_tolerance": 1e-08
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "objective",
+     "message": "the prior of 'p1' is 'exponential', whose log density is no expression of the contract 'fit/1'; the engine evaluates the priors ['laplace', 'log-laplace', 'log-normal', 'log-uniform', 'normal', 'uniform']"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "objective",
+     "message": "the prior of 'p1' is 'exponential', whose log density is no expression of the contract 'fit/1'; the engine evaluates the priors ['laplace', 'log-laplace', 'log-normal', 'log-uniform', 'normal', 'uniform']"
+    },
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": null,
+  "residual_rows": null,
+  "points": [
+   {
+    "x": [
+     1.2
+    ],
+    "residuals": [
+     1.0000000000000009,
+     -0.9999999999999964,
+     2.0000000000000018,
+     -1.9999999999999973,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     1.8633510486151768
+    ],
+    "cost": 0.7014523260301644,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.0004641588833612778,
+    "jacobian": [
+     [
+      10.00000000000053
+     ],
+     [
+      10.00000000000053
+     ],
+     [
+      10.00000000000053
+     ],
+     [
+      10.00000000000053
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.32
+    ],
+    "residuals": [
+     2.200000000000002,
+     0.20000000000000462,
+     3.200000000000003,
+     -0.7999999999999963,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     9.86066462670855,
+     1.895277586628217
+    ],
+    "cost": 3.6414523260301905,
+    "failed": false,
+    "jacobian_of": "central_differences",
+    "step": 0.0004641588833612778,
+    "jacobian": [
+     [
+      9.999999999998355
+     ],
+     [
+      9.999999999998355
+     ],
+     [
+      9.999999999998355
+     ],
+     [
+      9.999999999998355
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      3.2,
+      3.2,
+      3.2,
+      3.2
+     ],
+     "residuals_weighted": [
+      1.0000000000000009,
+      -0.9999999999999964,
+      2.0000000000000018,
+      -1.9999999999999973
+     ],
+     "cost": -0.5345862391574769
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 3.0,
+     "preinit": [],
+     "events": [],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      1.0,
+      2.0,
+      3.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": null
+ },
+ "fits": null,
+ "analyses": null
+}

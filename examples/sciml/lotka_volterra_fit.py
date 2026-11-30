@@ -17,9 +17,9 @@ the example makes one run) and improves the cost, which `--max-nfev`, the
 evaluations of the cost, limits: the default is a demonstration and stops early.
 The report carries the Fisher information of the fit, which has no full rank
 for 54 parameters on 20 data points and warns about it.
-The one run needs no pool and runs in the calling process; a problem which is
-read from PEtab runs a parallel fit as well, since its simulation experiment is
-pickled as its PEtab definition and built again in every worker. The results are written into `results/lotka_volterra` of the
+The one run runs on the threads of sbmlsim-core in the calling process, as
+every fit does; a problem which is read from PEtab is pickled as well, since its
+simulation experiment is pickled as its PEtab definition and built again. The results are written into `results/lotka_volterra` of the
 working directory, with the model which carries the network, `lv_sciml.xml`,
 and the fitted problem in `petab/`.
 """
@@ -36,13 +36,12 @@ if __package__ in (None, ""):
 from sbmlsim.fit import display
 from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import FitSettings, ParameterScaleType
+from sbmlsim.fit.options import FitSettings, ParameterScaleType, SamplingType
 from sbmlsim.fit.petab_v2 import gaps_of_problem, to_petab
 from sbmlsim.fit.petab_v2.likelihood import log_likelihood, nominal_parameters
 from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.fit.report import FitReport
 from sbmlsim.fit.runner import run_optimization
-from sbmlsim.fit.sampling import SamplingType
 
 #: the problem of the case 001 of the test suite
 PROBLEM_PATH = Path(__file__).parent / "lotka_volterra" / "problem.yaml"

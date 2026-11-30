@@ -7,7 +7,6 @@ import numpy as np
 import pytest
 
 from conftest import is_intravenous, is_oral  # ty: ignore[import-not-found]
-from sbmlsim.engine import Engine
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import FitDefinition
 from sbmlsim.fit.objects import FitParameter, MappingKind
@@ -343,10 +342,9 @@ def test_the_versions_reach_their_own_simulations(
     intravenous route bypasses dissolution, so its simulations do not depend
     on it. Swapping the two version values must move every oral prediction
     well beyond solver noise and leave every intravenous one at the level of
-    solver noise -- a numeric fact that fails if `_simulate_groups` bound
-    both versions into one shared dict (the "reach every mapping" and
-    "bindings differ" checks in an earlier version of this test did not: they
-    would not have failed even if no simulated value ever changed).
+    solver noise, a numeric fact that fails if the request of sbmlsim-core set
+    both versions in every simulation (a check that every mapping is reached
+    would not fail even if no simulated value ever changed).
     """
     problem = _versioned_definition(definition_hctz_pk).problem(opid="versions")
     problem.initialize(fit_settings)
@@ -506,9 +504,8 @@ def test_a_unit_of_a_version_which_cannot_be_read_names_the_versions(
     assert "'Ka_a' or 'Ka_b'" in "\n".join(info.value.__notes__)
 
 
-def test_a_problem_compiles_its_models_at_its_level_in_a_worker(
+def test_a_worker_unpickles_the_level_of_the_problem(
     op_hctz_pk: OptimizationProblem,
-    fit_settings: FitSettings,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A worker unpickles the level of the problem, not the one of its environment."""
@@ -519,14 +516,7 @@ def test_a_problem_compiles_its_models_at_its_level_in_a_worker(
         base_path=op_hctz_pk.base_path,
         data_path=op_hctz_pk.data_path,
         jit_optimization="O0",
-        # the level is the JIT of roadrunner, which sbmlsim-core has not
-        engine=Engine.ROADRUNNER,
     )
     monkeypatch.setenv(JIT_OPTIMIZATION_VARIABLE, "O2")
     unpickled = pickle.loads(pickle.dumps(problem))
     assert unpickled.jit_optimization is JitOptimization.O0
-    unpickled.initialize(fit_settings)
-    assert unpickled.runner is not None
-    assert {model.jit_optimization for model in unpickled.runner.models.values()} == {
-        JitOptimization.O0
-    }

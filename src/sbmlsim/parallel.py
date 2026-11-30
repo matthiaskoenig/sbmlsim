@@ -7,12 +7,14 @@ Every pool of the package comes from here:
 - `pool(n)` is a pool kept per process and number of workers, so that the
   start of the workers (the imports, roadrunner) is paid once per process and
   not once per run; `start_pool(n)` is a new pool which the caller stops, e.g.
-  the pool of a fit, whose workers keep the initialized problem;
+  the pool of a run of experiments, whose workers keep the loaded models, and
+  the one worker of a compilation of the battery of a credibility assessment
+  which a deadline may stop;
   `start_pool_soon(n)` starts one in a thread while the caller goes on, e.g.
   the pool of a run of experiments while they are initialized;
 - `resolve_workers` turns `n_workers` into the number of processes;
-- `worker_cache` keeps objects in a worker, e.g. the models of a scan or the
-  initialized problem of a fit, and builds one only when its key is new;
+- `worker_cache` keeps objects in a worker, e.g. the models of a scan or of
+  the experiments of a run, and builds one only when its key is new;
 - `worker_cores` is the share of the CPUs of a worker for threads of its own:
   the CPUs which the workers of its pool which run a task (`working`) leave
   in python go to the ones which run threads (`threads`), also to a process
@@ -651,8 +653,9 @@ def start_pool(
         # a pool spawns a worker per task submitted while none is idle, so a
         # probe per worker starts every worker now and they start together:
         # one probe would start one worker and the others only with the
-        # tasks, after the first had run the initializer, e.g. initialized
-        # the problem of a fit. The first answer shows that the workers start.
+        # tasks, after the first had run the initializer, e.g. received the
+        # queue of the progress of a run of experiments. The first answer shows
+        # that the workers start.
         probes = [executor.submit(_alive) for _ in range(n_workers)]
         next(as_completed(probes, timeout=WORKER_STARTUP_TIMEOUT)).result()
     except BrokenProcessPool as err:

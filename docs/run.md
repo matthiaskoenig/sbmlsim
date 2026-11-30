@@ -116,15 +116,15 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `seed` | drawn by the plan | the seed of the start values and of the runs |
 | `studies` | all | the studies of the problem to fit |
 | `timeout` | none | the seconds a single run may take |
-| `engine_fit` | the engine where it can | whether the whole fit runs in the engine, its optimizer, the runs of its starts and their evaluations: `true` requires it and fails naming the gaps which keep the fit out of it, `false` optimizes in python, which evaluates the objective through the engine, see [a fit of the engine](fitting.md#running-the-optimization) |
+| `engine_fit` | the engine | the fit runs in the engine, its optimizer, the runs of its starts and their evaluations, without it and with `true`; `false`, the optimizer of python, is refused by the plan, it was removed, see [Running the optimization](fitting.md#running-the-optimization) |
 | `optimizer` | `{}` | further arguments of the optimizer, e.g. `{"max_nfev": 50}`, and of the runner, e.g. the sampling of the start values `sampling` by its name (`LOGUNIFORM`, `UNIFORM`, `LOGUNIFORM_LHS`, `UNIFORM_LHS`, `START`); a setting of the spec, e.g. `seed`, is refused here |
 | `start` | none | the point least squares starts from instead of samples of the bounds: the values by parameter id (`{"k": 0.3}`), a JSON file of them, the directory of the records of a fit or the id of a fit, adopted in the project (`fits_dir`) before a directory of that name; needs `LSQ` and one repeat. The plan resolves it into the values, which the planned spec keeps, so every unit and a resume start from the same point, and keeps the given start in `start_from`, which the provenance of the fit records; a relative path of a spec file is relative to the file, a fit id stays an id |
 | `record_adopted` | `true` | keep the adopted fits of the other subsets fixed at the values of their records, which the problem of the fit simulates as pre-initialization changes whatever its models hold (so a fit right after an adoption, before the factory rebuilt the models, simulates the adopted values; a model which holds other values is named in a warning), record the fits and the values in the provenance of the fit and name them in its report; without, the fit simulates the values of the models and records none |
 | `fixed_fits`, `fixed_values` | set by the plan | the adopted fits of the other subsets and the values of their parameters which the fit does not fit, read once by the plan with `record_adopted`, so every unit simulates and records the same |
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
-| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) and `engine_profiles` whether the engine walks them |
+| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without); the plan refuses `engine_profiles: false` and a `scan_timeout`, as for the kind `identifiability` |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
-| `engine_jacobian` | the sensitivities where the engine has them | whether the jacobian of that Fisher information is the forward sensitivities of the engine: `true` requires them and fails naming the gaps, `false` takes the central differences of python |
+| `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian of that Fisher information is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
 | `report` | `false`, with `adopt` `true` | write the report of the fit into `<opid>`, with the title of the project and the fixed adopted fits |
 | `mapping_figures` | `true` | draw the figure of every fit mapping in the report |
@@ -143,18 +143,20 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `max_points` | 50 | the largest number of points of a scan in one direction |
 | `reoptimize` | `true` | optimize the other parameters at every point |
 | `optimizer` | `{}` | arguments of the least squares optimizer of the other parameters |
-| `engine_profiles` | the engine where it can | whether the profiles are walked in the engine: `true` requires it and fails naming the gaps, `false` scans in python, which evaluates the points through the engine |
+| `timeout` | none | the seconds after which the scans which have not begun are given up, counted from the start of the scans; their parameters have no profile and are named in the result |
+| `scan_timeout` | none | refused by the plan: sbmlsim-core has no time of a single scan |
+| `engine_profiles` | the engine | the profiles are walked in sbmlsim-core, without it and with `true`; `false`, the scans of python, is refused by the plan, they were removed |
 | `fisher` | `true` | compute the Fisher information as well |
-| `engine_jacobian` | the sensitivities where the engine has them | whether its jacobian is the forward sensitivities of the engine, as for the kind `fit` |
+| `engine_jacobian` | the sensitivities where the problem has them | whether its jacobian is the forward sensitivities of sbmlsim-core, as for the kind `fit` |
 
-The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood). A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
+The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood), which sbmlsim-core walks on the threads of the run (`--workers`), one thread for a unit. A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
 ### fisher, report and petab
 
 | kind | field | default | meaning |
 | --- | --- | --- | --- |
-| `fisher` | `step` | of `fisher_information` | the relative step of the finite differences; a given step takes the differences and not the forward sensitivities of the engine |
-| `fisher` | `engine_jacobian` | the sensitivities where the engine has them | whether the jacobian is the forward sensitivities of the engine: `true` requires them and fails naming the gaps, `false` takes the central differences of python |
+| `fisher` | `step` | of `fisher_information` | the relative step of the central differences of sbmlsim-core; a given step takes the differences and not the forward sensitivities |
+| `fisher` | `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed |
 | `fisher` | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) from the Fisher information as well, `posterior.json` |
 | `report` | `mapping_figures` | `true` | draw the figure of every fit mapping |
 | `report` | `group_by` | the groupings of the problem | the groupings of the report, the columns of one grouping per list |
@@ -340,7 +342,7 @@ An activity which is over in less than the interval writes no line, and two line
 | `sensitivity.analysis` | `analysis`, `folder`: an analysis of a sensitivity analysis over groups finished, its folder written |
 | `propagation.block` | `scenario`, `start`, `stop`: a block of draws ran or was read |
 | `experiment` | `sid`, `phase`, `activity`, `completed`, `total`: a phase of a simulation experiment |
-| `progress` | `state` (`started`, `running`, `finished`), `kind` (`experiments`, `scan`, `fit`, `jacobian`, `identifiability`, `report`), `label`, `completed`, `total`, `depth`, `elapsed`, `eta`, `uid`, `error`, `resources` (`cores`, `workers`, `cpu_percent`, `rss`, `memory_used`, `memory_total`): an activity started, got on or ended, at most one per activity and second |
+| `progress` | `state` (`started`, `running`, `finished`), `kind` (`experiments`, `scan`, `fit`, `identifiability`, `report`), `label`, `completed`, `total`, `depth`, `elapsed`, `eta`, `uid`, `error`, `resources` (`cores`, `workers`, `cpu_percent`, `rss`, `memory_used`, `memory_total`): an activity started, got on or ended, at most one per activity and second |
 
 The provenance of a run is the git revision of the root of the project, recorded in `run.json`. A run on a snapshot of the sources, e.g. on a cluster, has no checkout: `--provenance FILE`, or the file the environment variable `SIMRUN_PROVENANCE` names, is the JSON list of its sources (name, branch, commit, uncommitted changes), which `run.json`, the records of a fit (`FitProvenance.sources`) and the methods of its report record instead of the git revision.
 
@@ -393,7 +395,7 @@ python -m sbmlsim.run verify compare base.pkl new.pkl
 
 ## CPU quota and threads
 
-The number of processes of a run is the number of CPUs the process may use, bounded by the CPU quota of its cgroup, so a run in a container with a quota of 4 CPUs on a host of 64 starts 4 workers and not 64. With cgroup v2 the quota is the smallest one of the cgroup of the process and its parents (`cpu.max`), with cgroup v1 the one quota of the cgroup as the container sees it (`cpu.cfs_quota_us` over `cpu.cfs_period_us`), rounded down and at least 1; the pools of `sbmlsim` (`Simulator`, a fit, the experiments) bound their default size the same way.
+The number of processes of a run is the number of CPUs the process may use, bounded by the CPU quota of its cgroup, so a run in a container with a quota of 4 CPUs on a host of 64 starts 4 workers and not 64. With cgroup v2 the quota is the smallest one of the cgroup of the process and its parents (`cpu.max`), with cgroup v1 the one quota of the cgroup as the container sees it (`cpu.cfs_quota_us` over `cpu.cfs_period_us`), rounded down and at least 1; the pools of `sbmlsim` (`Simulator` and the experiments) bound their default size the same way, and so do the threads of sbmlsim-core of a fit, its analyses and the predictive checks of a credibility assessment.
 
 A run uses its CPUs through the processes of its pools, so the numerical libraries run with one thread each: the command sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and `MKL_NUM_THREADS` to 1 unless they are set, starting itself once more with them. Its figures are drawn by the renderer of sbmlsim-core and need no display.
 

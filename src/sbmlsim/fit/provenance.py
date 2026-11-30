@@ -91,7 +91,10 @@ class FitProvenance:
         created: date and time the fit started, ISO 8601 in UTC.
         arguments: the arguments the fit was started with.
         seed: seed of the fit, `None` for a fit which is not reproducible.
-        run_seeds: seed of every run, `None` for a run which needs none.
+        run_seeds: seed of every run, `None` for a run which needs none and
+            for a run of sbmlsim-core, which draws from the stream of the seed
+            of the fit advanced by its index; a fit of sbmlsim 0.57 or earlier
+            recorded the seed of every run of differential evolution.
         versions: versions of python and of the simulation stack.
         git: revision of the repository of the model, `None` outside of one
             and for a fit with `sources`.

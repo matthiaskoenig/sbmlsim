@@ -1,0 +1,889 @@
+{
+ "format": "fit-fixtures/1",
+ "case": "models_under_one_key",
+ "description": "two experiments which read two models under one key",
+ "core_version": "0.46.0",
+ "models": {
+  "m": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  },
+  "m-1": {
+   "file": "urine-1e51539d9239.xml",
+   "sha256": "1e51539d92398e3163f904f597680a1885b1cd97245a726935dcefabfb4fce4c"
+  }
+ },
+ "problem": {
+  "problem": {
+   "contract": "fitproblem/1",
+   "id": "one_key",
+   "settings": {
+    "residual": "ABSOLUTE",
+    "parameter_scale": "LINEAR",
+    "loss_function": "LINEAR",
+    "weighting_curves": [],
+    "weighting_points": "NO_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+     "amount": 1e-10,
+     "concentration": 1e-10,
+     "other": 1e-10,
+     "ids": {},
+     "relative": null,
+     "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+   },
+   "models": [
+    "m",
+    "m-1"
+   ],
+   "parameters": [
+    {
+     "id": "ka",
+     "target": "ka",
+     "external": false,
+     "versioned": false,
+     "unit": "1/hr",
+     "resolved_unit": "1/hr",
+     "lower": 0.1,
+     "upper": 10.0,
+     "start": 1.0,
+     "start_value": 1.0,
+     "scale": "lin",
+     "prior": null,
+     "groups": [
+      0,
+      1
+     ]
+    }
+   ],
+   "fixed_values": {},
+   "prior_correlation": null,
+   "groups": [
+    {
+     "id": "UrineStudy|fm_urine",
+     "experiment": "UrineStudy",
+     "model": "m",
+     "task_model": "m",
+     "simulation": "collected",
+     "mappings": [
+      0
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "ka",
+       "target": "ka",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {},
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           24
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "Aurine",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    },
+    {
+     "id": "OtherKeyStudy|fm_urine",
+     "experiment": "OtherKeyStudy",
+     "model": "m-1",
+     "task_model": "m",
+     "simulation": "collected",
+     "mappings": [
+      1
+     ],
+     "points": null,
+     "targets": [
+      {
+       "parameter": "ka",
+       "target": "ka",
+       "factor": 1.0
+      }
+     ],
+     "scan": {
+      "contract": "scan/1",
+      "scan": {
+       "type": "Scan",
+       "simulation": {
+        "type": "Simulation",
+        "time_unit": null,
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {
+         "ke": {
+          "value": 0.3,
+          "unit": "1 / hour"
+         }
+        },
+        "changes": [
+         {
+          "times": [
+           0
+          ],
+          "values": {
+           "PODOSE": {
+            "value": 100,
+            "unit": "milligram"
+           }
+          }
+         },
+         {
+          "times": [
+           24
+          ],
+          "values": {
+           "Aurine": {
+            "value": 0,
+            "unit": "milligram"
+           }
+          }
+         }
+        ],
+        "presimulation": null,
+        "times": null,
+        "steps": null,
+        "time_shift": 0.0
+       },
+       "dimensions": []
+      },
+      "observables": [],
+      "keep": [
+       "Aurine",
+       "time"
+      ],
+      "time": null,
+      "on_error": "raise",
+      "points": null,
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      },
+      "selections": [
+       "time",
+       "C",
+       "ka",
+       "ke",
+       "PODOSE",
+       "Aurine",
+       "Aelim",
+       "absorption",
+       "elimination",
+       "V",
+       "[C]"
+      ]
+     }
+    }
+   ],
+   "mappings": [
+    {
+     "id": "UrineStudy.fm_urine",
+     "experiment": "UrineStudy",
+     "mapping": "fm_urine",
+     "group": 0,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine",
+      "unit": "mg"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine",
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       88.66040943380983,
+       98.97128033766003,
+       0.9353946603457878,
+       1.0202530872280635
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    },
+    {
+     "id": "OtherKeyStudy.fm_urine",
+     "experiment": "OtherKeyStudy",
+     "mapping": "fm_urine",
+     "group": 1,
+     "kind": "training",
+     "observation": "timecourse",
+     "x": {
+      "id": "time",
+      "unit": "hr",
+      "dimension": null
+     },
+     "y": {
+      "id": "Aurine",
+      "unit": "mg"
+     },
+     "source": "selection",
+     "observable_model": null,
+     "selections": [
+      "Aurine",
+      "time"
+     ],
+     "data": {
+      "x": [
+       12.0,
+       24.0,
+       36.0,
+       48.0
+      ],
+      "y": [
+       88.66040943380983,
+       98.97128033766003,
+       0.9353946603457878,
+       1.0202530872280635
+      ],
+      "sd": null,
+      "error": null,
+      "log_sd": null,
+      "count": null,
+      "measured": null
+     },
+     "dimension_values": null,
+     "weights": {
+      "points": [
+       1.0,
+       1.0,
+       1.0,
+       1.0
+      ],
+      "curve": 1.0
+     },
+     "noise": {
+      "declared": false,
+      "formula": "1.0",
+      "distribution": "normal",
+      "observable": null,
+      "placeholders": [],
+      "placeholder_values": [],
+      "parameters": [],
+      "selections": []
+     },
+     "metadata": {}
+    }
+   ]
+  },
+  "gaps": [],
+  "gaps_of_a_jacobian": [],
+  "gaps_of_a_fit": {
+   "LEAST_SQUARE": {
+    "gaps": [],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   },
+   "DIFFERENTIAL_EVOLUTION": {
+    "gaps": [
+     {
+      "code": "runs",
+      "message": "a differential evolution of the engine draws its population from one seed, so the 2 runs of the fit would be the same run"
+     }
+    ],
+    "settings": {
+     "gradient_tolerance": 1e-06,
+     "step_tolerance": 1e-06,
+     "cost_tolerance": 1e-06
+    }
+   }
+  },
+  "gaps_of_the_profiles": {
+   "reoptimize": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    }
+   ],
+   "fixed": [
+    {
+     "code": "parameters",
+     "message": "the fit has one parameter, so a point of its profile holds that parameter and has none left to fit again"
+    },
+    {
+     "code": "reoptimize",
+     "message": "the analysis scans the cost with the other parameters at the optimum, where a profile of the engine fits them again at every point"
+    }
+   ]
+  },
+  "request": {
+   "contract": "fit/1",
+   "parameters": [
+    {
+     "id": "ka",
+     "start": 1.0,
+     "lower": 0.1,
+     "upper": 10.0,
+     "scale": "lin"
+    }
+   ],
+   "conditions": [
+    {
+     "id": "UrineStudy|collected|0",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 48.0,
+      "output": {
+       "times": [
+        0.0,
+        12.0,
+        24.0,
+        36.0,
+        48.0
+       ]
+      },
+      "preinit": [
+       [
+        "ka",
+        1.0
+       ]
+      ],
+      "changes": [
+       {
+        "time": 0.0,
+        "values": [
+         [
+          "PODOSE",
+          100.0
+         ]
+        ]
+       },
+       {
+        "time": 24.0,
+        "values": [
+         [
+          "Aurine",
+          0.0
+         ]
+        ]
+       }
+      ],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Aurine",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      }
+     },
+     "model": "m"
+    },
+    {
+     "id": "OtherKeyStudy|collected|1",
+     "request": {
+      "contract": "simulation/1",
+      "start": 0.0,
+      "end": 48.0,
+      "output": {
+       "times": [
+        0.0,
+        12.0,
+        24.0,
+        36.0,
+        48.0
+       ]
+      },
+      "preinit": [
+       [
+        "ke",
+        0.3
+       ],
+       [
+        "ka",
+        1.0
+       ]
+      ],
+      "changes": [
+       {
+        "time": 0.0,
+        "values": [
+         [
+          "PODOSE",
+          100.0
+         ]
+        ]
+       },
+       {
+        "time": 24.0,
+        "values": [
+         [
+          "Aurine",
+          0.0
+         ]
+        ]
+       }
+      ],
+      "steady_state": null,
+      "steady_state_after": null,
+      "selections": [
+       "time",
+       "Aurine",
+       "time"
+      ],
+      "settings": {
+       "relative_tolerance": 1e-06,
+       "maximum_num_steps": 20000,
+       "maximum_time_step": 0.0,
+       "initial_time_step": 0.0,
+       "stiff": true,
+       "linear_solver": "auto",
+       "jacobian": "auto",
+       "absolute_tolerance": {
+        "per_state": [
+         1e-10,
+         1e-10,
+         1e-10,
+         1e-09
+        ]
+       }
+      }
+     },
+     "model": "m-1"
+    }
+   ],
+   "curves": [
+    {
+     "id": "fm_urine",
+     "condition": "UrineStudy|collected|0",
+     "column": "Aurine",
+     "times": [
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "values": [
+      88.66040943380983,
+      98.97128033766003,
+      0.9353946603457878,
+      1.0202530872280635
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    },
+    {
+     "id": "fm_urine",
+     "condition": "OtherKeyStudy|collected|1",
+     "column": "Aurine",
+     "times": [
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "values": [
+      88.66040943380983,
+      98.97128033766003,
+      0.9353946603457878,
+      1.0202530872280635
+     ],
+     "noise": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+     ]
+    }
+   ],
+   "priors": [],
+   "optimizer": {
+    "algorithm": "trust_region",
+    "max_iterations": 100
+   }
+  },
+  "residual_rows": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7
+  ],
+  "points": [
+   {
+    "x": [
+     1.0
+    ],
+    "residuals": [
+     0.0,
+     2.1032586516867013e-07,
+     4.103548500999921e-09,
+     4.4708143853711135e-09,
+     7.436464908918424,
+     0.9220641258808087,
+     -0.8316534201215907,
+     -0.9136771830669321
+    ],
+    "cost": 28.83883299993428,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      2.8329010009765625
+     ],
+     [
+      0.25718021392822266
+     ],
+     [
+      -0.2338486760854721
+     ],
+     [
+      -0.2550632655620575
+     ],
+     [
+      1.6693449020385742
+     ],
+     [
+      0.04570960998535156
+     ],
+     [
+      -0.04446049127727747
+     ],
+     [
+      -0.04567534662783146
+     ]
+    ]
+   },
+   {
+    "x": [
+     1.1
+    ],
+    "residuals": [
+     0.25188183693393285,
+     0.022860134608777116,
+     -0.020786177053492505,
+     -0.022671816803763734,
+     7.582648048172629,
+     0.9260635846620318,
+     -0.8355435435956933,
+     -0.9176736542593269
+    ],
+    "cost": 29.97965812811231,
+    "failed": false,
+    "jacobian_of": "sensitivities",
+    "step": 0.0,
+    "jacobian": [
+     [
+      2.2394102269952945
+     ],
+     [
+      0.20320372147993607
+     ],
+     [
+      -0.1847694001414559
+     ],
+     [
+      -0.20153157413005826
+     ],
+     [
+      1.2798803502863103
+     ],
+     [
+      0.03499637950550426
+     ],
+     [
+      -0.03404014997861602
+     ],
+     [
+      -0.03497025844725695
+     ]
+    ]
+   }
+  ],
+  "evaluation": {
+   "mappings": [
+    {
+     "prediction": [
+      88.66040943380983,
+      98.9712805479859,
+      0.9353946644493363,
+      1.020253091698878
+     ],
+     "residuals_weighted": [
+      0.0,
+      2.1032586516867013e-07,
+      4.103548500999921e-09,
+      4.4708143853711135e-09
+     ],
+     "cost": 2.2136898425259052e-14
+    },
+    {
+     "prediction": [
+      96.09687434272826,
+      99.89334446354084,
+      0.10374124022419708,
+      0.10657590416113144
+     ],
+     "residuals_weighted": [
+      7.436464908918424,
+      0.9220641258808087,
+      -0.8316534201215907,
+      -0.9136771830669321
+     ],
+     "cost": 28.838832999934258
+    }
+   ]
+  },
+  "plans": [
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 48.0,
+     "preinit": [],
+     "events": [
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 24.0,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   },
+   {
+    "plan": {
+     "start": 0.0,
+     "end": 48.0,
+     "preinit": [
+      {
+       "target": "ke",
+       "kind": "parameter",
+       "value": 0.3
+      }
+     ],
+     "events": [
+      {
+       "time": 0.0,
+       "assignments": [
+        {
+         "target": "PODOSE",
+         "kind": "parameter",
+         "value": 100.0
+        }
+       ]
+      },
+      {
+       "time": 24.0,
+       "assignments": [
+        {
+         "target": "Aurine",
+         "kind": "parameter",
+         "value": 0.0
+        }
+       ]
+      }
+     ],
+     "steady_state": null,
+     "output": "times",
+     "times": [
+      0.0,
+      12.0,
+      24.0,
+      36.0,
+      48.0
+     ],
+     "time_shift": 0.0,
+     "steady_state_output": null
+    },
+    "end": null
+   }
+  ],
+  "fit_models": {
+   "m": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   },
+   "m-1": {
+    "constants": {},
+    "rules": {},
+    "observables": {}
+   }
+  }
+ },
+ "fits": null,
+ "analyses": null
+}

@@ -33,15 +33,6 @@ executor of roadrunner continues at the clock of its model, and 0 for every
 other one, which is what `steady_state` of `sbmlsim.simulator.executor`
 passes, so the two agree whatever the model.
 
-A formula at a change which is a linear form over the entities of the model,
-`constant + Σ factor * entity`, is no fold when the request is built with
-`forms=True` (sbmlsim-core 0.20.0, the field `forms` of a change, see
-`form_of`): the engine reads the terms from its own state before the change,
-so the request carries the formula and not the number of the point it was
-built at, which a fit moves on from. The conversion is all or nothing per
-plan, see `_fold_of`, so a form and a fold never meet in one request, and a
-plan whose formulas are all forms simulates no segment to build its request.
-
 A simulation which fails raises the error of its cause and not one of the
 bindings (`_failed`): a simulation the engine does not support is an
 `UnsupportedModelError`, which a run raises for the whole scan, a
@@ -49,15 +40,12 @@ presimulation which reaches no steady state a `SteadyStateError`, and every
 other failure of the engine a `RuntimeError` with its message, so a point of a
 scan is flagged and an evaluation of a fit is infinite as with the other
 engines. A scan of the engine core does not run here, the planner of
-sbmlsim-core plans and runs it (`sbmlsim.simulator.scan_core`); this executor
-runs a single simulation (`Simulator.simulate`), the forward sensitivities
-and the simulations of a fit, which keeps its own builders of requests until
-the fit moves to sbmlsim-core. The simulations of an evaluation of a fit are
-one batch of the engine (`execute_many`), which answers with a `PointError`
-instead of raising (`point_error`, the same mapping of the errors); the folds
-of the changes of those points are batched over the points as well
-(`requests_of`), so an error of a fold is the error of its point and of no
-other.
+sbmlsim-core plans and runs it (`sbmlsim.simulator.scan_core`), and neither
+does a fit, which sbmlsim-core plans from its document
+(`sbmlsim.fit.core_problem`); this executor runs a single simulation
+(`Simulator.simulate`) and the forward sensitivities. A point of a fold which
+fails is reported by the error of its cause as well (`point_error`, the same
+mapping of the errors).
 
 The known differences to the executor of roadrunner, the first five of which
 the engine documents, and the one refusal which is left:
@@ -127,20 +115,6 @@ the engine documents, and the one refusal which is left:
    change asks for the symbols of its formula alone, since no later segment
    resumes from it.
 
-   The folds of the points of a batch are batched over its points: the k-th
-   segment of every point of the batch is one batch of the engine
-   (`requests_of`, #550), since the segment of a point depends on the
-   segments of that point alone, so a chunk pays as many rounds of the
-   threads as its longest protocol has changes which read the model and no
-   fold runs in the python process of the run. Measured on the HCTZ model
-   with 200 output times and four threads, against the same scan with the
-   doses as numbers: 20 points of 3 doses cost 120 ms against 109, where the
-   folds one after the other cost 136 ms, 20 points of 10 doses 170 against
-   133 (249 ms), and 100 points of 3 doses 202 against 159 (305 ms). So the
-   fold of a relative protocol costs a third of what it did, near the four
-   threads it now runs on, and the scan of 20 points of three doses is
-   faster than roadrunner's 138 ms.
-
    A formula before the initialization is folded where the executor
    evaluates it without the model: a formula of a parameter whose symbols
    are the values of the model as loaded or the numbers the same
@@ -155,21 +129,7 @@ the engine documents, and the one refusal which is left:
    formula of a compartment or of a species is folded as one of a parameter
    is (#607, which a PEtab v2 condition that estimates a concentration
    needs).
-7. A formula at a change which a request carries as a form is evaluated as
-   `constant + Σ factor * value` by the engine, where `apply_changes` of
-   `sbmlsim.simulator.changes` evaluates the formula as it is written: the
-   factor of a term is the coefficient `linear_form` reads with sympy and
-   the terms are summed in the order they are written there, which is the
-   order of their symbols and not the order of the formula. So a factor
-   which is no dyadic number and a sum of three or more terms, which the
-   form reassociates, can differ from the fold by a unit in the last place:
-   `x / 90` is the factor `fl(1/90)`, so the engine computes
-   `fl(fl(1/90) * x)` where the fold computes `fl(x / 90)`, which differ for
-   about a quarter of the doubles of [1e-3, 1e3]. That is far below the
-   tolerance of the integrator, and the factors of a real protocol, a half
-   or a dose of a collection, are dyadic and single, where the two agree
-   bitwise (`tests.simulator.test_simulator_core`).
-8. The engine integrates with the absolute tolerance of every state of
+7. The engine integrates with the absolute tolerance of every state of
    roadrunner (`CoreSBMLModel.request_settings`), so it needs no factor of
    one tolerance as COPASI and AMICI do, but its own build of CVODE chooses
    its own steps and its own evaluation of the model as loaded can differ
@@ -210,7 +170,7 @@ from sbmlsim.simulator.executor import (
     output_columns,
     output_time,
 )
-from sbmlsim.simulator.formula import compile_formula, linear_form
+from sbmlsim.simulator.formula import compile_formula
 from sbmlsim.simulator.plan import (
     Assignment,
     OutputMode,
@@ -259,13 +219,6 @@ INTEGRATION: Final[str] = "integration"
 #: a request the engine refuses, the `kind` of a `PointError` and the
 #: `RequestError` of a simulation
 REQUEST: Final[str] = "request"
-
-#: how many formulas the cache of the linear forms holds, see `_form_terms`
-FORM_CACHE: Final[int] = 512
-
-#: the most points of one batch of `execute_many`, which holds the table of
-#: every point of it until the point is read
-CORE_MAX_CHUNK: Final[int] = 250
 
 
 def execute(
@@ -388,141 +341,11 @@ def execute_sensitivities(
     )
 
 
-def execute_many(
-    points: Sequence[tuple[Plan, Sequence[str]]],
-    model: CoreSBMLModel,
-    threads: int,
-) -> list[TimecourseResult | Exception]:
-    """Run the plans of a batch on a model of sbmlsim-core as one batch.
-
-    What `execute` is for one plan: the engine simulates the requests of a
-    batch on threads of its own and answers with the output of every point or
-    with the error which failed it, so the points of the batch run at once in
-    this process rather than one after the other, see
-    `sbmlsim.fit.optimization.OptimizationProblem._simulate_batch` for the
-    simulations of an evaluation of a fit.
-
-    The result is the one of the plans run one by one, bitwise: every thread
-    of the batch simulates on an instance of its own and the engine holds no
-    state between two requests. The model records no pre-initialization,
-    unlike `execute`: the engine is stateless and every point of the batch
-    carries the values of its simulation in its request.
-
-    The points are simulated in chunks of at most `CORE_MAX_CHUNK`, so a
-    batch of thousands of points holds the tables of one chunk and not the
-    ones of the batch; the threads of the batch are the ones of every chunk.
-
-    Args:
-        points: the plan of every point and the columns of its output, in
-            their order.
-        model: the model of every point of the batch.
-        threads: the threads of the engine the batch runs on, at least one.
-
-    Returns:
-        The output of every point in the order of the points, the error which
-        failed it instead: the error of its integration, of its presimulation
-        or of the request which could not be built for it, see `point_error`
-        and `_failed`, which an evaluation of a fit handles as the one of a
-        simulation of its own.
-
-    Raises:
-        NotImplementedError: for a plan the engine does not support, which
-            fails for every value of the parameters of a fit and for every
-            point of a scan, see `check_supported`.
-        ValueError: if the engine refuses the batch, e.g. for more threads
-            than it runs on.
-    """
-    core = import_core()
-    # the tolerance of every state is computed once for the whole batch
-    settings = model.request_settings()
-    results: list[TimecourseResult | Exception] = []
-    for start in range(0, len(points), CORE_MAX_CHUNK):
-        chunk = points[start : start + CORE_MAX_CHUNK]
-        of_point: dict[int, TimecourseResult | Exception] = {}
-        requests: list[dict[str, Any]] = []
-        built: list[tuple[int, Plan, Sequence[str]]] = []
-        # the requests of the chunk, the folds of its points batched (#550); a
-        # point whose request cannot be built fails alone
-        for k, (request, (plan, selections)) in enumerate(
-            zip(
-                requests_of(
-                    chunk,
-                    model,
-                    lambda segments: _batch(model, segments, threads),
-                    settings,
-                ),
-                chunk,
-                strict=True,
-            )
-        ):
-            if isinstance(request, Exception):
-                of_point[k] = request
-                continue
-            requests.append(request)
-            built.append((k, plan, output_columns(selections)))
-        outputs = _batch(model, requests, threads)
-        # the requests of the batch are released with it, the engine has read them
-        del requests
-        for position, (k, plan, columns) in enumerate(built):
-            output = outputs[position]
-            # the table of the point is released once its values are read
-            outputs[position] = None
-            if isinstance(output, core.PointError):
-                err = point_error(output, model)
-                if isinstance(err, NotImplementedError):
-                    raise err
-                of_point[k] = err
-                continue
-            # the time is shifted in the array the bindings own, which
-            # `output.values` answers with as it is, so it is read once here
-            values = output_time(output.values, columns, plan, model.symbols)
-            of_point[k] = TimecourseResult(columns=tuple(columns), values=values)
-        # every point of the chunk has an output or the error which failed it
-        results.extend(of_point[k] for k in range(len(chunk)))
-    return results
-
-
-def _batch(
-    model: CoreSBMLModel, requests: list[dict[str, Any]], threads: int
-) -> list[Any]:
-    """Simulate the requests of a batch on the executor of a model.
-
-    The batch runs on the executor of the model (`CoreSBMLModel.batch_executor`,
-    one per number of threads), which keeps the pool of its threads and the
-    instance of every one of them across the batches of a model, so a batch
-    pays for neither.
-
-    Args:
-        model: the model of the batch.
-        requests: the request of every point of the batch, in their order.
-        threads: the threads of the engine the batch runs on.
-
-    Returns:
-        The output of every request in the order of the requests, the
-        `PointError` of a point which failed among them.
-
-    Raises:
-        ValueError: if the engine refuses the batch, e.g. for more threads
-            than it runs on.
-    """
-    if not requests:
-        return []
-    try:
-        return model.batch_executor(threads).simulate_many(requests)
-    except ValueError as err:
-        raise ValueError(
-            f"The engine 'core' refused a batch of {len(requests)} points on "
-            f"{threads} threads: {err}"
-        ) from err
-
-
 def request_of(
     plan: Plan,
     model: CoreSBMLModel,
     selections: Sequence[str],
     settings: dict[str, object] | None = None,
-    *,
-    forms: bool = False,
 ) -> dict[str, Any]:
     """Get the request of the contract `simulation/1` of a plan.
 
@@ -542,10 +365,10 @@ def request_of(
     change, so building the request simulates: the executor asks the engine
     for the symbols the formula reads over the segment which ends at the
     change, one request per such change, each resuming from the state of the
-    segment before it, see `_Fold`. The segments of one plan run one after the
-    other here; the points of a chunk fold their k-th segment as one batch,
-    see `requests_of`. A plan whose changes are numbers and formulas of the
-    time, which every compiled plan without a formula of an
+    segment before it, see `_Fold`: the segments of a plan resume from each
+    other, so they run one after the other, on an instance of the model, as
+    the simulation of the plan does. A plan whose changes are numbers and
+    formulas of the time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
     Args:
@@ -559,14 +382,6 @@ def request_of(
             default, which computes the absolute tolerance of every state once
             per call: a caller which builds the requests of the points of a
             scan computes them once and passes them here.
-        forms: write a formula at a change as a form of the request instead of
-            folding it, when every formula of the plan is a linear form over
-            the entities of the model (`form_of`), else fold them all. The
-            field is one of sbmlsim-core 0.20.0 and a change of the contract
-            denies unknown fields, so a caller against older bindings asks for
-            it only where `sbmlsim.fit.fit_core.reads_change_forms` holds: they
-            fail on the request, which `_failed` surfaces as a bare
-            `RuntimeError` of the serialization.
 
     Returns:
         The request, a dictionary of the fields of the contract.
@@ -579,134 +394,37 @@ def request_of(
         RuntimeError: if the engine fails to simulate such a segment, see
             `_failed`.
     """
-    request = requests_of(
-        [(plan, selections)], model, _one_by_one(model), settings, forms=forms
-    )[0]
+    request_settings = model.request_settings() if settings is None else settings
+    fold = _fold_of(plan, model, output_columns(selections), request_settings)
+    simulate = _segment_simulator(model)
+    while (segment := fold.step()) is not None:
+        fold.take(simulate(segment))
+    request = fold.result()
     if isinstance(request, Exception):
         raise request
     return request
 
 
-def requests_of(
-    points: Sequence[tuple[Plan, Sequence[str]]],
-    model: CoreSBMLModel,
-    simulate: Callable[[list[dict[str, Any]]], Sequence[Any]],
-    settings: dict[str, object] | None = None,
-    *,
-    forms: bool = False,
-) -> list[dict[str, Any] | Exception]:
-    """Get the requests of the points of a chunk, their folds batched (#550).
-
-    The plural of `request_of`: the request of every point of a chunk of a
-    scan or of an evaluation of a fit, with the k-th segment of the fold of
-    every point of the chunk simulated as one batch instead of the segments of
-    one point after the other. The k-th segment of a point is independent of
-    the ones of the other points - every point folds its own state, as it does
-    alone - so the folds of a chunk run on the threads of the engine and not
-    in this process one at a time, which is where a relative protocol spends
-    its time: a scan of 20 points of three doses of HCTZ costs 171 ms with the
-    folds of its points one after the other against 84 ms with the doses as
-    numbers (roadrunner: 92 ms).
-
-    The batch of a round is the points which still have a segment to fold, so
-    a chunk pays as many rounds as its longest protocol has changes which read
-    the model, and a point whose changes are numbers is in none of them. The
-    chunk holds the tables of one round, one segment per point of the round,
-    which carry the symbols of the folds and the output times inside the
-    segment and no selection of the result; every one of them is read and
-    released as soon as its round is answered.
-
-    Args:
-        points: the plan of every point and the columns of its output, in
-            their order.
-        model: the model of every point, which gives the settings of the
-            integrator and the values the folds read.
-        simulate: what simulates the segments of a round, the batch of the
-            caller: it answers with the output of every segment in the order
-            of the requests, or with the error of a segment which failed
-            among them (a `PointError` of the engine, or an exception), see
-            `_one_by_one` for the segments of a single plan.
-        settings: the settings of the requests, `model.request_settings()` by
-            default, which computes the absolute tolerance of every state once
-            for every point of the chunk.
-        forms: write the formulas at a change as forms where every formula of
-            a plan is a linear form, see `request_of`.
-
-    Returns:
-        The request of every point in the order of the points, the exception
-        which failed it instead: a plan the executor refuses, a formula it
-        cannot evaluate or the error of a segment of its fold, which the
-        caller flags as the failure of that point.
-
-    Raises:
-        NotImplementedError: for a plan or a simulation the engine does not
-            support, which fails every point of a chunk alike, see
-            `check_supported` and `point_error`.
-    """
-    request_settings = model.request_settings() if settings is None else settings
-    folds: list[_Fold | Exception] = []
-    for plan, selections in points:
-        try:
-            folds.append(
-                _fold_of(
-                    plan, model, output_columns(selections), request_settings, forms
-                )
-            )
-        except NotImplementedError:
-            # a feature the engine does not simulate fails every point
-            raise
-        except Exception as err:  # the point fails alone
-            folds.append(err)
-    while True:
-        segments: list[dict[str, Any]] = []
-        waiting: list[_Fold] = []
-        for fold in folds:
-            if isinstance(fold, Exception):
-                continue
-            segment = fold.step()
-            if segment is not None:
-                segments.append(segment)
-                waiting.append(fold)
-        if not segments:
-            break
-        outputs = list(simulate(segments))
-        del segments
-        for position, fold in enumerate(waiting):
-            output = outputs[position]
-            # the table of a segment is released once its row is read
-            outputs[position] = None
-            fold.take(output)
-    return [fold if isinstance(fold, Exception) else fold.result() for fold in folds]
-
-
-def _one_by_one(
-    model: CoreSBMLModel,
-) -> Callable[[list[dict[str, Any]]], Sequence[Any]]:
-    """Get the `simulate` of a fold which runs its segments one after the other.
-
-    What `request_of` folds a single plan with: the segments of one plan
-    resume from each other, so they are one request after the other anyway
-    and run on an instance of the model, as the simulation of the plan does,
-    and not on the executor of a batch.
+def _segment_simulator(model: CoreSBMLModel) -> Callable[[dict[str, Any]], Any]:
+    """Get what simulates a segment of the fold of a plan, see `request_of`.
 
     Args:
         model: the model the segments run on.
 
     Returns:
-        What simulates the segments of a round, see `requests_of`.
+        A function of the request of a segment, which answers with its output
+        or with the error which failed it (the error of its cause, see
+        `_failed`), which the fold keeps as the failure of the plan.
     """
     core = import_core()
 
-    def simulate(requests: list[dict[str, Any]]) -> Sequence[Any]:
-        outputs: list[Any] = []
-        for request in requests:
-            try:
-                outputs.append(model.instance().simulate(request))
-            except core.SimulationError as err:
-                failure = _failed(err, model, core)
-                failure.__cause__ = err
-                outputs.append(failure)
-        return outputs
+    def simulate(request: dict[str, Any]) -> Any:
+        try:
+            return model.instance().simulate(request)
+        except core.SimulationError as err:
+            failure = _failed(err, model, core)
+            failure.__cause__ = err
+            return failure
 
     return simulate
 
@@ -716,7 +434,6 @@ def _fold_of(
     model: CoreSBMLModel,
     columns: Sequence[str],
     settings: dict[str, object],
-    forms: bool = False,
 ) -> _Fold:
     """Get the fold of the changes of a plan, its request without them.
 
@@ -725,10 +442,6 @@ def _fold_of(
         model: the model.
         columns: the columns of the result of the point.
         settings: the settings of the request.
-        forms: write the formulas at a change as forms. This is the one place
-            the conversion is decided, all or nothing: it holds only when
-            every formula at a change of the plan is a linear form, so when
-            one is not, every formula folds and no form is written.
 
     Returns:
         The fold, whose request is every field of the contract but the
@@ -759,8 +472,7 @@ def _fold_of(
         "selections": output_columns(columns),
         "settings": settings,
     }
-    formed = forms and is_formed(plan, model)
-    return _Fold(plan=plan, model=model, request=request, forms=formed)
+    return _Fold(plan=plan, model=model, request=request)
 
 
 class _Fold:
@@ -775,18 +487,15 @@ class _Fold:
     carries the changes before it, already folded, and resumes from the state
     of the segment before it.
 
-    The fold is a step at a time so that the folds of the points of a chunk
-    run as one batch per step (`requests_of`): `step` gives the request of the
-    next segment, which the caller simulates, `take` folds the change that
+    The fold is a step at a time (`request_of`): `step` gives the request of
+    the next segment, which the caller simulates, `take` folds the change that
     segment was simulated for, and `result` is the request of the plan once
     `step` answers with nothing. Every change whose values are numbers or
     formulas of the time is folded by `step` itself, so a plan without a
     formula of an entity asks for no segment at all.
 
-    A failure of the fold is the failure of its point alone and is kept
-    (`error`): the plan of another point of the chunk folds whatever happened
-    here. A feature the engine does not support is raised instead, it fails
-    every point of the chunk alike.
+    A failure of the fold is kept (`error`) and is the error `result` answers
+    with; a feature the engine does not support is raised at once.
     """
 
     def __init__(
@@ -794,7 +503,6 @@ class _Fold:
         plan: Plan,
         model: CoreSBMLModel,
         request: dict[str, Any],
-        forms: bool = False,
     ):
         """Create the fold of the changes of a plan.
 
@@ -803,18 +511,14 @@ class _Fold:
             model: the model, which the engine reads the state of.
             request: the request which is built, whose fields the request of a
                 segment takes, its changes excluded.
-            forms: whether the formulas of the plan are written as forms,
-                which every one of them must be able to be, see `_fold_of`;
-                they read no state here and ask for no segment.
         """
         self.plan = plan
-        self.forms = forms
         self.model = model
         self.request = request
         #: the symbols of the model every change reads, by the position of
         #: its event: the state of the model is read only where a formula
         #: reads it
-        self.reads = [_change_symbols(event, forms) for event in plan.events]
+        self.reads = [_change_symbols(event) for event in plan.events]
         #: the targets a segment resumes from, `None` for a model whose state
         #: the executor cannot hand to the engine, whose segments start at
         #: `plan.start`
@@ -896,7 +600,9 @@ class _Fold:
                     event.time,
                     self.columns,
                 )
-            self.changes.append(_change_of(event, {}, self.model, self.forms))
+            self.changes.append(
+                {"time": event.time, "values": _change_values(event, {})}
+            )
             self.index += 1
         return None
 
@@ -972,11 +678,10 @@ def point_error(point: Any, model: CoreSBMLModel) -> Exception:
     """Get the error of a failed point of a batch as the error of an executor.
 
     A batch of the engine answers with a `PointError` instead of raising, so
-    that one point never ends the batch, see `execute_many`: its `kind` is
-    the error a
-    single simulation would raise and its `message` is the message of that
-    error, so a point of a batch and a point of its own fail alike, see
-    `_failed`, which this shares the mapping with.
+    that one point never ends the batch: its `kind` is the error a single
+    simulation would raise and its `message` is the message of that error, so
+    a point of a batch and a point of its own fail alike, see `_failed`,
+    which this shares the mapping with.
 
     Args:
         point: the `PointError` of the bindings, with its `kind`, `message`
@@ -1253,20 +958,16 @@ def _entities(targets: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     return tuple((t, ModelSymbols.entity(t)) for t in targets)
 
 
-def _change_symbols(event: PlanEvent, forms: bool = False) -> list[str]:
+def _change_symbols(event: PlanEvent) -> list[str]:
     """Get the symbols of the model which the formulas of a change read, sorted.
 
     Args:
         event: the assignments at one time.
-        forms: whether the formulas are written as forms, which the engine
-            evaluates from its own state, so no symbol is read here.
 
     Returns:
         Every symbol but `time`, which is the time of the change and no value
         of the model, as `apply_changes` reads it.
     """
-    if forms:
-        return []
     symbols: set[str] = set()
     for a in event.assignments:
         if a.value is None:
@@ -1274,176 +975,7 @@ def _change_symbols(event: PlanEvent, forms: bool = False) -> list[str]:
     return sorted(symbols - {TIME})
 
 
-def is_formed(plan: Plan, model: CoreSBMLModel) -> bool:
-    """Whether every formula at a change of a plan is a linear form.
-
-    The request writes the formulas as forms all or nothing per plan, so a
-    plan with one formula which is no form folds every formula, the forms
-    included. The request and the gaps of a fit ask this one question.
-
-    Args:
-        plan: the plan.
-        model: the model, whose entities the forms may read.
-
-    Returns:
-        Whether the request of the plan writes its formulas as forms.
-    """
-    return all(
-        form_of(a, model, event.time) is not None
-        for event in plan.events
-        for a in event.assignments
-        if a.value is None
-    )
-
-
-def form_of(
-    assignment: Assignment, model: CoreSBMLModel, time: float
-) -> dict[str, Any] | None:
-    """Get the form of the contract of an assignment whose formula is a linear form.
-
-    A form is `constant + Σ factor * entity` which the engine evaluates from
-    its own state at the change (sbmlsim-core 0.20.0): every term is read
-    against the state before the change, the terms are summed in the order
-    they are written here, and the target must be settable while a term need
-    only be readable. This is the one place which tells a linear form from
-    any other formula, so the request and the gap of a fit cannot disagree.
-
-    A term of `time` is no term of the form: the time at a change is known
-    where the request is built, so its factor is folded into the constant of
-    the form (#650).
-
-    Args:
-        assignment: the assignment.
-        model: the model, whose entities the terms may read; a symbol which is
-            none of them and is not `time` leaves the formula without a form.
-        time: the time of the change, which a term of `time` is read at.
-
-    Returns:
-        The `target`, `constant` and `terms`, the `[id, factor]` pairs, or
-        `None` for a value and for a formula which is no linear form over the
-        entities of the model and `time`; a formula of no symbol is a form of
-        no terms.
-    """
-    if assignment.value is not None or assignment.formula is None:
-        return None
-    compiled = compile_formula(assignment.formula)
-    symbols = compiled.symbols
-    if not symbols:
-        # a number: a form of no terms, which the engine takes as it is
-        return {
-            "target": assignment.target,
-            "constant": float(compiled.evaluate([])),
-            "terms": [],
-        }
-    known = model.symbols
-    # a term is an entity of the model: a reaction or any other selection is
-    # none the engine resolves, so such a formula folds. `time` is the time of
-    # the change and no value of the model, which `apply_changes` of
-    # `sbmlsim.simulator.changes` reads it as whatever the model, also in a
-    # model which declares an entity of that name (case 01820 of the SBML Test
-    # Suite), whose value a form over it would read instead
-    entities = tuple(
-        s
-        for s in symbols
-        if s != TIME
-        and ModelSymbols.entity(s)
-        in known.parameters | known.compartments | known.species
-    )
-    found = _form_terms(assignment.formula, entities)
-    if found is None:
-        return None
-    constant, terms, per_time = found
-    return {
-        "target": assignment.target,
-        "constant": constant + per_time * time,
-        "terms": [[entity, factor] for entity, factor in terms],
-    }
-
-
-@functools.lru_cache(maxsize=FORM_CACHE)
-def _form_terms(
-    formula: str, entities: tuple[str, ...]
-) -> tuple[float, tuple[tuple[str, float], ...], float] | None:
-    """Read the linear form of a formula over the entities a caller names, cached.
-
-    `linear_form` parses the formula and reads its coefficients with sympy,
-    about 0.6 ms per call, and the same formula is asked for three times:
-    `is_formed` of the request, `is_formed` of the gap of a fit
-    (`sbmlsim.fit.fit_core._gaps_at_the_folds`) and `_change_of`, while a
-    protocol carries one formula at every one of its doses. The answer depends
-    on the text of the formula and on which of its symbols are entities of the
-    model and on nothing else, so it is cached by those two: the key is text,
-    so the cache holds no model, no plan and no problem alive, and the bound
-    keeps a process which serves many models from growing without one. The
-    terms are a tuple, so a caller cannot change what the cache holds.
-
-    `time` is read as a term here and its factor is handed back on its own,
-    which `form_of` folds into the constant at the time of the change: the
-    time is no part of the key, so the doses of a protocol, which carry one
-    formula at many times, stay the one entry they were (#650).
-
-    Args:
-        formula: the formula of the assignment, as it is written.
-        entities: the symbols of the formula which are entities of the model,
-            in the order of the symbols of the compiled formula.
-
-    Returns:
-        The constant, the `(id, factor)` pairs of the terms and the factor of
-        the term of `time`, 0 for a formula which does not read it, or `None`
-        for a formula which is no linear form over those entities and `time`.
-    """
-    at_time = len(entities)
-    targets = {s: i for i, s in enumerate(entities)}
-    # a formula which does not read it gets no term of it, so the time is a
-    # target of every call and its position is free
-    targets[TIME] = at_time
-    try:
-        found = linear_form(formula, targets)
-    except ValueError:
-        # a formula which is no math of PEtab at all, which the compiled
-        # formula of the caller has already refused: such a formula folds
-        return None
-    if found is None:
-        return None
-    constant, terms = found
-    per_time = next((factor for i, factor in terms if i == at_time), 0.0)
-    return (
-        constant,
-        tuple((entities[i], factor) for i, factor in terms if i != at_time),
-        per_time,
-    )
-
-
-def _change_of(
-    event: PlanEvent, state: Mapping[str, float], model: CoreSBMLModel, forms: bool
-) -> dict[str, Any]:
-    """Get a change of the request, its formulas folded or written as forms.
-
-    Args:
-        event: the assignments at one time.
-        state: the values of the symbols the formulas read, empty for forms.
-        model: the model, which gives the forms.
-        forms: whether the formulas are written as forms.
-
-    Returns:
-        The change, with the key `forms` only where it has a form.
-    """
-    change: dict[str, Any] = {
-        "time": event.time,
-        "values": _change_values(event, state, skip_formulas=forms),
-    }
-    if forms:
-        written = [
-            form_of(a, model, event.time) for a in event.assignments if a.value is None
-        ]
-        if written:
-            change["forms"] = written
-    return change
-
-
-def _change_values(
-    event: PlanEvent, state: Mapping[str, float], skip_formulas: bool = False
-) -> list[list[Any]]:
+def _change_values(event: PlanEvent, state: Mapping[str, float]) -> list[list[Any]]:
     """Get the values of a change as the `(id, value)` pairs of the contract.
 
     Every formula is evaluated with the state at the time of the change and
@@ -1456,7 +988,6 @@ def _change_values(
         event: the assignments at one time.
         state: the values of the symbols the formulas read, see `_state_at`,
             empty for a change without a formula of the model.
-        skip_formulas: leave the formulas out, which are written as forms.
 
     Returns:
         A pair of the target and its value per assignment, in their order.
@@ -1465,8 +996,6 @@ def _change_values(
     for a in event.assignments:
         if a.value is not None:
             values.append([a.target, a.value])
-            continue
-        if skip_formulas:
             continue
         formula = compile_formula(str(a.formula))
         values.append(

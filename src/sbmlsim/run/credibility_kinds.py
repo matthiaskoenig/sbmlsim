@@ -345,8 +345,8 @@ CREDIBILITY: Kind[CredibilitySpec] = Kind(
     run=_run,
     plan=_plan,
     inputs=("cross_validation", "record"),
-    # the draws of the uncertainty and the subjects of the variability are
-    # evaluated in a pool of the workers of the run (sbmlsim#664)
+    # the subjects of the variability are simulated on the threads of
+    # sbmlsim-core, as many as the run has workers
     uses_cores=True,
     description="Assess the credibility of a model for its contexts of use",
 )
