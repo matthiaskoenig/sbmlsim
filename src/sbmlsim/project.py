@@ -677,7 +677,7 @@ class CredibilitySettings(BaseModel):
         battery_settings: the settings of the battery over the ones of the
             hook (the defaults without one), by the names of the fields of
             `sbmlsim.credibility.battery.BatterySettings`, e.g.
-            `{"engines": ["copasi"], "horizon": 60.0, "steady_state": True}`;
+            `{"horizon": 60.0, "steady_state": True}`;
             checked when the battery runs.
     """
 
