@@ -1,6 +1,5 @@
 """The subcommands of `python -m sbmlsim.run verify` on the toy project."""
 
-import argparse
 import copy
 import importlib.metadata
 import json
@@ -23,8 +22,7 @@ from sbmlsim.project import FigureOutputs
 from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulation.sampling import local
 from sbmlsim.verify.cli import verify
-from sbmlsim.verify.common import UsageError
-from sbmlsim.verify.dump import Dump, figure_spec, load, simulator_settings
+from sbmlsim.verify.dump import Dump, figure_spec, load
 from sbmlsim.verify.match import matched_rows
 from sbmlsim.verify.renames import apply_renames, load_renames, rename_mapping
 from tests.project_toy import PROJECT, TOY_PATH
@@ -531,14 +529,20 @@ def test_a_dump_of_another_engine_exits_with_2(
     assert not out.exists()
 
 
-def test_a_dump_of_a_project_of_another_engine_is_refused() -> None:
-    """A project which names roadrunner is refused, naming sbmlsim-compare."""
-    project = PROJECT.replace(
-        simulator=PROJECT.simulator.model_copy(update={"engine": "roadrunner"})
-    )
-    args = argparse.Namespace(atol=None, rtol=None, engine=None)
-    with pytest.raises(UsageError, match="sbmlsim-compare"):
-        simulator_settings(args, project)
+def test_a_dump_of_a_project_of_another_engine_is_refused(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A project which names roadrunner is not loaded, naming sbmlsim-compare.
+
+    Its settings refuse the engine when they are validated, so the project
+    cannot be loaded, exit code 4 as for the kinds of the run layer.
+    """
+    out = tmp_path / "d.pkl"
+    project = ["--project", "tests.verify.projects:ROADRUNNER", "--root", str(ROOT)]
+    with caplog.at_level(logging.ERROR):
+        assert verify(dump_args(out, project=project)) == 4
+    assert "sbmlsim-compare" in caplog.text
+    assert not out.exists()
 
 
 def test_a_compare_names_the_engines_and_the_settings_which_differ(
