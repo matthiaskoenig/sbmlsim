@@ -970,10 +970,8 @@ class ProblemImportCase:
     def round_trip(self, directory: Path) -> list[str]:
         """Write the problem of the case as PEtab SciML and read it back.
 
-        The problem is read twice from the case and once from its export:
-        the first model roadrunner loads in a process differs by about
-        `1e-9` from every later one, so the export is compared with the
-        second read, bit for bit.
+        The problem is read twice from the case and once from its export, and
+        the export is compared with the second read, bit for bit.
 
         Args:
             directory: the directory the export and the derived models are

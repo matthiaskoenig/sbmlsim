@@ -870,7 +870,7 @@ def _sid_part(index: str) -> str:
     """Encode an index for a sid: a dot as `__`, any other character as `_x<hex>_`.
 
     Every character which is no letter, digit or underscore is encoded, so a
-    selection of roadrunner (`X'`, `eigenReal(X)`, `X[1]`) gives a valid SId.
+    selection (`X'`, `eigenReal(X)`, `X[1]`) gives a valid SId.
     """
     return _NOT_IN_SID.sub(
         lambda m: "__" if m.group() == "." else f"_x{ord(m.group()):x}_", index

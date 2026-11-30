@@ -8,11 +8,11 @@ reads the formulas of the networks with it.
 
 `compile_math` compiles the math of the events of a model, which the executor
 evaluates when a change of a simulation makes the trigger of an event true
-(`sbmlsim.model.symbols.EventSymbols`, the executor of roadrunner of sbmlsim 0.59): every
+(`sbmlsim.model.symbols.EventSymbols`): every
 function of the MathML of SBML (#299), the function definitions of the model
 are expanded when its symbols are read. `rateOf` and `delay` have no value
 at a single time, a math with them is no math `compile_math` compiles. The
-values are doubles as roadrunner computes them: a division by zero is
+values are IEEE doubles: a division by zero is
 infinite, the root of a negative number is not a number, and every number of
 the math is the double of its text.
 """
@@ -36,8 +36,7 @@ from sbmlsim.simulator.formula import CompiledFormula
 #: the namespace of MathML
 MATHML_NAMESPACE = "http://www.w3.org/1998/Math/MathML"
 
-#: the value of the Avogadro constant which roadrunner evaluates, the one of
-#: SBML Level 3 Version 1
+#: the value of the Avogadro constant of SBML Level 3 Version 1
 AVOGADRO = 6.02214179e23
 
 #: the name of the time of the model in a compiled math
@@ -206,7 +205,7 @@ def math_function(mathml: str) -> tuple[tuple[str, ...], Callable[..., Any]]:
     `q / 3` and not `(1/3) * q`, and every number is the double of its text.
     It computes on the values it is given: on numbers python raises for a
     complex value, an overflow or a division by zero, on arrays numpy gives
-    `nan` and `inf`; `compile_math` gives doubles, as roadrunner computes them.
+    `nan` and `inf`; `compile_math` gives IEEE doubles.
 
     Args:
         mathml: the MathML; the csymbol of the time is `time`, the Avogadro
@@ -242,8 +241,8 @@ def math_function(mathml: str) -> tuple[tuple[str, ...], Callable[..., Any]]:
             f"The math '{formula}' uses {functions}, which have no value at a "
             f"time of a simulation"
         )
-    # the expression keeps the operations of the math, which roadrunner
-    # computes, e.g. `q / 3` and not `(1/3) * q`
+    # the expression keeps the operations of the math as written, e.g.
+    # `q / 3` and not `(1/3) * q`
     with sympy.evaluate(False):
         # the time is a csymbol as well, the other one is the Avogadro constant
         expression = log_quotient(expression).xreplace(
@@ -283,7 +282,7 @@ def compile_math(mathml: str) -> CompiledFormula:
     """Compile the MathML of SBML whose identifiers are selections, see the module.
 
     Args:
-        mathml: the MathML, its identifiers selections of roadrunner, e.g.
+        mathml: the MathML, its identifiers selections, e.g.
             `[S]` for the concentration of a species, see `math_function`.
 
     Returns:

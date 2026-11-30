@@ -71,7 +71,7 @@ def references(
 
     Args:
         model: the model, loaded or a source.
-        targets: the targets, selections of roadrunner, e.g. `k1`, `S` or `[S]`.
+        targets: the targets, selections, e.g. `k1`, `S` or `[S]`.
         simulation: the simulation whose pre-initialization counts,
             `Simulation(end=1)` by default.
 

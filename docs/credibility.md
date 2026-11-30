@@ -282,7 +282,7 @@ The checks above ask whether the predictions a verdict is decided on are the sol
 | `plausibility` | use error | the initial state and the adopted fits are plausible (finite values, fitted values not at their bounds) |
 | `rebuild` | software quality assurance | the factory builds the models of the package again, `Project.create_models` and `changed_outputs` |
 
-The check `cross_simulator`, which compared the results of roadrunner with AMICI, COPASI and sbmlsim-core, is retired since sbmlsim 0.60, when the battery moved to the engine core: other simulators are compared with sbmlsim-core in [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare), whose agreement report of the model the numerical code verification cites together with the result of sbmlsim-core on the [SBML Test Suite](testsuite.md). The settings `cross_simulator`, `engines` and `compile_timeout` of `BatterySettings`, the field `cross_simulator` of `BatteryCase`, the option `cross_simulator` of `run_battery`, `verify`, `assess` and the kind `credibility`, and the id in the order of a battery hook are accepted for one more release with a `DeprecationWarning` and ignored. A record of an earlier release which has the check reads it as it was written, and the scorecard takes it for retired and not for a regression.
+The battery compares no simulators: other simulators are compared with sbmlsim-core in [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare), whose agreement report of the model the numerical code verification cites together with the result of sbmlsim-core on the [SBML Test Suite](testsuite.md). A record which has the retired check `cross_simulator` reads it as it was written, and the scorecard takes it for retired and not for a regression.
 
 The settings of the battery are the ones of the hook with the ones of the project over them (`CredibilitySettings.battery_settings`, e.g. `{"horizon": 1440, "steady_state": true}`). A project adds the simulations and checks of its domain with a `BatteryHook` (`CredibilitySettings.battery`): it gives what it reads of a variant, the SBML to simulate, the selections, `BatteryCase`s (changes at times), checks of its own (`contribute`), sections of the record and the HTML and tables of the report, e.g. the doses of every route and the mass balance of a PBPK model.
 
@@ -339,7 +339,7 @@ The kind `credibility` assesses the project into `out/credibility/` (`python -m 
 | --- | --- | --- |
 | `verification` | `true` | verify the decisive predictions |
 | `battery` | `true` | run the battery of the checks of the variants with the verification |
-| `cross_simulator` | none | deprecated and ignored, the check of the second engines of the battery is retired |
+| `cross_simulator` | none | deprecated and ignored, the battery compares no simulators |
 | `lock` | `false` | write the lock of the evidence into the out, `credibility.lock.json`, instead of comparing the evidence with the lock of the project; the lock of the project is never written |
 | `uncertainty` | `false` | propagate the parameter uncertainty of the adopted fits, `draws` (128) and `seed` (1234) of the propagation |
 | `variability` | `false` | check the decisive points with the declared variability of the subjects, `subjects` (64) and `studies` (16) |

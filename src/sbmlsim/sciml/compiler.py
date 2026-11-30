@@ -2,7 +2,7 @@
 
 A network in the right hand side of a model or in an observable is evaluated
 by the integrator at every step. `compile_network` writes it into the model as
-parameters with assignment rules, which roadrunner simulates like any other
+parameters with assignment rules, which the engine simulates like any other
 rule:
 
 1. Every element of the arrays is a constant parameter with its nominal value.
@@ -22,8 +22,8 @@ rule:
 The ids of the parameters are the ids of `sbmlsim.sciml.network`. The
 expressions are written as the MathML of SBML by `sbmlmath`.
 
-roadrunner inlines the assignment rules when it compiles a model, so the
-time it takes to load the model grows with the size of the rules as they are
+A simulator which inlines the assignment rules when it compiles a model, e.g.
+libroadrunner, takes a time to load the model which grows with the size of the rules as they are
 inlined, not with the size of the file. A softmax over `n` units is written
 without a maximum and inlines to `n**2` terms. A `log_softmax` needs the
 maximum in every unit and inlines to `n**3` terms, and before L3V2 the
@@ -566,8 +566,8 @@ def _add_maxima(
     and from every term of its sum. Written once as a parameter with an
     assignment rule, which the rules of the units name, the file grows with
     the square of the number of units and not with its third or, with the
-    piecewise before L3V2, fourth power. roadrunner inlines the rule, see
-    the module.
+    piecewise before L3V2, fourth power, for a simulator which inlines the
+    rules, see the module.
 
     Args:
         model: the model.
