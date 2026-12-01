@@ -306,7 +306,7 @@ A map panel (`sbmlsim.panel.MapPanel`, the contract `mappanel/1`) colours the po
 - **the curves of a zone** (`curves_of_zone`): templates of curves whose id contains `{target}`, which a click on a polygon fills in for every readout with the target of that readout in the clicked zone (`MapPanel.zone_curves`, plain replacement, which a renderer does alike; `{readout}` and `{zone}` of a label are the label of the readout and the id of the zone), so a click shows the time courses of that zone out of the run the map holds already;
 - `time`, the time the maps show first in the unit of the x, the end of the simulation without.
 
-A map runs as the panel of every selection it reads (`MapPanel.run_panel`): the targets of its readouts and the curves of every zone, at most `MAX_MAP_CURVES`, with its knobs and its simulation. The service, its cache and the recipe of a bundle therefore run a map as the panel it is, and a map runs one state of its knobs, no grid and no draws. The static figures of the same geometry are drawn with the polygons of the renderer of sbmlsim-core in the scale of their readout, `plot.polygons(rings, values, ids=ids, **scale.arguments())` of `sbmlsim.plot`, so the figure of a report and the map of a page are one drawing.
+A map runs as the panel of every selection it reads (`MapPanel.run_panel`): the targets of its readouts and the curves of every zone, at most `MAX_MAP_CURVES`, with its knobs and its simulation. The service, its cache and the recipe of a bundle therefore run a map as the panel it is, and a map runs one state of its knobs or a grid of them, a row per point as a panel answers it (since sbmlsim 0.62, the values of a scan of its page in one request), and no draws. The static figures of the same geometry are drawn with the polygons of the renderer of sbmlsim-core in the scale of their readout, `plot.polygons(rings, values, ids=ids, **scale.arguments())` of `sbmlsim.plot`, so the figure of a report and the map of a page are one drawing.
 
 ```py
 MapPanel(
@@ -397,6 +397,24 @@ Scenarios are of the app and not of the SBML, so they have no annotation.
 
 A page names panels, map panels and live figures alike, by their ids, which they share; the heads of the app name the kind of each (`panel`, `map` or `figure`), so a shell asks for its declaration at its route. The figure of the app (`AppFigure`) may open knobs: a region of the drawing is a control panel when `AppFigure.knobs` names the knob ids a click on it opens, e.g. the flow of the pump of a drawing of a perfusion circuit, and `AppFigure.values` names the knob whose value is printed beside a region. A region is the key path of its part, the `data-k` attributes from the outside in joined by `/`, or the id of an element (`data-element`) of a drawing of the renderer of sbmlsim-core. Every knob of a region is a knob of every page which shows the figure, which the service checks when it registers the model (`App.check_figure_knobs`), and the shell of such a page owns it as it owns the knobs of a scenario: it is in `shared` even when one panel declares it.
 
+### Scans of a page
+
+A page may declare the knobs a reader scans (`AppPage.scan`, `sbmlsim.panel.PageScan`): while a scan is on, every panel of the page which declares its knob draws each of its curves once per value of the scan, coloured by the value on one colour scale of the page, and every other knob stays live, so a change of one runs the scan again. A scan names its knob and its values, which are the ones it declares (`values`), a count of points over the range of a range knob (`points`, as a grid over the knob runs them, `Knob.values`) or, with neither, the stops of the knob: the choices of a choice knob and the named stops of a range knob, in the order the knob declares them. A scan has two values at least and at most `MAX_SCAN_VALUES` (16), a page scans one knob at a time and at most one of its scans is `on`, which opens the page with that scan on; without one, a reader switches a scan on. The HCTZ example scans the stages of the renal function on the page `renal`, four doses over the range of the dose on the page `dose` and the creatinine clearance over its five stops or the dose over its choices on the page `patient`:
+
+```py
+AppPage(
+    id="patient",
+    title="Patient",
+    panels=("patient_plasma", "patient_urine"),
+    scenarios=PATIENTS,
+    scan=(PageScan(knob="crcl"), PageScan(knob="dose")),
+)
+```
+
+When it registers its models the service checks every scan in every variant the app is served in: its knob is a knob some part of the page declares, its values resolve from the knob (a scan of the stops of a knob without two of them, or of points over a choice knob, is refused), every value is a value of the knob in every part which declares it, and no panel which declares it outputs the steps of the integrator, which run no grid. The message names the model, the variant, the page, the knob and the part. The shell owns a scanned knob as it owns the knobs of a scenario, so it is in `shared` even when one panel declares it, and the app route answers every scan with the values it runs (`pages[].scan`, `{"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0]}`, `"on": true` for the scan the page opens with), so a shell reads the values and never the rule which gave them. A page without a scan carries no `scan`, as its payload did before scans.
+
+A panel runs a scan as one request, a grid of the values of the scan over its knob (`"grid": {"crcl": [110.0, 75.0, 45.0, 20.0, 10.0]}`, see the routes below), so the curves of a value are the ones of a run at that value alone, and the panels of a page which run one simulation share one run of the scan, as they share a run of one state. A map panel runs the scan as one request as well, a grid of the values over the knob of its run panel, and shows one state at a time: its maps are coloured by one value of the scan, which a reader picks without a new request, while the curves of its zones draw every value; a live figure, which runs one state, draws the value the maps show. The scan ships in sbmlsim 0.62. A panel draws no band while a scan is on, since a band per value would hide the curves it is around. Scans are of the app and not of the SBML, so they have no annotation.
+
 ```py
 AppFigure(
     svg=SETUP_SVG,
@@ -461,7 +479,7 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 | `GET /api/models/{model}/panels/{panel}/data?variant=` | the study data behind its curves in a variant, the contract `paneldata/1` |
 | `POST /api/models/{model}/panels/{panel}/simulate` | the curves of a run of the panel at the values of its knobs or over a grid of them, with the band of the draws it asks for |
 | `GET /api/models/{model}/maps/{map}?variant=` | the declaration of a map panel in a variant, the contract `mappanel/1` |
-| `POST /api/models/{model}/maps/{map}/simulate` | the curves of a run of the map at the values of its knobs, the `SimulateResponse` of the panel of its targets and zones; a grid or draws are a 422 |
+| `POST /api/models/{model}/maps/{map}/simulate` | the curves of a run of the map at the values of its knobs or over a grid of them (since sbmlsim 0.62), the `SimulateResponse` of the panel of its targets and zones; draws are a 422 |
 | `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/1`, derived from a run of its experiment on its first request |
 | `POST /api/models/{model}/figures/{figure}/simulate` | the curve of every bound element of a live figure at the values of its knobs (`LiveSimulateResponse`: `elements` by the id of the element, each its `simulation`, `x`, `y`, `x_unit` and `unit`); a grid or draws are a 422 |
 | `GET /api/sim/{spec_hash}` | the stored answer of a simulation by its hash, as immutable |
@@ -559,7 +577,7 @@ A simulation takes the value of every knob a reader set, the points of every kno
 {"values": {"dose": 25.0}, "grid": {"egfr": 3}}
 ```
 
-A knob of the grid takes no value, a knob which a request leaves out runs at its `default`, and a body which names an id the panel does not declare, or a field the request does not have, is a 422 before a model is loaded. So is a value its knob does not take in the declaration of the variant of the request - a value of a range knob outside `[min, max]`, a stop or not, a value of a choice knob which is none of its choices - and a grid over a choice knob of other points than its choices; the message names the knob, the value and what the knob takes, e.g. `The value 9.0 of the knob 'crcl' of the panel 'patient_plasma' is outside the bounds [10.0, 150.0].` The answer is the grid, one row per point in C order:
+The points of a knob of the grid are a count, whose values are the ones a grid over the knob runs (`Knob.values`: its choices for a choice knob, `n` points from its `min` to its `max` for a range knob), or the values themselves, e.g. `{"crcl": [110.0, 45.0, 10.0]}`, each a value of the knob and given once, which is how a panel runs the values of a scan of its page. A knob of the grid takes no value, a knob which a request leaves out runs at its `default`, and a body which names an id the panel does not declare, or a field the request does not have, is a 422 before a model is loaded. So is a value its knob does not take in the declaration of the variant of the request - a value of a range knob outside `[min, max]`, a stop or not, a value of a choice knob which is none of its choices - and a grid over a choice knob of other points than its choices; the message names the knob, the value and what the knob takes, e.g. `The value 9.0 of the knob 'crcl' of the panel 'patient_plasma' is outside the bounds [10.0, 150.0].` The answer is the grid, one row per point in C order:
 
 ```json
 {
@@ -779,7 +797,7 @@ The jobs belong to the application and not to a directory the service keeps: the
 | 429 | a submission to a service which runs as many experiments as it keeps in flight | `{"detail": "The service runs as many experiments as it can at once."}` |
 | 422 | a request over the limits, a body of an unknown field, a value which is no number, an id of a knob or a variant of more than 128 characters (`MAX_ID`, in the body and in the query `variant`) | the `type`, the `loc` and the `msg` of at most ten errors, every part of a `loc` cut to 128 characters, never the input which was sent |
 | 422 | an id which is no knob of the panel | the ids and the knobs the panel has; it is checked before a model is loaded and before the cache is read |
-| 422 | a value a knob does not take, or a grid over a choice knob of other points than its choices | the knob, the value and the bounds or the choices of the knob in the declaration of the variant of the request; it is checked before a model is loaded and before the cache is read |
+| 422 | a value a knob does not take, a grid of values its knob does not take or of a value twice, or a grid over a choice knob of a count of other points than its choices | the knob, the value and the bounds or the choices of the knob in the declaration of the variant of the request; it is checked before a model is loaded and before the cache is read |
 | 422 | a variant the model does not have, or for the app one the app does not name | the model and its variants; it is checked before a model is loaded |
 | 422 | a name which is no experiment of the model | the names and the groups and experiment classes the model has; it is checked before the job is created |
 | 500 | every failure of the service, e.g. a declaration whose unit does not convert | `{"detail": "The request failed in the service."}`, logged with its traceback |
@@ -812,6 +830,8 @@ bundles/hctz/models/<model key>/model.xml
 ```
 
 The bundle is built from what the service has, so it carries the very bodies the routes answer: the models are checked as the service checks them at startup, and `bundle.json` holds, for a request without a `variant` (the key `""`) and for every variant the app is served in, the body of `GET .../app` (`null` without an app), for every panel the bodies of `GET .../panels/{panel}` and `GET .../panels/{panel}/data` and the recipe of its simulation (`run`), for every map panel under `maps` the body of `GET .../maps/{map}` (`declaration`) and the recipe of the run of its panel of targets and zones (`run`), and for every live figure under `figures` the body of `GET .../figures/{figure}` (`declaration`) and the recipe of every one of its simulations by its key (`runs`). A page runs a map as a panel of one state, colours the polygon `k` of a readout with the value of the curve `targets[k]` at the time of its slider, and runs every simulation of a live figure and writes the curve of every binding, `curves[y]` of the run of its simulation over its `x`, into the `x` and the `y` of its element of the spec. The export needs no extra `web`; the directory of every bundle is written on stdout, and a bundle replaces the directory of an earlier export as a whole.
+
+A scan of a page needs nothing new in the bundle: its values are in the body of the app, and a panel and a map panel run them as a grid of values over their knob, which the endpoint of the page runs from the recipe of the part as it runs a grid of a count (sbmlsim-core 0.56.0 and later; an older endpoint refuses a grid of values, and a grid of a map panel, with a 422).
 
 The recipe leaves nothing of the semantics of a simulation to the page:
 

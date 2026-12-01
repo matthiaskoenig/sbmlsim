@@ -23,6 +23,7 @@ from sbmlsim.panel import (
     MAX_GRID,
     MAX_KNOBS,
     MAX_POINTS,
+    MAX_SCAN_VALUES,
     App,
     AppFigure,
     AppPage,
@@ -30,6 +31,7 @@ from sbmlsim.panel import (
     Choice,
     ContractError,
     Knob,
+    PageScan,
     Panel,
     PanelCurve,
     PanelData,
@@ -1751,3 +1753,157 @@ def test_a_panel_of_the_steps_of_the_integrator_draws_no_band() -> None:
     banded = steps.model_copy(update={"uncertainty": PanelUncertainty()})
     with pytest.raises(ValidationError, match=r"'p' outputs the steps .* band"):
         Panel(id="p", title="p", curves=(), simulation=banded)
+
+
+# the scans of a page, `PageScan` and `AppPage.scan`
+
+#: a range knob with named stops, the creatinine clearance of the HCTZ demo
+CRCL_STOPS = Knob(
+    id="crcl",
+    label="creatinine clearance",
+    unit="ml/min",
+    kind="range",
+    min=10.0,
+    max=150.0,
+    steps=8,
+    choices=(Choice(label="normal", value=110.0), Choice(label="severe", value=20.0)),
+    default=110.0,
+)
+#: a choice knob, the stages of the renal function
+STAGES = Knob(
+    id="stage",
+    label="renal function",
+    target="f_renal_function",
+    kind="choice",
+    choices=(
+        Choice(label="impaired", value=0.4),
+        Choice(label="mildly impaired", value=0.7),
+        Choice(label="normal", value=1.0),
+    ),
+    default=1.0,
+)
+
+
+def test_a_scan_resolves_its_declared_values_as_they_are() -> None:
+    scan = PageScan(knob="egfr", values=(1.0, 0.2, 0.6), on=True)
+    assert scan.resolved(EGFR) is scan
+
+
+def test_a_scan_of_points_resolves_to_the_grid_of_its_range_knob() -> None:
+    resolved = PageScan(knob="egfr", points=3).resolved(EGFR)
+    assert resolved == PageScan(knob="egfr", values=EGFR.values(3))
+    assert resolved.values == (0.2, 0.6, 1.0)
+
+
+def test_a_scan_of_no_values_resolves_to_the_stops_of_its_knob() -> None:
+    # the named stops of a range knob, in the order the knob declares them
+    stops = PageScan(knob="crcl", on=True).resolved(CRCL_STOPS)
+    assert stops == PageScan(knob="crcl", values=(110.0, 20.0), on=True)
+    # the choices of a choice knob
+    assert PageScan(knob="stage").resolved(STAGES).values == (0.4, 0.7, 1.0)
+
+
+@pytest.mark.parametrize(
+    ("scan", "knob", "message"),
+    [
+        (PageScan(knob="egfr"), EGFR, "the knob has 0 stops"),
+        (PageScan(knob="stage", points=3), STAGES, "a scan of a choice knob"),
+        (PageScan(knob="egfr", points=3), DOSE, "is resolved with the knob 'dose'"),
+    ],
+)
+def test_a_scan_which_its_knob_does_not_resolve_is_refused(
+    scan: PageScan, knob: Knob, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        scan.resolved(knob)
+
+
+def test_a_scan_of_more_stops_than_a_scan_has_values_is_refused() -> None:
+    many = CRCL_STOPS.model_copy(
+        update={
+            "choices": tuple(
+                Choice(label=str(k), value=10.0 + k) for k in range(MAX_SCAN_VALUES + 1)
+            )
+        }
+    )
+    with pytest.raises(ValueError, match=f"more than the {MAX_SCAN_VALUES}"):
+        PageScan(knob="crcl").resolved(many)
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"knob": "a knob"}, "is no SId"),
+        ({"knob": "dose", "values": (1.0, 2.0), "points": 3}, "one of them"),
+        ({"knob": "dose", "values": (1.0,)}, "two or more"),
+        ({"knob": "dose", "values": (1.0, 2.0, 1.0)}, r"values \[1.0\] twice"),
+        ({"knob": "dose", "values": (1.0, math.inf)}, "finite"),
+        ({"knob": "dose", "points": 1}, "greater than or equal to 2"),
+        ({"knob": "dose", "points": MAX_SCAN_VALUES + 1}, "less than or equal"),
+        (
+            {
+                "knob": "dose",
+                "values": tuple(float(k) for k in range(MAX_SCAN_VALUES + 1)),
+            },
+            f"at most {MAX_SCAN_VALUES} items",
+        ),
+    ],
+)
+def test_a_scan_which_declares_no_set_of_values_is_refused(
+    fields: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        PageScan(**fields)
+
+
+def test_a_page_dumps_its_scans_and_a_page_without_one_dumps_as_before() -> None:
+    plain = AppPage(id="dose", title="Dose", panels=("plasma",))
+    assert "scan" not in plain.model_dump(mode="json")
+    page = plain.model_copy(
+        update={
+            "scan": (
+                PageScan(knob="dose"),
+                PageScan(knob="egfr", values=(0.4, 1.0), on=True),
+                PageScan(knob="crcl", points=4),
+            )
+        }
+    )
+    assert page.model_dump(mode="json")["scan"] == [
+        {"knob": "dose"},
+        {"knob": "egfr", "values": [0.4, 1.0], "on": True},
+        {"knob": "crcl", "points": 4},
+    ]
+
+
+def test_the_scans_of_a_page_round_trip_through_the_app_payload() -> None:
+    page = AppPage(
+        id="dose",
+        title="Dose",
+        panels=("plasma",),
+        scan=(PageScan(knob="dose", on=True), PageScan(knob="egfr", points=3)),
+    )
+    app = App(title="HCTZ", pages=(page,))
+    payload = app_payload(app)
+    assert json.loads(json.dumps(payload)) == payload
+    assert app_from_payload(payload) == app
+
+
+@pytest.mark.parametrize(
+    ("scan", "message"),
+    [
+        (
+            (PageScan(knob="dose"), PageScan(knob="dose", points=3)),
+            "knobs \\['dose'\\] twice",
+        ),
+        (
+            (PageScan(knob="dose", on=True), PageScan(knob="egfr", on=True)),
+            "one knob at a time",
+        ),
+        (tuple(PageScan(knob=f"k{k}") for k in range(MAX_KNOBS + 1)), "at most"),
+    ],
+)
+def test_a_page_of_scans_it_cannot_offer_is_refused(
+    scan: tuple[PageScan, ...], message: str
+) -> None:
+    with pytest.raises(ValidationError, match=message):
+        AppPage(id="dose", title="Dose", panels=("plasma",), scan=scan)

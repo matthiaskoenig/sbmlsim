@@ -45,6 +45,7 @@ knows the limits of the endpoint it talks to without a contract of its own.
 
 import itertools
 import re
+from collections import Counter
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from typing import Annotated, Any, Final, Literal, Self
@@ -79,6 +80,7 @@ __all__ = [
     "MAX_POINTS",
     "MAX_POLYGONS",
     "MAX_READOUTS",
+    "MAX_SCAN_VALUES",
     "App",
     "AppFigure",
     "AppPage",
@@ -95,6 +97,7 @@ __all__ = [
     "MapPanel",
     "MapReadout",
     "PagePart",
+    "PageScan",
     "Panel",
     "PanelChange",
     "PanelCurve",
@@ -163,6 +166,10 @@ MAX_MAP_CURVES: Final = 1024
 MAX_LIVE_SIMULATIONS: Final = 256
 #: the most elements of a live figure which are bound to a simulation
 MAX_BINDINGS: Final = 1024
+#: the most values of a scan of a page, one curve each in every panel of the
+#: page, see `PageScan`; the scan of a panel is one request of a grid of these
+#: values, which `MAX_GRID` bounds as well
+MAX_SCAN_VALUES: Final = 16
 
 #: a panel and its parts forbid unknown fields and do not change
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
@@ -2218,6 +2225,145 @@ class AppFigure(BaseModel):
         }
 
 
+class PageScan(BaseModel):
+    """A knob of a page a reader may scan: every panel draws a curve per value.
+
+    While a reader scans the knob, every panel of the page which declares it
+    draws each of its curves once per value of the scan, coloured by the value
+    on one colour scale of the page, and every other knob stays live: a change
+    of one runs the scan again. A panel runs the values of the scan as one
+    request, a grid of these values over the knob
+    (`sbmlsim.serve.payload.SimulateRequest.grid`), so the panels of a page
+    which run one simulation share one run of them. A map panel runs them as
+    one grid as well and shows one value at a time, the curves of its zones
+    every value; a live figure, which runs one state, shows one value.
+
+    The values are declared as they are or worked out of the knob: its stops,
+    the choices of a choice knob or the named stops of a range knob, or a
+    count of points over its range (`Knob.values`). The knob is a knob of the
+    page, one the shell of the page owns, and every value is a value of it in
+    every part of the page which declares it, which is checked where the models
+    of a service are registered (`sbmlsim.serve.runner.ModelRegistry.of`) and
+    not here, since the panels are read from the SBML of the model; the values
+    of the stops and of the points are resolved there as well
+    (`PageScan.resolved`), so a shell reads the values of a scan and never the
+    rule which gave them.
+
+    Attributes:
+        knob: the id of the knob, a knob some part of the page declares.
+        values: the values of the scan, in the unit of the knob and in the
+            order their curves are drawn and coloured, at least two and at
+            most `MAX_SCAN_VALUES`, each once; none for the stops of the knob
+            or the `points` over its range.
+        points: the count of points over the range of a range knob, from its
+            `min` to its `max` as a grid over it runs them (`Knob.values`), at
+            least two and at most `MAX_SCAN_VALUES`; `None` for `values` or
+            for the stops of the knob.
+        on: whether the page opens with the scan on; at most one scan of a
+            page is, and none means a reader switches a scan on.
+    """
+
+    model_config = _CONFIG
+
+    knob: str
+    values: tuple[_Number, ...] = Field(default=(), max_length=MAX_SCAN_VALUES)
+    points: int | None = Field(default=None, ge=2, le=MAX_SCAN_VALUES)
+    on: bool = False
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the scan without `values`, `points` and `on` at their default."""
+        dumped = handler(self)
+        for name, default in (("values", []), ("points", None), ("on", False)):
+            value = dumped.get(name)
+            if (list(value) if isinstance(value, tuple) else value) == default:
+                dumped.pop(name)
+        return dumped
+
+    @model_validator(mode="after")
+    def _check_scan(self) -> Self:
+        """Check the knob id and the values of the scan.
+
+        Raises:
+            ValueError: naming the knob, for an id which is no `SId`, for both
+                `values` and `points`, for a single value and for a value
+                given twice.
+        """
+        if _SID.fullmatch(self.knob) is None:
+            raise ValueError(
+                f"The knob '{self.knob}' of a scan of a page is no SId: a scan "
+                f"names the id of a knob of the page."
+            )
+        if self.values and self.points is not None:
+            raise ValueError(
+                f"The scan of the knob '{self.knob}' declares its values and "
+                f"{self.points} points; a scan declares one of them, or neither "
+                "for the stops of the knob."
+            )
+        if len(self.values) == 1:
+            raise ValueError(
+                f"The scan of the knob '{self.knob}' declares the one value "
+                f"{self.values[0]}; a scan draws a curve per value, of two or more."
+            )
+        twice = sorted(value for value, n in Counter(self.values).items() if n > 1)
+        if twice:
+            raise ValueError(
+                f"The scan of the knob '{self.knob}' declares the values {twice} "
+                "twice; a scan draws one curve per value."
+            )
+        return self
+
+    def resolved(self, knob: Knob) -> PageScan:
+        """Get the scan with the values it runs, worked out of its knob.
+
+        Args:
+            knob: the declaration of the knob of the scan, the one every part
+                of the page which declares it declares alike.
+
+        Returns:
+            The scan of the same knob and `on` with its `values`: the declared
+            ones, the `points` over the range of the knob (`Knob.values`), or
+            the stops of the knob, the choices of a choice knob and the named
+            stops of a range knob in the order the knob declares them.
+
+        Raises:
+            ValueError: naming the knob, for a knob of another id, for points
+                over a choice knob, which is its choices, for the stops of a
+                knob of fewer than two, and for more stops than
+                `MAX_SCAN_VALUES`.
+        """
+        if knob.id != self.knob:
+            raise ValueError(
+                f"The scan of the knob '{self.knob}' is resolved with the knob "
+                f"'{knob.id}'."
+            )
+        if self.values:
+            return self
+        if self.points is not None:
+            if knob.kind == "choice":
+                raise ValueError(
+                    f"The scan of the choice knob '{self.knob}' declares "
+                    f"{self.points} points; a scan of a choice knob is over "
+                    "its choices, which a scan declares no points for."
+                )
+            values = knob.values(self.points)
+        else:
+            values = tuple(choice.value for choice in knob.choices)
+            if len(values) < 2:
+                raise ValueError(
+                    f"The scan of the knob '{self.knob}' declares no values and "
+                    f"the knob has {len(values)} stops; a scan of a knob "
+                    "without two stops declares its values or its points."
+                )
+            if len(values) > MAX_SCAN_VALUES:
+                raise ValueError(
+                    f"The scan of the knob '{self.knob}' is over its "
+                    f"{len(values)} stops, more than the {MAX_SCAN_VALUES} "
+                    "values of a scan; it declares its values."
+                )
+        return PageScan(knob=self.knob, values=values, on=self.on)
+
+
 class AppPage(BaseModel):
     """One page of the app of a model: a title and the panels it shows.
 
@@ -2244,6 +2390,10 @@ class AppPage(BaseModel):
         shown: the panels of the page which are shown from the start, a subset
             of `panels` in any order; none means the page lists them and a
             reader picks them from the figure.
+        scan: the knobs of the page a reader may scan, one at a time, in the
+            order a shell offers them, each knob once and at most `MAX_KNOBS`,
+            at most one of them `on`; none for a page without a scan, whose
+            payload carries no `scan`, see `PageScan`.
     """
 
     model_config = _CONFIG
@@ -2255,6 +2405,19 @@ class AppPage(BaseModel):
     size: Literal["regular", "small"] = "regular"
     figure: bool = False
     shown: tuple[str, ...] = ()
+    scan: tuple[PageScan, ...] = Field(default=(), max_length=MAX_KNOBS)
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the page without `scan` for a page without one.
+
+        The scan was added after `app/1` was first released, so a page which
+        declares none dumps as it did then.
+        """
+        dumped = handler(self)
+        if not dumped.get("scan"):
+            dumped.pop("scan", None)
+        return dumped
 
     @model_validator(mode="after")
     def _check_page(self) -> Self:
@@ -2263,9 +2426,10 @@ class AppPage(BaseModel):
         Raises:
             ValueError: naming the id, for an id which is no `SId`; naming the
                 page, for an empty title and for a page without a panel;
-                naming the ids, for a panel the page lists or shows twice
-                and for two scenarios of one id; naming the page, for `shown`
-                without `figure`.
+                naming the ids, for a panel the page lists or shows twice,
+                for two scenarios of one id and for two scans of one knob;
+                naming the page, for `shown` without `figure` and for more
+                than one scan `on`.
         """
         if _SID.fullmatch(self.id) is None:
             raise ValueError(
@@ -2309,6 +2473,19 @@ class AppPage(BaseModel):
                 f"The page '{self.id}' of an app shows the panels {unlisted} "
                 f"which it does not list; every panel of `shown` is one of its "
                 f"`panels`."
+            )
+        knobs = [scan.knob for scan in self.scan]
+        twice = sorted({knob for knob in knobs if knobs.count(knob) > 1})
+        if twice:
+            raise ValueError(
+                f"The page '{self.id}' of an app declares the scans of the knobs "
+                f"{twice} twice; a page scans a knob over one set of values."
+            )
+        on = [scan.knob for scan in self.scan if scan.on]
+        if len(on) > 1:
+            raise ValueError(
+                f"The page '{self.id}' of an app opens with the scans {on} on; a "
+                "page scans one knob at a time."
             )
         return self
 

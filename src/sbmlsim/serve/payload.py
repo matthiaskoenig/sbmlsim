@@ -49,7 +49,17 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    TypeAdapter,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    model_serializer,
+    model_validator,
+)
 
 from sbmlsim.panel import (
     APP_CONTRACT,
@@ -88,6 +98,7 @@ __all__ = [
     "LiveStatus",
     "ModelPayload",
     "ModelsResponse",
+    "PageScanPayload",
     "PanelDataResponse",
     "PanelSummary",
     "PanelsResponse",
@@ -118,12 +129,55 @@ MAX_ID: Final = 128
 #: an id a request names, see `MAX_ID`
 type _Id = Annotated[str, Field(max_length=MAX_ID)]
 
+
 #: the value of one knob, see `SimulateRequest`; `json.loads` reads `NaN` and
 #: `Infinity`, which are no value of a knob and are refused at the edge
 type _Value = Annotated[float, Field(allow_inf_nan=False)]
 
-#: the points of one axis of a grid, see `SimulateRequest`
-type _Points = Annotated[int, Field(ge=1, le=MAX_GRID)]
+#: a count of points of an axis of a grid, as a grid was before it took values
+_COUNT: Final = TypeAdapter(Annotated[int, Field(ge=1, le=MAX_GRID)])
+#: the values of an axis of a grid, e.g. the values of a scan of a page, as a
+#: list of their number, which `_VALUE` reads one by one
+_VALUES: Final = TypeAdapter(
+    Annotated[list[Any], Field(min_length=1, max_length=MAX_GRID)]
+)
+#: one value of an axis of a grid
+_VALUE: Final = TypeAdapter(Annotated[float, Field(allow_inf_nan=False)])
+
+
+def _points(value: Any, _handler: ValidatorFunctionWrapHandler) -> int | list[float]:
+    """Read the points of one axis of a grid, see `SimulateRequest`.
+
+    A list is the values of the knob and anything else a count, each read by
+    validators of its own whose errors are raised as they are, so a body which
+    is neither is one error at the knob of the grid (`loc` `["body", "grid",
+    "<knob>"]`) and not one per member of the union with the member in its
+    place: a count which is no count is the error a grid of a count answered
+    before it took values (`int_parsing`, `int_from_float`, `int_type`,
+    `greater_than_equal`, `less_than_equal`), and values which are no values
+    the error of their list (`too_short`, `too_long`) or of the first value
+    which is no number (`float_parsing`, `finite_number`), at the knob as well.
+
+    Args:
+        value: the points as the body gives them.
+        _handler: the validator of the union, which is not called.
+
+    Returns:
+        The count, or the values.
+
+    Raises:
+        ValidationError: the error of the count or of the values, which
+            pydantic answers at the knob.
+    """
+    if not isinstance(value, list):
+        return _COUNT.validate_python(value)
+    return [_VALUE.validate_python(one) for one in _VALUES.validate_python(value)]
+
+
+#: the points of one axis of a grid, see `SimulateRequest`: a count of points
+#: over the knob, or the values of the knob themselves, e.g. the values of a
+#: scan of a page (`sbmlsim.panel.PageScan`), read by `_points`
+type _Points = Annotated[int | list[float], WrapValidator(_points)]
 
 #: the draws of the uncertainty a request asks for, see `SimulateRequest`
 type _Draws = Annotated[int, Field(ge=0, le=MAX_DRAWS)]
@@ -139,7 +193,10 @@ class SimulateRequest(BaseModel):
             `default`.
         grid: the points of a knob of the grid by its id, at most `MAX_KNOBS`
             knobs and `MAX_GRID` points in all; a knob of the grid takes no
-            value.
+            value. The points of a knob are a count, whose values are the ones
+            `sbmlsim.panel.Knob.values` gives, or the values themselves, each
+            a value of the knob and given once, e.g. the values of a scan of a
+            page (`sbmlsim.panel.PageScan`), which a panel runs as one grid.
         variant: the variant of the model to simulate (`Project.variants`),
             which an app switches between: the declaration of the panel in
             that variant (`Project.panels_of`) runs on its SBML. Without, the
@@ -171,7 +228,9 @@ class SimulateRequest(BaseModel):
             ValueError: naming the points, for a grid of more than `MAX_GRID`
                 points, which is the work of one request.
         """
-        points = math.prod(self.grid.values())
+        points = math.prod(
+            one if isinstance(one, int) else len(one) for one in self.grid.values()
+        )
         if points > MAX_GRID:
             raise ValueError(
                 f"The grid of {points} points is over the limit of {MAX_GRID} "
@@ -677,6 +736,34 @@ class AppFigurePayload(BaseModel):
     values: dict[str, str] = Field(default_factory=dict)
 
 
+class PageScanPayload(BaseModel):
+    """A knob of a page a reader may scan, see `AppPagePayload`.
+
+    Attributes:
+        knob: the id of the knob, a knob of `shared` of its page.
+        values: the values of the scan, in the unit of the knob and in the
+            order their curves are drawn: the ones the scan declares or the
+            ones it resolves to from its knob, its stops or a count of points
+            over its range (`sbmlsim.panel.PageScan.resolved`), so a shell
+            reads the values and never the rule which gave them.
+        on: whether the page opens with the scan on.
+    """
+
+    model_config = _CONFIG
+
+    knob: str
+    values: list[float] = Field(min_length=2)
+    on: bool = False
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the scan without `on` when it is off, as `PageScan` does."""
+        dumped = handler(self)
+        if not dumped.get("on"):
+            dumped.pop("on", None)
+        return dumped
+
+
 class AppPagePayload(BaseModel):
     """One page of the app of a model, see `AppResponse`.
 
@@ -692,6 +779,9 @@ class AppPagePayload(BaseModel):
         figure: whether the page shows the figure of the app.
         shown: the panels of the page shown from the start, a subset of
             `panels`; none means a reader picks them from the figure.
+        scan: the knobs of the page a reader may scan, with the values each
+            runs over; a page without a scan carries no `scan`, see
+            `sbmlsim.panel.AppPage.scan`.
     """
 
     model_config = _CONFIG
@@ -703,6 +793,15 @@ class AppPagePayload(BaseModel):
     size: Literal["regular", "small"]
     figure: bool = False
     shown: list[str] = Field(default_factory=list)
+    scan: list[PageScanPayload] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the page without `scan` for a page without one, as `AppPage` does."""
+        dumped = handler(self)
+        if not dumped.get("scan"):
+            dumped.pop("scan", None)
+        return dumped
 
 
 class AppVariantPayload(BaseModel):
@@ -879,6 +978,16 @@ class AppResponse(BaseModel):
                 strict=True,
             )
         ]
+        # the scans of a page with the values they run in this variant, worked
+        # out of the declaration of their knob, which is a knob the shell of
+        # the page owns (`sbmlsim.serve.runner.ModelEntry.shared`)
+        for page, payload in zip(app.pages, body["pages"], strict=True):
+            if page.scan:
+                knobs = {one.knob.id: one.knob for one in shared.get(page.id, ())}
+                payload["scan"] = [
+                    scan.resolved(knobs[scan.knob]).model_dump(mode="json")
+                    for scan in page.scan
+                ]
         knobs = {
             page.id: [SharedKnobPayload.of(one) for one in shared.get(page.id, ())]
             for page in app.pages

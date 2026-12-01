@@ -39,7 +39,7 @@ from sbmlsim.serve.export import (
     build_bundle,
     export_bundles,
 )
-from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner
+from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, grid_values
 from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.simulator import Simulator
 
@@ -550,6 +550,10 @@ REQUESTS = [
     # a dosing protocol: a point twice daily and a grid over its interval
     (HCTZ, "", "dosing_plasma", {"interval": 12.0, "days": 2.0}, {}),
     (HCTZ, "", "dosing_urine", {"dose": 50.0}, {"interval": 4}),
+    # the values of a scan of a page, a grid of values: the stops of the
+    # clearance in the order of the scan and a subset of the choices of a knob
+    (HCTZ, "", "patient_plasma", {"dose": 25.0}, {"crcl": [110.0, 45.0, 10.0]}),
+    (HCTZ, "default", "renal_urine", {}, {"egfr": [1.0, 0.4]}),
 ]
 
 
@@ -559,7 +563,7 @@ def test_the_recipe_reproduces_the_simulation_of_the_service(
     query: str,
     panel_id: str,
     values: dict[str, float],
-    grid: dict[str, int],
+    grid: dict[str, Any],
     exported: Path,
     exported_variants: Path,
 ) -> None:
@@ -598,12 +602,12 @@ def _recipe_curves(
     query: str,
     panel_id: str,
     values: Mapping[str, float],
-    grid: Mapping[str, int],
+    grid: Mapping[str, Any],
 ) -> dict[str, np.ndarray]:
     """Simulate a request with the recipe of the bundle alone.
 
-    The points of a grid are the product of `Knob.values(n)` of its knobs in
-    C order, every other knob takes its value or its default; a knob sets its
+    The points of a grid are the product of the values of its knobs in C
+    order, `Knob.values(n)` of a count and the values of a grid of values, every other knob takes its value or its default; a knob sets its
     target to `v * factor + offset` and its parameter to `v`, over the `preinit` of the
     run; the exported SBML runs with the settings and the tolerance of every
     state of its model, on the output times of the run, and a curve is its
@@ -614,7 +618,7 @@ def _recipe_curves(
     model_of = content["models"][run["model"]]
     panel = panel_from_payload(answer["declaration"])
     gridded = [knob for knob in panel.knobs if knob.id in grid]
-    points = list(itertools.product(*(k.values(grid[k.id]) for k in gridded)))
+    points = list(itertools.product(*(grid_values(k, grid[k.id]) for k in gridded)))
     settings = model_of["settings"]
     scalar = settings["absolute_tolerance"]["scalar"]
     simulator = Simulator(

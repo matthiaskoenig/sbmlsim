@@ -142,6 +142,7 @@ __all__ = [
     "CACHE_CONTROL",
     "FAILED",
     "JOBS_PREFIX",
+    "MAP_NO_DRAWS",
     "NOT_STORED",
     "NO_APP",
     "NO_FIGURE",
@@ -211,12 +212,16 @@ type _Variant = Annotated[str | None, Query(max_length=MAX_ID)]
 #: the title of the application, which its OpenAPI document carries
 TITLE: Final = "sbmlsim panels"
 
-#: the body of a request of a grid or of draws of a map panel or a live figure,
-#: which run one state of their knobs, a 422
+#: the body of a request of a grid or of draws of a live figure, which runs one
+#: state of its knobs, a 422; a map panel runs a grid since sbmlsim 0.62
 ONE_STATE: Final = (
-    "A map panel and a live figure run one state of their knobs, without a grid "
-    "and without draws."
+    "A live figure runs one state of its knobs, without a grid and without draws."
 )
+
+#: the body of a request of draws of a map panel, which draws no band, a 422; a
+#: map panel runs a grid, e.g. the values of a scan of its page, since sbmlsim
+#: 0.62
+MAP_NO_DRAWS: Final = "A map panel runs no draws of an uncertainty."
 
 #: the errors of an invalid body which are answered, see `create_app.invalid`;
 #: a body of many values has an error per value, which would answer a large
@@ -694,17 +699,20 @@ def create_app(
         response_model=SimulateResponse,
     )
     def simulate_map(model: str, map_id: str, request: SimulateRequest) -> Response:
-        """Run a map panel at the values of its knobs.
+        """Run a map panel at the values of its knobs, or over a grid of them.
 
         A map runs as the panel of every selection it reads
         (`sbmlsim.panel.MapPanel.run_panel`), so its answer is the one of a
         panel: the curve of every target of its readouts and of every curve of
-        its zones, which a renderer colours its polygons with at a time.
+        its zones, which a renderer colours its polygons with at a time. A
+        grid is one request of every state of a scan of the page of the map
+        (`sbmlsim.panel.PageScan`), a row per point as for a panel, since
+        sbmlsim 0.62; a map runs no draws.
 
         Args:
             model: the id of the model.
             map_id: the id of the map panel.
-            request: the values of the knobs, without a grid and without draws.
+            request: the values of the knobs and the grid, without draws.
 
         Returns:
             The curves of the run, see `simulate`.
@@ -713,11 +721,11 @@ def create_app(
             UnknownModel: for a model which is not served, a 404.
             UnknownPanel: for a map panel the variant does not declare, a 404.
             UnknownVariant: a 422 for a variant the project does not have.
-            HTTPException: a 422 of `ONE_STATE` for a request of a grid or of
-                draws, and the errors of `simulate`.
+            HTTPException: a 422 of `MAP_NO_DRAWS` for a request of draws,
+                and the errors of `simulate`.
         """
-        if request.grid or request.draws:
-            raise HTTPException(status_code=422, detail=ONE_STATE)
+        if request.draws:
+            raise HTTPException(status_code=422, detail=MAP_NO_DRAWS)
         entry = registry.entry(model)
         declared = registry.map(model, map_id, request.variant)
         sha = runner.sha256(
@@ -1284,8 +1292,14 @@ def _spec_hash(
                 for knob in panel.knobs
                 if knob.id not in request.grid
             },
+            # a count as the number it was, so the hash of a request of a
+            # count is the one it had before a grid could be of values
             "grid": {
-                knob.id: int(request.grid[knob.id])
+                knob.id: (
+                    points
+                    if isinstance(points := request.grid[knob.id], int)
+                    else [float(value) for value in points]
+                )
                 for knob in panel.knobs
                 if knob.id in request.grid
             },

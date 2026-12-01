@@ -812,7 +812,8 @@ def test_a_knob_a_scenario_sets_is_shared_even_when_one_panel_declares_it(
     assert app is not None
     plasma = project.panels_of()["dose_plasma"]
     scenario = Scenario(id="low", label="12.5 mg", values={"dose": 12.5})
-    page = app.pages[1].model_copy(update={"panels": ("dose_plasma",)})
+    # a page of no scan, which would make its knob the page's as a scenario does
+    page = app.pages[1].model_copy(update={"panels": ("dose_plasma",), "scan": ()})
     single = project.replace(
         app=app.model_copy(
             update={"pages": (page.model_copy(update={"scenarios": (scenario,)}),)}
