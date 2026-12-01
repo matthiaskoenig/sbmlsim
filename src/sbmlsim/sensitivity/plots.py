@@ -30,6 +30,7 @@ from scipy.stats import gaussian_kde
 from sbmlsim.engine import import_core
 from sbmlsim.plot.chart import Chart, ChartAxis, ChartPlot
 from sbmlsim.plot.colors import normalize_color
+from sbmlsim.plot.plotting import ERROR_CAPSIZE
 from sbmlsim.sensitivity.result import (
     DIMENSIONLESS_INDICES,
     PARAMETER,
@@ -720,6 +721,7 @@ def plot_indices(
             x + offset,
             values[key].values,
             err=None if conf is None else conf.values,
+            error_cap=ERROR_CAPSIZE,
             bar_width=bar,
             color=color,
             label=key,

@@ -98,6 +98,7 @@ from sbmlsim.fit.result import OptimizationResult, bound_warnings
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.plot.chart import Chart, ChartAxis, ChartPlot
 from sbmlsim.plot.colors import normalize_color
+from sbmlsim.plot.plotting import ERROR_CAPSIZE
 from sbmlsim.progress import activity as progress_activity
 from sbmlsim.report.document import Document
 from sbmlsim.report.figures import (
@@ -2634,7 +2635,7 @@ class FitReport:
         for column, log in enumerate((False, True)):
             y = self._curve_y_axis(k, res_data, log)
             curve = chart.plot(0, column, x=x, y=y, legend_order=order)
-            self._draw_curve(curve, k, res_data, log=y.scale == "log", bottom=y.min)
+            self._draw_curve(curve, k, res_data, log=y.scale == "log")
 
         of_mapping = {
             pset.sid: self._of_mapping(points[pset.sid], k)
@@ -2711,12 +2712,17 @@ class FitReport:
         color: str,
         legend: str | None,
         opacity: float = 1.0,
+        open_upper: np.ndarray | None = None,
     ) -> None:
         """Draw the error bars of the points which have an error.
 
         Symmetric errors are the error bars of the renderer, asymmetric ones,
-        e.g. a geometric SD or the error of a log ratio, are segments of a
-        line broken by gaps; a point without a finite error has no bar.
+        e.g. a geometric SD or the error of a log ratio, its errors of two
+        sides; a point without a finite error has no bar. The bars have the
+        caps of every error bar of sbmlsim, `ERROR_CAPSIZE`; an end the axis
+        cannot show, below 0 on a logarithmic axis, is the end of the axis
+        and has no cap, and so has the upper end of a bar which is no end of
+        the error (`open_upper`), while its lower end keeps its cap.
 
         Args:
             plot: the plot.
@@ -2729,33 +2735,45 @@ class FitReport:
             legend: the legend group of the points, which toggles the bars
                 with them.
             opacity: the opacity of the bars.
+            open_upper: whether the upper end of the bar of every point only
+                points on, e.g. a log ratio of data whose SD is not smaller
+                than its value; such an end has no cap.
         """
         finite = np.isfinite(lower) & np.isfinite(upper) & np.isfinite(x)
         finite &= np.isfinite(y)
         if not finite.any():
             return
-        x, y, lower, upper = x[finite], y[finite], lower[finite], upper[finite]
-        if np.allclose(lower, upper, rtol=1e-12, atol=0.0):
+        uncapped = (
+            np.zeros(x.size, dtype=bool)
+            if open_upper is None
+            else np.asarray(open_upper, dtype=bool)
+        )
+        nan = np.full(x.size, np.nan)
+        # the closed bars with their caps; a bar with an open upper end its
+        # lower half with the cap of its genuine lower end and its upper half
+        # without one, two sides of which the other is not drawn
+        parts = (
+            (finite & ~uncapped, lower, upper, ERROR_CAPSIZE),
+            (finite & uncapped, lower, nan, ERROR_CAPSIZE),
+            (finite & uncapped, nan, upper, 0.0),
+        )
+        for keep, below, above, cap in parts:
+            if not keep.any():
+                continue
+            low, high = below[keep], above[keep]
+            symmetric = np.allclose(low, high, rtol=1e-12, atol=0.0)
+            errors: Any = low if symmetric else (low, high)
             plot.curve(
-                x,
-                y,
-                xerr=lower if along == "x" else None,
-                yerr=lower if along == "y" else None,
+                x[keep],
+                y[keep],
+                xerr=errors if along == "x" else None,
+                yerr=errors if along == "y" else None,
+                error_cap=cap,
                 line="none",
-                width=1.0,
                 color=color,
                 opacity=opacity,
                 legend=legend,
             )
-            return
-        gap = np.full(x.size, np.nan)
-        if along == "y":
-            xs = np.column_stack([x, x, gap]).ravel()
-            ys = np.column_stack([y - lower, y + upper, gap]).ravel()
-        else:
-            xs = np.column_stack([x - lower, x + upper, gap]).ravel()
-            ys = np.column_stack([y, y, gap]).ravel()
-        plot.curve(xs, ys, width=1.0, color=color, opacity=opacity, legend=legend)
 
     def _draw_curve(
         self,
@@ -2763,7 +2781,6 @@ class FitReport:
         k: int,
         res_data: Mapping[str, dict[str, list[Any]]],
         log: bool = False,
-        bottom: float | None = None,
     ) -> None:
         """Draw the data of mapping `k` and the simulation of every parameter set.
 
@@ -2775,15 +2792,13 @@ class FitReport:
         urine at the start of a collection, ends at its last positive value
         and starts again at the next one. An error bar whose lower end is at
         or below zero, e.g. a standard deviation as large as its mean, goes to
-        the bottom of the axis and keeps its upper half.
+        the bottom of the axis without its cap and keeps its upper half.
 
         Args:
             plot: the plot.
             k: index of the mapping.
             res_data: the residual data of every parameter set.
             log: whether the y axis is logarithmic.
-            bottom: the lower end of a logarithmic y axis, which the lower
-                end of an error bar at or below zero is drawn to.
         """
 
         def shown(values: Any) -> np.ndarray:
@@ -2809,14 +2824,10 @@ class FitReport:
         )
         errors = self._reference_errors(k)
         if errors is not None:
+            # a lower end at or below zero has no place on a logarithmic axis,
+            # the renderer draws the bar to the bottom of the axis, without
+            # its cap
             lower, upper = errors
-            if log:
-                # a lower end at or below zero has no place on the axis, the
-                # bar goes to the bottom of the axis instead
-                floor = bottom if bottom is not None else 0.0
-                lower = np.where(
-                    y_ref - lower > 0.0, lower, np.maximum(y_ref - floor, 0.0)
-                )
             self._draw_errors(
                 plot,
                 x_ref,
@@ -3194,6 +3205,7 @@ class FitReport:
         point_labels: bool,
         xerr: np.ndarray | None = None,
         yerr: np.ndarray | None = None,
+        yerr_open: np.ndarray | None = None,
     ) -> None:
         """Draw the data points of a set in a panel of the agreement.
 
@@ -3212,6 +3224,8 @@ class FitReport:
             point_labels: label and color the points by their group.
             xerr: the lower and upper error of x of every point.
             yerr: the lower and upper error of y of every point.
+            yerr_open: whether the upper end of the error of y of every point
+                is open, see `_draw_errors`.
         """
         column = self.color_by if self.color_by is not None else "experiment"
         keys = np.asarray(dp[column], dtype=object)
@@ -3257,6 +3271,11 @@ class FitReport:
                     color=color,
                     legend=label,
                     opacity=0.6,
+                    open_upper=(
+                        None
+                        if along == "x" or yerr_open is None
+                        else np.asarray(yerr_open)[of_key]
+                    ),
                 )
 
     def _draw_subset_agreement(
@@ -3501,6 +3520,18 @@ class FitReport:
         self._metrics_boxes(chart, boxes)
         self._save_chart(chart, path)
         return chart
+
+    @staticmethod
+    def _log_ratio_open(dp: pd.DataFrame) -> np.ndarray:
+        """Get whether the upper end of the error of the log ratio of a point is open.
+
+        The upper end of a point whose SD is not smaller than its value has no
+        logarithm, `_log_ratio_errors` draws it one decade above the point,
+        which is no end of the error and has no cap.
+        """
+        dv = np.asarray(dp.DV, dtype=float)
+        sd = np.asarray(dp.DV_SD, dtype=float)
+        return np.isfinite(sd) & ~(dv - sd > 0.0)
 
     @staticmethod
     def _log_ratio_errors(dp: pd.DataFrame, difference: np.ndarray) -> np.ndarray:
@@ -3755,6 +3786,7 @@ class FitReport:
                 difference,
                 point_labels,
                 yerr=self._log_ratio_errors(shown, difference),
+                yerr_open=self._log_ratio_open(shown),
             )
 
     def plot_bland_altman(self, path: Path) -> Chart:

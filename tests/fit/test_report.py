@@ -44,6 +44,7 @@ from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.plot import Chart, ChartAxis
 from sbmlsim.plot.colors import normalize_color
+from sbmlsim.plot.plotting import ERROR_CAPSIZE
 from tests.fit.test_fit_core import on_core
 
 
@@ -68,25 +69,17 @@ def _texts(plot: dict[str, Any]) -> list[str]:
 
 
 def _error_bars(plot: dict[str, Any]) -> list[dict[str, Any]]:
-    """Get the error bars of a plot: curves with errors or of segments.
+    """Get the error bars of a plot: the curves with errors.
 
-    Symmetric errors are the errors of a curve, asymmetric ones segments of a
-    line without markers broken by gaps, see `FitReport._draw_errors`.
+    Symmetric errors are one error per point, asymmetric ones the errors of
+    two sides, see `FitReport._draw_errors`.
     """
-    return [
-        e
-        for e in _of_kind(plot, "curve")
-        if "xerr" in e
-        or "yerr" in e
-        or (e["style"]["marker"]["type"] == "none" and None in e["y"])
-    ]
+    return [e for e in _of_kind(plot, "curve") if "xerr" in e or "yerr" in e]
 
 
 def _n_bars(element: dict[str, Any]) -> int:
     """Get the number of the bars of an element of `_error_bars`."""
-    if "xerr" in element or "yerr" in element:
-        return len(element["x"])
-    return sum(value is not None for value in element["y"]) // 2
+    return len(element["x"])
 
 
 def _fit(
@@ -1818,18 +1811,22 @@ def test_an_error_to_zero_reaches_the_bottom_of_the_log_panel(
     assert measured is not None
     assert sum(_n_bars(bar) for bar in bars["log"]) == int(np.sum(measured & (y > 0)))
     lows = [
-        value
+        value - (err["low"][i] if isinstance(err, dict) else err[i])
         for bar in bars["log"]
-        if "yerr" not in bar
-        for value in bar["y"][0::3]
-        if value is not None
+        for err in [bar["yerr"]]
+        for i, value in enumerate(bar["y"])
     ]
-    # the bars of the points whose error reaches zero end at the bottom
+    # the bars of the points whose error reaches zero keep their lower end
+    # at or below zero, which the renderer draws to the bottom of the axis
+    # without its cap
     clipped = int(
         np.sum(measured & (y > 0) & (np.asarray(op_hctz_pk.y_errors[k]) >= y))
     )
-    bottom = log["y"]["min"]
-    assert sum(low == pytest.approx(bottom) for low in lows) == clipped
+    assert clipped
+    assert sum(low <= 0.0 for low in lows) == clipped
+    # every bar of the report has the caps of every error bar of sbmlsim
+    assert {bar["error_cap"] for bar in bars["log"]} == {ERROR_CAPSIZE}
+    saved_figures[name].svg()
 
 
 def test_a_box_of_metrics_stays_in_its_panel() -> None:
@@ -2143,3 +2140,36 @@ print("matplotlib" in sys.modules)
     )
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.strip().splitlines()[-1] == "False", done.stdout[-2000:]
+
+
+def test_an_open_upper_end_has_no_cap_and_its_lower_end_keeps_its_cap() -> None:
+    """The error of a log ratio whose upper end only points on (`_log_ratio_open`).
+
+    A closed bar has the caps of every error bar; a bar with an open upper end
+    is its lower half with the cap of its genuine lower end and its upper
+    half without a cap.
+    """
+    pytest.importorskip("sbmlsim_core")
+    chart = Chart(400, 300)
+    plot = chart.plot(0, 0)
+    FitReport._draw_errors(
+        plot,
+        np.array([1.0, 2.0]),
+        np.array([0.0, 0.5]),
+        np.array([0.2, 0.3]),
+        np.array([0.4, 1.0]),
+        along="y",
+        color="#000000",
+        legend="data",
+        open_upper=np.array([False, True]),
+    )
+    closed, lower, upper = chart.spec()["plots"][0]["elements"]
+    assert (closed["x"], closed["yerr"]) == ([1.0], {"low": [0.2], "high": [0.4]})
+    assert closed["error_cap"] == ERROR_CAPSIZE
+    assert (lower["x"], lower["yerr"]) == ([2.0], {"low": [0.3], "high": [None]})
+    assert lower["error_cap"] == ERROR_CAPSIZE
+    assert (upper["x"], upper["yerr"]) == ([2.0], {"low": [None], "high": [1.0]})
+    assert "error_cap" not in upper
+    # every bar is one legend group with its points
+    assert {e["legend"] for e in (closed, lower, upper)} == {"data"}
+    chart.svg()

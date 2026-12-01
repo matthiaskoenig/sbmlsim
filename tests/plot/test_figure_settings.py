@@ -46,6 +46,7 @@ DEFAULTS: dict[str, Any] = {
     "legend_loc": "best",
     "legend_scope": "plot",
     "band_alpha": 0.2,
+    "errorbar_capsize": 3.0,
 }
 
 

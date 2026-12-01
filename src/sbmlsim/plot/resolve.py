@@ -19,6 +19,13 @@ the spec `figure/1` which the renderer of sbmlsim-core draws:
   beneath every line of the plot and its median at `MEDIAN_Z` over the areas
   of every band; its opacity is its own or `FigureSettings.band_alpha`; a
   `ShadedArea` is an area at `AREA_Z`;
+- the error bars of a curve and of bars have caps of the `capsize` of their
+  curve, else of `FigureSettings.errorbar_capsize`;
+- a `Rule` of the plot and then of its figure is a rule at `RULE_Z`, beneath
+  the lines and over the areas, at its value in the unit of its axis, in the
+  colour of the text without a colour of its own; a `LegendEntry` is a curve
+  without points, the legend entry alone, after every other element of the
+  plot, so the entries of the data come first;
 - the `FigureSettings` are the size (`PX_PER_INCH` pixels per inch), the
   resolution of the PNG (`fig_dpi`), the fonts (a point is a pixel; the sizes
   of the x and y tick labels and the weights of the titles and the axis
@@ -62,6 +69,7 @@ from sbmlsim.plot.colors import color_alpha, normalize_color
 from sbmlsim.plot.padding import line_values, without_padding
 from sbmlsim.plot.plotting import (
     BAND_ALPHA,
+    LEGEND_ENTRY_COLOR,
     AbstractCurve,
     Axis,
     AxisScale,
@@ -70,8 +78,10 @@ from sbmlsim.plot.plotting import (
     CurveType,
     Figure,
     FigureSettings,
+    LegendEntry,
     LineType,
     MarkerType,
+    Rule,
     ShadedArea,
     Style,
     YAxisPosition,
@@ -97,6 +107,7 @@ __all__ = [
     "AREA_Z",
     "MEDIAN_Z",
     "PX_PER_INCH",
+    "RULE_Z",
     "ElementOrigin",
     "figure_chart",
     "figure_elements",
@@ -159,6 +170,15 @@ AREA_Z: Final = -0.5
 #: the drawing order of the median of a band (`median_z` of `ChartPlot.band`,
 #: sbmlsim-core 0.51.0): the default of a line, over the area of every band
 MEDIAN_Z: Final = 0.0
+
+#: the drawing order of a rule: beneath the lines and markers of a plot (0)
+#: and over its areas (`AREA_Z`), as the line of a change under the data
+RULE_Z: Final = -0.25
+
+#: the methods of `ChartPlot` whose elements without a colour take the next
+#: colour of the colour cycle of the renderer; a rule takes the colour of
+#: the text and none of the cycle
+CYCLED_METHODS: Final = frozenset({"curve", "bar", "band", "area"})
 
 #: the font weights of matplotlib by name which the renderer draws bold
 #: the defaults of the settings the renderer cannot carry
@@ -287,8 +307,11 @@ def figure_elements(
             arrays,
             grids,
             band_alpha=resolved.band_alpha,
+            capsize=resolved.errorbar_capsize,
         )
-        y2 = builder.resolve(plot.xaxis, plot.yaxis, plot.yaxis_right, plot)
+        y2 = builder.resolve(
+            plot.xaxis, plot.yaxis, plot.yaxis_right, plot, figure.rules
+        )
         chart_plot = chart.plot(
             subplot.row - 1,
             subplot.col - 1,
@@ -416,8 +439,9 @@ class ElementOrigin:
         kind: the method of `ChartPlot` which added it, e.g. `curve`, `bar`,
             `band` or `area`.
         source: the curve, band or shaded area of the figure model it draws,
-            `None` for an element of the legend alone, e.g. the entry of the
-            line style of a second dimension, which draws no data.
+            `None` for an element which draws no data: a `Rule`, a
+            `LegendEntry` or the entry of the line style of a second
+            dimension, which a live figure draws as it is.
         point: the label of every `over` dimension of the point it draws, in
             their order, empty for an element without `over`.
         index: the position of that point along every `over` dimension.
@@ -546,9 +570,22 @@ def _fill_style(style: Style | None) -> dict[str, Any]:
     return kwargs
 
 
+def _rule_style(style: Style | None) -> dict[str, Any]:
+    """Get the style keywords of `ChartPlot.rule` of the style of a rule.
+
+    The line of the style: its colour and opacity, its type and its width; a
+    part the style leaves unset is left to the renderer.
+    """
+    return {
+        key: value
+        for key, value in _curve_style(style).items()
+        if key in ("color", "opacity", "line", "width")
+    }
+
+
 #: the arguments of an element which are its data and not its look
 _DATA_ARGUMENTS: Final = frozenset(
-    {"x", "y", "low", "high", "median", "height", "xerr", "yerr", "err"}
+    {"x", "y", "low", "high", "median", "height", "xerr", "yerr", "err", "value"}
     | {"label", "legend", "axis"}
 )
 
@@ -595,6 +632,10 @@ class _PlotBuilder:
             colour, the style keywords of `Chart.plot`.
         band_alpha: the opacity of the area of a band without its own,
             `FigureSettings.band_alpha`.
+        capsize: the size of the caps of the error bars of a curve without
+            its own, `FigureSettings.errorbar_capsize`.
+        axes: the axis of the figure model of every axis of the chart, `None`
+            for an axis the plot has not.
     """
 
     experiment: SimulationExperiment
@@ -610,9 +651,16 @@ class _PlotBuilder:
     colorbars: list[dict[str, Any]] = field(default_factory=list)
     swatches: dict[str, dict[str, Any]] = field(default_factory=dict)
     band_alpha: float = BAND_ALPHA
+    capsize: float = 0.0
+    axes: dict[str, Axis | None] = field(default_factory=dict)
 
     def resolve(
-        self, xaxis: Axis | None, yaxis: Axis | None, right: Axis | None, plot: Any
+        self,
+        xaxis: Axis | None,
+        yaxis: Axis | None,
+        right: Axis | None,
+        plot: Any,
+        rules: Sequence[Rule] = (),
     ) -> Axis | None:
         """Resolve the units and the elements of a plot.
 
@@ -621,22 +669,27 @@ class _PlotBuilder:
             yaxis: the left y axis.
             right: the right y axis.
             plot: the plot of the figure model.
+            rules: the rules of its figure, drawn after its own.
 
         Returns:
             The right y axis, `None` for a plot which draws nothing on it.
 
         Raises:
-            ValueError: for a curve on the right y axis of a plot without one.
+            ValueError: for a curve or a rule on the right y axis of a plot
+                without one, or a rule whose unit is not the one of its axis.
         """
         curves: list[AbstractCurve] = sorted(
             [*plot.curves, *plot.areas, *plot.bands],
             key=lambda c: c.order if c.order is not None else 0,
         )
-        on_right = any(c.yaxis_position == YAxisPosition.RIGHT for c in curves)
+        all_rules: list[Rule] = [*plot.rules, *rules]
+        on_right = any(
+            c.yaxis_position == YAxisPosition.RIGHT for c in [*curves, *all_rules]
+        )
         if on_right and right is None:
             raise ValueError(
-                f"A curve of the plot '{self.sid}' is on the right y axis, which "
-                f"the plot has not: set it with `Plot.set_yaxis_right`."
+                f"A curve or a rule of the plot '{self.sid}' is on the right y "
+                f"axis, which the plot has not: set it with `Plot.set_yaxis_right`."
             )
         if right is not None and not on_right:
             logger.warning(
@@ -646,6 +699,7 @@ class _PlotBuilder:
             right = None
         for key, axis in (("x", xaxis), ("y", yaxis), ("y2", right)):
             self.units[key] = _unit(self.experiment, axis.unit if axis else None)
+            self.axes[key] = axis
         for curve in curves:
             axis: AxisKey = "y2" if curve.yaxis_position == YAxisPosition.RIGHT else "y"
             if isinstance(curve, Curve):
@@ -654,6 +708,10 @@ class _PlotBuilder:
                 self._band(curve, axis)
             elif isinstance(curve, ShadedArea):
                 self._area(curve, axis)
+        for rule in all_rules:
+            self._rule(rule)
+        for entry in plot.legend_entries:
+            self._legend_entry(entry)
         self._cycled_groups()
         return right
 
@@ -769,7 +827,11 @@ class _PlotBuilder:
         in the cycle draw them in the same colour and share their legend
         entry, e.g. in the legend of a row.
         """
-        uncoloured = [m for m in self.marks if "color" not in m.arguments]
+        uncoloured = [
+            m
+            for m in self.marks
+            if "color" not in m.arguments and m.method in CYCLED_METHODS
+        ]
         for k, mark in enumerate(uncoloured):
             arguments = mark.arguments
             if "label" in arguments and "legend" not in arguments:
@@ -788,8 +850,8 @@ class _PlotBuilder:
     ) -> str | None:
         """Add an element, in the legend group of its label and look by default.
 
-        An element without a colour gets its group when the plot is resolved,
-        see `_cycled_groups`.
+        An element of the colour cycle without a colour gets its group when
+        the plot is resolved, see `_cycled_groups`.
 
         Args:
             method: the method of `ChartPlot` which adds the element.
@@ -809,7 +871,7 @@ class _PlotBuilder:
             arguments["label"] = label
             if legend is not None:
                 arguments["legend"] = legend
-            elif "color" in arguments:
+            elif "color" in arguments or method not in CYCLED_METHODS:
                 arguments["legend"] = self._group(label, arguments, method)
         elif legend is not None:
             arguments["legend"] = legend
@@ -879,12 +941,28 @@ class _PlotBuilder:
                     "yerr": line.yerr,
                     "axis": axis,
                     **style,
+                    **self._caps(curve.capsize, line.xerr, line.yerr),
                 },
                 curve.name or None,
                 source=curve,
             )
             return
         self._points(curve, lines, style, axis)
+
+    def _caps(self, capsize: float | None, *errors: Any) -> dict[str, float]:
+        """Get the caps of the error bars of an element, none without errors.
+
+        Args:
+            capsize: the caps of its curve, `None` for the ones of the figure.
+            *errors: the errors of the element, `None` for none.
+
+        Returns:
+            The keyword `error_cap` of the element, empty for an element
+            without errors, whose spec is the one without caps.
+        """
+        if all(error is None for error in errors):
+            return {}
+        return {"error_cap": self.capsize if capsize is None else capsize}
 
     def _selected_line(self, curve: Curve, axis: AxisKey) -> Line | None:
         """Get the line of a curve of one point of a task, indexed with numpy.
@@ -935,6 +1013,7 @@ class _PlotBuilder:
                 "horizontal": horizontal,
                 "axis": axis,
                 **_fill_style(curve.style),
+                **self._caps(curve.capsize, line.yerr),
             },
             curve.name or None,
             source=curve,
@@ -975,6 +1054,7 @@ class _PlotBuilder:
                 "yerr": line.yerr,
                 "axis": axis,
                 **style,
+                **self._caps(curve.capsize, line.xerr, line.yerr),
                 "color": styles.colors[i],
             }
             if arguments.get("marker_fill", HOLLOW) != HOLLOW:
@@ -1122,4 +1202,87 @@ class _PlotBuilder:
             },
             area.name or None,
             source=area,
+        )
+
+    def _rule(self, rule: Rule) -> None:
+        """Add a rule at its value in the unit of its axis, at `RULE_Z`.
+
+        A rule is part of the extent of its axis, so a rule the axis cannot
+        place is refused rather than drawn at a wrong value or stretching it:
+        a value with a unit needs an axis with a unit, which its data is
+        converted to, and a logarithmic axis a positive value.
+
+        Raises:
+            ValueError: for a rule with a unit on an axis without one, a unit
+                of the rule which is not the one of its axis, or a value which
+                is not positive on a logarithmic axis.
+        """
+        vertical = rule.orientation == "vertical"
+        axis: AxisKey = (
+            "x"
+            if vertical
+            else "y2"
+            if rule.yaxis_position == YAxisPosition.RIGHT
+            else "y"
+        )
+        value = rule.value
+        target = self.units[axis].convert
+        where = f"The rule '{rule.sid or rule.name}' of the plot '{self.sid}'"
+        if rule.unit is not None and target is None:
+            raise ValueError(
+                f"{where} is at {rule.value} {rule.unit}, but its axis {axis} has "
+                f"no unit, so its data is drawn in the units of its data: give "
+                f"the axis a unit, e.g. `Axis(..., unit='{rule.unit}')`, or the "
+                f"rule none."
+            )
+        if rule.unit is not None:
+            try:
+                value = float(self.experiment.Q(value, rule.unit).m_as(target))
+            except _UNIT_ERRORS as err:
+                raise ValueError(
+                    f"{where} is at {rule.value} {rule.unit}, which is no value "
+                    f"of its axis {axis} in '{target}'."
+                ) from err
+        scale = self.axes.get(axis)
+        if scale is not None and scale.scale == AxisScale.LOG10 and not value > 0.0:
+            raise ValueError(
+                f"{where} is at {value}, which its logarithmic axis {axis} cannot show."
+            )
+        self._add(
+            "rule",
+            {
+                "value": value,
+                "orientation": rule.orientation,
+                "axis": "y" if vertical else axis,
+                "z": RULE_Z,
+                **_rule_style(rule.style),
+            },
+            rule.name or None,
+        )
+
+    def _legend_entry(self, entry: LegendEntry) -> None:
+        """Add a legend entry alone: a curve without points in its style.
+
+        An entry without a colour is drawn in `LEGEND_ENTRY_COLOR`: a curve
+        of the colour cycle would change the colours of the curves of the
+        cycle of its plot, which the renderer picks by their number, and so
+        their legend groups, which the plots of a row would no longer share.
+        """
+        empty: list[float] = []
+        xerr = empty if entry.xerr else None
+        yerr = empty if entry.yerr else None
+        style = _curve_style(entry.style)
+        style.setdefault("color", LEGEND_ENTRY_COLOR)
+        self._add(
+            "curve",
+            {
+                "x": empty,
+                "y": empty,
+                "xerr": xerr,
+                "yerr": yerr,
+                "axis": "y",
+                **style,
+                **self._caps(entry.capsize, xerr, yerr),
+            },
+            entry.name,
         )

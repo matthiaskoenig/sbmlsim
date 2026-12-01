@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 import numpy as np
 
 from sbmlsim.data import Data
-from sbmlsim.units import short_unit
+from sbmlsim.units import Quantity, short_unit
 
 if TYPE_CHECKING:
     from sbmlsim.experiment import SimulationExperiment
@@ -255,6 +255,29 @@ def _check_alpha(alpha: float | None, owner: str) -> float | None:
     value = float(alpha)
     if not 0.0 <= value <= 1.0:
         raise ValueError(f"The alpha of {owner} is within [0, 1], not {alpha!r}.")
+    return value
+
+
+def _check_capsize(capsize: float | None, owner: str) -> float | None:
+    """Check the size of the caps of error bars, `None` or a number of at least 0.
+
+    Returns:
+        The size as a float, `None` for `None`.
+
+    Raises:
+        TypeError: for a size which is no number, e.g. a text or a bool.
+        ValueError: for a size which is negative or not finite.
+    """
+    if capsize is None:
+        return None
+    if isinstance(capsize, bool) or not isinstance(capsize, numbers.Real):
+        raise TypeError(f"The capsize of {owner} is a size in points, not {capsize!r}.")
+    value = float(capsize)
+    if not (np.isfinite(value) and value >= 0.0):
+        raise ValueError(
+            f"The capsize of {owner} is a finite size of at least 0 points, "
+            f"not {capsize!r}."
+        )
     return value
 
 
@@ -811,6 +834,7 @@ class Curve(AbstractCurve):
         yaxis_position: YAxisPosition | None = None,
         over: str | Sequence[str] | None = None,
         band: BandStyle | None = None,
+        capsize: float | None = None,
         **kwargs: Any,
     ):
         """Initialize Curve.
@@ -831,11 +855,15 @@ class Curve(AbstractCurve):
             band: the style of the band a run over draws makes of the curve,
                 see `sbmlsim.experiment.draws.apply_uncertainty`; `None` for
                 the defaults of a band
+            capsize: the size of the caps of its error bars in points, a cap
+                reaching it to each side of a bar, matplotlib's `capsize`, 0
+                for none; `None` for `FigureSettings.errorbar_capsize`
             **kwargs: matplotlib styling arguments, `label` sets the name
 
         Raises:
-            ValueError: if a dimension is named twice in `over`, or a curve
-                which is not of points names one.
+            TypeError: for a capsize which is no number.
+            ValueError: if a dimension is named twice in `over`, a curve
+                which is not of points names one, or the capsize is negative.
         """
         super().__init__(
             sid=sid,
@@ -847,6 +875,9 @@ class Curve(AbstractCurve):
         )
         self.y: Data = y
         self.band: BandStyle | None = band
+        self.capsize: float | None = _check_capsize(
+            capsize, f"the curve '{sid or self.name}'"
+        )
 
         # set symmetrical
         self.xerr: Data | None = xerr
@@ -947,6 +978,7 @@ class Curve(AbstractCurve):
             "yaxis_position": self.yaxis_position,
             "style": self.style,
             "band": self.band,
+            "capsize": self.capsize,
             "order": self.order,
         }
 
@@ -1149,6 +1181,230 @@ class Band(AbstractCurve):
         }
 
 
+#: the size of the caps of error bars in points, a cap reaching it to each side
+#: of a bar (matplotlib's `capsize`): the house style of every error bar of
+#: sbmlsim, the default of `FigureSettings.errorbar_capsize` and the caps of
+#: the error bars of the fit report, as the figures of matplotlib had them up
+#: to sbmlsim 0.41
+ERROR_CAPSIZE: float = 3.0
+
+#: the colour of a `LegendEntry` without one of its own: a neutral grey, which
+#: reads on a light and a dark page and takes no colour of the colour cycle
+LEGEND_ENTRY_COLOR: str = "#4d4d4d"
+
+#: the orientations of a `Rule`
+RULE_ORIENTATIONS: tuple[str, ...] = ("vertical", "horizontal")
+
+
+def _style_of(style: Style | None, kwargs: dict[str, Any], owner: str) -> Style:
+    """Get the style of an element: the given one, else the one of its keywords.
+
+    Args:
+        style: the style, the keywords are ignored with a warning if set.
+        kwargs: matplotlib styling arguments.
+        owner: the element, for the warning.
+    """
+    if style is None:
+        return Style.from_mpl_kwargs(**kwargs)
+    if kwargs:
+        logger.warning(
+            "'style' of %s is set, the style arguments %s are ignored.",
+            owner,
+            sorted(kwargs),
+        )
+    return style
+
+
+class Rule(BasePlotObject):
+    """A line across a plot at a value of one of its axes.
+
+    A vertical rule is a line from the bottom to the top of its plot at a
+    value of the x axis, e.g. at the time of a change of the medium; a
+    horizontal one a line from the left to the right at a value of a y axis,
+    e.g. a threshold. A rule with a name has a legend entry of its own, a
+    line in its style. `Plot.rule` adds one to a plot and `Figure.rule` to
+    every plot of a figure.
+
+    A rule without a colour is drawn in the colour of the text, which a page
+    in a dark scheme draws light, and takes no colour of the colour cycle, so
+    it changes the colours of no curve. It is drawn beneath the lines and
+    markers of its plot and over its bands and areas (`RULE_Z` of
+    `sbmlsim.plot.resolve`). It draws no data and is the same in a live
+    figure as in the static one.
+    """
+
+    def __init__(
+        self,
+        value: float | Quantity,
+        orientation: str = "vertical",
+        sid: str | None = None,
+        name: str | None = None,
+        unit: str | None = None,
+        style: Style | None = None,
+        yaxis_position: YAxisPosition | None = None,
+        **kwargs: Any,
+    ):
+        """Initialize a rule.
+
+        Args:
+            value: the position on the axis, a number in `unit` or a quantity.
+            orientation: `"vertical"`, at a value of the x axis, or
+                `"horizontal"`, at a value of a y axis.
+            sid: identifier of the rule.
+            name: the label of its legend entry, `None` for none.
+            unit: the unit of a number, which is converted to the unit of its
+                axis; `None` for the unit of the axis.
+            style: style of the line (matplotlib kwargs are ignored if set).
+            yaxis_position: the y axis of a horizontal rule, the left one by
+                default.
+            **kwargs: matplotlib styling arguments of a line, `color`,
+                `linestyle`, `linewidth` and `alpha`; `label` sets the name.
+
+        Raises:
+            TypeError: for a value which is neither a number nor a quantity.
+            ValueError: for an orientation of none of `RULE_ORIENTATIONS`, a
+                value which is not finite, a quantity and a unit, or a
+                vertical rule on the right y axis.
+        """
+        if "label" in kwargs:
+            name = kwargs.pop("label")
+        super().__init__(sid, name)
+        if orientation not in RULE_ORIENTATIONS:
+            raise ValueError(
+                f"The orientation of the rule '{sid or name}' is one of "
+                f"{list(RULE_ORIENTATIONS)}, not {orientation!r}."
+            )
+        if isinstance(value, Quantity):
+            if unit is not None:
+                raise ValueError(
+                    f"The rule '{sid or name}' has the quantity {value} and the "
+                    f"unit '{unit}': give one of them."
+                )
+            value, unit = value.magnitude, str(value.units)
+        if isinstance(value, bool) or not isinstance(value, numbers.Real):
+            raise TypeError(
+                f"The value of the rule '{sid or name}' is a number or a "
+                f"quantity, not {value!r}."
+            )
+        if not np.isfinite(float(value)):
+            raise ValueError(
+                f"The value of the rule '{sid or name}' is finite, not {value!r}."
+            )
+        if orientation == "vertical" and yaxis_position == YAxisPosition.RIGHT:
+            raise ValueError(
+                f"The rule '{sid or name}' is vertical, at a value of the x axis, "
+                f"and has no y axis."
+            )
+        self.value: float = float(value)
+        self.orientation: str = orientation
+        self.unit: str | None = unit
+        self.yaxis_position: YAxisPosition | None = yaxis_position
+        self.style: Style = _style_of(style, kwargs, f"the rule '{sid or name}'")
+
+    def __repr__(self) -> str:
+        """Get representation string."""
+        return (
+            f"Rule(sid={self.sid} name={self.name} orientation={self.orientation} "
+            f"value={self.value} unit={self.unit})"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert the rule to a dictionary.
+
+        Returns:
+            Dictionary of the rule attributes.
+        """
+        return {
+            "sid": self.sid,
+            "name": self.name,
+            "value": self.value,
+            "orientation": self.orientation,
+            "unit": self.unit,
+            "yaxis_position": self.yaxis_position,
+            "style": self.style,
+        }
+
+
+class LegendEntry(BasePlotObject):
+    """An entry of a legend which draws no data: a key of the look of data.
+
+    E.g. the entry "Data, mean ± SD" of a plot whose data carries no labels
+    of its own: a marker with an error bar, which explains the markers of
+    the data of every group. It is the swatch a curve of its style and its
+    error bars would have, with the caps of the error bars of the figure, and
+    is drawn in the legend of its plot only. `Plot.legend_entry` adds one.
+    An entry without a colour is drawn in `LEGEND_ENTRY_COLOR`, a neutral
+    grey, and takes no colour of the colour cycle, so the curves of its plot
+    keep their colours and their legend entries, also in the legend of a row
+    whose other plots have no such entry.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        xerr: bool = False,
+        yerr: bool = False,
+        sid: str | None = None,
+        style: Style | None = None,
+        capsize: float | None = None,
+        **kwargs: Any,
+    ):
+        """Initialize a legend entry.
+
+        Args:
+            name: the label of the entry.
+            xerr: whether its swatch has an error bar of x.
+            yerr: whether its swatch has an error bar of y.
+            sid: identifier of the entry.
+            style: style of the swatch (matplotlib kwargs are ignored if set).
+            capsize: the caps of its error bars in points, `None` for
+                `FigureSettings.errorbar_capsize`, see `Curve`.
+            **kwargs: matplotlib styling arguments; without a style the
+                markers of data, `marker="s"` with a black edge and no line,
+                unless given.
+
+        Raises:
+            ValueError: for an entry without a name or a capsize which is
+                negative.
+        """
+        if not name:
+            raise ValueError("A legend entry has a name, the text of its entry.")
+        super().__init__(sid, name)
+        self.name: str = name
+        self.xerr: bool = bool(xerr)
+        self.yerr: bool = bool(yerr)
+        self.capsize: float | None = _check_capsize(
+            capsize, f"the legend entry '{name}'"
+        )
+        if style is None:
+            kwargs.setdefault("linestyle", "")
+            kwargs.setdefault("marker", "s")
+            kwargs.setdefault("markeredgecolor", "black")
+        self.style: Style = _style_of(style, kwargs, f"the legend entry '{name}'")
+
+    def __repr__(self) -> str:
+        """Get representation string."""
+        return (
+            f"LegendEntry(sid={self.sid} name={self.name} xerr={self.xerr} "
+            f"yerr={self.yerr})"
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert the legend entry to a dictionary.
+
+        Returns:
+            Dictionary of the legend entry attributes.
+        """
+        return {
+            "sid": self.sid,
+            "name": self.name,
+            "xerr": self.xerr,
+            "yerr": self.yerr,
+            "capsize": self.capsize,
+            "style": self.style,
+        }
+
+
 class Plot(BasePlotObject):
     """Plot panel.
 
@@ -1171,6 +1427,8 @@ class Plot(BasePlotObject):
         title_visible: bool = True,
         height: float | None = None,
         width: float | None = None,
+        rules: list[Rule] | None = None,
+        legend_entries: list[LegendEntry] | None = None,
     ):
         """Initialize plot.
 
@@ -1188,6 +1446,9 @@ class Plot(BasePlotObject):
             title_visible: boolean flag to show the title
             height: plot height (should be set on figure)
             width: plot width (should be set on figure)
+            rules: the rules of the plot, see `Rule`
+            legend_entries: the legend entries of the plot which draw no
+                data, see `LegendEntry`
 
         Raises:
             ValueError: If the axes are not of type Axis.
@@ -1219,6 +1480,8 @@ class Plot(BasePlotObject):
         self._curves: list[Curve] = []
         self._areas: list[ShadedArea] = []
         self._bands: list[Band] = []
+        self._rules: list[Rule] = []
+        self._legend_entries: list[LegendEntry] = []
         self._figure: Figure | None = None
 
         self.xaxis = xaxis
@@ -1227,6 +1490,10 @@ class Plot(BasePlotObject):
         self.curves = curves
         self.areas = areas
         self.bands = bands
+        for rule in rules or []:
+            self.add_rule(rule)
+        for entry in legend_entries or []:
+            self.add_legend_entry(entry)
 
         self.legend: bool = legend
         self.facecolor: ColorType = facecolor
@@ -1264,6 +1531,8 @@ class Plot(BasePlotObject):
             title_visible=self.title_visible,
             height=self.height,
             width=self.width,
+            rules=self.rules,
+            legend_entries=self.legend_entries,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -1284,6 +1553,8 @@ class Plot(BasePlotObject):
             "curves": self.curves,
             "areas": self.areas,
             "bands": self.bands,
+            "rules": self.rules,
+            "legend_entries": self.legend_entries,
         }
 
     @property
@@ -1487,6 +1758,114 @@ class Plot(BasePlotObject):
         self._set_order(band)
         self.bands.append(band)
 
+    def add_rule(self, rule: Rule) -> Rule:
+        """Add a rule to the plot, drawn after its curves, bands and areas.
+
+        A rule is part of the extent of its axis, see `Figure.add_rule`.
+
+        Args:
+            rule: the rule.
+
+        Returns:
+            The rule.
+        """
+        if rule.sid is None:
+            rule.sid = f"{self.sid}_rule{len(self._rules)}"
+        self._rules.append(rule)
+        return rule
+
+    def rule(
+        self,
+        value: float | Quantity,
+        orientation: str = "vertical",
+        unit: str | None = None,
+        style: Style | None = None,
+        yaxis_position: YAxisPosition | None = None,
+        **kwargs: Any,
+    ) -> Rule:
+        """Create a rule and add it to the plot.
+
+        E.g. `plot.rule(3, unit="hr", label="Medium change", color="gray",
+        linestyle=":")`, a dotted vertical line at 3 h with its legend entry.
+
+        Args:
+            value: the position on the axis, a number in `unit` or a quantity.
+            orientation: `"vertical"` or `"horizontal"`.
+            unit: the unit of a number, `None` for the one of the axis.
+            style: style of the line.
+            yaxis_position: the y axis of a horizontal rule.
+            **kwargs: matplotlib styling arguments of a line, `label` the
+                label of its legend entry.
+
+        Returns:
+            The rule.
+        """
+        return self.add_rule(
+            Rule(
+                value,
+                orientation=orientation,
+                unit=unit,
+                style=style,
+                yaxis_position=yaxis_position,
+                **kwargs,
+            )
+        )
+
+    def add_legend_entry(self, entry: LegendEntry) -> LegendEntry:
+        """Add a legend entry which draws no data, after the entries of the plot.
+
+        Args:
+            entry: the legend entry.
+
+        Returns:
+            The legend entry.
+        """
+        if entry.sid is None:
+            entry.sid = f"{self.sid}_entry{len(self._legend_entries)}"
+        self._legend_entries.append(entry)
+        return entry
+
+    def legend_entry(
+        self,
+        name: str,
+        xerr: bool = False,
+        yerr: bool = False,
+        style: Style | None = None,
+        capsize: float | None = None,
+        **kwargs: Any,
+    ) -> LegendEntry:
+        """Create a legend entry which draws no data and add it to the plot.
+
+        E.g. `plot.legend_entry("Data, mean ± SD", yerr=True, color="0.3")`,
+        the key of the markers of the data of every group.
+
+        Args:
+            name: the label of the entry.
+            xerr: whether its swatch has an error bar of x.
+            yerr: whether its swatch has an error bar of y.
+            style: style of the swatch.
+            capsize: the caps of its error bars in points, see `Curve`.
+            **kwargs: matplotlib styling arguments, see `LegendEntry`.
+
+        Returns:
+            The legend entry.
+        """
+        return self.add_legend_entry(
+            LegendEntry(
+                name, xerr=xerr, yerr=yerr, style=style, capsize=capsize, **kwargs
+            )
+        )
+
+    @property
+    def rules(self) -> list[Rule]:
+        """Get the rules of the plot, without the ones of its figure."""
+        return self._rules
+
+    @property
+    def legend_entries(self) -> list[LegendEntry]:
+        """Get the legend entries of the plot which draw no data."""
+        return self._legend_entries
+
     @property
     def curves(self) -> list[Curve]:
         """Get curves."""
@@ -1592,7 +1971,8 @@ class Plot(BasePlotObject):
             yaxis_position: position of yaxis for this curve
             over: the dimensions of a scan with one line per point
             band: the style of the band a run over draws makes of the curve
-            **kwargs: matplotlib styling kwargs
+            **kwargs: matplotlib styling kwargs, `capsize` the caps of its
+                error bars, see `Curve`
         """
         curve = Curve(
             x=x,
@@ -1652,7 +2032,8 @@ class Plot(BasePlotObject):
             over: the dimensions of a scan with one line per point
             band: the style of the band a run over draws makes of the curve
                 of a task, see `BandStyle`
-            **kwargs: matplotlib styling kwargs, `order` the order of the
+            **kwargs: matplotlib styling kwargs, `capsize` the caps of the
+                error bars (see `Curve`), `order` the order of the
                 curve in the plot
 
         Raises:
@@ -1873,6 +2254,11 @@ class FigureSettings:
             its own (`Band.alpha`, `BandStyle.alpha`), within `[0, 1]`; low
             enough that the bands of several doses which overlap, e.g. at a
             shared baseline, stay apart.
+        errorbar_capsize: the size of the caps of the error bars in points,
+            a cap reaching it to each side of a bar, matplotlib's
+            `errorbar.capsize`; 0 for none. A curve and a legend entry
+            override it with their `capsize`. 3, the caps of the figures of
+            matplotlib up to sbmlsim 0.41.
     """
 
     fig_dpi: float = 72
@@ -1894,16 +2280,19 @@ class FigureSettings:
     legend_loc: str = "best"
     legend_scope: str = "plot"
     band_alpha: float = BAND_ALPHA
+    errorbar_capsize: float = ERROR_CAPSIZE
 
     def __post_init__(self) -> None:
         """Check the settings which take one of some values.
 
         Raises:
-            TypeError: if `band_alpha` is no number, also `None`: a figure has
-                an opacity of its bands and leaves none to the renderer.
+            TypeError: if `band_alpha` or `errorbar_capsize` is no number,
+                also `None`: a figure has an opacity of its bands and caps of
+                its error bars and leaves neither to the renderer.
             ValueError: if `legend_scope` is none of `LEGEND_SCOPES`,
-                `legend_loc` none of the locations of a legend or
-                `band_alpha` outside of `[0, 1]`.
+                `legend_loc` none of the locations of a legend,
+                `band_alpha` outside of `[0, 1]` or `errorbar_capsize`
+                negative.
         """
         if self.band_alpha is None:
             raise TypeError(
@@ -1912,6 +2301,16 @@ class FigureSettings:
             )
         object.__setattr__(
             self, "band_alpha", _check_alpha(self.band_alpha, "the bands of a figure")
+        )
+        if self.errorbar_capsize is None:
+            raise TypeError(
+                "The capsize of the error bars of a figure is a size in points, "
+                "not None."
+            )
+        object.__setattr__(
+            self,
+            "errorbar_capsize",
+            _check_capsize(self.errorbar_capsize, "the error bars of a figure"),
         )
         if self.legend_scope not in LEGEND_SCOPES:
             raise ValueError(
@@ -2107,6 +2506,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         self.width: float | None = width
         self._settings: dict[str, Any] = {}
         self.settings = settings
+        self._rules: list[Rule] = []
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Refuse a setting of `FigureSettings` in the body of a subclass.
@@ -2234,6 +2634,70 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             title: Title of the figure.
         """
         self.name = title
+
+    def add_rule(self, rule: Rule) -> Rule:
+        """Add a rule which is drawn in every plot of the figure.
+
+        Every plot draws it after its own rules, a vertical one at its value
+        of the x axis of the plot and a horizontal one at its value of the y
+        axis of the plot, each in the unit of that axis. A plot whose legend
+        is shown lists its entry, so a legend of a row (`legend_scope="row"`)
+        lists it once. A rule is part of the extent of its axis, as
+        matplotlib's `axvline`: a plot whose data ends before it is stretched
+        to it.
+
+        Args:
+            rule: the rule.
+
+        Returns:
+            The rule.
+        """
+        if rule.sid is None:
+            rule.sid = f"{self.sid}_rule{len(self._rules)}"
+        self._rules.append(rule)
+        return rule
+
+    @property
+    def rules(self) -> list[Rule]:
+        """Get the rules drawn in every plot of the figure, after its own."""
+        return self._rules
+
+    def rule(
+        self,
+        value: float | Quantity,
+        orientation: str = "vertical",
+        unit: str | None = None,
+        style: Style | None = None,
+        yaxis_position: YAxisPosition | None = None,
+        **kwargs: Any,
+    ) -> Rule:
+        """Create a rule which is drawn in every plot of the figure.
+
+        E.g. `figure.rule(3, unit="hr", label="Medium change", color="gray",
+        linestyle=":")`, the time of a change in every panel, see `add_rule`.
+
+        Args:
+            value: the position on the axis, a number in `unit` or a quantity.
+            orientation: `"vertical"` or `"horizontal"`.
+            unit: the unit of a number, `None` for the one of the axes.
+            style: style of the line.
+            yaxis_position: the y axis of a horizontal rule.
+            **kwargs: matplotlib styling arguments of a line, `label` the
+                label of its legend entry.
+
+        Returns:
+            The rule.
+        """
+        return self.add_rule(
+            Rule(
+                value,
+                orientation=orientation,
+                unit=unit,
+                style=style,
+                yaxis_position=yaxis_position,
+                **kwargs,
+            )
+        )
 
     def create_plots(
         self,
@@ -2376,4 +2840,5 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             "height": self.height,
             "settings": self._settings,
             "subplots": self.subplots,
+            "rules": self._rules,
         }
