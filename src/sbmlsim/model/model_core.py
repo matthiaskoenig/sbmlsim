@@ -59,6 +59,7 @@ from sbmlsim.model.model_sbml import (
     IntegratorSetting,
     SBMLModel,
 )
+from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.model.tolerances import AbsoluteTolerance, state_tolerances
 from sbmlsim.units import UnitRegistry
 
@@ -720,13 +721,41 @@ class CoreSBMLModel(SBMLModel):
             return cached[1]
         symbols = self.symbols
         entities = symbols.parameters | symbols.compartments | symbols.species
+        stored = self.stored_concentrations()
         targets: list[str] | None = sorted(
-            t for t in entities - symbols.assignment_rules if self.has_selection(t)
+            target
+            for t in entities - symbols.assignment_rules
+            if self.has_selection(target := f"[{t}]" if t in stored else t)
         )
-        if targets is not None and not set(self.state_ids()) <= set(targets):
+        if targets is not None and not {
+            ModelSymbols.entity(t) for t in self.state_ids()
+        } <= {ModelSymbols.entity(t) for t in targets}:
             targets = None
         self._resume_targets = (self._selections_version, targets)
         return targets
+
+    def stored_concentrations(self) -> frozenset[str]:
+        """Get the species which the engine stores as their concentration.
+
+        A species of a concentration which is the target of a rate rule stores
+        its concentration in the engine (`stores_concentration` of the
+        description): its amount `S` is read as `stored * size` and a change
+        of `S` stores `amount / size`, which is not the stored value again in
+        general (a size which is no power of two), so `resume_targets` hands
+        such a species over as `[S]`, which the engine reads and sets as it
+        stores it.
+
+        Returns:
+            The ids of the species.
+        """
+        species: set[str] = set()
+        for entity in self.description["states"]:
+            kind = entity["kind"]
+            if isinstance(kind, dict) and kind.get("species", {}).get(
+                "stores_concentration"
+            ):
+                species.add(entity["id"])
+        return frozenset(species)
 
     def resumes_exactly(self) -> bool:
         """Whether a segment which resumes continues as the simulation from the start does.
@@ -736,14 +765,16 @@ class CoreSBMLModel(SBMLModel):
         of the simulation does after that change, where the engine starts
         CVODE again from the state after it, for a model whose engine holds
         nothing across a change but the state and the parameters: a model of
-        no event, no delay, no algebraic rule and no driven species, whose
-        triggers and pending executions, history, consistent initialization
-        or reference time of a path are no values a change sets. A model with
-        an initial assignment of a value the targets do not set (a species
-        reference), which the initialization of the resumed request evaluates
-        again at its start, does not resume either. A discontinuity of the
-        math (a root of a `piecewise`) is no state: CVODE starts again from
-        the state at a change and at the start of a request alike.
+        no event, no discontinuity of the math, no delay, no algebraic rule
+        and no driven species, whose triggers and pending executions, guard
+        against roots which chatter (the time of the last root it applied,
+        which a root within the relative tolerance after a change counts
+        against), history, consistent initialization or reference time of a
+        path are no values a change sets. A model with an initial assignment
+        of a value the targets do not set (a species reference), which the
+        initialization of the resumed request evaluates again at its start,
+        does not resume either. The state is handed over as the values the
+        engine stores, see `stored_concentrations`.
 
         The fold of the executor is then a chain, whose request of the plan
         resumes from the state after its last formula as well, see `_Fold` of
@@ -759,6 +790,7 @@ class CoreSBMLModel(SBMLModel):
         description = self.description
         return (
             not description["events"]
+            and not description.get("n_discontinuity_roots", 0)
             and not description.get("n_delays", 0)
             and not description.get("n_algebraic", 0)
             and not description.get("driven")

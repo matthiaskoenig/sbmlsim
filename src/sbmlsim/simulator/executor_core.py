@@ -105,8 +105,11 @@ the engine documents, and the one refusal which is left:
    pre-equilibration of the plan again nor the interval before it, so the
    fold integrates the simulation once over all its changes. Where such a
    request continues exactly as the request from the start does past the
-   change (`CoreSBMLModel.resumes_exactly`: no event, delay, algebraic rule
-   or driven species, whose state no change carries), the fold is a chain:
+   change (`CoreSBMLModel.resumes_exactly`: no event, discontinuity of the
+   math, delay, algebraic rule or driven species, whose state no change
+   carries; the state handed over as the values the engine stores, the
+   concentration `[S]` of a species which stores it, so a resume is the
+   state bit for bit), the fold is a chain:
    the request of the plan resumes from the state after the last formula as
    well and its output follows the rows of the segments, so the plan is
    integrated once and not once more from the start, with the rows of the
@@ -1092,7 +1095,7 @@ def _resume_values(
     kept = [
         [t, state[t]]
         for t, entity in _entities(tuple(targets))
-        if entity not in assigned and (t in states or isfinite(state[t]))
+        if entity not in assigned and (entity in states or isfinite(state[t]))
     ]
     return [*kept, *(list(v) for v in values)]
 
