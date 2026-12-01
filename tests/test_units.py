@@ -1096,10 +1096,16 @@ def test_a_model_of_scaled_dimensionless_units_loads_and_simulates(
     model = doc.createModel()
     model.setId("scaled_dimensionless")
     model.setTimeUnits("second")
+    # the units stay defined in the registry of the package for the process and
+    # a request of sbmlsim-core carries every one an identifier of it names, so
+    # their ids are ones no other test names (`two` is a model key of a fit)
     for uid, units in [
-        ("two", [("dimensionless", 2.0, 0, 1)]),
-        ("deg", [("dimensionless", math.pi / 180, 0, 1)]),
-        ("half_per_s", [("dimensionless", 0.5, 0, 1), ("second", 1.0, 0, -1)]),
+        ("scaled_two", [("dimensionless", 2.0, 0, 1)]),
+        ("scaled_deg", [("dimensionless", math.pi / 180, 0, 1)]),
+        (
+            "scaled_half_per_s",
+            [("dimensionless", 0.5, 0, 1), ("second", 1.0, 0, -1)],
+        ),
     ]:
         udef = model.createUnitDefinition()
         udef.setId(uid)
@@ -1110,9 +1116,9 @@ def test_a_model_of_scaled_dimensionless_units_loads_and_simulates(
             u.setScale(scale)
             u.setExponent(exponent)
     for pid, unit, value in [
-        ("a", "two", 1.0),
-        ("phi", "deg", 30.0),
-        ("k", "half_per_s", 0.2),
+        ("a", "scaled_two", 1.0),
+        ("phi", "scaled_deg", 30.0),
+        ("k", "scaled_half_per_s", 0.2),
         ("x", "dimensionless", 1.0),
     ]:
         p = model.createParameter()
