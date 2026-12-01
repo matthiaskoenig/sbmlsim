@@ -1705,6 +1705,45 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
     assert run.knobs == (O2_IN,)
 
 
+def test_a_live_figure_draws_the_rules_entries_and_caps_of_the_static_one() -> None:
+    """A rule, a legend entry alone and the caps of error bars draw no data.
+
+    They are the elements of the static figure in the live one, unbound, so
+    the live figure at the defaults of its knobs is the static figure.
+    """
+    from examples.panels.lobule import O2_IN
+    from sbmlsim.live import live_figures
+    from sbmlsim.plot.resolve import figure_chart
+
+    experiment = _lobule_experiment()
+    figure = experiment._figures["flow"]
+    first = figure.plots[0]
+    # the change of the uptake at 60 min in every plot and the key of the
+    # study data in the first, which has none
+    figure.rule(1, unit="hr", label="uptake doubles", color="gray", linestyle=":")
+    first.legend_entry("study, mean ± SD", yerr=True, color="black")
+    static = figure_chart(experiment, figure).spec()
+    live = live_figures(experiment, knobs=[O2_IN])["flow"]
+    bound = {binding.element for binding in live.bindings}
+    blanked = json.loads(json.dumps(static))
+    for plot in blanked["plots"]:
+        for element in plot["elements"]:
+            if element["id"] in bound:
+                element["x"], element["y"] = [], []
+    assert live.spec == blanked
+    elements = [e for plot in live.spec["plots"] for e in plot["elements"]]
+    unbound = [e for e in elements if e["id"] not in bound]
+    assert len(bound) == 6
+    # the rule of each plot at 60 min, the axis is in minutes
+    rules = [e for e in unbound if e["kind"] == "rule"]
+    assert [(r["value"], r["label"]) for r in rules] == [(60.0, "uptake doubles")] * 2
+    # the key alone and the study data with the caps of their error bars
+    keyed = {e["label"]: e for e in unbound if e["kind"] == "curve"}
+    assert sorted(keyed) == ["study", "study, mean ± SD"]
+    assert keyed["study, mean ± SD"]["x"] == []
+    assert {e["error_cap"] for e in keyed.values()} == {3.0}
+
+
 def test_a_knob_which_does_not_reproduce_the_experiment_is_refused() -> None:
     from examples.panels.lobule import FLOW, O2_IN
     from sbmlsim.live import live_figures

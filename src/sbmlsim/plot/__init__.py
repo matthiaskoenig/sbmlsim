@@ -15,8 +15,10 @@ from .plotting import (
     Curve,
     Figure,
     FigureSettings,
+    LegendEntry,
     MarkerType,
     Plot,
+    Rule,
     SubPlot,
 )
 
@@ -37,8 +39,10 @@ __all__ = [
     "Curve",
     "Figure",
     "FigureSettings",
+    "LegendEntry",
     "MarkerType",
     "Plot",
+    "Rule",
     "SubPlot",
 ]
 

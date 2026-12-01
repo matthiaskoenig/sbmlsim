@@ -1,5 +1,6 @@
 """The figure model resolves into a chart of the renderer, `figure_chart`."""
 
+import copy
 import json
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -12,7 +13,17 @@ import pytest
 from sbmlsim.data import Data
 from sbmlsim.engine import import_core
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
-from sbmlsim.plot import Axis, Band, BandStyle, Curve, Figure, FigureSettings, Plot
+from sbmlsim.plot import (
+    Axis,
+    Band,
+    BandStyle,
+    Curve,
+    Figure,
+    FigureSettings,
+    LegendEntry,
+    Plot,
+    Rule,
+)
 from sbmlsim.plot.plotting import (
     BAND_ALPHA,
     CurveType,
@@ -1241,3 +1252,276 @@ def test_a_curve_and_a_band_carry_their_band_styles() -> None:
     assert (band.to_dict()["fill"], band.to_dict()["alpha"]) == ("lightgrey", None)
     with pytest.raises(ValueError, match="within"):
         BandStyle(alpha=2)
+
+
+# the caps of error bars, the rules and the legend entries alone
+
+
+def _dose_data(plot: Plot, **kwargs: Any) -> None:
+    """A curve of one dose with errors of y."""
+    plot.curve(
+        x=Data("time", task="task_doses", sel={"dose": 1}),
+        y=Data("[C]", task="task_doses", sel={"dose": 1}),
+        yerr=Data("[C]", task="task_doses", sel={"dose": 1}),
+        color="black",
+        **kwargs,
+    )
+
+
+def test_error_bars_have_the_caps_of_the_figure_settings(
+    experiment: SimulationExperiment,
+) -> None:
+    # the caps of the figures of matplotlib, 3 points, by default
+    (element,) = _plot(experiment, _dose_data)["elements"]
+    assert element["error_cap"] == 3.0
+    assert FigureSettings().errorbar_capsize == 3.0
+    # a setting of the figure and the capsize of a curve, which wins
+    (element,) = _plot(experiment, _dose_data, errorbar_capsize=5.0)["elements"]
+    assert element["error_cap"] == 5.0
+    (element,) = _plot(
+        experiment, lambda p: _dose_data(p, capsize=0), errorbar_capsize=5.0
+    )["elements"]
+    # no caps, the default of the renderer
+    assert "error_cap" not in element
+    # a curve without errors has no caps in its spec
+    (element,) = _plot(
+        experiment,
+        lambda p: p.curve(
+            x=Data("time", task="task_doses", sel={"dose": 1}),
+            y=Data("[C]", task="task_doses", sel={"dose": 1}),
+        ),
+    )["elements"]
+    assert "error_cap" not in element
+
+
+def test_the_caps_are_drawn_on_the_bars_of_errors(
+    experiment: SimulationExperiment,
+) -> None:
+    def draw(plot: Plot) -> None:
+        plot.curve(
+            x=Data("dose.PODOSE", task="task_doses"),
+            y=Data("pk.cmax", task="task_doses"),
+            yerr=Data("pk.cmax", task="task_doses"),
+            type=CurveType.BAR,
+            capsize=4,
+        )
+
+    (bars,) = _plot(experiment, draw, xaxis=Axis("dose", unit="mg"))["elements"]
+    assert bars["kind"] == "bar"
+    assert bars["error_cap"] == 4.0
+
+
+def test_the_curves_over_points_have_caps(experiment: SimulationExperiment) -> None:
+    def draw(plot: Plot) -> None:
+        plot.curve(
+            x=Data("time", task="task_doses"),
+            y=Data("[C]", task="task_doses"),
+            yerr=Data("[C]", task="task_doses"),
+            over="dose",
+        )
+
+    elements = _plot(experiment, draw)["elements"]
+    assert [e["error_cap"] for e in elements] == [3.0] * len(elements)
+
+
+@pytest.mark.parametrize("capsize", [-1.0, float("nan"), float("inf")])
+def test_a_capsize_which_is_no_size_is_refused(capsize: float) -> None:
+    with pytest.raises(ValueError, match="capsize of the curve 'c'"):
+        Curve(x=Data("time", task="t"), y=Data("X", task="t"), sid="c", capsize=capsize)
+    with pytest.raises(ValueError, match="capsize of the error bars of a figure"):
+        FigureSettings(errorbar_capsize=capsize)
+    with pytest.raises(TypeError, match="capsize of the curve 'c'"):
+        Curve(x=Data("time", task="t"), y=Data("X", task="t"), sid="c", capsize="3")  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="not None"):
+        FigureSettings(errorbar_capsize=None)  # ty: ignore[invalid-argument-type]
+
+
+def _with_rule(plot: Plot) -> None:
+    _dose_data(plot, label="data")
+    plot.rule(90, unit="min", label="change", color="gray", linestyle=":")
+
+
+def test_a_rule_is_at_its_value_in_the_unit_of_its_axis(
+    experiment: SimulationExperiment,
+) -> None:
+    from sbmlsim.plot.resolve import RULE_Z
+
+    data, rule = _plot(experiment, _with_rule)["elements"]
+    assert rule["kind"] == "rule"
+    assert rule["orientation"] == "vertical"
+    # 90 min on an axis in hours
+    assert rule["value"] == pytest.approx(1.5)
+    assert rule["label"] == "change"
+    assert rule["z"] == RULE_Z
+    assert rule["style"]["color"] == "#808080"
+    assert rule["style"]["line"]["type"] == "dotted"
+    # beneath the data and over the areas
+    assert AREA_Z < RULE_Z < data.get("z", 0.0)
+    # a quantity is a value with its unit, and a value without a unit is in
+    # the unit of its axis
+    q = Rule(experiment.Q(2, "hr"), name="q")
+    assert (q.value, q.unit) == (2.0, "hour")
+    (rule,) = _plot(experiment, lambda p: p.add_rule(q))["elements"]
+    assert rule["value"] == pytest.approx(2.0)
+    (rule,) = _plot(experiment, lambda p: p.rule(7))["elements"]
+    assert rule["value"] == 7.0
+
+
+def test_a_rule_without_a_colour_takes_none_of_the_cycle(
+    experiment: SimulationExperiment,
+) -> None:
+    def curves(plot: Plot) -> None:
+        for dose in (0, 1):
+            plot.curve(
+                x=Data("time", task="task_doses", sel={"dose": dose}),
+                y=Data("[C]", task="task_doses", sel={"dose": dose}),
+                label=f"dose {dose}",
+            )
+
+    def ruled(plot: Plot) -> None:
+        plot.rule(1, label="change")
+        curves(plot)
+        plot.rule(2, orientation="horizontal", label="threshold")
+
+    plain = _plot(experiment, curves)["elements"]
+    elements = _plot(experiment, ruled)["elements"]
+    # the curves are the same, in their colours of the cycle and groups
+    assert elements[:2] == plain
+    first, second = elements[2:]
+    # drawn in the colour of the text, with its legend entry of its own
+    assert "color" not in first["style"]
+    assert (first["label"], first["legend"]) == ("change", "change")
+    assert (second["orientation"], second["value"]) == ("horizontal", 2.0)
+    chart = figure_chart(experiment, _figure(experiment, ruled))
+    assert _legend(chart.svg()) == ["dose 0", "dose 1", "change", "threshold"]
+
+
+def test_a_rule_of_a_figure_is_drawn_in_every_plot(
+    experiment: SimulationExperiment,
+) -> None:
+    figure = Figure(experiment=experiment, sid="ruled", num_cols=2)
+    left, right = figure.create_plots(xaxis=Axis("time", unit="hr"), yaxis=Axis("C"))
+    right.xaxis = Axis("time", unit="min")
+    for plot in (left, right):
+        _dose_data(plot, label="data")
+    right.rule(10, unit="hr", label="own")
+    figure.rule(3, unit="hr", label="Medium change", linestyle=":")
+    chart = figure_chart(experiment, figure, {"legend_scope": "row"})
+    plots = chart.spec()["plots"]
+    rules = [[e for e in p["elements"] if e["kind"] == "rule"] for p in plots]
+    # every plot at the value in the unit of its axis, the rules of the plot
+    # first
+    assert [[r["value"] for r in one] for one in rules] == [[3.0], [600.0, 180.0]]
+    assert rules[0][0]["legend"] == rules[1][1]["legend"]
+    # the legend of the row lists it once
+    assert _legend(chart.svg()) == ["data", "Medium change", "own"]
+
+
+def test_a_rule_the_axis_cannot_show_is_refused(
+    experiment: SimulationExperiment,
+) -> None:
+    with pytest.raises(ValueError, match=r"rule 'r' of the plot .* 3.0 mg"):
+        _plot(experiment, lambda p: p.add_rule(Rule(3, unit="mg", sid="r")))
+    with pytest.raises(ValueError, match="right y axis, which the plot has not"):
+        _plot(
+            experiment,
+            lambda p: p.rule(
+                3, orientation="horizontal", yaxis_position=YAxisPosition.RIGHT
+            ),
+        )
+    with pytest.raises(ValueError, match="vertical, at a value of the x axis"):
+        Rule(3, yaxis_position=YAxisPosition.RIGHT)
+    with pytest.raises(ValueError, match="orientation of the rule"):
+        Rule(3, orientation="diagonal")
+    with pytest.raises(ValueError, match="give one of them"):
+        Rule(experiment.Q(3, "hr"), unit="min")
+    with pytest.raises(ValueError, match="is finite"):
+        Rule(float("nan"))
+    with pytest.raises(TypeError, match="a number or a quantity"):
+        Rule("3")  # ty: ignore[invalid-argument-type]
+
+
+def test_a_horizontal_rule_on_the_right_axis(experiment: SimulationExperiment) -> None:
+    def draw(plot: Plot) -> None:
+        plot.set_yaxis_right("D", unit="g/l")
+        plot.rule(
+            500,
+            unit="mg/l",
+            orientation="horizontal",
+            yaxis_position=YAxisPosition.RIGHT,
+        )
+
+    (rule,) = _plot(experiment, draw)["elements"]
+    assert (rule["axis"], rule["value"]) == ("y2", pytest.approx(0.5))
+
+
+def test_a_legend_entry_alone_is_the_key_of_the_data(
+    experiment: SimulationExperiment,
+) -> None:
+    def draw(plot: Plot) -> None:
+        _dose_data(plot)
+        plot.legend_entry("Data, mean ± SD", yerr=True, color="#4d4d4d")
+        _with_rule(plot)
+
+    elements = _plot(experiment, draw)["elements"]
+    # after the rule of the plot, so the entries of the data come first
+    assert [e["kind"] for e in elements] == ["curve", "curve", "rule", "curve"]
+    key = elements[-1]
+    assert (key["x"], key["y"], key["yerr"]) == ([], [], [])
+    assert "xerr" not in key
+    assert key["label"] == "Data, mean ± SD"
+    assert key["error_cap"] == 3.0
+    # the markers of data: a square with a black edge and no line
+    assert key["style"]["color"] == "#4d4d4d"
+    assert key["style"]["marker"]["type"] == "square"
+    assert key["style"]["marker"]["edge"] == "#000000"
+    assert key["style"]["line"]["type"] == "none"
+    chart = figure_chart(experiment, _figure(experiment, draw))
+    assert _legend(chart.svg()) == ["C", "data", "change", "Data, mean ± SD"]
+    # its swatch is a marker with an error bar and its caps
+    root = ET.fromstring(chart.svg())
+    (entry,) = [
+        g
+        for g in root.iter(f"{SVG}g")
+        if g.get("class") == "sbmlsim-legend-entry"
+        and g.get("data-legend") == key["legend"]
+    ]
+    paths = list(entry.iter(f"{SVG}path"))
+    # the bar and its two caps
+    assert len(paths) >= 3
+
+
+def test_the_origin_of_a_rule_and_of_a_legend_entry_is_no_data(
+    experiment: SimulationExperiment,
+) -> None:
+    from sbmlsim.plot.resolve import figure_elements
+
+    def draw(plot: Plot) -> None:
+        _with_rule(plot)
+        plot.legend_entry("key", yerr=True)
+
+    _, origins = figure_elements(experiment, _figure(experiment, draw))
+    assert [(o.kind, o.source is None) for o in origins] == [
+        ("curve", False),
+        ("rule", True),
+        ("curve", True),
+    ]
+
+
+def test_the_figure_model_keeps_its_rules_and_entries() -> None:
+    figure = Figure(experiment=None, sid="f")
+    plot = figure.create_plots()[0]
+    rule = plot.rule(1.0, label="r")
+    entry = plot.legend_entry("e")
+    shared = figure.rule(2.0)
+    assert (rule.sid, entry.sid, shared.sid) == (
+        "f__plot0_rule0",
+        "f__plot0_entry0",
+        "f_rule0",
+    )
+    copied = copy.copy(plot)
+    assert (copied.rules, copied.legend_entries) == ([rule], [entry])
+    assert plot.to_dict()["rules"] == [rule]
+    assert figure.to_dict()["rules"] == [shared]
+    with pytest.raises(ValueError, match="has a name"):
+        LegendEntry("")

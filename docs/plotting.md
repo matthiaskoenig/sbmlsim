@@ -399,9 +399,45 @@ fig_style = figure_chart(experiment, fig)
 
 Colours are `ColorType` objects, made from matplotlib colour names or hex strings.
 
+## Rules, legend entries and error bars
+
+A `Rule` is a line across a plot at a value of an axis, e.g. the time of a change: `plot.rule(3, unit="hr", label="change")` draws a vertical line at 3 h, a value which is converted to the unit of the x axis, and `orientation="horizontal"` a line at a value of a y axis, e.g. a threshold. `figure.rule(...)` draws it in every plot of a figure. A rule with a label has a legend entry of its own. Without a colour it is drawn in the colour of the text, which a page in a dark scheme draws light, and it takes no colour of the colour cycle, so the curves keep theirs. It is drawn beneath the lines and markers and over the bands.
+
+A `LegendEntry` is an entry of a legend which draws no data, the key of the look of data whose curves carry no labels of their own: `plot.legend_entry("Data, mean ± SD", yerr=True)` is the swatch of a curve of data with its error bar. Without a style it is a square marker with a black edge and no line, as the data of `add_data`. The rules of a plot, then the rules of its figure and then its legend entries come after its curves, so the legend lists the data first.
+
+Error bars have caps of 3 points to each side of a bar, the caps of the figures of matplotlib: `FigureSettings.errorbar_capsize` sets them for a figure, an experiment or a run, and `capsize=` of a curve (or of `add_data` and of a legend entry) for one curve, 0 for none.
+
+```python
+fig = Figure(experiment=experiment, sid="fig_keyed", num_cols=2)
+plasma, log = fig.create_plots(
+    xaxis=Axis("time", unit="hr"), yaxis=Axis("HCTZ plasma", unit="ng/ml")
+)
+log.yaxis.scale = "log"
+log.yaxis.min = 1
+for plot in [plasma, log]:
+    plot.add_data(task="task_po25", xid="time", yid="cp", label="simulation")
+    plot.add_data(
+        dataset="patel1984",
+        xid="time",
+        yid="cp",
+        yid_sd="cp_sd",
+        label=None,
+        color="black",
+        marker="o",
+        linestyle="",
+    )
+fig.rule(3, unit="hr", label="tmax of the data", color="gray", linestyle=":")
+plasma.legend_entry("Patel 1984, mean ± SD", yerr=True, color="black", marker="o")
+log.legend = False
+
+fig_keyed = figure_chart(experiment, fig)
+```
+
+![Output figure](images/outputs/plotting-08.svg)
+
 ## Figure settings
 
-Sizes, fonts and legends are set with `FigureSettings`: `fig_dpi`, `panel_width`, `panel_height`, the font sizes and weights of titles, labels, ticks and legends, `legend_position` and `legend_scope`, among others. `legend_loc` places a legend inside its plot at a location of matplotlib: `best` (the default) at the first location of matplotlib's order of the least data where it covers no data, or a fixed one such as `upper left`; a legend at `best` goes outside, right of its plot, when every location covers data. `fig_facecolor` (other than white) is not supported: the renderer has no background colour, the theme comes from CSS, so a figure which sets it logs one warning. The renderer has one title size: `axes_titlesize` is used for a figure with plot titles and no figure title, `fig_titlesize` otherwise, and a figure with both takes `fig_titlesize` for the plot titles as well, which is logged. The renderer has two weights, `normal` and `bold`: a weight of 600 or more, or `semibold`, `bold`, `heavy` and `black`, is bold, and the title of the figure and the titles of its plots share one weight, bold when either is. `xtick_labelsize` and `ytick_labelsize` are the sizes of the tick labels of the x and the y axes, and an axis with `ticks_visible=False` hides its tick labels and keeps the tick marks. The settings come in four levels, and the more specific level wins:
+Sizes, fonts and legends are set with `FigureSettings`: `fig_dpi`, `panel_width`, `panel_height`, the font sizes and weights of titles, labels, ticks and legends, `legend_position`, `legend_scope` and the caps of the error bars, `errorbar_capsize`, among others. `legend_loc` places a legend inside its plot at a location of matplotlib: `best` (the default) at the first location of matplotlib's order of the least data where it covers no data, or a fixed one such as `upper left`; a legend at `best` goes outside, right of its plot, when every location covers data. `fig_facecolor` (other than white) is not supported: the renderer has no background colour, the theme comes from CSS, so a figure which sets it logs one warning. The renderer has one title size: `axes_titlesize` is used for a figure with plot titles and no figure title, `fig_titlesize` otherwise, and a figure with both takes `fig_titlesize` for the plot titles as well, which is logged. The renderer has two weights, `normal` and `bold`: a weight of 600 or more, or `semibold`, `bold`, `heavy` and `black`, is bold, and the title of the figure and the titles of its plots share one weight, bold when either is. `xtick_labelsize` and `ytick_labelsize` are the sizes of the tick labels of the x and the y axes, and an axis with `ticks_visible=False` hides its tick labels and keeps the tick marks. The settings come in four levels, and the more specific level wins:
 
 1. the defaults of `FigureSettings`,
 2. the run: `run_experiments(..., figure_settings={"fig_dpi": 300})`,
@@ -449,7 +485,7 @@ By default each plot has its legend inside, at the first location in matplotlib'
 fig_row = figure_chart(experiment, bands, settings={"legend_scope": "row"})
 ```
 
-![Output figure](images/outputs/plotting-09.svg)
+![Output figure](images/outputs/plotting-10.svg)
 
 
 The `legend` flag of a plot decides whether its entries go into the legend of the row.
