@@ -11,8 +11,9 @@ segments followed by its own, so the plan is integrated once instead of once
 to every formula and once more from the start.
 
 The result is the one of the simulation from the start bitwise: every case is
-simulated with the chain, with the fold which is no chain and from the start
-(no segment resumes, every one integrated from the start of the plan), and
+simulated with the chain, with the fold which is no chain (whose segments
+start at the start of the plan, sbmlsim-core#258) and from the start (no
+segment resumes, every one integrated from the start of the plan), and
 against `tests/data/fold_chain_record.json`, the results from the start
 (written by `scripts/fold_chain_record.py` with `record`, which simulates
 from the start and never with a chain, compared by the rule of
@@ -296,8 +297,11 @@ def _simulator(name: str) -> Simulator:
 
 
 #: how a case is simulated: with the chain where the fold is one, with the fold
-#: which is no chain (whose segments resume, its plan from the start), and from
-#: the start (no segment resumes, each integrated from the start of the plan)
+#: which is no chain, and from the start (the executor cannot hand over the
+#: state of the model, each segment integrated from the start of the plan).
+#: Since sbmlsim-core#258 the segments of a fold which is no chain start at the
+#: start of the plan as well, so `fold` and `start` take the same path and the
+#: two differ only in the targets a chain would resume with
 HOW: Final[tuple[str, ...]] = ("chain", "fold", "start")
 
 
@@ -462,13 +466,27 @@ def test_the_scan_of_the_planner_is_the_record_before_the_chain(name: str) -> No
 def test_a_fold_which_does_not_resume_exactly_is_no_chain(
     source: str | Path, simulation: Simulation
 ) -> None:
-    """Such a fold integrates its plan from the start, as before the chain."""
+    """Such a fold integrates its plan and every segment from the start.
+
+    A segment which resumed across an output time within the resolution
+    before a formula ended a few units in the last place off the simulation
+    from the start (sbmlsim-core#258), so the result is the one of the fold
+    whose executor cannot hand over the state, bitwise.
+    """
     model = load_model(AbstractModel(source))
     assert isinstance(model, SBMLModel)
     plan = simulation_plan(model, simulation, model_changes=False)
     fold = executor_core._folded(plan, model, model.selections or ["time"])
     assert not fold.chain
     assert fold.planned()["start"] == plan.start
+    assert fold.resume is None
+    simulator = Simulator()
+    loaded = simulator.load(AbstractModel(source))
+    result = _bits(simulator.simulate(loaded, simulation).values)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(executor_core, "_state_targets", lambda model: None)
+        start = _bits(simulator.simulate(loaded, simulation).values)
+    assert np.array_equal(result, start)
 
 
 def test_the_forward_sensitivities_take_no_chain() -> None:
@@ -521,8 +539,10 @@ def test_an_output_without_the_guard_ends_the_chain(
     start = _bits(simulate(name, "start").values)
     monkeypatch.setattr(executor_core, "_segment_simulator", dropping)
     plan, fold = _folded(name)
-    # the first segment carries the guard, the ones after the end of the chain none
-    assert guarded == [True, False]
+    # every segment carries the guard: the first and, after the end of the
+    # chain, the ones from the start the state of the guard at the start of the
+    # simulation, as the request of the plan from its start has it
+    assert guarded == [True, True]
     assert not fold.chain
     assert fold.planned()["start"] == plan.start
     assert np.array_equal(_bits(simulate(name).values), start)
