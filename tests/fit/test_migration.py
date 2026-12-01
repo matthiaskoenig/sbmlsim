@@ -493,6 +493,10 @@ def test_the_migration_keeps_the_text_of_the_fields_it_does_not_change(
     assert migrated["fits"] == original["fits"]
     assert migrated["parameters"] == original["parameters"]
     assert OptimizationResult.from_json(path).trajectories == trajectories
+    # the keys keep their order, the added ones follow them
+    keys = list(json.loads(after))
+    assert keys[: len(original)] == list(original)
+    assert keys[-1] == "optimizer_of"
     # the fields the migration wrote are indented as the file is
     assert '\n  "optimizer_of": "python"' in after
     assert '\n    "count_weighting": "smallest"' in after
@@ -520,3 +524,58 @@ def test_a_compact_array_of_a_run_whose_engine_is_dropped_stays_compact(
     assert '"engine": "core"' not in after
     assert [fit["x"] for fit in _read(path)["fits"]] == [json.loads(r) for r in compact]
     assert path in migrate(engine_record).unchanged
+
+
+def test_a_changed_value_of_one_line_stays_on_one_line(engine_record: Path) -> None:
+    """The optimizer arguments of a run on one line lose their engine on that line."""
+    path = engine_record / "optimization_result.json"
+    data = _read(path)
+    compact = [
+        json.dumps(fit["optimizer_kwargs"], separators=(",", ":"))
+        for fit in data["fits"]
+    ]
+    for k, fit in enumerate(data["fits"]):
+        fit["optimizer_kwargs"] = f"K{k}"
+    text = json.dumps(data, indent=2) + "\n"
+    for k, row in enumerate(compact):
+        text = text.replace(f'"K{k}"', row)
+    path.write_text(text, encoding="utf-8")
+    migrate(engine_record)
+    after = path.read_text(encoding="utf-8")
+    for row in compact:
+        kwargs = json.loads(row)
+        del kwargs["engine"]
+        assert (
+            f'"optimizer_kwargs": {json.dumps(kwargs, separators=(",", ":"))}' in after
+        )
+    assert path in migrate(engine_record).unchanged
+
+
+def test_an_object_with_a_key_twice_is_written_again_as_a_whole(record: Path) -> None:
+    """The text of an object with a duplicate key is not spliced, the last key wins."""
+    path = record / "optimization_result.json"
+    text = path.read_text(encoding="utf-8")
+    data = json.loads(text)
+    doubled = text.replace(
+        '"settings": {', '"settings": {\n    "residual": "ignored",', 1
+    )
+    assert json.loads(doubled) == data
+    path.write_text(doubled, encoding="utf-8")
+    migrate(record)
+    after = path.read_text(encoding="utf-8")
+    assert '"ignored"' not in after
+    assert _read(path)["settings"]["residual"] == data["settings"]["residual"]
+    assert path in migrate(record).unchanged
+
+
+def test_a_text_which_does_not_read_back_is_refused(
+    record: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fault of the splice raises naming the file and writes nothing."""
+    from sbmlsim.fit import migration
+
+    before = {f.name: f.read_bytes() for f in record.glob("*.json")}
+    monkeypatch.setattr(migration, "_spliced", lambda *args: '{"sid": "wrong"}')
+    with pytest.raises(MigrationError, match=r"fisher\.json'.*does not read back"):
+        migrate(record)
+    assert {f.name: f.read_bytes() for f in record.glob("*.json")} == before

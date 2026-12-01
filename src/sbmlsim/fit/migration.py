@@ -200,10 +200,11 @@ def migrate(
     fields an older version did not write are written with the value its
     readers inferred, see the module, and the file is rewritten atomically
     when it changed, in the layout it had: the text of every value the
-    migration does not change is kept as it is, and the values it changes
-    are written with the indentation of the file, escaping the characters
-    which are not ASCII when the file does, with its final newline, see
-    `_dumped`. A record of this version is left as it is, so a migration
+    migration does not change is kept as it is, the keys keep their order and
+    the added ones follow them, and the values it changes are written with
+    the indentation of the file, escaping the characters which are not ASCII
+    when the file does, with its final newline, see `_dumped`. A rewritten
+    text which does not read back as the migrated record is refused. A record of this version is left as it is, so a migration
     which runs twice changes nothing the second time. Every file is checked
     before the first one is written.
 
@@ -221,7 +222,8 @@ def migrate(
     Raises:
         FileNotFoundError: if `path` does not exist.
         MigrationError: for a record which cannot be migrated, naming the file
-            and the field, before anything is written.
+            and the field, or whose rewritten text does not read back as the
+            migrated record, naming the file, before anything is written.
     """
     root = Path(path)
     if not root.exists():
@@ -245,7 +247,15 @@ def migrate(
         if _same_json(migrated, data):
             unchanged.append(file)
             continue
-        rewritten.append((file, _dumped(migrated, text)))
+        content = _dumped(migrated, text)
+        if not _same_json(json.loads(content), migrated):
+            # a fault of `_dumped`, which must not write a record which
+            # differs from the migrated one
+            raise MigrationError(
+                f"'{file}': the rewritten text does not read back as the migrated "
+                f"record, nothing was written."
+            )
+        rewritten.append((file, content))
     if not dry_run:
         for file, content in rewritten:
             write_text_atomic(file, content)
@@ -258,18 +268,23 @@ def _dumped(data: Any, text: str) -> str:
     """Get data as JSON in the layout of the text it was read from.
 
     The text of every value which the migration did not change is kept as it
-    is, e.g. the trajectories of a differential evolution which a record
-    holds as compact lines, so a migrated file differs from the file it was
-    read from by the fields the migration changed only and every number keeps
-    the text it had. An object which changed is written again member by
-    member and an array which changed but not its length element by element,
-    what did not change with its text and the rest by `json.dumps`, with the indentation of the text (the one of its second
-    line, none for a text of one line), the characters which are not ASCII
-    escaped when the text is ASCII only, and the final newline of the text.
+    is, e.g. the trajectories of a differential evolution which a record holds
+    as compact lines, so a migrated file differs from the file it was read
+    from by the fields the migration changed only, and every number keeps its
+    text. An object which changed is written again member by member, its keys
+    in the order of the text and the added keys after them, and an array which
+    changed but not its length element by element; a value of neither kind,
+    e.g. an added field, is written by `json.dumps`.
+
+    A value written again keeps the layout of its text: the indentation of
+    the file (the one of its second line, none for a file of one line), the
+    separators of a value of one line, e.g. a compact array, the escapes of
+    the characters which are not ASCII when the file is ASCII only, and the
+    final newline of the file.
 
     Args:
         data: the migrated data.
-        text: the text of the file it was read from.
+        text: the text of the file it was read from, which `json.loads` read.
 
     Returns:
         The text of the migrated file.
@@ -278,6 +293,9 @@ def _dumped(data: Any, text: str) -> str:
     indent = len(lines[1]) - len(lines[1].lstrip(" ")) if len(lines) > 1 else None
     newline = "\n" if text.endswith("\n") else ""
     layout = _Layout(indent=indent, ensure_ascii=text.isascii())
+    # the text is valid JSON (`json.loads` read it), so the positions of its
+    # values are found without checks of the syntax; an object with a key
+    # twice, at any level, is written again as a whole
     start = _skip(text, 0)
     old, end = _DECODER.raw_decode(text, start)
     return _spliced(old, data, text, (start, end), 0, layout) + newline
@@ -292,18 +310,43 @@ _WHITESPACE = re.compile(r"[ \t\n\r]*")
 
 @dataclass(frozen=True)
 class _Layout:
-    """The layout of a migrated file, see `_dumped`."""
+    """The layout in which a value of a migrated file is written, see `_dumped`.
+
+    Attributes:
+        indent: the indentation of a level of nesting, `None` for one line.
+        ensure_ascii: whether the characters which are not ASCII are escaped.
+        item_separator: the separator of the items of a value of one line.
+        key_separator: the separator of a key and its value on one line.
+    """
 
     indent: int | None
     ensure_ascii: bool
+    item_separator: str = ", "
+    key_separator: str = ": "
+
+    def inline(self, item_separator: str, key_separator: str) -> _Layout:
+        """Get the layout of a value of one line with the given separators."""
+        return _Layout(None, self.ensure_ascii, item_separator, key_separator)
 
     def dumps(self, value: Any, level: int) -> str:
         """Get a value as JSON at a level of nesting of the file."""
-        text = json.dumps(value, indent=self.indent, ensure_ascii=self.ensure_ascii)
         if self.indent is None:
-            return text
+            return json.dumps(
+                value,
+                ensure_ascii=self.ensure_ascii,
+                separators=(self.item_separator, self.key_separator),
+            )
+        text = json.dumps(value, indent=self.indent, ensure_ascii=self.ensure_ascii)
         # a string of JSON holds no newline, every newline is one of the layout
         return text.replace("\n", "\n" + " " * (self.indent * level))
+
+    def join(self, items: list[str], brackets: str, level: int) -> str:
+        """Get the text of an object or an array of the texts of its items."""
+        if self.indent is None:
+            return brackets[0] + self.item_separator.join(items) + brackets[1]
+        inner = "\n" + " " * (self.indent * (level + 1))
+        outer = "\n" + " " * (self.indent * level)
+        return brackets[0] + inner + ("," + inner).join(items) + outer + brackets[1]
 
 
 def _skip(text: str, index: int) -> int:
@@ -312,55 +355,82 @@ def _skip(text: str, index: int) -> int:
     return match.end() if match else index
 
 
-def _members(text: str, start: int) -> dict[str, tuple[int, int]] | None:
-    """Get the start and end of the text of every member of an object of a text.
+@dataclass(frozen=True)
+class _Members:
+    """The members of an object in the text of a record.
+
+    Attributes:
+        spans: the start and end of the text of the value of every key, in the
+            order of the text.
+        item_separator: the text between the first two members, `None` for an
+            object of fewer.
+        key_separator: the text between the first key and its value, `None`
+            for an empty object.
+    """
+
+    spans: dict[str, tuple[int, int]]
+    item_separator: str | None
+    key_separator: str | None
+
+
+def _members(text: str, start: int) -> _Members | None:
+    """Get the members of an object of the text of a record.
 
     Args:
         text: the text of a JSON document, which `json.loads` read.
         start: the index of the `{` of the object.
 
     Returns:
-        The start and end of the value of every key in the text, `None` for an
-        object with a key twice.
+        The members, `None` for an object with a key twice.
     """
-    members: dict[str, tuple[int, int]] = {}
+    spans: dict[str, tuple[int, int]] = {}
+    item_separator: str | None = None
+    key_separator: str | None = None
     index = _skip(text, start + 1)
     if text[index] == "}":
-        return members
+        return _Members(spans, None, None)
     while True:
-        key, index = _DECODER.raw_decode(text, index)
-        index = _skip(text, _skip(text, index) + 1)  # the `:`
+        key, after_key = _DECODER.raw_decode(text, index)
+        index = _skip(text, _skip(text, after_key) + 1)  # the `:`
+        if key_separator is None:
+            key_separator = text[after_key:index]
         _, end = _DECODER.raw_decode(text, index)
-        if key in members:
+        if key in spans:
             return None
-        members[key] = (index, end)
+        spans[key] = (index, end)
         index = _skip(text, end)
         if text[index] == "}":
-            return members
+            return _Members(spans, item_separator, key_separator)
         index = _skip(text, index + 1)  # the `,`
+        if item_separator is None:
+            item_separator = text[end:index]
 
 
-def _elements(text: str, start: int) -> list[tuple[int, int]]:
-    """Get the start and end of the text of every element of an array of a text.
+def _elements(text: str, start: int) -> tuple[list[tuple[int, int]], str | None]:
+    """Get the elements of an array of the text of a record.
 
     Args:
         text: the text of a JSON document, which `json.loads` read.
         start: the index of the `[` of the array.
 
     Returns:
-        The start and end of every element in the text.
+        The start and end of the text of every element, and the text between
+        the first two elements, `None` for an array of fewer.
     """
     elements: list[tuple[int, int]] = []
+    separator: str | None = None
     index = _skip(text, start + 1)
     if text[index] == "]":
-        return elements
+        return elements, None
     while True:
         _, end = _DECODER.raw_decode(text, index)
         elements.append((index, end))
         index = _skip(text, end)
         if text[index] == "]":
-            return elements
+            return elements, separator
         index = _skip(text, index + 1)  # the `,`
+        if separator is None:
+            separator = text[end:index]
 
 
 def _spliced(
@@ -386,35 +456,47 @@ def _spliced(
     """
     if _same_json(old, new):
         return text[span[0] : span[1]]
+    one_line = "\n" not in text[span[0] : span[1]]
     items: list[str]
     if isinstance(old, dict) and isinstance(new, dict) and new:
         members = _members(text, span[0])
         if members is None:
             return layout.dumps(new, level)
-        items = [
-            f"{layout.dumps(key, 0)}: "
-            + (
-                _spliced(old[key], value, text, members[key], level + 1, layout)
-                if key in members
-                else layout.dumps(value, level + 1)
+        if one_line:
+            layout = layout.inline(
+                members.item_separator or ", ", members.key_separator or ": "
             )
-            for key, value in new.items()
+        # the keys of the text in its order, then the added ones
+        keys = [key for key in members.spans if key in new]
+        keys += [key for key in new if key not in members.spans]
+        separator = layout.key_separator if layout.indent is None else ": "
+        items = [
+            layout.dumps(key, 0)
+            + separator
+            + (
+                _spliced(
+                    old[key], new[key], text, members.spans[key], level + 1, layout
+                )
+                if key in members.spans
+                else layout.dumps(new[key], level + 1)
+            )
+            for key in keys
         ]
-        brackets = "{}"
-    elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
-        elements = _elements(text, span[0])
+        return layout.join(items, "{}", level)
+    if isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        elements, item_separator = _elements(text, span[0])
+        if one_line:
+            layout = layout.inline(item_separator or ", ", layout.key_separator)
         items = [
             _spliced(o, n, text, element, level + 1, layout)
             for o, n, element in zip(old, new, elements, strict=True)
         ]
-        brackets = "[]"
-    else:
-        return layout.dumps(new, level)
-    if layout.indent is None:
-        return brackets[0] + ", ".join(items) + brackets[1]
-    inner = "\n" + " " * (layout.indent * (level + 1))
-    outer = "\n" + " " * (layout.indent * level)
-    return brackets[0] + inner + ("," + inner).join(items) + outer + brackets[1]
+        return layout.join(items, "[]", level)
+    if one_line:
+        return layout.inline(layout.item_separator, layout.key_separator).dumps(
+            new, level
+        )
+    return layout.dumps(new, level)
 
 
 def migrate_settings(
@@ -629,9 +711,13 @@ def _ordered(data: Mapping[str, Any], order: Iterable[str]) -> dict[str, Any]:
 
 
 def _same_json(a: Any, b: Any) -> bool:
-    """Compare two JSON values, also the order of the keys and a `NaN` with itself."""
+    """Compare two JSON values, a `NaN` with itself and not the order of keys.
+
+    The order of the keys of an object means nothing to a reader of a record,
+    and the migration keeps the order of the file it reads, see `_dumped`.
+    """
     if isinstance(a, dict) and isinstance(b, dict):
-        return list(a) == list(b) and all(_same_json(a[k], b[k]) for k in a)
+        return a.keys() == b.keys() and all(_same_json(a[k], b[k]) for k in a)
     if isinstance(a, list) and isinstance(b, list):
         return len(a) == len(b) and all(
             _same_json(x, y) for x, y in zip(a, b, strict=True)
