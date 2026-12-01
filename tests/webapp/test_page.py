@@ -152,6 +152,19 @@ def test_the_footer_of_an_app_is_in_its_column(app: Path) -> None:
     assert "main > footer {" in text
 
 
+def test_the_licenses_take_the_type_of_where_they_are_shown() -> None:
+    # the information view of the app sets its secondary text on the block of its slot, and the
+    # footer of a page of panels its own: a size or colour of the block itself would set the
+    # notices apart from the note of the versions above them in the app
+    page = _template().render(has_app=True, third_party="# Notices")
+    rule = page.split(".licenses {")[1].split("}")[0]
+    assert "font-size" not in rule
+    assert "color" not in rule
+    footer = page.split("main > footer {")[1].split("}")[0]
+    assert "font-size: 0.85rem" in footer
+    assert "color: var(--page-muted)" in footer
+
+
 def test_the_licenses_of_a_page_of_panels_are_in_its_footer() -> None:
     page = _template().render(has_app=False, panels=["p"], third_party="# Notices")
     footer = page.split("<footer>")[1]
