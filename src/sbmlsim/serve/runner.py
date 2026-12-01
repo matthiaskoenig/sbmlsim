@@ -141,7 +141,7 @@ from sbmlsim.result.scan import STATUS, TIME
 from sbmlsim.serve.cache import BoundedCache
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator.formula import CompiledFormula, compile_formula
-from sbmlsim.units import Quantity
+from sbmlsim.units import Quantity, UnitsInformation
 
 if TYPE_CHECKING:
     from sbmlsim.result import ScanResult
@@ -181,6 +181,7 @@ __all__ = [
     "curve_factor",
     "curve_unit",
     "delivered_times",
+    "knob_conversion",
     "knob_factor",
     "knob_unit",
     "output_rows",
@@ -1130,7 +1131,10 @@ def _check_derived(entry: ModelEntry) -> None:
             knob of its panel; naming the model, the variant, the panel and
             the knob, for a knob without a target which no formula reads; and
             naming the model, the variant, the panel and the id, for a target
-            which is no entity of the model, see `_check_entities`.
+            which is no entity of the model, see `_check_entities`; naming the
+            panel, the model and the variant, for a knob of a temperature
+            whose conversion into its target is ambiguous, see
+            `_check_temperatures`.
         FileNotFoundError: if the SBML of a variant is no file.
     """
     for variant in entry.project.variants:
@@ -1164,10 +1168,16 @@ def _check_derived(entry: ModelEntry) -> None:
                     simulation=PanelSimulation(end=1.0),
                 )
             )
+        units: UnitsInformation | None = None
         for panel in panels:
             where = f" of the model '{entry.id}' in its variant '{variant}'"
             if entities is not None:
                 _check_entities(panel, entities, where)
+                if units is None and any(_temperature_target(k) for k in panel.knobs):
+                    units = UnitsInformation.from_sbml(
+                        entry.project.variant_path(variant)
+                    )
+                _check_temperatures(panel, units, where)
             formulas = _formulas(panel, where)
             read = {s for formula in formulas.values() for s in formula.symbols}
             read |= _dosing_knobs(panel)
@@ -1216,6 +1226,58 @@ def _dosing_knobs(panel: Panel) -> set[str]:
         for knob_id in (dosing.interval, dosing.duration)
         if knob_id is not None
     }
+
+
+def _temperature_target(knob: Knob) -> bool:
+    """Check whether a knob sets a target in a temperature of pint, e.g. °C or K.
+
+    A unit id of the model is no unit of pint, so a knob in one is no
+    temperature here; its conversion is checked by the first run of its panel.
+    """
+    return (
+        knob.target is not None
+        and knob.unit is not None
+        and _temperature_knob(UnitsInformation({}), knob.unit)
+    )
+
+
+def _check_temperatures(
+    panel: Panel, units: UnitsInformation | None, where: str
+) -> None:
+    """Check that every knob of a temperature of a panel converts into its target.
+
+    A temperature in a unit with an offset converts as its target holds it,
+    an absolute temperature or a reading on a scale, which the unit id of the
+    target says (`knob_conversion`); a pairing whose meaning is ambiguous is a
+    problem of the startup of the service and never of a request.
+
+    Args:
+        panel: the panel.
+        units: the units of the model of the variant, `None` for a panel
+            without a knob of a temperature.
+        where: the model and the variant of the panel, which a problem names.
+
+    Raises:
+        ValueError: naming the panel, the model and the variant, see
+            `knob_conversion`, and for the dose of a dosing in a unit with an
+            offset.
+    """
+    if units is None:
+        return
+    doses = {dosing.dose for dosing in panel.simulation.dosing}
+    for knob in panel.knobs:
+        if not _temperature_target(knob):
+            continue
+        try:
+            _conversion(units, knob)
+            if knob.id in doses and knob.unit and _has_offset(units, knob.unit):
+                raise ValueError(
+                    f"The knob '{knob.id}' is the dose of a dosing in '{knob.unit}', "
+                    f"a unit with an offset, and a dose is added to its target, "
+                    f"which a unit with an offset cannot be."
+                )
+        except ValueError as err:
+            raise ValueError(f"The panel '{panel.id}'{where}: {err}") from err
 
 
 def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:
@@ -2741,7 +2803,12 @@ def _in_model_units(model: SBMLModel, knob: Knob, value: Any) -> Any:
 
     A knob which declares its unit gives a quantity, which the simulation
     converts into the unit of the target; a knob without one gives the value
-    as it is, i.e. in the unit of its target.
+    as it is, i.e. in the unit of its target. A knob in a unit with an offset,
+    e.g. a temperature in °C, gives the number in the unit of its target,
+    `value * factor + offset` of `knob_conversion`, which the recipe of a
+    bundle computes alike, since the conversion of a quantity knows no
+    reading on the scale of a target (37 °C into the `delta_degC` of a
+    temperature is a reading of 37 and no 310.15 K).
 
     Args:
         model: the model of the knob, whose unit ids the unit may name.
@@ -2750,9 +2817,20 @@ def _in_model_units(model: SBMLModel, knob: Knob, value: Any) -> Any:
 
     Returns:
         The quantity or the value.
+
+    Raises:
+        ValueError: see `knob_conversion`, for a knob whose unit has an offset
+            and does not convert into the unit of its target unambiguously, or
+            whose unit is an absolute temperature and its target a reading.
     """
     if knob.unit is None:
         return value
+    if knob.target is not None and _temperature_knob(model.uinfo, knob.unit):
+        factor, offset = knob_conversion(model, knob)
+        if _has_offset(model.uinfo, knob.unit):
+            if np.ndim(value) == 0:
+                return float(value) * factor + offset
+            return np.asarray(value, dtype=float) * factor + offset
     return model.Q(value, knob.unit)
 
 
@@ -2783,6 +2861,280 @@ def knob_factor(model: SBMLModel, knob: Knob) -> float:
         return 1.0
     target = model.uinfo.get(knob.target) or "dimensionless"
     return _factor(model, knob.unit, target, f"the knob '{knob.id}'")
+
+
+def knob_conversion(model: SBMLModel, knob: Knob) -> tuple[float, float]:
+    """Get the conversion from the unit of a knob to the unit of its target.
+
+    A value `v` of the knob is `v * factor + offset` in the unit of its
+    target. A knob in a unit without an offset converts by its factor alone
+    (`knob_factor`, the offset is 0). A knob in a unit with an offset, a
+    temperature in °C or °F, which a reader reads and sets, converts as its
+    target holds a temperature:
+
+    - a target declared in a unit whose id names a scale with an offset,
+      `delta_degC` as pint names its step or `degC` itself, and which the
+      model defines as a step of that scale (a kelvin, as SBML has no unit
+      with an offset), holds the reading on that scale, the degrees Celsius
+      above 0 °C: 37 °C is 37, and 98.6 °F is 37 as well (`_reading_scale`);
+    - any other temperature, e.g. `kelvin`, is absolute: 37 °C is 310.15.
+
+    A pairing whose meaning is ambiguous is refused: a target declared in a
+    unit whose id names a scale and whose definition is no step of it, e.g.
+    a `degF` defined as a kelvin, and a knob in an absolute temperature, e.g.
+    `K`, of a target which holds a reading, since a kelvin of pint is a
+    temperature and a step alike.
+
+    Args:
+        model: the model of the knob, whose unit ids the unit may name.
+        knob: the knob, which has a target.
+
+    Returns:
+        The factor and the offset, `(1.0, 0.0)` for a knob which declares no
+        unit, whose values are in the unit of its target.
+
+    Raises:
+        ValueError: naming the knob, for a knob without a target, for a unit
+            which does not convert into the unit of its target and for a
+            pairing whose meaning is ambiguous, see above.
+    """
+    return _conversion(model.uinfo, knob)
+
+
+def _conversion(units: UnitsInformation, knob: Knob) -> tuple[float, float]:
+    """Get the conversion of `knob_conversion` from the units of a model.
+
+    Args:
+        units: the units of the model, whose unit ids the unit may name.
+        knob: the knob, which has a target.
+
+    Returns:
+        The factor and the offset, see `knob_conversion`.
+
+    Raises:
+        ValueError: see `knob_conversion`.
+    """
+    if knob.target is None:
+        raise ValueError(f"The knob '{knob.id}' has no target, so it has no factor.")
+    if knob.unit is None:
+        return 1.0, 0.0
+    what = f"the knob '{knob.id}'"
+    target = units.get(knob.target) or "dimensionless"
+    if not _temperature_knob(units, knob.unit):
+        return _unit_factor(units, knob.unit, target, what), 0.0
+    declared = units.declared.get(knob.target, "")
+    scale = _reading_scale(units, declared, target, f"{what} sets '{knob.target}'")
+    offset_unit = _has_offset(units, knob.unit)
+    if scale is None:
+        if not offset_unit:
+            return _unit_factor(units, knob.unit, target, what), 0.0
+        return _affine(units, knob.unit, target, what)
+    if not offset_unit and not _is_step(units, knob.unit):
+        raise ValueError(
+            f"The unit '{knob.unit}' of {what} is an absolute temperature or a "
+            f"step of one, and its target '{knob.target}' holds a reading on the "
+            f"scale of '{_symbol(units, scale)}' (its unit '{declared}'), so the "
+            f"meaning of a value is ambiguous: declare the knob in "
+            f"'{_symbol(units, scale)}' for a reading or in "
+            f"'{_symbol(units, 'delta_' + scale)}' for a step."
+        )
+    if not offset_unit:
+        return _unit_factor(units, knob.unit, target, what), 0.0
+    return _affine(units, knob.unit, scale, what)
+
+
+def _symbol(units: UnitsInformation, name: str) -> str:
+    """Get the symbol of a unit of the registry of a model, e.g. `degC` of `degree_Celsius`."""
+    symbol: str = units.ureg.get_symbol(name)
+    return symbol
+
+
+def _temperature_knob(units: UnitsInformation, unit: str) -> bool:
+    """Check whether a unit of a knob is a temperature, with an offset or without.
+
+    Args:
+        units: the units of the model, whose unit ids the unit may name.
+        unit: the unit.
+
+    Returns:
+        Whether it is a temperature; a unit which cannot be read is none, which
+        the conversion of its factor refuses with its error.
+    """
+    try:
+        dimensionality = units.quantity(1.0, unit).dimensionality
+    except _UNIT_ERRORS:
+        return False
+    return bool(dimensionality == {"[temperature]": 1})
+
+
+def _has_offset(units: UnitsInformation, unit: str) -> bool:
+    """Check whether a unit has an offset, e.g. °C, which a factor cannot convert.
+
+    Args:
+        units: the units of the model, whose unit ids the unit may name.
+        unit: the unit.
+
+    Returns:
+        Whether a quantity of the unit is no multiple of its base unit.
+    """
+    try:
+        return not units.quantity(1.0, unit)._is_multiplicative
+    except _UNIT_ERRORS:
+        return False
+
+
+def _step_of(units: UnitsInformation, quantity: Quantity) -> str | None:
+    """Get the unit with an offset a quantity is a step of, e.g. `delta_degC` of `degC`.
+
+    Args:
+        units: the units of the model, whose registry the quantity is of.
+        quantity: a quantity of one of its unit.
+
+    Returns:
+        The name of the unit with an offset in the registry of the quantity,
+        e.g. `degree_Celsius`, for a unit which is a step of pint (`delta_` and
+        the name of a unit with an offset), `None` for any other unit.
+    """
+    items = list(quantity.unit_items())
+    if len(items) != 1 or items[0][1] != 1 or not items[0][0].startswith("delta_"):
+        return None
+    name = items[0][0].removeprefix("delta_")
+    return name if name in units.ureg else None
+
+
+def _is_step(units: UnitsInformation, unit: str) -> bool:
+    """Check whether a unit of a knob is a step of a temperature, e.g. `Δ°C`.
+
+    Args:
+        units: the units of the model, whose unit ids the unit may name.
+        unit: the unit.
+
+    Returns:
+        Whether it is a step of pint, see `_step_of`.
+    """
+    try:
+        return _step_of(units, units.quantity(1.0, unit)) is not None
+    except _UNIT_ERRORS:
+        return False
+
+
+def _reading_scale(
+    units: UnitsInformation, declared: str, target: str, what: str
+) -> str | None:
+    """Get the scale a temperature of the model is a reading on, from its unit id.
+
+    SBML has no unit with an offset, so a model which holds a temperature as
+    its degrees Celsius declares it in a step of a kelvin, a unit definition
+    of the kind kelvin without an offset, whose id says what its number is:
+
+    - a step as pint names it, `delta_degC`: the number is the reading on the
+      Celsius scale, the temperature above 0 °C;
+    - the unit with the offset itself, `degC` (or `celsius`, `°C`): the model
+      names the scale of its number and SBML cannot define the offset, so the
+      number is the reading on that scale as well; an absolute temperature
+      would name no scale of an offset.
+
+    In either case the definition of the model is the size of a step of that
+    scale (a kelvin for °C, five ninths of one for °F), so a number of the
+    model is a number of degrees of the scale.
+
+    Args:
+        units: the units of the model.
+        declared: the unit id the target declares, empty for none.
+        target: the expression of the unit of the target, e.g. `kelvin`.
+        what: the knob and its target, which a problem names.
+
+    Returns:
+        The unit of pint whose scale the target is a reading on, e.g.
+        `degree_Celsius` for `delta_degC` and `degC`, `None` for a target
+        which holds an absolute temperature (or no temperature, which its
+        conversion refuses).
+
+    Raises:
+        ValueError: naming `what`, the unit, its definition and what to
+            declare, for a unit id of a scale whose definition in the model is
+            not the size of a step of that scale, e.g. a `degF` defined as a
+            kelvin, which is no degree Fahrenheit and no reading of one.
+    """
+    ureg = units.ureg
+    if declared == "" or declared not in ureg:
+        return None
+    try:
+        own = ureg.Quantity(1.0, declared)
+    except _UNIT_ERRORS:
+        return None
+    if own.dimensionality != {"[temperature]": 1}:
+        return None
+    if own._is_multiplicative:
+        scale = _step_of(units, own)
+        step = own
+    else:
+        (scale, _), *_ = own.unit_items()
+        step = ureg.Quantity(1.0, f"delta_{scale}")
+    if scale is None:
+        return None
+    if not _same_size(step, units.quantity(1.0, target)):
+        raise ValueError(
+            f"{what[0].upper()}{what[1:]}, whose unit '{declared}' names the scale "
+            f"of '{_symbol(units, scale)}' and is defined as '{target}' in the "
+            f"model, which is no step of that scale, so the meaning of a value "
+            f"is ambiguous: define the unit as a step of the scale (a "
+            f"'{_symbol(units, 'delta_' + scale)}') for a reading on it, or name it "
+            f"'{target}' for an absolute temperature."
+        )
+    return scale
+
+
+def _same_size(one: Quantity, other: Quantity) -> bool:
+    """Check whether two quantities of one unit each are the same unit, by their factors."""
+    one = one.to_base_units()
+    other = other.to_base_units()
+    return one.dimensionality == other.dimensionality and math.isclose(
+        float(one.magnitude), float(other.magnitude), rel_tol=1e-12, abs_tol=0.0
+    )
+
+
+def _affine(
+    units: UnitsInformation, source: str, target: str, what: str
+) -> tuple[float, float]:
+    """Get the factor and the offset which convert a value of one unit into another.
+
+    Args:
+        units: the units of the model, whose unit ids the units may name.
+        source: the unit of the values, with an offset or without.
+        target: the unit they are converted into.
+        what: the declaration the units belong to, which a problem names.
+
+    Returns:
+        The factor and the offset: `v` of the source is `v * factor + offset`
+        of the target.
+
+    Raises:
+        ValueError: naming `what` and both units, for units which do not
+            convert.
+    """
+    try:
+        quantity = units.quantity(1.0, source)
+        # the factor is the one of the step of the source unit, e.g. 5/9 of a
+        # °F into a kelvin, and not the difference of two converted values
+        (name, _), *_ = quantity.unit_items()
+        step = units.ureg.Quantity(1.0, f"delta_{name}")
+        factor = float(step.to(_step_unit(units, target)).m)
+        offset = float(units.quantity(0.0, source).to(target).m)
+    except _UNIT_ERRORS as err:
+        raise ValueError(
+            f"The unit '{source}' of {what} does not convert into '{target}': {err}"
+        ) from err
+    return factor, offset
+
+
+def _step_unit(units: UnitsInformation, unit: str) -> Any:
+    """Get the unit a step converts into: the step of a unit with an offset, else the unit."""
+    quantity = units.quantity(1.0, unit)
+    (name, _), *_ = quantity.unit_items()
+    if not quantity._is_multiplicative:
+        return units.ureg.Unit(f"delta_{name}")
+    return quantity.units
 
 
 def time_factor(model: SBMLModel, knob: Knob) -> float:
@@ -2834,10 +3186,17 @@ def curve_factor(model: SBMLModel, curve: PanelCurve) -> float:
 
 
 def _factor(model: SBMLModel, source: str, target: str | PlainUnit, what: str) -> float:
+    """Get the factor which converts a value of one unit into another, see `_unit_factor`."""
+    return _unit_factor(model.uinfo, source, target, what)
+
+
+def _unit_factor(
+    units: UnitsInformation, source: str, target: str | PlainUnit, what: str
+) -> float:
     """Get the factor which converts a value of one unit into another.
 
     Args:
-        model: the model, whose unit ids the units may name.
+        units: the units of the model, whose unit ids the units may name.
         source: the unit of the values.
         target: the unit they are converted into.
         what: the declaration the units belong to, which a problem names.
@@ -2851,8 +3210,8 @@ def _factor(model: SBMLModel, source: str, target: str | PlainUnit, what: str) -
             e.g. a temperature in degree Celsius.
     """
     try:
-        factor = float(model.Q(1.0, source).to(target).m)
-        offset = float(model.Q(0.0, source).to(target).m)
+        factor = float(units.quantity(1.0, source).to(target).m)
+        offset = float(units.quantity(0.0, source).to(target).m)
     except _UNIT_ERRORS as err:
         raise ValueError(
             f"The unit '{source}' of {what} does not convert into '{target}': {err}"

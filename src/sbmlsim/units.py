@@ -521,6 +521,7 @@ class UnitsInformation(MutableMapping):
         ureg: UnitRegistry | None = None,
         *args: Any,
         unit_ids: Mapping[str, str] | None = None,
+        declared: Mapping[str, str] | None = None,
         **kwargs: str,
     ) -> None:
         """Initialize UnitsInformation.
@@ -534,17 +535,30 @@ class UnitsInformation(MutableMapping):
             *args: further units, as the arguments of a dict.
             unit_ids: the unit ids of the model and their expressions of pint,
                 see `model_uid_dict`; none for the units of a dataset.
+            declared: the unit id a parameter or a compartment of the model
+                declares by its id, see `declared`; none for a dataset.
             **kwargs: further units, as the arguments of a dict.
         """
         self.udict: UdictType = udict
         self.ureg: UnitRegistry = ureg if ureg is not None else _package_registry()
         #: unit id of the model -> expression of pint, see `quantity`
         self.unit_ids: dict[str, str] = dict(unit_ids) if unit_ids else {}
+        #: parameter or compartment id -> the unit id it declares (its attribute
+        #: `units`), which its expression of `udict` resolves; the expression
+        #: is the unit, the id may say more, e.g. that a temperature whose
+        #: expression is `kelvin` is declared `delta_degC`, a reading on the
+        #: Celsius scale in a step of a kelvin (`sbmlsim.serve.runner`)
+        self.declared: dict[str, str] = dict(declared) if declared else {}
         self.update(dict(*args, **kwargs))
 
     def copy(self) -> UnitsInformation:
         """Get a copy with its own dicts and the registry of the original."""
-        return UnitsInformation(dict(self.udict), self.ureg, unit_ids=self.unit_ids)
+        return UnitsInformation(
+            dict(self.udict),
+            self.ureg,
+            unit_ids=self.unit_ids,
+            declared=self.declared,
+        )
 
     def __copy__(self) -> UnitsInformation:
         """Get a copy, see `copy`."""
@@ -834,6 +848,8 @@ class UnitsInformation(MutableMapping):
 
         # add additional units
         udict: dict[str, str] = {}
+        # the unit ids the parameters and compartments declare
+        declared: dict[str, str] = {}
         # the entities without units
         missing: list[str] = []
 
@@ -902,9 +918,13 @@ class UnitsInformation(MutableMapping):
                 elif isinstance(element, libsbml.Compartment):
                     uid_element = _compartment_units(element)
                     udict[sid] = expression(uid_element) if uid_element else ""
+                    if uid_element:
+                        declared[sid] = uid_element
                 elif isinstance(element, libsbml.Parameter):
                     uid_element = element.getUnits()
                     udict[sid] = expression(uid_element) if uid_element else ""
+                    if uid_element:
+                        declared[sid] = uid_element
                 else:
                     udef: libsbml.UnitDefinition = element.getDerivedUnitDefinition()
                     if udef is None:
@@ -939,7 +959,9 @@ class UnitsInformation(MutableMapping):
                 len(missing),
             )
 
-        return UnitsInformation(udict=udict, ureg=ureg, unit_ids=uid_dict)
+        return UnitsInformation(
+            udict=udict, ureg=ureg, unit_ids=uid_dict, declared=declared
+        )
 
     @staticmethod
     def normalize_changes(

@@ -164,12 +164,14 @@ def test_a_panel_without_derived_targets_runs_on_its_variant(
         "egfr": {
             "target": "f_renal_function",
             "factor": 1.0,
+            "offset": 0.0,
             "parameter": None,
             "unit": "dimensionless",
         },
         "dose": {
             "target": "PODOSE_hctz",
             "factor": 1.0,
+            "offset": 0.0,
             "parameter": None,
             "unit": "mg",
         },
@@ -201,6 +203,7 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
     assert plasma["knobs"]["crcl"] == {
         "target": None,
         "factor": None,
+        "offset": None,
         "parameter": parameter,
         "unit": "ml/min",
     }
@@ -407,6 +410,7 @@ def test_a_knob_which_sets_a_concentration_of_a_changed_volume_is_exported() -> 
     assert run["knobs"]["feces"] == {
         "target": "[Afeces_hctz]",
         "factor": 1.0,
+        "offset": 0.0,
         "parameter": None,
         "unit": "mmol/litre",
     }
@@ -627,7 +631,7 @@ def _recipe_curves(
 
     The points of a grid are the product of `Knob.values(n)` of its knobs in
     C order, every other knob takes its value or its default; a knob sets its
-    target to `v * factor` and its parameter to `v`, over the `preinit` of the
+    target to `v * factor + offset` and its parameter to `v`, over the `preinit` of the
     run; the exported SBML runs with the settings and the tolerance of every
     state of its model, on the output times of the run, and a curve is its
     selection times its factor.
@@ -675,7 +679,7 @@ def _recipe_curves(
         for knob_id, value in state.items():
             recipe = run["knobs"][knob_id]
             if recipe["target"] is not None:
-                preinit[recipe["target"]] = value * recipe["factor"]
+                preinit[recipe["target"]] = value * recipe["factor"] + recipe["offset"]
             if recipe["parameter"] is not None:
                 preinit[recipe["parameter"]] = value
         changes = []
