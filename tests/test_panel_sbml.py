@@ -937,9 +937,11 @@ def test_a_steady_state_which_is_no_number_is_a_problem(
     )
     declared = minimal.model_copy(update={"simulation": simulation})
     write_panels(SBML_IN, tmp_path / "m.xml", [declared])
-    text = (tmp_path / "m.xml").read_text()
+    text = (tmp_path / "m.xml").read_text(encoding="utf-8")
     assert 'maxTime="5.0"' in text
-    (tmp_path / "bad.xml").write_text(text.replace('maxTime="5.0"', 'maxTime="x"'))
+    (tmp_path / "bad.xml").write_text(
+        text.replace('maxTime="5.0"', 'maxTime="x"'), encoding="utf-8"
+    )
     panels, problems = panels_from_sbml(tmp_path / "bad.xml")
     assert panels == {}
     assert [problem.panel_id for problem in problems] == [declared.id]
