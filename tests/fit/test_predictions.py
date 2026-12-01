@@ -18,10 +18,8 @@ from tests.fit.scalar_experiment import BlowupStudy
 def settings_tight() -> FitSettings:
     """Get settings with which two simulations of a problem agree.
 
-    With a variable step size the output grid of a simulation is the steps of
-    the integrator, which are not the same in two runs, and the data is
-    interpolated on it: two simulations then differ by `1e-6` however tight
-    the tolerances are. With a fixed grid they agree to the tolerances.
+    Two simulations of a problem agree to the tolerances of the integrator,
+    which are tight here.
     """
     return FitSettings(
         residual=ResidualType.ABSOLUTE,

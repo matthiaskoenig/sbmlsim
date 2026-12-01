@@ -71,10 +71,10 @@ class IntegratorSettings(TypedDict, total=False):
     (`sbmlsim.model.model_core.REQUEST_SETTINGS`); every other name is
     refused.
     `sbmlsim.simulator.Simulator(**settings)` checks the names and types of
-    a dictionary of this type; a dictionary of settings of other names or
-    types, `dict[str, IntegratorSetting]`, is set with
-    `Simulator.set_integrator_settings` or `SBMLModel.set_integrator_settings`,
-    which take every name.
+    a dictionary of this type; a dictionary `dict[str, IntegratorSetting]` is
+    set with `Simulator.set_integrator_settings` (checked when a model is
+    loaded) or `SBMLModel.set_integrator_settings`, which refuse a name that
+    is no setting as well.
     """
 
     absolute_tolerance: float | AbsoluteTolerance

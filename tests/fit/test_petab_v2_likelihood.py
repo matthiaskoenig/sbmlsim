@@ -367,10 +367,9 @@ def test_default_noise_model() -> None:
 def settings_likelihood() -> FitSettings:
     """Get settings with which the cost is the sum of squares of the data.
 
-    The integrator is tighter than in a fit and its output grid is fixed: a
-    finite difference of the log-likelihood divides the error of a simulation
-    by the step, and with a variable step size two simulations of a problem
-    differ by `1e-6`, see `sbmlsim.fit.petab_v2.likelihood.gradient`.
+    The integrator is tighter than in a fit: a finite difference of the
+    log-likelihood divides the error of a simulation by the step, see
+    `sbmlsim.fit.petab_v2.likelihood.gradient`.
     """
     return FitSettings(
         residual=ResidualType.ABSOLUTE,

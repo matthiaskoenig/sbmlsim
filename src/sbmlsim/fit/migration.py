@@ -169,7 +169,6 @@ _FISHER_DEFAULTS: Mapping[str, Any] = {
     "objective": "least_squares",
 }
 
-#: the fields of a Laplace posterior which an older record may lack
 #: the fields of a parameter set (`parameters.json`, the parameter set of a
 #: profile likelihood) which an older version may lack
 _PARAMETER_SET_DEFAULTS: Mapping[str, Any] = {
@@ -178,6 +177,7 @@ _PARAMETER_SET_DEFAULTS: Mapping[str, Any] = {
     "provenance": None,
 }
 
+#: the fields of a Laplace posterior which an older record may lack
 _POSTERIOR_DEFAULTS: Mapping[str, Any] = {
     "method": "laplace",
     "n": 0,

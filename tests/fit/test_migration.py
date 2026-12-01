@@ -17,7 +17,12 @@ import pytest
 
 from sbmlsim.fit.fisher import FisherInformation
 from sbmlsim.fit.identifiability import IdentifiabilityResult, ProfileSettings
-from sbmlsim.fit.options import RUN_IN_PYTHON, CountWeightingType, FitSettings
+from sbmlsim.fit.options import (
+    RUN_IN_PYTHON,
+    SETTING_NAMES,
+    CountWeightingType,
+    FitSettings,
+)
 from sbmlsim.fit.provenance import FitProvenance
 from sbmlsim.fit.records import AdoptedRecord, MigrationError, migrate
 from sbmlsim.fit.result import OptimizationResult
@@ -271,22 +276,80 @@ def test_the_settings_refuse_the_variable_step_size() -> None:
         FitSettings.from_dict(stored)
 
 
+def _repository_json() -> list[Path]:
+    """Get the JSON files of `tests/data` and `examples`, not the inputs of the migration."""
+    data = Path(__file__).parents[1] / "data"
+    examples = Path(__file__).parents[2] / "examples"
+    files = [*sorted(data.rglob("*.json")), *sorted(examples.rglob("*.json"))]
+    inputs = data / "migration"
+    return [f for f in files if not f.is_relative_to(inputs)]
+
+
 def test_every_frozen_record_of_the_repository_is_current() -> None:
-    """A dry run over the records of `tests/data` and `examples` rewrites nothing.
+    """A dry run over the JSON files of `tests/data` and `examples` rewrites nothing.
 
     The inputs of the migration (`tests/data/migration`) are the one exception.
     """
-    data = Path(__file__).parents[1] / "data"
-    roots = [p for p in data.iterdir() if p.is_dir() and p.name != "migration"]
-    roots.append(Path(__file__).parents[2] / "examples")
     changed: list[Path] = []
     unchanged: list[Path] = []
-    for root in roots:
-        result = migrate(root, dry_run=True)
+    for file in _repository_json():
+        result = migrate(file, dry_run=True)
         changed.extend(result.changed)
         unchanged.extend(result.unchanged)
     assert changed == []
+    data = Path(__file__).parents[1] / "data"
     assert data / "sbmlsim_0_59" / "fit" / "optimization_result.json" in unchanged
+
+
+def _nested_problems(value: Any, path: str) -> list[str]:
+    """Get the records nested in a value which are not in the current schema."""
+    from sbmlsim.fit.migration import _migrated, _same_json
+
+    problems: list[str] = []
+    if isinstance(value, dict):
+        if path:
+            migrated = _migrated(value, None)
+            if migrated is not None:
+                # the fixtures of the fits leave out the wall clock of a
+                # profile likelihood, `scripts/fit_fixtures.py`
+                kept = {
+                    k: v for k, v in migrated.items() if k in value or k != "duration"
+                }
+                if not _same_json(kept, value):
+                    problems.append(f"{path}: a record of an older schema")
+        if {"residual", "weighting_points"} <= set(value):
+            if "count_weighting" in value:
+                if FitSettings.from_dict(value).to_dict() != value:
+                    problems.append(f"{path}: settings not as `to_dict` writes them")
+            elif set(value) != set(SETTING_NAMES) - {"count_weighting"} | {
+                "variable_step_size"
+            }:
+                # the settings of a document `fitproblem/1`, `document_settings`
+                problems.append(f"{path}: settings of a document of another schema")
+        kwargs = value.get("optimizer_kwargs")
+        if isinstance(kwargs, dict) and "engine" in kwargs:
+            problems.append(f"{path}/optimizer_kwargs: names an engine")
+        for key, item in value.items():
+            problems.extend(_nested_problems(item, f"{path}/{key}"))
+    elif isinstance(value, list):
+        for k, item in enumerate(value):
+            problems.extend(_nested_problems(item, f"{path}[{k}]"))
+    return problems
+
+
+def test_every_record_nested_in_a_file_of_the_repository_is_current() -> None:
+    """The records inside other files, e.g. the fits of `tests/data/fit_fixtures`.
+
+    Every nested record which the migration recognizes is in the current
+    schema, every nested settings of a fit read as `FitSettings.to_dict`
+    writes them (the settings of a document `fitproblem/1` the fields of the
+    contract), and no arguments of an optimizer name an engine.
+    """
+    problems = []
+    for file in _repository_json():
+        data = json.loads(file.read_text(encoding="utf-8"))
+        problems.extend(f"{file}{p}" for p in _nested_problems(data, ""))
+    assert problems == []
 
 
 def test_a_posterior_of_an_older_version_gets_its_defaults(record: Path) -> None:

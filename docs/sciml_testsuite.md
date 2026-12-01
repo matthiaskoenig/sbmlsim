@@ -30,7 +30,7 @@ The suite has three groups of cases. Each case is a directory named by its numbe
 | `initialization` | `InitializationCase` | the nominal values of the arrays of a network |
 | `sciml_problem_import` | `ProblemImportCase` | the log-likelihood, the simulations at the measurements and the gradient |
 
-A problem is simulated on a fixed grid with integrator tolerances of `1e-13`. The reference values were simulated with `1e-12`, and any simulation error enters the gradient amplified by the sensitivities of the log-likelihood. The gradient is a central difference of five points, like the reference values.
+A problem is simulated with integrator tolerances of `1e-13`. The reference values were simulated with `1e-12`, and any simulation error enters the gradient amplified by the sensitivities of the log-likelihood. The gradient is a central difference of five points, like the reference values.
 
 Every problem that is read is also written back with `to_petab` and read again. The round trip must give the same parameters, hybridizations, data and log-likelihood.
 

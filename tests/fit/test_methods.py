@@ -201,9 +201,6 @@ def test_only_what_the_fit_used(fitted: Fitted) -> None:
     assert "first data point" in html
     assert "weight 0" in html
     assert "natural log space" in html
-    # the variable step size is a setting of libRoadRunner, which no problem
-    # of the engine core simulates with
-    assert "variable step size" not in html
     assert "1 state of its own" in html
     assert "state after the change" in html
 

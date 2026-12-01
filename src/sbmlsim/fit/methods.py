@@ -1317,7 +1317,7 @@ def _integrator_core(settings: FitSettings) -> Paragraph:
     sbmlsim-core integrates with an absolute tolerance per state, computed
     from the kinds and overrides of the settings, see
     `sbmlsim.model.SBMLModel.request_settings`; the output of a
-    simulation is a field of its request and not a variable step size.
+    simulation is a field of its request.
     """
     return p(
         "The models were simulated with sbmlsim-core and its integrator CVODE ",

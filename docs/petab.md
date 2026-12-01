@@ -162,7 +162,7 @@ chi2_fit = chi2(problem, parameters=opt_result.parameter_set())
 priors = log_prior(problem)  # by parameter id
 posterior = unnorm_log_posterior(problem)
 
-# a gradient needs a fixed grid and tight tolerances
+# a gradient needs tight tolerances
 problem.initialize(
     replace(
         settings,

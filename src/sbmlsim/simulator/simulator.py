@@ -121,10 +121,9 @@ class Simulator:
     def set_integrator_settings(self, **integrator_settings: IntegratorSetting) -> None:
         """Set settings of the integrator for every model run after.
 
-        Every name is taken, also one which is no `IntegratorSettings`, so a
-        dictionary `dict[str, IntegratorSetting]` is set here.
-
-        A name the integrator does not have raises when a model is loaded.
+        A dictionary `dict[str, IntegratorSetting]` is set here; a name the
+        integrator does not have raises when a model is loaded, see
+        `IntegratorSettings`.
         """
         self.integrator_settings.update(integrator_settings)
 

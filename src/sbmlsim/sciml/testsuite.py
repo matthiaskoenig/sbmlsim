@@ -731,9 +731,9 @@ class ProblemImportCase:
         """Get the settings the problem of the case is initialized with.
 
         Returns:
-            Settings with the linear scale, a fixed grid and the tolerances
-            `PROBLEM_IMPORT_TOLERANCE`: two simulations on a variable grid
-            differ by more than a difference of the gradient resolves. A
+            Settings with the linear scale and the tolerances
+            `PROBLEM_IMPORT_TOLERANCE`, tight enough that a difference of the
+            gradient resolves the differences of two simulations. A
             measurement at the time of a change is the state after it, as
             PEtab defines it.
         """
