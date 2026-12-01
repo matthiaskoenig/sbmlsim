@@ -22,6 +22,11 @@ of every observable, of which only the training data enter the likelihood
 objective, the weighted least squares of a fit of `sbmlsim`, is not the
 objective of PEtab and is not read.
 
+A problem runs on the runtime of the simulations of the process
+(`sbmlsim.model.model_core.runtime`), so it has no wall clock deadline unless
+`SBMLSIM_CORE_TIMEOUT_MS` gives one, and a deadline which fires names itself in
+the message of the failed simulation, as in a simulation and a fit.
+
 The python reader of `from_petab` evaluates a problem of PEtab only in the
 runner of the benchmark collection, for the problems the core does not run as
 it does yet (`sbmlsim.fit.petab_v2.benchmark.CORE_GAPS`).
@@ -41,6 +46,7 @@ import pandas as pd
 
 from sbmlsim.fit.options import FitSettings
 from sbmlsim.fit.parameters import ParameterSet
+from sbmlsim.model import model_core
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 
@@ -64,14 +70,16 @@ def read_problem(
             does not know it.
 
     Returns:
-        The `sbmlsim_core.petab.Problem`.
+        The `sbmlsim_core.petab.Problem`, its models loaded into the runtime
+        of the process, `sbmlsim.model.model_core.runtime`.
 
     Raises:
-        ValueError: if the core cannot read the problem.
+        ValueError: if the core cannot read the problem, or if
+            `SBMLSIM_CORE_TIMEOUT_MS` is no number of milliseconds.
     """
     from sbmlsim_core import petab
 
-    options: dict[str, Any] = {"extension": extension}
+    options: dict[str, Any] = {"extension": extension, "runtime": model_core.runtime()}
     if settings is not None:
         options["relative_tolerance"] = float(settings.relative_tolerance)
         options["absolute_tolerance"] = AbsoluteTolerance.of(
@@ -99,7 +107,8 @@ class PetabEvaluation:
             `modelId` first for a problem of several models.
         sigma: the scale of the noise of every measurement, in that order.
         failures: the messages of the simulations which failed, whose
-            measurements are `NaN`.
+            measurements are `NaN`; a wall clock deadline which interrupted a
+            simulation names itself, see `model_core.deadline_message`.
     """
 
     parameters: dict[str, float]
@@ -186,7 +195,11 @@ def evaluate(
         simulations=simulations,
         sigma=np.asarray(evaluation["sigma"], dtype=float),
         failures=[
-            f"simulation {index}: {message}"
+            f"simulation {index}: "
+            + (
+                model_core.deadline_message(f"the simulation {index}", message)
+                or message
+            )
             for index, message in evaluation["failures"]
         ],
     )
