@@ -34,6 +34,7 @@ from sbmlsim.fit.problem_contract import (
     model_ids,
     models_of,
 )
+from sbmlsim.model import model_core
 from sbmlsim.simulation.observables import Custom
 from sbmlsim.simulator.scan_core import observer
 
@@ -108,6 +109,8 @@ def core_call[T](
         CoreProblemError: if sbmlsim-core refuses the call, e.g. the complete
             data of a failed simulation or a target of the factors of a
             subject which a simulation sets.
+        RuntimeError: naming the deadline, if the wall clock deadline of the
+            runtime interrupted the call, see `deadline_error`.
         Exception: the error a hook of the derived changes raised in the call.
     """
     fitproblem = core_module("fitproblem")
@@ -118,7 +121,32 @@ def core_call[T](
         if isinstance(derive, Derive) and derive.error is not None:
             error, derive.error = derive.error, None
             raise error from err
+        interrupted = deadline_error(opid, str(err))
+        if interrupted is not None:
+            raise interrupted from err
         raise _refusal(opid, err, refused) from err
+
+
+def deadline_error(opid: str, message: str) -> RuntimeError | None:
+    """Get the error of a call of a fit which the wall clock deadline interrupted.
+
+    The problems of a fit run on the runtime of the simulations of the process
+    (`sbmlsim.model.model_core.runtime`), which has no deadline unless
+    `SBMLSIM_CORE_TIMEOUT_MS` gives one. A deadline which fired is the trap
+    `wasm trap: interrupt` of the engine, which names neither the deadline nor
+    what to do, so it is this error, as in a simulation
+    (`sbmlsim.model.model_core.deadline_error`).
+
+    Args:
+        opid: the id of the problem, for the message.
+        message: the message of the error of sbmlsim-core.
+
+    Returns:
+        The `RuntimeError` naming the deadline, its length and what to do,
+        `None` for an error the deadline did not cause.
+    """
+    text = model_core.deadline_message(f"the fit '{opid}'", message)
+    return None if text is None else RuntimeError(text)
 
 
 def _refusal(
@@ -223,6 +251,8 @@ def build(
 
     Raises:
         CoreProblemError: if sbmlsim-core does not fit the document.
+        RuntimeError: naming the deadline, if the wall clock deadline of the
+            runtime interrupted the start of the fit, see `deadline_error`.
     """
     fitproblem = core_module("fitproblem")
     derive = derive_of(problem)
@@ -232,6 +262,10 @@ def build(
         handle = fitproblem.document_problem(
             dict(document),
             model_sources(problem),
+            # the runtime of the simulations: without one the bindings load
+            # the models of the fit into a runtime of their own, whose wall
+            # clock deadline of 30 s interrupted a long evaluation of a fit
+            runtime=model_core.runtime(),
             threads=n_threads,
             observe=observe_of(problem),
             derive=derive,
@@ -241,6 +275,9 @@ def build(
             # a hook raised when the engine asked for the start of the fit
             error, derive.error = derive.error, None
             raise error from err
+        interrupted = deadline_error(problem.opid, str(err))
+        if interrupted is not None:
+            raise interrupted from err
         refusal = _refusal(problem.opid, err)
         refusal.document = document
         refusal.problem = problem

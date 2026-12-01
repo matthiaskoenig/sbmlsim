@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sbmlsim import log
+from sbmlsim.atomic import atomic_path, write_text_atomic
 from sbmlsim.engine import DEFAULT_ENGINE, Engine, resolve_engine
 from sbmlsim.fit import display
 from sbmlsim.fit.derived import DerivedChanges, hook_summaries
@@ -78,6 +79,15 @@ if TYPE_CHECKING:
     from sbmlsim.uncertainty.covariance import Covariance
 
 logger = logging.getLogger(__name__)
+
+#: the exit code of `fit_cli` for a fit none of whose runs reached a finite
+#: cost, the code of a failed analysis of the run layer
+#: (`sbmlsim.run.cli.EXIT_ANALYSIS`)
+EXIT_FIT_FAILED = 3
+
+#: the file of the result of a failed fit, see `fit_cli`; the name of the
+#: result in the records of a fit of the run layer
+RESULT_FILE = "optimization_result.json"
 
 #: short names of the optimization algorithms on the command line
 ALGORITHMS: dict[str, OptimizationAlgorithmType] = {
@@ -998,6 +1008,11 @@ def fit_cli(
 
     Raises:
         ValueError: if no definitions are given.
+        SystemExit: with `EXIT_FIT_FAILED`, if no run of a fit reached a
+            finite cost: its result is written next to its runs
+            (`<output_dir>/<opid>/optimization_result.json`, with the failed
+            runs and their messages) instead of its report, and the error
+            names the failures.
     """
     if not definitions:
         raise ValueError("At least one FitDefinition is required.")
@@ -1102,7 +1117,13 @@ def fit_cli(
     )
 
     # the fit only optimizes, the report is created from its parameters
+    failed: list[str] = []
     for run in runs.values():
+        if run.result.failed:
+            # no run reached a finite cost, there are no parameters to report:
+            # the result is written next to its runs, with the failed runs
+            failed.append(_write_failed(run.result, options.output_dir))
+            continue
         run.report(
             output_dir=options.output_dir,
             name=options.name,
@@ -1110,8 +1131,32 @@ def fit_cli(
             mapping_figures=not options.no_mapping_figures,
             groupings=_groupings(definition, options),
         )
+    if failed:
+        logger.error(
+            "The fit failed, no run of %s reached a finite cost, see the "
+            "messages of its runs in %s.",
+            ", ".join(
+                f"'{run.result.sid}'" for run in runs.values() if run.result.failed
+            ),
+            ", ".join(failed),
+        )
+        raise SystemExit(EXIT_FIT_FAILED)
 
     return runs
+
+
+def _write_failed(result: OptimizationResult, output_dir: Path) -> str:
+    """Write the result of a failed fit next to its runs, see `fit_cli`.
+
+    Returns:
+        The file of the result, for the message.
+    """
+    path = Path(output_dir) / result.sid / RESULT_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(path, str(result.to_json()))
+    with atomic_path(path.with_suffix(".tsv")) as temporary:
+        result.to_tsv(temporary)
+    return str(path)
 
 
 def report_cli(

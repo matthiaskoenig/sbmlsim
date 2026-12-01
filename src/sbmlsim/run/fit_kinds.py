@@ -1081,8 +1081,11 @@ def _merge_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
 
     Raises:
         MissingUnits: naming the units with repeats without a file.
+        FitFailedError: naming the failures, if no run of the fit reached a
+            finite cost; its records are written before.
     """
-    from sbmlsim.fit.result import OptimizationResult
+    from sbmlsim.fit.result import FitFailedError, OptimizationResult
+    from sbmlsim.fit.runner import report_failures
 
     opid, blocks = _planned_fit(spec)
     missing = [
@@ -1098,11 +1101,19 @@ def _merge_fit(spec: FitSpec, ctx: RunContext) -> dict[str, Any]:
     write_text_atomic(records / PARAMETERS_FILE, str(result.parameter_sets().to_json()))
     with atomic_path(records / FITS_FILE) as temporary:
         result.to_tsv(temporary)
+    if result.failed:
+        # the records are written, with the failed runs and their messages,
+        # and nothing is computed on a fit without a finite cost: the run
+        # fails with the code of a failed analysis
+        raise FitFailedError(result.failure_message())
+    report_failures(result)
     df = result.df_fits
     summary: dict[str, Any] = {
         "opid": opid,
         "repeats": spec.repeats,
         "converged": int(df.success.astype(bool).sum()),
+        # the runs without a finite cost, see `OptimizationResult.failed_runs`
+        "failed": len(result.failed_runs),
         "best_cost": float(df.cost.iloc[0]),
         # where the optimizer of the repeats ran, `engine` or `python`
         "optimizer_of": result.optimizer_of,
