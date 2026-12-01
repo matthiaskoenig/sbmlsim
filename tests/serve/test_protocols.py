@@ -615,16 +615,7 @@ def test_a_readout_of_two_conversions_is_no_panel(tmp_path: Path) -> None:
         2.0,
         3.0,
         4.0,
-        pytest.param(
-            5.0,
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "sbmlsim-core#258: the fold of a formula change after a change "
-                    "at the time of an event reads a state which lost the event"
-                ),
-            ),
-        ),
+        5.0,
     ],
 )
 def test_formula_changes_at_events_of_the_model_run_as_the_service(
@@ -635,11 +626,9 @@ def test_formula_changes_at_events_of_the_model_run_as_the_service(
     The service folds the formula with the state of a segment which a model of
     events stops before its end; the page evaluates the form in its one
     request. Both answer the same curves, to the bit: a change right after an
-    event, at the time of one, at the time of the other and after the one and
-    at the other. A change at the time of an event followed by another formula
-    change is folded by the planner with a state which lost the event
-    (sbmlsim-core#258), where the page computes the formula with the state of
-    the rows both answer.
+    event, at the time of one, at the time of the other, after the one and
+    at the other, and at the time of one followed by another formula change
+    (sbmlsim-core#258, fixed in 0.58.0).
     """
     from tests.serve.events_toy import PROJECT as EVENTS
 
