@@ -27,6 +27,7 @@ from typing import Final
 import libsbml
 
 from sbmlsim.model.model_sbml import _flatten, _is_hierarchical, to_level3
+from sbmlsim.units import sbml_unit_kinds
 
 __all__ = [
     "DESCRIPTION_FILE",
@@ -167,7 +168,7 @@ def compile_sbml(sbml: str, *, base_path: Path | None = None) -> CompiledModel:
 
     prepared = prepare_sbml(sbml, base_path=base_path)
     try:
-        compiled = sbmlsim_core.compile_sbml(prepared)
+        compiled = sbmlsim_core.compile_sbml(sbml_unit_kinds(prepared))
     except sbmlsim_core.CompileError as err:
         raise WebAppError(f"sbmlsim-core cannot compile the model: {err}") from err
     description = json.dumps(

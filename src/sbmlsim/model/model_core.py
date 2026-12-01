@@ -61,7 +61,7 @@ from sbmlsim.model.model_sbml import (
 )
 from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.model.tolerances import AbsoluteTolerance, state_tolerances
-from sbmlsim.units import UnitRegistry
+from sbmlsim.units import UnitRegistry, sbml_unit_kinds
 
 if TYPE_CHECKING:
     from sbmlsim.simulator.plan import Assignment
@@ -352,7 +352,9 @@ def compiled_model(
             return loaded
         core = import_core()
         try:
-            compiled = core.compile_sbml(sbml, optimize=optimize, jacobian=jacobian)
+            compiled = core.compile_sbml(
+                sbml_unit_kinds(sbml), optimize=optimize, jacobian=jacobian
+            )
         except core.CompileError as err:
             raise UnsupportedModelError(
                 f"The engine 'core' cannot compile the model '{label}': {err}"

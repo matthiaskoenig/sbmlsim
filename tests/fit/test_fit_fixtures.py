@@ -15,6 +15,8 @@ code. The seeded fits and the analyses are `slow`.
 
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -143,6 +145,27 @@ def test_the_scale_of_a_field_is_the_one_of_its_own_key() -> None:
     assert [line.split(":")[0] for line in found] == ["analyses.fisher.cost"]
 
 
+def _with_rule(record: dict[str, Any], rule: str) -> dict[str, Any]:
+    """Get a copy of a record whose `FitSettings` carry a `count_weighting`."""
+    changed = json.loads(json.dumps(record))
+    for fit in changed["fits"]:
+        fit["settings"]["count_weighting"] = rule
+    changed["analyses"]["profile"]["result"]["fit_settings"]["count_weighting"] = rule
+    return changed
+
+
+def test_a_record_before_the_count_weighting_is_one_of_the_smallest_count() -> None:
+    """The record has no `count_weighting` (#786): it is the rule `smallest`."""
+    want = _committed("toy_decay")
+    assert "count_weighting" not in want["fits"][0]["settings"]
+    assert fit_fixtures.RECORDED_COUNT_WEIGHTING.value == "smallest"
+
+    assert fit_fixtures.compare(_with_rule(want, "smallest"), want) == []
+    found = fit_fixtures.compare(_with_rule(want, "row"), want)
+    assert found
+    assert all("count_weighting" in line for line in found)
+
+
 @pytest.mark.skipif(not GLIBC, reason="the bits of a request are the ones of glibc")
 def test_a_request_is_compared_by_its_bits() -> None:
     """A number of the request which moved by one unit in the last place is found."""
@@ -242,3 +265,34 @@ def test_the_underflow_exemption_compares_the_prior_rows_with_their_closed_form(
         scored,
         [],
     )
+
+
+#: a test which defines the units `two`, `deg` and `half_per_s` of a model in
+#: the registry of the package, which last for its process, and a case whose
+#: problem has the id `two`
+LEAKING = "tests/test_units.py::test_a_model_of_scaled_dimensionless_units_loads_and_simulates"
+TWO = "tests/fit/test_fit_fixtures.py::test_the_problem_of_a_case_is_the_record[two_models]"
+#: pytest in one process, the tests in the order they are given
+PYTEST = [sys.executable, "-m", "pytest", "-q", "-n", "0", "-p", "no:cacheprovider"]
+
+
+def test_a_unit_an_earlier_test_defined_is_no_unit_of_a_recorded_document() -> None:
+    """The document of a case is the record after a test which defined its id as a unit.
+
+    The units a model defines are units of the registry of the process; a
+    request of sbmlsim-core carries the ones it uses as units
+    (`sbmlsim.units.host_units`), not every one whose name is an identifier
+    of it, so a frozen record does not depend on the tests before it.
+    """
+    pytest.importorskip("sbmlsim_core")
+    root = Path(__file__).resolve().parents[2]
+    done = subprocess.run(
+        [*PYTEST, LEAKING, TWO],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-3000:]
+    assert "2 passed" in done.stdout
