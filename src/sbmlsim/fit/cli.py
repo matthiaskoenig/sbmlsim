@@ -586,9 +586,9 @@ def settings_of(definition: FitDefinition, records: FitRecords) -> FitSettings:
     The settings the fit ran with, stored in its record, describe the fit; the
     definition may have changed since. Without a record with settings they
     are the settings of the definition. A difference is logged as a warning,
-    except of the count weighting (`FitSettings.count_weighting`): a record
-    of sbmlsim 0.59 or earlier has none and is read with `smallest`, which
-    the problem warns of per mapping whose weight it changes.
+    except of the count weighting (`FitSettings.count_weighting`) of a record
+    of sbmlsim 0.59 or earlier, which names none and is read with `smallest`,
+    which the problem warns of per mapping whose weight it changes.
 
     Args:
         definition: the definition of the fit.
@@ -601,11 +601,16 @@ def settings_of(definition: FitDefinition, records: FitRecords) -> FitSettings:
     if opt_result is None or opt_result.settings is None:
         return definition.settings
     stored = opt_result.settings
-    # the count weighting is left out: a record of 0.59 or earlier reads as
+    # a record of 0.59 or earlier names no count weighting and reads as
     # `smallest`, which changes the weights only of the mappings whose count
     # differs per row, and the problem warns of each of them (see
-    # `FitMapping.count_weight_warning`), not of every record
-    compared = replace(stored, count_weighting=definition.settings.count_weighting)
+    # `FitMapping.count_weight_warning`), not of every record; a record which
+    # names one is compared as every other setting
+    compared = (
+        stored
+        if opt_result.count_weighting_recorded
+        else replace(stored, count_weighting=definition.settings.count_weighting)
+    )
     if compared != definition.settings:
         current = definition.settings.to_dict()
         differ = sorted(

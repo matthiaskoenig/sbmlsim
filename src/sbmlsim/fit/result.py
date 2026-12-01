@@ -1,12 +1,12 @@
 """Result of optimization."""
 
 import datetime
+import json
 import logging
 import re
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -188,23 +188,39 @@ def bound_warnings(
     return messages
 
 
-def _same_settings(
-    settings: FitSettings | None, reference: FitSettings | None, legacy: bool
-) -> bool:
-    """Whether the settings of runs of one fit agree, see `OptimizationResult.combine`.
+def stored_count_weighting(directory: Path, opid: str) -> CountWeightingType | None:
+    """Get the count weighting the stored repeats of a fit ran with.
+
+    A resumed fit runs its missing repeats with the rule of its stored ones,
+    so its result has one rule: a repeat of sbmlsim 0.59 or earlier has no
+    count weighting and ran with `smallest` (`FitSettings.from_dict`).
 
     Args:
-        settings: the settings of the runs.
-        reference: the settings of the combined result.
-        legacy: whether a run was stored without its count weighting (sbmlsim
-            0.59 or earlier), which is then not compared.
+        directory: the directory of the files of the repeats.
+        opid: the id of the fit, the files are `<opid>_run_<k>.json`.
 
     Returns:
-        Whether the runs can be combined.
+        The rule of the stored repeats, `None` without a stored repeat with
+        settings.
+
+    Raises:
+        ValueError: if the stored repeats ran with different rules.
     """
-    if legacy and settings is not None and reference is not None:
-        settings = replace(settings, count_weighting=reference.count_weighting)
-    return settings == reference
+    rules: set[CountWeightingType] = set()
+    for path in sorted(directory.glob(f"{opid}_run_*.json")):
+        settings = json.loads(path.read_text(encoding="utf-8")).get("settings")
+        if settings:
+            rules.add(
+                CountWeightingType(
+                    settings.get("count_weighting", CountWeightingType.SMALLEST.value)
+                )
+            )
+    if len(rules) > 1:
+        raise ValueError(
+            f"The stored repeats of '{opid}' in '{directory}' ran with the count "
+            f"weightings {sorted(rule.value for rule in rules)}."
+        )
+    return next(iter(rules), None)
 
 
 def _run_index(path: Path) -> int | None:
@@ -282,7 +298,7 @@ class OptimizationResult(ObjectJSONEncoder):
         self.opid = opid
         #: whether the settings name their count weighting; the stored settings
         #: of sbmlsim 0.59 and earlier do not and read as `smallest`, see
-        #: `FitSettings.from_dict` and `combine`; not stored
+        #: `FitSettings.from_dict` and `sbmlsim.fit.cli.settings_of`; not stored
         self.count_weighting_recorded: bool = not (
             isinstance(settings, dict) and "count_weighting" not in settings
         )
@@ -573,12 +589,6 @@ class OptimizationResult(ObjectJSONEncoder):
         parameters = opt_results[0].parameters
         pids = [p.pid for p in parameters]
         reference = opt_results[0]
-        # the runs of a fit started with sbmlsim 0.59 or earlier have no count
-        # weighting (read as `smallest`), so they are resumed with the count
-        # weighting of the runs which name one
-        recorded = [r for r in opt_results if r.count_weighting_recorded]
-        settings = recorded[0].settings if recorded else reference.settings
-        legacy = len(recorded) < len(opt_results)
 
         fits = []
         trajectories = []
@@ -590,7 +600,7 @@ class OptimizationResult(ObjectJSONEncoder):
                     f"{pids} != {[p.pid for p in opt_res.parameters]}."
                 )
             if (
-                not _same_settings(opt_res.settings, settings, legacy)
+                opt_res.settings != reference.settings
                 or opt_res.units != reference.units
             ):
                 raise ValueError(
@@ -621,26 +631,12 @@ class OptimizationResult(ObjectJSONEncoder):
                         copied[key] = np.asarray(values, dtype=float)[order].copy()
                 fits.append(copied)
             trajectories.extend(opt_res.trajectories)
-        if (
-            legacy
-            and recorded
-            and settings is not None
-            and settings.count_weighting is not CountWeightingType.SMALLEST
-        ):
-            logger.warning(
-                "The runs of '%s' of sbmlsim 0.59 or earlier, which weighted a "
-                "fit mapping whose count differs per row with its smallest count, "
-                "are combined with runs of count_weighting='%s'; the runs differ "
-                "for such a mapping.",
-                reference.sid,
-                settings.count_weighting.value,
-            )
         return OptimizationResult(
             parameters=parameters,
             fits=fits,
             trajectories=trajectories,
             opid=opt_results[0].opid,
-            settings=settings,
+            settings=opt_results[0].settings,
             units=opt_results[0].units,
             provenance=opt_results[0].provenance,
             prior_correlation=opt_results[0].prior_correlation,

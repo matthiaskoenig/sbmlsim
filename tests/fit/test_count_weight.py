@@ -43,7 +43,7 @@ from sbmlsim.fit.options import (
     WeightingPointsType,
 )
 from sbmlsim.fit.petab_v2 import PetabReader, from_petab, to_petab
-from sbmlsim.fit.result import OptimizationResult
+from sbmlsim.fit.result import OptimizationResult, stored_count_weighting
 from sbmlsim.model import AbstractModel
 from sbmlsim.report.document import Document
 from sbmlsim.report.render import HTMLRenderer
@@ -581,6 +581,23 @@ def test_old_records_do_not_warn_of_their_settings(
     ]
     assert "relative_tolerance" in warning
     assert "count_weighting" not in warning
+    # a record which names its count weighting is compared as every setting
+    caplog.clear()
+    recorded = FitRecords(
+        opt_result=_result(
+            replace(settings, count_weighting=CountWeightingType.SMALLEST)
+        )
+    )
+    with caplog.at_level(logging.WARNING):
+        assert settings_of(definition, recorded).count_weighting is (  # ty: ignore[invalid-argument-type]
+            CountWeightingType.SMALLEST
+        )
+    (warning,) = [
+        r.getMessage()
+        for r in caplog.records
+        if "differ from the settings" in r.getMessage()
+    ]
+    assert "count_weighting" in warning
     # the problem of the record warns of each mapping whose weight the rule changes
     caplog.clear()
     with caplog.at_level(logging.WARNING):
@@ -621,25 +638,31 @@ def _result(settings: FitSettings | dict[str, Any]) -> OptimizationResult:
     )
 
 
-def test_a_fit_of_0_59_is_resumed(caplog: pytest.LogCaptureFixture) -> None:
-    """The runs of 0.59 have no count weighting and combine with runs of 0.60."""
+def test_the_runs_of_a_fit_have_one_rule() -> None:
+    """The runs of 0.59 have no count weighting and are the ones of `smallest`."""
+    current = FitSettings(weighting_curves=(WeightingCurvesType.MAPPING,))
+    smallest = replace(current, count_weighting=CountWeightingType.SMALLEST)
+    stored = current.to_dict()
+    del stored["count_weighting"]
+    combined = OptimizationResult.combine([_result(stored), _result(smallest)])
+    assert combined.size == 2
+    assert combined.settings == smallest
+    with pytest.raises(ValueError, match="incompatible settings"):
+        OptimizationResult.combine([_result(stored), _result(current)])
+    with pytest.raises(ValueError, match="incompatible settings"):
+        OptimizationResult.combine([_result(smallest), _result(current)])
+
+
+def test_the_stored_count_weighting_of_the_repeats(tmp_path: Path) -> None:
+    assert stored_count_weighting(tmp_path, "f") is None
     current = FitSettings(weighting_curves=(WeightingCurvesType.MAPPING,))
     stored = current.to_dict()
     del stored["count_weighting"]
-    with caplog.at_level(logging.WARNING):
-        combined = OptimizationResult.combine([_result(stored), _result(current)])
-    assert combined.size == 2
-    assert combined.settings == current
-    assert any("of sbmlsim 0.59 or earlier" in r.getMessage() for r in caplog.records)
-    # the runs of one version must agree, the count weighting included
-    smallest = replace(current, count_weighting=CountWeightingType.SMALLEST)
-    with pytest.raises(ValueError, match="incompatible settings"):
-        OptimizationResult.combine([_result(smallest), _result(current)])
-    # and every other setting of a run of 0.59 is compared
-    other = replace(current, relative_tolerance=1e-8).to_dict()
-    del other["count_weighting"]
-    with pytest.raises(ValueError, match="incompatible settings"):
-        OptimizationResult.combine([_result(other), _result(current)])
+    _result(stored).to_json(tmp_path / "f_run_0.json")
+    assert stored_count_weighting(tmp_path, "f") is CountWeightingType.SMALLEST
+    _result(current).to_json(tmp_path / "f_run_1.json")
+    with pytest.raises(ValueError, match=r"\['row', 'smallest'\]"):
+        stored_count_weighting(tmp_path, "f")
 
 
 def test_an_extension_before_0_7_0_weights_the_smallest_count(tmp_path: Path) -> None:
