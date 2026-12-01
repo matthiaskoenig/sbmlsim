@@ -4,6 +4,7 @@ The fit, its profiles, its Fisher information, its report and its PEtab problem.
 """
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -18,7 +19,7 @@ import pytest
 from sbmlsim import run
 from sbmlsim.engine import import_core
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import RUN_IN_THE_ENGINE
+from sbmlsim.fit.options import RUN_IN_THE_ENGINE, CountWeightingType
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
 from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ProfileSpec
@@ -183,6 +184,51 @@ def test_fit_resume_runs_the_missing_repeats(
 
     assert calls == [[2]]
     _assert_same_fits(_result(out), _result(fit_out))
+
+
+def test_a_fit_of_0_59_resumes_with_the_smallest_count(
+    fit_out: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A resumed fit never mixes rules: the repeats of 0.59 ran with `smallest`.
+
+    The stored repeats of a fit of sbmlsim 0.59 name no count weighting, so the
+    missing repeat runs with `smallest` as well and the result has one rule,
+    whatever the data: the rule is taken from the stored repeats, and with a
+    count which differs per row the repeats of both rules would differ.
+    """
+    out = tmp_path / "out"
+    shutil.copytree(fit_out, out)
+    runs = out / "IV" / "runs"
+    (runs / "IV_run_2.json").unlink()
+    for path in runs.glob("IV_run_*.json"):
+        stored = _json(path)
+        del stored["settings"]["count_weighting"]
+        path.write_text(json.dumps(stored), encoding="utf-8")
+    rules: list[CountWeightingType] = []
+    initialize = OptimizationProblem.initialize
+
+    def recorded(
+        self: OptimizationProblem, settings: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        rules.append(settings.count_weighting)
+        return initialize(self, settings, *args, **kwargs)
+
+    monkeypatch.setattr(OptimizationProblem, "initialize", recorded)
+    with caplog.at_level(logging.WARNING):
+        run.execute("fit", FIT, out, workers=1, resume=True)
+
+    assert rules
+    assert set(rules) == {CountWeightingType.SMALLEST}
+    assert any(
+        "ran with count_weighting='smallest'" in r.getMessage() for r in caplog.records
+    )
+    assert _json(runs / "IV_run_2.json")["settings"]["count_weighting"] == "smallest"
+    result = _result(out)
+    assert result.settings is not None
+    assert result.settings.count_weighting is CountWeightingType.SMALLEST
 
 
 def test_a_fit_with_a_failing_repeat_completes_and_resumes(

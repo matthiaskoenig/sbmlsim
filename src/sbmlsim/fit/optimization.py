@@ -52,6 +52,7 @@ from sbmlsim.fit.objects import (
     describe_array,
 )
 from sbmlsim.fit.options import (
+    CountWeightingType,
     DataAtChangeType,
     FitSettings,
     LossFunctionType,
@@ -429,6 +430,44 @@ def _engine_refused(opid: str, engine: Engine) -> str:
         f"verify a simulation with another engine with the runs of `Simulator`, "
         f"e.g. `Simulator(engine='{engine.value}')`."
     )
+
+
+def _row_count_weights(
+    counts: np.ndarray | None, mapping_id: str, mapping: FitMapping
+) -> np.ndarray:
+    """Get the count of every data point of a mapping as its weight.
+
+    The weight of a mapping whose count differs per row under
+    `CountWeightingType.ROW`: a data point which is the mean of `n` subjects
+    has the variance `sigma^2 / n`, so `n` is its weight.
+
+    Args:
+        counts: the counts of the data points, after the points without a
+            value were removed.
+        mapping_id: the id of the mapping, `<experiment>.<mapping>`.
+        mapping: the mapping.
+
+    Returns:
+        The counts as weights, a copy.
+
+    Raises:
+        ValueError: if a data point has no positive count.
+    """
+    if counts is None:
+        raise ValueError(f"{mapping_id}: the data has no count of its rows.")
+    weights = np.asarray(counts, dtype=float).copy()
+    invalid = ~(np.isfinite(weights) & (weights > 0))
+    if np.any(invalid):
+        raise ValueError(
+            f"{mapping_id}: the count '{mapping.reference.count_source}' weights "
+            f"every data point of {mapping} with the count of its row "
+            f"(count_weighting='row'), but the data points "
+            f"{np.flatnonzero(invalid).tolist()} have the counts "
+            f"{weights[invalid].tolist()}, which are no positive numbers. Give "
+            f"them a count, give the mapping a 'weight' or weight the mapping "
+            f"with its smallest count (count_weighting='smallest')."
+        )
+    return weights
 
 
 def _sd_of_se(
@@ -828,6 +867,19 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.weights: list[Any] = []
         self.weights_points: list[Any] = []  # weights for data points based on errors
         self.weights_curves: list[Any] = []  # user defined weights per mapping/curve
+        #: the count of every data point as its weight, for a mapping whose
+        #: count differs per row and weights it under the weighting
+        #: `WeightingCurvesType.MAPPING` with `CountWeightingType.ROW`, `None`
+        #: for every other mapping, whose curve weight has its count; the
+        #: weight of a point is `weights_curves * weights_points * weights_counts`,
+        #: see `point_weights`
+        self.weights_counts: list[np.ndarray | None] = []
+        #: whether the weight of every mapping in the weighted least squares
+        #: under the weighting `WeightingCurvesType.MAPPING` is a count which
+        #: differs per row, weighted as `FitSettings.count_weighting` says:
+        #: in its points with a value for `row` (`weights_counts`), in all its
+        #: rows for `smallest`, see `FitMapping.count_differs`
+        self.counts_differ: list[bool] = []
 
         self.models: list[Any] = []
         #: the simulation of every mapping with the changes of its model, see
@@ -983,6 +1035,35 @@ class OptimizationProblem(ObjectJSONEncoder):
         """Weighting of the data points, see `FitSettings`."""
         return self.settings_initialized.weighting_points
 
+    def point_weights(self, k: int) -> np.ndarray:
+        """Get the weight of every data point of a mapping without the curve weight.
+
+        The weight of a point is the curve weight (`weights_curves`) times this
+        weight: the weight of its error (`weights_points`) and, for a mapping
+        weighted by the counts of its rows (`weights_counts`), the count of its
+        row. The document of the problem carries it as `weights.points`.
+
+        Args:
+            k: index of the fit mapping.
+
+        Returns:
+            The weights of the points, `weights_points` itself for a mapping
+            without weights of its rows.
+        """
+        points = self.weights_points[k]
+        counts = self.weights_counts[k]
+        return points if counts is None else points * counts
+
+    @property
+    def count_weighted_mappings(self) -> list[int]:
+        """The indices of the mappings weighted by the counts of their rows.
+
+        The mappings whose count differs per row and weights them under
+        `WeightingCurvesType.MAPPING` with `CountWeightingType.ROW`, see
+        `weights_counts`.
+        """
+        return [k for k, counts in enumerate(self.weights_counts) if counts is not None]
+
     def __repr__(self) -> str:
         """Get representation."""
         return f"<OptimizationProblem: {self.opid}>"
@@ -1063,6 +1144,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             "weights",
             "weights_points",
             "weights_curves",
+            "weights_counts",
         ]:
             all_info.append(f"\t{key}: {getattr(self, key)!s}")
 
@@ -1550,25 +1632,67 @@ class OptimizationProblem(ObjectJSONEncoder):
 
                 # curve weight
                 weight_curve: float = 1.0
+                # the count of every row as its weight, see `weights_counts`
+                weight_counts: np.ndarray | None = None
+                count_differs = False
                 if WeightingCurvesType.MAPPING in self.weighting_curves:
                     if weight_curve_user is None:
                         raise ValueError(
                             f"{sid}.{mapping_id}: weight of mapping is required."
                         )
-                    weight_curve = weight_curve * weight_curve_user
-                    if mapping_collection.use_mapping_weights:
-                        # the weight of a mapping without one is its count
-                        warning = mapping.count_weight_warning()
-                        if warning is not None:
-                            logger.warning("%s: %s", f"{sid}.{mapping_id}", warning)
+                    # the weight of a mapping without one is its count, which
+                    # may differ per row; only the weighted least squares reads
+                    # the weights, a likelihood or a posterior is the one of
+                    # sbmlsim 0.59
+                    reads_count = (
+                        self.objective is ObjectiveType.LEAST_SQUARES
+                        and mapping_collection.use_mapping_weights
+                        and mapping.count_differs
+                    )
+                    if reads_count and (
+                        self.settings_initialized.count_weighting
+                        is CountWeightingType.ROW
+                    ):
+                        # the counts of the points with a value, after the
+                        # filter: counts which differ only in rows without a
+                        # value are the count of the curve, as a count of
+                        # every row is
+                        fitted = (
+                            np.unique(np.asarray(y_counts, dtype=float))
+                            if y_counts is not None
+                            else np.empty(0)
+                        )
+                        if (
+                            len(fitted) == 1
+                            and np.isfinite(fitted[0])
+                            and fitted[0] > 0
+                        ):
+                            weight_curve = weight_curve * float(fitted[0])
+                        else:
+                            count_differs = True
+                            weight_counts = _row_count_weights(
+                                y_counts, f"{sid}.{mapping_id}", mapping
+                            )
+                    else:
+                        weight_curve = weight_curve * weight_curve_user
+                        if reads_count:
+                            count_differs = True
+                            logger.warning(
+                                "%s: %s",
+                                f"{sid}.{mapping_id}",
+                                mapping.count_weight_warning(),
+                            )
                 if WeightingCurvesType.POINTS in self.weighting_curves:
                     weight_curve = weight_curve / len(y_ref)
                 # if WeightingCurvesType.MEAN in self.weighting_curves:
                 #     weight_curve = weight_curve_user / np.mean(y_ref)
 
                 # total weight (apply local weighting & user defined weighting)
-                # w{k} * w{k,i}
+                # w{k} * w{k,i}, times the count of every row for a mapping
+                # weighted by them
                 weight = weight_curve * weight_points
+                if weight_counts is not None:
+                    weight = weight * weight_counts
                 if np.any(weight < 0):
                     raise ValueError("Negative weights encountered.")
 
@@ -1623,6 +1747,8 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self.weights.append(weight)
                 self.weights_points.append(weight_points)
                 self.weights_curves.append(weight_curve)
+                self.weights_counts.append(weight_counts)
+                self.counts_differ.append(count_differs)
 
                 logger.debug(
                     "%s.%s: weight_curve=%s, weight_points=%s",

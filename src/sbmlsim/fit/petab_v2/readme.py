@@ -258,6 +258,7 @@ def problem_readme(
                 ("loss function", _code(_word(settings.loss_function))),
                 ("weighting of the curves", _code(_word(settings.weighting_curves))),
                 ("weighting of the points", _code(_word(settings.weighting_points))),
+                ("weight of a count per row", _code(_word(settings.count_weighting))),
                 ("data at a change", _code(_word(settings.data_at_change))),
                 ("parameter scale", _code(_word(settings.parameter_scale))),
                 (

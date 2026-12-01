@@ -54,6 +54,7 @@ when this module is imported.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import math
@@ -1041,6 +1042,7 @@ def _run_repeats(
     fixed_fits, fixed = _fixed(spec, definition)
     if spec.record_adopted:
         arguments[FIXED_FITS] = fixed_fits
+    definition = _with_stored_count_weighting(definition, opid, ctx, indices)
     runs = run_fit(
         definition,
         opid=opid,
@@ -1066,6 +1068,40 @@ def _run_repeats(
             f"'{opid}': the repeats {lost} were lost, see the log; the run with "
             "--resume, or the unit again, runs them again and keeps the others."
         )
+
+
+def _with_stored_count_weighting(
+    definition: FitDefinition, opid: str, ctx: RunContext, indices: list[int]
+) -> FitDefinition:
+    """Get the definition a resumed fit runs its missing repeats with.
+
+    A fit never mixes rules: the missing repeats of a fit run with the count
+    weighting of its stored repeats (`sbmlsim.fit.result.stored_count_weighting`),
+    e.g. `smallest` for a fit started with sbmlsim 0.59, which is logged.
+
+    Raises:
+        ConfigurationError: if the stored repeats ran with different rules.
+    """
+    from sbmlsim.fit.result import stored_count_weighting
+
+    try:
+        stored = stored_count_weighting(_runs_dir(ctx, opid), opid)
+    except ValueError as err:
+        raise ConfigurationError(str(err)) from err
+    if stored is None or stored is definition.settings.count_weighting:
+        return definition
+    logger.warning(
+        "'%s': the stored repeats ran with count_weighting='%s', the repeats %s "
+        "run with it as well instead of '%s', so the fit has one rule.",
+        opid,
+        stored.value,
+        indices,
+        definition.settings.count_weighting.value,
+    )
+    return dataclasses.replace(
+        definition,
+        settings=dataclasses.replace(definition.settings, count_weighting=stored),
+    )
 
 
 def _compute_fit_unit(spec: FitSpec, index: int, ctx: RunContext) -> None:

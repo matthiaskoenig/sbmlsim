@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from sbmlsim.fit.objects import NoiseModel, ObservableModel
-from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.options import FitSettings, ParameterScaleType
 from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulator.plans import jsonable, with_host_units
 
@@ -214,7 +214,7 @@ def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
     document: dict[str, Any] = {
         "contract": CONTRACT,
         "id": problem.opid,
-        "settings": jsonable(problem.settings_initialized.to_dict()),
+        "settings": document_settings(problem.settings_initialized),
         "models": ids,
         "parameters": [
             _parameter(problem, k, SCALES[scales[k]], units[parameter.pid])
@@ -379,6 +379,28 @@ def _y_id(problem: OptimizationProblem, k: int, group: int) -> str:
     return y if custom is None else custom.id
 
 
+def document_settings(settings: FitSettings) -> dict[str, Any]:
+    """Get the settings of the document, `FitSettings.to_dict()` as sbmlsim-core reads them.
+
+    The settings of the contract are the ones of the residuals, the weights,
+    the loss, the integrator and the objective. `count_weighting` is none of
+    them: it is resolved into the weight of every point of a mapping
+    (`weights.points`, the count of its row for a mapping weighted by the
+    counts of its rows, `OptimizationProblem.point_weights`), so the document
+    carries the rule in the weights and not as a setting, which the reader of
+    sbmlsim-core, which refuses an unknown field, does not know.
+
+    Args:
+        settings: the settings of the problem.
+
+    Returns:
+        The settings as JSON values.
+    """
+    values = settings.to_dict()
+    values.pop("count_weighting")
+    return jsonable(values)
+
+
 def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]:
     """Get a fit mapping of the document with its resolved data."""
     kind = problem.observation_kinds[k]
@@ -414,7 +436,7 @@ def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]
         "data": _data(problem, k),
         "dimension_values": _numbers(problem._dimension_values[k]),
         "weights": {
-            "points": _numbers(problem.weights_points[k]),
+            "points": _numbers(problem.point_weights(k)),
             "curve": jsonable(float(problem.weights_curves[k])),
         },
         "noise": _noise(problem, k),

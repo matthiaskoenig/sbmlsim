@@ -216,6 +216,7 @@ def settings_table(settings: FitSettings) -> Table:
         ("loss function", settings.loss_function.name),
         ("weighting curves", weighting_curves),
         ("weighting points", settings.weighting_points.name),
+        ("count weighting", settings.count_weighting.value),
         ("relative tolerance", f"{settings.relative_tolerance:.1e}"),
         ("absolute tolerance", str(AbsoluteTolerance.of(settings.absolute_tolerance))),
         ("variable step size", str(settings.variable_step_size)),

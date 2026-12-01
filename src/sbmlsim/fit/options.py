@@ -196,6 +196,9 @@ class WeightingCurvesType(Enum):
 
         w_{k} = wu_{k}
 
+    A mapping whose count differs per row weights every point with the count
+    of its row instead, `w_{k,i} = n_{k,i}`, see `CountWeightingType`.
+
     `points` : weighting with the number of data points. Often time courses
     contain different number of data points. The residuals should contribute
     equally per data point::
@@ -291,6 +294,42 @@ class WeightingPointsType(Enum):
 
     NO_WEIGHTING = 1
     ERROR_WEIGHTING = 2
+
+
+class CountWeightingType(StrEnum):
+    """The weight of the data of a fit mapping whose count differs per row.
+
+    The weighting of the curves `WeightingCurvesType.MAPPING` weights a fit
+    mapping without a `weight` of its own (in a collection which uses the
+    weights of its mappings) with the number of subjects of its data, the
+    count. A count column gives every row its own count, e.g. the number of
+    subjects of every time point of a study which lost subjects or of every
+    flow rate of a machine perfusion. A count which is the same in every row
+    is the weight of the curve whatever the setting. Only the weighted least
+    squares (`ObjectiveType.LEAST_SQUARES`) reads the weights; a likelihood or
+    a posterior is the same with either rule.
+
+    `row` (default) : every data point is weighted with the count of its own
+    row, `w_{i,k} = n_{i,k}`, in place of one weight `n_k` of the curve; the
+    counts are the ones of the data points with a value, so counts which
+    differ only in rows without a value are one count of the curve. A
+    data point which is the mean of `n` subjects has the variance `sigma^2 / n`
+    of the variance `sigma^2` of a subject, so `n` is its weight in least
+    squares, as for every point of a curve of one count. A row of the data
+    without a positive count raises when the problem is initialized.
+
+    `smallest` : the weight of the curve is the smallest count of its rows,
+    the rule of sbmlsim 0.59 and earlier, which the stored settings of a fit
+    without this setting are read with (`FitSettings.from_dict`), so a report
+    of such a fit reproduces it; it is warned of where it weights a mapping.
+
+    The count of every row stays the count of its point (the conversion of a
+    standard error into a standard deviation, the report and the document of
+    the problem) with either rule.
+    """
+
+    ROW = "row"
+    SMALLEST = "smallest"
 
 
 class DataAtChangeType(StrEnum):
@@ -403,6 +442,11 @@ class FitSettings:
             default), the negative log-likelihood of the noise models or the
             negative log posterior, see `ObjectiveType`; a string is
             converted.
+        count_weighting: the weight of the data of a fit mapping whose count
+            differs per row under the weighting `WeightingCurvesType.MAPPING`,
+            the count of every row (the default) or the smallest count as the
+            weight of the curve, see `CountWeightingType`; a string is
+            converted.
     """
 
     residual: ResidualType = ResidualType.ABSOLUTE
@@ -418,13 +462,15 @@ class FitSettings:
     initial_time_step: float = 0.0
     data_at_change: DataAtChangeType = DataAtChangeType.BEFORE
     objective: ObjectiveType = ObjectiveType.LEAST_SQUARES
+    count_weighting: CountWeightingType = CountWeightingType.ROW
 
     def __post_init__(self) -> None:
         """Normalize the weighting, the absolute tolerance, the data at a change and the objective.
 
         Raises:
             ValueError: if `data_at_change` is neither `before` nor `after`,
-                or the objective is no `ObjectiveType`.
+                the objective is no `ObjectiveType` or the count weighting no
+                `CountWeightingType`.
         """
         try:
             objective = ObjectiveType(self.objective)
@@ -449,6 +495,15 @@ class FitSettings:
                 f"'{self.data_at_change}' is given."
             ) from None
         object.__setattr__(self, "data_at_change", data_at_change)
+        try:
+            count_weighting = CountWeightingType(self.count_weighting)
+        except ValueError:
+            raise ValueError(
+                f"'count_weighting' is one of "
+                f"{[member.value for member in CountWeightingType]}, but "
+                f"'{self.count_weighting}' is given."
+            ) from None
+        object.__setattr__(self, "count_weighting", count_weighting)
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to a dictionary of JSON serializable values."""
@@ -466,6 +521,7 @@ class FitSettings:
             "initial_time_step": self.initial_time_step,
             "data_at_change": self.data_at_change.value,
             "objective": self.objective.value,
+            "count_weighting": self.count_weighting.value,
         }
 
     @staticmethod
@@ -499,6 +555,9 @@ class FitSettings:
             # with the state after it
             data_at_change=d.get("data_at_change", DataAtChangeType.AFTER.value),
             objective=d.get("objective", ObjectiveType.LEAST_SQUARES.value),
+            # stored settings of 0.59 and earlier weighted a mapping whose
+            # count differs per row with its smallest count
+            count_weighting=d.get("count_weighting", CountWeightingType.SMALLEST.value),
         )
 
     def __str__(self) -> str:

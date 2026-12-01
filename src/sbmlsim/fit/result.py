@@ -1,6 +1,7 @@
 """Result of optimization."""
 
 import datetime
+import json
 import logging
 import re
 import uuid
@@ -16,7 +17,12 @@ from scipy.optimize import OptimizeResult
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.console import console
 from sbmlsim.fit.objects import FitParameter, describe_array
-from sbmlsim.fit.options import FitSettings, ParameterScaleType, run_place
+from sbmlsim.fit.options import (
+    CountWeightingType,
+    FitSettings,
+    ParameterScaleType,
+    run_place,
+)
 from sbmlsim.fit.parameters import ParameterSet, ParameterSets
 from sbmlsim.fit.provenance import FitProvenance
 from sbmlsim.serialization import ObjectJSONEncoder, from_json, to_json
@@ -182,6 +188,41 @@ def bound_warnings(
     return messages
 
 
+def stored_count_weighting(directory: Path, opid: str) -> CountWeightingType | None:
+    """Get the count weighting the stored repeats of a fit ran with.
+
+    A resumed fit runs its missing repeats with the rule of its stored ones,
+    so its result has one rule: a repeat of sbmlsim 0.59 or earlier has no
+    count weighting and ran with `smallest` (`FitSettings.from_dict`).
+
+    Args:
+        directory: the directory of the files of the repeats.
+        opid: the id of the fit, the files are `<opid>_run_<k>.json`.
+
+    Returns:
+        The rule of the stored repeats, `None` without a stored repeat with
+        settings.
+
+    Raises:
+        ValueError: if the stored repeats ran with different rules.
+    """
+    rules: set[CountWeightingType] = set()
+    for path in sorted(directory.glob(f"{opid}_run_*.json")):
+        settings = json.loads(path.read_text(encoding="utf-8")).get("settings")
+        if settings:
+            rules.add(
+                CountWeightingType(
+                    settings.get("count_weighting", CountWeightingType.SMALLEST.value)
+                )
+            )
+    if len(rules) > 1:
+        raise ValueError(
+            f"The stored repeats of '{opid}' in '{directory}' ran with the count "
+            f"weightings {sorted(rule.value for rule in rules)}."
+        )
+    return next(iter(rules), None)
+
+
 def _run_index(path: Path) -> int | None:
     """Get the index of a run from its file, the integer after the last `_`."""
     _, sep, index = path.stem.rpartition("_")
@@ -255,6 +296,12 @@ class OptimizationResult(ObjectJSONEncoder):
         """
         super().__init__()
         self.opid = opid
+        #: whether the settings name their count weighting; the stored settings
+        #: of sbmlsim 0.59 and earlier do not and read as `smallest`, see
+        #: `FitSettings.from_dict` and `sbmlsim.fit.cli.settings_of`; not stored
+        self.count_weighting_recorded: bool = not (
+            isinstance(settings, dict) and "count_weighting" not in settings
+        )
         if isinstance(settings, dict):
             settings = FitSettings.from_dict(settings)
         self.settings: FitSettings | None = settings
