@@ -31,7 +31,7 @@ retired (`sbmlsim.credibility.verification.RETIRED_CHECKS`), and the settings
 `cross_simulator`, `engines` and `compile_timeout` of `BatterySettings`, the
 field `cross_simulator` of `BatteryCase`, the option `cross_simulator` of
 `run_battery` and the id in `BatteryHook.order` are deprecated, accepted with
-a `DeprecationWarning` and ignored.
+a `FutureWarning` and ignored.
 
 A domain adds its simulations and checks with a `BatteryHook`, which the
 project registers (`sbmlsim.project.CredibilitySettings.battery`): what it
@@ -86,6 +86,7 @@ from sbmlsim.credibility.verification import (
     check_of,
     retired_option,
 )
+from sbmlsim.engine import DEPRECATION
 
 if TYPE_CHECKING:
     import libsbml
@@ -1186,7 +1187,7 @@ def _ordered(
                 f"checks {retired}, which are left out; naming them is deprecated "
                 f"and goes in the next release: "
                 + "; ".join(f"{c}: {RETIRED_CHECKS[c]}" for c in retired),
-                DeprecationWarning,
+                DEPRECATION,
                 stacklevel=3,
             )
             order = [check for check in order if check not in RETIRED_CHECKS]

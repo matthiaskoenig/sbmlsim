@@ -55,6 +55,7 @@ import numpy as np
 import pandas as pd
 
 from sbmlsim.credibility.factors import FACTORS
+from sbmlsim.engine import DEPRECATION
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 if TYPE_CHECKING:
@@ -192,7 +193,7 @@ def retired_option(name: str, where: str, stacklevel: int = 3) -> None:
         f"The option '{name}' of {where} is deprecated and ignored, it goes in "
         f"the next release: the check cross_simulator of the battery is "
         f"{RETIRED_CHECKS['cross_simulator']}.",
-        DeprecationWarning,
+        DEPRECATION,
         stacklevel=stacklevel,
     )
 

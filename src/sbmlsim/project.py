@@ -52,7 +52,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, override
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol, Self, override
 
 from pydantic import (
     BaseModel,
@@ -443,8 +443,8 @@ class SimulatorSettings(BaseModel):
         relative_tolerance: the relative tolerance of the integrator; `None`
             for the default of `Simulator`.
         jit_optimization: deprecated and ignored, an optimization level of
-            the compilation of the model, see `sbmlsim.engine.check_jit_optimization`; read as
-            `None`.
+            the compilation of the model, see `sbmlsim.engine.check_jit_optimization`;
+            read as `None`.
         integrator: the other settings of the integrator, see
             `sbmlsim.simulator.Simulator`, e.g. `{"maximum_num_steps": 10000}`.
     """
@@ -1377,7 +1377,7 @@ class Project(BaseModel):
         return _named("model variant", self.variants, variant)
 
     def load_model(self, variant: str | None = None) -> SBMLModel:
-        """Load a variant of the model in the engine core with the settings of the project.
+        """Load a variant of the model with the settings of the project.
 
         The model gets the settings of the integrator of the simulator of the
         project (`SimulatorSettings.integrator_settings`), as the experiments
@@ -1402,6 +1402,22 @@ class Project(BaseModel):
         model = load_model(self.variant_path(variant))
         model.set_integrator_settings(**self.simulator.integrator_settings())
         return model
+
+    def load_roadrunner(self, *args: Any, **kwargs: Any) -> NoReturn:
+        """Load a variant in roadrunner, removed: use `load_model`.
+
+        Kept for one release, so a caller learns the migration.
+
+        Raises:
+            AttributeError: always, naming `load_model` and sbmlsim-compare.
+        """
+        from sbmlsim.engine import COMPARE
+
+        raise AttributeError(
+            "`Project.load_roadrunner` was removed in sbmlsim 0.61.0: sbmlsim "
+            "simulates with the engine core only, load a variant with "
+            f"`Project.load_model(variant)`; roadrunner moved to {COMPARE}."
+        )
 
     def panels_of(self, variant: str | None = None) -> dict[str, Panel]:
         """Get the interactive panels of a variant of the model.

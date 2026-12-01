@@ -281,21 +281,21 @@ def test_the_settings_of_the_retired_check_are_ignored(tmp_path: Path) -> None:
                 battery_settings={**STEADY_SETTINGS, **settings}
             )
         )
-        with pytest.warns(DeprecationWarning, match="is deprecated and ignored"):
+        with pytest.warns(FutureWarning, match="is deprecated and ignored"):
             assert _battery(retired).to_dict() == expected
     with pytest.warns(
-        DeprecationWarning, match="'cross_simulator' of run_battery"
+        FutureWarning, match="'cross_simulator' of run_battery"
     ) as caught:
         battery = run_battery(_project(tmp_path), rebuild=False, cross_simulator=True)
     assert {Path(w.filename) for w in caught} == {Path(__file__)}
     assert battery.to_dict() == expected
-    with pytest.warns(DeprecationWarning, match="BatterySettings") as caught:
+    with pytest.warns(FutureWarning, match="BatterySettings") as caught:
         settings = BatterySettings(engines=("amici",), compile_timeout=1.0)
     # the warnings name the caller and not the generated `__init__`
     assert {Path(w.filename) for w in caught} == {Path(__file__)}
     assert "engines" not in {f.name for f in dataclasses.fields(settings)}
     assert settings == BatterySettings()
-    with pytest.warns(DeprecationWarning, match="BatteryCase") as caught:
+    with pytest.warns(FutureWarning, match="BatteryCase") as caught:
         case = BatteryCase(name="dose", changes={}, cross_simulator=False)
     assert {Path(w.filename) for w in caught} == {Path(__file__)}
     assert "cross_simulator" not in {f.name for f in dataclasses.fields(case)}
@@ -317,9 +317,7 @@ class _RetiredOrder(BatteryHook):
 
 def test_an_order_which_names_the_retired_check(tmp_path: Path) -> None:
     """The retired check of the order of a hook is left out with a warning."""
-    with pytest.warns(
-        DeprecationWarning, match="retired checks \\['cross_simulator'\\]"
-    ):
+    with pytest.warns(FutureWarning, match="retired checks \\['cross_simulator'\\]"):
         battery = _battery(_project(tmp_path), hook=_RetiredOrder())
     assert [r.check for r in battery.results] == list(BATTERY_CHECKS)
 

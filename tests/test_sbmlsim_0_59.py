@@ -28,7 +28,7 @@ def test_the_settings_of_a_project_of_0_59_load_with_a_warning() -> None:
         (STORED / "simulator_settings.json").read_text(encoding="utf-8")
     )
     assert stored["engine"] == "core" and stored["jit_optimization"] == "O0"
-    with pytest.warns(DeprecationWarning) as caught:
+    with pytest.warns(FutureWarning) as caught:
         settings = SimulatorSettings.model_validate(stored)
     messages = [str(w.message) for w in caught]
     assert any("`engine`" in m for m in messages)

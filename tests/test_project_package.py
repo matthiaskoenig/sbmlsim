@@ -267,7 +267,8 @@ def test_load_model_in_the_engine_core_with_the_settings_of_the_project() -> Non
     with pytest.raises(KeyError):
         PROJECT.load_model("nothing")
     # `load_roadrunner` was removed with roadrunner, `load_model` replaces it
-    assert not hasattr(PROJECT, "load_roadrunner")
+    with pytest.raises(AttributeError, match=r"Project.load_model\(variant\)"):
+        PROJECT.load_roadrunner()
 
 
 # ----------------------------------------------------------------------------
@@ -630,7 +631,7 @@ def test_the_fits_are_the_definitions_of_the_project() -> None:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
     assert PROJECT.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
-    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+    with pytest.warns(FutureWarning, match="jit_optimization"):
         project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O0"))
     assert project.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
 
@@ -640,10 +641,10 @@ def test_the_level_of_a_fit_definition_is_deprecated() -> None:
 
     definition = FIT_DEFINITIONS["DECAY"]
     assert definition.jit_optimization is None
-    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+    with pytest.warns(FutureWarning, match="jit_optimization"):
         leveled = dataclasses.replace(definition, jit_optimization="O3")
     assert leveled.jit_optimization is None
-    with pytest.warns(DeprecationWarning, match="engine"):
+    with pytest.warns(FutureWarning, match="engine"):
         core = dataclasses.replace(definition, engine="core")
     assert core.engine is None
     with pytest.raises(ValueError, match="sbmlsim-compare"):

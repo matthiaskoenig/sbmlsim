@@ -1,6 +1,11 @@
 """Package for simulator."""
 
-from sbmlsim.engine import UnsupportedModelError, import_core
+from sbmlsim.engine import (
+    UnsupportedModelError,
+    import_amici,  # noqa: F401, removed, raises with its migration
+    import_copasi,  # noqa: F401, removed, raises with its migration
+    import_core,
+)
 from sbmlsim.model.model_sbml import IntegratorSettings
 
 from .simulator import ScanError, Simulator
@@ -15,7 +20,7 @@ __all__ = [
 
 
 def __getattr__(name: str) -> object:
-    """Get a deprecated name of the package with a `DeprecationWarning`.
+    """Get a deprecated name of the package with a `FutureWarning`.
 
     `Engine`, `DEFAULT_ENGINE` and `resolve_engine` are the deprecated names
     of `sbmlsim.engine`.

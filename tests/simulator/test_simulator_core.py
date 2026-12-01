@@ -1482,7 +1482,7 @@ def test_a_formula_of_a_reaction_folds() -> None:
 
 def test_the_engine_of_a_simulator_is_deprecated() -> None:
     """The engine core is accepted with a warning, another engine raises."""
-    with pytest.warns(DeprecationWarning, match="engine"):
+    with pytest.warns(FutureWarning, match="engine"):
         assert Simulator(engine="core").engine == "core"
     for engine in ("roadrunner", "copasi", "amici"):
         with pytest.raises(ValueError, match="sbmlsim-compare"):

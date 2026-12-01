@@ -235,7 +235,7 @@ def test_a_name_of_the_stable_api_imports(path: str) -> None:
     import warnings
 
     with warnings.catch_warnings():
-        warnings.simplefilter("error", DeprecationWarning)
+        warnings.simplefilter("error", FutureWarning)
         resolve(path)
 
 

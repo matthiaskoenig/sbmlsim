@@ -7,15 +7,28 @@ sbmlsim in 0.61.0 for sbmlsim-compare (`COMPARE`), which compares the engine
 core with them.
 
 An argument or a setting `engine` is deprecated: the name of the engine core,
-`"core"`, is accepted with a `DeprecationWarning` and ignored, any other name
-raises a `ValueError` naming sbmlsim-compare (`check_engine`), and so is the
-setting `jit_optimization` of roadrunner (`check_jit_optimization`) and the
-environment variable `SBMLSIM_JIT_OPTIMIZATION`, which is reported once and
-ignored (`check_jit_variable`). The names `Engine`, `DEFAULT_ENGINE`,
-`resolve_engine` and `JitOptimization` of this module, `sbmlsim.simulator` and
-`sbmlsim.model` are deprecated as well (`deprecated_name`): `Engine` has the
-member `CORE` only, and a member of another engine, `Engine.ROADRUNNER`, or
+`"core"`, is accepted with a warning and ignored, and any other name raises a
+`ValueError` naming sbmlsim-compare (`check_engine`). The setting
+`jit_optimization` of roadrunner is accepted with a warning and ignored
+whatever its level (`check_jit_optimization`), and the environment variable
+`SBMLSIM_JIT_OPTIMIZATION` is reported once and ignored
+(`check_jit_variable`). The names `Engine`, `DEFAULT_ENGINE`, `resolve_engine`
+and `JitOptimization` of this module, `sbmlsim.simulator` and `sbmlsim.model`
+are deprecated as well (`deprecated_name`): `Engine` has the member `CORE`
+only, and a member of another engine, `Engine.ROADRUNNER`, or
 `Engine("copasi")` raises naming sbmlsim-compare.
+
+Every deprecation of the removal (an argument, a setting of a stored
+configuration, a field of a spec, an option of the battery, a name) warns with
+a `FutureWarning` (`DEPRECATION`), the category python shows by default
+wherever the warning is attributed, so a setting a project module or a stored
+file carries is seen outside of pytest as well; a `DeprecationWarning` is
+shown only when it is attributed to `__main__`. The environment variable, which
+no code names, is logged once instead. The functions `import_copasi`,
+`import_amici` and `check_roadrunner` of the engines which left are kept for one
+release and raise an `ImportError` with the migration when they are called, the
+error their callers handled when an engine was not installed
+(`sbmlsim.project.Project.load_roadrunner` raises with its migration alike).
 """
 
 from __future__ import annotations
@@ -28,7 +41,7 @@ import threading
 import warnings
 from enum import EnumType, StrEnum
 from types import ModuleType
-from typing import Any, Final
+from typing import Any, Final, NoReturn
 
 #: the name of the engine of sbmlsim, sbmlsim-core
 CORE: Final[str] = "core"
@@ -49,6 +62,11 @@ JIT_OPTIMIZATION_VARIABLE: Final[str] = "SBMLSIM_JIT_OPTIMIZATION"
 
 #: the engines which left sbmlsim, the members `Engine` had for them
 REMOVED_ENGINES: Final[tuple[str, ...]] = ("roadrunner", "copasi", "amici")
+
+#: the category of the warning of every deprecation of the removal of the
+#: engines, shown by default wherever it is attributed, see the module
+DEPRECATION: Final[type[Warning]] = FutureWarning
+
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +150,7 @@ _DEPRECATED: Final[dict[str, Any]] = {
 
 
 def deprecated_name(module: str, name: str, *, stacklevel: int = 2) -> Any:
-    """Get a deprecated name of a module with a `DeprecationWarning`.
+    """Get a deprecated name of a module with a `FutureWarning`.
 
     The module `__getattr__` of this module, `sbmlsim.simulator` and
     `sbmlsim.model` call it, so the warning names the code which reads the
@@ -152,14 +170,14 @@ def deprecated_name(module: str, name: str, *, stacklevel: int = 2) -> Any:
         f"`{module}.{name}` is deprecated and goes in the next release: sbmlsim "
         f"simulates with the engine core (sbmlsim-core) only, the other engines "
         f"moved to {COMPARE}.",
-        DeprecationWarning,
+        DEPRECATION,
         stacklevel=stacklevel + 1,
     )
     return _DEPRECATED[name]
 
 
 def __getattr__(name: str) -> Any:
-    """Get a deprecated name of the module with a `DeprecationWarning`.
+    """Get a deprecated name of the module with a `FutureWarning`.
 
     Raises:
         AttributeError: for a name which the module does not have.
@@ -177,7 +195,7 @@ def check_engine(engine: object, where: str, *, stacklevel: int = 3) -> None:
     """Check a deprecated argument or setting `engine`.
 
     `None` is no engine and passes silently; the engine core, `"core"`, passes
-    with a `DeprecationWarning` and changes nothing, since sbmlsim simulates
+    with a `FutureWarning` and changes nothing, since sbmlsim simulates
     with it alone; any other engine raises.
 
     Args:
@@ -201,7 +219,7 @@ def check_engine(engine: object, where: str, *, stacklevel: int = 3) -> None:
     warnings.warn(
         f"{where}: `engine` is deprecated and ignored, sbmlsim simulates with the "
         f"engine core (sbmlsim-core) only; it goes in the next release.",
-        DeprecationWarning,
+        DEPRECATION,
         stacklevel=stacklevel,
     )
 
@@ -209,7 +227,7 @@ def check_engine(engine: object, where: str, *, stacklevel: int = 3) -> None:
 def check_jit_optimization(value: object, where: str, *, stacklevel: int = 3) -> None:
     """Check the deprecated setting `jit_optimization` of roadrunner.
 
-    `None` passes silently; a level warns with a `DeprecationWarning` and is
+    `None` passes silently; a level warns with a `FutureWarning` and is
     ignored, since the engine core compiles a model to WebAssembly and has no
     level of LLJIT.
 
@@ -224,7 +242,7 @@ def check_jit_optimization(value: object, where: str, *, stacklevel: int = 3) ->
         f"{where}: `jit_optimization` is deprecated and ignored, it was the "
         f"optimization level of roadrunner, which left sbmlsim; it goes in the "
         f"next release.",
-        DeprecationWarning,
+        DEPRECATION,
         stacklevel=stacklevel,
     )
 
@@ -341,6 +359,50 @@ def _imported_lastingly(name: str, message: str) -> ModuleType:
     if failed:
         raise failed[0]
     return imported[0]
+
+
+def _removed(name: str, migration: str) -> ImportError:
+    """Get the error of a function which left with the engines."""
+    return ImportError(
+        f"`sbmlsim.engine.{name}` was removed in sbmlsim 0.61.0: sbmlsim simulates "
+        f"with the engine core (sbmlsim-core) only; {migration}"
+    )
+
+
+def import_copasi() -> NoReturn:
+    """Import COPASI, removed: COPASI left sbmlsim for sbmlsim-compare.
+
+    Kept for one release, so a caller which handled a missing COPASI goes on.
+
+    Raises:
+        ImportError: always, naming sbmlsim-compare.
+    """
+    raise _removed("import_copasi", f"COPASI moved to {COMPARE}.")
+
+
+def import_amici() -> NoReturn:
+    """Import AMICI, removed: AMICI left sbmlsim for sbmlsim-compare.
+
+    Kept for one release, so a caller which handled a missing AMICI goes on.
+
+    Raises:
+        ImportError: always, naming sbmlsim-compare.
+    """
+    raise _removed("import_amici", f"AMICI moved to {COMPARE}.")
+
+
+def check_roadrunner() -> NoReturn:
+    """Check the installed libroadrunner, removed: sbmlsim does not use it.
+
+    Kept for one release, so a caller learns the migration.
+
+    Raises:
+        ImportError: always, naming sbmlsim-compare.
+    """
+    raise _removed(
+        "check_roadrunner",
+        f"sbmlsim does not depend on libroadrunner, roadrunner moved to {COMPARE}.",
+    )
 
 
 def import_core() -> ModuleType:

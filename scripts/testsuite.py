@@ -35,7 +35,7 @@ from pathlib import Path
 
 from sbmlsim import log
 from sbmlsim.console import console
-from sbmlsim.engine import COMPARE, CORE
+from sbmlsim.engine import CORE, check_engine
 from sbmlsim.testsuite import SemanticSuite, run_suite
 from sbmlsim.testsuite.cases import SUITE_BRANCH, SUITE_COMMIT
 from sbmlsim.testsuite.report import TestSuiteReport
@@ -146,16 +146,10 @@ def main(argv: list[str] | None = None) -> int:
         help="processes the cases run in, the available cores by default",
     )
     options = parser.parse_args(argv)
-    if options.engine is not None:
-        if options.engine != CORE:
-            parser.error(
-                f"--engine {options.engine}: the cases run on the engine core of "
-                f"sbmlsim; the comparison of engines is {COMPARE}."
-            )
-        console.print(
-            "[yellow]--engine is deprecated and goes in the next release: the "
-            "cases run on the engine core.[/yellow]"
-        )
+    try:
+        check_engine(options.engine, "--engine of scripts/testsuite.py", stacklevel=2)
+    except ValueError as err:
+        parser.error(str(err))
     log.enable_rich_logging()
 
     suite = load(options.commit)
