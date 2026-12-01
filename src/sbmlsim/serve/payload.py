@@ -476,9 +476,16 @@ class LiveElementPayload(BaseModel):
     """The curve of a bound element of a live figure, see `LiveSimulateResponse`.
 
     Attributes:
-        simulation: the key of the simulation which drew it.
+        simulation: the key of the simulation which drew it, `null` for a
+            curve of points (`sbmlsim.panel.LiveBinding.points`).
+        points: the keys of the simulations which drew the points of a curve
+            of points, in the order of its points; `null` for a curve over the
+            rows of one simulation.
         x: the x of the curve, the output times of its simulation in the
-            unit `x_unit`, which replace the `x` of the element.
+            unit `x_unit`, or its formula evaluated on the rows of the run,
+            which replace the `x` of the element; of a curve of points one
+            value per point, `null` for a point whose run failed or has no row
+            of its time.
         y: the y of the curve, which replace the `y` of the element; a value
             which is not finite is `null`.
         x_unit: the unit of the x, the one of the x axis of the element,
@@ -492,8 +499,9 @@ class LiveElementPayload(BaseModel):
 
     model_config = _CONFIG
 
-    simulation: str
-    x: list[float]
+    simulation: str | None
+    points: list[str] | None = None
+    x: list[float | None]
     y: list[float | None]
     x_unit: str | None
     unit: str | None

@@ -159,7 +159,7 @@ def test_the_service_answers_a_live_figure(client: TestClient) -> None:
         curve = body["elements"][binding.element]
         assert curve["x_unit"] == "min"
         assert curve["unit"] == "μmol/l"
-        k = int(binding.simulation.split("[")[1].rstrip("]"))
+        k = int(binding.simulations[0].split("[")[1].rstrip("]"))
         times = result.q["time"].to("min").magnitude[k]
         values = result.q[binding.y].to("µM").magnitude[k]
         drawn = np.isfinite(times)

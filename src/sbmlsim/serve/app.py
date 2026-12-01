@@ -7,7 +7,7 @@ the contract `panel/1`), the app of a model, the pages of these panels
 their curves (`sbmlsim.serve.data`, the contract `paneldata/1`) and runs their
 simulations on one `PanelRunner` with warm models. It serves the map panels
 (`sbmlsim.panel.map_payload`, `mappanel/1`, `GET/POST .../maps/{map}`) and
-the live figures (`sbmlsim.panel.live_payload`, `livefigure/1`,
+the live figures (`sbmlsim.panel.live_payload`, `livefigure/2`,
 `GET/POST .../figures/{figure}`) of a model alike: a map runs as the panel of
 its targets and a simulation of a live figure as the panel of its bound
 curves, each one state of its knobs, through the run of a panel, its checks
@@ -779,7 +779,7 @@ def create_app(
     def figure_of_model(
         model: str, figure_id: str, variant: _Variant = None
     ) -> dict[str, Any]:
-        """Get a live figure, the payload `livefigure/1`.
+        """Get a live figure, the payload `livefigure/2`.
 
         The live figure is derived from a run of its experiment when the
         service registers its model (`sbmlsim.serve.runner.ModelEntry.lives`),
@@ -1201,8 +1201,9 @@ def binding_formulas(
     """Compile the formulas of the bindings of a live figure, once per figure.
 
     Every formula of a binding is compiled against the warm model of the
-    variant of its simulation (`sbmlsim.live.binding_formula`), its factor and
-    its unit with it; a binding reads selections and no knob.
+    variant of its simulations, which is one (`sbmlsim.panel.LiveFigure`), with
+    `sbmlsim.live.binding_formula`, its factor and its unit with it; a binding
+    reads selections and no knob.
 
     Args:
         entry: the model.
@@ -1217,7 +1218,7 @@ def binding_formulas(
 
     compiled: dict[str, dict[str, BindingFormula]] = {}
     for binding in figure.bindings:
-        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        model = runner.model(entry, figure.simulations[binding.simulations[0]].variant)
         compiled[binding.element] = {
             name: binding_formula(model, formula, (), unit)
             for name, formula, unit in (
@@ -1256,6 +1257,11 @@ def _live_elements(
 
     elements: dict[str, LiveElementPayload] = {}
     for binding in figure.bindings:
+        if binding.simulation is None:
+            raise ValueError(
+                f"The element '{binding.element}' of the live figure '{figure.id}' "
+                f"is a curve of points, which the service does not draw."
+            )
         result = results[binding.simulation]
         columns = {
             selection: np.asarray(result.curves[selection][0], dtype=float)

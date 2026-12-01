@@ -114,7 +114,7 @@ The limits fix the axes, so two settings of the knobs are compared on one scale 
 | attribute | what it is |
 | --- | --- |
 | `variant` | the variant of the model (`Project.variants`), its default variant without |
-| `end` | the end of the simulation, in the time unit of the model, required, greater than 0 and at most `10000` |
+| `end` | the end of the simulation, in the time unit of the model, required, greater than 0 and at most `1000000` (`MAX_END`) |
 | `points` | the output steps, `200` without, from 2 to `2000`; a run answers the `points + 1` times from 0 to `end`, which the integrator integrates to, so a curve is the solution at its times and not interpolated between the steps of the integrator |
 | `xUnit` | the unit the time axis is delivered in, the time unit of the model without |
 
@@ -318,7 +318,7 @@ A web app of the model and an exported bundle run a formula of a change in the p
 
 | limit | value | what it bounds |
 | --- | --- | --- |
-| `end` | 10000.0 | the end of the simulation of a panel, in the time unit of its model |
+| `end` | 1000000.0 | the end of the simulation of a panel, in the time unit of its model |
 | `points` | 2000 | the output steps of that simulation, whose run answers one time more |
 | `knobs` | 16 | the knobs of a panel, which are the axes one request may grid over; the work of a request is bounded by `grid` and `points`, and a knob which is not gridded is one value of the pre-initialization |
 | `grid` | 64 | the points of one axis, and the product of the axes of one request |
@@ -383,7 +383,7 @@ MapPanel(
 
 ## Live figures
 
-A live figure (`sbmlsim.panel.LiveFigure`, the contract `livefigure/1`) is a figure of a simulation experiment whose curves a renderer simulates: the spec `figure/1` of its static figure, as the renderer of sbmlsim-core draws it, with every curve which a simulation draws bound to that simulation (`LiveBinding`: the element, the key of its simulation, its x, the time or a formula, its y, a formula of the selections of the model, and the unit of its axis). A renderer runs the simulations at the values of the knobs, writes the curves of the run into the `x` and the `y` of the bound elements and draws the very spec again, so the static figure and its live version are one drawing by one renderer. The study data and every element which is not bound stay as they are drawn.
+A live figure (`sbmlsim.panel.LiveFigure`, the contract `livefigure/2`) is a figure of a simulation experiment whose curves a renderer simulates: the spec `figure/1` of its static figure, as the renderer of sbmlsim-core draws it, with every curve which a simulation draws bound to that simulation (`LiveBinding`: the element, the key of its simulation, its x, the time or a formula, its y, a formula of the selections of the model, and the unit of its axis). A renderer runs the simulations at the values of the knobs, writes the curves of the run into the `x` and the `y` of the bound elements and draws the very spec again, so the static figure and its live version are one drawing by one renderer. The study data and every element which is not bound stay as they are drawn.
 
 `sbmlsim.live.live_figures(experiment, knobs=...)` derives the live figures of an experiment which ran from its figures, through the figure model itself (`sbmlsim.plot.resolve.figure_elements`, which `figure_chart` is), so the spec of a live figure is the spec of its static figure element for element. A curve of task data whose x is the time and whose y is a selection of the model is bound to the simulation of its point: the simulation of its task at the point of the scan its line draws (a curve over the points of a scan draws one line per point, and `Data(sel=...)` selects the point of the other dimensions). A simulation is the plan of its point, compiled by sbmlsim-core against the model of the task, in the units of the model: its start and end, its pre-initialization (the changes of the model included) and its changes at their times (`PanelSimulation.start`, `PanelSimulation.changes`, `PanelChange`), on the variant whose SBML is the source of the model of the task. A curve of a function of task data and a curve over another x than the time are bindings of formulas (see below). Every other element of task data cannot be derived and raises a `ContractError` which names the element and why: bars, a band or an area of task data, a curve of an observable, a curve of errors (a live figure draws no error bars of a run yet: a page fills the `x` and the `y` of an element, so `LiveBinding.yerr` is no part of a derived figure), a function of a reduction, of the time or of selected rows, a point of a dimension of models, a simulation with a steady state or with a value of a formula before its initialization. A change of a formula of a simulation, e.g. the medium change of a reservoir, is a change of that formula (`PanelChange.formula`), which the service folds as the experiment does, so a live figure of medium changes is its static figure at the defaults of its knobs, bitwise.
 
@@ -527,7 +527,7 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 | `POST /api/models/{model}/panels/{panel}/simulate` | the curves of a run of the panel at the values of its knobs or over a grid of them, with the band of the draws it asks for |
 | `GET /api/models/{model}/maps/{map}?variant=` | the declaration of a map panel in a variant, the contract `mappanel/1` |
 | `POST /api/models/{model}/maps/{map}/simulate` | the curves of a run of the map at the values of its knobs or over a grid of them (since sbmlsim 0.62), the `SimulateResponse` of the panel of its targets and zones; draws are a 422 |
-| `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/1`, derived from a run of its experiment on its first request |
+| `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/2`, derived from a run of its experiment on its first request |
 | `POST /api/models/{model}/figures/{figure}/simulate` | the curve of every bound element of a live figure at the values of its knobs (`LiveSimulateResponse`: `elements` by the id of the element, each its `simulation`, `x`, `y`, `x_unit` and `unit`); a grid or draws are a 422 |
 | `GET /api/sim/{spec_hash}` | the stored answer of a simulation by its hash, as immutable |
 | `POST /api/models/{model}/experiments` | a 202 with the job of a run of the simulation experiments of the model; with `--experiments` only |
@@ -614,7 +614,7 @@ The declaration of a panel is its `panel/1` payload, here the one of `renal_urin
     "preinit": {"BW": 75.0},
     "derived": {}
   },
-  "limits": {"end": 10000.0, "points": 2000, "knobs": 16, "grid": 64, "curves": 16}
+  "limits": {"end": 1000000.0, "points": 2000, "knobs": 16, "grid": 64, "curves": 16}
 }
 ```
 
@@ -910,7 +910,7 @@ The web app of a model ([Web app](webapp.md)) is this bundle embedded into one H
 
 ## The contracts
 
-`panel/1` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/1` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/2` (the static bundle) are the exchange point of this feature. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), which an endpoint of `panelbundle/1` would run without them: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
+`panel/1` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/2` (the static bundle) are the exchange point of this feature. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), which an endpoint of `panelbundle/1` would run without them: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
 
 What a renderer may rely on:
 

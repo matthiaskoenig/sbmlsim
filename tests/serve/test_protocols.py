@@ -268,7 +268,7 @@ def test_a_live_figure_of_formulas_draws_the_curves_of_its_experiment(
     assert sorted(changes.values()) == [0, 20, 40]
     plots = experiment._figures["medium"].plots
     for i, binding in enumerate(figure.bindings):
-        k = int(binding.simulation.split("[")[1].rstrip("]"))
+        k = int(binding.simulations[0].split("[")[1].rstrip("]"))
         curve = body["elements"][binding.element]
         times = result.q["time"].to("min").magnitude[k]
         drawn = np.isfinite(times)

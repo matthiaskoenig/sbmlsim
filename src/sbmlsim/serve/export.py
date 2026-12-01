@@ -657,7 +657,7 @@ def _bindings(
 
     out: dict[str, dict[str, Any]] = {}
     for binding in figure.bindings:
-        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        model = runner.model(entry, figure.simulations[binding.simulations[0]].variant)
         recipes: dict[str, Any] = {}
         for name, formula, unit in (
             ("x", binding.x, binding.x_unit),

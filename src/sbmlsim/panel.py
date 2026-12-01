@@ -40,6 +40,14 @@ changes, which a page may scan as it scans any knob. A curve and a readout of a
 map may deliver their values through a linear conversion (`LinearConversion`),
 e.g. a living fraction as the percent of dead cells.
 
+A simulation may start from the steady state of its condition
+(`PanelSteadyState`), which every point equilibrates again in the condition
+of its knobs, and may shift the time it delivers (`PanelSimulation.time_shift`),
+e.g. a day of run in before the dose of an experiment. A bound curve of a live
+figure is drawn over the rows of one simulation or as one point per
+simulation (`LiveBinding.points`), each read at one time (`LiveBinding.at`),
+e.g. the amount excreted at the end over the points of a scan.
+
 The module is pure data: it imports pydantic and the standard library only, no
 simulator, no libsbml and no project, so `sbmlsim.project` imports it for the
 fields `Project.panels` and `Project.app`. The one exception is the check of
@@ -114,6 +122,7 @@ __all__ = [
     "PanelData",
     "PanelDosing",
     "PanelSimulation",
+    "PanelSteadyState",
     "PanelUncertainty",
     "Scenario",
     "app_from_payload",
@@ -138,10 +147,14 @@ APP_CONTRACT: Final = "app/1"
 MAP_CONTRACT: Final = "mappanel/1"
 
 #: the version of the wire contract of a live figure, see `live_payload`
-LIVE_CONTRACT: Final = "livefigure/1"
+LIVE_CONTRACT: Final = "livefigure/2"
 
-#: the largest end of the simulation of a panel, in the time unit of its model
-MAX_END: Final = 10000.0
+#: the largest end of the simulation of a panel, in the time unit of its model,
+#: and the largest magnitude of its negative start; the end is declared by a
+#: model and never by a request, so the bound catches an error of a
+#: declaration, and the work of a request is bounded by `MAX_POINTS`,
+#: `MAX_OUTPUT_TIMES`, `MAX_LIVE_SIMULATIONS` and the steps of the integrator
+MAX_END: Final = 1e6
 #: the most bytes of the inline svg of the figure of an app, see `AppFigure`
 MAX_FIGURE_BYTES: Final = 512 * 1024
 #: the most output points of the simulation of a panel
@@ -813,6 +826,34 @@ class PanelUncertainty(BaseModel):
         return self
 
 
+class PanelSteadyState(BaseModel):
+    """The steady state a simulation of a panel starts from.
+
+    The model is pre-initialized with the pre-initialization of the
+    simulation, the targets of the knobs and the derived targets, and
+    integrated to the steady state of that condition, from which the
+    simulation starts at its `start`, where its changes apply; see
+    `sbmlsim.simulation.SteadyState`, whose criterion it carries. It is part
+    of the one request of every point of a panel, so a knob of the condition
+    equilibrates again, and a point whose condition reaches no steady state
+    is a failed point.
+
+    Attributes:
+        absolute_tolerance: the absolute tolerance of the criterion of the
+            steady state, positive.
+        relative_tolerance: the relative tolerance of the criterion of the
+            steady state, not negative.
+        max_time: the longest time the model is integrated towards its steady
+            state, in the time unit of the model, positive.
+    """
+
+    model_config = _CONFIG
+
+    absolute_tolerance: float = Field(default=1e-8, gt=0.0, allow_inf_nan=False)
+    relative_tolerance: float = Field(default=1e-6, ge=0.0, allow_inf_nan=False)
+    max_time: float = Field(default=1e8, gt=0.0, allow_inf_nan=False)
+
+
 class PanelSimulation(BaseModel):
     """The simulation a panel runs, the same for every point of its grid.
 
@@ -871,6 +912,15 @@ class PanelSimulation(BaseModel):
         times: the output times of the output `times`, ascending, within the
             simulation, in the time unit of the model, at most
             `MAX_OUTPUT_TIMES`; none for another output.
+        steady_state: the steady state the simulation starts from, see
+            `PanelSteadyState`; `None` for a simulation which starts from the
+            initial state of its pre-initialization.
+        time_shift: the shift added to the time of the result, in the time
+            unit of the model, e.g. `-1440` for a simulation of a day of run in
+            before its dose, as `sbmlsim.simulation.Simulation.time_shift`:
+            `start`, `end`, `times` and the times of the changes stay in the
+            time of the simulation, and only the delivered time moves, shifted
+            in the time unit of the model and then converted into `x_unit`.
     """
 
     model_config = _CONFIG
@@ -887,6 +937,8 @@ class PanelSimulation(BaseModel):
     changes: tuple[PanelChange, ...] = Field(default=(), max_length=MAX_CHANGES)
     output: Literal["grid", "times", "steps"] = "grid"
     times: tuple[_Number, ...] = Field(default=(), max_length=MAX_OUTPUT_TIMES)
+    steady_state: PanelSteadyState | None = None
+    time_shift: _Number = 0.0
 
     @model_validator(mode="after")
     def _check_output(self) -> Self:
@@ -2093,9 +2145,28 @@ class LiveBinding(BaseModel):
     the power and a function of numpy within 4 units in the last place. A
     derived figure has no `yerr`: a page fills the x and the y of an element.
 
+    A binding draws a curve over the rows of one simulation (`simulation`) or
+    a curve of one point per simulation (`points`), e.g. the amount excreted
+    at the end over the points of a scan of the renal function: the point `k`
+    is its `x` and its `y` evaluated on the one row of the simulation
+    `points[k]` whose time is `at`, of two rows of that time (a change) the
+    last, the state after it, as the reduction `at(x, t)` of an observable
+    reads it. The time of a row is the time of the result, with the shift of
+    its simulation, in the time unit of the model, so a simulation of a point
+    delivers its time in the time unit of the model, and a point whose run
+    failed or has no row of that time is `null`. A binding of points has a
+    formula as its `x`, never the time, and no error.
+
     Attributes:
         element: the id of a `curve` element of the spec of the figure.
-        simulation: the key of the simulation of the figure which draws it.
+        simulation: the key of the simulation of the figure which draws a
+            curve over its rows; `None` for a binding of `points`.
+        points: the keys of the simulations of the figure which draw a curve
+            of one point each, in the order of the points, at most
+            `MAX_LIVE_SIMULATIONS`; empty for a binding of a `simulation`.
+        at: the time every point is read at, in the time unit of the model
+            and with the shift of its simulation; with `points` only and
+            always.
         x: the formula of its x, `time` (the time of the simulation, delivered
             in its `x_unit`) by default.
         y: the formula of its y, e.g. `"[Cve_hctz]"` or `"1 - alive"`.
@@ -2113,13 +2184,68 @@ class LiveBinding(BaseModel):
     model_config = _CONFIG
 
     element: _Text
-    simulation: _Text
+    simulation: _Text | None = None
+    points: tuple[_Text, ...] = Field(default=(), max_length=MAX_LIVE_SIMULATIONS)
+    at: _Number | None = None
     x: _Text = "time"
     y: _Text
     unit: _Text | None = None
     yerr: _Text | None = None
     x_unit: _Text | None = None
     reads: tuple[_Text, ...] = ()
+
+    @model_validator(mode="after")
+    def _check_drawn(self) -> Self:
+        """Check that the binding draws one simulation or a curve of points.
+
+        Raises:
+            ValueError: naming the element, for a binding of neither a
+                simulation nor points and for one of both, for `points`
+                without `at` and `at` without `points`, and for a binding of
+                points whose `x` is the time or which has an error.
+        """
+        name = f"The element '{self.element}' of a live figure"
+        if self.simulation is None and not self.points:
+            raise ValueError(
+                f"{name} is drawn by neither a simulation nor points; a binding "
+                f"names its `simulation` or its `points`."
+            )
+        if self.simulation is not None and self.points:
+            raise ValueError(
+                f"{name} is drawn by both the simulation '{self.simulation}' and "
+                f"the points {list(self.points)}; a binding names one of them."
+            )
+        if self.points and self.at is None:
+            raise ValueError(
+                f"{name} is a curve of points without 'at', the time its points "
+                f"are read at."
+            )
+        if not self.points and self.at is not None:
+            raise ValueError(
+                f"{name} is read at 'at' = {self.at} without points; a curve "
+                f"over the rows of a simulation has no 'at'."
+            )
+        if self.points and self.x == "time":
+            raise ValueError(
+                f"{name} is a curve of points over 'time'; every point is read at "
+                f"one time, so its x is a formula of the selections."
+            )
+        if self.points and self.yerr is not None:
+            raise ValueError(
+                f"{name} is a curve of points with the error '{self.yerr}'; a "
+                f"curve of points draws no error."
+            )
+        return self
+
+    @property
+    def simulations(self) -> tuple[str, ...]:
+        """The keys of the simulations which draw the binding, in their order.
+
+        The one `simulation`, else the `points`.
+        """
+        if self.simulation is not None:
+            return (self.simulation,)
+        return self.points
 
     @property
     def selections(self) -> tuple[str, ...]:
@@ -2188,8 +2314,9 @@ class LiveFigure(BaseModel):
                 naming the ids, for knobs of one id and for an element bound
                 twice; naming the element, for an element which is no curve
                 of the spec and for a binding of a simulation the figure has
-                not; and the errors of the knobs and a simulation a `Panel` of
-                them raises.
+                not, of a simulation or of a point, naming the key, and for a
+                curve of points of simulations of different variants; and the
+                errors of the knobs and a simulation a `Panel` of them raises.
         """
         if len(self.simulations) > MAX_LIVE_SIMULATIONS:
             raise ValueError(
@@ -2220,12 +2347,23 @@ class LiveFigure(BaseModel):
                     f"'{self.id}' is no curve of its spec; a simulation draws a "
                     f"curve."
                 )
-            if binding.simulation not in self.simulations:
+            for key in binding.simulations:
+                if key not in self.simulations:
+                    raise ValueError(
+                        f"The element '{binding.element}' of the live figure "
+                        f"'{self.id}' is drawn by the simulation '{key}', which "
+                        f"the figure has not; its simulations are "
+                        f"{sorted(self.simulations)}."
+                    )
+            variants = sorted(
+                {str(self.simulations[key].variant) for key in binding.simulations}
+            )
+            if len(variants) > 1:
                 raise ValueError(
                     f"The element '{binding.element}' of the live figure "
-                    f"'{self.id}' is drawn by the simulation '{binding.simulation}', "
-                    f"which the figure has not; its simulations are "
-                    f"{sorted(self.simulations)}."
+                    f"'{self.id}' is drawn by simulations of the variants "
+                    f"{variants}; the formulas of a binding read the selections "
+                    f"of one model."
                 )
         for key in self.simulations:
             # the knobs over a simulation are those of a panel, whose checks
@@ -2236,9 +2374,10 @@ class LiveFigure(BaseModel):
     def run_panel(self, simulation: str, *, validate: bool = False) -> Panel:
         """Get the panel whose run is the run of a simulation of the figure.
 
-        Its curves are the selections the bindings of the simulation read
-        (`LiveBinding.selections`), in the units of the model, from which the
-        formulas of the bindings are evaluated, its knobs are the knobs of the figure and
+        Its curves are the selections the bindings which the simulation draws
+        read (`LiveBinding.selections`), a curve over its rows or a point of a
+        curve of points, in the units of the model, from which the formulas of
+        the bindings are evaluated, its knobs are the knobs of the figure and
         its simulation is the simulation, so the service, its cache and the
         recipe of a bundle run a simulation of a live figure as the panel it
         is. A simulation may draw more curves than `MAX_CURVES`, which bounds
@@ -2260,7 +2399,7 @@ class LiveFigure(BaseModel):
         declared = self.simulations[simulation]
         curves: dict[str, PanelCurve] = {}
         for binding in self.bindings:
-            if binding.simulation != simulation:
+            if simulation not in binding.simulations:
                 continue
             for selection in binding.selections:
                 curves.setdefault(selection, PanelCurve(id=selection, label=selection))
@@ -2283,7 +2422,7 @@ class LiveFigure(BaseModel):
 
 
 def live_payload(figure: LiveFigure) -> dict[str, Any]:
-    """Get the `livefigure/1` payload of a live figure, the shape a renderer sees.
+    """Get the `livefigure/2` payload of a live figure, the shape a renderer sees.
 
     Args:
         figure: the live figure.
@@ -2315,7 +2454,7 @@ def live_payload(figure: LiveFigure) -> dict[str, Any]:
 
 
 def live_from_payload(payload: Mapping[str, Any]) -> LiveFigure:
-    """Read the live figure of a `livefigure/1` payload, the inverse of `live_payload`.
+    """Read the live figure of a `livefigure/2` payload, the inverse of `live_payload`.
 
     Args:
         payload: the payload.
