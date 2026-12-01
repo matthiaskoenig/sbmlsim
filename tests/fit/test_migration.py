@@ -1,0 +1,444 @@
+"""The migration of the stored records of fits of an older version.
+
+The record of `tests/data/migration` was written by sbmlsim 0.14 (see its
+README); the readers of this version refuse it, `migrate` rewrites a copy of
+it once, keeping its numbers, and the readers read the copy.
+"""
+
+import dataclasses
+import json
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from sbmlsim.fit.fisher import FisherInformation
+from sbmlsim.fit.identifiability import IdentifiabilityResult, ProfileSettings
+from sbmlsim.fit.options import (
+    RUN_IN_PYTHON,
+    SETTING_NAMES,
+    CountWeightingType,
+    FitSettings,
+)
+from sbmlsim.fit.provenance import FitProvenance
+from sbmlsim.fit.records import AdoptedRecord, MigrationError, migrate
+from sbmlsim.fit.result import OptimizationResult
+from sbmlsim.model.tolerances import AbsoluteTolerance
+from sbmlsim.run.cli import main
+
+#: the record of sbmlsim 0.14, see the README of its directory
+STORED = Path(__file__).parents[1] / "data" / "migration" / "PK_20261031_131420__650bf"
+
+#: the files of the record which a migration rewrites
+REWRITTEN = ("fisher.json", "identifiability.json", "optimization_result.json")
+
+
+@pytest.fixture
+def record(tmp_path: Path) -> Path:
+    """Get a copy of the stored record, named by its fit id."""
+    copied = tmp_path / STORED.name
+    shutil.copytree(STORED, copied)
+    return copied
+
+
+def _read(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_the_readers_refuse_the_record_of_an_older_version(record: Path) -> None:
+    """Every field an older version did not write is named, with the migration."""
+    result = _read(record / "optimization_result.json")
+    with pytest.raises(ValueError, match=r"lacks \['optimizer_of'\].*migrate"):
+        OptimizationResult.from_json(record / "optimization_result.json")
+    with pytest.raises(ValueError, match=r"'objective', 'count_weighting'.*migrate"):
+        FitSettings.from_dict(result["settings"])
+    with pytest.raises(KeyError, match="sources"):
+        FitProvenance.from_dict(result["provenance"])
+    with pytest.raises(ValueError, match=r"'jacobian_of'.*migrate"):
+        FisherInformation.from_dict(_read(record / "fisher.json"))
+    identifiability = _read(record / "identifiability.json")
+    with pytest.raises(ValueError, match=r"lack \['timeout'\].*migrate"):
+        ProfileSettings.from_dict(identifiability["settings"])
+    with pytest.raises(ValueError):
+        IdentifiabilityResult.from_dict(identifiability)
+    with pytest.raises((KeyError, ValueError)):
+        AdoptedRecord.load(record)
+
+
+def test_the_migration_writes_every_field_and_keeps_the_numbers(record: Path) -> None:
+    """The settings, the place of the optimizer and the decomposition are written."""
+    before = {name: _read(record / name) for name in REWRITTEN}
+    migrated = migrate(record)
+    assert sorted(path.name for path in migrated.changed) == sorted(REWRITTEN)
+    assert [path.name for path in migrated.unchanged] == ["parameters.json"]
+
+    result = _read(record / "optimization_result.json")
+    settings = result["settings"]
+    assert settings["count_weighting"] == "smallest"
+    assert settings["objective"] == "least_squares"
+    assert list(settings) == list(FitSettings().to_dict())
+    assert result["optimizer_of"] == RUN_IN_PYTHON
+    assert result["provenance"]["fixed_values"] == {}
+    # the numbers of the record are the ones it had
+    old = before["optimization_result.json"]
+    assert result["fits"] == old["fits"]
+    assert result["parameters"] == old["parameters"]
+    assert result["trajectories"] == old["trajectories"]
+    # `variable_step_size`, a setting of roadrunner, is left out
+    assert "variable_step_size" in old["settings"]
+    assert "variable_step_size" not in settings
+    for key, value in old["settings"].items():
+        if key not in ("absolute_tolerance", "variable_step_size"):
+            assert settings[key] == value
+    tolerance = settings["absolute_tolerance"]
+    assert {k: tolerance[k] for k in old["settings"]["absolute_tolerance"]} == old[
+        "settings"
+    ]["absolute_tolerance"]
+
+    fisher = _read(record / "fisher.json")
+    assert fisher["matrix"] == before["fisher.json"]["matrix"]
+    assert fisher["jacobian_of"] == "central_differences"
+    assert fisher["objective"] == "least_squares"
+    information = FisherInformation.from_dict(fisher)
+    # the decomposition is the one the readers of sbmlsim 0.61 computed
+    unmigrated = dataclasses.replace(information, inverse=None, spectrum=None)
+    assert np.array_equal(information.standard_errors, unmigrated.standard_errors)
+
+    profiles = IdentifiabilityResult.from_dict(_read(record / "identifiability.json"))
+    assert profiles.profiles_of == RUN_IN_PYTHON
+    assert profiles.incomplete == {}
+    assert profiles.settings.timeout is None
+    assert profiles.fit_settings.count_weighting is CountWeightingType.SMALLEST
+
+    loaded = OptimizationResult.from_json(record / "optimization_result.json")
+    assert loaded.optimizer_of == RUN_IN_PYTHON
+    adopted = AdoptedRecord.load(record)
+    assert set(adopted.parameters) == set(result["units"])
+
+
+def test_a_migration_which_runs_again_changes_nothing(record: Path) -> None:
+    migrate(record)
+    texts = {name: (record / name).read_text(encoding="utf-8") for name in REWRITTEN}
+    again = migrate(record)
+    assert again.changed == ()
+    assert len(again.unchanged) == len(REWRITTEN) + 1
+    for name, text in texts.items():
+        assert (record / name).read_text(encoding="utf-8") == text
+
+
+def test_a_dry_run_writes_nothing(record: Path) -> None:
+    text = (record / "optimization_result.json").read_text(encoding="utf-8")
+    result = migrate(record, dry_run=True)
+    assert len(result.changed) == len(REWRITTEN)
+    assert (record / "optimization_result.json").read_text(encoding="utf-8") == text
+
+
+def test_the_count_weighting_of_a_record_without_one_is_given(record: Path) -> None:
+    """A fit which weighted every row with its count, e.g. machine_perfusion."""
+    migrate(record, count_weighting="row")
+    result = OptimizationResult.from_json(record / "optimization_result.json")
+    assert result.settings is not None
+    assert result.settings.count_weighting is CountWeightingType.ROW
+    # a record which names its rule is refused another one, and nothing is written
+    text = (record / "optimization_result.json").read_text(encoding="utf-8")
+    with pytest.raises(MigrationError, match="name the count weighting 'row'"):
+        migrate(record, count_weighting=CountWeightingType.SMALLEST)
+    assert (record / "optimization_result.json").read_text(encoding="utf-8") == text
+
+
+def test_a_record_which_cannot_be_migrated_is_refused(record: Path) -> None:
+    """Nothing is written when one file cannot be migrated."""
+    path = record / "optimization_result.json"
+    result = _read(path)
+    del result["settings"]["parameter_scale"]
+    path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    fisher = (record / "fisher.json").read_text(encoding="utf-8")
+    with pytest.raises(MigrationError, match=r"lack \['parameter_scale'\]"):
+        migrate(record)
+    assert (record / "fisher.json").read_text(encoding="utf-8") == fisher
+
+    identifiability = record / "identifiability.json"
+    data = _read(identifiability)
+    data["settings"]["scan_timeout"] = 60.0
+    identifiability.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(MigrationError, match=r"scan_timeout 60\.0"):
+        migrate(identifiability)
+
+    with pytest.raises(FileNotFoundError):
+        migrate(record / "missing")
+
+
+def test_the_absolute_tolerance_of_a_number_is_one_of_every_kind() -> None:
+    """The settings of sbmlsim 0.8.4 and earlier stored a number."""
+    with pytest.raises(TypeError, match=r"0\.8\.4"):
+        AbsoluteTolerance.from_dict(1e-8)  # ty: ignore[invalid-argument-type]
+
+
+def test_the_command_migrates_and_refuses(
+    record: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["migrate", str(record), "--dry-run"]) == 0
+    assert "3 to rewrite, 1 current" in capsys.readouterr().out
+    assert main(["migrate", str(record), "--count-weighting", "row"]) == 0
+    out = capsys.readouterr().out
+    assert "rewrote" in out and "3 rewritten" in out
+    assert main(["migrate", str(record), "--count-weighting", "smallest"]) == 4
+    assert "name the count weighting 'row'" in capsys.readouterr().err
+
+
+#: the record of a fit of the engine core whose runs name their engine, see the README
+ENGINE_RECORD = STORED.parent / "PK_20261125_173251__e3e47"
+
+
+@pytest.fixture
+def engine_record(tmp_path: Path) -> Path:
+    """Get a copy of the stored record of a fit of the engine core."""
+    copied = tmp_path / ENGINE_RECORD.name
+    shutil.copytree(ENGINE_RECORD, copied)
+    return copied
+
+
+def test_the_engine_of_a_record_is_dropped(engine_record: Path) -> None:
+    """The record has no field naming an engine after the migration, the rest is kept."""
+    before = _read(engine_record / "optimization_result.json")
+    assert {fit["optimizer_kwargs"]["engine"] for fit in before["fits"]} == {"core"}
+    assert "engine_fit" in before["provenance"]["arguments"]
+    assert "scan_timeout" in _read(engine_record / "identifiability.json")["settings"]
+
+    migrate(engine_record)
+
+    result = _read(engine_record / "optimization_result.json")
+    for old, new in zip(before["fits"], result["fits"], strict=True):
+        assert "engine" not in new["optimizer_kwargs"]
+        kept = {k: v for k, v in old["optimizer_kwargs"].items() if k != "engine"}
+        assert new["optimizer_kwargs"] == kept
+        assert new["x"] == old["x"]
+    arguments = result["provenance"]["arguments"]
+    assert not {"engine", "engine_fit", "engine_profiles", "jit_optimization"} & set(
+        arguments
+    )
+    assert result["settings"]["count_weighting"] == "smallest"
+    assert result["optimizer_of"] == "engine"
+    assert (
+        "scan_timeout" not in _read(engine_record / "identifiability.json")["settings"]
+    )
+    assert OptimizationResult.from_json(engine_record / "optimization_result.json")
+    assert AdoptedRecord.load(engine_record).parameters
+    assert migrate(engine_record).changed == ()
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ({"fits": "roadrunner"}, "engine 'roadrunner', not on the engine core"),
+        ({"engine": "copasi"}, "engine='copasi'"),
+        ({"engine_fit": False}, "engine_fit=False"),
+    ],
+)
+def test_a_record_of_another_engine_is_refused(
+    engine_record: Path, change: dict[str, Any], refusal: str
+) -> None:
+    """An engine other than the engine core never fitted a record of this version."""
+    path = engine_record / "optimization_result.json"
+    data = _read(path)
+    for name, value in change.items():
+        if name == "fits":
+            data["fits"][0]["optimizer_kwargs"]["engine"] = value
+        else:
+            data["provenance"]["arguments"][name] = value
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    with pytest.raises(MigrationError, match=re.escape(refusal)):
+        migrate(engine_record)
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_the_level_of_roadrunner_of_a_provenance_is_dropped(record: Path) -> None:
+    path = record / "optimization_result.json"
+    data = _read(path)
+    data["provenance"]["arguments"]["jit_optimization"] = "O2"
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    migrate(record)
+    assert "jit_optimization" not in _read(path)["provenance"]["arguments"]
+
+
+def test_the_settings_refuse_the_variable_step_size() -> None:
+    """`variable_step_size` set nothing in sbmlsim-core and is no setting any more."""
+    with pytest.raises(TypeError, match="variable_step_size"):
+        FitSettings(variable_step_size=True)  # ty: ignore[unknown-argument]
+    stored = FitSettings().to_dict() | {"variable_step_size": True}
+    with pytest.raises(
+        ValueError, match=r"have no settings \['variable_step_size'\].*migrate"
+    ):
+        FitSettings.from_dict(stored)
+
+
+def _repository_json() -> list[Path]:
+    """Get the JSON files of `tests/data` and `examples`, not the inputs of the migration."""
+    data = Path(__file__).parents[1] / "data"
+    examples = Path(__file__).parents[2] / "examples"
+    files = [*sorted(data.rglob("*.json")), *sorted(examples.rglob("*.json"))]
+    inputs = data / "migration"
+    return [f for f in files if not f.is_relative_to(inputs)]
+
+
+def test_every_frozen_record_of_the_repository_is_current() -> None:
+    """A dry run over the JSON files of `tests/data` and `examples` rewrites nothing.
+
+    The inputs of the migration (`tests/data/migration`) are the one exception.
+    """
+    changed: list[Path] = []
+    unchanged: list[Path] = []
+    for file in _repository_json():
+        result = migrate(file, dry_run=True)
+        changed.extend(result.changed)
+        unchanged.extend(result.unchanged)
+    assert changed == []
+    data = Path(__file__).parents[1] / "data"
+    assert data / "sbmlsim_0_59" / "fit" / "optimization_result.json" in unchanged
+
+
+def _nested_problems(value: Any, path: str) -> list[str]:
+    """Get the records nested in a value which are not in the current schema."""
+    from sbmlsim.fit.migration import _migrated, _same_json
+
+    problems: list[str] = []
+    if isinstance(value, dict):
+        if path:
+            migrated = _migrated(value, None)
+            if migrated is not None:
+                # the fixtures of the fits leave out the wall clock of a
+                # profile likelihood, `scripts/fit_fixtures.py`
+                kept = {
+                    k: v for k, v in migrated.items() if k in value or k != "duration"
+                }
+                if not _same_json(kept, value):
+                    problems.append(f"{path}: a record of an older schema")
+        if {"residual", "weighting_points"} <= set(value):
+            if "count_weighting" in value:
+                if FitSettings.from_dict(value).to_dict() != value:
+                    problems.append(f"{path}: settings not as `to_dict` writes them")
+            elif set(value) != set(SETTING_NAMES) - {"count_weighting"} | {
+                "variable_step_size"
+            }:
+                # the settings of a document `fitproblem/1`, `document_settings`
+                problems.append(f"{path}: settings of a document of another schema")
+        kwargs = value.get("optimizer_kwargs")
+        if isinstance(kwargs, dict) and "engine" in kwargs:
+            problems.append(f"{path}/optimizer_kwargs: names an engine")
+        for key, item in value.items():
+            problems.extend(_nested_problems(item, f"{path}/{key}"))
+    elif isinstance(value, list):
+        for k, item in enumerate(value):
+            problems.extend(_nested_problems(item, f"{path}[{k}]"))
+    return problems
+
+
+def test_every_record_nested_in_a_file_of_the_repository_is_current() -> None:
+    """The records inside other files, e.g. the fits of `tests/data/fit_fixtures`.
+
+    Every nested record which the migration recognizes is in the current
+    schema, every nested settings of a fit read as `FitSettings.to_dict`
+    writes them (the settings of a document `fitproblem/1` the fields of the
+    contract), and no arguments of an optimizer name an engine.
+    """
+    problems = []
+    for file in _repository_json():
+        data = json.loads(file.read_text(encoding="utf-8"))
+        problems.extend(f"{file}{p}" for p in _nested_problems(data, ""))
+    assert problems == []
+
+
+def test_a_posterior_of_an_older_version_gets_its_defaults(record: Path) -> None:
+    """`posterior.json` without `method`, `n`, `sigma2`, `step` and `problems` reads."""
+    from sbmlsim.fit.posterior import ParameterPosterior
+
+    stored = {
+        "opid": "PK",
+        "sid": "PK",
+        "objective": "least_squares",
+        "pids": ["k"],
+        "targets": ["k"],
+        "values": [1.0],
+        "units": ["1/hr"],
+        "scales": ["LOG10"],
+        "covariance": [[0.01]],
+        "lower_bounds": [0.1],
+        "upper_bounds": [10.0],
+    }
+    path = record / "posterior.json"
+    path.write_text(json.dumps(stored, indent=2) + "\n", encoding="utf-8")
+    with pytest.raises(KeyError):
+        ParameterPosterior.from_dict(stored)
+    assert path in migrate(record).changed
+    posterior = ParameterPosterior.from_dict(_read(path))
+    assert (posterior.method, posterior.n, posterior.sigma2, posterior.step) == (
+        "laplace",
+        0,
+        1.0,
+        0.0,
+    )
+    assert list(posterior.problems) == []
+    assert posterior.covariance.tolist() == [[0.01]]
+    assert path in migrate(record).unchanged
+
+
+def test_the_runs_of_a_fit_are_migrated(engine_record: Path) -> None:
+    """A run of `runs/`, a result of one fit, loses its engine and gets its settings."""
+    result = _read(engine_record / "optimization_result.json")
+    runs = engine_record / "runs"
+    runs.mkdir()
+    for k, fit in enumerate(result["fits"]):
+        run = {**result, "fits": [fit]}
+        assert "count_weighting" not in run["settings"]
+        text = json.dumps(run, indent=2) + "\n"
+        (runs / f"PK_run_{k}.json").write_text(text, encoding="utf-8")
+    migrated = migrate(engine_record, count_weighting="row")
+    for k in range(len(result["fits"])):
+        path = runs / f"PK_run_{k}.json"
+        assert path in migrated.changed
+        run = _read(path)
+        assert "engine" not in run["fits"][0]["optimizer_kwargs"]
+        assert run["settings"]["count_weighting"] == "row"
+        assert "variable_step_size" not in run["settings"]
+        assert OptimizationResult.from_json(path).fits[0].x is not None
+
+
+def test_the_migration_keeps_the_layout_of_a_file(record: Path) -> None:
+    """The indentation, the characters which are not ASCII and the newline are kept."""
+    path = record / "optimization_result.json"
+    data = _read(path)
+    data["sid"] = "PK_µ"
+    path.write_text(json.dumps(data, indent=4, ensure_ascii=False), encoding="utf-8")
+    migrate(record)
+    text = path.read_text(encoding="utf-8")
+    assert text.splitlines()[1].startswith('    "') and not text.endswith("\n")
+    assert '"PK_µ"' in text
+    path.write_text(json.dumps(data) + "\n", encoding="ascii")
+    migrate(record)
+    text = path.read_text(encoding="utf-8")
+    assert text.count("\n") == 1 and "\\u00b5" in text
+
+
+def test_a_parameter_set_without_its_units_cost_and_provenance_is_migrated(
+    record: Path,
+) -> None:
+    """`ParameterSet.from_dict` requires every field, the migration writes them."""
+    from sbmlsim.fit.parameters import ParameterSet, ParameterSets
+
+    path = record / "parameters.json"
+    data = _read(path)
+    for parameter_set in data["sets"]:
+        for key in ("units", "cost", "provenance"):
+            del parameter_set[key]
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=r"lacks \['units', 'cost', 'provenance'\]"):
+        ParameterSet.from_dict(data["sets"][0])
+    assert path in migrate(record).changed
+    sets = ParameterSets.from_json(path)
+    assert set(sets.sets[0].units.values()) <= {None}
+    assert sets.sets[0].cost is None
+    assert path in migrate(record).unchanged

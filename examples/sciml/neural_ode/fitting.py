@@ -91,10 +91,9 @@ PARAMETERS, HYBRIDIZATION = HYBRIDIZATION.fit_parameters(
 )
 
 #: the elements are searched on the linear scale, and a difference of the
-#: cost needs a fixed grid
+#: cost needs tight tolerances
 FIT_SETTINGS = FitSettings(
     parameter_scale=ParameterScaleType.LINEAR,
-    variable_step_size=False,
     absolute_tolerance=1e-10,
     relative_tolerance=1e-10,
 )

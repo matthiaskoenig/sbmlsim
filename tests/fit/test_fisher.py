@@ -12,7 +12,6 @@ import pytest
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.fisher import (
     CENTRAL_DIFFERENCES,
-    DEFAULT_STEP,
     SENSITIVITIES,
     FisherInformation,
     decomposition,
@@ -143,19 +142,34 @@ def test_the_information_takes_the_differences_of_a_step(
     assert fim.step == pytest.approx(step)
 
 
-def test_the_jacobian_of_python_is_refused(
+def test_the_jacobian_switch_is_a_bool(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """The central differences of python were removed: `False` is refused."""
+    """`require_sensitivities` is a bool: `False` takes the jacobian the problem has."""
     problem = op_hctz_pk
     problem.initialize(fit_settings)
 
-    with pytest.raises(ValueError, match="central differences of python were removed"):
+    fisher = fisher_information(
+        problem,
+        fit_settings,
+        problem.parameter_set_model(),
+        require_sensitivities=False,
+    )
+    assert fisher.k == len(problem.parameters)
+
+
+def test_the_switch_of_sbmlsim_0_62_is_no_argument(
+    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """`engine_jacobian` is `require_sensitivities`, without the old name."""
+    problem = op_hctz_pk
+    problem.initialize(fit_settings)
+    with pytest.raises(TypeError, match="engine_jacobian"):
         fisher_information(
             problem,
             fit_settings,
             problem.parameter_set_model(),
-            engine_jacobian=False,
+            engine_jacobian=True,  # ty: ignore[unknown-argument]
         )
 
 
@@ -330,9 +344,8 @@ def test_fisher_from_dict_round_trip(
     assert again.jacobian_of == CENTRAL_DIFFERENCES
     del record["step"]
     del record["jacobian_of"]
-    old = FisherInformation.from_dict(record)
-    assert old.step == DEFAULT_STEP, "an old record"
-    assert old.jacobian_of == CENTRAL_DIFFERENCES, "an old record"
+    with pytest.raises(ValueError, match=r"lacks \['step', 'jacobian_of'\].*migrate"):
+        FisherInformation.from_dict(record)
     assert again.pids == fisher.pids
     assert again.scale == fisher.scale
     assert again.parameter_scales == fisher.parameter_scales
@@ -496,16 +509,12 @@ def test_the_statistics_are_the_ones_of_sbmlsim_core(
     np.testing.assert_array_equal(information.sigma2, statistics["sigma2"])
 
 
-def test_a_record_written_before_the_decomposition_computes_it() -> None:
-    """A record of an earlier release has no decomposition and computes it as before."""
+def test_a_record_written_before_the_decomposition_is_refused() -> None:
+    """A record of an earlier release has no decomposition and is refused."""
     stored = _information(_sloppy_matrix()).to_dict()
     legacy = {k: v for k, v in stored.items() if k not in ("inverse", "spectrum")}
-    back = FisherInformation.from_dict(legacy)
-    assert back.inverse is None
-    assert back.spectrum is None
-    np.testing.assert_allclose(
-        back.standard_errors, _information(_sloppy_matrix()).standard_errors
-    )
+    with pytest.raises(ValueError, match=r"lacks \['inverse', 'spectrum'\]"):
+        FisherInformation.from_dict(legacy)
 
 
 def test_a_matrix_changed_after_the_fact_drops_the_stored_decomposition() -> None:

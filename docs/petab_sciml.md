@@ -63,7 +63,7 @@ The round trip is exact: every case of the test suite that is read, and every pr
 
 ## The size of a network
 
-The optimizer is a least squares fit with a jacobian from finite differences, so one iteration costs one simulation per parameter: a network with `n` elements costs `n + 1` simulations per iteration. Measured on the neural ODE example with a fixed grid and tolerances of `1e-10`:
+The optimizer is a least squares fit with a jacobian from finite differences, so one iteration costs one simulation per parameter: a network with `n` elements costs `n + 1` simulations per iteration. Measured on the neural ODE example with tolerances of `1e-10`:
 
 - 57 elements: a simulation takes 2 ms and an iteration 0.15 s. A fit of the first four seconds from a random start converges in 80 evaluations, about 15 s.
 - 162 elements: a simulation takes 4 ms and an iteration 0.7 s. A fit over three oscillations does not converge from a random start within 150 iterations, which is the usual difficulty of a neural ODE over a long window.

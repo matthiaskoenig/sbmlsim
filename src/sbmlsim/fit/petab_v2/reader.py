@@ -62,7 +62,6 @@ from sbmlsim.fit.petab_v2.extension import (
     check_extensions,
     extension_of,
     known_extensions,
-    simulation_of_timecourses,
 )
 from sbmlsim.fit.petab_v2.likelihood import nominal_parameters
 from sbmlsim.fit.petab_v2.symbols import (
@@ -492,17 +491,14 @@ class PetabReader:
         """Get what the extension says about a fit mapping, empty without one.
 
         Args:
-            key: key of the fit mapping. The block `observables` of the
-                extension is keyed by the fit mapping since its version
-                0.2.0, and by the observable before: an observable measured
-                in several experiments is one observable of several fit
-                mappings, each with its own kind and weight.
+            key: key of the fit mapping, which keys the block `observables`
+                of the extension: an observable measured in several
+                experiments is one observable of several fit mappings, each
+                with its own kind and weight.
         """
         if self.extension is None:
             return {}
         info = self.extension.observables.get(key)
-        if info is None and self.extension.version == "0.1.0":
-            info = self.extension.observables.get(self._observable_ids.get(key, ""))
         return info or {}
 
     def _experiment_info(self, experiment_id: str) -> dict[str, Any]:
@@ -517,9 +513,7 @@ class PetabReader:
 
         Without the extension the settings are the ones of PEtab: a data
         point at the time of a change is compared with the state after the
-        change (`DataAtChangeType.AFTER`), and so it is with an extension of a
-        version before 0.4.0, whose settings have no `data_at_change`, see
-        `FitSettings.from_dict`, and the fit minimizes the negative
+        change (`DataAtChangeType.AFTER`), and the fit minimizes the negative
         log-likelihood of the noise models (`ObjectiveType.LIKELIHOOD`), so the
         parameters of the noise are estimated as PEtab defines them.
         """
@@ -977,14 +971,8 @@ class PetabReader:
         return actual, expected, differences
 
     def _simulation_of_extension(self, info: dict[str, Any]) -> Simulation:
-        """Get the simulation the extension describes, i.e. the exact one.
-
-        The extension of version 0.3.0 holds the `Simulation`, the earlier ones
-        the timecourses it is converted from.
-        """
-        if info.get("simulation"):
-            return Simulation.from_dict(info["simulation"])
-        return simulation_of_timecourses(info, self.ureg)
+        """Get the simulation the extension describes, i.e. the exact one."""
+        return Simulation.from_dict(info["simulation"])
 
     def _simulation_of_periods(self, experiment: petab_v2.Experiment) -> Simulation:
         """Build a simulation from the periods of a PEtab experiment.

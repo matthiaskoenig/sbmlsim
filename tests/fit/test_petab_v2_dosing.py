@@ -11,14 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import libsbml
-import numpy as np
 import petab.v2 as petab_v2
 import pytest
 from petab.v2.models.sbml_model import SbmlModel
 
 from sbmlsim import Q
 from sbmlsim.fit.petab_v2.export import PetabExporter, _table
-from sbmlsim.fit.petab_v2.extension import simulation_of_timecourses
 from sbmlsim.fit.petab_v2.reader import PetabReader, _to_float
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.resources import HCTZ_SBML
@@ -222,36 +220,3 @@ def test_the_extension_keeps_the_protocol(dosing_simulation: Simulation) -> None
         {"simulation": dosing_simulation.to_dict()}
     )
     assert simulation.to_dict() == dosing_simulation.to_dict()
-
-
-def test_the_timecourses_of_an_old_extension_are_converted() -> None:
-    """An extension before 0.3.0 holds the timecourses of the protocol."""
-    first = {
-        "start": 0,
-        "end": INTERVAL,
-        "steps": 4,
-        "discard": False,
-        "changes": {"PODOSE_hctz": 25.0},
-        "units": {"PODOSE_hctz": "mg"},
-    }
-    repeat = {
-        **first,
-        "changes": {"PODOSE_hctz": 25.0, "Aurine_hctz": 0.0},
-        "units": {"PODOSE_hctz": "mg", "Aurine_hctz": "mmole"},
-    }
-    info = {
-        "time_offset": DOSE_TIMES[0],
-        "timecourses": [first] + [repeat] * (N_DOSES - 1),
-    }
-    simulation = simulation_of_timecourses(info, ureg)
-    assert simulation.start == DOSE_TIMES[0]
-    assert simulation.end == DOSE_TIMES[-1] + INTERVAL
-    assert simulation.preinit_changes == {"PODOSE_hctz": Q(25.0, "mg")}
-    assert [change.times for change in simulation.changes] == [
-        (float(t),) for t in DOSE_TIMES[1:]
-    ]
-    assert simulation.times is not None
-    np.testing.assert_allclose(
-        np.asarray(simulation.times, dtype=float),
-        np.linspace(DOSE_TIMES[0], DOSE_TIMES[-1] + INTERVAL, 4 * N_DOSES + 1),
-    )

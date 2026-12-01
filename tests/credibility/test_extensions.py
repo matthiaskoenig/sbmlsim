@@ -6,10 +6,8 @@ its tests, the ones of 0.17 and 0.18 are the same context with the fields
 those versions wrote.
 """
 
-import json
 import math
 from collections.abc import Mapping
-from pathlib import Path
 from typing import Any, override
 
 import pytest
@@ -25,22 +23,14 @@ from sbmlsim.credibility import (
     ReportSection,
     ScorecardChange,
     combine_factor,
-    read_acceptance,
-    read_sections,
 )
 from sbmlsim.credibility.extensions import (
-    ACCEPTANCE_EXTENSION,
     CONTEXT_BLOCKS,
-    EXTENSIONS,
-    LEGACY_ASSESSMENT_SECTIONS,
-    LEGACY_CONTEXT_SECTIONS,
     rule_columns,
     scorecard_columns,
     scorecard_number,
     scorecard_true,
 )
-from sbmlsim.credibility.uncertainty import uncertainty_record_from_dict
-from sbmlsim.credibility.variability import variability_record_from_dict
 from tests.credibility.tables import fit_table
 from tests.credibility_toy import PROJECT
 from tests.credibility_toy.credibility import CREDIBILITY
@@ -49,70 +39,6 @@ from tests.credibility_toy.extensions import ARMS, Arms
 
 def _all(key: str, fit_mapping: object) -> bool:
     return True
-
-
-DATA = Path(__file__).parents[1] / "data" / "credibility"
-
-
-def _read(name: str) -> dict[str, Any]:
-    return json.loads((DATA / name).read_text(encoding="utf-8"))
-
-
-def test_the_sections_of_a_record_of_pkpdsim_0_19() -> None:
-    temporal = _read("context-0.19-temporal-inputs.json")
-    sections = read_sections(temporal, LEGACY_CONTEXT_SECTIONS)
-    assert set(sections) == {"ratios", "temporal", "inputs"}
-    assert sections["temporal"] == {"temporal": temporal["temporal"]}
-    assert sections["inputs"] == {"inputs": temporal["inputs"]}
-    assert sections["ratios"] == {"ratios": []}
-    assert read_acceptance(temporal) == temporal["acceptance"]
-    data = _read("context-0.19-ratios.json")
-    ratios = read_sections(data, LEGACY_CONTEXT_SECTIONS)
-    (pair,) = ratios["ratios"]["ratios"]
-    assert (pair["numerator"], pair["denominator"]) == ("fm_renal", "fm_dose")
-    # the rule of the ratio pairs is the last row of the acceptance
-    *rows, guest = read_acceptance(data)
-    assert rows == data["acceptance"]
-    assert all(ACCEPTANCE_EXTENSION not in row for row in rows)
-    assert guest == {**data["ratio_acceptance"], ACCEPTANCE_EXTENSION: "ratios"}
-    # the core sections are no sections of an extension
-    for name in ("context-0.19-uncertainty.json", "context-0.19-variability.json"):
-        data = _read(name)
-        assert uncertainty_record_from_dict(data["uncertainty"]) == data["uncertainty"]
-        assert variability_record_from_dict(data["variability"]) == data["variability"]
-        assert "uncertainty" not in read_sections(data, LEGACY_CONTEXT_SECTIONS)
-
-
-@pytest.mark.parametrize("version", ["0.17", "0.18"])
-def test_a_record_of_pkpdsim_0_17_and_0_18_has_no_sections(version: str) -> None:
-    data = _read(f"context-{version}.json")
-    assert read_sections(data, LEGACY_CONTEXT_SECTIONS) == {}
-    assert read_acceptance(data) == data["acceptance"]
-    assert uncertainty_record_from_dict(data.get("uncertainty")) is None
-    assert variability_record_from_dict(data.get("variability")) is None
-
-
-def test_the_sections_of_an_assessment_of_pkpdsim_0_19() -> None:
-    data = _read("assessment-0.19.json")
-    sections = read_sections(data, LEGACY_ASSESSMENT_SECTIONS)
-    assert set(sections) == {"studies", "inputs"}
-    assert len(sections["studies"]["studies"]) == 2
-    assert sections["inputs"] == {"inputs": []}
-
-
-def test_the_sections_of_a_record_of_sbmlsim() -> None:
-    """A record with `extensions` has its sections there, nothing is lifted."""
-    data = {
-        EXTENSIONS: {"arms": {"pairs": [1, 2]}},
-        "temporal": {"ignored": True},
-    }
-    sections = read_sections(data, LEGACY_CONTEXT_SECTIONS)
-    assert sections == {"arms": {"pairs": [1, 2]}}
-    sections["arms"] = {}
-    assert data[EXTENSIONS] == {"arms": {"pairs": [1, 2]}}
-    rows = [{"name": "GMFE"}, {"name": "pairs", ACCEPTANCE_EXTENSION: "arms"}]
-    record = {"acceptance": rows, EXTENSIONS: {}, "ratio_acceptance": {"x": 1}}
-    assert read_acceptance(record) == rows
 
 
 def test_an_extension_contributes_nothing_by_default() -> None:
@@ -180,15 +106,6 @@ def test_the_values_of_a_scorecard() -> None:
     assert math.isnan(scorecard_number("n/a"))
     assert scorecard_true(True) and scorecard_true("True")
     assert not scorecard_true("False") and not scorecard_true(None)
-
-
-def test_a_section_which_is_none_is_no_section() -> None:
-    """`{"temporal": None}` of pkpdsim 0.19 is no record of the extension."""
-    data = {**_read("context-0.19-temporal-inputs.json"), "temporal": None}
-    assert "temporal" not in read_sections(data, LEGACY_CONTEXT_SECTIONS)
-    old = _read("context-0.19-uncertainty.json")
-    assert old["temporal"] is None
-    assert "temporal" not in read_sections(old, LEGACY_CONTEXT_SECTIONS)
 
 
 def test_a_contribution() -> None:

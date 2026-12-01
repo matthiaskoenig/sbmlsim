@@ -1,0 +1,25 @@
+{
+  "sets": [
+    {
+      "sid": "PK_20261125_173251__e3e47_0",
+      "values": {
+        "ftissue_hctz": 0.02961732656759478,
+        "MU__kps_hctz": 0.021790232300118974,
+        "Kp_hctz": 1.3747766726017823,
+        "KI__HCTZUP_k": 0.3623073773320968,
+        "Ka_dis_hctz": 1.5225755854745529,
+        "ka_hctz": 0.30482053565064127
+      },
+      "units": {
+        "ftissue_hctz": "l/min",
+        "MU__kps_hctz": "1/min",
+        "Kp_hctz": "dimensionless",
+        "KI__HCTZUP_k": "1/min",
+        "Ka_dis_hctz": "1/hr",
+        "ka_hctz": "1/hr"
+      },
+      "cost": 56.5867949366563,
+      "provenance": "optimization 'PK_20261125_173251__e3e47', run '17'"
+    }
+  ]
+}

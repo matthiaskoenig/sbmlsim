@@ -1054,15 +1054,6 @@ def gradient(
     if not step > 0.0:
         raise ValueError(f"The step of the gradient must be positive, not '{step}'.")
     _check_problem(problem)
-    if problem.settings_initialized.variable_step_size:
-        logger.warning(
-            "'%s': the gradient is calculated with `variable_step_size=True`, "
-            "the differences of its simulations are of the size of the step "
-            "'%s'. Initialize the problem with `variable_step_size=False` and "
-            "tight tolerances for a gradient.",
-            problem.opid,
-            step,
-        )
     pset = parameters if parameters is not None else nominal_parameters(problem)
     pset = problem.bind_parameter_set(pset)
     x = pset.x(problem.pids)

@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, cast, override
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import CORE, check_jit_optimization
+from sbmlsim.engine import CORE, check_removed
 from sbmlsim.experiment import progress
 from sbmlsim.experiment.draws import UncertaintyRun
 from sbmlsim.experiment.experiment import (
@@ -209,7 +209,6 @@ class ExperimentRunner:
         simulator: Simulator | None = None,
         ureg: UnitRegistry | None = None,  # FIXME: is this needed on ExperimentRunner?
         on_error: Literal["raise", "log"] = "log",
-        jit_optimization: object = None,
         **kwargs: Any,
     ) -> None:
         """Initialize the runner.
@@ -229,13 +228,13 @@ class ExperimentRunner:
                 is in `failed` and not in `experiments`, and `run_experiments`
                 reports it as failed without running it. `"raise"` raises it,
                 which is what a fit uses.
-            jit_optimization: deprecated and ignored, see
-                `sbmlsim.engine.check_jit_optimization`.
             **kwargs: settings of the experiments, `SimulationExperiment.settings`.
+
+        Raises:
+            TypeError: for a removed setting, `engine` or `jit_optimization`,
+                naming it, see `sbmlsim.engine.REMOVED_ARGUMENTS`.
         """
-        check_jit_optimization(
-            jit_optimization, "ExperimentRunner(jit_optimization=...)"
-        )
+        check_removed(kwargs, "ExperimentRunner")
         # single UnitRegistry per runner
         if not ureg:
             ureg = package_ureg
@@ -884,7 +883,7 @@ class ExperimentRunner:
                 formats,
                 started,
             )
-        # the keys of a failing `figures_mpl()` are not known
+        # the keys of a failing `charts()` are not known
         self._remove_unknown_figure_files(result, formats)
         return dataclasses.replace(
             result,
@@ -989,7 +988,7 @@ class ExperimentRunner:
         """Remove the figure files of earlier runs from the directory of a failure.
 
         When the definition of an experiment failed before its figures were
-        known, or its `figures_mpl()` failed, the files of its figures cannot
+        known, or its `charts()` failed, the files of its figures cannot
         be named. The runner gives every experiment a directory of its own, so
         every `<sid>_*.<format>` of the formats of the run in it is from the
         experiment, except for the files this run wrote. Never done in a
@@ -1498,7 +1497,6 @@ def run_experiments(
     figure_formats: list[str] | None = None,
     save_results: bool = False,
     reduced_selections: bool = True,
-    jit_optimization: object = None,
     uncertainty: UncertaintyRun | None = None,
     png_dpi: float | None = None,
 ) -> list[ExperimentResult]:
@@ -1524,8 +1522,6 @@ def run_experiments(
             `ExperimentRunner.run_experiments`.
         save_results: write the results of the tasks.
         reduced_selections: simulate only the selections an experiment uses.
-        jit_optimization: deprecated and ignored, see
-            `sbmlsim.engine.check_jit_optimization`.
         uncertainty: run every experiment over the draws of the fitted
             parameters, its setting `uncertainty`, see
             `sbmlsim.experiment.draws`; `None` runs them once.
@@ -1538,7 +1534,6 @@ def run_experiments(
     Raises:
         ExperimentRunError: with `raise_on_failure`, if something failed.
     """
-    check_jit_optimization(jit_optimization, "run_experiments(jit_optimization=...)")
     if not isinstance(experiments, (list, tuple)):
         experiments = [experiments]
     if simulator is None:

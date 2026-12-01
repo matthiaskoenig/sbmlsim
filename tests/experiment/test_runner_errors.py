@@ -66,7 +66,7 @@ def _figure(sid: str, style: Any = None) -> Figure:
 class BrokenFigureMpl(_Base):
     """An experiment whose custom figure raises when it is drawn."""
 
-    def figures_mpl(self) -> dict[str, Any]:
+    def charts(self) -> dict[str, Any]:
         raise RuntimeError("figure broken")
 
 
@@ -138,7 +138,7 @@ def _bad_figure() -> Figure:
 
 
 def test_a_failing_custom_figure_is_skipped(tmp_path: Path) -> None:
-    """`figures_mpl` which raises fails the experiment's figures, not the run."""
+    """`charts` which raises fails the experiment's figures, not the run."""
     runner = _runner(BrokenFigureMpl, GoodExperiment)
     results = runner.run_experiments(output_path=tmp_path)
     assert (tmp_path / "GoodExperiment" / "GoodExperiment_fig_ok.svg").exists()
@@ -250,7 +250,7 @@ def test_a_direct_run_can_log_a_failing_figure(tmp_path: Path) -> None:
     runner = _runner(BrokenFigureMpl)
     experiment = runner.experiments["BrokenFigureMpl"]
     result = experiment.run(runner.simulator, output_path=tmp_path, on_error="log")
-    assert "figures_mpl()" in result.failed_figures
+    assert "charts()" in result.failed_figures
     assert not result.error
 
 
@@ -508,7 +508,7 @@ def test_a_raising_override_of_run_can_raise_in_a_runner_which_raises(
 class BrokenFiguresMpl(_Base):
     """An experiment whose custom figures raise."""
 
-    def figures_mpl(self) -> dict[str, Any]:
+    def charts(self) -> dict[str, Any]:
         raise RuntimeError("custom figures broken")
 
 

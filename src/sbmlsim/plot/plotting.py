@@ -2408,9 +2408,9 @@ def _removed_setting(name: str) -> str:
         f"class body; for one figure with `Figure(settings=...)`, i.e. "
         f"`Figure(..., settings={{'{name}': <value>}})`, or for a figure which "
         f"exists with `fig.settings = {{**fig.settings, '{name}': <value>}}`. A "
-        f"figure of `figures_mpl()` reads the value of its experiment with "
+        f"figure of `charts()` reads the value of its experiment with "
         f"`FigureSettings.resolve(experiment=self.figure_settings).{name}`; the "
-        f"settings of the run do not reach `figures_mpl()`."
+        f"settings of the run do not reach `charts()`."
     )
 
 

@@ -48,7 +48,6 @@ from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
-from sbmlsim.engine import check_jit_optimization
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit import display
 from sbmlsim.fit.filters import (
@@ -216,7 +215,6 @@ class FitMappings:
         experiment_classes: Iterable[type[SimulationExperiment]],
         base_path: Path,
         data_path: Path | Iterable[Path] | None,
-        jit_optimization: object = None,
     ):
         """Instantiate the simulation experiments.
 
@@ -228,10 +226,7 @@ class FitMappings:
             base_path: base path of the simulation experiments.
             data_path: path or paths of the datasets of the simulation
                 experiments, none without datasets.
-            jit_optimization: deprecated and ignored, see
-                `sbmlsim.engine.check_jit_optimization`.
         """
-        check_jit_optimization(jit_optimization, "FitMappings(jit_optimization=...)")
         classes = list(experiment_classes)
         if data_path is not None and not isinstance(data_path, (str, Path)):
             # an iterable of paths is read twice, for the key and the runner
@@ -408,7 +403,6 @@ def select_mapping_collections(
     outliers: Iterable[str] = (),
     validation: Iterable[str] | MappingFilter = (),
     print_info: bool = True,
-    jit_optimization: object = None,
 ) -> dict[str, list[FitMappingCollection]]:
     """Select the data of a fit in one call, see `FitMappings.select`.
 
@@ -423,15 +417,10 @@ def select_mapping_collections(
         outliers: keys of the outliers.
         validation: keys or filter of the validation data.
         print_info: print the overview of the selected data.
-        jit_optimization: deprecated and ignored, see
-            `sbmlsim.engine.check_jit_optimization`.
 
     Returns:
         The fit mapping collections of all kinds by experiment id.
     """
-    check_jit_optimization(
-        jit_optimization, "select_mapping_collections(jit_optimization=...)"
-    )
     fit_mappings = FitMappings(
         experiment_classes=experiment_classes,
         base_path=base_path,

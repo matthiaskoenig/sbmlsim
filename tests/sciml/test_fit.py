@@ -57,7 +57,6 @@ RHS = NetworkPattern.RHS
 #: settings with which two simulations of the problem agree
 SETTINGS = FitSettings(
     parameter_scale=ParameterScaleType.LINEAR,
-    variable_step_size=False,
     absolute_tolerance=1e-12,
     relative_tolerance=1e-12,
 )

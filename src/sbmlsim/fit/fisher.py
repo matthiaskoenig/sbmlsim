@@ -55,10 +55,31 @@ from sbmlsim.fit.parameters import ParameterSet
 
 logger = logging.getLogger(__name__)
 
-#: relative step of the finite differences of a record which does not store
-#: its step, the step of the information before it followed the tolerance of
-#: the integrator, see `default_step`
+#: relative step of the finite differences of an information which is given
+#: none, see `default_step` for the one of a computed information
 DEFAULT_STEP = 1e-6
+
+#: the keys of `FisherInformation.to_dict`, every one of which a record has
+FISHER_KEYS: tuple[str, ...] = (
+    "opid",
+    "sid",
+    "pids",
+    "values",
+    "scale",
+    "scales",
+    "matrix",
+    "cost",
+    "n",
+    "alpha",
+    "rank_tolerance",
+    "step",
+    "jacobian_of",
+    "units",
+    "targets",
+    "objective",
+    "inverse",
+    "spectrum",
+)
 
 #: where the jacobian of an information comes from: the central differences of
 #: the residuals, or the forward sensitivities, which are the derivatives
@@ -194,9 +215,8 @@ class FisherInformation:
             which differ in their last digits on another machine and a model
             whose factory writes them into its SBML did not rebuild byte for
             byte (#523). sbmlsim-core computes them with the same bits on
-            every machine, see `decomposition`. A record written before
-            they were stored has none and computes them, and a matrix which is
-            changed after the information was created drops them.
+            every machine, see `decomposition`. A record has them; a matrix
+            which is changed after the information was created drops them.
         spectrum: the eigenvalues of `matrix`, largest first, `None` to
             compute them; stored with the information for the same reason, so
             the rank of a record is the rank on every machine.
@@ -608,7 +628,18 @@ class FisherInformation:
 
         Returns:
             The Fisher information with the arrays restored.
+
+        Raises:
+            ValueError: for a dictionary which lacks a field of `to_dict`, e.g.
+                a record of sbmlsim 0.61 or earlier without its decomposition
+                or objective, which `sbmlsim.fit.records.migrate` rewrites.
         """
+        missing = [key for key in FISHER_KEYS if key not in d]
+        if missing:
+            raise ValueError(
+                f"The Fisher information lacks {missing}: a record of an older "
+                f"version, rewrite it with sbmlsim.fit.records.migrate."
+            )
         return cls(
             opid=d["opid"],
             sid=d["sid"],
@@ -618,26 +649,21 @@ class FisherInformation:
             matrix=np.asarray(d["matrix"], dtype=float),
             cost=d["cost"],
             n=d["n"],
-            alpha=d.get("alpha", 0.95),
-            rank_tolerance=d.get("rank_tolerance", DEFAULT_RANK_TOLERANCE),
-            # a record before the step was stored has the default step
-            step=d.get("step", DEFAULT_STEP),
-            # a record before the jacobian was stored is one of the differences
-            jacobian_of=str(d.get("jacobian_of", CENTRAL_DIFFERENCES)),
-            units=list(d.get("units", [])),
-            scales=[ParameterScaleType[name] for name in d.get("scales", [])],
-            targets=list(d.get("targets", [])),
-            # a record before the objective was stored is of least squares
-            objective=ObjectiveType(d.get("objective", "least_squares")),
-            # a record before the decomposition was stored computes it (#523)
+            alpha=d["alpha"],
+            rank_tolerance=d["rank_tolerance"],
+            step=d["step"],
+            jacobian_of=str(d["jacobian_of"]),
+            units=list(d["units"]),
+            scales=[ParameterScaleType[name] for name in d["scales"]],
+            targets=list(d["targets"]),
+            objective=ObjectiveType(d["objective"]),
+            # `None` computes the decomposition, see `information_of`
             inverse=(
-                None
-                if d.get("inverse") is None
-                else np.asarray(d["inverse"], dtype=float)
+                None if d["inverse"] is None else np.asarray(d["inverse"], dtype=float)
             ),
             spectrum=(
                 None
-                if d.get("spectrum") is None
+                if d["spectrum"] is None
                 else np.asarray(d["spectrum"], dtype=float)
             ),
         )
@@ -668,14 +694,6 @@ class FisherInformation:
         }
 
 
-#: why `engine_jacobian=False` is refused
-PYTHON_JACOBIAN_REMOVED = (
-    "the jacobian of the Fisher information is the one of sbmlsim-core; the central "
-    "differences of python were removed, so the jacobian of python cannot be asked for "
-    "(engine_jacobian=False)"
-)
-
-
 def fisher_information(
     problem: OptimizationProblem,
     settings: FitSettings,
@@ -684,7 +702,7 @@ def fisher_information(
     step: float | None = None,
     rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
     n_cores: int | None = None,
-    engine_jacobian: bool | None = None,
+    require_sensitivities: bool = False,
 ) -> FisherInformation:
     """Calculate the Fisher information of a parameter set on a problem.
 
@@ -710,29 +728,26 @@ def fisher_information(
         step: relative step of the finite differences of the jacobian,
             `default_step` of the relative tolerance of the settings by
             default; a step which is given asks for the differences, unless
-            `engine_jacobian=True` asks for the sensitivities.
+            `require_sensitivities=True` asks for the sensitivities.
         rank_tolerance: eigenvalues below this fraction of the largest one are
             a direction the data does not constrain.
         n_cores: the threads of sbmlsim-core the jacobian is evaluated on,
             every CPU of the process without; the information does not
             depend on them.
-        engine_jacobian: whether the jacobian is the forward sensitivities of
-            sbmlsim-core: `None` takes them where the problem has them and the
-            central differences of sbmlsim-core otherwise, `True` requires
-            them and names what keeps the problem from them, and `False`, the
-            central differences of python, is refused: they were removed.
+        require_sensitivities: require the forward sensitivities of sbmlsim-core as
+            the jacobian, naming what keeps the problem from them; `False`
+            takes them where the problem has them and the central differences
+            of sbmlsim-core otherwise.
 
     Returns:
         The Fisher information with the errors, the correlations and the
         directions the data does not constrain.
 
     Raises:
-        ValueError: if `engine_jacobian` is `False`, or is required and the
-            problem has no forward sensitivities, or the evaluation at the
-            parameter set fails, naming it.
+        ValueError: if `require_sensitivities` requires the sensitivities and the
+            problem has none, or the evaluation at the parameter set fails,
+            naming it.
     """
-    if engine_jacobian is False:
-        raise ValueError(f"'{problem.opid}': {PYTHON_JACOBIAN_REMOVED}.")
     problem.initialize(settings)
     answer = analyses(
         problem,
@@ -742,7 +757,7 @@ def fisher_information(
                 alpha=alpha,
                 step=step,
                 rank_tolerance=rank_tolerance,
-                engine_jacobian=engine_jacobian,
+                require_sensitivities=require_sensitivities,
             ),
         },
         n_cores,
@@ -755,15 +770,15 @@ def fisher_options(
     alpha: float = 0.95,
     step: float | None = None,
     rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
-    engine_jacobian: bool | None = None,
+    require_sensitivities: bool = False,
 ) -> dict[str, Any]:
     """Get the options of a Fisher information of a request of sbmlsim-core.
 
-    The jacobian is the sensitivities where `engine_jacobian` requires them,
+    The jacobian is the sensitivities where `require_sensitivities` requires them,
     the central differences where a step is given, and else the choice of
     the engine (`auto`).
     """
-    if engine_jacobian:
+    if require_sensitivities:
         jacobian = SENSITIVITIES
     elif step is None:
         jacobian = "auto"

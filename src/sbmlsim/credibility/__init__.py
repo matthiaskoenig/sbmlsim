@@ -100,8 +100,6 @@ from sbmlsim.credibility.extensions import (
     Pairing,
     ReportSection,
     ScorecardChange,
-    read_acceptance,
-    read_sections,
 )
 from sbmlsim.credibility.factors import (
     FACTORS,
@@ -270,9 +268,7 @@ __all__ = [
     "print_summary",
     "propagate_fits",
     "provenance",
-    "read_acceptance",
     "read_cross_validations",
-    "read_sections",
     "recorded_kinds",
     "register_check",
     "render_html",

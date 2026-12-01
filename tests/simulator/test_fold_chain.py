@@ -18,9 +18,8 @@ against `tests/data/fold_chain_record.json`, the results from the start
 (written by `scripts/fold_chain_record.py` with `record`, which simulates
 from the start and never with a chain, compared by the rule of
 `tests/native.py`). A case of a model of discontinuities of the math (the
-piecewise model, the machine perfusion model) chains with bindings which carry
-the guard of the roots across requests (sbmlsim-core 0.53.0) and is no chain
-with older ones; it is compared alike either way.
+piecewise model, the machine perfusion model) chains as well, its requests
+carry the guard of the engine against roots which chatter.
 """
 
 import gzip
@@ -36,7 +35,6 @@ import pytest
 pytest.importorskip("sbmlsim_core")
 
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
-from sbmlsim.model.model_core import carries_root_guard
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulation import Change, Scan, Simulation, SteadyState
 from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
@@ -263,20 +261,6 @@ CASES: Final[dict[str, Callable[[], Simulation]]] = {
     "mp_q3_mc2": lambda: Simulation.from_dict(FLOW["simulations"]["q3_mc2"]),
 }
 
-#: the cases of discontinuities of the math (a root of a `piecewise`), whose
-#: guard against roots which chatter the requests of a chain carry with
-#: sbmlsim-core 0.53.0 and which are no chain with older bindings; the machine
-#: perfusion model has 63 such roots, of `o2 <= 0` and `atp <= 0`
-DISCONTINUOUS: Final[set[str]] = {
-    "piecewise_steps",
-    "piecewise_times",
-    "mp_q3_mc1",
-    "mp_q3_mc2",
-}
-
-#: the cases whose fold is no chain
-NO_CHAIN: Final[set[str]] = set() if carries_root_guard() else DISCONTINUOUS
-
 #: the cases of the machine perfusion model, a second each
 SLOW: Final[set[str]] = {"mp_q3_mc1", "mp_q3_mc2"}
 
@@ -370,12 +354,9 @@ def _bits(values: Any) -> np.ndarray:
 def test_a_chain_is_the_simulation_from_the_start_bitwise(name: str) -> None:
     """The result of the chain and of the fold is the one from the start, bitwise."""
     plan, fold = _folded(name)
-    assert fold.chain is (name not in NO_CHAIN)
-    if fold.chain:
-        last = max(e.time for e, r in zip(plan.events, fold.reads, strict=True) if r)
-        assert fold.planned()["start"] == last
-    else:
-        assert fold.planned()["start"] == plan.start
+    assert fold.chain
+    last = max(e.time for e, r in zip(plan.events, fold.reads, strict=True) if r)
+    assert fold.planned()["start"] == last
     start = _bits(simulate(name, "start").values)
     for how in ("chain", "fold"):
         values = _bits(simulate(name, how).values)
@@ -499,50 +480,3 @@ def test_the_forward_sensitivities_take_no_chain() -> None:
     fold = executor_core._folded(plan, model, ["time", "C"], chain=False)
     assert not fold.chain
     assert fold.planned()["start"] == plan.start
-
-
-class _WithoutGuard:
-    """The output of a segment without the state of the guard of the roots."""
-
-    def __init__(self, output: Any):
-        self.columns = output.columns
-        self.values = output.values
-        self.root_guard = None
-
-
-def test_an_output_without_the_guard_ends_the_chain(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A segment whose output has no state of the guard ends the chain.
-
-    Bindings which do not carry the guard refuse the request instead and
-    `carries_root_guard` keeps such a model from a chain, so only an output
-    which drops the state reaches this: the fold is no chain, its plan from
-    the start, and the result is the one from the start.
-    """
-    if not carries_root_guard():
-        pytest.skip("the bindings do not carry the guard of the roots")
-    simulate_segment = executor_core._segment_simulator
-    guarded: list[bool] = []
-
-    def dropping(model: Any) -> Any:
-        segment = simulate_segment(model)
-
-        def simulate(request: dict[str, Any]) -> Any:
-            guarded.append("root_guard" in request)
-            output = segment(request)
-            return output if isinstance(output, Exception) else _WithoutGuard(output)
-
-        return simulate
-
-    name = "piecewise_times"
-    start = _bits(simulate(name, "start").values)
-    monkeypatch.setattr(executor_core, "_segment_simulator", dropping)
-    plan, fold = _folded(name)
-    # every segment carries the guard: the first and, after the end of the
-    # chain, the ones from the start the state of the guard at the start of the
-    # simulation, as the request of the plan from its start has it
-    assert guarded == [True, True]
-    assert not fold.chain
-    assert fold.planned()["start"] == plan.start
-    assert np.array_equal(_bits(simulate(name).values), start)

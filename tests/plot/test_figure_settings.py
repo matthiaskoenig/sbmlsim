@@ -363,7 +363,7 @@ def test_a_setting_on_the_class_or_a_figure_fails_loudly(name: str) -> None:
         "figure_settings = MappingProxyType({",
         "Figure(settings=...)",
         f"FigureSettings().{name}",
-        # a figure which exists, and a figure of `figures_mpl()`
+        # a figure which exists, and a figure of `charts()`
         f"fig.settings = {{**fig.settings, '{name}': <value>}}",
         f"FigureSettings.resolve(experiment=self.figure_settings).{name}",
     ]

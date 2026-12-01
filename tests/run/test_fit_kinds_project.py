@@ -506,7 +506,8 @@ def test_the_report_of_a_record_without_provenance(
     shutil.copytree(adopted_out / "fits" / fit_id, fits / fit_id)
     path = fits / fit_id / "optimization_result.json"
     data = _json(path)
-    assert data.pop("provenance") is not None
+    assert data["provenance"] is not None
+    data["provenance"] = None
     path.write_text(json.dumps(data), encoding="utf-8")
     write_adopted(fits / "adopted.json", {"DECAY": fit_id})
     _with_project(monkeypatch, PROJECT.replace(fits_dir=fits))

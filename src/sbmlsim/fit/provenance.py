@@ -115,19 +115,25 @@ class FitProvenance:
 
     @staticmethod
     def from_dict(d: Mapping[str, Any]) -> FitProvenance:
-        """Create from a dictionary of `to_dict`."""
-        git = d.get("git")
-        sources = d.get("sources")
+        """Create from a dictionary of `to_dict`.
+
+        Raises:
+            KeyError: for a field the dictionary lacks, e.g. `fixed_values`
+                of a record of an older version, which
+                `sbmlsim.fit.records.migrate` rewrites.
+        """
+        git = d["git"]
+        sources = d["sources"]
         return FitProvenance(
             created=str(d["created"]),
-            arguments=dict(d.get("arguments", {})),
-            seed=d.get("seed"),
-            run_seeds=list(d.get("run_seeds", [])),
-            versions=dict(d.get("versions", {})),
+            arguments=dict(d["arguments"]),
+            seed=d["seed"],
+            run_seeds=list(d["run_seeds"]),
+            versions=dict(d["versions"]),
             git=GitInfo.from_dict(git) if git else None,
-            files=dict(d.get("files", {})),
-            start_values=dict(d.get("start_values", {})),
-            fixed_values=dict(d.get("fixed_values", {})),
+            files=dict(d["files"]),
+            start_values=dict(d["start_values"]),
+            fixed_values=dict(d["fixed_values"]),
             sources=[dict(s) for s in sources] if sources is not None else None,
         )
 

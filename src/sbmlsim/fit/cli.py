@@ -35,13 +35,12 @@ import itertools
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from sbmlsim import log
 from sbmlsim.atomic import atomic_path, write_text_atomic
-from sbmlsim.engine import check_engine, check_jit_optimization
 from sbmlsim.fit import display
 from sbmlsim.fit.derived import DerivedChanges, hook_summaries
 from sbmlsim.fit.evaluation import Grouping
@@ -68,7 +67,7 @@ from sbmlsim.fit.posterior import (
 )
 from sbmlsim.fit.provenance import create_provenance
 from sbmlsim.fit.result import OptimizationResult, fit_id
-from sbmlsim.fit.runner import PYTHON_OPTIMIZER_REMOVED, run_optimization
+from sbmlsim.fit.runner import run_optimization
 from sbmlsim.utils import paths_text
 
 if TYPE_CHECKING:
@@ -132,14 +131,9 @@ class FitDefinition:
         groupings: the groupings the reports of the fit evaluate the data by,
             e.g. `Grouping.by("tissue")`, see `FitReport`; `--group-by` of the
             command line tools replaces them.
-        jit_optimization: deprecated and ignored, see
-            `sbmlsim.engine.check_jit_optimization`; read as `None`.
         prior_correlation: the correlation of the normal scores of the priors
             of some parameters, `Covariance.correlation` by their pids, see
             `sbmlsim.fit.priors`; the priors are independent without.
-        engine: deprecated and ignored: a fit evaluates in the engine core
-            (`sbmlsim.fit.core_problem`), `"core"` warns and another engine
-            raises, see `sbmlsim.engine.check_engine`; read as `None`.
     """
 
     mapping_collections: Callable[[], dict[str, list[FitMappingCollection]]]
@@ -150,24 +144,7 @@ class FitDefinition:
     hybridizations: Sequence[DerivedChanges] = ()
     description: str = ""
     groupings: Sequence[Grouping] = ()
-    jit_optimization: object = None
     prior_correlation: Covariance | None = None
-    engine: object = None
-
-    def __post_init__(self) -> None:
-        """Accept the deprecated optimization level and engine with a warning.
-
-        Both are ignored and read as `None` after it.
-
-        Raises:
-            ValueError: for another engine than the engine core.
-        """
-        check_jit_optimization(
-            self.jit_optimization, "FitDefinition(jit_optimization=...)", stacklevel=4
-        )
-        check_engine(self.engine, "FitDefinition(engine=...)", stacklevel=4)
-        self.jit_optimization = None
-        self.engine = None
 
     def collections(
         self, study_ids: Sequence[str] | None = None
@@ -339,7 +316,6 @@ def run_fit(
     fixed_values: Mapping[str, float] | None = None,
     indices: Sequence[int] | None = None,
     sources: list[dict[str, Any]] | None = None,
-    engine_fit: bool | None = None,
     **kwargs: Any,
 ) -> dict[str, FitRun]:
     """Run the fit of a definition.
@@ -373,10 +349,6 @@ def run_fit(
             the whole fit, so the pieces of a fit merge to it.
         sources: the provenance of the sources of a snapshot, see
             `create_provenance`; the file `SIMRUN_PROVENANCE` names if `None`.
-        engine_fit: `None` or `True`, the fit runs in sbmlsim-core, see
-            `run_optimization`; `False`, the optimizer of python, is refused:
-            it was removed. It is recorded in the provenance of the fit;
-            `OptimizationResult.optimizer_of` is where the optimizer ran.
         kwargs: additional arguments of the optimizer, they replace the
             defaults of `ALGORITHM_KWARGS`.
 
@@ -384,12 +356,9 @@ def run_fit(
         The finished fits by optimization id.
 
     Raises:
-        ValueError: if the indices are invalid, see `run_indices`, an
-            argument of the optimizer is none sbmlsim-core runs, or
-            `engine_fit` is `False`.
+        ValueError: if the indices are invalid, see `run_indices`, or an
+            argument of the optimizer is none sbmlsim-core runs.
     """
-    if engine_fit is False:
-        raise ValueError(f"The fit cannot run in python: {PYTHON_OPTIMIZER_REMOVED}.")
     # an index outside of the repeats and an argument of the optimizer which
     # sbmlsim-core does not run are refused before a problem is built
     run_indices(size, indices)
@@ -439,7 +408,6 @@ def run_fit(
                 "study_ids": list(study_ids) if study_ids else None,
                 "timeout": timeout,
                 "optimizer": {k: str(v) for k, v in optimizer_kwargs.items()},
-                "engine_fit": engine_fit,
                 **dict(arguments or {}),
             },
             seed=seed,
@@ -463,7 +431,6 @@ def run_fit(
             runs_dir=(Path(output_dir) / problem.opid / "runs" if output_dir else None),
             provenance=provenance,
             indices=indices,
-            engine_fit=engine_fit,
             **optimizer_kwargs,
         )
         runs[problem.opid] = FitRun(problem=problem, result=result)
@@ -571,10 +538,7 @@ def settings_of(definition: FitDefinition, records: FitRecords) -> FitSettings:
 
     The settings the fit ran with, stored in its record, describe the fit; the
     definition may have changed since. Without a record with settings they
-    are the settings of the definition. A difference is logged as a warning,
-    except of the count weighting (`FitSettings.count_weighting`) of a record
-    of sbmlsim 0.59 or earlier, which names none and is read with `smallest`,
-    which the problem warns of per mapping whose weight it changes.
+    are the settings of the definition. A difference is logged as a warning.
 
     Args:
         definition: the definition of the fit.
@@ -587,22 +551,10 @@ def settings_of(definition: FitDefinition, records: FitRecords) -> FitSettings:
     if opt_result is None or opt_result.settings is None:
         return definition.settings
     stored = opt_result.settings
-    # a record of 0.59 or earlier names no count weighting and reads as
-    # `smallest`, which changes the weights only of the mappings whose count
-    # differs per row, and the problem warns of each of them (see
-    # `FitMapping.count_weight_warning`), not of every record; a record which
-    # names one is compared as every other setting
-    compared = (
-        stored
-        if opt_result.count_weighting_recorded
-        else replace(stored, count_weighting=definition.settings.count_weighting)
-    )
-    if compared != definition.settings:
+    if stored != definition.settings:
         current = definition.settings.to_dict()
         differ = sorted(
-            key
-            for key, value in compared.to_dict().items()
-            if current.get(key) != value
+            key for key, value in stored.to_dict().items() if current.get(key) != value
         )
         logger.warning(
             "The settings of the record of the fit '%s' differ from the settings "
@@ -939,45 +891,6 @@ def _add_common_arguments(
     )
 
 
-def _add_engine_argument(
-    parser: argparse.ArgumentParser,
-    name: str,
-    dest: str,
-    what: str,
-    python: str,
-) -> None:
-    """Add the pair of flags of a switch of the engine, `--x` and `--no-x`.
-
-    The switch is `None` unless a flag is given, i.e. the engine runs it; the
-    fit, the profiles and the jacobian of the Fisher information run in
-    sbmlsim-core alone, so `--no-x` is refused, see `python`.
-
-    Args:
-        parser: the parser of the tool.
-        name: the name of the flag, `engine-fit` for `--engine-fit` and
-            `--no-engine-fit`.
-        dest: the attribute of the options both flags write, `engine_fit`.
-        what: what runs in the engine, for the help, `the whole fit`.
-        python: the help of `--no-x`, the refusal of python.
-    """
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        f"--{name}",
-        dest=dest,
-        action="store_true",
-        default=None,
-        help=f"require that {what} runs in the engine (sbmlsim-core), which "
-        f"it does by default",
-    )
-    group.add_argument(
-        f"--no-{name}",
-        dest=dest,
-        action="store_false",
-        default=None,
-        help=python,
-    )
-
-
 def _groupings(
     definition: FitDefinition, options: argparse.Namespace
 ) -> tuple[Grouping, ...]:
@@ -1057,14 +970,6 @@ def fit_cli(
         default=None,
         help="seconds a single optimization may run, no limit by default",
     )
-    _add_engine_argument(
-        parser,
-        "engine-fit",
-        "engine_fit",
-        "the whole fit",
-        python="refused: the optimizer of python was removed, a fit runs in "
-        "sbmlsim-core",
-    )
     parser.add_argument(
         "-o",
         "--output_dir",
@@ -1114,7 +1019,6 @@ def fit_cli(
         study_ids=options.experiments,
         timeout=options.timeout,
         output_dir=options.output_dir,
-        engine_fit=options.engine_fit,
     )
 
     # the fit only optimizes, the report is created from its parameters
@@ -1339,21 +1243,11 @@ def identifiability_cli(
         action="store_true",
         help="skip the Fisher information, i.e., report the profiles alone",
     )
-    _add_engine_argument(
-        parser,
-        "engine-profiles",
-        "engine_profiles",
-        "the walk of the profiles",
-        python="refused: the scans of python were removed, the profiles are "
-        "walked in sbmlsim-core",
-    )
-    _add_engine_argument(
-        parser,
-        "engine-jacobian",
-        "engine_jacobian",
-        "the jacobian of the Fisher information",
-        python="refused: the central differences of python were removed, the "
-        "jacobian is the one of sbmlsim-core",
+    parser.add_argument(
+        "--require-sensitivities",
+        action="store_true",
+        help="require the forward sensitivities of the engine as the jacobian of "
+        "the Fisher information, refused for a problem which has none",
     )
     parser.add_argument(
         "-o",
@@ -1409,7 +1303,6 @@ def identifiability_cli(
         profile_settings=profile_settings,
         pids=options.parameter,
         n_cores=options.cores,
-        engine_profiles=options.engine_profiles,
     )
 
     # the local analysis next to the profiles, one jacobian instead of a scan
@@ -1422,7 +1315,7 @@ def identifiability_cli(
             parameter_set=parameter_set,
             alpha=options.alpha,
             n_cores=options.cores,
-            engine_jacobian=options.engine_jacobian,
+            require_sensitivities=options.require_sensitivities,
         )
         display.section("Fisher information", icon=display.ICON_IDENTIFIABILITY)
         display.key_values(

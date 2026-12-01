@@ -1,7 +1,6 @@
 """Result of optimization."""
 
 import datetime
-import json
 import logging
 import re
 import uuid
@@ -18,7 +17,6 @@ from sbmlsim.atomic import write_text_atomic
 from sbmlsim.console import console
 from sbmlsim.fit.objects import FitParameter, describe_array
 from sbmlsim.fit.options import (
-    CountWeightingType,
     FitSettings,
     ParameterScaleType,
     run_place,
@@ -35,6 +33,21 @@ logger = logging.getLogger(__name__)
 #: the key of the JSON of a result which lists its failed runs, see
 #: `OptimizationResult.failed_runs`; written only for a result with one
 FAILED_RUNS = "failed_runs"
+
+#: the keys of the JSON of every result, see `OptimizationResult.to_dict`; the
+#: correlation of the priors and the failed runs are written only when there
+#: are some
+RECORD_KEYS: tuple[str, ...] = (
+    "sid",
+    "opid",
+    "parameters",
+    "fits",
+    "trajectories",
+    "units",
+    "settings",
+    "provenance",
+    "optimizer_of",
+)
 
 
 class FitFailedError(RuntimeError):
@@ -188,41 +201,6 @@ def bound_warnings(
     return messages
 
 
-def stored_count_weighting(directory: Path, opid: str) -> CountWeightingType | None:
-    """Get the count weighting the stored repeats of a fit ran with.
-
-    A resumed fit runs its missing repeats with the rule of its stored ones,
-    so its result has one rule: a repeat of sbmlsim 0.59 or earlier has no
-    count weighting and ran with `smallest` (`FitSettings.from_dict`).
-
-    Args:
-        directory: the directory of the files of the repeats.
-        opid: the id of the fit, the files are `<opid>_run_<k>.json`.
-
-    Returns:
-        The rule of the stored repeats, `None` without a stored repeat with
-        settings.
-
-    Raises:
-        ValueError: if the stored repeats ran with different rules.
-    """
-    rules: set[CountWeightingType] = set()
-    for path in sorted(directory.glob(f"{opid}_run_*.json")):
-        settings = json.loads(path.read_text(encoding="utf-8")).get("settings")
-        if settings:
-            rules.add(
-                CountWeightingType(
-                    settings.get("count_weighting", CountWeightingType.SMALLEST.value)
-                )
-            )
-    if len(rules) > 1:
-        raise ValueError(
-            f"The stored repeats of '{opid}' in '{directory}' ran with the count "
-            f"weightings {sorted(rule.value for rule in rules)}."
-        )
-    return next(iter(rules), None)
-
-
 def _run_index(path: Path) -> int | None:
     """Get the index of a run from its file, the integer after the last `_`."""
     _, sep, index = path.stem.rpartition("_")
@@ -291,17 +269,11 @@ class OptimizationResult(ObjectJSONEncoder):
             optimizer_of: where the optimizer of the fit ran,
                 `RUN_IN_THE_ENGINE` or `RUN_IN_PYTHON` (`RUN_MIXED` for a
                 result whose runs did not all run in one place, see
-                `combine`); `None` for a result of a fit which did not record
-                it, i.e. one of sbmlsim 0.27 or earlier.
+                `combine`); `None` for a result which ran no optimizer, e.g.
+                one built of given parameters.
         """
         super().__init__()
         self.opid = opid
-        #: whether the settings name their count weighting; the stored settings
-        #: of sbmlsim 0.59 and earlier do not and read as `smallest`, see
-        #: `FitSettings.from_dict` and `sbmlsim.fit.cli.settings_of`; not stored
-        self.count_weighting_recorded: bool = not (
-            isinstance(settings, dict) and "count_weighting" not in settings
-        )
         if isinstance(settings, dict):
             settings = FitSettings.from_dict(settings)
         self.settings: FitSettings | None = settings
@@ -332,9 +304,7 @@ class OptimizationResult(ObjectJSONEncoder):
         #: priors
         self.prior_correlation: Covariance | None = prior_correlation
 
-        #: where the optimizer of the fit ran, see `RUN_IN_THE_ENGINE`; the
-        #: runs of the engine also carry `engine` among their optimizer
-        #: arguments, which the engine reports per run
+        #: where the optimizer of the fit ran, see `RUN_IN_THE_ENGINE`
         self.optimizer_of: str | None = optimizer_of
 
         self.fits: list[OptimizeResult] = []
@@ -501,12 +471,26 @@ class OptimizationResult(ObjectJSONEncoder):
 
     @staticmethod
     def from_json(json_info: str | Path) -> OptimizationResult:
-        """Load OptimizationResult from Path or str.
+        """Load an `OptimizationResult` from a file or a JSON string.
 
-        :param json_info:
-        :return:
+        Args:
+            json_info: the file, or the JSON of `to_json`.
+
+        Returns:
+            The result.
+
+        Raises:
+            ValueError: for a result which lacks a field of `to_dict`, e.g. one
+                of sbmlsim 0.27 or earlier without `optimizer_of`, which
+                `sbmlsim.fit.records.migrate` rewrites.
         """
         d = from_json(json_info)
+        missing = [key for key in RECORD_KEYS if key not in d]
+        if missing:
+            raise ValueError(
+                f"The optimization result lacks {missing}: a record of an older "
+                f"version, rewrite it with sbmlsim.fit.records.migrate."
+            )
         # derived from the runs, see `to_dict`
         d.pop(FAILED_RUNS, None)
         return OptimizationResult(**d)

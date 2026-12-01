@@ -30,14 +30,9 @@ and of the generic battery of the model (`BATTERY_CHECKS`, see
 checks of its battery hook (`sbmlsim.credibility.battery.BatteryHook.checks`),
 e.g. the mass balance of a PBPK model, when the module of the hook is
 imported. `check_of` gets a check by its id, also one of a record whose
-module is not imported, which is then an unregistered check with the factor
-of the record.
-
-The check `cross_simulator` of the battery is retired (`RETIRED_CHECKS`): it
-is not registered, a record which has it reads it as an unregistered check,
-and an option which names it is deprecated and ignored (`retired_option`).
-The comparison with other simulators is sbmlsim-compare's
-(`sbmlsim.engine.COMPARE`).
+module is not imported, which is then an unregistered check with the label
+and the factor of the record. The comparison with other simulators is
+sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
 """
 
 from __future__ import annotations
@@ -46,7 +41,6 @@ import dataclasses
 import logging
 import math
 import time
-import warnings
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Self, TypedDict
@@ -55,7 +49,6 @@ import numpy as np
 import pandas as pd
 
 from sbmlsim.credibility.factors import FACTORS
-from sbmlsim.engine import DEPRECATION
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 if TYPE_CHECKING:
@@ -79,7 +72,6 @@ __all__ = [
     "PLAUSIBILITY",
     "PREDICTION_CHECKS",
     "REBUILD",
-    "RETIRED_CHECKS",
     "SCALE_FLOOR",
     "SECOND_METHOD_ORDER",
     "SETUP",
@@ -97,7 +89,6 @@ __all__ = [
     "check_record_to_dict",
     "register_check",
     "relative_differences",
-    "retired_option",
     "tightened",
     "verify",
 ]
@@ -155,48 +146,6 @@ _CHECKS: dict[str, Check] = {}
 #: the registered checks by their id, read-only, see `register_check`
 CHECKS: Final[Mapping[str, Check]] = MappingProxyType(_CHECKS)
 
-#: the checks of the battery of pkpdsim 0.19 which its records name, by id:
-#: the label and the factor of a record of a battery without its hook
-_LEGACY_CHECKS: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
-    {
-        "mass_balance": ("mass balance", "numerical_code_verification"),
-        "zero_dose": ("zero dose", "numerical_code_verification"),
-        "superposition": ("superposition", "numerical_code_verification"),
-        "cross_simulator": ("second simulator", "numerical_code_verification"),
-    }
-)
-
-#: the checks which left the battery, by their id with the release and the
-#: reason; a record which has one reads it as an unregistered check, and a
-#: scorecard comparison takes it for retired and not for a regression
-RETIRED_CHECKS: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "cross_simulator": (
-            "retired in sbmlsim 0.61: the battery simulates on the engine core, "
-            "the comparison of engines is sbmlsim-compare's"
-        ),
-    }
-)
-
-
-def retired_option(name: str, where: str, stacklevel: int = 3) -> None:
-    """Warn of a deprecated option of a retired check, which is ignored.
-
-    Args:
-        name: the option, e.g. `cross_simulator`.
-        where: what has the option, e.g. `run_battery`.
-        stacklevel: the frame the warning is attributed to, counted from this
-            function: 3 is the caller of the function which calls it, 4 the
-            caller of a dataclass whose `__post_init__` calls it.
-    """
-    warnings.warn(
-        f"The option '{name}' of {where} is deprecated and ignored, it goes in "
-        f"the next release: the check cross_simulator of the battery is "
-        f"{RETIRED_CHECKS['cross_simulator']}.",
-        DEPRECATION,
-        stacklevel=stacklevel,
-    )
-
 
 def register_check(check: Check) -> Check:
     """Register a check by its id, e.g. a check of the battery hook of a project.
@@ -237,8 +186,7 @@ def check_of(
 
     A check which is not registered, e.g. a check of the battery hook of a
     record whose module is not imported, is a check with the label and the
-    factor of the record, of a record of pkpdsim 0.19 the ones pkpdsim gave
-    it, else its id in words and no factor.
+    factor of the record, else its id in words and no factor.
 
     Args:
         check_id: the id of the check.
@@ -251,10 +199,7 @@ def check_of(
     registered = CHECKS.get(check_id)
     if registered is not None:
         return registered
-    legacy_label, legacy_factor = _LEGACY_CHECKS.get(
-        check_id, (check_id.replace("_", " "), "")
-    )
-    return Check(check_id, label or legacy_label, factor or legacy_factor)
+    return Check(check_id, label or check_id.replace("_", " "), factor or "")
 
 
 TOLERANCES: Final = register_check(
@@ -696,7 +641,6 @@ def verify(
     tightening: float = TIGHTENING,
     *,
     battery: bool = True,
-    cross_simulator: bool | None = None,
 ) -> Verification:
     """Evaluate the adopted fits of a project with the alternatives of the checks.
 
@@ -707,8 +651,6 @@ def verify(
         tightening: the factor the tolerances are divided by.
         battery: run the battery of the checks of the variants, see
             `sbmlsim.credibility.battery.run_battery`.
-        cross_simulator: deprecated and ignored, the check `cross_simulator`
-            of the battery is retired (`RETIRED_CHECKS`).
 
     Returns:
         The alternative predictions, the issues of the variants and the battery.
@@ -716,8 +658,6 @@ def verify(
     Raises:
         ValueError: if the table of the fits has no reports.
     """
-    if cross_simulator is not None:
-        retired_option("cross_simulator", "verify")
     if not fits.reports:
         raise ValueError(
             "The table of the fits has no reports to verify, evaluate the fits "

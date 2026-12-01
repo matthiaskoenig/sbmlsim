@@ -99,10 +99,14 @@ def test_of_a_float() -> None:
 
 
 def test_round_trip() -> None:
-    """A tolerance is a dictionary and back, a float of stored settings reads."""
+    """A tolerance is a dictionary and back; a float of stored settings is refused."""
     tolerance = AbsoluteTolerance(amount=1e-9, ids={"b": 1e-12, "a": 1e-13})
     assert AbsoluteTolerance.from_dict(tolerance.to_dict()) == tolerance
-    assert AbsoluteTolerance.from_dict(1e-6) == AbsoluteTolerance.of(1e-6)
+    with pytest.raises(TypeError, match="migrate"):
+        AbsoluteTolerance.from_dict(1e-6)  # ty: ignore[invalid-argument-type]
+    stored = {k: v for k, v in tolerance.to_dict().items() if k != "scales"}
+    with pytest.raises(KeyError, match="scales"):
+        AbsoluteTolerance.from_dict(stored)
     assert tolerance.overrides == {"a": 1e-13, "b": 1e-12}
     # the overrides are sorted, so equal tolerances are equal and hash alike
     assert hash(tolerance) == hash(

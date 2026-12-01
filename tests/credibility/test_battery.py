@@ -268,9 +268,8 @@ def test_the_settings_of_the_project(tmp_path: Path) -> None:
         _battery(unknown)
 
 
-def test_the_settings_of_the_retired_check_are_ignored(tmp_path: Path) -> None:
-    """The settings, the field and the option of `cross_simulator` warn and do nothing."""
-    expected = _battery(_project(tmp_path)).to_dict()
+def test_the_settings_of_the_retired_check_are_refused(tmp_path: Path) -> None:
+    """The settings, the field and the option of `cross_simulator` are no names any more."""
     for settings in (
         {"cross_simulator": False},
         {"engines": ["copasi"]},
@@ -281,29 +280,14 @@ def test_the_settings_of_the_retired_check_are_ignored(tmp_path: Path) -> None:
                 battery_settings={**STEADY_SETTINGS, **settings}
             )
         )
-        with pytest.warns(FutureWarning, match="is deprecated and ignored"):
-            assert _battery(retired).to_dict() == expected
-    with pytest.warns(
-        FutureWarning, match="'cross_simulator' of run_battery"
-    ) as caught:
-        battery = run_battery(_project(tmp_path), rebuild=False, cross_simulator=True)
-    assert {Path(w.filename) for w in caught} == {Path(__file__)}
-    assert battery.to_dict() == expected
-    with pytest.warns(FutureWarning, match="BatterySettings") as caught:
-        settings = BatterySettings(engines=("amici",), compile_timeout=1.0)
-    # the warnings name the caller and not the generated `__init__`
-    assert {Path(w.filename) for w in caught} == {Path(__file__)}
-    assert "engines" not in {f.name for f in dataclasses.fields(settings)}
-    assert settings == BatterySettings()
-    with pytest.warns(FutureWarning, match="BatteryCase") as caught:
-        case = BatteryCase(name="dose", changes={}, cross_simulator=False)
-    assert {Path(w.filename) for w in caught} == {Path(__file__)}
-    assert "cross_simulator" not in {f.name for f in dataclasses.fields(case)}
-    assert case == BatteryCase(name="dose", changes={})
+        with pytest.raises(ValueError, match="no settings of the battery"):
+            _battery(retired)
+    with pytest.raises(TypeError, match="cross_simulator"):
+        run_battery(_project(tmp_path), rebuild=False, cross_simulator=True)  # ty: ignore[unknown-argument]
 
 
 class _RetiredOrder(BatteryHook):
-    """A hook of an earlier release, whose order names the retired check."""
+    """A hook whose order names the check `cross_simulator`, retired in 0.61."""
 
     name: ClassVar[str] = "retired"
     order: ClassVar[tuple[str, ...]] = (
@@ -315,11 +299,12 @@ class _RetiredOrder(BatteryHook):
     )
 
 
-def test_an_order_which_names_the_retired_check(tmp_path: Path) -> None:
-    """The retired check of the order of a hook is left out with a warning."""
-    with pytest.warns(FutureWarning, match="retired checks \\['cross_simulator'\\]"):
-        battery = _battery(_project(tmp_path), hook=_RetiredOrder())
-    assert [r.check for r in battery.results] == list(BATTERY_CHECKS)
+def test_an_order_which_names_the_retired_check_is_refused(tmp_path: Path) -> None:
+    """An order is every check of the battery once, a retired one is none."""
+    with pytest.raises(
+        ValueError, match=r"is not its checks.*`cross_simulator` left the battery"
+    ):
+        _battery(_project(tmp_path), hook=_RetiredOrder())
 
 
 #: a delayed event at 5 after the start, queued at the start of every simulation
@@ -472,28 +457,11 @@ def test_the_battery_round_trip(tmp_path: Path) -> None:
     assert read.result("decay").check == DECAY
 
 
-def test_the_battery_of_pkpdsim_0_19() -> None:
-    """The battery of a record of pkpdsim 0.19: its PK checks and its fates."""
+def test_the_battery_of_pkpdsim_0_19_is_refused() -> None:
+    """A battery without the labels and factors of its checks, of pkpdsim 0.19."""
     data = json.loads((DATA / "assessment-0.19.json").read_text(encoding="utf-8"))
-    battery = Battery.from_dict(data["verification"]["battery"])
-    assert [r.check.id for r in battery.results] == [
-        "mass_balance",
-        "non_negativity",
-        "zero_dose",
-        "steady_state",
-        "superposition",
-        "cross_simulator",
-        "plausibility",
-        "rebuild",
-    ]
-    assert battery.sections == {"fates": []}
-    assert battery.result("rebuild").passed is True
-    # the retired check reads with the label and the factor it had
-    cross = battery.result("cross_simulator").check
-    assert (cross.label, cross.factor) == (
-        "second simulator",
-        "numerical_code_verification",
-    )
+    with pytest.raises(KeyError, match="factor"):
+        Battery.from_dict(data["verification"]["battery"])
 
 
 def test_the_factor_cites_the_result_of_the_test_suite() -> None:

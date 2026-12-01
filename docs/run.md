@@ -53,10 +53,11 @@ python -m sbmlsim.run plan <kind> <spec> [-o FILE]
 python -m sbmlsim.run unit <kind> <spec> <index> --out DIR [--input PORT=PATH ...]
 python -m sbmlsim.run merge <kind> <spec> --out DIR [--input PORT=PATH ...] [--summary FILE]
 python -m sbmlsim.run list <project> [--json] [--experiments]
+python -m sbmlsim.run migrate <path> ... [--count-weighting smallest|row] [--dry-run]
 python -m sbmlsim.run verify <subcommand> ...
 ```
 
-The first form runs an analysis whole (its command is `run`, which may be left out). `plan`, `unit` and `merge` run it in [units](#units-and-merges), `list` lists the analyses of a project as a table or, with `--json`, as JSON; with `--experiments` it also lists the groups of the simulation experiments and every experiment (kind `simulate`, which runs them by these names), which imports the experiments. `verify` is a family of commands that compare the results of two checkouts, see [Verify](#verify). `--profile`, anywhere in the command line, runs a command which writes into `--out` under the sampling profiler of python 3.15, see [Profiling](#profiling).
+The first form runs an analysis whole (its command is `run`, which may be left out). `plan`, `unit` and `merge` run it in [units](#units-and-merges), `list` lists the analyses of a project as a table or, with `--json`, as JSON; with `--experiments` it also lists the groups of the simulation experiments and every experiment (kind `simulate`, which runs them by these names), which imports the experiments. `migrate` rewrites the stored records of fits of an earlier version once to the schema of this one, see [Records of an earlier version](fitting.md#records-of-an-earlier-version). `verify` is a family of commands that compare the results of two checkouts, see [Verify](#verify). `--profile`, anywhere in the command line, runs a command which writes into `--out` under the sampling profiler of python 3.15, see [Profiling](#profiling).
 
 | argument | meaning |
 | --- | --- |
@@ -116,15 +117,14 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `seed` | drawn by the plan | the seed of the start values and of the runs |
 | `studies` | all | the studies of the problem to fit |
 | `timeout` | none | the seconds a single run may take |
-| `engine_fit` | the engine | the fit runs in the engine, its optimizer, the runs of its starts and their evaluations, without it and with `true`; `false`, the optimizer of python, is refused by the plan, it was removed, see [Running the optimization](fitting.md#running-the-optimization) |
 | `optimizer` | `{}` | further arguments of the optimizer, e.g. `{"max_nfev": 50}`, and of the runner, e.g. the sampling of the start values `sampling` by its name (`LOGUNIFORM`, `UNIFORM`, `LOGUNIFORM_LHS`, `UNIFORM_LHS`, `START`); a setting of the spec, e.g. `seed`, is refused here |
 | `start` | none | the point least squares starts from instead of samples of the bounds: the values by parameter id (`{"k": 0.3}`), a JSON file of them, the directory of the records of a fit or the id of a fit, adopted in the project (`fits_dir`) before a directory of that name; needs `LSQ` and one repeat. The plan resolves it into the values, which the planned spec keeps, so every unit and a resume start from the same point, and keeps the given start in `start_from`, which the provenance of the fit records; a relative path of a spec file is relative to the file, a fit id stays an id |
 | `record_adopted` | `true` | keep the adopted fits of the other subsets fixed at the values of their records, which the problem of the fit simulates as pre-initialization changes whatever its models hold (so a fit right after an adoption, before the factory rebuilt the models, simulates the adopted values; a model which holds other values is named in a warning), record the fits and the values in the provenance of the fit and name them in its report; without, the fit simulates the values of the models and records none |
 | `fixed_fits`, `fixed_values` | set by the plan | the adopted fits of the other subsets and the values of their parameters which the fit does not fit, read once by the plan with `record_adopted`, so every unit simulates and records the same |
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
-| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without); the plan refuses `engine_profiles: false` and a `scan_timeout`, as for the kind `identifiability` |
+| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
-| `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian of that Fisher information is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
+| `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
 | `report` | `false`, with `adopt` `true` | write the report of the fit into `<opid>`, with the title of the project and the fixed adopted fits |
 | `mapping_figures` | `true` | draw the figure of every fit mapping in the report |
@@ -144,10 +144,8 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `reoptimize` | `true` | optimize the other parameters at every point |
 | `optimizer` | `{}` | arguments of the least squares optimizer of the other parameters |
 | `timeout` | none | the seconds after which the scans which have not begun are given up, counted from the start of the scans; their parameters have no profile and are named in the result |
-| `scan_timeout` | none | refused by the plan: sbmlsim-core has no time of a single scan |
-| `engine_profiles` | the engine | the profiles are walked in sbmlsim-core, without it and with `true`; `false`, the scans of python, is refused by the plan, they were removed |
 | `fisher` | `true` | compute the Fisher information as well |
-| `engine_jacobian` | the sensitivities where the problem has them | whether its jacobian is the forward sensitivities of sbmlsim-core, as for the kind `fit` |
+| `require_sensitivities` | `false`, the sensitivities where the problem has them | whether its jacobian must be the forward sensitivities of sbmlsim-core, as for the kind `fit` |
 
 The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood), which sbmlsim-core walks on the threads of the run (`--workers`), one thread for a unit. A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
@@ -156,7 +154,7 @@ The settings are the ones of the [profile likelihood](identifiability.md#profile
 | kind | field | default | meaning |
 | --- | --- | --- | --- |
 | `fisher` | `step` | of `fisher_information` | the relative step of the central differences of sbmlsim-core; a given step takes the differences and not the forward sensitivities |
-| `fisher` | `engine_jacobian` | the sensitivities where the problem has them | whether the jacobian is the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none, `false` is refused, the central differences of python were removed |
+| `fisher` | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none |
 | `fisher` | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) from the Fisher information as well, `posterior.json` |
 | `report` | `mapping_figures` | `true` | draw the figure of every fit mapping |
 | `report` | `group_by` | the groupings of the problem | the groupings of the report, the columns of one grouping per list |
@@ -368,7 +366,7 @@ except run.OutInUse as err:
 
 ## Verify
 
-`python -m sbmlsim.run verify <subcommand>` checks that a change of a model changes only what it is meant to change: a refactoring, an update of sbmlsim or a refresh of the study data should leave the simulations of the model as they were. It is a family of local commands like `plan` and `list`, not a kind: it compares the results of checkouts on this machine, writes only where it is told to (`--out`) and has no units, no merge and no simrun task type. The result of a command goes to stdout, the progress and the problems are logged on stderr. The exit code is 0 when nothing differs, 1 when a difference is found, 2 for a command that cannot be run as it was asked (an unknown experiment, a bad option, a missing directory) and 4 for a project which cannot be loaded (an unknown project, or settings it refuses, e.g. an engine other than the engine core), as for the kinds of the run layer.
+`python -m sbmlsim.run verify <subcommand>` checks that a change of a model changes only what it is meant to change: a refactoring, an update of sbmlsim or a refresh of the study data should leave the simulations of the model as they were. It is a family of local commands like `plan` and `list`, not a kind: it compares the results of checkouts on this machine, writes only where it is told to (`--out`) and has no units, no merge and no simrun task type. The result of a command goes to stdout, the progress and the problems are logged on stderr. The exit code is 0 when nothing differs, 1 when a difference is found, 2 for a command that cannot be run as it was asked (an unknown experiment, a bad option, a missing directory) and 4 for a project which cannot be loaded (an unknown project, or settings it refuses, e.g. a setting `engine` of sbmlsim 0.61), as for the kinds of the run layer.
 
 ```bash
 git worktree add --detach ../base develop
@@ -381,8 +379,8 @@ python -m sbmlsim.run verify compare base.pkl new.pkl
 
 | subcommand | what it does |
 | --- | --- |
-| `dump --project REF --out FILE` | runs the experiments of the project (or the named ones, `--all` adds those defined below its package but not in its experiments) serially and stores the results, datasets, fit mappings, figures and the variant of every task in a pickle; it simulates with the engine and the settings of the integrator of the project, which it stores with the dump, `--engine NAME` simulates with another engine and `--atol`/`--rtol` take a number or `model` for the tolerance of the project, `--grid N` outputs every simulation at `N + 1` equidistant times and at its changes instead of the steps of the integrator, `--order FILE` runs in the order of another dump, `--skip A,B` leaves experiments out, `--reduced-selections` simulates only the selections the experiments need |
-| `compare OLD NEW` | compares two dumps: the simulations on the matched rows of their output times (a row at a time which only one dump has is compared with the other dump interpolated at its time, relative to the scale of the array, an array whose interpolation cannot resolve the `--threshold` is reported as unresolved, not as equal), everything else exactly; it names the engine of each dump and every setting of the integrator which differs between the two, so that a difference is read against the simulators it came from; `--renames FILE` applies the expected renames and differences of a change to the old dump first |
+| `dump --project REF --out FILE` | runs the experiments of the project (or the named ones, `--all` adds those defined below its package but not in its experiments) serially and stores the results, datasets, fit mappings, figures and the variant of every task in a pickle; it simulates on the engine core with the settings of the integrator of the project, which it stores with the dump, `--atol`/`--rtol` take a number or `model` for the tolerance of the project, `--grid N` outputs every simulation at `N + 1` equidistant times and at its changes instead of the steps of the integrator, `--order FILE` runs in the order of another dump, `--skip A,B` leaves experiments out, `--reduced-selections` simulates only the selections the experiments need |
+| `compare OLD NEW` | compares two dumps: the simulations on the matched rows of their output times (a row at a time which only one dump has is compared with the other dump interpolated at its time, relative to the scale of the array, an array whose interpolation cannot resolve the `--threshold` is reported as unresolved, not as equal), everything else exactly; it names the engine of each dump and every setting of the integrator which differs between the two, so that a difference is read against the settings it came from; `--renames FILE` applies the expected renames and differences of a change to the old dump first |
 | `ranges DUMP` | lists the fit mappings whose data lie outside of the simulated range |
 | `fits --project REF --out DIR` | starts a minimal fit of every fit definition |
 | `definitions --project REF --out FILE` | writes the fit definitions as JSON (settings, parameters, mappings), to compare two checkouts with `diff`; the checkout is `<root>` |

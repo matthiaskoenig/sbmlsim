@@ -16,7 +16,7 @@ class ToyFigureFails(ToyDecay):
     """The decay, whose own figures fail when they are drawn."""
 
     @override
-    def figures_mpl(self) -> dict[str, Chart]:
+    def charts(self) -> dict[str, Chart]:
         """Fail when the figures are drawn."""
         raise RuntimeError("the figures of ToyFigureFails fail")
 

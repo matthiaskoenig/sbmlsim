@@ -452,7 +452,7 @@ class Hooked(SimulationExperiment):
     def tasks(self):
         return {"task": Task(model="m", simulation="sim")}
 
-    def figures_mpl(self):
+    def charts(self):
         chart = Chart(title="custom")
         chart.plot().curve([0.0, 1.0], [0.0, 1.0], label="line")
         return {"custom": chart}

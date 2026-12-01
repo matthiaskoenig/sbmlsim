@@ -151,10 +151,10 @@ def test_where_the_optimizer_ran_survives_the_round_trip(tmp_path: Path) -> None
     assert OptimizationResult.from_json(path).optimizer_of == RUN_IN_THE_ENGINE
 
 
-def test_a_result_which_does_not_say_where_its_optimizer_ran_reads_as_none(
+def test_a_result_which_does_not_say_where_its_optimizer_ran_is_refused(
     tmp_path: Path,
 ) -> None:
-    """A record of sbmlsim 0.27 or earlier has no `optimizer_of`."""
+    """A record of sbmlsim 0.27 or earlier has no `optimizer_of`: it is refused."""
     result = _place_result(RUN_IN_PYTHON)
     path = tmp_path / "result.json"
     result.to_json(path)
@@ -162,7 +162,8 @@ def test_a_result_which_does_not_say_where_its_optimizer_ran_reads_as_none(
     del d["optimizer_of"]
     path.write_text(json.dumps(d), encoding="utf-8")
 
-    assert OptimizationResult.from_json(path).optimizer_of is None
+    with pytest.raises(ValueError, match=r"lacks \['optimizer_of'\].*migrate"):
+        OptimizationResult.from_json(path)
 
 
 @pytest.mark.parametrize(

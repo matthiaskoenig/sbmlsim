@@ -32,7 +32,7 @@ from sbmlsim.credibility import (
     assess_table,
     describe_selection,
 )
-from sbmlsim.credibility.assessment import provenance, verdict
+from sbmlsim.credibility.assessment import RecordError, provenance, verdict
 from sbmlsim.credibility.factors import FACTORS
 from sbmlsim.fit.filters import NamedMappings, metadata_filter, named_filter
 from sbmlsim.project import Project
@@ -404,23 +404,15 @@ def test_the_minimum_of_the_toy_package() -> None:
     }
 
 
-def test_a_record_of_0_17_is_read(tmp_path: Path) -> None:
-    """A record without the minimum and the coverage of the quantities."""
+def test_a_record_without_the_minimum_of_points_is_refused(tmp_path: Path) -> None:
+    """A record of another schema (pkpdsim 0.17 had no minimum) names the field."""
     data = _assess(fit_table()).to_dict()
     for context in cast("list[dict[str, Any]]", data["contexts"]):
         del context["minimum_points"]
-        for quantity in context["quantities"]:
-            del quantity["coverage"]
-            del quantity["n_points"]
     path = tmp_path / "credibility.json"
     path.write_text(json.dumps(data), encoding="utf-8")
-    read = CredibilityAssessment.from_json(path)
-    for context in read.contexts:
-        assert context.minimum_points == 0
-        assert {(q["coverage"], q["n_points"]) for q in context.quantities} == {
-            (None, 0)
-        }
-        assert context.uncovered_quantities == []
+    with pytest.raises(RecordError, match=r"'minimum_points'.*assess the model again"):
+        CredibilityAssessment.from_json(path)
 
 
 def test_no_decisive_evidence_is_insufficient() -> None:
@@ -683,59 +675,10 @@ def _record(name: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize("version", ["0.17", "0.18", "0.19"])
-def test_the_records_of_pkpdsim(version: str) -> None:
-    """The records pkpdsim 0.17 to 0.19 wrote are read and written again as they read."""
-    data = _record(f"assessment-{version}.json")
-    assessment = CredibilityAssessment.from_dict(data)
-    assert [c.id for c in assessment.contexts] == ["describe", "dose", "renal"]
-    assert [c.verdict for c in assessment.contexts] == [
-        Verdict(c["verdict"]) for c in data["contexts"]
-    ]
-    again = CredibilityAssessment.from_dict(assessment.to_dict())
-    assert again.to_dict() == assessment.to_dict()
-    dose = assessment.context("dose")
-    if version == "0.17":
-        assert dose.minimum_points == 0
-        assert {(q["coverage"], q["n_points"]) for q in dose.quantities} == {(None, 0)}
-    else:
-        assert dose.minimum_points == 10
-    if version != "0.19":
-        assert assessment.verification is None
-        assert assessment.extensions == {}
-        assert all(
-            c.extensions == {} and not c.verification for c in assessment.contexts
-        )
-        return
-    # the evidence of the extensions of pkpdsim 0.19 is read as their sections
-    assert set(assessment.extensions) == {"studies", "inputs"}
-    assert assessment.extensions["studies"]["studies"][0]["study"] == "CredA"
-    assert set(dose.extensions) == {"ratios", "temporal", "inputs"}
-    assert dose.section("temporal")["temporal"]["undated"] == ["CredA"]
-    assert dose.verified is True
-    # the checks of the PK battery of pkpdsim are read without their hook
-    assert assessment.verification is not None
-    battery = assessment.verification.battery
-    assert battery is not None
-    mass = battery.result("mass_balance")
-    assert (mass.check.label, mass.check.factor) == (
-        "mass balance",
-        "numerical_code_verification",
-    )
-    assert battery.sections == {"fates": []}
-
-
-def test_the_rule_of_the_ratio_pairs_of_pkpdsim_0_19() -> None:
-    """The rule of the ratio pairs of a record of 0.19 is a row of the extension `ratios`."""
-    data = _record("assessment-0.19.json")
-    data["contexts"] = [_record("context-0.19-ratios.json")]
-    (context,) = CredibilityAssessment.from_dict(data).contexts
-    (row,) = (a for a in context.acceptance if a.get("extension"))
-    assert row["extension"] == "ratios"
-    assert row["name"] == data["contexts"][0]["ratio_acceptance"]["name"]
-    assert set(context.extensions) >= {"ratios"}
-    written = json.loads(json.dumps(context.to_dict()))
-    assert "ratio_acceptance" not in written
-    assert written["acceptance"][-1]["extension"] == "ratios"
+def test_the_records_of_pkpdsim_are_refused(version: str) -> None:
+    """The records pkpdsim 0.17 to 0.19 wrote are no records of this version."""
+    with pytest.raises(RecordError, match=r"pkpdsim 0\.19 or earlier"):
+        CredibilityAssessment.from_json(DATA / f"assessment-{version}.json")
 
 
 def _with_arms() -> Credibility:

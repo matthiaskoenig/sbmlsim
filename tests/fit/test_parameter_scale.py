@@ -15,6 +15,7 @@ import pytest
 
 from sbmlsim.fit import FitParameter, FitSettings, ParameterSet
 from sbmlsim.fit.fisher import fisher_information
+from sbmlsim.fit.migration import MigrationError, migrate_settings
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import OptimizationAlgorithmType, ParameterScaleType
 from sbmlsim.fit.report import FitReport
@@ -54,11 +55,15 @@ def test_the_scale_is_stored_with_the_settings() -> None:
     assert restored.parameter_scale is ParameterScaleType.LINEAR
     assert restored == settings
 
-    # settings which were stored before the scale existed are log10, which is
-    # what the optimization did
+    # settings which were stored before the scale existed are refused, and so
+    # is their migration: the problem read them as log10, the record of an
+    # adopted fit as linear
     old = settings.to_dict()
     del old["parameter_scale"]
-    assert FitSettings.from_dict(old).parameter_scale is ParameterScaleType.LOG10
+    with pytest.raises(ValueError, match=r"lack \['parameter_scale'\]"):
+        FitSettings.from_dict(old)
+    with pytest.raises(MigrationError, match="parameter_scale"):
+        migrate_settings(old)
 
 
 def test_the_problem_transforms_with_its_scale(

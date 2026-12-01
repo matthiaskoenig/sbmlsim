@@ -162,11 +162,9 @@ def test_zero_mean_data_which_is_not_fitted_is_accepted(tmp_path: Path) -> None:
     assert data["cost"][0] == pytest.approx(0.0, abs=1e-12)
 
 
-@pytest.mark.parametrize("variable_step_size", [True, False])
 def test_the_residuals_do_not_depend_on_earlier_evaluations(
     op_hctz_pk: OptimizationProblem,
     fit_settings: FitSettings,
-    variable_step_size: bool,
 ) -> None:
     """The first evaluation of a problem equals every later one, bit for bit.
 
@@ -175,7 +173,7 @@ def test_the_residuals_do_not_depend_on_earlier_evaluations(
     the tolerance of the next one.
     """
     problem = op_hctz_pk
-    problem.initialize(replace(fit_settings, variable_step_size=variable_step_size))
+    problem.initialize(fit_settings)
     x0 = problem.to_scale(problem.x0)
     residuals = [np.asarray(problem.residuals(x0), dtype=float) for _ in range(3)]
     np.testing.assert_array_equal(residuals[0], residuals[1])

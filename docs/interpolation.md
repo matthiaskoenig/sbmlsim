@@ -7,7 +7,7 @@ A model often has to follow measured data: a plasma concentration over time, a d
 ```python
 import pandas as pd
 
-from sbmlsim.interpolation import INTERPOLATION_LINEAR, Interpolation
+from sbmlsim.interpolation import Interpolation, InterpolationMethod
 
 data = pd.DataFrame(
     {
@@ -17,7 +17,7 @@ data = pd.DataFrame(
     }
 )
 
-interpolation = Interpolation(data=data, method=INTERPOLATION_LINEAR)
+interpolation = Interpolation(data=data, method=InterpolationMethod.LINEAR)
 interpolation.write_sbml_to_file("interpolation.xml")
 ```
 
@@ -41,13 +41,13 @@ interpolation = Interpolation.from_tsv("data.tsv", method="cubic spline")
 
 ## The methods
 
-The methods are the members of the `InterpolationMethod` string enum of `sbmlsim.interpolation`, also available as the module constants below. A plain string like `"linear"` is accepted too, an unknown method raises a `ValueError`:
+The methods are the members of the `InterpolationMethod` string enum of `sbmlsim.interpolation`. A plain string like `"linear"` is accepted too, an unknown method raises a `ValueError`:
 
 | method | value | what it does |
 | --- | --- | --- |
-| `INTERPOLATION_CONSTANT` | `"constant"` | the value of the previous data point, a step function |
-| `INTERPOLATION_LINEAR` | `"linear"` | a straight line between two data points |
-| `INTERPOLATION_CUBIC_SPLINE` | `"cubic spline"` | a natural cubic spline through all data points |
+| `InterpolationMethod.CONSTANT` | `"constant"` | the value of the previous data point, a step function |
+| `InterpolationMethod.LINEAR` | `"linear"` | a straight line between two data points |
+| `InterpolationMethod.CUBIC_SPLINE` | `"cubic spline"` | a natural cubic spline through all data points |
 
 All three go exactly through the data points; they differ in what happens between them. Outside the data every method holds the first value before it and the last value after it. The formulas use SBML piecewise expressions over x. The numbers of the data are held exactly in the formula; the MathML libsbml writes keeps 15 significant digits of them.
 

@@ -21,8 +21,7 @@ uv run python scripts/testsuite.py submission --output dist
 `--commit latest` resolves the head of the branch `develop` of the suite
 instead of the pinned commit, e.g. to see what a newer commit changes before
 the scheduled pull request adopts it. The cases run on the engine core of
-sbmlsim; `--engine` is deprecated, accepted for `core` with a warning and
-refused for another engine, whose comparison is sbmlsim-compare's.
+sbmlsim, whose comparison with other simulators is sbmlsim-compare's.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ from pathlib import Path
 
 from sbmlsim import log
 from sbmlsim.console import console
-from sbmlsim.engine import CORE, check_engine
+from sbmlsim.engine import CORE
 from sbmlsim.testsuite import SemanticSuite, run_suite
 from sbmlsim.testsuite.cases import SUITE_BRANCH, SUITE_COMMIT
 from sbmlsim.testsuite.report import TestSuiteReport
@@ -134,11 +133,6 @@ def main(argv: list[str] | None = None) -> int:
         help="directory of the report or of the submission archive",
     )
     parser.add_argument(
-        "-e",
-        "--engine",
-        help="deprecated: the cases run on the engine core, which this may name",
-    )
-    parser.add_argument(
         "-w",
         "--workers",
         type=int,
@@ -146,10 +140,6 @@ def main(argv: list[str] | None = None) -> int:
         help="processes the cases run in, the available cores by default",
     )
     options = parser.parse_args(argv)
-    try:
-        check_engine(options.engine, "--engine of scripts/testsuite.py", stacklevel=2)
-    except ValueError as err:
-        parser.error(str(err))
     log.enable_rich_logging()
 
     suite = load(options.commit)

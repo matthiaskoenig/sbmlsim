@@ -88,8 +88,6 @@ def test_profile_settings_threshold() -> None:
         {"max_cost_fraction": 0.0},
         {"max_points": 0},
         {"flatness": 1.0},
-        {"scan_timeout": 0.0},
-        {"scan_timeout": -1.0},
         {"timeout": 0.0},
         {"timeout": -1.0},
     ],
@@ -102,19 +100,20 @@ def test_profile_settings_invalid(kwargs: dict) -> None:
 
 def test_profile_settings_round_trip() -> None:
     """The settings survive the round trip through a dictionary."""
-    settings = ProfileSettings(
-        alpha=0.9, max_points=7, reoptimize=False, scan_timeout=30.0, timeout=600.0
-    )
+    settings = ProfileSettings(alpha=0.9, max_points=7, reoptimize=False, timeout=600.0)
     assert ProfileSettings.from_dict(settings.to_dict()) == settings
 
 
-def test_settings_written_before_the_limits_have_none() -> None:
-    """A record of an earlier release has no limits, which is what it ran with (#522)."""
+def test_settings_of_an_earlier_release_are_refused() -> None:
+    """Settings without the limit of #522 or with the `scan_timeout` of 0.57."""
     stored = ProfileSettings().to_dict()
-    legacy = {k: v for k, v in stored.items() if k not in ("scan_timeout", "timeout")}
-    settings = ProfileSettings.from_dict(legacy)
-    assert settings.scan_timeout is None
-    assert settings.timeout is None
+    legacy = {k: v for k, v in stored.items() if k != "timeout"}
+    with pytest.raises(ValueError, match=r"lack \['timeout'\].*migrate"):
+        ProfileSettings.from_dict(legacy)
+    with pytest.raises(ValueError, match=r"have \['scan_timeout'\]"):
+        ProfileSettings.from_dict({**stored, "scan_timeout": None})
+    with pytest.raises(TypeError, match="scan_timeout"):
+        ProfileSettings(scan_timeout=7.0)  # ty: ignore[unknown-argument]
 
 
 # ---------------------------------------------------------------------------
@@ -572,39 +571,19 @@ def test_the_profile_of_a_parameter_alone_is_its_profile_in_an_analysis(
     )
 
 
-def test_the_scans_of_python_are_refused(
+def test_the_switch_of_the_profiles_is_no_argument(
     op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """The profiles are walked by sbmlsim-core, `engine_profiles=False` is refused."""
+    """The profiles are walked by sbmlsim-core, `engine_profiles` is gone."""
     op_hctz_iv.initialize(fit_settings)
-    with pytest.raises(ValueError, match="scans of python were removed"):
+    with pytest.raises(TypeError, match="engine_profiles"):
         profile_likelihood(
             problem=op_hctz_iv,
             settings=fit_settings,
             parameter_set=op_hctz_iv.parameter_set_model(),
             show_progress=False,
-            engine_profiles=False,
+            engine_profiles=False,  # ty: ignore[unknown-argument]
         )
-
-
-def test_the_time_of_a_scan_is_refused(
-    op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
-) -> None:
-    """sbmlsim-core has no time of a single scan, a `scan_timeout` is refused.
-
-    A record of sbmlsim 0.57 with one still reads.
-    """
-    op_hctz_iv.initialize(fit_settings)
-    settings = replace(SCAN_SETTINGS, scan_timeout=7.0)
-    with pytest.raises(ValueError, match=r"scan_timeout 7\.0 s: sbmlsim-core walks"):
-        profile_likelihood(
-            problem=op_hctz_iv,
-            settings=fit_settings,
-            parameter_set=op_hctz_iv.parameter_set_model(),
-            profile_settings=settings,
-            show_progress=False,
-        )
-    assert ProfileSettings.from_dict(settings.to_dict()) == settings
 
 
 def test_result_json_round_trip(
@@ -949,13 +928,14 @@ def test_combining_parts_keeps_where_they_were_walked() -> None:
 
 
 def test_where_an_analysis_was_walked_survives_the_round_trip() -> None:
-    """`profiles_of` is stored with a result, `None` for a record without it."""
+    """`profiles_of` is stored with a result, a record without it is refused."""
     result = replace(_linear_result(), profiles_of=RUN_IN_PYTHON)
     d = result.to_dict()
 
     assert IdentifiabilityResult.from_dict(d).profiles_of == RUN_IN_PYTHON
     del d["profiles_of"]
-    assert IdentifiabilityResult.from_dict(d).profiles_of is None
+    with pytest.raises(KeyError, match="profiles_of"):
+        IdentifiabilityResult.from_dict(d)
 
 
 # ---------------------------------------------------------------------------

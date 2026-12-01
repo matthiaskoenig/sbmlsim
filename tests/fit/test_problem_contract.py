@@ -224,16 +224,16 @@ def test_a_problem_which_is_not_initialized_has_no_document(
 
 
 def test_a_problem_of_another_engine_is_refused() -> None:
-    """A fit evaluates in the engine core, which the document is a problem of."""
+    """A fit evaluates in the engine core, a problem takes no engine."""
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
     definition = FIT_DEFINITIONS["DECAY"]
-    with pytest.raises(ValueError, match="engine core"):
+    with pytest.raises(TypeError, match="engine"):
         OptimizationProblem(
             "roadrunner",
             definition.collections(),
             definition.parameters,
             base_path=definition.base_path,
             data_path=definition.data_path,
-            engine="roadrunner",
+            engine="roadrunner",  # ty: ignore[unknown-argument]
         )

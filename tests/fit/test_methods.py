@@ -192,7 +192,6 @@ def test_only_what_the_fit_used(fitted: Fitted) -> None:
                 ),
                 weighting_points=WeightingPointsType.ERROR_WEIGHTING,
                 parameter_scale=ParameterScaleType.LOG,
-                variable_step_size=False,
                 absolute_tolerance=AbsoluteTolerance(amount=1e-8, ids={"x": 1e-12}),
                 data_at_change=DataAtChangeType.AFTER,
             ),
@@ -202,9 +201,6 @@ def test_only_what_the_fit_used(fitted: Fitted) -> None:
     assert "first data point" in html
     assert "weight 0" in html
     assert "natural log space" in html
-    # the variable step size is a setting of libRoadRunner, which no problem
-    # of the engine core simulates with
-    assert "variable step size" not in html
     assert "1 state of its own" in html
     assert "state after the change" in html
 
@@ -402,10 +398,10 @@ def test_the_optimizer_is_the_one_of_where_it_ran(
 ) -> None:
     """A record of a fit whose optimizer ran in python names SciPy and not sbmlsim-core.
 
-    A report regenerated from the records of sbmlsim 0.57, whose optimizer ran in python,
-    and from a record which did not say where it ran, of sbmlsim 0.27 or earlier, names the
-    optimizer of SciPy, as the overview of its report says, and a result combined of both
-    places names the two.
+    A report regenerated from the records of sbmlsim 0.57, whose optimizer ran in python
+    (a record of sbmlsim 0.27 or earlier is migrated to it), names the optimizer of
+    SciPy, as the overview of its report says, and a result combined of both places
+    names the two.
     """
     _, result = fitted
     for fit in result.fits:
@@ -413,15 +409,14 @@ def test_the_optimizer_is_the_one_of_where_it_ran(
         if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
             fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
     texts = {}
-    for place in (RUN_IN_THE_ENGINE, RUN_IN_PYTHON, None, RUN_MIXED):
+    for place in (RUN_IN_THE_ENGINE, RUN_IN_PYTHON, RUN_MIXED):
         result.optimizer_of = place
         texts[place] = _html(_section(fitted))
     engine = "of sbmlsim-core, the algorithm of"
     assert engine in texts[RUN_IN_THE_ENGINE]
-    for place in (RUN_IN_PYTHON, None):
-        assert engine not in texts[place]
-        assert "sbmlsim-core" not in texts[place].split("SciPy")[0]
-        assert "some runs in python" not in texts[place]
+    assert engine not in texts[RUN_IN_PYTHON]
+    assert "sbmlsim-core" not in texts[RUN_IN_PYTHON].split("SciPy")[0]
+    assert "some runs in python" not in texts[RUN_IN_PYTHON]
     assert engine not in texts[RUN_MIXED]
     assert "some runs in python and the others in sbmlsim-core" in texts[RUN_MIXED]
 

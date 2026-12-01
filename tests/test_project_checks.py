@@ -258,7 +258,7 @@ def test_every_failure_of_a_run_is_named(tmp_path: Path) -> None:
     message = str(info.value)
     assert ToyCannotInitialize.__name__ in message
     assert ToyFigureFails.__name__ in message
-    assert "figures_mpl()" in message
+    assert "charts()" in message
 
 
 def test_every_failure_of_a_run_one_at_a_time_is_named(tmp_path: Path) -> None:

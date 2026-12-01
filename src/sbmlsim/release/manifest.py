@@ -28,7 +28,6 @@ from sbmlsim.release.source import (
 
 __all__ = [
     "BUILD_MARKER",
-    "LEGACY_FRAMEWORK",
     "MANIFEST_FILE",
     "MAX_FILE_SIZE",
     "Manifest",
@@ -46,9 +45,6 @@ __all__ = [
 MANIFEST_FILE = "release.json"
 BUILD_MARKER = "sbmlsim_release_build"
 """The file in the git folder which marks a build which has not finished."""
-LEGACY_FRAMEWORK = "pkpdsim"
-"""The framework of a manifest of pkpdsim 0.19, which has the field `pkpdsim`."""
-_LEGACY_LIBRARIES = ("pkpdsim", "sbmlsim", "sbmlutils")
 _RELEASE_NOTES = "release-notes"
 _SHOWN = 20
 MAX_FILE_SIZE = 100 * 1024 * 1024
@@ -100,11 +96,7 @@ class Manifest:
 
     @staticmethod
     def from_dict(data: Mapping[str, Any]) -> Manifest:
-        """Get a manifest from its JSON data, also the one of pkpdsim 0.19.
-
-        A manifest of pkpdsim 0.19 has the versions of pkpdsim, sbmlsim and
-        sbmlutils as fields of their own; its framework is pkpdsim
-        (`LEGACY_FRAMEWORK`).
+        """Get a manifest from its JSON data.
 
         Args:
             data: the JSON data of `release.json`.
@@ -113,24 +105,19 @@ class Manifest:
             The manifest.
 
         Raises:
-            TypeError: for data which is no manifest.
-            KeyError: for a manifest of pkpdsim 0.19 without a version of a
-                library.
+            TypeError: for data which is no manifest, e.g. the manifest of
+                pkpdsim 0.19, which names no framework.
         """
-        if "framework" in data:
-            return Manifest(**data)
-        legacy = dict(data)
-        libraries = {name: str(legacy.pop(name)) for name in _LEGACY_LIBRARIES}
-        return Manifest(
-            **legacy,
-            framework=LEGACY_FRAMEWORK,
-            framework_version=libraries[LEGACY_FRAMEWORK],
-            libraries=libraries,
-        )
+        if "framework" not in data:
+            raise TypeError(
+                "it names no framework, a manifest of pkpdsim 0.19 or earlier, "
+                "which this version does not read"
+            )
+        return Manifest(**data)
 
     @staticmethod
     def read(path: Path) -> Manifest | None:
-        """Read a manifest, also the one of pkpdsim 0.19 (see `from_dict`).
+        """Read a manifest, see `from_dict`.
 
         Args:
             path: the `release.json` file.

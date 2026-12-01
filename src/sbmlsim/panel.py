@@ -62,9 +62,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    SerializerFunctionWrapHandler,
     field_validator,
-    model_serializer,
     model_validator,
 )
 
@@ -413,29 +411,6 @@ class Knob(BaseModel):
         return (low, *inner, high)
 
 
-def _without_unset(
-    dumped: dict[str, Any], defaults: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Leave the fields which are at their default out of a dump.
-
-    A field which was added to a contract after its release is left out of
-    the dump of a part which does not set it, so the payload of a part which
-    declares none of them is the one it was, which its readers accept.
-
-    Args:
-        dumped: the dump of a part.
-        defaults: the added fields and their defaults.
-
-    Returns:
-        The dump without the added fields which are at their default.
-    """
-    for name, default in defaults.items():
-        value = dumped.get(name)
-        if (list(value) if isinstance(value, tuple) else value) == default:
-            dumped.pop(name, None)
-    return dumped
-
-
 class LinearConversion(BaseModel):
     """A linear conversion of the values of a curve or of a readout of a map.
 
@@ -477,11 +452,6 @@ class LinearConversion(BaseModel):
         return product if self.offset == 0.0 else product + self.offset
 
 
-#: the fields of a curve which were added after `panel/1` was released and
-#: their default, which a dump leaves out, see `_without_unset`
-_ADDED_CURVE_FIELDS: Final[Mapping[str, Any]] = {"conversion": None}
-
-
 class PanelCurve(BaseModel):
     """A curve of a panel: one output of the simulation over the time.
 
@@ -506,11 +476,6 @@ class PanelCurve(BaseModel):
     unit: _Text | None = None
     scale: Literal["linear", "log"] = "linear"
     conversion: LinearConversion | None = None
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the curve without a `conversion` it does not declare."""
-        return _without_unset(handler(self), _ADDED_CURVE_FIELDS)
 
     @model_validator(mode="after")
     def _check_conversion(self) -> Self:
@@ -693,15 +658,6 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     return times
 
 
-#: the fields of a change which were added after `panel/1` was released and
-#: their default, which a dump leaves out, see `_without_unset`
-_ADDED_CHANGE_FIELDS: Final[Mapping[str, Any]] = {
-    "value": None,
-    "formula": None,
-    "at": None,
-}
-
-
 class PanelChange(BaseModel):
     """A change of a simulation of a panel: a value set on an entity at a time.
 
@@ -746,9 +702,6 @@ class PanelChange(BaseModel):
             knob or of the named stops of a range knob, as the state of a
             series of the study data (`PanelData.at`, `Panel._check_changes`);
             `None` for a change of every state.
-
-    A change of a number and of no state dumps as it did when `panel/1` was
-    released, `{time, target, value}`.
     """
 
     model_config = _CONFIG
@@ -758,11 +711,6 @@ class PanelChange(BaseModel):
     value: _Number | None = None
     formula: _Text | None = None
     at: Mapping[str, _Number] | None = None
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the change without the fields it does not declare."""
-        return _without_unset(handler(self), _ADDED_CHANGE_FIELDS)
 
     @field_validator("at")
     @classmethod
@@ -859,16 +807,6 @@ class PanelUncertainty(BaseModel):
         return self
 
 
-#: the fields of a simulation which were added after `panel/1` was released
-#: and their default, which a dump leaves out, see `PanelSimulation`
-_ADDED_SIMULATION_FIELDS: Final[Mapping[str, Any]] = {
-    "start": 0.0,
-    "changes": [],
-    "output": "grid",
-    "times": [],
-}
-
-
 class PanelSimulation(BaseModel):
     """The simulation a panel runs, the same for every point of its grid.
 
@@ -927,11 +865,6 @@ class PanelSimulation(BaseModel):
         times: the output times of the output `times`, ascending, within the
             simulation, in the time unit of the model, at most
             `MAX_OUTPUT_TIMES`; none for another output.
-
-    A field of a default (`start` 0, no `changes`, the output `grid` and no
-    `times`) is left out of the dump of a simulation, so the payload of a
-    panel which declares none of them is the one of sbmlsim 0.59, which its
-    readers accept.
     """
 
     model_config = _CONFIG
@@ -948,16 +881,6 @@ class PanelSimulation(BaseModel):
     changes: tuple[PanelChange, ...] = Field(default=(), max_length=MAX_CHANGES)
     output: Literal["grid", "times", "steps"] = "grid"
     times: tuple[_Number, ...] = Field(default=(), max_length=MAX_OUTPUT_TIMES)
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the simulation without the fields which are at their default.
-
-        The fields `start`, `changes`, `output` and `times` were added after
-        `panel/1` was first released, so a simulation which declares none of
-        them dumps as it did then, see the class.
-        """
-        return _without_unset(handler(self), _ADDED_SIMULATION_FIELDS)
 
     @model_validator(mode="after")
     def _check_output(self) -> Self:
@@ -1760,11 +1683,6 @@ class MapReadout(BaseModel):
     scale: ColorScaleSpec | None = None
     conversion: LinearConversion | None = None
 
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the readout without a `conversion` it does not declare."""
-        return _without_unset(handler(self), _ADDED_CURVE_FIELDS)
-
     @model_validator(mode="after")
     def _check_conversion(self) -> Self:
         """Check that a readout of a conversion declares the unit it delivers.
@@ -2109,11 +2027,6 @@ def map_from_payload(payload: Mapping[str, Any]) -> MapPanel:
     )
 
 
-#: the fields of a binding which were added after `livefigure/1` was first
-#: released and their default, which a dump leaves out, see `_without_unset`
-_ADDED_BINDING_FIELDS: Final[Mapping[str, Any]] = {"x_unit": None, "reads": []}
-
-
 class LiveBinding(BaseModel):
     """An element of a live figure which a simulation draws, see `LiveFigure`.
 
@@ -2157,11 +2070,6 @@ class LiveBinding(BaseModel):
     yerr: _Text | None = None
     x_unit: _Text | None = None
     reads: tuple[_Text, ...] = ()
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the binding without the fields it does not declare."""
-        return _without_unset(handler(self), _ADDED_BINDING_FIELDS)
 
     @property
     def selections(self) -> tuple[str, ...]:
@@ -2624,16 +2532,6 @@ class PageScan(BaseModel):
     points: int | None = Field(default=None, ge=2, le=MAX_SCAN_VALUES)
     on: bool = False
 
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the scan without `values`, `points` and `on` at their default."""
-        dumped = handler(self)
-        for name, default in (("values", []), ("points", None), ("on", False)):
-            value = dumped.get(name)
-            if (list(value) if isinstance(value, tuple) else value) == default:
-                dumped.pop(name)
-        return dumped
-
     @model_validator(mode="after")
     def _check_scan(self) -> Self:
         """Check the knob id and the values of the scan.
@@ -2746,8 +2644,8 @@ class AppPage(BaseModel):
             reader picks them from the figure.
         scan: the knobs of the page a reader may scan, one at a time, in the
             order a shell offers them, each knob once and at most `MAX_KNOBS`,
-            at most one of them `on`; none for a page without a scan, whose
-            payload carries no `scan`, see `PageScan`.
+            at most one of them `on`; an empty one for a page without a
+            scan, see `PageScan`.
     """
 
     model_config = _CONFIG
@@ -2760,18 +2658,6 @@ class AppPage(BaseModel):
     figure: bool = False
     shown: tuple[str, ...] = ()
     scan: tuple[PageScan, ...] = Field(default=(), max_length=MAX_KNOBS)
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the page without `scan` for a page without one.
-
-        The scan was added after `app/1` was first released, so a page which
-        declares none dumps as it did then.
-        """
-        dumped = handler(self)
-        if not dumped.get("scan"):
-            dumped.pop("scan", None)
-        return dumped
 
     @model_validator(mode="after")
     def _check_page(self) -> Self:

@@ -4,9 +4,7 @@ The fit, its profiles, its Fisher information, its report and its PEtab problem.
 """
 
 import json
-import logging
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +17,7 @@ import pytest
 from sbmlsim import run
 from sbmlsim.engine import import_core
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import RUN_IN_THE_ENGINE, CountWeightingType
+from sbmlsim.fit.options import RUN_IN_THE_ENGINE
 from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.run import ConfigurationError, PlanMismatch
 from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ProfileSpec
@@ -120,9 +118,9 @@ def test_the_records_of_a_fit_say_where_its_optimizer_ran(fit_out: Path) -> None
 
 
 def test_a_fit_in_python_is_refused_by_the_plan(tmp_path: Path) -> None:
-    """`engine_fit: false` asks for the optimizer of python, which was removed."""
-    with pytest.raises(ConfigurationError, match="optimizer of python was removed"):
-        run.plan("fit", {**FIT, "repeats": 1, "engine_fit": False})
+    """`engine_fit` of a spec of sbmlsim 0.61 is no field any more."""
+    with pytest.raises(ConfigurationError, match="engine_fit"):
+        run.plan("fit", {**FIT, "repeats": 1, "engine_fit": True})
 
 
 def test_an_argument_the_engine_does_not_run_is_refused_by_the_plan() -> None:
@@ -186,18 +184,11 @@ def test_fit_resume_runs_the_missing_repeats(
     _assert_same_fits(_result(out), _result(fit_out))
 
 
-def test_a_fit_of_0_59_resumes_with_the_smallest_count(
-    fit_out: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A resumed fit never mixes rules: the repeats of 0.59 ran with `smallest`.
+def test_a_resume_of_runs_of_0_59_is_refused(fit_out: Path, tmp_path: Path) -> None:
+    """The stored repeats of a fit of 0.59 name no count weighting: not resumable.
 
-    The stored repeats of a fit of sbmlsim 0.59 name no count weighting, so the
-    missing repeat runs with `smallest` as well and the result has one rule,
-    whatever the data: the rule is taken from the stored repeats, and with a
-    count which differs per row the repeats of both rules would differ.
+    A run of the run layer started under an older version is run again; its
+    records are migrated with `sbmlsim.fit.records.migrate` first if they are kept.
     """
     out = tmp_path / "out"
     shutil.copytree(fit_out, out)
@@ -207,28 +198,8 @@ def test_a_fit_of_0_59_resumes_with_the_smallest_count(
         stored = _json(path)
         del stored["settings"]["count_weighting"]
         path.write_text(json.dumps(stored), encoding="utf-8")
-    rules: list[CountWeightingType] = []
-    initialize = OptimizationProblem.initialize
-
-    def recorded(
-        self: OptimizationProblem, settings: Any, *args: Any, **kwargs: Any
-    ) -> Any:
-        rules.append(settings.count_weighting)
-        return initialize(self, settings, *args, **kwargs)
-
-    monkeypatch.setattr(OptimizationProblem, "initialize", recorded)
-    with caplog.at_level(logging.WARNING):
+    with pytest.raises(ValueError, match="count_weighting"):
         run.execute("fit", FIT, out, workers=1, resume=True)
-
-    assert rules
-    assert set(rules) == {CountWeightingType.SMALLEST}
-    assert any(
-        "ran with count_weighting='smallest'" in r.getMessage() for r in caplog.records
-    )
-    assert _json(runs / "IV_run_2.json")["settings"]["count_weighting"] == "smallest"
-    result = _result(out)
-    assert result.settings is not None
-    assert result.settings.count_weighting is CountWeightingType.SMALLEST
 
 
 def test_a_fit_with_a_failing_repeat_completes_and_resumes(
@@ -366,49 +337,36 @@ def test_the_records_of_an_analysis_say_where_it_was_walked(
 
 
 @pytest.mark.parametrize(
-    ("setting", "refusal"),
-    [
-        ({"engine_profiles": False}, "scans of python were removed"),
-        ({"scan_timeout": 60.0}, "scan_timeout 60.0 s"),
-    ],
+    "setting", [{"engine_profiles": False}, {"scan_timeout": 60.0}]
 )
 def test_what_sbmlsim_core_does_not_walk_is_refused_by_the_plan(
-    setting: dict[str, Any], refusal: str
+    setting: dict[str, Any],
 ) -> None:
-    """The scans of python and the time of a single scan, of an analysis and a fit."""
-    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+    """The fields of the scans of python of an analysis and a fit are no fields."""
+    (name,) = setting
+    with pytest.raises(ConfigurationError, match=name):
         run.plan("identifiability", {**IDENTIFIABILITY, **setting})
-    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
+    with pytest.raises(ConfigurationError, match=name):
         run.plan(
             "fit",
             {**FIT, "repeats": 1, "identifiability": True, "profile": setting},
         )
 
 
-def test_the_jacobian_of_python_is_refused_by_the_plan(tmp_path: Path) -> None:
-    """`engine_jacobian: false` of a fit, an analysis and a Fisher information.
-
-    A spec of sbmlsim 0.58 still parses, and is refused before any repeat or profile runs,
-    not by the merge after them.
-    """
-    refusal = "central differences of python were removed"
+def test_the_switch_of_the_jacobian_is_a_bool(tmp_path: Path) -> None:
+    """`require_sensitivities` of a fit, an analysis and a Fisher information is a bool."""
     for kind, spec in [
         ("fit", {**FIT, "repeats": 1, "fisher": True}),
         ("identifiability", IDENTIFIABILITY),
         ("fisher", {"project": PROJECT, "subset": "IV"}),
     ]:
-        with pytest.raises(ConfigurationError, match=re.escape(refusal)):
-            run.plan(kind, {**spec, "engine_jacobian": False})
-    # the run is refused by its plan as well, with nothing written into its out
-    out = tmp_path / "out"
-    with pytest.raises(ConfigurationError, match=re.escape(refusal)):
-        run.execute(
-            "fit",
-            {**FIT, "repeats": 1, "fisher": True, "engine_jacobian": False},
-            out,
-            workers=1,
-        )
-    assert not out.exists() or not any(out.iterdir())
+        planned = run.plan(kind, {**spec, "require_sensitivities": False})
+        assert getattr(planned, "require_sensitivities") is False  # noqa: B009
+        with pytest.raises(ConfigurationError, match="require_sensitivities"):
+            run.plan(kind, {**spec, "require_sensitivities": "python"})
+        # the tri-state switch of sbmlsim 0.62 is no field
+        with pytest.raises(ConfigurationError, match="engine_jacobian"):
+            run.plan(kind, {**spec, "engine_jacobian": True})
 
 
 def test_identifiability_plan_profiles_every_parameter() -> None:

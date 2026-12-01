@@ -282,7 +282,7 @@ The checks above ask whether the predictions a verdict is decided on are the sol
 | `plausibility` | use error | the initial state and the adopted fits are plausible (finite values, fitted values not at their bounds) |
 | `rebuild` | software quality assurance | the factory builds the models of the package again, `Project.create_models` and `changed_outputs` |
 
-The battery compares no simulators: other simulators are compared with sbmlsim-core in [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare), whose agreement report of the model the numerical code verification cites together with the result of sbmlsim-core on the [SBML Test Suite](testsuite.md). A record which has the retired check `cross_simulator` reads it as it was written, and the scorecard takes it for retired and not for a regression.
+The battery compares no simulators: other simulators are compared with sbmlsim-core in [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare), whose agreement report of the model the numerical code verification cites together with the result of sbmlsim-core on the [SBML Test Suite](testsuite.md). A record of sbmlsim 0.60 or earlier which has the check `cross_simulator` reads it as any check which is not registered, with the label and the factor of the record, and the scorecard takes a check which a newer record has not for retired and not for a regression.
 
 The settings of the battery are the ones of the hook with the ones of the project over them (`CredibilitySettings.battery_settings`, e.g. `{"horizon": 1440, "steady_state": true}`). A project adds the simulations and checks of its domain with a `BatteryHook` (`CredibilitySettings.battery`): it gives what it reads of a variant, the SBML to simulate, the selections, `BatteryCase`s (changes at times), checks of its own (`contribute`), sections of the record and the HTML and tables of the report, e.g. the doses of every route and the mass balance of a PBPK model.
 
@@ -339,13 +339,12 @@ The kind `credibility` assesses the project into `out/credibility/` (`python -m 
 | --- | --- | --- |
 | `verification` | `true` | verify the decisive predictions |
 | `battery` | `true` | run the battery of the checks of the variants with the verification |
-| `cross_simulator` | none | deprecated and ignored, the battery compares no simulators |
 | `lock` | `false` | write the lock of the evidence into the out, `credibility.lock.json`, instead of comparing the evidence with the lock of the project; the lock of the project is never written |
 | `uncertainty` | `false` | propagate the parameter uncertainty of the adopted fits, `draws` (128) and `seed` (1234) of the propagation |
 | `variability` | `false` | check the decisive points with the declared variability of the subjects, `subjects` (64) and `studies` (16) |
 | `source_commit` | none | the commit of the source repository of a release, recorded in the provenance |
 
-Its input `cross_validation` is an out with `fits/<fit id>/cross_validation.json`, the cross-validations of the adopted fits instead of the ones of their records, and its input `record` is an earlier `credibility.json` (or an out of the kind), whose outputs are written again without an assessment (an option of an assessment with it is refused, also `verification`, `battery` or `cross_simulator` switched off; a `cross_validation` input with none of the adopted fits is refused as well):
+Its input `cross_validation` is an out with `fits/<fit id>/cross_validation.json`, the cross-validations of the adopted fits instead of the ones of their records, and its input `record` is an earlier `credibility.json` (or an out of the kind), whose outputs are written again without an assessment (an option of an assessment with it is refused, also `verification` or `battery` switched off; a `cross_validation` input with none of the adopted fits is refused as well):
 
 ```bash
 python -m sbmlsim.run credibility credibility.yaml --out results/credibility

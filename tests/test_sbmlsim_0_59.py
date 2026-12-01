@@ -22,24 +22,17 @@ STORED = Path(__file__).parent / "data" / "sbmlsim_0_59"
 DUMMY = "tests.run.kinds_dummy:DUMMY"
 
 
-def test_the_settings_of_a_project_of_0_59_load_with_a_warning() -> None:
-    """`engine` and `jit_optimization` warn and are ignored, the rest is kept."""
+def test_the_settings_of_a_project_of_0_59_are_refused() -> None:
+    """`engine` and `jit_optimization` are no settings any more, without a warning period."""
     stored = json.loads(
         (STORED / "simulator_settings.json").read_text(encoding="utf-8")
     )
     assert stored["engine"] == "core" and stored["jit_optimization"] == "O0"
-    with pytest.warns(FutureWarning) as caught:
-        settings = SimulatorSettings.model_validate(stored)
-    messages = [str(w.message) for w in caught]
-    assert any("`engine`" in m for m in messages)
-    assert any("`jit_optimization`" in m for m in messages)
-    assert settings.engine is None and settings.jit_optimization is None
-    assert settings.relative_tolerance == 1e-8
-    assert settings.simulator(n_workers=1).engine == "core"
-    # the same settings naming roadrunner are refused, naming sbmlsim-compare
-    roadrunner = {**stored, "engine": "roadrunner", "jit_optimization": None}
-    with pytest.raises(ValidationError, match="sbmlsim-compare"):
-        SimulatorSettings.model_validate(roadrunner)
+    with pytest.raises(ValidationError, match="engine") as info:
+        SimulatorSettings.model_validate(stored)
+    assert "jit_optimization" in str(info.value)
+    kept = {k: v for k, v in stored.items() if k not in ("engine", "jit_optimization")}
+    assert SimulatorSettings.model_validate(kept).relative_tolerance == 1e-8
 
 
 def test_a_run_of_0_59_resumes(tmp_path: Path) -> None:
@@ -61,8 +54,13 @@ def test_a_run_of_0_59_resumes(tmp_path: Path) -> None:
 
 
 def test_a_fit_of_0_59_reads() -> None:
-    """The record of a fit of 0.59, whose provenance names libroadrunner, reads."""
+    """The record of a fit of 0.59, migrated, whose provenance names libroadrunner.
+
+    `sbmlsim.fit.records.migrate` wrote its count weighting, `smallest`.
+    """
     result = OptimizationResult.from_json(STORED / "fit" / "optimization_result.json")
+    assert result.settings is not None
+    assert result.settings.count_weighting.value == "smallest"
     assert result.provenance is not None
     assert result.provenance.versions["libroadrunner"] == "2.12.0.dev714"
     assert result.provenance.versions["sbmlsim"] == "0.59.1"

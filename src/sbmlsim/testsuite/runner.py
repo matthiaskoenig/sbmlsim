@@ -9,11 +9,8 @@ a second time after a shorter simulation of the same model, which must give
 the first results bitwise: the simulation is deterministic and does not depend
 on the one before it, see `repeat_check`.
 
-The cases run on the engine core only. The engine of the runner was an
-argument up to sbmlsim 0.60; it is deprecated and refused for any other
-engine than the engine core, whose comparison with other simulators is
-sbmlsim-compare's (`sbmlsim.engine.COMPARE`), see
-`sbmlsim.engine.check_engine`.
+The cases run on the engine core only, whose comparison with other simulators
+is sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
 """
 
 from __future__ import annotations
@@ -27,7 +24,6 @@ from enum import StrEnum
 import numpy as np
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import check_engine
 from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulation import Simulation
@@ -36,9 +32,6 @@ from sbmlsim.testsuite.cases import SemanticCase, SemanticSuite
 from sbmlsim.testsuite.comparison import CaseComparison, compare_case
 
 logger = logging.getLogger(__name__)
-
-#: what takes the deprecated argument `engine`, which its warning names
-WHERE = "the runner of the SBML Test Suite"
 
 #: tolerances of the integration. They are not the tolerances of the case,
 #: which decide whether a result is correct: integrating no more accurately
@@ -304,7 +297,6 @@ def run_suite(
     suite: SemanticSuite,
     cids: Iterable[str] | None = None,
     workers: int | None = None,
-    engine: object = None,
 ) -> list[CaseResult]:
     """Run the cases of a suite on the engine core.
 
@@ -313,19 +305,16 @@ def run_suite(
         cids: identifiers to run, all timecourse cases by default.
         workers: number of processes the cases are run in, the cores available
             to this process by default; `1` runs them in this process.
-        engine: deprecated, the engine core or nothing, see
-            `sbmlsim.engine.check_engine`.
 
     Returns:
         The results, in the order of the case identifiers.
     """
-    check_engine(engine, WHERE)
     selected = set(cids) if cids is not None else None
     cases = [case for case in suite.cases() if selected is None or case.cid in selected]
     return map_cases(run_case, cases, workers=workers)
 
 
-def run_case(case: SemanticCase, engine: object = None) -> CaseResult:
+def run_case(case: SemanticCase) -> CaseResult:
     """Run a case of the suite and compare it with the expected results.
 
     Every failure is a result: a model which cannot be read, an integration
@@ -334,13 +323,10 @@ def run_case(case: SemanticCase, engine: object = None) -> CaseResult:
 
     Args:
         case: the case to run.
-        engine: deprecated, the engine core or nothing, see
-            `sbmlsim.engine.check_engine`.
 
     Returns:
         The result of the case with its status and its comparison.
     """
-    check_engine(engine, WHERE)
     start = time.time()
 
     def result(

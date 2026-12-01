@@ -166,8 +166,6 @@ def test_the_uncertainty_in_the_scorecard() -> None:
     )
     regressions = [r for r in compare(before, after) if r.what == "uncertainty_robust"]
     assert "dose" in {r.context for r in regressions}
-    old = before.drop(columns=["uncertainty_robust", "band_fold"])
-    assert not [r for r in compare(old, after) if r.what == "uncertainty_robust"]
 
 
 def test_the_propagation_in_the_assessment(credibility_project: Project) -> None:
@@ -282,31 +280,14 @@ def test_the_cross_validations_assess_the_model_form() -> None:
     assert _factor(plain.context("dose"), "model_form")["status"] == "not_assessed"
 
 
-def test_the_option_of_the_retired_check_is_ignored(
-    credibility_project: Project, monkeypatch: pytest.MonkeyPatch
+def test_the_option_of_the_retired_check_is_refused(
+    credibility_project: Project,
 ) -> None:
-    """`cross_simulator` of `assess` and `verify` warns and reaches no battery."""
-    from sbmlsim.credibility import battery as battery_module
+    """`cross_simulator` of `assess` and `verify` is no option any more."""
     from sbmlsim.credibility.verification import verify
-    from tests.credibility.tables import battery_of, fit_table
+    from tests.credibility.tables import fit_table
 
-    calls: list[dict[str, object]] = []
-
-    def run_battery(project: Project, **kwargs: object) -> object:
-        calls.append(kwargs)
-        return battery_of()
-
-    monkeypatch.setattr(battery_module, "run_battery", run_battery)
-    with pytest.warns(FutureWarning, match="'cross_simulator' of assess") as caught:
-        assessment = assess(credibility_project, cross_simulator=False)
-    assert [Path(w.filename) for w in caught] == [Path(__file__)]
-    # the battery ran as without the option
-    assert calls == [{}]
-    assert assessment.verification is not None
-    assert assessment.verification.battery is not None
-    assert assessment.verification.battery.to_dict() == battery_of().to_dict()
-    with (
-        pytest.warns(FutureWarning, match="'cross_simulator' of verify"),
-        pytest.raises(ValueError, match="no reports to verify"),
-    ):
-        verify(credibility_project, fit_table(), cross_simulator=True)
+    with pytest.raises(TypeError, match="cross_simulator"):
+        assess(credibility_project, cross_simulator=False)  # ty: ignore[unknown-argument]
+    with pytest.raises(TypeError, match="cross_simulator"):
+        verify(credibility_project, fit_table(), cross_simulator=True)  # ty: ignore[unknown-argument]

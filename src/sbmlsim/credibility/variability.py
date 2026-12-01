@@ -20,7 +20,7 @@ quantiles of the bands, lies in it (`consistent`), below it (`wide`: the bands
 are wider than the data scatter) or above it (`narrow`: the declared
 variability, with the parameter uncertainty, does not explain the scatter of
 the data, or the typical predictions are biased). The verdict does not change.
-`variability_record_from_dict` reads the record of pkpdsim 0.19 as well.
+`variability_record_from_dict` reads the record.
 """
 
 from __future__ import annotations
@@ -548,9 +548,6 @@ def variability_record_from_dict(
     data: Mapping[str, Any] | None,
 ) -> VariabilityRecord | None:
     """Get the predictive check of a context of use from plain data.
-
-    The record of pkpdsim 0.19 is read as well; a record of pkpdsim 0.18 or
-    earlier has none.
 
     Args:
         data: the record, `None` for none.

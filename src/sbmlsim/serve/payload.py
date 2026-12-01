@@ -53,11 +53,9 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    SerializerFunctionWrapHandler,
     TypeAdapter,
     ValidatorFunctionWrapHandler,
     WrapValidator,
-    model_serializer,
     model_validator,
 )
 
@@ -488,7 +486,7 @@ class LiveElementPayload(BaseModel):
         unit: the unit of the y, the one of the y axis of the element, `null`
             for none.
         yerr: the error of the y, of a binding of one
-            (`sbmlsim.panel.LiveBinding.yerr`), in the unit of the y; left out
+            (`sbmlsim.panel.LiveBinding.yerr`), in the unit of the y; `null`
             without one.
     """
 
@@ -500,14 +498,6 @@ class LiveElementPayload(BaseModel):
     x_unit: str | None
     unit: str | None
     yerr: list[float | None] | None = None
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the curve without an error it has not."""
-        dumped = handler(self)
-        if dumped.get("yerr") is None:
-            dumped.pop("yerr", None)
-        return dumped
 
 
 class LiveStatus(BaseModel):
@@ -767,14 +757,6 @@ class PageScanPayload(BaseModel):
     values: list[float] = Field(min_length=2)
     on: bool = False
 
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the scan without `on` when it is off, as `PageScan` does."""
-        dumped = handler(self)
-        if not dumped.get("on"):
-            dumped.pop("on", None)
-        return dumped
-
 
 class AppPagePayload(BaseModel):
     """One page of the app of a model, see `AppResponse`.
@@ -792,7 +774,7 @@ class AppPagePayload(BaseModel):
         shown: the panels of the page shown from the start, a subset of
             `panels`; none means a reader picks them from the figure.
         scan: the knobs of the page a reader may scan, with the values each
-            runs over; a page without a scan carries no `scan`, see
+            runs over; an empty list for a page without a scan, see
             `sbmlsim.panel.AppPage.scan`.
     """
 
@@ -806,14 +788,6 @@ class AppPagePayload(BaseModel):
     figure: bool = False
     shown: list[str] = Field(default_factory=list)
     scan: list[PageScanPayload] = Field(default_factory=list)
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the page without `scan` for a page without one, as `AppPage` does."""
-        dumped = handler(self)
-        if not dumped.get("scan"):
-            dumped.pop("scan", None)
-        return dumped
 
 
 class AppVariantPayload(BaseModel):
@@ -996,9 +970,12 @@ class AppResponse(BaseModel):
         for page, payload in zip(app.pages, body["pages"], strict=True):
             if page.scan:
                 knobs = {one.knob.id: one.knob for one in shared.get(page.id, ())}
+                resolved = [scan.resolved(knobs[scan.knob]) for scan in page.scan]
                 payload["scan"] = [
-                    scan.resolved(knobs[scan.knob]).model_dump(mode="json")
-                    for scan in page.scan
+                    PageScanPayload(
+                        knob=one.knob, values=list(one.values), on=one.on
+                    ).model_dump(mode="json")
+                    for one in resolved
                 ]
         knobs = {
             page.id: [SharedKnobPayload.of(one) for one in shared.get(page.id, ())]

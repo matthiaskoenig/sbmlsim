@@ -208,16 +208,15 @@ def test_filter_keys_takes_a_copy_of_the_ids() -> None:
     assert not selected("fm_b", None)  # ty: ignore[invalid-argument-type]
 
 
-def test_the_level_of_the_fit_mappings_is_deprecated() -> None:
-    """An optimization level is accepted with a warning and ignored."""
-    with pytest.warns(FutureWarning, match="jit_optimization"):
-        fit_mappings = FitMappings(
+def test_the_fit_mappings_take_no_level() -> None:
+    """`jit_optimization` of sbmlsim 0.61 is no argument any more."""
+    with pytest.raises(TypeError, match="jit_optimization"):
+        FitMappings(
             experiment_classes=[Beermann1976],
             base_path=HCTZ_PATH,
             data_path=DATA_PATH,
-            jit_optimization="O1",
+            jit_optimization="O1",  # ty: ignore[unknown-argument]
         )
-    assert fit_mappings.runner.engine == "core"
 
 
 def test_the_fit_mappings_of_a_project_have_its_paths() -> None:

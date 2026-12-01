@@ -266,9 +266,8 @@ def test_load_model_in_the_engine_core_with_the_settings_of_the_project() -> Non
     assert PROJECT.load_model().loaded_value("k") == 0.2
     with pytest.raises(KeyError):
         PROJECT.load_model("nothing")
-    # `load_roadrunner` was removed with roadrunner, `load_model` replaces it
-    with pytest.raises(AttributeError, match=r"Project.load_model\(variant\)"):
-        PROJECT.load_roadrunner()
+    # `load_roadrunner` left with roadrunner, `load_model` replaces it
+    assert not hasattr(PROJECT, "load_roadrunner")
 
 
 # ----------------------------------------------------------------------------
@@ -580,8 +579,13 @@ def test_the_simulator_has_the_tolerances() -> None:
             {"absolute_tolerance": 1e-8, "integrator": {"absolute_tolerance": 1e-9}},
             "twice",
         ),
-        ({"integrator": {"jit_optimization": "O0"}}, "no settings of the integrator"),
-        ({"integrator": {"n_workers": 2}}, "no settings of the integrator"),
+        (
+            {"integrator": {"jit_optimization": "O0"}},
+            r"no settings \['jit_optimization'\]",
+        ),
+        ({"integrator": {"n_workers": 2}}, r"no settings \['n_workers'\]"),
+        ({"engine": "core"}, "Extra inputs are not permitted"),
+        ({"jit_optimization": "O0"}, "Extra inputs are not permitted"),
     ],
 )
 def test_the_simulator_settings_refuse(fields: dict[str, Any], match: str) -> None:
@@ -596,7 +600,7 @@ def test_the_figure_outputs() -> None:
         FigureOutputs(formats="svg")
     with pytest.raises(ValidationError, match="figure format"):
         FigureOutputs(formats=())
-    with pytest.raises(ValidationError, match="html is gone"):
+    with pytest.raises(ValidationError, match=r"\['html'\] are none of"):
         FigureOutputs(formats=("svg", "html"))
     with pytest.raises(ValidationError, match="no field 'rc'"):
         FigureOutputs(savefig_dpi=17, rc={"font.size": 9})
@@ -631,24 +635,16 @@ def test_the_fits_are_the_definitions_of_the_project() -> None:
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
     assert PROJECT.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
-    with pytest.warns(FutureWarning, match="jit_optimization"):
-        project = PROJECT.replace(simulator=SimulatorSettings(jit_optimization="O0"))
-    assert project.fit("DECAY") is FIT_DEFINITIONS["DECAY"]
 
 
-def test_the_level_of_a_fit_definition_is_deprecated() -> None:
+def test_a_fit_definition_has_no_level_and_no_engine() -> None:
+    """`jit_optimization` and `engine` of sbmlsim 0.61 are no fields any more."""
     from tests.project_toy.fitting import FIT_DEFINITIONS
 
     definition = FIT_DEFINITIONS["DECAY"]
-    assert definition.jit_optimization is None
-    with pytest.warns(FutureWarning, match="jit_optimization"):
-        leveled = dataclasses.replace(definition, jit_optimization="O3")
-    assert leveled.jit_optimization is None
-    with pytest.warns(FutureWarning, match="engine"):
-        core = dataclasses.replace(definition, engine="core")
-    assert core.engine is None
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        dataclasses.replace(definition, engine="roadrunner")
+    for name in ("jit_optimization", "engine"):
+        with pytest.raises(TypeError, match=name):
+            dataclasses.replace(definition, **{name: "core"})
 
 
 def test_fits_which_are_no_fit_definitions() -> None:

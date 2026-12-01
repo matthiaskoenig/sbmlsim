@@ -6,7 +6,6 @@ predicted by a factor.
 """
 
 import dataclasses
-import json
 from pathlib import Path
 
 import pandas as pd
@@ -24,8 +23,6 @@ from sbmlsim.credibility.scorecard import (
 from tests.credibility.tables import PROVENANCE, fit_table
 from tests.credibility.test_assessment import _with_arms
 from tests.credibility_toy.extensions import ARMS
-
-DATA = Path(__file__).parents[1] / "data" / "credibility"
 
 
 def _assessment(model: str, renal_factor: float = 1.1) -> CredibilityAssessment:
@@ -82,6 +79,17 @@ def test_the_scorecard() -> None:
     plain = scorecard({"a": _assessment("a")})
     assert "arms" not in plain.columns
     assert "arms_within" in plain.columns
+
+
+@pytest.mark.parametrize("column", ["failed_checks", "uncertainty_robust"])
+def test_compare_refuses_a_baseline_of_an_older_version(column: str) -> None:
+    """A scorecard without a column of the core is written again, not compared."""
+    current = scorecard({"a": _assessment("a")})
+    baseline = current.drop(columns=[column])
+    with pytest.raises(
+        ValueError, match=rf"baseline scorecard lacks the columns \['{column}'\]"
+    ):
+        compare(baseline, current)
 
 
 def test_compare_finds_the_regressions() -> None:
@@ -196,65 +204,11 @@ def test_a_check_which_fails_newly() -> None:
     assert compare(current, current) == []
 
 
-def test_a_baseline_of_pkpdsim_0_19() -> None:
-    """The columns of the extensions of a baseline of pkpdsim are no rules."""
-    data = json.loads((DATA / "assessment-0.19.json").read_text(encoding="utf-8"))
-    record = CredibilityAssessment.from_dict(data)
-    current = scorecard({"credibility": record})
+def test_the_columns_of_an_extension_of_a_baseline_are_no_rules() -> None:
+    """A column of an extension the current scorecard has not is no rule."""
+    current = scorecard({"credibility": _assessment("credibility")})
     baseline = current.assign(temporal_met="True", temporal_points=5, inputs_differ=0)
     assert compare(baseline, current) == []
-
-
-def _with_check(data: dict, check: str, passed: bool | None) -> dict:
-    """Get a record with a check of the battery in every context, `None` without it."""
-    data = json.loads(json.dumps(data))
-    for context in data["contexts"]:
-        context["verification"] = [
-            r for r in context["verification"] if r["check"] != check
-        ]
-        if passed is not None:
-            context["verification"].append(
-                {
-                    "check": check,
-                    "factor": "numerical_code_verification",
-                    "n_points": 2,
-                    "max_difference": 1e-8,
-                    "at": "",
-                    "acceptance_changed": None,
-                    "passed": passed,
-                    "problems": [] if passed else ["differs"],
-                }
-            )
-    return data
-
-
-@pytest.mark.parametrize("passed", [True, False])
-def test_a_retired_check_is_no_regression(passed: bool) -> None:
-    """A check of the baseline which the newer record has not is retired (`cross_simulator`)."""
-    data = json.loads((DATA / "assessment-0.19.json").read_text(encoding="utf-8"))
-    before = CredibilityAssessment.from_dict(
-        _with_check(data, "cross_simulator", passed)
-    )
-    after = CredibilityAssessment.from_dict(_with_check(data, "cross_simulator", None))
-    baseline = scorecard({"credibility": before})
-    current = scorecard({"credibility": after})
-    assert set(baseline["verified"]) == {passed}
-    assert set(current["verified"]) == {True}
-    assert "cross_simulator" not in ",".join(current["failed_checks"])
-    assert compare(baseline, current) == []
-    # a check which is present in both and fails now is no retired one, also
-    # when the baseline was not verified already by the retired check
-    failing = CredibilityAssessment.from_dict(
-        _with_check(_with_check(data, "cross_simulator", None), "rebuild", False)
-    )
-    regressions = compare(baseline, scorecard({"credibility": failing}))
-    assert {r.what for r in regressions} == (
-        {"verified", "failed_checks"} if passed else {"failed_checks"}
-    )
-    changes = {
-        (r.baseline, r.current) for r in regressions if r.what == "failed_checks"
-    }
-    assert changes == {("" if passed else "cross_simulator", "rebuild")}
 
 
 def test_the_pooling_of_an_extension() -> None:

@@ -468,7 +468,6 @@
     "loss_function": "LINEAR",
     "weighting_curves": [],
     "weighting_points": "NO_WEIGHTING",
-    "variable_step_size": true,
     "relative_tolerance": 1e-06,
     "absolute_tolerance": {
      "amount": 1e-10,
@@ -480,7 +479,8 @@
     },
     "initial_time_step": 0.0,
     "data_at_change": "before",
-    "objective": "least_squares"
+    "objective": "least_squares",
+    "count_weighting": "smallest"
    },
    "runs": [
     {
@@ -825,7 +825,6 @@
     "flatness": 0.05,
     "reoptimize": true,
     "optimizer_kwargs": {},
-    "scan_timeout": null,
     "timeout": null
    },
    "result": {
@@ -866,7 +865,6 @@
      "flatness": 0.05,
      "reoptimize": true,
      "optimizer_kwargs": {},
-     "scan_timeout": null,
      "timeout": null
     },
     "fit_settings": {
@@ -875,7 +873,6 @@
      "loss_function": "LINEAR",
      "weighting_curves": [],
      "weighting_points": "NO_WEIGHTING",
-     "variable_step_size": true,
      "relative_tolerance": 1e-06,
      "absolute_tolerance": {
       "amount": 1e-10,
@@ -887,7 +884,8 @@
      },
      "initial_time_step": 0.0,
      "data_at_change": "before",
-     "objective": "least_squares"
+     "objective": "least_squares",
+     "count_weighting": "smallest"
     },
     "cost": 1.883567707076288e-06,
     "profiles": {

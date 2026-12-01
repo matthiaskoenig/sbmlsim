@@ -629,14 +629,11 @@ def test_report_from_records_of_a_fit_of_some_studies(
 def test_the_definition_names_the_engine_of_its_problem(
     definition_hctz_pk: FitDefinition,
 ) -> None:
-    """A fit evaluates in the engine core: a definition of another one is refused."""
-    assert definition_hctz_pk.engine is None
+    """A fit evaluates in the engine core: a definition names no engine."""
+    assert not hasattr(definition_hctz_pk, "engine")
     assert definition_hctz_pk.problem(opid="default").engine == "core"
-    with pytest.warns(FutureWarning, match="engine"):
-        assert dataclasses.replace(definition_hctz_pk, engine="core").engine is None
-    for engine in ("roadrunner", "copasi", "nonexistent"):
-        with pytest.raises(ValueError, match="sbmlsim-compare"):
-            dataclasses.replace(definition_hctz_pk, engine=engine)
+    with pytest.raises(TypeError, match="engine"):
+        dataclasses.replace(definition_hctz_pk, engine="core")
 
 
 def test_the_fits_of_a_project_run_on_the_engine_core() -> None:

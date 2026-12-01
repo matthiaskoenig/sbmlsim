@@ -1556,7 +1556,7 @@ def test_a_simulation_of_a_panel_has_changes_and_a_start() -> None:
         changes=(PanelChange(time=30.0, target="[S]", value=1.5),),
     )
     assert simulation.model_dump(mode="json")["changes"] == [
-        {"time": 30.0, "target": "[S]", "value": 1.5}
+        {"time": 30.0, "target": "[S]", "value": 1.5, "formula": None, "at": None}
     ]
     with pytest.raises(ValidationError, match="outside of the simulation"):
         PanelSimulation(
@@ -1576,30 +1576,15 @@ def test_a_simulation_of_a_panel_has_changes_and_a_start() -> None:
         PanelSimulation(end=1.0, output="times")
     with pytest.raises(ValidationError, match="ascending"):
         PanelSimulation(end=2.0, output="times", times=(1.0, 0.5))
-    # a field at its default is left out, so a panel of before dumps as it did
+    # every field is dumped, also at its default
     dumped = PanelSimulation(end=1.0).model_dump(mode="json")
-    assert not {"start", "changes", "output", "times"} & set(dumped)
+    assert {k: dumped[k] for k in ("start", "changes", "output", "times")} == {
+        "start": 0.0,
+        "changes": [],
+        "output": "grid",
+        "times": [],
+    }
     assert simulation.model_dump(mode="json")["start"] == -10.0
-
-
-#: the `panel/1` payloads of the panels of the HCTZ demo as sbmlsim 0.59
-#: (develop before the map panels) wrote them, frozen
-PAYLOADS_059 = Path(__file__).parent / "data" / "panel_payloads_0.59.json"
-
-
-def test_the_payload_of_a_panel_of_before_is_the_one_of_059() -> None:
-    from examples.panels.hctz import PROJECT as HCTZ_PROJECT
-
-    frozen = json.loads(PAYLOADS_059.read_text(encoding="utf-8"))
-    now = {pid: panel_payload(p) for pid, p in HCTZ_PROJECT.panels_of().items()}
-    # byte for byte, so a reader of 0.59, which refuses an unknown field,
-    # reads every payload of a panel which declares no field added since
-    assert json.dumps(now, indent=1, sort_keys=True) + "\n" == PAYLOADS_059.read_text(
-        encoding="utf-8"
-    )
-    assert {pid: panel_from_payload(one) for pid, one in frozen.items()} == (
-        HCTZ_PROJECT.panels_of()
-    )
 
 
 def test_a_knob_region_names_only_knobs_of_the_app() -> None:
@@ -1928,9 +1913,9 @@ def test_a_scan_which_declares_no_set_of_values_is_refused(
         PageScan(**fields)
 
 
-def test_a_page_dumps_its_scans_and_a_page_without_one_dumps_as_before() -> None:
+def test_a_page_dumps_its_scans() -> None:
     plain = AppPage(id="dose", title="Dose", panels=("plasma",))
-    assert "scan" not in plain.model_dump(mode="json")
+    assert plain.model_dump(mode="json")["scan"] == []
     page = plain.model_copy(
         update={
             "scan": (
@@ -1940,10 +1925,11 @@ def test_a_page_dumps_its_scans_and_a_page_without_one_dumps_as_before() -> None
             )
         }
     )
+    # every field is dumped, also at its default
     assert page.model_dump(mode="json")["scan"] == [
-        {"knob": "dose"},
-        {"knob": "egfr", "values": [0.4, 1.0], "on": True},
-        {"knob": "crcl", "points": 4},
+        {"knob": "dose", "values": [], "points": None, "on": False},
+        {"knob": "egfr", "values": [0.4, 1.0], "points": None, "on": True},
+        {"knob": "crcl", "values": [], "points": 4, "on": False},
     ]
 
 
@@ -1958,6 +1944,21 @@ def test_the_scans_of_a_page_round_trip_through_the_app_payload() -> None:
     payload = app_payload(app)
     assert json.loads(json.dumps(payload)) == payload
     assert app_from_payload(payload) == app
+
+
+def test_a_scan_without_on_round_trips_with_on_false() -> None:
+    """A scan which leaves `on` unset dumps `on: false` and reads back as itself."""
+    page = AppPage(
+        id="dose", title="Dose", panels=("plasma",), scan=(PageScan(knob="dose"),)
+    )
+    app = App(title="HCTZ", pages=(page,))
+    payload = app_payload(app)
+    assert payload["pages"][0]["scan"] == [
+        {"knob": "dose", "values": [], "points": None, "on": False}
+    ]
+    read = app_from_payload(json.loads(json.dumps(payload)))
+    assert read == app
+    assert read.pages[0].scan[0].on is False
 
 
 @pytest.mark.parametrize(

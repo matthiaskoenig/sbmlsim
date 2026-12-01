@@ -370,11 +370,15 @@ class ParameterPosterior:
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> ParameterPosterior:
-        """Create from a dictionary, the inverse of `to_dict`."""
+        """Create from a dictionary, the inverse of `to_dict`.
+
+        Raises:
+            KeyError: for a field the dictionary lacks.
+        """
         return cls(
             opid=d["opid"],
             sid=d["sid"],
-            method=d.get("method", "laplace"),
+            method=d["method"],
             objective=ObjectiveType(d["objective"]),
             pids=list(d["pids"]),
             targets=list(d["targets"]),
@@ -384,10 +388,10 @@ class ParameterPosterior:
             covariance=np.asarray(d["covariance"], dtype=float),
             lower_bounds=np.asarray(d["lower_bounds"], dtype=float),
             upper_bounds=np.asarray(d["upper_bounds"], dtype=float),
-            n=int(d.get("n", 0)),
-            sigma2=float(d.get("sigma2", 1.0)),
-            step=float(d.get("step", 0.0)),
-            problems=list(d.get("problems", [])),
+            n=int(d["n"]),
+            sigma2=float(d["sigma2"]),
+            step=float(d["step"]),
+            problems=list(d["problems"]),
         )
 
     def write(self, path: Path) -> Path:

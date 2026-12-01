@@ -6,7 +6,7 @@
 
 - A name on this page keeps its import path, its meaning and the parameters it takes within a minor release (`0.61.x`). A minor release may change it; its release notes say how.
 - Every other name of `sbmlsim`, and every name with a leading underscore, may change in any release. A name which is not on this page is no promise, however public it looks.
-- A deprecated name of the stable API warns for one minor release before it goes.
+- A name leaves the stable API in a minor release, which names it with its replacement in its release notes; there is no deprecation period, every library of sbmlsim runs on the latest releases.
 
 `tests/test_api_stability.py` keeps the list below as data: every name must import without a deprecation warning, and the tables of this page must list exactly these names.
 

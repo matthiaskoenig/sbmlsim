@@ -1,0 +1,21 @@
+{
+  "sets": [
+    {
+      "sid": "PK_20261031_131420__650bf_0",
+      "values": {
+        "LI__GEDIM_OATP1B1_Vmax": 0.2335356851148622,
+        "LI__GEDEX2PL_Vmax": 0.1417614240127508,
+        "LI__GEDEX_Vmax": 0.011264802411783957,
+        "ftissue_ged": 0.4543529236080688
+      },
+      "units": {
+        "LI__GEDIM_OATP1B1_Vmax": "mmol/min/l",
+        "LI__GEDEX2PL_Vmax": "mmol/min/l",
+        "LI__GEDEX_Vmax": "mmol/min/l",
+        "ftissue_ged": "l/min"
+      },
+      "cost": 106.68091878183328,
+      "provenance": "optimization 'PK_20261031_131420__650bf', run '0'"
+    }
+  ]
+}

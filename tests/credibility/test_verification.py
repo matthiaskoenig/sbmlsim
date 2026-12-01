@@ -27,7 +27,7 @@ from sbmlsim.credibility import (
     evaluate_fits,
     register_check,
 )
-from sbmlsim.credibility.assessment import verdict
+from sbmlsim.credibility.assessment import RecordError, verdict
 from sbmlsim.credibility.declaration import AcceptanceResult, CouLevel
 from sbmlsim.credibility.report import (
     VERIFICATION_COLUMNS,
@@ -300,14 +300,13 @@ def test_the_json_round_trip_of_a_verified_assessment(tmp_path: Path) -> None:
     assert read.to_dict() == assessment.to_dict()
     assert read.verification == assessment.verification
 
-    # a record of pkpdsim 0.17 was not verified
+    # a record without the verification, of pkpdsim 0.17, is refused
     del data["verification"]
     for context in data["contexts"]:
         del context["verification"]
     path.write_text(json.dumps(data), encoding="utf-8")
-    old = CredibilityAssessment.from_json(path)
-    assert old.verification is None
-    assert all(c.verified is None for c in old.contexts)
+    with pytest.raises(RecordError, match="'verification'"):
+        CredibilityAssessment.from_json(path)
 
 
 def test_the_report_of_a_verification() -> None:
@@ -425,8 +424,8 @@ def test_the_checks_are_open() -> None:
     # the registry is read only, a check is registered by `register_check`
     with pytest.raises(TypeError):
         CHECKS["other"] = unknown  # ty: ignore[invalid-assignment]
-    # the checks of the PK battery of pkpdsim 0.19 are read with their factor
-    assert check_of("superposition").factor == "numerical_code_verification"
+    # an unregistered check of a record without its label and factor is its id
+    assert check_of("superposition").factor == ""
 
 
 @pytest.mark.parametrize("check", [TOLERANCES, INTEGRATOR])

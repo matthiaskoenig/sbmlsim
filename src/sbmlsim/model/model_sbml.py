@@ -30,24 +30,16 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
 import libsbml
 from pint.facets.plain import PlainUnit
 
-from sbmlsim.engine import (
-    CORE,
-    check_engine,
-    check_jit_optimization,
-    check_jit_variable,
-    import_core,
-)
+from sbmlsim.engine import CORE, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_core import (
     COMPARTMENT,
     DEFAULT_SETTINGS,
     ENGINE_SETTINGS,
-    IGNORED_SETTINGS,
     INTEGRATOR,
     ORDER_SETTINGS,
     REQUEST_SETTINGS,
     TIME,
-    carries_root_guard,
     compiled_model,
     deadline_error,
     load_error,
@@ -75,30 +67,25 @@ IntegratorSetting = float | int | bool | AbsoluteTolerance
 class IntegratorSettings(TypedDict, total=False):
     """The settings of the integrator a simulator takes.
 
-    The settings of CVODE; the engine core takes the ones its requests have a
-    field for (`sbmlsim.model.model_core.REQUEST_SETTINGS`) and ignores the
-    others with one report per model.
+    The settings of CVODE which a request of the engine core has a field for
+    (`sbmlsim.model.model_core.REQUEST_SETTINGS`); every other name is
+    refused.
     `sbmlsim.simulator.Simulator(**settings)` checks the names and types of
-    a dictionary of this type; a dictionary of settings of other names or
-    types, `dict[str, IntegratorSetting]`, is set with
-    `Simulator.set_integrator_settings` or `SBMLModel.set_integrator_settings`,
-    which take every name.
+    a dictionary of this type; a dictionary `dict[str, IntegratorSetting]` is
+    set with `Simulator.set_integrator_settings` (checked when a model is
+    loaded) or `SBMLModel.set_integrator_settings`, which refuse a name that
+    is no setting as well.
     """
 
     absolute_tolerance: float | AbsoluteTolerance
     relative_tolerance: float
     stiff: bool
-    variable_step_size: bool
     initial_time_step: float
     minimum_time_step: float
     maximum_time_step: float
     maximum_num_steps: int
     maximum_bdf_order: int
     maximum_adams_order: int
-    multiple_steps: bool
-    max_output_rows: int
-    jacobian: str
-    linear_solver: str
 
 
 @dataclass(frozen=True)
@@ -157,9 +144,7 @@ class SBMLModel(AbstractModel):
         as constant parameters, see `AbstractModel`, and are not selected by
         default. The changes are normalized to the units of the model. The
         compiled model is shared by every model of the same SBML, see
-        `sbmlsim.model.model_core.compiled_model`. The environment variable
-        `SBMLSIM_JIT_OPTIMIZATION` is reported once per process and ignored
-        (`sbmlsim.engine.check_jit_variable`).
+        `sbmlsim.model.model_core.compiled_model`.
 
         Raises:
             UnsupportedModelError: for a model the compiler of the engine
@@ -171,7 +156,6 @@ class SBMLModel(AbstractModel):
                 setting, or a model which cannot be converted or flattened.
             ImportError: if the bindings of sbmlsim-core are not installed.
         """
-        check_jit_variable()
         super().__init__(
             source=source,
             language_type=AbstractModel.LanguageType.SBML,
@@ -260,9 +244,6 @@ class SBMLModel(AbstractModel):
         #: the settings of the integrator of a request which were set, see
         #: `request_settings`
         self._settings: dict[str, float | int | bool] = {}
-        #: the check of the settings, which reports the ignored ones once
-        self._settings_check = _SettingsCheck(self.label)
-
         self.set_selections(selections)
         self.set_integrator_settings(
             **{"absolute_tolerance": AbsoluteTolerance(), **(settings or {})}
@@ -545,10 +526,9 @@ class SBMLModel(AbstractModel):
         `request_settings`), `relative_tolerance`, `maximum_num_steps`,
         `maximum_time_step`, `initial_time_step`, `stiff`,
         `maximum_bdf_order`, `maximum_adams_order` and `minimum_time_step`
-        (`REQUEST_SETTINGS`). A setting of `IntegratorSettings` which it has
-        no field for, e.g. `variable_step_size`, which the output of a
-        request states instead, is ignored and reported once per model
-        (`IGNORED_SETTINGS`).
+        (`REQUEST_SETTINGS`), every other name is refused: the linear solver
+        and the Jacobian are chosen by the engine and the output is stated
+        by a simulation.
 
         An order of a method the run does not use is left to the engine, which
         takes the order of the BDF for `stiff` true and for a model of
@@ -566,7 +546,7 @@ class SBMLModel(AbstractModel):
         # valid leaves the settings of the model as they were: an absolute
         # tolerance is valid when the tolerances of the states can be computed
         # from it, e.g. its scales name states of the model
-        checked = self._settings_check.checked(settings)
+        checked = _checked_settings(settings)
         tolerance = next(
             (v for v in checked.values() if isinstance(v, AbsoluteTolerance)), None
         )
@@ -791,9 +771,8 @@ class SBMLModel(AbstractModel):
         The guard of the engine against roots of discontinuities which chatter
         (the time of the last root it applied, the stops close to each other)
         persists across a change as well: the requests of a chain carry it
-        (`root_guard` of `simulation/1`, `carries_root_guard`), so a model with
-        discontinuities of its math resumes exactly with bindings which carry
-        it (sbmlsim-core 0.53.0) and not with older ones.
+        (`root_guard` of `simulation/1`), so a model with discontinuities of
+        its math resumes exactly.
 
         The fold of the executor is then a chain, whose request of the plan
         resumes from the state after its last formula as well, see `_Fold` of
@@ -809,9 +788,6 @@ class SBMLModel(AbstractModel):
         description = self.description
         return (
             not description["events"]
-            and (
-                not description.get("n_discontinuity_roots", 0) or carries_root_guard()
-            )
             and not description.get("n_delays", 0)
             and not description.get("n_algebraic", 0)
             and not description.get("driven")
@@ -933,7 +909,7 @@ class SBMLModel(AbstractModel):
             )
         # checked before the settings are replaced, so a state which is not
         # valid leaves the settings of the model as they were
-        checked = self._settings_check.checked(dict(settings))
+        checked = _checked_settings(dict(settings))
         tolerance = next(
             (v for v in checked.values() if isinstance(v, AbsoluteTolerance)), None
         )
@@ -992,10 +968,8 @@ def description(model: SBMLModel) -> AbstractModel:
 
 def load_model(
     model: AbstractModel | str | Path,
-    engine: object = None,
     *,
     ureg: UnitRegistry | None = None,
-    jit_optimization: object = None,
     reload: bool = False,
 ) -> SBMLModel:
     """Load a model in the engine core.
@@ -1005,12 +979,9 @@ def load_model(
 
     Args:
         model: a loaded model, the description of a model or its path or SBML.
-        engine: deprecated and ignored, see `sbmlsim.engine.check_engine`.
         ureg: the unit registry of the units of the model, the registry of
             the package without one; a loaded model which is loaded again
             keeps its own without one.
-        jit_optimization: deprecated and ignored, see
-            `sbmlsim.engine.check_jit_optimization`.
         reload: load a loaded model again as well, e.g. with another unit
             registry.
 
@@ -1018,11 +989,8 @@ def load_model(
         The model.
 
     Raises:
-        ValueError: for another engine than the engine core.
         ImportError: without the bindings of sbmlsim-core.
     """
-    check_engine(engine, "load_model(engine=...)")
-    check_jit_optimization(jit_optimization, "load_model(jit_optimization=...)")
     if isinstance(model, SBMLModel):
         if not reload:
             return model
@@ -1303,95 +1271,80 @@ def _with_parameters(sbml: str, parameters: Mapping[str, float]) -> str:
     return libsbml.writeSBMLToString(doc)
 
 
-class _SettingsCheck:
-    """The check of the settings of the integrator of a model.
+def check_setting_names(settings: Mapping[str, object]) -> None:
+    """Check that every name of settings is a setting of the integrator.
 
-    Validates the settings, leaves out the ones a request has no field for
-    (`IGNORED_SETTINGS`) with one report per model and refuses a name which
-    is no setting of the integrator.
+    Args:
+        settings: the settings by their names.
+
+    Raises:
+        ValueError: naming the names which are no setting of the integrator.
     """
+    unknown = sorted(set(settings) - REQUEST_SETTINGS)
+    if unknown:
+        raise ValueError(
+            f"The integrator '{INTEGRATOR}' of the engine 'core' has no "
+            f"settings {unknown}, its settings are {sorted(REQUEST_SETTINGS)}; "
+            "the linear solver and the Jacobian are chosen by the engine and "
+            "the output is stated by a simulation."
+        )
 
-    def __init__(self, label: str) -> None:
-        """Create the check of the settings of a model.
 
-        Args:
-            label: the name of the model in a message.
-        """
-        self.label = label
-        self._reported: set[str] = set()
+def _checked_settings(
+    settings: Mapping[str, IntegratorSetting],
+) -> dict[str, float | int | bool | AbsoluteTolerance]:
+    """Check settings of the integrator and get them validated.
 
-    def checked(
-        self, settings: Mapping[str, IntegratorSetting]
-    ) -> dict[str, float | int | bool | AbsoluteTolerance]:
-        """Check settings and get the ones a request takes, validated.
+    Args:
+        settings: the settings by their names.
 
-        Args:
-            settings: the settings by their names.
+    Returns:
+        The settings of a request: the absolute tolerance an
+        `AbsoluteTolerance`, the maximum number of steps and the orders
+        integers, `stiff` a boolean, the others floats.
 
-        Returns:
-            The settings a request takes: the absolute tolerance an
-            `AbsoluteTolerance`, the maximum number of steps and the orders
-            integers, `stiff` a boolean, the others floats.
-
-        Raises:
-            ValueError: if the integrator has no setting of a name, or a value
-                is not valid.
-        """
-        unknown = sorted(set(settings) - REQUEST_SETTINGS - IGNORED_SETTINGS)
-        if unknown:
-            raise ValueError(
-                f"The integrator '{INTEGRATOR}' of the engine 'core' has no "
-                f"settings {unknown}, its settings are {sorted(REQUEST_SETTINGS)}."
-            )
-        ignored = sorted((set(settings) & IGNORED_SETTINGS) - self._reported)
-        if ignored:
-            self._reported.update(ignored)
-            logger.warning(
-                "The engine 'core' has no equivalent of the settings %s, the "
-                "model '%s' ignores them.",
-                ignored,
-                self.label,
-            )
-        checked: dict[str, float | int | bool | AbsoluteTolerance] = {}
-        for key, value in settings.items():
-            if key not in REQUEST_SETTINGS:
-                continue
-            if key == "absolute_tolerance":
-                if isinstance(value, bool):
-                    raise ValueError("The absolute tolerance is a number.")
-                checked[key] = AbsoluteTolerance.of(value)
-            elif key == "stiff":
-                # the one boolean setting, BDF or Adams
-                if isinstance(value, AbsoluteTolerance) or float(value) not in (
-                    0.0,
-                    1.0,
-                ):
-                    raise ValueError(f"The setting '{key}' is a boolean, not {value}.")
-                checked[key] = bool(value)
-            elif key == "maximum_num_steps":
-                if (
-                    isinstance(value, bool | AbsoluteTolerance)
-                    or not float(value).is_integer()
-                    or value < 1
-                ):
-                    raise ValueError(
-                        f"The maximum number of steps is a positive integer, not "
-                        f"{value}."
-                    )
-                checked[key] = int(value)
-            elif key in ORDER_SETTINGS:
-                if (
-                    isinstance(value, bool | AbsoluteTolerance)
-                    or not float(value).is_integer()
-                    or value < 0
-                ):
-                    raise ValueError(
-                        f"The setting '{key}' is the order of a method, a whole "
-                        f"number which is not negative (0 is not set), not {value}."
-                    )
-                checked[key] = int(value)
-            else:
-                if isinstance(value, bool | AbsoluteTolerance) or not value >= 0:
-                    raise ValueError(f"The setting '{key}' is a number, not {value}.")
-                checked[key] = float(value)
-        return checked
+    Raises:
+        ValueError: if the integrator has no setting of a name, or a value
+            is not valid.
+    """
+    check_setting_names(settings)
+    checked: dict[str, float | int | bool | AbsoluteTolerance] = {}
+    for key, value in settings.items():
+        if key == "absolute_tolerance":
+            if isinstance(value, bool):
+                raise ValueError("The absolute tolerance is a number.")
+            checked[key] = AbsoluteTolerance.of(value)
+        elif key == "stiff":
+            # the one boolean setting, BDF or Adams
+            if isinstance(value, AbsoluteTolerance) or float(value) not in (
+                0.0,
+                1.0,
+            ):
+                raise ValueError(f"The setting '{key}' is a boolean, not {value}.")
+            checked[key] = bool(value)
+        elif key == "maximum_num_steps":
+            if (
+                isinstance(value, bool | AbsoluteTolerance)
+                or not float(value).is_integer()
+                or value < 1
+            ):
+                raise ValueError(
+                    f"The maximum number of steps is a positive integer, not {value}."
+                )
+            checked[key] = int(value)
+        elif key in ORDER_SETTINGS:
+            if (
+                isinstance(value, bool | AbsoluteTolerance)
+                or not float(value).is_integer()
+                or value < 0
+            ):
+                raise ValueError(
+                    f"The setting '{key}' is the order of a method, a whole "
+                    f"number which is not negative (0 is not set), not {value}."
+                )
+            checked[key] = int(value)
+        else:
+            if isinstance(value, bool | AbsoluteTolerance) or not value >= 0:
+                raise ValueError(f"The setting '{key}' is a number, not {value}.")
+            checked[key] = float(value)
+    return checked

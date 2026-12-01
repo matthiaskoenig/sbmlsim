@@ -1,16 +1,15 @@
-"""The engine of sbmlsim, sbmlsim-core, and the deprecations of the other engines."""
+"""The engine of sbmlsim, sbmlsim-core, and the refusal of the names of the other engines."""
 
 import importlib
 import logging
-import os
 import subprocess
 import sys
-from pathlib import Path
+from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
-from sbmlsim import engine
-from sbmlsim.engine import COMPARE, import_core
+from sbmlsim.engine import import_core
 from sbmlsim.resources import REPRESSILATOR_SBML
 
 #: the seconds a process of python which imports sbmlsim may take: about 1.5 s
@@ -44,126 +43,127 @@ def test_sbmlsim_does_not_import_core() -> None:
     subprocess.run([sys.executable, "-I", "-c", code], check=True, timeout=TIMEOUT)
 
 
-@pytest.mark.parametrize("module", ["sbmlsim.engine", "sbmlsim.simulator"])
-@pytest.mark.parametrize("name", ["Engine", "DEFAULT_ENGINE", "resolve_engine"])
-def test_the_names_of_the_engines_are_deprecated(module: str, name: str) -> None:
-    """The names of the engines warn where they are read, in the code reading them."""
-    package = importlib.import_module(module)
-    with pytest.warns(FutureWarning, match="sbmlsim-compare") as record:
-        value = getattr(package, name)
-    assert record[0].filename == __file__
-    if name == "resolve_engine":
-        assert value("core") == "core"
-    else:
-        assert getattr(value, "CORE", value) == "core"
+@pytest.mark.parametrize(
+    ("module", "name"),
+    [
+        ("sbmlsim.engine", "Engine"),
+        ("sbmlsim.engine", "DEFAULT_ENGINE"),
+        ("sbmlsim.engine", "resolve_engine"),
+        ("sbmlsim.engine", "JitOptimization"),
+        ("sbmlsim.engine", "import_copasi"),
+        ("sbmlsim.engine", "import_amici"),
+        ("sbmlsim.engine", "check_roadrunner"),
+        ("sbmlsim.engine", "check_engine"),
+        ("sbmlsim.engine", "check_jit_optimization"),
+        ("sbmlsim.engine", "DEPRECATION"),
+        ("sbmlsim.simulator", "Engine"),
+        ("sbmlsim.simulator", "import_copasi"),
+        ("sbmlsim.model", "JitOptimization"),
+        ("sbmlsim.model", "RoadrunnerSBMLModel"),
+        ("sbmlsim.model.model_core", "CoreSBMLModel"),
+    ],
+)
+def test_the_names_of_the_removed_engines_are_gone(module: str, name: str) -> None:
+    """The names which named the engines of sbmlsim 0.60 or earlier are no names."""
+    with pytest.raises(AttributeError):
+        getattr(importlib.import_module(module), name)
 
 
-def test_the_optimization_level_of_the_model_package_warns_in_the_reader() -> None:
-    """`sbmlsim.model.JitOptimization` names the code which reads it."""
-    import sbmlsim.model
+def test_the_project_has_no_load_of_roadrunner() -> None:
+    from sbmlsim.project import Project
 
-    with pytest.warns(FutureWarning, match="sbmlsim.model.JitOptimization") as record:
-        levels = sbmlsim.model.JitOptimization
-    assert record[0].filename == __file__
-    assert levels.O2 == "O2"
+    assert not hasattr(Project, "load_roadrunner")
 
 
-@pytest.mark.parametrize("name", ["ROADRUNNER", "COPASI", "AMICI"])
-def test_a_member_of_a_removed_engine_names_sbmlsim_compare(name: str) -> None:
-    """`Engine.ROADRUNNER` and `Engine("copasi")` say where the engine went."""
-    with pytest.warns(FutureWarning):
-        engines = engine.Engine
-    with pytest.raises(AttributeError, match="sbmlsim-compare"):
-        getattr(engines, name)
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        engines(name.lower())
-    with pytest.warns(FutureWarning):
-        resolve = engine.resolve_engine
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        resolve(name.lower())
-    with pytest.raises(ValueError, match="no engine"):
-        engines("cvode")
-    with pytest.raises(AttributeError, match="no attribute 'CVODE'"):
-        engines.CVODE  # noqa: B018
-    assert COMPARE in engine._removed_engine("amici")
+def test_a_simulator_refuses_an_engine() -> None:
+    """`engine` is no setting of the integrator, the simulator names it."""
+    from sbmlsim.simulator import Simulator
+
+    with pytest.raises(ValueError, match=r"no settings \['engine'\]"):
+        Simulator(n_workers=1, engine="core")
+    with pytest.raises(ValueError, match=r"no settings \['jit_optimization'\]"):
+        Simulator(n_workers=1, jit_optimization="O0")
 
 
-def test_the_variable_of_the_optimization_level_is_reported_once(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """`SBMLSIM_JIT_OPTIMIZATION` is ignored and reported at the first load."""
+def test_a_load_refuses_an_engine_and_an_optimization_level() -> None:
     from sbmlsim.model import load_model
 
-    monkeypatch.setattr(engine, "_JIT_VARIABLE_REPORTED", [False])
-    monkeypatch.setenv(engine.JIT_OPTIMIZATION_VARIABLE, "O0")
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.engine"):
-        load_model(REPRESSILATOR_SBML)
-        load_model(REPRESSILATOR_SBML)
-    messages = [r.getMessage() for r in caplog.records if r.name == "sbmlsim.engine"]
-    assert len(messages) == 1
-    assert "SBMLSIM_JIT_OPTIMIZATION=O0 is ignored" in messages[0]
+    with pytest.raises(TypeError, match="positional argument"):
+        load_model(REPRESSILATOR_SBML, "core")  # ty: ignore[too-many-positional-arguments]
+    with pytest.raises(TypeError, match="engine"):
+        load_model(REPRESSILATOR_SBML, engine="core")  # ty: ignore[unknown-argument]
+    with pytest.raises(TypeError, match="jit_optimization"):
+        load_model(REPRESSILATOR_SBML, jit_optimization="O0")  # ty: ignore[unknown-argument]
 
 
-def test_without_the_variable_nothing_is_reported(
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"engine": "core"},
+        {"jit_optimization": "O0"},
+        {"integrator": {"engine": "core"}},
+        {"integrator": {"n_workers": 4}},
+    ],
+)
+def test_the_settings_of_a_project_refuse_an_engine(settings: dict) -> None:
+    """A setting of sbmlsim 0.60 or earlier is refused, no warning period."""
+    from sbmlsim.project import SimulatorSettings
+
+    with pytest.raises(ValidationError):
+        SimulatorSettings.model_validate(settings)
+
+
+def test_the_battery_refuses_the_settings_of_the_retired_check() -> None:
+    from sbmlsim.credibility.battery import BatteryCase, BatterySettings
+
+    for name, value in (
+        ("cross_simulator", True),
+        ("engines", ("amici",)),
+        ("compile_timeout", 1.0),
+    ):
+        with pytest.raises(TypeError, match=name):
+            BatterySettings(**{name: value})  # ty: ignore[invalid-argument-type]
+    with pytest.raises(TypeError, match="cross_simulator"):
+        BatteryCase(name="dose", changes={}, cross_simulator=False)  # ty: ignore[unknown-argument]
+
+
+def test_the_variable_of_the_optimization_level_is_ignored(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A process without the variable reports nothing."""
-    monkeypatch.setattr(engine, "_JIT_VARIABLE_REPORTED", [False])
-    monkeypatch.delenv(engine.JIT_OPTIMIZATION_VARIABLE, raising=False)
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.engine"):
-        engine.check_jit_variable()
-    assert not [r for r in caplog.records if r.name == "sbmlsim.engine"]
+    """`SBMLSIM_JIT_OPTIMIZATION` is read by nothing, it is no setting any more."""
+    from sbmlsim.model import load_model
+
+    monkeypatch.setenv("SBMLSIM_JIT_OPTIMIZATION", "O0")
+    with caplog.at_level(logging.DEBUG, logger="sbmlsim"):
+        load_model(REPRESSILATOR_SBML)
+    assert not [r for r in caplog.records if "JIT_OPTIMIZATION" in r.getMessage()]
 
 
-#: a module of a user which takes the deprecated settings, imported by a script,
-#: so no warning is attributed to `__main__`
-DEPRECATED_SETTINGS = """
-from sbmlsim.credibility.battery import BatteryCase, BatterySettings
-from sbmlsim.project import SimulatorSettings
-from sbmlsim.simulator import Simulator
+@pytest.mark.parametrize("name", ["engine", "jit_optimization"])
+def test_the_settings_of_experiments_refuse_an_engine(name: str) -> None:
+    """The open settings of an experiment and of a runner name a removed one."""
+    from examples.hctz_fitting import DATA_PATH, HCTZ_PATH
+    from examples.hctz_fitting.experiments.studies import Beermann1976
+    from sbmlsim.experiment import ExperimentRunner
 
-SimulatorSettings.model_validate({"engine": "core", "jit_optimization": "O0"})
-Simulator(n_workers=1, engine="core")
-BatterySettings(engines=("amici",))
-BatteryCase(name="dose", changes={}, cross_simulator=False)
-"""
-
-
-def test_a_deprecated_setting_warns_outside_of_pytest(tmp_path: Path) -> None:
-    """The warnings of the deprecations are shown by default, whoever triggers them.
-
-    A `DeprecationWarning` is shown only when it is attributed to `__main__`,
-    so a setting of a project module or of a stored file would warn nobody; the
-    deprecations warn with a `FutureWarning`, which python shows by default.
-    """
-    (tmp_path / "settings_of_a_user.py").write_text(
-        DEPRECATED_SETTINGS, encoding="utf-8"
-    )
-    (tmp_path / "main.py").write_text("import settings_of_a_user\n", encoding="utf-8")
-    environment = {k: v for k, v in os.environ.items() if k not in {"PYTHONWARNINGS"}}
-    done = subprocess.run(
-        [sys.executable, "main.py"],
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=TIMEOUT,
-    )
-    warned = [line for line in done.stderr.splitlines() if "FutureWarning" in line]
-    assert any("`engine` is deprecated" in line for line in warned), done.stderr
-    assert any("`jit_optimization` is deprecated" in line for line in warned)
-    assert any("BatterySettings" in line for line in warned)
-    assert any("BatteryCase" in line for line in warned)
+    settings: dict[str, Any] = {name: "core"}
+    with pytest.raises(TypeError, match=rf"ExperimentRunner takes no '{name}'"):
+        ExperimentRunner(
+            [Beermann1976], base_path=HCTZ_PATH, data_path=DATA_PATH, **settings
+        )
+    with pytest.raises(TypeError, match=rf"Beermann1976 takes no '{name}'"):
+        Beermann1976(base_path=HCTZ_PATH, data_path=DATA_PATH, **settings)
 
 
-@pytest.mark.parametrize("name", ["import_copasi", "import_amici", "check_roadrunner"])
-def test_a_removed_function_names_its_migration(name: str) -> None:
-    """The functions of the engines which left raise naming sbmlsim-compare."""
-    with pytest.raises(ImportError, match="sbmlsim-compare"):
-        getattr(engine, name)()
-    if name != "check_roadrunner":
-        import sbmlsim.simulator
+@pytest.mark.parametrize(
+    "name", ["engine", "jit_optimization", "engine_fit", "engine_profiles"]
+)
+def test_the_arguments_of_an_optimizer_refuse_a_removed_switch(name: str) -> None:
+    """A removed switch is no argument of scipy, it is named as removed."""
+    from sbmlsim.fit.optimization import OptimizationProblem
+    from sbmlsim.fit.options import OptimizationAlgorithmType
 
-        with pytest.raises(ImportError, match=r"removed in sbmlsim 0\.61\.0"):
-            getattr(sbmlsim.simulator, name)()
+    with pytest.raises(TypeError, match=rf"takes no '{name}'.*removed after"):
+        OptimizationProblem.check_optimizer_arguments(
+            OptimizationAlgorithmType.LEAST_SQUARE, {name: "core"}
+        )
