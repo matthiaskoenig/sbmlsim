@@ -59,6 +59,7 @@ from sbmlsim.model.model_sbml import (
     IntegratorSetting,
     SBMLModel,
 )
+from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.model.tolerances import AbsoluteTolerance, state_tolerances
 from sbmlsim.units import UnitRegistry
 
@@ -285,6 +286,25 @@ def runtime() -> Any:
     """
     with _LOCK:
         return import_core().Runtime(timeout_ms=runtime_timeout_ms())
+
+
+@cache
+def carries_root_guard() -> bool:
+    """Whether the bindings carry the guard of the roots across requests.
+
+    The field `root_guard` of a request of `simulation/1` and of its output
+    (`SimulationOutput.root_guard`), which sbmlsim-core 0.53.0 adds: an older
+    engine refuses a request with the field, so the fold of a model with
+    discontinuities of its math is no chain with it, see
+    `CoreSBMLModel.resumes_exactly`.
+
+    Returns:
+        Whether the output of a simulation has the state of the guard.
+
+    Raises:
+        ImportError: if the bindings of sbmlsim-core are not installed.
+    """
+    return hasattr(import_core().SimulationOutput, "root_guard")
 
 
 def compiled_model(
@@ -720,13 +740,87 @@ class CoreSBMLModel(SBMLModel):
             return cached[1]
         symbols = self.symbols
         entities = symbols.parameters | symbols.compartments | symbols.species
+        stored = self.stored_concentrations()
         targets: list[str] | None = sorted(
-            t for t in entities - symbols.assignment_rules if self.has_selection(t)
+            target
+            for t in entities - symbols.assignment_rules
+            if self.has_selection(target := f"[{t}]" if t in stored else t)
         )
-        if targets is not None and not set(self.state_ids()) <= set(targets):
+        if targets is not None and not {
+            ModelSymbols.entity(t) for t in self.state_ids()
+        } <= {ModelSymbols.entity(t) for t in targets}:
             targets = None
         self._resume_targets = (self._selections_version, targets)
         return targets
+
+    def stored_concentrations(self) -> frozenset[str]:
+        """Get the species which the engine stores as their concentration.
+
+        A species of a concentration which is the target of a rate rule stores
+        its concentration in the engine (`stores_concentration` of the
+        description): its amount `S` is read as `stored * size` and a change
+        of `S` stores `amount / size`, which is not the stored value again in
+        general (a size which is no power of two), so `resume_targets` hands
+        such a species over as `[S]`, which the engine reads and sets as it
+        stores it.
+
+        Returns:
+            The ids of the species.
+        """
+        species: set[str] = set()
+        for entity in self.description["states"]:
+            kind = entity["kind"]
+            if isinstance(kind, dict) and kind.get("species", {}).get(
+                "stores_concentration"
+            ):
+                species.add(entity["id"])
+        return frozenset(species)
+
+    def resumes_exactly(self) -> bool:
+        """Whether a segment which resumes continues as the simulation from the start does.
+
+        A request which starts at a change with a change of every target of
+        `resume_targets` there continues exactly as the request from the start
+        of the simulation does after that change, where the engine starts
+        CVODE again from the state after it, for a model whose engine holds
+        nothing across a change but the state and the parameters: a model of
+        no event, no delay, no algebraic rule and no driven species, whose
+        triggers and pending executions, history, consistent initialization
+        or reference time of a path are no values a change sets. A model with
+        an initial assignment of a value the targets do not set (a species
+        reference), which the initialization of the resumed request evaluates
+        again at its start, does not resume either. The state is handed over
+        as the values the engine stores, see `stored_concentrations`.
+
+        The guard of the engine against roots of discontinuities which chatter
+        (the time of the last root it applied, the stops close to each other)
+        persists across a change as well: the requests of a chain carry it
+        (`root_guard` of `simulation/1`, `carries_root_guard`), so a model with
+        discontinuities of its math resumes exactly with bindings which carry
+        it (sbmlsim-core 0.53.0) and not with older ones.
+
+        The fold of the executor is then a chain, whose request of the plan
+        resumes from the state after its last formula as well, see `_Fold` of
+        `sbmlsim.simulator.executor_core`; the planner of sbmlsim-core decides
+        it with the same rule (`ModelInfo::resumes_exactly`).
+
+        Returns:
+            Whether the fold of a plan of this model may be a chain.
+        """
+        targets = self.resume_targets()
+        if targets is None:
+            return False
+        description = self.description
+        return (
+            not description["events"]
+            and (
+                not description.get("n_discontinuity_roots", 0) or carries_root_guard()
+            )
+            and not description.get("n_delays", 0)
+            and not description.get("n_algebraic", 0)
+            and not description.get("driven")
+            and set(description.get("initial_assignments", ())) <= set(targets)
+        )
 
     def instance(self) -> Any:
         """Get the instance of the engine the simulations of this model run on.

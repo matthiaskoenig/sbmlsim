@@ -103,17 +103,28 @@ the engine documents, and the one refusal which is left:
    (`_state_targets`, every model of the package): it starts at the time of
    the change before it, sets the state there and runs neither the
    pre-equilibration of the plan again nor the interval before it, so the
-   fold integrates the simulation once over all its changes. A model with a
-   state the executor cannot set, e.g. a species reference which is not
-   constant, folds every segment from the start of the simulation, which
-   costs one pass per change: measured on the HCTZ model with a dose a day
-   and 200 output times, 3, 30 and 100 doses cost 8.8, 88 and 290 ms with the
-   resume and 9.7, 562 and 5870 ms without it, against the 4.7, 35 and 116 ms
-   of the same protocol with the doses as numbers (roadrunner: 5.2, 40 and
-   133 ms). So a relative protocol costs about 2.5 times its numeric one
-   whatever the number of doses, and the fold of a plan with a single such
-   change asks for the symbols of its formula alone, since no later segment
-   resumes from it.
+   fold integrates the simulation once over all its changes. Where such a
+   request continues exactly as the request from the start does past the
+   change (`CoreSBMLModel.resumes_exactly`: no event, delay, algebraic rule
+   or driven species, whose state no change carries; the state handed over
+   as the values the engine stores, the concentration `[S]` of a species
+   which stores it, so a resume is the state bit for bit, and the guard of
+   the engine against roots which chatter carried across the requests,
+   `fresh_root_guard`), the fold is a chain:
+   the request of the plan resumes from the state after the last formula as
+   well and its output follows the rows of the segments, so the plan is
+   integrated once and not once more from the start, with the rows of the
+   request from the start bitwise (`_Fold`). A model with a state the
+   executor cannot set, e.g. a species reference which is not constant,
+   folds every segment from the start of the simulation, which costs one pass
+   per change. Measured on the HCTZ model with a dose a day as a formula
+   (`PODOSE_hctz + 10`) and 200 output times (sbmlsim-core 0.51.1, one core
+   of an i7-12700), 3, 30 and 100 doses cost 2.7, 20 and 63 ms with the
+   chain, 3.6, 33 and 117 ms with the resume of the segments alone and 2.1,
+   16 and 57 ms with the doses as numbers; without the resume a hundred doses
+   cost about twenty times as much as with it (#548). A fold which is no
+   chain asks a segment of a single such change for the
+   symbols of its formula alone, since nothing resumes from it.
 
    A formula before the initialization is folded where the executor
    evaluates it without the model: a formula of a parameter whose symbols
@@ -161,6 +172,8 @@ from collections.abc import Callable, Mapping, Sequence
 from math import isfinite
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Final
+
+import numpy as np
 
 from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
@@ -249,7 +262,8 @@ def execute(
     """
     core = import_core()
     columns = output_columns(selections)
-    request = request_of(plan, model, columns)
+    fold = _folded(plan, model, columns)
+    request = fold.planned()
     # the engine is stateless, the request carries every value of the
     # simulation: the model only records what the request sends and that it
     # was simulated, see `CoreSBMLModel.initialize`
@@ -264,7 +278,7 @@ def execute(
     # gives out again by every access: the output is read once here and
     # dropped with this call, and a caller which keeps several outputs, e.g.
     # of a batch of points, reads the values of each of them once as well
-    values = output_time(output.values, columns, plan, model.symbols)
+    values = output_time(fold.output(output.values), columns, plan, model.symbols)
     return TimecourseResult(columns=tuple(columns), values=values)
 
 
@@ -314,7 +328,7 @@ def execute_sensitivities(
         raise ValueError(f"The parameters of the sensitivities repeat: {ids}.")
     core = import_core()
     columns = output_columns(selections)
-    request = request_of(plan, model, columns)
+    request = _folded(plan, model, columns, chain=False).planned()
     request["sensitivities"] = ids
     model.initialize(preinit_targets(plan))
     try:
@@ -371,6 +385,13 @@ def request_of(
     formulas of the time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
+    For a fold which is a chain (see `_Fold`) the request is the one of the
+    end of the plan: it resumes from the state after the last formula and its
+    output is only the rows after it, which `execute` puts behind the rows of
+    the segments (`_Fold.output`). A caller which needs the request of the
+    whole plan from its start, e.g. to send it elsewhere, builds the fold with
+    `_folded(..., chain=False)`.
+
     Args:
         plan: the plan, compiled against the model.
         model: the model, which gives the settings of the integrator, the
@@ -394,15 +415,43 @@ def request_of(
         RuntimeError: if the engine fails to simulate such a segment, see
             `_failed`.
     """
+    return _folded(plan, model, selections, settings).planned()
+
+
+def _folded(
+    plan: Plan,
+    model: CoreSBMLModel,
+    selections: Sequence[str],
+    settings: dict[str, object] | None = None,
+    *,
+    chain: bool = True,
+) -> _Fold:
+    """Get the fold of a plan with every segment it asks for simulated, see `request_of`.
+
+    Args:
+        plan: the plan, compiled against the model.
+        model: the model.
+        selections: the columns of the result.
+        settings: the settings of the request, see `request_of`.
+        chain: whether the fold may be a chain, see `_Fold`; a request of the
+            forward sensitivities is none, which the engine integrates from
+            the start of the simulation only.
+
+    Returns:
+        The fold, whose `planned` is the request of the plan.
+
+    Raises:
+        UnsupportedModelError: for a plan the engine does not simulate as
+            roadrunner, see `check_supported`.
+    """
     request_settings = model.request_settings() if settings is None else settings
-    fold = _fold_of(plan, model, output_columns(selections), request_settings)
+    fold = _fold_of(
+        plan, model, output_columns(selections), request_settings, chain=chain
+    )
     simulate = _segment_simulator(model)
     while (segment := fold.step()) is not None:
         fold.take(simulate(segment))
-    request = fold.result()
-    if isinstance(request, Exception):
-        raise request
-    return request
+    return fold
 
 
 def _segment_simulator(model: CoreSBMLModel) -> Callable[[dict[str, Any]], Any]:
@@ -434,6 +483,8 @@ def _fold_of(
     model: CoreSBMLModel,
     columns: Sequence[str],
     settings: dict[str, object],
+    *,
+    chain: bool = True,
 ) -> _Fold:
     """Get the fold of the changes of a plan, its request without them.
 
@@ -442,6 +493,7 @@ def _fold_of(
         model: the model.
         columns: the columns of the result of the point.
         settings: the settings of the request.
+        chain: whether the fold may be a chain, see `_Fold`.
 
     Returns:
         The fold, whose request is every field of the contract but the
@@ -472,7 +524,7 @@ def _fold_of(
         "selections": output_columns(columns),
         "settings": settings,
     }
-    return _Fold(plan=plan, model=model, request=request)
+    return _Fold(plan=plan, model=model, request=request, chain=chain)
 
 
 class _Fold:
@@ -496,6 +548,23 @@ class _Fold:
 
     A failure of the fold is kept (`error`) and is the error `result` answers
     with; a feature the engine does not support is raised at once.
+
+    The fold is a chain where a request which resumes from the state after a
+    change continues exactly as the request from the start does past it
+    (`CoreSBMLModel.resumes_exactly`): every segment selects the columns of
+    the result as well, the request of the plan resumes from the state after
+    its last formula and runs only the rest of the simulation, and the result
+    is the rows of the segments followed by its own (`output`). The plan is
+    then integrated once, not once to every formula and once more from the
+    start, and its rows are the ones of the request from the start, bitwise:
+    CVODE starts again at a change from the state after it whether the
+    request started earlier or starts there, and the output times of a
+    segment are the ones of the plan inside it and the change. An output of
+    times with a time within the resolution before a formula, which a segment
+    leaves out, or with a formula after its last time, where the request from
+    the start ends early, keeps the request from the start (`_chains`). The
+    planner of sbmlsim-core folds the plans of a scan with the same chain
+    (`crate::fold` of `sbmlsim-scan`).
     """
 
     def __init__(
@@ -503,6 +572,7 @@ class _Fold:
         plan: Plan,
         model: CoreSBMLModel,
         request: dict[str, Any],
+        chain: bool = True,
     ):
         """Create the fold of the changes of a plan.
 
@@ -511,6 +581,7 @@ class _Fold:
             model: the model, which the engine reads the state of.
             request: the request which is built, whose fields the request of a
                 segment takes, its changes excluded.
+            chain: whether the fold may be a chain, see the class.
         """
         self.plan = plan
         self.model = model
@@ -534,6 +605,24 @@ class _Fold:
         self.columns: list[str] = []
         #: what failed the point, if anything
         self.error: Exception | None = None
+        #: whether the fold is a chain, see the class
+        self.chain = (
+            chain
+            and self.targets is not None
+            and model.resumes_exactly()
+            and _chains(plan, self.reads)
+        )
+        #: the rows of the result the segments of a chain gave, the columns of
+        #: the request of the plan
+        self.rows: list[np.ndarray] = []
+        #: the state of the guard of the engine against roots which chatter
+        #: which the next request of a chain of a model with discontinuities of
+        #: its math starts with, see `fresh_root_guard`
+        self.guard: dict[str, Any] | None = (
+            fresh_root_guard(plan.start, plan.end)
+            if self.chain and model.description.get("n_discontinuity_roots", 0)
+            else None
+        )
 
     def step(self) -> dict[str, Any] | None:
         """Get the request of the next segment of the fold, or nothing.
@@ -577,11 +666,56 @@ class _Fold:
             self.error = err
 
     def result(self) -> dict[str, Any] | Exception:
-        """Get the request of the plan, or the error which failed its point."""
+        """Get the request of the plan, or the error which failed its point.
+
+        The request of a chain resumes from the state after its last formula
+        and runs the rest of the plan, whose output follows the rows of the
+        segments (`output`).
+        """
         if self.error is not None:
             return self.error
+        if self.chain and self.resume is not None:
+            at, state = self.resume
+            request = {
+                **self.request,
+                "start": at,
+                "output": (
+                    INTEGRATOR_STEPS
+                    if self.plan.output is OutputMode.INTEGRATOR
+                    else {TIMES: [t for t in self.plan.times if t >= at]}
+                ),
+            }
+            _resume_from(request, self.request, at, state, self.changes)
+            if self.guard is not None:
+                request["root_guard"] = self.guard
+            return request
         self.request["changes"] = self.changes
         return self.request
+
+    def planned(self) -> dict[str, Any]:
+        """Get the request of the plan, see `result`.
+
+        Raises:
+            Exception: the error which failed the point.
+        """
+        request = self.result()
+        if isinstance(request, Exception):
+            raise request
+        return request
+
+    def output(self, values: np.ndarray) -> np.ndarray:
+        """Get the output of the plan from the output of its request.
+
+        Args:
+            values: the values of the output of the request of the plan.
+
+        Returns:
+            The rows of the segments of a chain followed by `values`, `values`
+            itself for a fold which is no chain.
+        """
+        if not self.rows:
+            return values
+        return np.concatenate([*self.rows, values])
 
     def _segment(self) -> dict[str, Any] | None:
         """Fold the changes of numbers and build the request of the next segment."""
@@ -589,10 +723,16 @@ class _Fold:
             event = self.plan.events[self.index]
             symbols = self.reads[self.index]
             if symbols:
-                self.columns = output_columns(
-                    sorted({*symbols, *(self._resumed() or ())})
-                )
-                return _segment_request(
+                read = sorted({*symbols, *(self._resumed() or ())})
+                if self.chain:
+                    # the columns of the result first, so a segment gives its
+                    # rows, then what the fold reads which they lack
+                    given = list(self.request["selections"])
+                    known = set(given)
+                    self.columns = [*given, *(s for s in read if s not in known)]
+                else:
+                    self.columns = output_columns(read)
+                segment = _segment_request(
                     self.plan,
                     self.request,
                     self.changes,
@@ -600,6 +740,9 @@ class _Fold:
                     event.time,
                     self.columns,
                 )
+                if self.guard is not None:
+                    segment["root_guard"] = self.guard
+                return segment
             self.changes.append(
                 {"time": event.time, "values": _change_values(event, {})}
             )
@@ -617,6 +760,17 @@ class _Fold:
         start = self.plan.start if self.resume is None else self.resume[0]
         state = _state_of(output, self.columns, event.time, start)
         values = _change_values(event, state)
+        if self.guard is not None:
+            self.guard = getattr(output, "root_guard", None)
+            if self.guard is None:
+                # an output without the state of the guard cannot continue it (bindings
+                # which do not carry it refuse the request instead, and
+                # `carries_root_guard` keeps such a model from a chain): the fold is no
+                # chain, its plan from the start, its later segments resume as before
+                self.chain = False
+                self.rows = []
+        if self.chain:
+            self._keep_rows(output, event.time, start)
         self.changes.append({"time": event.time, "values": values})
         resumed = self._resumed()
         if resumed is not None:
@@ -629,10 +783,34 @@ class _Fold:
     def _resumed(self) -> list[str] | None:
         """Get the targets the next segment resumes from, or nothing.
 
-        The state is read only where a later change resumes from it, so a plan
-        with one such change asks for the symbols of its formula alone.
+        The state is read only where a later change or the request of the plan
+        of a chain resumes from it, so a plan with one such change which is no
+        chain asks for the symbols of its formula alone.
         """
-        return self.targets if any(self.reads[self.index + 1 :]) else None
+        if self.chain or any(self.reads[self.index + 1 :]):
+            return self.targets
+        return None
+
+    def _keep_rows(self, output: Any, time: float, start: float) -> None:
+        """Keep the rows of a segment of a chain which are rows of the result.
+
+        The columns of the result of every row but the state before the change
+        at its end where the result has none: a change at the start of the plan,
+        whose state before it is no row, and a change at no output time of the
+        plan.
+
+        Args:
+            output: the output of the segment, whose first columns are the ones
+                of the result.
+            time: the time of the change, the end of the segment.
+            start: the start of the segment.
+        """
+        width = len(self.request["selections"])
+        before = time > start and (
+            self.plan.output is OutputMode.INTEGRATOR or time in self.plan.times
+        )
+        values = output.values
+        self.rows.append(np.array(values[: len(values) - (not before), :width]))
 
 
 def check_supported(plan: Plan, model: CoreSBMLModel) -> None:
@@ -947,7 +1125,7 @@ def _resume_values(
     kept = [
         [t, state[t]]
         for t, entity in _entities(tuple(targets))
-        if entity not in assigned and (t in states or isfinite(state[t]))
+        if entity not in assigned and (entity in states or isfinite(state[t]))
     ]
     return [*kept, *(list(v) for v in values)]
 
@@ -1112,22 +1290,104 @@ def _segment_request(
     if resume is None:
         segment["changes"] = list(changes)
     else:
-        # the change at the start of the segment sets the state, so the
-        # presimulation is not run again; the pre-initialization is kept, with
-        # the one of the presimulation, which every executor applies as one
-        # (`preinit_targets`), so that the initialization of the segment gives
-        # every value which is no state what it has in the plan
-        steady = request["steady_state"]
-        segment["preinit"] = [
-            *request["preinit"],
-            *([] if steady is None else steady["preinit"]),
-        ]
-        segment["steady_state"] = None
-        segment["changes"] = [
-            {"time": start, "values": resume[1]},
-            *(c for c in changes if c["time"] > start),
-        ]
+        _resume_from(segment, request, start, resume[1], changes)
     return segment
+
+
+def fresh_root_guard(start: float, end: float) -> dict[str, Any]:
+    """Get the state of the guard against roots which chatter at the start of a simulation.
+
+    The guard of the engine counts the roots of a discontinuity close to the
+    last one it applied and the stops close to each other, and keeps both
+    across a change of a request (`root_guard` of `simulation/1`,
+    `RootGuardState::fresh` of sbmlsim-core): the first request of a chain
+    starts with this state of the whole simulation, every later one with the
+    state the request before it reported (`SimulationOutput.root_guard`), so
+    the guard continues across the requests as across the changes of the
+    request from the start.
+
+    Args:
+        start: the start of the simulation.
+        end: the end of the simulation, whose time scale the resolution of the
+            guard is.
+
+    Returns:
+        The fields of the state.
+    """
+    return {
+        "scale": [start, end],
+        "last": start,
+        "restarted_at": float("nan"),
+        "root_at": float("nan"),
+        "root_far": False,
+        "stop_at": start,
+        "close_stops": 0,
+    }
+
+
+def _resume_from(
+    resumed: dict[str, Any],
+    request: Mapping[str, Any],
+    at: float,
+    state: list[list[Any]],
+    changes: Sequence[dict[str, Any]],
+) -> None:
+    """Make a request resume from the state after the change at a time.
+
+    The change at the start of the request sets the state, so the
+    presimulation is not run again; the pre-initialization is kept, with the
+    one of the presimulation, which every executor applies as one
+    (`preinit_targets`), so that the initialization of the request gives every
+    value which is no state what it has in the plan.
+
+    Args:
+        resumed: the request which resumes, whose `preinit`, `steady_state` and
+            `changes` are set.
+        request: the request of the plan without its changes.
+        at: the time of the change, the start of `resumed`.
+        state: the `(id, value)` pairs of the state after the change, see
+            `_resume_values`.
+        changes: the changes of the plan, folded, of which the ones after the
+            time follow.
+    """
+    steady = request["steady_state"]
+    resumed["preinit"] = [
+        *request["preinit"],
+        *([] if steady is None else steady["preinit"]),
+    ]
+    resumed["steady_state"] = None
+    resumed["changes"] = [
+        {"time": at, "values": state},
+        *(c for c in changes if c["time"] > at),
+    ]
+
+
+def _chains(plan: Plan, reads: Sequence[Sequence[str]]) -> bool:
+    """Whether the fold of a plan can be a chain, see `_Fold`.
+
+    Args:
+        plan: the plan.
+        reads: the symbols of the model every change reads, by the position of
+            its event.
+
+    Returns:
+        Whether the plan has a formula which reads the model and its rows are
+        the ones of the request from the start: for an output of times every
+        such formula is at most at the last output time (the request from the
+        start ends there) and has no output time within the resolution before
+        it (which a segment leaves out).
+    """
+    folded = [e.time for e, r in zip(plan.events, reads, strict=True) if r]
+    if not folded:
+        return False
+    if plan.output is OutputMode.INTEGRATOR:
+        return True
+    tolerance = time_tolerance(plan.start, plan.end)
+    last = max(plan.times, default=-np.inf)
+    return all(
+        time <= last and not any(time - tolerance <= t < time for t in plan.times)
+        for time in folded
+    )
 
 
 def _state_of(

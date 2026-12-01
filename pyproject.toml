@@ -150,7 +150,10 @@ dependencies = [
 	# events before the end of a segment (sbmlsim-core#216, #217, #218)
 	# 0.52.0 the polygons coloured by value of the maps of a panel
 	# (`ChartPlot.polygons`, recoloured in place and picked in a page)
-	"sbmlsim-core>=0.52.0",
+	# 0.53.0 the fold of a scan is a chain of segments, the guard of the roots
+	# across requests (`root_guard` of `simulation/1`) and a resume which sets
+	# what the engine stores (sbmlsim-core#231)
+	"sbmlsim-core>=0.53.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

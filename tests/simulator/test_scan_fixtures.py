@@ -155,12 +155,99 @@ def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> Non
         assert same, f"the {key} of the fixture '{case}' differs: {STALE}"
 
 
+def _resumes(rounds: list[list[dict[str, Any]]]) -> bool:
+    """Whether the last round of a fold resumes, the chain of its fold."""
+    return len(rounds) > 1 and any(
+        r["start"] != first["start"]
+        for r, first in zip(rounds[-1], rounds[0], strict=True)
+    )
+
+
+def chained(
+    committed: list[list[dict[str, Any]]], again: list[list[dict[str, Any]]]
+) -> list[list[dict[str, Any]]]:
+    """Get the rounds of the chain of a fold from the recorded rounds before it.
+
+    The planner of sbmlsim-core folds a plan of a model which resumes exactly
+    as a chain (sbmlsim-core#231): every segment selects the columns of the
+    result first, then the symbols it read which they lack, and the last
+    request resumes from the state after the last formula and runs the rest
+    of the plan. The state at that change is no part of the record: it is the
+    one the planner asked, whose last values (the folded formula) must be the
+    recorded ones. The result of the chain is the recorded one bitwise
+    (`test_a_fixture_is_the_one_of_the_record`).
+
+    Args:
+        committed: the recorded rounds, the last the requests of the plans.
+        again: the rounds the planner asked.
+
+    Returns:
+        The rounds the chain of the recorded fold asks.
+    """
+    *segments, plans = committed
+    chain = []
+    for round_ in segments:
+        chain.append(
+            [
+                {
+                    **segment,
+                    "selections": [
+                        *plan["selections"],
+                        *sorted(
+                            s
+                            for s in segment["selections"]
+                            if s not in plan["selections"]
+                        ),
+                    ],
+                }
+                for segment, plan in zip(round_, plans, strict=True)
+            ]
+        )
+    ends = []
+    for plan, asked in zip(plans, again[-1], strict=True):
+        folded = plan["changes"][-1]
+        at = folded["time"]
+        state = asked["changes"][0]["values"]
+        n = len(folded["values"])
+        assert meaning(state[len(state) - n :]) == meaning(folded["values"]), (
+            f"the state the end resumes from at {at} does not end with the folded "
+            "values"
+        )
+        steady = plan.get("steady_state")
+        output = plan["output"]
+        ends.append(
+            {
+                **plan,
+                "start": at,
+                "output": (
+                    {"times": [t for t in output["times"] if t >= at]}
+                    if isinstance(output, dict)
+                    else output
+                ),
+                "preinit": [*plan["preinit"], *(steady["preinit"] if steady else [])],
+                "steady_state": None,
+                "changes": [
+                    {"time": at, "values": state},
+                    *(c for c in plan["changes"] if c["time"] > at),
+                ],
+            }
+        )
+    return [*chain, ends]
+
+
 @pytest.mark.parametrize("case", CASES)
 def test_the_rounds_of_the_engine_are_the_ones_of_the_record(
     regenerated: Path, case: str
 ) -> None:
+    """The rounds the planner asks are the recorded ones, or their chain.
+
+    The record was written before the fold of the planner was a chain, which
+    a planner with the chain asks instead, see `chained`.
+    """
     committed = _fixture(FIXTURES, case)["engine_rounds"]
     again = _fixture(regenerated, case)["engine_rounds"]
+    if _resumes(again) and not _resumes(committed):
+        committed = chained(committed, again)
     assert [len(r) for r in again] == [len(r) for r in committed], (
         f"the rounds of the engine of the fixture '{case}' differ: {STALE}"
     )
