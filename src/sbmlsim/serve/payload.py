@@ -487,6 +487,9 @@ class LiveElementPayload(BaseModel):
             `null` for none.
         unit: the unit of the y, the one of the y axis of the element, `null`
             for none.
+        yerr: the error of the y, of a binding of one
+            (`sbmlsim.panel.LiveBinding.yerr`), in the unit of the y; left out
+            without one.
     """
 
     model_config = _CONFIG
@@ -496,6 +499,15 @@ class LiveElementPayload(BaseModel):
     y: list[float | None]
     x_unit: str | None
     unit: str | None
+    yerr: list[float | None] | None = None
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the curve without an error it has not."""
+        dumped = handler(self)
+        if dumped.get("yerr") is None:
+            dumped.pop("yerr", None)
+        return dumped
 
 
 class LiveStatus(BaseModel):

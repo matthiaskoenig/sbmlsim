@@ -476,3 +476,73 @@ def test_the_time_of_a_formula_is_the_time_of_sbml() -> None:
 def test_the_mathml_of_a_formula_refuses_what_sbml_does_not_read(formula: str) -> None:
     with pytest.raises(ValueError, match=re.escape(f"'{formula}'")):
         formula_mathml(formula)
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "(1 - 0.5)*[X_res] + 0.5*X_fresh",
+        "(1 - f)*[X] + f*P",
+        "x",
+        "-x + 3",
+        "x - 2*y",
+        "3 - x",
+        "x + 3 - y",
+        "0.1 + 0.2*x - f/3*y",
+        "-(2*x) + f*time*y",
+    ],
+)
+def test_a_linear_form_computes_its_formula_to_the_bit(formula: str) -> None:
+    """A form summed from its constant computes the formula with the same operations."""
+    from sbmlsim.simulator.formula import linear_form
+
+    rng = np.random.default_rng(7)
+    form = linear_form(formula, ["f"], 42.0)
+    compiled = compile_formula(formula)
+
+    def constant(value: Any, knobs: dict[str, float]) -> float:
+        if isinstance(value, float):
+            return value
+        operator, *operands = value
+        if operator == "knob":
+            return knobs[operands[0]]
+        if operator == "neg":
+            return -constant(operands[0], knobs)
+        a, b = (constant(one, knobs) for one in operands)
+        return {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator]
+
+    for _ in range(200):
+        values = {
+            symbol: float(rng.normal() * 10.0 ** rng.integers(-3, 4))
+            for symbol in compiled.symbols
+        }
+        values["time"] = 42.0
+        knobs = {"f": values.get("f", 0.3)}
+        total = constant(form.constant, knobs)
+        for selection, factor in form.terms:
+            total = total + constant(factor, knobs) * values[selection]
+        expected = compiled.evaluate([values[s] for s in compiled.symbols])
+        assert np.float64(total).tobytes() == np.float64(expected).tobytes() or (
+            total == expected == 0.0
+        )
+
+
+@pytest.mark.parametrize(
+    ("formula", "why"),
+    [
+        ("2*x + y + 1", "after its second term"),
+        ("x*y", "no constant times one selection"),
+        ("x/2", "divides"),
+        ("exp(x)", "no sum or product"),
+        ("x^2", "no sum or product"),
+        ("x*2*3", "no constant times one selection"),
+        ("2*(x + y)", "no constant times one selection"),
+        ("x + (y + z)", "sum"),
+        ("-(x + y)", "negates the sum"),
+    ],
+)
+def test_a_formula_of_another_shape_is_no_linear_form(formula: str, why: str) -> None:
+    from sbmlsim.simulator.formula import linear_form
+
+    with pytest.raises(ValueError, match=why):
+        linear_form(formula, [], 0.0)

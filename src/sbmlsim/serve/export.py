@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/1`.
+"""The static bundle of the panels of a model, `panelbundle/2`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -63,8 +63,29 @@ change and the state after it, which the `x` of the run lists twice (`x` is
 `null` for the steps of the integrator, whose times the integration decides,
 and which a reader multiplies by the `x_factor` of the run, the factor from
 the time unit of the model to the unit of the x).
+The changes of a formula and the changes of a state of the knobs
+(`sbmlsim.panel.PanelChange.formula`, `PanelChange.at`) are the `forms` of a
+run, `{time, target, constant, terms, at}`, which only a run of them carries:
+a formula as the form `constant + Σ factor * value(selection)` the engine
+evaluates from its state just before the change, exactly the operations of the
+formula (`sbmlsim.simulator.formula.linear_form`, a formula of another shape is
+no bundle), its constant and factors numbers or trees of the knobs a reader
+computes at their values, and a number of a state a form without terms; a form
+belongs to the state of its `at`. The times of the changes of every state are
+rows of every state, a state without a change at such a time that row twice.
+A curve of a linear conversion (`sbmlsim.panel.LinearConversion`) carries its
+`conversion`, `{factor, offset}`: its value is the selection times its factor,
+then times the factor of the conversion plus its offset.
 A live figure carries no curve of a run: the `x` and the `y` of its bound
-elements are empty, which a page fills from its runs.
+elements are empty, which a page fills from its runs. The runs of a live
+figure keep the selections its bindings read in the units of the model, and
+its `bindings` carry per bound element the formulas of its `x` (`null` for the
+time of the run), `y` and `yerr` (`null` for none) as `{tree, factor, unit}`:
+the tree of the formula (`sbmlsim.simulator.formula.formula_tree`), which a
+page evaluates row by row on the curves of its run, the factor into the unit
+of its axis and that unit (`sbmlsim.live.binding_formula`). The forms, the
+conversions and the formulas of the bindings make the contract
+`panelbundle/2`, which an endpoint of `panelbundle/1` refuses.
 
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
@@ -108,7 +129,7 @@ from sbmlsim.atomic import atomic_directory
 from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
-from sbmlsim.panel import Panel, live_payload, map_payload, panel_payload
+from sbmlsim.panel import LiveFigure, Panel, live_payload, map_payload, panel_payload
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -128,7 +149,7 @@ from sbmlsim.serve.runner import (
     time_unit,
 )
 from sbmlsim.simulation.sampling.model_distributions import ModelDistributions
-from sbmlsim.simulator.formula import compile_formula, formula_mathml
+from sbmlsim.simulator.formula import compile_formula, formula_mathml, linear_form
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +167,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/1"
+CONTRACT: Final = "panelbundle/2"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per model key
@@ -413,6 +434,7 @@ def build_bundle(
                     key: _run(runner, entry, figure.run_panel(key), None, models, reads)
                     for key in figure.simulations
                 },
+                "bindings": _bindings(runner, entry, figure),
             }
         answers[query or ""] = {
             "app": app,
@@ -536,6 +558,11 @@ def _run(
         except ValueError as err:
             raise ValueError(f"The panel '{panel.id}' is no bundle: {err}") from err
         curves[curve.id] = {"selection": curve.id, "factor": factor}
+        if curve.conversion is not None:
+            curves[curve.id]["conversion"] = {
+                "factor": curve.conversion.factor,
+                "offset": curve.conversion.offset,
+            }
         units[curve.id] = curve_unit(model, curve).text or None
     knob_of = {knob.id: knob for knob in panel.knobs}
     doses = {dosing.dose for dosing in panel.simulation.dosing}
@@ -557,6 +584,7 @@ def _run(
             "parameter": parameters.get(knob.id),
             "unit": knob_unit(model, knob),
         }
+    forms = _forms(panel)
     return {
         "variant": variant,
         "model": key,
@@ -575,7 +603,9 @@ def _run(
         "changes": [
             [float(change.time), change.target, float(change.value)]
             for change in panel.simulation.changes
+            if change.value is not None and not change.at
         ],
+        **({"forms": forms} if forms else {}),
         "output": panel.simulation.output,
         "times": [float(time) for time in panel.simulation.times],
         "knobs": knobs,
@@ -596,6 +626,109 @@ def _run(
         ],
         "uncertainty": _uncertainty(panel, path, reads),
     }
+
+
+def _bindings(
+    runner: PanelRunner, entry: ModelEntry, figure: LiveFigure
+) -> dict[str, dict[str, Any]]:
+    """Get the formulas of the bindings of a live figure, which a page evaluates.
+
+    Every formula is its tree (`sbmlsim.simulator.formula.formula_tree`) and the
+    factor from its unit in the units of the model into the unit of its axis
+    (`sbmlsim.live.binding_formula`): a page evaluates the tree on the curves of
+    its run, the selections in the units of the model, row by row, and
+    multiplies the result by the factor where it is not 1, as the service
+    does. The `x` of the time is `null`, the x of the run.
+
+    Args:
+        runner: the runner, whose warm models resolve the units.
+        entry: the model.
+        figure: the live figure.
+
+    Returns:
+        By the id of every bound element its `x`, `y` and `yerr`, each
+        `{tree, factor, unit}` (the unit it is delivered in) or `null`.
+
+    Raises:
+        ValueError: naming the figure, for a formula which no page evaluates.
+    """
+    from sbmlsim.live import binding_formula
+
+    out: dict[str, dict[str, Any]] = {}
+    for binding in figure.bindings:
+        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        recipes: dict[str, Any] = {}
+        for name, formula, unit in (
+            ("x", binding.x, binding.x_unit),
+            ("y", binding.y, binding.unit),
+            ("yerr", binding.yerr, binding.unit),
+        ):
+            if formula is None or formula == "time":
+                recipes[name] = None
+                continue
+            try:
+                one = binding_formula(model, formula, (), unit)
+            except ValueError as err:
+                raise ValueError(
+                    f"The live figure '{figure.id}' is no bundle: {err}"
+                ) from err
+            recipes[name] = {"tree": one.tree, "factor": one.factor, "unit": one.unit}
+        out[binding.element] = recipes
+    return out
+
+
+def _forms(panel: Panel) -> list[dict[str, Any]]:
+    """Get the changes of a run which a reader evaluates: of a formula or of a state.
+
+    A change of a formula is the linear form the engine core evaluates from
+    the state just before the change (`sbmlsim.simulator.formula.linear_form`,
+    the `forms` of a change of the contract `simulation/1`), whose constant
+    and factors may be trees of the knobs which a reader computes at the
+    numbers of its knobs, and a change of a number which belongs to a state of
+    the knobs is the form of that number alone. A change belongs to the state
+    of its `at`, every change without one to every state.
+
+    Args:
+        panel: the panel.
+
+    Returns:
+        The forms, `{time, target, constant, terms, at}` in the units of the
+        model, in the order of the changes; none for a panel whose changes
+        are numbers of every state, which the `changes` of the run carry.
+
+    Raises:
+        ValueError: naming the panel, the change and why, for a formula which
+            is no linear form the engine evaluates as sbmlsim folds it, see
+            `linear_form`; a page could not run it as the service does.
+    """
+    knobs = [knob.id for knob in panel.knobs]
+    forms: list[dict[str, Any]] = []
+    for change in panel.simulation.changes:
+        if change.formula is None and not change.at:
+            continue
+        if change.formula is None:
+            constant: Any = float(change.value or 0.0)
+            terms: list[list[Any]] = []
+        else:
+            try:
+                form = linear_form(change.formula, knobs, float(change.time))
+            except ValueError as err:
+                raise ValueError(
+                    f"The panel '{panel.id}' is no bundle: the change of "
+                    f"'{change.target}' at {change.time}: {err}"
+                ) from err
+            constant = form.constant
+            terms = [[selection, factor] for selection, factor in form.terms]
+        forms.append(
+            {
+                "time": float(change.time),
+                "target": change.target,
+                "constant": constant,
+                "terms": terms,
+                "at": {knob: float(value) for knob, value in (change.at or {}).items()},
+            }
+        )
+    return forms
 
 
 def _uncertainty(panel: Panel, path: Path, reads: _Reads) -> dict[str, Any] | None:

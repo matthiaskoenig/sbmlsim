@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/1`.
+"""The static bundle of the panels of a model, `panelbundle/2`.
 
 The bundle carries the bodies the routes of the service answer and the recipe
 of the simulation of every panel (`sbmlsim.serve.export`). The tests export

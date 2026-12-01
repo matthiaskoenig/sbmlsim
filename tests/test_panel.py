@@ -8,7 +8,7 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from pydantic import ValidationError
@@ -1698,9 +1698,10 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
     assert live_from_payload(json.loads(json.dumps(live_payload(live)))) == live
     assert live_payload(live)["contract"] == LIVE_CONTRACT
     run = live.run_panel("task_flows[1]")
+    # the selections in the units of the model, which the bindings convert
     assert [(curve.id, curve.unit) for curve in run.curves] == [
-        ("[O2_z1]", "micromole / liter"),
-        ("[O2_z20]", "micromole / liter"),
+        ("[O2_z1]", None),
+        ("[O2_z20]", None),
     ]
     assert run.knobs == (O2_IN,)
 
@@ -1769,21 +1770,53 @@ def test_an_underivable_figure_names_its_element() -> None:
 
     experiment = _lobule_experiment()
     figure = Figure(experiment=experiment, sid="drawn")
-    plot = figure.create_plots(xaxis=Axis("oxygen"), yaxis=Axis("ATP"))[0]
-    # a curve of the oxygen of one zone over the one of another is no curve
-    # over the time
+    plot = figure.create_plots(xaxis=Axis("time"), yaxis=Axis("ATP"))[0]
+    # a curve of a function of a reduction over the time is no curve a page
+    # evaluates time by time
+    plot.curve(
+        x=Data("time", task="task_flows"),
+        y=Data(
+            index="normalized",
+            function="x / max(x)",
+            variables={"x": Data("[O2_z20]", task="task_flows")},
+        ),
+        over="flow",
+    )
+    experiment._figures["drawn"] = figure
+    with pytest.raises(
+        ContractError, match=r"'e0' of the figure 'drawn'.*of a reduction"
+    ):
+        live_figures(experiment, figures=["drawn"])
+    with pytest.raises(ContractError, match="no figures of the experiment"):
+        live_figures(experiment, figures=["missing"])
+
+
+def test_a_live_figure_draws_a_selection_over_another() -> None:
+    """A curve over another selection than the time is a binding of a formula x."""
+    from sbmlsim.data import Data
+    from sbmlsim.live import live_figures
+    from sbmlsim.plot import Axis, Figure
+
+    experiment = _lobule_experiment()
+    figure = Figure(experiment=experiment, sid="phase")
+    plot = figure.create_plots(
+        xaxis=Axis("oxygen", unit="µM"), yaxis=Axis("oxygen", unit="mmol/l")
+    )[0]
     plot.curve(
         x=Data("[O2_z1]", task="task_flows"),
         y=Data("[O2_z20]", task="task_flows"),
         over="flow",
     )
-    experiment._figures["drawn"] = figure
-    with pytest.raises(
-        ContractError, match=r"'e0' of the figure 'drawn'.*over '\[O2_z1\]'"
-    ):
-        live_figures(experiment, figures=["drawn"])
-    with pytest.raises(ContractError, match="no figures of the experiment"):
-        live_figures(experiment, figures=["missing"])
+    experiment._figures["phase"] = figure
+    live = live_figures(experiment, figures=["phase"])["phase"]
+    binding = live.bindings[0]
+    assert (binding.x, binding.y, binding.reads) == (
+        "[O2_z1]",
+        "[O2_z20]",
+        ("[O2_z1]", "[O2_z20]"),
+    )
+    assert binding.x_unit == "micromolar"
+    assert all(s.x_unit is None for s in live.simulations.values())
 
 
 def test_a_panel_of_the_steps_of_the_integrator_draws_no_band() -> None:
@@ -1946,3 +1979,55 @@ def test_a_page_of_scans_it_cannot_offer_is_refused(
 ) -> None:
     with pytest.raises(ValidationError, match=message):
         AppPage(id="dose", title="Dose", panels=("plasma",), scan=scan)
+
+
+def test_a_function_whose_names_collide_derives_the_formula_it_draws() -> None:
+    """The names of a function are replaced in one pass, so a replacement stays.
+
+    `rate / Km` of the variable `rate`, the parameter `Km` of the model, and of
+    the number `Km = 2.5` is `(Km) / (2.5)`, never `((2.5)) / (2.5)`, and the
+    served formula is checked against the static curve when it is derived.
+    """
+    from examples.panels.lobule import LobuleFlow
+    from sbmlsim.data import Data
+    from sbmlsim.experiment import ExperimentRunner
+    from sbmlsim.live import live_figures
+    from sbmlsim.plot import Axis, Figure
+    from sbmlsim.simulator import Simulator
+
+    class Collision(LobuleFlow):
+        @override
+        def figures(self) -> dict[str, Figure]:
+            figure = Figure(experiment=self, sid="collision")
+            (plot,) = figure.create_plots(xaxis=Axis("time", unit="min"))
+            plot.curve(
+                x=Data("time", task="task_flows"),
+                y=Data(
+                    index="ratio",
+                    function="rate / Km",
+                    variables={"rate": Data("Km", task="task_flows")},
+                    parameters={"Km": 2.5},
+                ),
+                over="flow",
+            )
+            return {"collision": figure}
+
+    runner = ExperimentRunner(
+        [Collision], simulator=Simulator(), base_path=Path("."), data_path=Path(".")
+    )
+    experiment = runner.experiments["Collision"]
+    experiment.run(runner.simulator)
+    live = live_figures(experiment)["collision"]
+    assert {binding.y for binding in live.bindings} == {"(Km) / (2.5)"}
+    assert {binding.reads for binding in live.bindings} == {("Km",)}
+
+
+def test_a_selection_of_the_id_of_a_knob_is_the_selection_of_a_binding() -> None:
+    """A binding reads no knob, so a knob whose id is a selection it draws is no conflict."""
+    from examples.panels.lobule import O2_IN
+    from sbmlsim.live import live_figures
+
+    experiment = _lobule_experiment()
+    knob = O2_IN.model_copy(update={"id": "[O2_z20]"})
+    live = live_figures(experiment, knobs=[knob])["flow"]
+    assert "[O2_z20]" in {binding.y for binding in live.bindings}

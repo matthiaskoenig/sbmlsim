@@ -102,6 +102,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence, Set
@@ -166,6 +167,7 @@ __all__ = [
     "PanelResult",
     "PanelRunner",
     "PanelUnits",
+    "PointChange",
     "SharedKnob",
     "StepsGridError",
     "UnknownKnob",
@@ -181,14 +183,18 @@ __all__ = [
     "curve_factor",
     "curve_unit",
     "delivered_times",
+    "delivered_unit",
     "grid_values",
     "knob_conversion",
     "knob_factor",
     "knob_unit",
     "output_rows",
     "output_times",
+    "point_changes",
     "time_factor",
     "time_unit",
+    "unit_factor",
+    "value_unit",
 ]
 
 #: the key of the time of a result in `PanelResult.units`
@@ -1284,15 +1290,17 @@ def _check_derived(entry: ModelEntry) -> None:
                     )
                 _check_temperatures(panel, units, where)
             formulas = _formulas(panel, where)
+            _check_change_formulas(panel, entities, where)
             read = {s for formula in formulas.values() for s in formula.symbols}
-            read |= _dosing_knobs(panel)
+            read |= _dosing_knobs(panel) | _change_knobs(panel)
             for knob in panel.knobs:
                 if knob.target is None and knob.id not in read:
                     raise ValueError(
                         f"The knob '{knob.id}' of the panel '{panel.id}'{where} sets "
-                        f"no target, no formula of its derived targets and no "
-                        f"dosing reads it; a knob without a target is an input of "
-                        f"a formula or a time of a dosing."
+                        f"no target, and no formula of its derived targets or of "
+                        f"its changes, no state of a change and no dosing reads "
+                        f"it; a knob without a target is an input of a formula, "
+                        f"the state of a protocol of changes or a time of a dosing."
                     )
 
 
@@ -1331,6 +1339,86 @@ def _dosing_knobs(panel: Panel) -> set[str]:
         for knob_id in (dosing.interval, dosing.duration)
         if knob_id is not None
     }
+
+
+def _change_knobs(panel: Panel) -> set[str]:
+    """Get the ids of the knobs which the changes of a panel depend on.
+
+    They are the knobs of the state of a change (`sbmlsim.panel.PanelChange.at`)
+    and the knobs a formula of a change reads, see `_change_formula_knobs`.
+    """
+    knobs = {knob.id for knob in panel.knobs}
+    read: set[str] = set()
+    for change in panel.simulation.changes:
+        read.update(change.at or {})
+        if change.formula is not None:
+            read.update(_formula_symbols(change.formula) & knobs)
+    return read
+
+
+@lru_cache(maxsize=4096)
+def _formula_symbols(formula: str) -> frozenset[str]:
+    """Get the symbols a formula reads, compiled once per text.
+
+    Raises:
+        ValueError: for a formula which is no math of PEtab.
+    """
+    return frozenset(compile_formula(formula).symbols)
+
+
+def _check_change_formulas(panel: Panel, entities: Set[str] | None, where: str) -> None:
+    """Check the formulas of the changes of a panel, when the service starts.
+
+    A formula of a change (`sbmlsim.panel.PanelChange.formula`) is math of
+    PEtab over the knobs of the panel, the selections of the model and
+    `time`: a formula which is no math, a symbol which is neither and a symbol
+    which is both a knob and an entity of the model, whose meaning would be a
+    guess, are problems of the startup and never of a request. A hierarchical
+    model, whose entities are not read (`entities` is `None`), has its
+    symbols which are no knob checked by its first run.
+
+    Args:
+        panel: the panel.
+        entities: the entities of the model, see `_check_entities`, `None` for a
+            model whose entities are not read.
+        where: the model and the variant of the panel, see `_formulas`.
+
+    Raises:
+        ValueError: naming the panel, the change and the formula, for a
+            formula which is no math of PEtab; naming them and the symbols,
+            for a symbol which is no knob, no entity of the model and not
+            `time`, and for a symbol which is a knob and an entity.
+    """
+    knobs = {knob.id for knob in panel.knobs}
+    for change in panel.simulation.changes:
+        if change.formula is None:
+            continue
+        what = (
+            f"The formula '{change.formula}' of the change of '{change.target}' at "
+            f"{change.time} of the panel '{panel.id}'{where}"
+        )
+        try:
+            symbols = _formula_symbols(change.formula)
+        except ValueError as error:
+            raise ValueError(f"{what} is no math of PEtab: {error}") from error
+        if entities is None:
+            continue
+        both = sorted(symbols & knobs & entities)
+        if both:
+            raise ValueError(
+                f"{what} reads {both}, which are knobs of the panel and entities "
+                f"of the model; a formula reads a knob or an entity by its id, so "
+                f"the two need ids of their own."
+            )
+        unknown = sorted(symbols - knobs - entities - {TIME})
+        if unknown:
+            raise ValueError(
+                f"{what} reads {unknown}, which are no knobs of the panel and no "
+                f"entities of the model; a formula of a change reads the knobs, "
+                f"the parameters, species ('S' the amount, '[S]' the "
+                f"concentration), compartments and species references of the "
+                f"model and 'time'."
+            )
 
 
 def _temperature_target(knob: Knob) -> bool:
@@ -1684,6 +1772,9 @@ class _Resolved:
         sample: the draws of the uncertainty by their target, in the units of
             the model, the last dimension of the scan; empty for a run of the
             curves alone, see `_sample`.
+        changes: the changes of the simulation per point of the grid, one for
+            a request of a point and for a grid whose points run the same
+            changes, see `point_changes`.
     """
 
     scan: Scan
@@ -1692,6 +1783,7 @@ class _Resolved:
     grid: Mapping[str, Any]
     doses: tuple[tuple[tuple[str, tuple[float, ...], float], ...], ...] = ()
     sample: Mapping[str, Any] = field(default_factory=dict)
+    changes: tuple[tuple[PointChange, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2243,8 +2335,15 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
             "end": _exact(panel.simulation.end),
             "points": panel.simulation.points,
             "changes": [
-                [_exact(change.time), change.target, _exact(change.value)]
-                for change in panel.simulation.changes
+                [
+                    [
+                        _exact(time),
+                        target,
+                        value if isinstance(value, str) else _exact(value),
+                    ]
+                    for time, target, value in point
+                ]
+                for point in resolved.changes
             ],
             "output": panel.simulation.output,
             "times": [_exact(time) for time in panel.simulation.times],
@@ -2373,11 +2472,25 @@ def _scan(
             for s in formula.symbols
         ]
         changed[target] = formula.evaluate_array(arguments, size)
-    if gridded and not changed and points.keys().isdisjoint(_dosing_knobs(panel)):
+    if (
+        gridded
+        and not changed
+        and points.keys().isdisjoint(_dosing_knobs(panel) | _change_knobs(panel))
+    ):
         raise ValueError(
             f"The knobs {[knob.id for knob in gridded]} of the grid of the panel "
-            f"'{panel.id}' set no target and no derived target reads them."
+            f"'{panel.id}' set no target, no derived target, no change and no "
+            f"dosing reads them."
         )
+    # the changes of every point: the ones of its state of the knobs, the knobs
+    # a formula reads at their numbers
+    changes = [
+        point_changes(
+            panel,
+            {**numbers, **{knob_id: float(one[i]) for knob_id, one in points.items()}},
+        )
+        for i in range(size)
+    ]
     # the values in the order of their targets and not of the declaration of
     # the knobs, so one state is one scan whichever panel resolves it
     preinit = dict(sorted(preinit.items()))
@@ -2393,10 +2506,10 @@ def _scan(
     # times and not the line between the steps of the integrator around them
     times = _run_times(panel)[0]
     doses = _doses(model, panel, numbers, points, size)
-    if gridded and (not changed or len(set(doses)) > 1):
-        # the doses differ by the point: a simulation per point, the values of
-        # the grid in its pre-initialization, in C order as the dimension of
-        # values has them
+    if gridded and (not changed or len(set(doses)) > 1 or len(set(changes)) > 1):
+        # the doses or the changes differ by the point: a simulation per point,
+        # the values of the grid in its pre-initialization, in C order as the
+        # dimension of values has them
         simulations = {
             str(i): Simulation(
                 start=panel.simulation.start,
@@ -2407,7 +2520,7 @@ def _scan(
                 },
                 changes=[
                     *(_dose_changes(doses[i]) if doses else []),
-                    *_panel_changes(panel),
+                    *_panel_changes(changes[i]),
                 ],
                 times=times,
             )
@@ -2424,12 +2537,16 @@ def _scan(
             grid=changed,
             doses=tuple(doses),
             sample=drawn,
+            changes=tuple(changes),
         )
     simulation = Simulation(
         start=panel.simulation.start,
         end=panel.simulation.end,
         preinit_changes=preinit,
-        changes=[*(_dose_changes(doses[0]) if doses else []), *_panel_changes(panel)],
+        changes=[
+            *(_dose_changes(doses[0]) if doses else []),
+            *_panel_changes(changes[0]),
+        ],
         times=times,
     )
     return _Resolved(
@@ -2439,6 +2556,7 @@ def _scan(
         grid=changed,
         doses=tuple(doses[:1]),
         sample=drawn,
+        changes=tuple(changes[:1]),
     )
 
 
@@ -2512,19 +2630,70 @@ def _dose_changes(
     ]
 
 
-def _panel_changes(panel: Panel) -> list[Change]:
-    """Get the timed changes of the simulation of a panel, one change per time.
+#: a change of a point of a run: its time and its target in the units of the
+#: model, and its value, a number or the text of a formula whose knobs are
+#: their numbers, see `point_changes`
+type PointChange = tuple[float, str, float | str]
+
+#: an identifier of the math of PEtab outside of the brackets of a
+#: concentration and of a name with a dot, where a knob is read
+_IDENTIFIER: Final = r"(?<![A-Za-z0-9_.\[]){}(?![A-Za-z0-9_\]])"
+
+
+def point_changes(panel: Panel, state: Mapping[str, float]) -> tuple[PointChange, ...]:
+    """Get the changes a state of the knobs of a panel runs, in their order.
+
+    They are the changes of the simulation (`sbmlsim.panel.PanelChange`)
+    which belong to the state (`PanelChange.applies`): a number as it is, a
+    formula with every knob it reads replaced by the number the knob carries
+    in its declared unit, in parentheses and as the exact text of its double
+    (`repr`), which the math of PEtab reads back as that double, so the
+    formula sees the knob as a derived target does. The other symbols of a
+    formula are selections of the model, which sbmlsim evaluates with the
+    state just before the change.
 
     Args:
-        panel: the panel, see `sbmlsim.panel.PanelSimulation.changes`.
+        panel: the panel.
+        state: the number of every knob by its id.
+
+    Returns:
+        The changes, see `PointChange`.
+    """
+    knobs = {knob.id for knob in panel.knobs}
+    changes: list[PointChange] = []
+    for change in panel.simulation.changes:
+        if not change.applies(state):
+            continue
+        if change.value is not None:
+            changes.append((float(change.time), change.target, float(change.value)))
+            continue
+        # a change of no value is one of a formula, `PanelChange._check_value`
+        formula = str(change.formula)
+        for knob in sorted(_formula_symbols(formula) & knobs):
+            formula = re.sub(
+                _IDENTIFIER.format(re.escape(knob)),
+                f"({float(state[knob])!r})",
+                formula,
+            )
+        changes.append((float(change.time), change.target, formula))
+    return tuple(changes)
+
+
+def _panel_changes(changes: Sequence[PointChange]) -> list[Change]:
+    """Get the timed changes of a point of a panel, one change per time.
+
+    Args:
+        changes: the changes of the point, see `point_changes`.
 
     Returns:
         The changes, in the order of their times, every value a number in the
-        unit of its target in the model.
+        unit of its target in the model or a formula, which sbmlsim evaluates
+        with the state just before its change, the values of one time
+        together (PEtab v2).
     """
-    timed: dict[float, dict[str, float]] = {}
-    for change in panel.simulation.changes:
-        timed.setdefault(change.time, {})[change.target] = change.value
+    timed: dict[float, dict[str, float | str]] = {}
+    for time, target, value in changes:
+        timed.setdefault(time, {})[target] = value
     return [Change(times=time, values=values) for time, values in sorted(timed.items())]
 
 
@@ -2818,9 +2987,43 @@ def curve_unit(model: SBMLModel, curve: PanelCurve) -> DeliveredUnit:
     """
     model_text = model.uinfo.get(curve.id, "") or ""
     what = f"the curve '{curve.id}'"
+    if curve.conversion is not None:
+        # the unit of converted values is reported as it is declared, see
+        # `sbmlsim.panel.LinearConversion`, e.g. `%`, and the unit they convert
+        # from is checked
+        value_unit(model, curve)
+        declared = _resolved(model, curve.unit or "", what)
+        return DeliveredUnit(text=curve.unit or "", unit=declared.unit)
     if not curve.unit:
         return _resolved(model, model_text, what)
     return _checked(model, curve.unit, model_text, what)
+
+
+def value_unit(model: SBMLModel, curve: PanelCurve) -> DeliveredUnit:
+    """Get the unit the values of a curve are converted into by their unit.
+
+    It is the unit of the curve (`curve_unit`), and for a curve of a linear
+    conversion the unit the conversion converts from, its `unit`, else the
+    one the model gives the selection, checked as the unit of a curve is.
+
+    Args:
+        model: the model of the panel, whose unit ids the unit may name.
+        curve: the curve, one of `Panel.curves`.
+
+    Returns:
+        The unit, `UNITLESS` for values which carry none.
+
+    Raises:
+        ValueError: naming both units, for a unit which is no unit at all or
+            which the values of the model do not convert to.
+    """
+    if curve.conversion is None:
+        return curve_unit(model, curve)
+    model_text = model.uinfo.get(curve.id, "") or ""
+    what = f"the curve '{curve.id}'"
+    if not curve.conversion.unit:
+        return _resolved(model, model_text, what)
+    return _checked(model, curve.conversion.unit, model_text, what)
 
 
 def _series_unit(
@@ -3268,7 +3471,9 @@ def curve_factor(model: SBMLModel, curve: PanelCurve) -> float:
 
     A value of the selection of the curve in the unit of the model times the
     factor is the value in the unit the curve is delivered in (`curve_unit`),
-    which a run of the panel converts its values to (`_result`).
+    which a run of the panel converts its values to (`_result`); for a curve of
+    a linear conversion it is the value in the unit the conversion converts
+    from (`value_unit`), which the conversion then maps.
 
     Args:
         model: the model of the curve, whose unit ids the unit may name.
@@ -3282,7 +3487,7 @@ def curve_factor(model: SBMLModel, curve: PanelCurve) -> float:
             unit of its values, see `curve_unit`, and naming the curve, for
             a conversion which is no factor, a unit with an offset.
     """
-    delivered = curve_unit(model, curve)
+    delivered = value_unit(model, curve)
     if delivered.unit is None:
         return 1.0
     model_text = model.uinfo.get(curve.id, "") or "dimensionless"
@@ -3326,6 +3531,35 @@ def _unit_factor(
             f"offset, which is no factor."
         )
     return factor
+
+
+def delivered_unit(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
+    """Resolve a unit in the registry of a model, see `DeliveredUnit`.
+
+    Args:
+        model: the model, whose unit ids the unit may name.
+        text: the unit, empty for values which carry none.
+        what: the declaration of the unit, which a problem names.
+
+    Raises:
+        ValueError: naming the unit, for a text which is no unit of pint and
+            no unit of the model.
+    """
+    return _resolved(model, text, what)
+
+
+def unit_factor(
+    model: SBMLModel, source: str, target: DeliveredUnit, what: str
+) -> float:
+    """Get the factor from a unit of the model into a delivered unit, 1 for none.
+
+    Raises:
+        ValueError: naming `what` and both units, for units which do not
+            convert by a factor, see `_unit_factor`.
+    """
+    if target.unit is None:
+        return 1.0
+    return _unit_factor(model.uinfo, source, target.unit, what)
 
 
 def output_times(panel: Panel) -> np.ndarray:
@@ -3454,6 +3688,10 @@ def _times(
     """
     times = result.quantity(TIME)
     magnitude = np.asarray(times.magnitude, dtype=float)
+    rows = output_rows(panel)
+    if rows is not None and any(change.at for change in panel.simulation.changes):
+        # the rows of the panel whatever its points ran, see `_row_index`
+        return delivered_times(model, panel, model.Q(rows, str(times.units)))
     if magnitude.ndim > 1:
         # the native times of an exact output, one row per point of the grid,
         # which share their times; a point which did not integrate is `NaN`
@@ -3560,12 +3798,9 @@ def _band(
     # the curves of the draws themselves travel for a request of one point,
     # where their size is bounded; over a grid the band travels alone
     curves: dict[str, list[list[float]]] | None = {} if points == 1 else None
+    index = _row_index(panel, result)
     for curve in panel.curves:
-        quantity = result.quantity(curve.id)
-        delivered = curve_unit(model, curve)
-        if delivered.unit is not None:
-            quantity = quantity.to(delivered.unit)
-        values = np.asarray(quantity.magnitude, dtype=float).reshape(
+        values = _curve_values(model, curve, result, index).reshape(
             points, draws, times
         )
         if curves is not None:
@@ -3618,17 +3853,107 @@ def _result(
     x, x_unit = _times(model, panel, result)
     curves: dict[str, list[list[float]]] = {}
     units: dict[str, str | None] = {X: x_unit}
+    index = _row_index(panel, result)
     for curve in panel.curves:
-        quantity = result.quantity(curve.id)
-        delivered = curve_unit(model, curve)
-        if delivered.unit is not None:
-            quantity = quantity.to(delivered.unit)
-        values = np.asarray(quantity.magnitude, dtype=float).reshape(-1, len(x))
+        values = _curve_values(model, curve, result, index).reshape(-1, len(x))
         curves[curve.id] = values.tolist()
-        units[curve.id] = delivered.text or None
+        units[curve.id] = curve_unit(model, curve).text or None
     status = result.ds.get(STATUS)
     failed: tuple[int, ...] = ()
     if status is not None:
         flags = np.asarray(status.values).reshape(-1)
         failed = tuple(int(index) for index in np.flatnonzero(flags))
     return PanelResult(x=x, dims=axes, curves=curves, units=units, failed=failed)
+
+
+def _curve_values(
+    model: SBMLModel, curve: PanelCurve, result: ScanResult, index: np.ndarray | None
+) -> np.ndarray:
+    """Read the values of a curve out of the result of a run, as they are delivered.
+
+    The values are converted into the unit of the curve, the one its
+    conversion converts from for a curve of a conversion (`value_unit`), and
+    then converted linearly (`sbmlsim.panel.LinearConversion.apply`), and
+    their rows are the rows of the output of the panel (`_row_index`).
+
+    Args:
+        model: the model of the panel, whose unit ids a curve may name.
+        curve: the curve.
+        result: the result of the run.
+        index: the rows of the output of every point or of all of them, see
+            `_row_index`, `None` for a result whose rows are the ones of the
+            panel.
+
+    Returns:
+        The values, of one row per point (and draw) of the run, flat for a
+        result of one time axis.
+    """
+    quantity = result.quantity(curve.id)
+    unit = value_unit(model, curve)
+    if unit.unit is not None:
+        quantity = quantity.to(unit.unit)
+    values = np.asarray(quantity.magnitude, dtype=float)
+    if index is not None and index.ndim == 1:
+        values = values.reshape(-1, values.shape[-1])[:, index]
+    elif index is not None:
+        values = np.take_along_axis(values.reshape(index.shape[0], -1), index, axis=1)
+    if curve.conversion is not None:
+        values = curve.conversion.apply(values)
+    return values
+
+
+def _row_index(panel: Panel, result: ScanResult) -> np.ndarray | None:
+    """Get the rows of the output of a panel of changes of states of its knobs.
+
+    The output of a panel has two rows at the time of every change after its
+    start, the state before the change and the state after it (`output_rows`),
+    whatever state of the knobs runs it: a time of a change of a state its
+    point is not at, e.g. of the protocol of another choice of its knob
+    (`sbmlsim.panel.PanelChange.at`), is a time the point outputs once, and
+    that row is its two rows, the state before and after a change which does
+    not happen. So every point of a run has the rows of the panel, which a
+    page draws over one x, and a page which runs the recipe of a bundle adds
+    them alike.
+
+    Args:
+        panel: the panel.
+        result: the result of its run, of the native times of every point.
+
+    Returns:
+        The index of the native row of every row of the output, one for every
+        point (and draw) of the run, or one of all of them for a run whose
+        points share their native times; `None` for a run whose rows are the
+        rows of the panel, for a panel without a change of a state and for the
+        steps of the integrator.
+    """
+    rows = output_rows(panel)
+    if rows is None or not any(change.at for change in panel.simulation.changes):
+        return None
+    times = np.asarray(result.quantity(TIME).magnitude, dtype=float)
+    # the second row of every time of the output which is twice in it
+    second = np.zeros(len(rows), dtype=bool)
+    second[1:] = rows[1:] == rows[:-1]
+
+    def of(native: np.ndarray, k: int) -> np.ndarray:
+        """Get the native row of every row of the output of one point."""
+        finite = native[np.isfinite(native)]
+        if finite.size == 0:
+            # a point which did not integrate, whose values are `NaN`
+            return np.zeros(len(rows), dtype=np.intp)
+        doubled = finite[1:][finite[1:] == finite[:-1]]
+        index = np.cumsum(~second | np.isin(rows, doubled)) - 1
+        if index[-1] != finite.size - 1:
+            raise RuntimeError(
+                f"The point {k} of a run of the panel '{panel.id}' outputs "
+                f"{finite.size} rows, which are not the {len(rows)} rows of the "
+                f"panel with the changes of its state."
+            )
+        return index
+
+    if times.ndim == 1:
+        # the points share their times, which are the rows of the panel when
+        # the changes of every time of a change of the panel are among them
+        index = of(times, 0)
+        return None if len(times) == len(rows) else index
+    times = times.reshape(-1, times.shape[-1])
+    return np.stack([of(native, k) for k, native in enumerate(times)])

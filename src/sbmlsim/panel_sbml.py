@@ -66,7 +66,10 @@ per readout (its `targets` separated by spaces and its `scale` a child with
 of the curves of a zone; a `figure` names the experiment and the figure it
 refers to and carries its `knob` children. A simulation which starts elsewhere
 than at 0 carries `start`, and its timed changes are `change` children of a
-`time`, a `target` and a `value`; a simulation from 0 writes no `start`, so
+`time`, a `target` and a `value` or a `formula`, with an `at` child of a `knob`
+and a `value` per knob of the state a change belongs to; a curve, a
+`zoneCurve` and a `readout` of a linear conversion carry it as a `conversion`
+child of a `factor`, an `offset` and a `unit`; a simulation from 0 writes no `start`, so
 the annotation of a panel of before is the one it was, and an output other
 than the grid is its `output`, the times of the output `times` its `times`
 separated by spaces.
@@ -104,10 +107,12 @@ from sbmlsim.panel import (
     ColorScaleSpec,
     ExperimentFigure,
     Knob,
+    LinearConversion,
     MapMark,
     MapPanel,
     MapReadout,
     Panel,
+    PanelChange,
     PanelCurve,
     PanelData,
     PanelSimulation,
@@ -160,6 +165,9 @@ SELECT_ELEMENT: Final = "select"
 AT_ELEMENT: Final = "at"
 #: the element of one timed change of the simulation
 CHANGE_ELEMENT: Final = "change"
+#: the element of the linear conversion of a curve, a template of the curves
+#: of a zone or a readout
+CONVERSION_ELEMENT: Final = "conversion"
 #: the element of one map panel
 MAP_ELEMENT: Final = "map"
 #: the element of the geometry of a map panel
@@ -231,6 +239,12 @@ _KNOB_ATTRIBUTES: Final = {
 _CHOICE_ATTRIBUTES: Final = {"label": "label", "value": "value"}
 #: the fields of a curve
 _CURVE_ATTRIBUTES: Final = {name: name for name in ("id", "label", "unit", "scale")}
+#: the fields of a linear conversion
+_CONVERSION_ATTRIBUTES: Final = {name: name for name in ("factor", "offset", "unit")}
+#: the fields of a timed change, its `at` the `at` children
+_CHANGE_ATTRIBUTES: Final = {
+    name: name for name in ("time", "target", "value", "formula")
+}
 #: the fields of a map panel, its parts are children
 _MAP_ATTRIBUTES: Final = {name: name for name in ("id", "title", "subtitle", "time")}
 #: the fields of a readout of a map panel, its `targets` separated by spaces
@@ -548,12 +562,56 @@ def _panel_payload(element: libsbml.XMLNode) -> dict[str, Any]:
         "panel": _fields_of(element, _PANEL_ATTRIBUTES),
         "axes": [_knob_payload(knob) for knob in _children(element, KNOB_ELEMENT)],
         "curves": [
-            _fields_of(curve, _CURVE_ATTRIBUTES)
-            for curve in _children(element, CURVE_ELEMENT)
+            _curve_payload(curve) for curve in _children(element, CURVE_ELEMENT)
         ],
         "data": [_data_payload(data) for data in _children(element, DATA_ELEMENT)],
         "simulation": _simulation_payload(element),
     }
+
+
+def _curve_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+    """Get the payload of a `curve` or a `zoneCurve` element, of its conversion."""
+    payload = _fields_of(element, _CURVE_ATTRIBUTES)
+    conversion = _conversion_payload(element)
+    if conversion is not None:
+        payload["conversion"] = conversion
+    return payload
+
+
+def _conversion_payload(element: libsbml.XMLNode) -> dict[str, Any] | None:
+    """Get the payload of the `conversion` child of an element, `None` without."""
+    conversions = list(_children(element, CONVERSION_ELEMENT))
+    if not conversions:
+        return None
+    if len(conversions) > 1:
+        raise ValueError(
+            f"The '{element.getName()}' '{element.getAttrValue('id')}' has "
+            f"{len(conversions)} '{CONVERSION_ELEMENT}' children; it converts its "
+            f"values by one."
+        )
+    return _fields_of(conversions[0], _CONVERSION_ATTRIBUTES)
+
+
+def _at_payload(element: libsbml.XMLNode, what: str) -> dict[str, str]:
+    """Get the state of the `at` children of an element, by the id of the knob.
+
+    Args:
+        element: the element, of a series or of a change.
+        what: the element, which a problem names, e.g. `the series 'x'`.
+
+    Raises:
+        ValueError: naming the element, for an `at` child without a `knob`.
+    """
+    at: dict[str, str] = {}
+    for condition in _children(element, AT_ELEMENT):
+        knob = condition.getAttrValue("knob")
+        if not knob:
+            raise ValueError(
+                f"An '{AT_ELEMENT}' of {what} has no 'knob': a state is the value "
+                f"a knob of the panel takes."
+            )
+        at[knob] = condition.getAttrValue("value")
+    return at
 
 
 def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
@@ -585,17 +643,7 @@ def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
         sel[column] = select.getAttrValue("value")
     if sel:
         payload["sel"] = sel
-    at: dict[str, str] = {}
-    for condition in _children(element, AT_ELEMENT):
-        knob = condition.getAttrValue("knob")
-        if not knob:
-            raise ValueError(
-                f"An '{AT_ELEMENT}' of the series "
-                f"'{element.getAttrValue('id')}' has no 'knob': the state a "
-                f"series was measured under is the value a knob of the panel "
-                f"takes."
-            )
-        at[knob] = condition.getAttrValue("value")
+    at = _at_payload(element, f"the series '{element.getAttrValue('id')}'")
     if at:
         payload["at"] = at
     return payload
@@ -655,10 +703,17 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     uncertainty = list(_children(simulations[0], UNCERTAINTY_ELEMENT))
     if uncertainty:
         payload["uncertainty"] = _fields_of(uncertainty[0], _UNCERTAINTY_ATTRIBUTES)
-    changes = [
-        _fields_of(value, {name: name for name in ("time", "target", "value")})
-        for value in _children(simulations[0], CHANGE_ELEMENT)
-    ]
+    changes = []
+    for value in _children(simulations[0], CHANGE_ELEMENT):
+        change = _fields_of(value, _CHANGE_ATTRIBUTES)
+        at = _at_payload(
+            value,
+            f"the change of '{value.getAttrValue('target')}' at "
+            f"{value.getAttrValue('time')}",
+        )
+        if at:
+            change["at"] = at
+        changes.append(change)
     if changes:
         payload["changes"] = changes
     return payload
@@ -712,6 +767,9 @@ def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
             if stops:
                 scale["stops"] = stops
             readout["scale"] = scale
+        conversion = _conversion_payload(node)
+        if conversion is not None:
+            readout["conversion"] = conversion
         readouts.append(readout)
     return {
         "contract": MAP_CONTRACT,
@@ -721,8 +779,7 @@ def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
         "axes": [_knob_payload(knob) for knob in _children(element, KNOB_ELEMENT)],
         "simulation": _simulation_payload(element),
         "curves_of_zone": [
-            _fields_of(curve, _CURVE_ATTRIBUTES)
-            for curve in _children(element, ZONE_CURVE_ELEMENT)
+            _curve_payload(curve) for curve in _children(element, ZONE_CURVE_ELEMENT)
         ],
     }
 
@@ -918,10 +975,7 @@ def _map_xml(panel: MapPanel) -> str:
             *(_knob_xml(knob) for knob in panel.knobs),
             f"<{GEOMETRY_ELEMENT}>{polygons}{outline}{marks}</{GEOMETRY_ELEMENT}>",
             readouts,
-            *(
-                _element_xml(ZONE_CURVE_ELEMENT, curve, _CURVE_ATTRIBUTES)
-                for curve in panel.curves_of_zone
-            ),
+            *(_curve_xml(ZONE_CURVE_ELEMENT, curve) for curve in panel.curves_of_zone),
         )
     )
     return _element_xml(MAP_ELEMENT, panel, _MAP_ATTRIBUTES, children)
@@ -940,7 +994,33 @@ def _readout_xml(readout: MapReadout) -> str:
     # the targets of a readout are selections, which have no white space
     targets = {"targets": " ".join(readout.targets)}
     return _element_xml(
-        READOUT_ELEMENT, readout, _READOUT_ATTRIBUTES, scale, extra=targets
+        READOUT_ELEMENT,
+        readout,
+        _READOUT_ATTRIBUTES,
+        scale + _conversion_xml(readout.conversion),
+        extra=targets,
+    )
+
+
+def _curve_xml(name: str, curve: PanelCurve) -> str:
+    """Get the XML of a `curve` or a `zoneCurve` element, its conversion a child."""
+    return _element_xml(
+        name, curve, _CURVE_ATTRIBUTES, _conversion_xml(curve.conversion)
+    )
+
+
+def _conversion_xml(conversion: LinearConversion | None) -> str:
+    """Get the XML of a `conversion` element, empty for none.
+
+    Its numbers are written as the repr of their doubles, so they read back
+    exactly.
+    """
+    if conversion is None:
+        return ""
+    unit = "" if conversion.unit is None else f" unit={quoteattr(conversion.unit)}"
+    return (
+        f"<{CONVERSION_ELEMENT} factor={quoteattr(repr(conversion.factor))} "
+        f"offset={quoteattr(repr(conversion.offset))}{unit}/>"
     )
 
 
@@ -950,10 +1030,7 @@ def _panel_xml(panel: Panel) -> str:
         (
             _simulation_xml(panel.simulation),
             *(_knob_xml(knob) for knob in panel.knobs),
-            *(
-                _element_xml(CURVE_ELEMENT, curve, _CURVE_ATTRIBUTES)
-                for curve in panel.curves
-            ),
+            *(_curve_xml(CURVE_ELEMENT, curve) for curve in panel.curves),
             *(_data_xml(data) for data in panel.data),
         )
     )
@@ -988,11 +1065,7 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
             UNCERTAINTY_ELEMENT, simulation.uncertainty, _UNCERTAINTY_ATTRIBUTES
         )
     )
-    changes = "".join(
-        f"<{CHANGE_ELEMENT} time={quoteattr(repr(change.time))} "
-        f"target={quoteattr(change.target)} value={quoteattr(repr(change.value))}/>"
-        for change in simulation.changes
-    )
+    changes = "".join(_change_xml(change) for change in simulation.changes)
     # a simulation from 0, every simulation of a panel before the start of a
     # simulation was declared, carries no `start`, so its annotation is the
     # one it was
@@ -1014,6 +1087,28 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
         preinit + derived + dosing + uncertainty + changes,
         extra=times,
     )
+
+
+def _change_xml(change: PanelChange) -> str:
+    """Get the XML of a `change` element, its state the `at` children.
+
+    A change of a number and of no state is the element it was when changes
+    were first written, of a `time`, a `target` and a `value`.
+    """
+    value = (
+        f"formula={quoteattr(change.formula)}"
+        if change.formula is not None
+        else f"value={quoteattr(repr(change.value))}"
+    )
+    at = "".join(
+        f"<{AT_ELEMENT} knob={quoteattr(knob)} value={quoteattr(repr(float(v)))}/>"
+        for knob, v in (change.at or {}).items()
+    )
+    element = (
+        f"<{CHANGE_ELEMENT} time={quoteattr(repr(change.time))} "
+        f"target={quoteattr(change.target)} {value}"
+    )
+    return f"{element}/>" if not at else f"{element}>{at}</{CHANGE_ELEMENT}>"
 
 
 def _data_xml(data: PanelData) -> str:
