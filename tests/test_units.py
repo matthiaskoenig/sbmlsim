@@ -1133,3 +1133,43 @@ def test_a_model_of_scaled_dimensionless_units_loads_and_simulates(
     assert factors == pytest.approx({"a": 2.0, "phi": math.pi / 180, "k": 0.5})
     result = Simulator(n_workers=1).simulate(loaded, Simulation(end=1.0))
     assert result["x"][-1] == pytest.approx(math.exp(-0.2), rel=1e-5)
+
+
+def _avogadro_model(version: int) -> str:
+    """A model of level 3 whose unit definition `per_n` uses the kind avogadro."""
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version{version}/core" level="3" version="{version}">
+  <model id="m" substanceUnits="item" timeUnits="second" extentUnits="item">
+    <listOfUnitDefinitions>
+      <unitDefinition id="mole_n">
+        <listOfUnits>
+          <unit kind="avogadro" exponent="1" scale="0" multiplier="1"/>
+        </listOfUnits>
+      </unitDefinition>
+      <unitDefinition id="per_n">
+        <listOfUnits>
+          <unit kind="avogadro" exponent="-1" scale="0" multiplier="1"/>
+        </listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+    <listOfParameters>
+      <parameter id="k" value="1" units="per_n" constant="true"/>
+    </listOfParameters>
+  </model>
+</sbml>"""
+
+
+@pytest.mark.parametrize(("version", "value"), [(1, 6.02214179e23), (2, 6.02214076e23)])
+def test_the_unit_kind_avogadro_is_the_count_of_its_version(
+    version: int, value: float
+) -> None:
+    """The kind avogadro loads as the dimensionless constant of the version."""
+    from sbmlsim.model.model_sbml import load_model
+
+    uinfo = UnitsInformation.from_sbml(_avogadro_model(version))
+    assert ureg.Quantity(1.0, uinfo["k"]).to(
+        "dimensionless"
+    ).magnitude == pytest.approx(1.0 / value, rel=1e-12)
+    # loads on the engine core
+    model = load_model(_avogadro_model(version), engine="core")
+    assert model.uinfo["k"] == uinfo["k"]
