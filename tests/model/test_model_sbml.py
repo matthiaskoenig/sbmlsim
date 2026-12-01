@@ -550,6 +550,23 @@ def test_a_file_of_utf_16_is_read(tmp_path: Path) -> None:
     assert load_model(path).sbml == probe_sbml()
 
 
+def test_the_line_ends_of_a_file_are_the_ones_of_xml(tmp_path: Path) -> None:
+    """A file with the line ends of windows reads as the same SBML.
+
+    A checkout of git on windows ends the lines of a text file with CR LF;
+    XML reads every line end as LF, and so does the read of a file, so a
+    model and the hash of its SBML are the same on every platform.
+    """
+    text = probe_sbml()
+    assert "\n" in text and "\r" not in text
+    for ending in ("\r\n", "\r"):
+        path = tmp_path / "model.xml"
+        path.write_bytes(text.replace("\n", ending).encode("utf-8"))
+        assert load_model(path).sbml == text
+        path.write_bytes(text.replace("\n", ending).encode("utf-16"))
+        assert load_model(path).sbml == text
+
+
 def test_an_unknown_encoding_names_the_file(tmp_path: Path) -> None:
     """An encoding python does not know is refused naming the file and it."""
     text = probe_sbml().replace('encoding="UTF-8"', 'encoding="no-such-codec"', 1)
