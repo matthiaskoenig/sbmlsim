@@ -45,7 +45,11 @@ from sbmlsim.release.manifest import (
     write_manifest,
 )
 from sbmlsim.release.notes import fits_prefix, write_release_notes
-from sbmlsim.release.project import project_context, write_project_files
+from sbmlsim.release.project import (
+    check_source_lock,
+    project_context,
+    write_project_files,
+)
 from sbmlsim.release.publish import check_lock, check_tools, head_is_release, tag_commit
 from sbmlsim.release.publish import publish as publish_steps
 from sbmlsim.release.settings import ReleaseSettings
@@ -234,7 +238,8 @@ def prepare_release(
 
     The checks, before anything is built: the version is `X.Y.Z`, the release
     settings of the project are complete, the source repository is clean
-    (`source_repo`), the release repository in `out/repository` (cloned when
+    (`source_repo`) and its lock takes every package of an index from PyPI
+    (`check_source_lock`), the release repository in `out/repository` (cloned when
     missing, see `release_repo`) is on `main`, up to date and without local
     commits, the version is greater than the last release (`check_version`),
     every adopted fit has its record, the app of the model cites this release
@@ -259,6 +264,7 @@ def prepare_release(
     parse_version(version)
     settings = release_settings(project)
     source = source_repo(project, runner)
+    check_source_lock(source)
     target = release_repo(settings, out / REPOSITORY_DIR, runner, checkout=checkout)
     path = target.path
     if _resumable(path, version, runner) and target.ahead:
@@ -457,6 +463,7 @@ def check_build(
             "release (python -m sbmlsim.release build)."
         )
     source = source_repo(project, runner)
+    check_source_lock(source)
     target = release_repo(settings, path, runner)
     resume = _resumable(path, version, runner)
     _check_ahead(target, resume)

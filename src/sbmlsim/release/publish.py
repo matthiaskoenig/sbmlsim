@@ -14,6 +14,7 @@ import tomllib
 from pathlib import Path
 
 from sbmlsim.release.manifest import MANIFEST_FILE
+from sbmlsim.release.project import PYPI
 from sbmlsim.release.settings import ReleaseSettings
 from sbmlsim.release.source import ReleaseError, Runner, run, stage
 
@@ -28,7 +29,6 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-_PYPI = "https://pypi.org/simple"
 DOCKER_PLATFORM = "linux/amd64"
 """The platform of the Docker image of a release."""
 
@@ -41,7 +41,7 @@ def _local_packages(release_path: Path) -> list[str]:
     names = []
     for package in data.get("package", []):
         source = package.get("source", {})
-        if source.get("registry", "").rstrip("/") == _PYPI or source in (
+        if source.get("registry", "").rstrip("/") == PYPI or source in (
             {"editable": "."},
             {"virtual": "."},
         ):

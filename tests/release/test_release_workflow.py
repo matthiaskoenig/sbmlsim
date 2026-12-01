@@ -748,3 +748,26 @@ def test_check_build_of_a_resumed_publishing(
     commit_release(path, tag=True)
     commit_source(model)
     assert check_build(model, VERSION, out, runner=FakeRunner()).resumed is True
+
+
+def test_a_source_lock_of_another_index_is_refused(
+    model: Project, out: Path, clone: Path
+) -> None:
+    """A package of another index than PyPI is refused before the clone, by name."""
+    root = Path(git(model.root, "rev-parse", "--show-toplevel").strip())
+    lock = root / "uv.lock"
+    lock.write_text(
+        lock.read_text(encoding="utf-8")
+        + '\n[[package]]\nname = "libroadrunner"\nversion = "2.12.0.dev724"\n'
+        'source = { registry = "https://matthiaskoenig.github.io/roadrunner-wheels/'
+        'simple/" }\n',
+        encoding="utf-8",
+    )
+    git(root, "commit", "-qam", "libroadrunner of its index")
+    runner = FakeRunner()
+    with pytest.raises(
+        ReleaseError, match=r"libroadrunner 2\.12\.0\.dev724 from https://matth"
+    ):
+        build(model, out, clone, runner)
+    assert not (out / REPOSITORY_DIR).exists()
+    assert not runner.ran("sbmlsim.run")

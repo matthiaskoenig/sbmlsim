@@ -34,7 +34,7 @@ from sbmlsim.release.source import ReleaseError, SourceRepo
 if TYPE_CHECKING:
     from sbmlsim.project import Project
 
-#: the registry of PyPI in a uv lock
+#: the registry of PyPI in a uv lock, the only index a release resolves from
 PYPI = "https://pypi.org/simple"
 
 
@@ -43,6 +43,7 @@ __all__ = [
     "TEMPLATES",
     "UV_VERSION",
     "ProjectContext",
+    "check_source_lock",
     "project_context",
     "render",
     "write_project_files",
@@ -194,6 +195,53 @@ def _python_versions(project: Mapping[str, Any], python: str) -> tuple[str, ...]
     return tuple(sorted(versions, key=lambda v: tuple(int(p) for p in v.split("."))))
 
 
+def _source_lock(source: SourceRepo) -> dict[str, Any]:
+    """Read the lock of the source repository.
+
+    Raises:
+        ReleaseError: if the source has no `uv.lock`.
+    """
+    lock_path = source.root / "uv.lock"
+    if not lock_path.exists():
+        raise ReleaseError(f"The source has no 'uv.lock' at {lock_path}.")
+    return tomllib.loads(lock_path.read_text(encoding="utf-8"))
+
+
+def check_source_lock(source: SourceRepo) -> None:
+    """Refuse a source lock which takes packages from another index than PyPI.
+
+    A release repository depends on the packages of the source at the versions
+    of its lock and resolves them from PyPI alone, so a package of another
+    index, e.g. the builds of libroadrunner which model packages took before
+    sbmlsim 0.61.0 dropped roadrunner, has no solution there. It is refused
+    before the release repository is cloned, naming the packages and their
+    index, instead of the resolver of uv failing in the build.
+
+    Raises:
+        ReleaseError: if the source has no `uv.lock` or its lock takes a
+            package from an index other than PyPI.
+    """
+    foreign: dict[str, list[str]] = {}
+    for package in _source_lock(source).get("package", []):
+        registry = package.get("source", {}).get("registry")
+        if registry is None or registry.rstrip("/") == PYPI:
+            continue
+        foreign.setdefault(registry, []).append(
+            f"{package.get('name', '?')} {package.get('version', '?')}"
+        )
+    if foreign:
+        found = "; ".join(
+            f"{', '.join(packages)} from {index}" for index, packages in foreign.items()
+        )
+        raise ReleaseError(
+            f"The lock of the source {source.root} takes packages from an index "
+            f"other than PyPI: {found}. A release resolves from PyPI only: drop "
+            "these packages and their index ([[tool.uv.index]], "
+            "[tool.uv.sources]) from the source, or take them from PyPI, and "
+            "lock again (sbmlsim 0.61.0 does not use libroadrunner)."
+        )
+
+
 def _constraints(
     source: SourceRepo, framework: str, framework_path: Path | None
 ) -> tuple[str, ...]:
@@ -201,12 +249,11 @@ def _constraints(
 
     Packages locked at several versions (resolution forks) are skipped, as
     pins to two versions of one package cannot be satisfied; the framework is
-    skipped when it comes from a local checkout.
+    skipped when it comes from a local checkout. Every registry is PyPI, see
+    `check_source_lock`.
     """
-    lock_path = source.root / "uv.lock"
-    if not lock_path.exists():
-        raise ReleaseError(f"The source has no 'uv.lock' at {lock_path}.")
-    lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+    check_source_lock(source)
+    lock = _source_lock(source)
     versions: dict[str, set[str]] = {}
     for package in lock.get("package", []):
         if "registry" not in package.get("source", {}):
