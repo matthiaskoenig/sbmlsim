@@ -23,8 +23,11 @@ A simulation is the plan of its point, compiled by sbmlsim-core against the
 model of the task (`sbmlsim.simulator.plans.compile_scan`), so its values are
 the ones the experiment ran with, in the units of the model: the
 pre-initialization of the plan (the changes of the model included) and its
-changes at their times. A plan with a steady state, before the start or after
-the end, or with a value of a formula cannot be derived either.
+changes at their times, a change of a formula as that formula
+(`sbmlsim.panel.PanelChange.formula`), which the service folds as the
+experiment folds it, e.g. a medium change `(1 - f)*[X_res] + f*X_fresh`. A
+plan with a steady state, before the start or after the end, or with a value
+of a formula before its initialization cannot be derived either.
 
 `live_figure_of` derives the live figure a model declares
 (`sbmlsim.panel.ExperimentFigure`) from a run of its experiment in its
@@ -487,7 +490,8 @@ class _Derivation:
 
         Raises:
             ContractError: naming the element, for a plan of a steady state, of
-                a formula or of a time which a panel does not run.
+                a formula before its initialization or of a time which a panel
+                does not run.
         """
         if plan.steady_state is not None or plan.steady_state_output is not None:
             raise ContractError(
@@ -500,17 +504,13 @@ class _Derivation:
                 f"{plan.time_shift}, which a live figure does not run."
             )
         formulas = [
-            assignment.target
-            for assignment in (
-                *plan.preinit,
-                *(one for event in plan.events for one in event.assignments),
-            )
-            if assignment.value is None
+            assignment.target for assignment in plan.preinit if assignment.value is None
         ]
         if formulas:
             raise ContractError(
                 f"{where} draws a simulation which sets {sorted(set(formulas))} by "
-                f"a formula; a live figure sets numbers."
+                f"a formula before its initialization; a live figure sets numbers "
+                f"there, and formulas at its changes."
             )
         model = self.experiment._models[self.experiment._tasks[task].model_id]
         if getattr(model, "parameters", None):
@@ -544,11 +544,15 @@ class _Derivation:
                     PanelChange(
                         time=event.time,
                         target=assignment.target,
-                        value=float(assignment.value),
+                        value=(
+                            None
+                            if assignment.value is None
+                            else float(assignment.value)
+                        ),
+                        formula=assignment.formula,
                     )
                     for event in plan.events
                     for assignment in event.assignments
-                    if assignment.value is not None
                 ),
             )
         except ValueError as err:

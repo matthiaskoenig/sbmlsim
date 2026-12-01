@@ -33,6 +33,13 @@ it. A map panel and a live figure each run as a `Panel` (`MapPanel.run_panel`,
 itself run them as they run a panel. A region of the figure of an app may
 open knobs (`AppFigure.knobs`), so a drawing of a setup is a control panel.
 
+A change of a simulation (`PanelChange`) sets a value or a formula over the
+state just before it, e.g. a medium change of a reservoir, and may belong to a
+state of the knobs (`PanelChange.at`), so a choice knob selects a protocol of
+changes, which a page may scan as it scans any knob. A curve and a readout of a
+map may deliver their values through a linear conversion (`LinearConversion`),
+e.g. a living fraction as the percent of dead cells.
+
 The module is pure data: it imports pydantic and the standard library only, no
 simulator, no libsbml and no project, so `sbmlsim.project` imports it for the
 fields `Project.panels` and `Project.app`.
@@ -90,6 +97,7 @@ __all__ = [
     "ContractError",
     "ExperimentFigure",
     "Knob",
+    "LinearConversion",
     "LiveBinding",
     "LiveFigure",
     "MapGeometry",
@@ -404,6 +412,75 @@ class Knob(BaseModel):
         return (low, *inner, high)
 
 
+def _without_unset(
+    dumped: dict[str, Any], defaults: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Leave the fields which are at their default out of a dump.
+
+    A field which was added to a contract after its release is left out of
+    the dump of a part which does not set it, so the payload of a part which
+    declares none of them is the one it was, which its readers accept.
+
+    Args:
+        dumped: the dump of a part.
+        defaults: the added fields and their defaults.
+
+    Returns:
+        The dump without the added fields which are at their default.
+    """
+    for name, default in defaults.items():
+        value = dumped.get(name)
+        if (list(value) if isinstance(value, tuple) else value) == default:
+            dumped.pop(name, None)
+    return dumped
+
+
+class LinearConversion(BaseModel):
+    """A linear conversion of the values of a curve or of a readout of a map.
+
+    A value is first converted into `unit`, then delivered as `factor * value
+    + offset` in the unit of its curve or readout, e.g. the living fraction of
+    a zone, which is 1 for a zone of living cells, as the percent of dead
+    cells, `100 * (1 - alive)`: `LinearConversion(factor=-100, offset=100)` of
+    a readout of the unit `"%"`. The unit the values are delivered in is the
+    one the curve or the readout declares, as it is and not checked against
+    the unit of the values, as a series of the study data with a unit of its
+    own (`PanelData.unit`). The service and the recipe of a bundle compute the
+    two operations alike, the product and then the sum, so a page which runs
+    the recipe delivers the values of the service to the bit.
+
+    Attributes:
+        factor: the factor of the value.
+        offset: the value added after the factor.
+        unit: the unit the value is converted into first, which the model gives
+            its selection without.
+    """
+
+    model_config = _CONFIG
+
+    factor: _Number = 1.0
+    offset: _Number = 0.0
+    unit: _Text | None = None
+
+    def apply(self, values: Any) -> Any:
+        """Convert values in `unit`, `factor * values + offset`.
+
+        Args:
+            values: a number or an array of numbers, in `unit`.
+
+        Returns:
+            The converted values; an offset of 0 adds nothing, so a conversion
+            of a factor alone is the product to the bit.
+        """
+        product = values * self.factor
+        return product if self.offset == 0.0 else product + self.offset
+
+
+#: the fields of a curve which were added after `panel/1` was released and
+#: their default, which a dump leaves out, see `_without_unset`
+_ADDED_CURVE_FIELDS: Final[Mapping[str, Any]] = {"conversion": None}
+
+
 class PanelCurve(BaseModel):
     """A curve of a panel: one output of the simulation over the time.
 
@@ -411,10 +488,14 @@ class PanelCurve(BaseModel):
         id: the id of the curve, a selection of the model, e.g. `"[Cve_hctz]"`,
             and the key of its values in a result.
         label: the curve as it is shown, its entry in the legend.
-        unit: the unit of the values, the unit of the selection without.
+        unit: the unit of the values, the unit of the selection without; the
+            unit of the converted values for a curve of a `conversion`, which
+            it then declares.
         scale: the scale the value axis of the panel opens on, `linear` or
             `log`; the curves of a panel share that axis and declare one
             scale, see `Panel._check_scales`.
+        conversion: the linear conversion of the values, see
+            `LinearConversion`; `None` delivers them in `unit` as they convert.
     """
 
     model_config = _CONFIG
@@ -423,6 +504,28 @@ class PanelCurve(BaseModel):
     label: _Text
     unit: _Text | None = None
     scale: Literal["linear", "log"] = "linear"
+    conversion: LinearConversion | None = None
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the curve without a `conversion` it does not declare."""
+        return _without_unset(handler(self), _ADDED_CURVE_FIELDS)
+
+    @model_validator(mode="after")
+    def _check_conversion(self) -> Self:
+        """Check that a curve of a conversion declares the unit it delivers.
+
+        Raises:
+            ValueError: naming the curve, for a conversion without a `unit` of
+                the curve, whose values would carry the unit of the model
+                although they are not in it.
+        """
+        if self.conversion is not None and self.unit is None:
+            raise ValueError(
+                f"The curve '{self.id}' converts its values and declares no unit; "
+                f"a converted curve declares the unit its values are delivered in."
+            )
+        return self
 
 
 class PanelData(BaseModel):
@@ -589,6 +692,15 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     return times
 
 
+#: the fields of a change which were added after `panel/1` was released and
+#: their default, which a dump leaves out, see `_without_unset`
+_ADDED_CHANGE_FIELDS: Final[Mapping[str, Any]] = {
+    "value": None,
+    "formula": None,
+    "at": None,
+}
+
+
 class PanelChange(BaseModel):
     """A change of a simulation of a panel: a value set on an entity at a time.
 
@@ -599,20 +711,97 @@ class PanelChange(BaseModel):
     simulation sets in the state before the change, as a `Change` of
     `sbmlsim.simulation` does.
 
+    The value is a number or a formula, e.g. the medium change of a reservoir
+    `(1 - 0.5)*[X_res] + 0.5*X_fresh`, the math of PEtab over the selections
+    of the model (`S` the amount of a species, `[S]` its concentration, the id
+    of a parameter or a compartment), the knobs of the panel, `time` and
+    numbers, with the semantics of the changes of an experiment (PEtab v2):
+    every value of one time is evaluated with the state just before the
+    change, and then all of them are set at once. A formula sees a knob as the
+    number it carries in the unit it declares, as a derived target does
+    (`PanelSimulation.derived`), and its result is the value of the target in
+    the unit of the model. The service checks the symbols of a formula when it
+    starts (`sbmlsim.serve.runner.ModelRegistry.of`): every one is a knob of
+    the panel or a selection of the model, and none is both.
+
+    A change may belong to a state of the knobs (`at`), the condition of a
+    protocol of changes, e.g. a choice knob `medium` of the choices none, one
+    change at 3 h and two changes at 2 h and 4 h, whose changes each name
+    the choice they belong to: the simulation of a state of the knobs runs the
+    changes without `at` and the ones whose `at` it is at.
+
     Attributes:
         time: the time of the change, in the time unit of the model, within
             the simulation.
         target: the entity of the model the change sets, a selection: `S`
             the amount of a species, `[S]` its concentration, the id of a
             parameter or a compartment.
-        value: the value, in the unit of the target in the model.
+        value: the value, in the unit of the target in the model; `None` for a
+            change of a formula.
+        formula: the formula of the value, see above; `None` for a change of a
+            number. A change has a value or a formula, one of them.
+        at: the state of the knobs the change belongs to, by the id of the knob
+            and the value it takes, which is one of the choices of a choice
+            knob or of the named stops of a range knob, as the state of a
+            series of the study data (`PanelData.at`, `Panel._check_changes`);
+            `None` for a change of every state.
+
+    A change of a number and of no state dumps as it did when `panel/1` was
+    released, `{time, target, value}`.
     """
 
     model_config = _CONFIG
 
     time: _Number
     target: _Text
-    value: _Number
+    value: _Number | None = None
+    formula: _Text | None = None
+    at: Mapping[str, _Number] | None = None
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the change without the fields it does not declare."""
+        return _without_unset(handler(self), _ADDED_CHANGE_FIELDS)
+
+    @model_validator(mode="after")
+    def _check_value(self) -> Self:
+        """Check that the change has a value or a formula, one of them.
+
+        Raises:
+            ValueError: naming the target and the time, for a change of both
+                or of neither.
+        """
+        if (self.value is None) == (self.formula is None):
+            raise ValueError(
+                f"The change of '{self.target}' at {self.time} has "
+                f"{'both a value and a formula' if self.value is not None else 'no value and no formula'}; "
+                f"a change sets a number or the value of a formula, one of them."
+            )
+        return self
+
+    def applies(self, state: Mapping[str, float]) -> bool:
+        """Tell whether the change belongs to a state of the knobs.
+
+        Args:
+            state: the value of every knob by its id.
+
+        Returns:
+            Whether every knob of `at` takes its value in the state, true for a
+            change without `at`.
+        """
+        return all(state.get(knob) == value for knob, value in (self.at or {}).items())
+
+    def excludes(self, other: PanelChange) -> bool:
+        """Tell whether no state of the knobs runs both changes.
+
+        Args:
+            other: another change.
+
+        Returns:
+            Whether the two belong to different values of one knob.
+        """
+        mine, theirs = self.at or {}, other.at or {}
+        return any(knob in theirs and theirs[knob] != v for knob, v in mine.items())
 
 
 class PanelUncertainty(BaseModel):
@@ -759,12 +948,7 @@ class PanelSimulation(BaseModel):
         `panel/1` was first released, so a simulation which declares none of
         them dumps as it did then, see the class.
         """
-        dumped = handler(self)
-        for name, default in _ADDED_SIMULATION_FIELDS.items():
-            value = dumped.get(name)
-            if (list(value) if isinstance(value, tuple) else value) == default:
-                dumped.pop(name)
-        return dumped
+        return _without_unset(handler(self), _ADDED_SIMULATION_FIELDS)
 
     @model_validator(mode="after")
     def _check_output(self) -> Self:
@@ -807,27 +991,31 @@ class PanelSimulation(BaseModel):
             ValueError: for a `start` which is not below `end`, naming the
                 change, for a change outside of the simulation, and naming the
                 target and the time, for two changes of one target at one
-                time.
+                time which one state of the knobs runs both of, which two
+                changes of different values of one knob are not
+                (`PanelChange.excludes`).
         """
         if not self.start < self.end:
             raise ValueError(
                 f"A simulation of a panel needs start < end, not start={self.start} "
                 f"and end={self.end}."
             )
-        seen: set[tuple[float, str]] = set()
+        seen: dict[tuple[float, str], list[PanelChange]] = {}
         for change in self.changes:
             if not self.start <= change.time <= self.end:
                 raise ValueError(
                     f"The change of '{change.target}' at {change.time} lies outside "
                     f"of the simulation from {self.start} to {self.end}."
                 )
-            key = (change.time, change.target)
-            if key in seen:
+            same = seen.setdefault((change.time, change.target), [])
+            if any(not change.excludes(other) for other in same):
                 raise ValueError(
                     f"The simulation changes '{change.target}' twice at the time "
-                    f"{change.time}; a change sets one value."
+                    f"{change.time} in one state of its knobs; a change sets one "
+                    f"value, and two changes of one target and time belong to "
+                    f"different values of a knob (`PanelChange.at`)."
                 )
-            seen.add(key)
+            same.append(change)
         return self
 
     @model_validator(mode="after")
@@ -1174,34 +1362,70 @@ class Panel(BaseModel):
                 of the kind `range` without stops and for a value which is
                 none of the choices or the stops of its knob.
         """
-        knobs = {knob.id: knob for knob in self.knobs}
         for data in self.data:
-            for knob_id, value in (data.at or {}).items():
-                knob = knobs.get(knob_id)
-                if knob is None:
-                    raise ValueError(
-                        f"The series '{data.id}' of the panel '{self.id}' was "
-                        f"measured at the knob '{knob_id}', which the panel does "
-                        f"not declare; its knobs are {sorted(knobs)}."
-                    )
-                if not knob.choices:
-                    raise ValueError(
-                        f"The series '{data.id}' of the panel '{self.id}' was "
-                        f"measured at the knob '{knob_id}', which is a knob of the "
-                        f"kind '{knob.kind}' without stops; a condition is one of "
-                        f"a set of conditions, so a knob a series is measured at "
-                        f"is a knob of the kind 'choice' or a range knob with "
-                        f"named stops."
-                    )
-                choices = [choice.value for choice in knob.choices]
-                if value not in choices:
-                    named = "choices" if knob.kind == "choice" else "stops"
-                    raise ValueError(
-                        f"The series '{data.id}' of the panel '{self.id}' was "
-                        f"measured at {value} of the knob '{knob_id}', which is "
-                        f"none of its {named} {choices}."
-                    )
+            self._check_state(f"The series '{data.id}'", "was measured at", data.at)
         return self
+
+    @model_validator(mode="after")
+    def _check_changes(self) -> Self:
+        """Check the knob state every change of the simulation belongs to.
+
+        The `at` of a change (`PanelChange.at`) is the state of the knobs whose
+        simulation runs it, which is checked as the state of a series of the
+        study data is, see `_check_data_at`.
+
+        Raises:
+            ValueError: naming the change, the knob and what the panel
+                declares, for a key which is no knob of the panel, for a knob
+                of the kind `range` without stops and for a value which is
+                none of the choices or the stops of its knob.
+        """
+        for change in self.simulation.changes:
+            self._check_state(
+                f"The change of '{change.target}' at {change.time}",
+                "belongs to",
+                change.at,
+            )
+        return self
+
+    def _check_state(
+        self, what: str, verb: str, at: Mapping[str, float] | None
+    ) -> None:
+        """Check a state of the knobs of the panel, see `_check_data_at`.
+
+        Args:
+            what: the part of the state, which a problem names, e.g. `The
+                series 'x'`.
+            verb: how the part relates to its state, e.g. `was measured at`.
+            at: the state, by the id of the knob and the value it takes.
+
+        Raises:
+            ValueError: see `_check_data_at`.
+        """
+        knobs = {knob.id: knob for knob in self.knobs}
+        for knob_id, value in (at or {}).items():
+            knob = knobs.get(knob_id)
+            if knob is None:
+                raise ValueError(
+                    f"{what} of the panel '{self.id}' {verb} the knob "
+                    f"'{knob_id}', which the panel does not declare; its knobs "
+                    f"are {sorted(knobs)}."
+                )
+            if not knob.choices:
+                raise ValueError(
+                    f"{what} of the panel '{self.id}' {verb} the knob "
+                    f"'{knob_id}', which is a knob of the kind '{knob.kind}' "
+                    f"without stops; a condition is one of a set of conditions, "
+                    f"so a knob of a state is a knob of the kind 'choice' or a "
+                    f"range knob with named stops."
+                )
+            choices = [choice.value for choice in knob.choices]
+            if value not in choices:
+                named = "choices" if knob.kind == "choice" else "stops"
+                raise ValueError(
+                    f"{what} of the panel '{self.id}' {verb} {value} of the "
+                    f"knob '{knob_id}', which is none of its {named} {choices}."
+                )
 
     def curve_of(self, data: PanelData) -> PanelCurve | None:
         """Get the curve a series of the study data belongs under.
@@ -1504,10 +1728,18 @@ class MapReadout(BaseModel):
         targets: one selection of the model per polygon, in the order of the
             ids of the geometry, e.g. the ATP of zone 1 to 20; a target is the
             curve of its polygon in a run of the panel.
-        scale: the colour scale of the map; `None` is `viridis` from the
-            smallest to the largest value of the readout over the polygons and
-            the times of the simulation, which a renderer takes from the run
-            it draws.
+        scale: the colour scale of the map, in the unit its values are
+            delivered in (the converted unit of a readout of a `conversion`);
+            `None` is `viridis` from the smallest to the largest value of the
+            readout over the polygons and the times of the simulation, which a
+            renderer takes from the run it draws.
+        conversion: the linear conversion of the values of every target, e.g.
+            the living fraction of a zone as the percent of dead cells,
+            `LinearConversion(factor=-100, offset=100)` of the unit `"%"`, see
+            `LinearConversion`; a readout of a conversion declares its `unit`,
+            the one of the converted values, which its colour bar, its scale
+            and the curves of a zone of its targets are in (`MapPanel`).
+            `None` delivers the values in `unit` as they convert.
     """
 
     model_config = _CONFIG
@@ -1517,6 +1749,51 @@ class MapReadout(BaseModel):
     unit: _Text | None = None
     targets: tuple[_Text, ...] = Field(min_length=1)
     scale: ColorScaleSpec | None = None
+    conversion: LinearConversion | None = None
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the readout without a `conversion` it does not declare."""
+        return _without_unset(handler(self), _ADDED_CURVE_FIELDS)
+
+    @model_validator(mode="after")
+    def _check_conversion(self) -> Self:
+        """Check that a readout of a conversion declares the unit it delivers.
+
+        Raises:
+            ValueError: naming the readout, for a conversion without a `unit`.
+        """
+        if self.conversion is not None and self.unit is None:
+            raise ValueError(
+                f"The readout '{self.id}' converts its values and declares no "
+                f"unit; a converted readout declares the unit its values are "
+                f"delivered in."
+            )
+        return self
+
+    def curve(self, target: str) -> PanelCurve:
+        """Get the curve of one of the targets in a run of its map panel.
+
+        Args:
+            target: one of `targets`.
+
+        Returns:
+            The curve of the target, of the label, the unit and the conversion
+            of the readout.
+        """
+        return PanelCurve(
+            id=target, label=self.label, unit=self.unit, conversion=self.conversion
+        )
+
+
+def _conversion_text(conversion: LinearConversion | None) -> str:
+    """Get the text of a conversion, which a problem names."""
+    if conversion is None:
+        return "none"
+    return (
+        f"{conversion.factor!r} * value + {conversion.offset!r} "
+        f"(of the unit {conversion.unit!r})"
+    )
 
 
 #: the placeholders of a template of the curves of a zone, see `MapPanel`
@@ -1560,8 +1837,12 @@ class MapPanel(BaseModel):
             in the zone, and a label which may contain `{readout}` and
             `{zone}`, the label of the readout and the id of the polygon; the
             unit of a template is the one it declares, else the unit of its
-            readout. Every filled curve of every zone is a selection of the
-            run of the panel, so a click shows what the run holds already.
+            readout, and a template which declares neither a unit nor a
+            conversion and fills in the target itself is the curve of the
+            readout, of its conversion (`MapReadout.conversion`), so the curves
+            of a zone of a converted readout are in its converted unit. Every
+            filled curve of every zone is a selection of the run of the panel,
+            so a click shows what the run holds already.
     """
 
     model_config = _CONFIG
@@ -1625,14 +1906,22 @@ class MapPanel(BaseModel):
             curves=(),
             simulation=self.simulation,
         )
-        units: dict[str, str | None] = {}
+        units: dict[str, tuple[str | None, LinearConversion | None]] = {}
         for curve in self._curves():
-            known = units.setdefault(curve.id, curve.unit)
-            if known != curve.unit:
+            delivered = (curve.unit, curve.conversion)
+            known = units.setdefault(curve.id, delivered)
+            if known[0] != curve.unit:
                 raise ValueError(
                     f"The map panel '{self.id}' reads '{curve.id}' in the units "
-                    f"{known!r} and {curve.unit!r}; a selection of its run is "
+                    f"{known[0]!r} and {curve.unit!r}; a selection of its run is "
                     f"delivered in one unit."
+                )
+            if known != delivered:
+                raise ValueError(
+                    f"The map panel '{self.id}' reads '{curve.id}' converted as "
+                    f"{_conversion_text(known[1])} and as "
+                    f"{_conversion_text(curve.conversion)}; a selection of its run "
+                    f"is delivered in one conversion."
                 )
         if len(units) > MAX_MAP_CURVES:
             raise ValueError(
@@ -1649,7 +1938,9 @@ class MapPanel(BaseModel):
         in their order, `{target}` of the id is the target of the readout in
         the zone, `{readout}` and `{zone}` of the label are the label of the
         readout and the id of the zone, and the unit is the one of the
-        template, else the one of the readout.
+        template, else the one of the readout; a template of neither a unit
+        nor a conversion whose id is the target itself takes the conversion of
+        the readout.
 
         Args:
             zone: the id of a polygon of the geometry.
@@ -1673,18 +1964,24 @@ class MapPanel(BaseModel):
                 label = template.label.replace(ZONE_READOUT, readout.label).replace(
                     ZONE_ID, zone
                 )
+                inherits = template.unit is None and template.conversion is None
                 curves[curve_id] = PanelCurve(
                     id=curve_id,
                     label=label,
                     unit=template.unit if template.unit is not None else readout.unit,
                     scale=template.scale,
+                    conversion=(
+                        readout.conversion
+                        if inherits and curve_id == target
+                        else template.conversion
+                    ),
                 )
         return tuple(curves.values())
 
     def _curves(self) -> list[PanelCurve]:
         """Get every curve of a run of the map: the readouts, then the zones."""
         curves = [
-            PanelCurve(id=target, label=readout.label, unit=readout.unit)
+            readout.curve(target)
             for readout in self.readouts
             for target in readout.targets
         ]

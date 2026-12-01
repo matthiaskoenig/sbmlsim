@@ -822,3 +822,20 @@ def test_a_map_and_a_panel_of_one_id_are_reported(tmp_path: Path, panel: Panel) 
     assert read.panels == {panel.id: panel}
     assert read.maps == {}
     assert [problem.panel_id for problem in read.problems] == [panel.id]
+
+
+def test_the_annotation_holds_formulas_states_and_conversions(tmp_path: Path) -> None:
+    """A change of a formula and of a state and a converted readout read back as written."""
+    from examples.panels.lobule_model import MODEL_PATH
+    from examples.panels.protocols import PROTOCOL_MAP, ZONES_PANEL
+
+    out = tmp_path / "lobule.xml"
+    write_panels(MODEL_PATH, out, [ZONES_PANEL, PROTOCOL_MAP])
+    read = read_panels(out)
+    assert read.problems == ()
+    assert read.panels == {ZONES_PANEL.id: ZONES_PANEL}
+    assert read.maps == {PROTOCOL_MAP.id: PROTOCOL_MAP}
+    text = out.read_text(encoding="utf-8")
+    assert 'formula="(1 - fraction)*[O2_z1] + fraction*O2_in"' in text
+    assert '<at knob="medium" value="1.0"/>' in text
+    assert '<conversion factor="-50.0" offset="100.0" unit="mmol/l"/>' in text

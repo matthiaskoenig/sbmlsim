@@ -33,7 +33,7 @@ import importlib.util
 import math
 import re
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1354,3 +1354,245 @@ def _at(
         ]
     )
     return _join(out.reshape(*shape[:-1], 1), units)
+
+
+#: a constant of a linear form (`LinearForm`): a number, or the tree of the
+#: arithmetic of numbers and knobs which a reader evaluates at the numbers of
+#: its knobs, `["knob", id]`, `["+", a, b]`, `["-", a, b]`, `["*", a, b]`,
+#: `["/", a, b]` and `["neg", a]`
+type FormConstant = float | list[Any]
+
+
+@dataclass(frozen=True)
+class LinearForm:
+    """A formula of a change which the engine core evaluates as written.
+
+    The value of the formula is `constant + factor_1 * x_1 + factor_2 * x_2 +
+    ...`, summed from the constant in the order of the terms, which is how a
+    form of the contract `simulation/1` of sbmlsim-core is evaluated from the
+    state of the model before a change (`forms` of a change). `linear_form`
+    gives it only for a formula whose operations are these, in this order, so
+    the engine computes the value of the formula to the bit, as sbmlsim
+    computes it where it folds the formula, see `linear_form`.
+
+    Attributes:
+        constant: the constant, see `FormConstant`.
+        terms: the selections and their factors, in the order of the formula.
+    """
+
+    constant: FormConstant
+    terms: tuple[tuple[str, FormConstant], ...]
+
+
+def linear_form(formula: str, knobs: Iterable[str], time: float) -> LinearForm:
+    """Get the linear form of a formula of a change, which the engine evaluates.
+
+    The formula is read from the parse tree of the math of PEtab, as
+    `compile_formula` reads it, and is a linear form when its operations are
+    the ones of a form in the order of a form: a sum of terms from the left,
+    `t_1 + t_2 - t_3 ...`, of which at most one is a constant, the first or
+    the second, and every other one is a selection of the model times a
+    constant (`c * x`, `x * c`, `x`, `-x`); a constant is a number, a knob,
+    `time`, which is the time of the change, and their sums, differences,
+    products, quotients and negations. A constant of numbers alone is
+    computed here, with the operations of the formula, and one of knobs stays
+    the tree a reader computes at the numbers of its knobs, with the same
+    operations. Every such operation is one of IEEE 754, so the form computes
+    the value the formula computes, to the bit; a constant first which the
+    formula does not have is 0, and `0 + t` is `t` but for `t = -0.0`, whose
+    sign it drops.
+
+    Args:
+        formula: the formula, with `[S]` the concentration of a species.
+        knobs: the ids of the knobs a formula may read.
+        time: the time of the change, the value of `time`.
+
+    Returns:
+        The form.
+
+    Raises:
+        ValueError: naming the formula and why, for a formula which is no math
+            of PEtab and for one which is no such form, e.g. a power, a
+            function, a product of two selections, a quotient of a selection
+            or a constant after the second term.
+    """
+    escaped, names = _escaped(formula)
+    try:
+        parse_math(escaped)
+        tree = _parse_tree(escaped)
+    except Exception as err:
+        raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
+    visitor = _FormCode(frozenset(knobs), time, names)
+    try:
+        part = visitor.visit(tree)
+    except _NoForm as err:
+        raise ValueError(
+            f"The formula '{formula}' is no linear form of the state which the "
+            f"engine evaluates as it is written: {err}"
+        ) from err
+    if part.terms is None:
+        return LinearForm(constant=part.value, terms=())
+    constant = 0.0 if part.constant is None else part.constant
+    return LinearForm(constant=constant, terms=tuple(part.terms))
+
+
+class _NoForm(Exception):
+    """A formula which is no linear form, see `linear_form`."""
+
+
+@dataclass(frozen=True)
+class _FormPart:
+    """A part of a formula as `_FormCode` reads it.
+
+    Attributes:
+        constant: the constant, `None` for a sum without one.
+        terms: the terms of a sum, `None` for a constant.
+        factored: whether the part is one term `c * x` of a factor of its own,
+            which a product may not multiply again.
+    """
+
+    constant: FormConstant | None
+    terms: list[tuple[str, FormConstant]] | None = None
+    factored: bool = False
+
+    @property
+    def value(self) -> FormConstant:
+        """The constant of a part which is a constant, `terms` `None`."""
+        if self.constant is None:
+            raise _NoForm("a sum is no constant")
+        return self.constant
+
+
+def _negated(constant: FormConstant) -> FormConstant:
+    """Get the negation of a constant."""
+    return -constant if isinstance(constant, float) else ["neg", constant]
+
+
+def _combined(operator: str, a: FormConstant, b: FormConstant) -> FormConstant:
+    """Get a constant of an operation of two, computed where both are numbers."""
+    if isinstance(a, float) and isinstance(b, float):
+        with np.errstate(all="ignore"):
+            x, y = np.float64(a), np.float64(b)
+            value = {"+": x + y, "-": x - y, "*": x * y, "/": x / y}[operator]
+        if not math.isfinite(value):
+            raise _NoForm(f"its constant {a!r} {operator} {b!r} is not finite")
+        return float(value)
+    return [operator, a, b]
+
+
+class _FormCode:
+    """Read the parse tree of a formula as a linear form, see `linear_form`."""
+
+    def __init__(self, knobs: frozenset[str], time: float, names: Mapping[str, str]):
+        """Create the reader of one formula."""
+        self.knobs = knobs
+        self.time = time
+        self.names = names
+
+    def visit(self, ctx: Any) -> _FormPart:
+        """Read a node of the tree."""
+        kind = type(ctx).__name__
+        if kind == "PetabExpressionContext":
+            return self.visit(ctx.getChild(0))
+        if kind == "ParenExprContext":
+            return self.visit(ctx.getChild(1))
+        if kind == "NumberContext":
+            return _FormPart(constant=float(ctx.getText()))
+        if kind == "VarContext":
+            return self._symbol(ctx.getText())
+        if kind == "UnaryExprContext":
+            operand = self.visit(ctx.getChild(1))
+            if ctx.getChild(0).getText() == "+":
+                return operand
+            if operand.terms is None:
+                return _FormPart(constant=_negated(operand.value))
+            if len(operand.terms) == 1 and operand.constant is None:
+                ((selection, factor),) = operand.terms
+                return _FormPart(None, [(selection, _negated(factor))], factored=True)
+            raise _NoForm(f"it negates the sum '{ctx.getText()}'")
+        if kind == "AddExprContext":
+            return self._sum(ctx)
+        if kind == "MultExprContext":
+            return self._product(ctx)
+        if ctx.getChildCount() == 1:
+            return self.visit(ctx.getChild(0))
+        raise _NoForm(f"'{ctx.getText()}' is no sum or product of a form")
+
+    def _symbol(self, name: str) -> _FormPart:
+        """Read an identifier: a knob, the time or a selection of the model."""
+        if name in self.knobs:
+            return _FormPart(constant=["knob", name])
+        if name == "time":
+            return _FormPart(constant=float(self.time))
+        return _FormPart(None, [(_selection(name, self.names), 1.0)])
+
+    def _spine(self, ctx: Any) -> list[Any]:
+        """Get the operands and operators of a chain which groups to the left."""
+        spine = [ctx]
+        kind = type(ctx).__name__
+        while type(spine[-1].getChild(0)).__name__ == kind:
+            spine.append(spine[-1].getChild(0))
+        items: list[Any] = [spine[-1].getChild(0)]
+        for node in reversed(spine):
+            items += [node.getChild(1).getText(), node.getChild(2)]
+        return items
+
+    def _sum(self, ctx: Any) -> _FormPart:
+        """Read `a + b - c ...`, from the left."""
+        items = self._spine(ctx)
+        acc = self.visit(items[0])
+        for operator, node in zip(items[1::2], items[2::2], strict=True):
+            if operator not in ("+", "-"):
+                raise _NoForm(f"'{operator}' is no operator of a sum")
+            part = self.visit(node)
+            if part.terms is None:
+                value = (
+                    part.value
+                    if operator == "+"
+                    else _negated(part.value)  # a - k is a + (-k)
+                )
+                if acc.terms is None:
+                    acc = _FormPart(constant=_combined(operator, acc.value, part.value))
+                elif acc.constant is None and len(acc.terms) == 1:
+                    # t + k is k + t, the constant first of a form
+                    acc = _FormPart(value, list(acc.terms))
+                else:
+                    raise _NoForm(
+                        f"it adds the constant '{node.getText()}' after its second term"
+                    )
+                continue
+            if part.constant is not None or len(part.terms) != 1:
+                raise _NoForm(f"it adds the sum '{node.getText()}' in parentheses")
+            ((selection, factor),) = part.terms
+            term = (selection, factor if operator == "+" else _negated(factor))
+            if acc.terms is None:
+                acc = _FormPart(acc.constant, [term])
+            else:
+                acc = _FormPart(acc.constant, [*acc.terms, term])
+        return acc
+
+    def _product(self, ctx: Any) -> _FormPart:
+        """Read `c * x`, `x * c` and products and quotients of constants, from the left."""
+        items = self._spine(ctx)
+        acc = self.visit(items[0])
+        for operator, node in zip(items[1::2], items[2::2], strict=True):
+            part = self.visit(node)
+            if acc.terms is None and part.terms is None:
+                acc = _FormPart(constant=_combined(operator, acc.value, part.value))
+                continue
+            if operator != "*":
+                raise _NoForm(f"it divides '{ctx.getText()}' by or into a selection")
+            constant, term = (acc, part) if acc.terms is None else (part, acc)
+            if (
+                constant.terms is not None
+                or term.constant is not None
+                or term.terms is None
+                or len(term.terms) != 1
+                or term.factored
+            ):
+                raise _NoForm(f"'{ctx.getText()}' is no constant times one selection")
+            ((selection, factor),) = term.terms
+            if factor != 1.0:
+                raise _NoForm(f"'{ctx.getText()}' multiplies a selection twice")
+            acc = _FormPart(None, [(selection, constant.value)], factored=True)
+        return acc
