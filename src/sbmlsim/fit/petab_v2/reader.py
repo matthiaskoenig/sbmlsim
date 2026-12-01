@@ -56,6 +56,7 @@ from sbmlsim.fit.options import (
 )
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.petab_v2.extension import (
+    EXTENSION_ID,
     SCIML_EXTENSION_ID,
     SbmlsimExtension,
     check_extensions,
@@ -1236,6 +1237,17 @@ class PetabReader:
                     data["value_sd"] = errors
                     data["value_sd_unit"] = value_unit
 
+            counts = info.get("counts")
+            if counts is not None:
+                # the count of every measurement, the weight of its row,
+                # see `PetabExporter._counts`
+                if len(counts) != len(measurements):
+                    raise ValueError(
+                        f"The observable '{key}' has {len(measurements)} "
+                        f"measurements and {len(counts)} counts in the "
+                        f"extension '{EXTENSION_ID}'."
+                    )
+                data["count"] = [float(n) for n in counts]
             datasets[dataset_id(key)] = DataSet.from_df(
                 pd.DataFrame(data), ureg=self.ureg
             )
@@ -1276,6 +1288,7 @@ class PetabReader:
                 yid_sd="value_sd" if "value_sd" in columns else None,
                 yid_gsd="value_gsd" if "value_gsd" in columns else None,
                 dataset=dataset_id(key),
+                count="count" if "count" in columns else None,
             )
             observable = FitData(
                 experiment,
@@ -1287,7 +1300,9 @@ class PetabReader:
                 experiment,
                 reference=reference,
                 observable=observable,
-                weight=info.get("weight_mapping", 1.0),
+                # a mapping weighted by the counts of its rows has no weight
+                # of its own, its counts are its weights
+                weight=None if "count" in columns else info.get("weight_mapping", 1.0),
                 noise=self.noise_model(key),
                 observable_model=observable_model,
             )

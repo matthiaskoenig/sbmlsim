@@ -46,7 +46,12 @@ ProblemRole = Literal["fit", "training", "validation"]
 #: the roles of `ProblemRole`
 PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 
-#: version of the extension, raised when the block changes. 0.6.0 names the
+#: version of the extension, raised when the block changes. 0.7.0 carries the
+#: setting `count_weighting` in `settings`, which the settings of an earlier
+#: version are read without, i.e. with the smallest count of a mapping as its
+#: weight (`FitSettings.from_dict`), and the count of every measurement of a
+#: fit mapping weighted by the counts of its rows, `counts` of its
+#: observable. 0.6.0 names the
 #: fit mappings an export left out, `skipped`, and the role of the problem in
 #: its fit, `role`. 0.5.0 carries the
 #: correlation of the priors, `prior_correlation`. 0.4.0 carries the
@@ -54,7 +59,7 @@ PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 #: do not have it and are read with `after`, the comparison they were written
 #: for (`FitSettings.from_dict`). 0.3.0 holds the `Simulation` of an
 #: experiment, the versions before its timecourses
-EXTENSION_VERSION = "0.6.0"
+EXTENSION_VERSION = "0.7.0"
 
 
 class SbmlsimExtension(ExtensionConfig):
@@ -87,7 +92,9 @@ class SbmlsimExtension(ExtensionConfig):
             mapping (an observable measured in several experiments is one
             observable of several fit mappings): the observable, its kind, the
             weight of the curve, the units of the data, the experiment and the
-            task it belongs to and the metadata of the curve.
+            task it belongs to, the metadata of the curve and, for a mapping
+            weighted by the counts of its rows, the count of every
+            measurement (`counts`).
         experiments: the `Simulation` behind every PEtab experiment as its
             dictionary (`simulation`), i.e. the changes with their units and
             the output, and the fit mapping collection it belongs to. A

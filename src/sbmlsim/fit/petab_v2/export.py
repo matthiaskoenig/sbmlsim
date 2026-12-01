@@ -1317,6 +1317,7 @@ class PetabExporter:
                 "error_type": problem.y_errors_type[k],
                 "weight_curve": float(problem.weights_curves[k]),
                 "weight_mapping": self._weight_mapping(k),
+                **self._counts(k),
                 "model": self.model_ids[id(model)],
             }
 
@@ -1382,6 +1383,25 @@ class PetabExporter:
         petab_problem.config.extensions[EXTENSION_ID] = extension
         if self.sciml is not None:
             petab_problem.config.extensions[SCIML_EXTENSION_ID] = self.sciml.config()
+
+    def _counts(self, k: int) -> dict[str, list[float]]:
+        """Get the counts of the rows of a fit mapping weighted by them.
+
+        A mapping whose count differs per row is weighted with the count of
+        every row (`sbmlsim.fit.options.CountWeightingType.ROW`), which PEtab
+        has no column for: the extension carries the count of every
+        measurement of the mapping in the order of its measurements, which
+        the reader gives the data of the mapping again (`PetabReader.datasets`).
+
+        Args:
+            k: index of the fit mapping.
+
+        Returns:
+            `{"counts": [...]}` for a mapping weighted by the counts of its
+            rows, else nothing.
+        """
+        counts = self.problem.weights_counts[k]
+        return {} if counts is None else {"counts": [float(n) for n in counts]}
 
     def _weight_mapping(self, k: int) -> float:
         """Get the weight the user gave a fit mapping.

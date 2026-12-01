@@ -508,7 +508,7 @@ def _twin(problem: OptimizationProblem, pset: ParameterSet) -> tuple[Any, np.nda
             measurement which is not positive under a logarithmic noise.
     """
     from sbmlsim.fit.core_problem import build
-    from sbmlsim.simulator.plans import jsonable
+    from sbmlsim.fit.problem_contract import document_settings
 
     pset = problem.bind_parameter_set(pset)
     x = np.asarray(
@@ -532,7 +532,7 @@ def _twin(problem: OptimizationProblem, pset: ParameterSet) -> tuple[Any, np.nda
     )
     # the document of the problem, of which the twin changes a copy
     document = copy.deepcopy(problem.document)
-    document["settings"] = jsonable(settings.to_dict())
+    document["settings"] = document_settings(settings)
     for mapping in document["mappings"]:
         for parameter in mapping["noise"]["parameters"]:
             if parameter["id"] in noise:

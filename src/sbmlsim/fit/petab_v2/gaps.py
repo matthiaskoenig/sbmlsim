@@ -147,13 +147,16 @@ GAPS: tuple[Gap, ...] = (
         id="weights",
         kind=GapKind.LOSSY,
         sbmlsim="a weight per curve and a weight per point, `ERROR_WEIGHTING` "
-        "weights a point with `|y/sd|`, i.e. the inverse coefficient of variation",
+        "weights a point with `|y/sd|`, i.e. the inverse coefficient of "
+        "variation, and a count which differs per row weights a point with the "
+        "count of its row (`count_weighting`)",
         petab="`noiseParameters` per measurement, i.e. the standard deviation",
         detail="the standard deviation of the data is written as the noise "
         "parameter, which is the closest PEtab has. The weights of `sbmlsim` are "
         "not a standard deviation, so the objective of a tool which reads the "
         "problem differs from the objective of the fit; the weights themselves "
-        "are in the extension",
+        "are in the extension, the count of every measurement of a mapping "
+        "weighted by the counts of its rows included",
     ),
     Gap(
         id="residual-baseline",

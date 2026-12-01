@@ -974,30 +974,43 @@ class FitMapping:
             )
         return float(self.reference.count)
 
+    @property
+    def count_differs(self) -> bool:
+        """Whether the weight of the mapping is a count which differs per row.
+
+        A mapping without a `weight` whose count column has different counts
+        in its rows: its weight under `WeightingCurvesType.MAPPING` is the
+        count of every row or the smallest count, as
+        `sbmlsim.fit.options.CountWeightingType` says.
+        """
+        return self._weight is None and len(self.reference.distinct_counts) > 1
+
     def count_weight_warning(self) -> str | None:
         """Get the warning of a weight which is the smallest of different counts.
 
         A mapping without a `weight` has the count of its reference data as
         its weight; a count column whose rows differ gives it the smallest of
-        them, while the count of every row stays the count of its point in
-        the report and the document of the problem. The weight is used only
-        with `use_mapping_weights` of its collection and the curve weighting
-        `WeightingCurvesType.MAPPING`, where the problem asks for this warning,
-        so a mapping with a `weight` or a fit whose weighting does not read
-        the count is not warned of.
+        them under `CountWeightingType.SMALLEST`, while the count of every row
+        stays the count of its point in the report and the document of the
+        problem. The weight is used only with `use_mapping_weights` of its
+        collection and the curve weighting `WeightingCurvesType.MAPPING`,
+        where the problem asks for this warning, so a mapping with a `weight`,
+        a fit whose weighting does not read the count and a fit which weights
+        every row with its count (`CountWeightingType.ROW`, the default) are
+        not warned of.
 
         Returns:
             The warning, `None` for a mapping with a `weight` or a count which
             is the same in every row.
         """
-        counts = self.reference.distinct_counts
-        if self._weight is not None or len(counts) <= 1:
+        if not self.count_differs:
             return None
         return (
             f"The count '{self.reference.count_source}' of the reference data of "
-            f"{self} is not unique, {list(counts)}: the weight of the mapping is "
-            f"its smallest count, {self.reference.count}. Give the mapping a "
-            f"'weight' to choose it."
+            f"{self} is not unique, {list(self.reference.distinct_counts)}: the "
+            f"weight of the mapping is its smallest count, {self.reference.count} "
+            f"(count_weighting='smallest'). Weight every row with its count "
+            f"(count_weighting='row') or give the mapping a 'weight' to choose it."
         )
 
     def __str__(self) -> str:

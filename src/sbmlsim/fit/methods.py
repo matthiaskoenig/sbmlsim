@@ -34,6 +34,7 @@ from sbmlsim.fit.optimization import (
 from sbmlsim.fit.options import (
     RUN_IN_PYTHON,
     RUN_MIXED,
+    CountWeightingType,
     DataAtChangeType,
     FitSettings,
     LossFunctionType,
@@ -583,14 +584,74 @@ def _parameters(problem: OptimizationProblem, context: ReportContext) -> Section
 def _objective(problem: OptimizationProblem, settings: FitSettings) -> Section:
     """Write the objective function, see `ObjectiveType`."""
     if settings.objective is ObjectiveType.LEAST_SQUARES:
-        blocks = _weighted_least_squares(settings)
+        blocks = _weighted_least_squares(settings, _count_weighting(problem, settings))
     else:
         blocks = _likelihood(problem, settings)
     return _section("Objective function", "methods:objective", blocks)
 
 
-def _weighted_least_squares(settings: FitSettings) -> list[Block]:
-    """Write the weighted least squares with its residuals, weights and loss."""
+def _count_weighting(
+    problem: OptimizationProblem, settings: FitSettings
+) -> Block | None:
+    """Write how the fit mappings whose count differs per row are weighted.
+
+    The weight of a fit mapping under the weighting of the curves `MAPPING` is
+    by default its number of subjects, which a count column gives per row,
+    see `CountWeightingType`.
+
+    Returns:
+        The paragraph, `None` for a fit without such a mapping in its training
+        data.
+    """
+    if WeightingCurvesType.MAPPING not in settings.weighting_curves:
+        return None
+    training = set(problem.training_indices)
+    n = sum(
+        1
+        for k, differs in enumerate(problem.counts_differ)
+        if differs and k in training
+    )
+    if not n:
+        return None
+    mappings = (
+        f"{_count(n, 'fit mapping')} of the training data "
+        f"{'has' if n == 1 else 'have'} a different number of subjects in the "
+        f"rows of {'its' if n == 1 else 'their'} data. "
+    )
+    if settings.count_weighting is CountWeightingType.ROW:
+        return p(
+            mappings,
+            "Every data point of such a mapping is weighted with the number of "
+            "subjects of its own row, ",
+            Math("n_{i,k}", "n_(i,k)"),
+            ", in place of ",
+            Math("n_k", "n_k"),
+            ": a data point which is the mean of ",
+            Math("n", "n"),
+            " subjects has the variance ",
+            Math(r"\sigma^2 / n", "sigma^2 / n"),
+            ", whose inverse is proportional to ",
+            Math("n", "n"),
+            ".",
+        )
+    return p(
+        mappings,
+        "Such a mapping is weighted with the smallest number of subjects of its rows, ",
+        Math(r"n_k = \min_i n_{i,k}", "n_k = min_i n_(i,k)"),
+        ".",
+    )
+
+
+def _weighted_least_squares(
+    settings: FitSettings, counts: Block | None = None
+) -> list[Block]:
+    """Write the weighted least squares with its residuals, weights and loss.
+
+    Args:
+        settings: the settings of the fit.
+        counts: the paragraph of the fit mappings whose count differs per row,
+            after the weight of a curve, see `_count_weighting`.
+    """
     residual_equation, residual_text = _text(
         RESIDUAL_TEXT, settings.residual, "residual"
     )
@@ -628,6 +689,8 @@ def _weighted_least_squares(settings: FitSettings) -> list[Block]:
         residual_equation,
         p("The weight of curve ", Math("k", "k"), " is ", *curve_text, "."),
     ]
+    if counts is not None:
+        blocks.append(counts)
     points: list[Part] = list(point_text)
     if (
         settings.residual in BASELINE_RESIDUALS

@@ -1,4 +1,4 @@
-"""The warning of a count which is not unique (sbmlsim 0.59.8).
+"""The weight of a count which differs per row (sbmlsim 0.60.0) and its warning (0.59.8).
 
 A count column whose rows differ, e.g. the number of subjects of every point of
 a flow rate, is the count of every point in the report and the document of the
@@ -9,6 +9,11 @@ mapping, and the only way to silence it was a fixed count, which dropped the
 count of every row. It warns now where the smallest count is the weight of a
 mapping: `use_mapping_weights` of its collection, the curve weighting `MAPPING`
 and no `weight` of the mapping. The results are the ones of sbmlsim 0.59.7.
+
+Since 0.60.0 such a mapping weights every data point with the count of its
+row (`CountWeightingType.ROW`, the default) and the smallest count as the
+weight of the curve is the setting `count_weighting="smallest"`, which the
+stored settings of a fit without the setting are read with.
 """
 
 import logging
@@ -17,13 +22,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit.methods import ReportContext, methods_section
 from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.options import FitSettings, ParameterScaleType, WeightingCurvesType
+from sbmlsim.fit.options import (
+    CountWeightingType,
+    FitSettings,
+    ParameterScaleType,
+    WeightingCurvesType,
+    WeightingPointsType,
+)
+from sbmlsim.fit.petab_v2 import from_petab, to_petab
 from sbmlsim.model import AbstractModel
+from sbmlsim.report.document import Document
+from sbmlsim.report.render import HTMLRenderer
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
 from tests.engines import require_core_fit
@@ -42,6 +58,9 @@ TIMES = np.array([0.0, 1.0, 2.0, 4.0])
 #: the number of subjects of every point, which differs per row
 COUNTS = [6, 8, 8, 10]
 
+#: the file of the model in the base path of a problem which is exported
+MODEL_FILE = "decay.xml"
+
 #: what the warning says
 NOT_UNIQUE = "is not unique"
 
@@ -50,20 +69,25 @@ class CountExperiment(SimulationExperiment):
     """The decay with a count per row; `WEIGHT` is the weight of the mapping."""
 
     WEIGHT: float | None = None
+    #: the count of every row
+    ROW_COUNTS: tuple[float, ...] = tuple(COUNTS)
 
     def datasets(self) -> dict[str, DataSet]:
+        # data a little off the model, so that every point has a residual
         data = {
             "time": TIMES,
             "time_unit": "s",
-            "A": 10.0 * np.exp(-0.2 * TIMES),
+            "A": 10.0 * np.exp(-0.2 * TIMES) * np.array([1.0, 1.05, 0.9, 1.1]),
             "A_sd": 0.5 * np.ones_like(TIMES),
             "A_unit": "dimensionless",
-            "count": COUNTS,
+            "count": list(self.ROW_COUNTS),
         }
         return {"d": DataSet.from_df(pd.DataFrame(data), ureg=self.ureg)}
 
     def models(self) -> dict[str, AbstractModel | Path]:
-        return {"m": AbstractModel(source=sbml(DECAY))}
+        # a file in the base path, which a PEtab export writes, else the SBML
+        path = Path(self.base_path or ".") / MODEL_FILE
+        return {"m": AbstractModel(source=path if path.exists() else sbml(DECAY))}
 
     def simulations(self) -> dict[str, Simulation]:
         return {"s": Simulation(end=4)}
@@ -90,14 +114,33 @@ class WeightedCountExperiment(CountExperiment):
     WEIGHT = 2.0
 
 
+class ConstantCountExperiment(CountExperiment):
+    """The decay with the same count in every row."""
+
+    ROW_COUNTS = (8, 8, 8, 8)
+
+
+class MissingCountExperiment(CountExperiment):
+    """The decay whose count column has no count in a row."""
+
+    ROW_COUNTS = (6, 8, float("nan"), 10)
+
+
 def _problem(
     experiment: type[CountExperiment],
     use_mapping_weights: bool,
     weighting: tuple[WeightingCurvesType, ...],
+    count_weighting: CountWeightingType = CountWeightingType.ROW,
+    weighting_points: WeightingPointsType = WeightingPointsType.NO_WEIGHTING,
+    base_path: Path | None = None,
 ) -> OptimizationProblem:
-    """Get the initialized problem of the decay."""
+    """Get the initialized problem of the decay, its model a file in `base_path`."""
     require_core_fit()
+    if base_path is not None:
+        (base_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
     problem = OptimizationProblem(
+        base_path=base_path,
+        data_path=base_path,
         opid="count",
         mapping_collections=[
             FitMappingCollection(
@@ -118,7 +161,10 @@ def _problem(
     )
     problem.initialize(
         FitSettings(
-            parameter_scale=ParameterScaleType.LINEAR, weighting_curves=weighting
+            parameter_scale=ParameterScaleType.LINEAR,
+            weighting_curves=weighting,
+            weighting_points=weighting_points,
+            count_weighting=count_weighting,
         )
     )
     return problem
@@ -161,8 +207,14 @@ def test_the_smallest_count_as_the_weight_of_a_mapping_is_warned_of(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     with caplog.at_level(logging.WARNING):
-        problem = _problem(CountExperiment, True, (WeightingCurvesType.MAPPING,))
+        problem = _problem(
+            CountExperiment,
+            True,
+            (WeightingCurvesType.MAPPING,),
+            count_weighting=CountWeightingType.SMALLEST,
+        )
     (warning,) = _warned(caplog)
+    assert "count_weighting='row'" in warning
     assert "[6, 8, 10]" in warning
     assert "its smallest count, 6" in warning
     assert "'weight'" in warning
@@ -172,3 +224,214 @@ def test_the_smallest_count_as_the_weight_of_a_mapping_is_warned_of(
     counts = problem.y_counts[0]
     assert counts is not None
     assert counts.tolist() == COUNTS
+
+
+@pytest.mark.parametrize(
+    "weighting_points",
+    [WeightingPointsType.NO_WEIGHTING, WeightingPointsType.ERROR_WEIGHTING],
+)
+@pytest.mark.parametrize(
+    ("weighting", "curve"),
+    [
+        ((WeightingCurvesType.MAPPING,), 1.0),
+        ((WeightingCurvesType.MAPPING, WeightingCurvesType.POINTS), 1.0 / 4),
+    ],
+)
+def test_every_row_is_weighted_with_its_count(
+    caplog: pytest.LogCaptureFixture,
+    weighting: tuple[WeightingCurvesType, ...],
+    curve: float,
+    weighting_points: WeightingPointsType,
+) -> None:
+    """The default: the weight of a point is the count of its row."""
+    with caplog.at_level(logging.WARNING):
+        problem = _problem(
+            CountExperiment, True, weighting, weighting_points=weighting_points
+        )
+    assert _warned(caplog) == []
+    assert problem.count_weighted_mappings == [0]
+    # the count moves from the curve to the points
+    assert problem.weights_curves == [curve]
+    counts = problem.weights_counts[0]
+    assert counts is not None
+    assert counts.tolist() == COUNTS
+    points = problem.weights_points[0]
+    np.testing.assert_array_equal(problem.weights[0], curve * points * counts)
+    # the document carries the weight of every point with its count
+    (mapping,) = problem.document["mappings"]
+    assert mapping["weights"]["curve"] == curve
+    assert mapping["weights"]["points"] == (points * counts).tolist()
+    assert "count_weighting" not in problem.document["settings"]
+    # the cost is the one of the weights of the rows: 0.5 * sum(w r^2)
+    x = np.array([0.3])
+    (evaluation,) = problem.core.evaluate(x)
+    predictions = np.asarray(evaluation["predictions"], dtype=float)
+    residuals = predictions - problem.y_references[0]
+    expected = 0.5 * float(np.sum(problem.weights[0] * residuals**2))
+    assert problem.cost_least_square(x) == pytest.approx(expected, rel=1e-12)
+
+
+def test_the_weights_of_the_rows_change_the_cost_of_the_smallest_count() -> None:
+    """The rows of more subjects than the smallest count weigh more."""
+    weighting = (WeightingCurvesType.MAPPING,)
+    row = _problem(CountExperiment, True, weighting)
+    smallest = _problem(
+        CountExperiment, True, weighting, count_weighting=CountWeightingType.SMALLEST
+    )
+    x = np.array([0.3])
+    (rows,) = row.core.evaluate(x)
+    (curve,) = smallest.core.evaluate(x)
+    np.testing.assert_allclose(
+        np.asarray(rows["weighted"]) ** 2,
+        np.asarray(curve["weighted"]) ** 2 * np.array(COUNTS) / min(COUNTS),
+        rtol=1e-12,
+    )
+    assert row.cost_least_square(x) > smallest.cost_least_square(x)
+
+
+@pytest.mark.parametrize(
+    "weighting",
+    [
+        (WeightingCurvesType.MAPPING,),
+        (WeightingCurvesType.MAPPING, WeightingCurvesType.POINTS),
+    ],
+)
+def test_a_count_of_every_row_is_bitwise_the_weight_of_the_curve(
+    weighting: tuple[WeightingCurvesType, ...],
+) -> None:
+    """A count which is the same in every row is the weight of the curve, as before."""
+    row = _problem(
+        ConstantCountExperiment,
+        True,
+        weighting,
+        weighting_points=WeightingPointsType.ERROR_WEIGHTING,
+    )
+    smallest = _problem(
+        ConstantCountExperiment,
+        True,
+        weighting,
+        count_weighting=CountWeightingType.SMALLEST,
+        weighting_points=WeightingPointsType.ERROR_WEIGHTING,
+    )
+    assert row.count_weighted_mappings == []
+    assert row.weights_counts == [None]
+    assert row.weights_curves == smallest.weights_curves
+    assert row.weights_curves[0] == 8.0 / (
+        4 if WeightingCurvesType.POINTS in weighting else 1
+    )
+    assert row.weights[0].tobytes() == smallest.weights[0].tobytes()
+    assert row.document["mappings"] == smallest.document["mappings"]
+    x = np.array([0.3])
+    rows = np.asarray(row.residuals(x))
+    curve = np.asarray(smallest.residuals(x))
+    assert rows.tobytes() == curve.tobytes()
+
+
+def test_a_row_without_a_count_is_refused() -> None:
+    with pytest.raises(ValueError, match=r"data points \[2\] have the counts \[nan\]"):
+        _problem(MissingCountExperiment, True, (WeightingCurvesType.MAPPING,))
+    # the smallest count of the rows which have one, as before
+    problem = _problem(
+        MissingCountExperiment,
+        True,
+        (WeightingCurvesType.MAPPING,),
+        count_weighting=CountWeightingType.SMALLEST,
+    )
+    assert problem.weights_curves == [6.0]
+
+
+def test_the_count_weighting_of_stored_settings() -> None:
+    """Settings without the setting are the ones of a fit of 0.59, the smallest count."""
+    settings = FitSettings()
+    assert settings.count_weighting is CountWeightingType.ROW
+    stored = settings.to_dict()
+    assert stored["count_weighting"] == "row"
+    assert FitSettings.from_dict(stored) == settings
+    del stored["count_weighting"]
+    assert FitSettings.from_dict(stored).count_weighting is CountWeightingType.SMALLEST
+    assert FitSettings(count_weighting="smallest").count_weighting is (  # ty: ignore[invalid-argument-type]
+        CountWeightingType.SMALLEST
+    )
+    with pytest.raises(ValueError, match="'count_weighting' is one of"):
+        FitSettings(count_weighting="largest")  # ty: ignore[invalid-argument-type]
+
+
+@pytest.mark.parametrize(
+    "weighting",
+    [
+        (WeightingCurvesType.MAPPING,),
+        (WeightingCurvesType.MAPPING, WeightingCurvesType.POINTS),
+    ],
+)
+def test_the_petab_round_trip_keeps_the_counts_of_the_rows(
+    tmp_path: Path, weighting: tuple[WeightingCurvesType, ...]
+) -> None:
+    """The extension carries the count of every measurement, the read problem weights them."""
+    problem = _problem(CountExperiment, True, weighting, base_path=tmp_path)
+    yaml_file = to_petab(
+        problem, tmp_path / "petab", settings=problem.settings_initialized
+    )
+    config = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+    (observable,) = config["extensions"]["sbmlsim"]["observables"].values()
+    assert observable["counts"] == [float(n) for n in COUNTS]
+    read, settings = from_petab(yaml_file, opid="read")
+    assert settings == problem.settings_initialized
+    read.initialize(settings)
+    assert read.count_weighted_mappings == [0]
+    assert read.weights_curves == problem.weights_curves
+    np.testing.assert_array_equal(read.weights[0], problem.weights[0])
+    x = np.array([0.3])
+    assert read.cost_least_square(x) == pytest.approx(
+        problem.cost_least_square(x), rel=1e-9
+    )
+
+
+def test_the_petab_export_of_a_count_of_every_row_has_no_counts(tmp_path: Path) -> None:
+    problem = _problem(
+        ConstantCountExperiment,
+        True,
+        (WeightingCurvesType.MAPPING,),
+        base_path=tmp_path,
+    )
+    yaml_file = to_petab(
+        problem, tmp_path / "petab", settings=problem.settings_initialized
+    )
+    config = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+    (observable,) = config["extensions"]["sbmlsim"]["observables"].values()
+    assert "counts" not in observable
+    assert observable["weight_mapping"] == 8.0
+
+
+@pytest.mark.parametrize(
+    ("count_weighting", "text"),
+    [
+        (CountWeightingType.ROW, "with the number of subjects of its own row"),
+        (CountWeightingType.SMALLEST, "with the smallest number of subjects"),
+    ],
+)
+def test_the_methods_name_the_weight_of_the_counts_of_the_rows(
+    count_weighting: CountWeightingType, text: str
+) -> None:
+    problem = _problem(
+        CountExperiment,
+        True,
+        (WeightingCurvesType.MAPPING,),
+        count_weighting=count_weighting,
+    )
+    html = _methods(problem)
+    assert "1 fit mapping of the training data has a different number" in html
+    assert text in html
+    constant = _problem(ConstantCountExperiment, True, (WeightingCurvesType.MAPPING,))
+    assert "different number of subjects" not in _methods(constant)
+
+
+def _methods(problem: OptimizationProblem) -> str:
+    section = methods_section(
+        problem=problem,
+        settings=problem.settings_initialized,
+        result=None,
+        identifiability=None,
+        fisher=None,
+        context=ReportContext(),
+    )
+    return HTMLRenderer().render(Document("t", (section,)))

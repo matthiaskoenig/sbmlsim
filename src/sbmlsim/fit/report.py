@@ -2933,15 +2933,25 @@ class FitReport:
     # tables
     # --------------------------------------------------------------------
     def _cost_df(self, pset: ParameterSet) -> pd.DataFrame:
-        """Calculate the cost of every mapping for a parameter set."""
+        """Calculate the cost of every mapping for a parameter set.
+
+        The weight of the curve of a mapping weighted by the counts of its
+        rows (`OptimizationProblem.weights_counts`) is its curve weight times
+        the mean count of its rows, the weight of its curve with one count.
+        """
         res_data = self.residual_data(pset)
+        # the mean count of a mapping weighted by the counts of its rows
+        means = [
+            1.0 if counts is None else float(np.asarray(counts, dtype=float).mean())
+            for counts in self.problem.weights_counts
+        ]
         data = [
             {
                 "id": f"{self.problem.experiment_keys[k]}_{self.problem.mapping_keys[k]}",
                 "experiment": self.problem.experiment_keys[k],
                 "mapping": self.problem.mapping_keys[k],
                 "cost": res_data["cost"][k],
-                "weight_curve": res_data["weights_curve"][k],
+                "weight_curve": res_data["weights_curve"][k] * means[k],
             }
             for k, _ in enumerate(self.problem.mapping_keys)
         ]
