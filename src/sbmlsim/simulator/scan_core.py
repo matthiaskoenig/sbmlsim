@@ -7,7 +7,7 @@ observables as `Observable.to_dict()`, `keep`, the grid `time`, `on_error`,
 the block `points`, the settings of the requests `simulation/1` and the
 selections of the model, as JSON types), `run_core` runs it on the threads of
 the engine in this process and `sbmlsim.result.from_core.scan_result` wraps
-its answer `scanresult/1` into the `ScanResult` every engine gives. The
+its answer `scanresult/1` into the `ScanResult` of the run. The
 planner compiles the plans, applies the values of the dimensions, folds the
 formulas at the changes, simulates the points in batches of the engine,
 evaluates the `Formula` and `PK` observables and interpolates onto the grid;
@@ -19,7 +19,7 @@ python path of the engine core which the planner replaced, see
 
 The changes of a model (`AbstractModel.changes`) are the defaults of the
 pre-initialization of every simulation of the scan, as `Simulator.compile`
-applies them for every engine: the request carries the changes of the model
+applies them to a plan: the request carries the changes of the model
 of the run (`changes`), and the planner applies them. A scan with a
 dimension of models hands the planner the loaded model of every key of
 `Dimension.models` and the settings and changes of every model

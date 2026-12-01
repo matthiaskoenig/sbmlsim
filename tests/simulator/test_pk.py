@@ -103,10 +103,8 @@ def test_no_dose_and_a_fixed_dose(plans: dict[str, Plan]) -> None:
     assert times.tolist() == [0.0] and amounts.tolist() == [7.0]
 
 
-def test_a_zero_value_is_a_dose_only_for_the_probe(plans: dict[str, Plan]) -> None:
+def test_a_zero_value_is_a_dose_of_the_probe(plans: dict[str, Plan]) -> None:
     times, amounts = doses_of(plans["zero"], DOSE)
-    assert times.tolist() == [24.0] and amounts.tolist() == [100.0]
-    times, amounts = doses_of(plans["zero"], DOSE, zeros=True)
     assert times.tolist() == [0.0, 24.0] and amounts.tolist() == [0.0, 100.0]
 
 

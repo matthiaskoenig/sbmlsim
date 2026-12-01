@@ -50,25 +50,21 @@ class DoseSpec:
     unit: str
 
 
-def doses_of(
-    plan: Plan, dose: DoseSpec, *, zeros: bool = False
-) -> tuple[np.ndarray, np.ndarray]:
-    """Get the times and the amounts of the doses of the plan of a point.
+def doses_of(plan: Plan, dose: DoseSpec) -> tuple[np.ndarray, np.ndarray]:
+    """Get the times and the amounts of the doses of the plan of a probe.
 
-    A fixed dose is one dose at the start. The doses of a target are the
-    positive values the plan assigns to it: a value before the initialization
-    at the start and the values of its changes at their times, where a change
-    at the start replaces the value before the initialization; the values of a
-    presimulation are no doses. The times are the times of the result, i.e.
-    shifted by the `time_shift` of the plan.
+    A fixed dose is one dose at the start. The doses of a target are the values
+    the plan assigns to it, a value which is not positive, e.g. the zero dose of
+    a control, included, so every time the plan assigns the target is a dose
+    time, which the probe of `compile_pk` counts: a value before the
+    initialization at the start and the values of its changes at their times,
+    where a change at the start replaces the value before the initialization;
+    the values of a presimulation are no doses. The times are the times of the
+    result, i.e. shifted by the `time_shift` of the plan.
 
     Args:
         plan: the plan of a point, with its values.
         dose: where the doses come from.
-        zeros: whether a value which is not positive, e.g. the zero dose of
-            a control, is a dose as well, so every time the plan assigns the
-            target is a dose time; the probe of `compile_pk` counts them, the
-            analysis of a point does not.
 
     Returns:
         The times and the amounts, sorted by time.
@@ -94,7 +90,7 @@ def doses_of(
                 f"simulation; a PK observable reads the dose as a number."
             )
         found[time] = assignment.value
-    doses = sorted((time, value) for time, value in found.items() if zeros or value > 0)
+    doses = sorted(found.items())
     times = np.array([time for time, _ in doses], dtype=float) + plan.time_shift
     amounts = np.array([value for _, value in doses], dtype=float)
     return times, amounts
@@ -230,9 +226,7 @@ def compile_pk(
                 f"time span, [{plan.start}, {plan.end}]."
             )
         times, amounts = (
-            (np.empty(0), np.empty(0))
-            if dose is None
-            else doses_of(plan, dose, zeros=True)
+            (np.empty(0), np.empty(0)) if dose is None else doses_of(plan, dose)
         )
         # a zero value of the target is the dose of another point: the probe
         # doses it, so the parameters of that dose are found

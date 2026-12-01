@@ -36,7 +36,8 @@ ZERO: float = 1e-8
 def _loaded(model: ModelLike) -> SBMLModel:
     """Get a loaded model, which the references read the SBML and the units of.
 
-    A loaded model is used as it is; a description or a source is loaded (`sbmlsim.model.model_sbml.load_model`).
+    A loaded model is used as it is; a description or a source is loaded
+    (`sbmlsim.model.model_sbml.load_model`).
     """
     if isinstance(model, SBMLModel):
         return model
@@ -44,7 +45,7 @@ def _loaded(model: ModelLike) -> SBMLModel:
 
 
 def _engine_model(model: SBMLModel) -> Any:
-    """Get the model of the engine core of a loaded model, the `LoadedModel` of the bindings."""
+    """Get the `LoadedModel` of the bindings of a loaded model."""
     return model.loaded
 
 
@@ -66,8 +67,9 @@ def references(
     keeps no value of the pre-initialization, which e.g. the start values of
     a fit would read (#315).
 
-    The values are computed by the engine core whatever the engine of the
-    model, so the draws of a design are the same for every engine.
+    The values are computed by the engine core from the SBML of the model, so
+    the draws of a design are the same for a simulator of another engine
+    which builds on the stable API, e.g. sbmlsim-compare.
 
     Args:
         model: the model, loaded or a source.

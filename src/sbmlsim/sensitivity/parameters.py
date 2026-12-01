@@ -122,14 +122,15 @@ def parameters_from_sbml(
 ) -> list[SensitivityParameter]:
     """Get the parameters of a model which an analysis varies, as sbmlsim 0.8 did.
 
-    The constant parameters, the constant compartments and the constant or
-    boundary species, in the order of the model, with their values after the
-    initialization (the concentration of a species with only substance units),
-    which the engine core computes, as it computes the references of a design
-    (`sbmlsim.simulation.sampling.references`), so a value an initial
-    assignment computes, e.g. a volume, is the one of a simulation. A parameter whose value is not a number (`exclude_na`) or is close to zero
-    (`exclude_zero`), and every id of `exclude_ids`, is left out; so is every
-    derived parameter, compartment and species (`exclude_derived`).
+    The constant parameters, the constant compartments and the constant or boundary
+    species, in the order of the model, with their values after the initialization (the
+    concentration of a species with only substance units), which the engine core
+    computes, as it computes the references of a design
+    (`sbmlsim.simulation.sampling.references`), so a value an initial assignment
+    computes, e.g. a volume, is the one of a simulation. A parameter whose value is not
+    a number (`exclude_na`) or is close to zero (`exclude_zero`), and every id of
+    `exclude_ids`, is left out; so is every derived parameter, compartment and species
+    (`exclude_derived`).
 
     Args:
         sbml_path: the SBML model.
@@ -151,7 +152,7 @@ def parameters_from_sbml(
     parameters: list[SensitivityParameter] = []
 
     def selection(sbase: libsbml.SBase) -> str:
-        """Get the selection of the value of a parameter, a concentration of a species."""
+        """Get the selection of a parameter, the concentration of a species."""
         uid = sbase.getId()
         if isinstance(sbase, libsbml.Species) and sbase.getHasOnlySubstanceUnits():
             return f"[{uid}]"

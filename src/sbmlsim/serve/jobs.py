@@ -14,17 +14,16 @@ which failed, a `message` which names neither a path nor an exception. The
 record is the answer of the service, so it carries nothing of the host, and
 the traceback of a failure is logged instead (`logger.exception`).
 
-A store runs one job at a time, in one `ThreadPoolExecutor` of a single
-worker: a run is `Project.run_experiments`, which builds an
-`ExperimentRunner` and loads models of its own in the thread of the job,
-whose instances of the engine are not shared between threads at once. Two
-runs therefore never load or simulate at once. A run is not serialized against the panels of the
-service, though: the lock of `sbmlsim.serve.runner.PanelRunner` covers its own
-warm models and the job does not take it, so a job may load a model in its
-thread while a panel request loads or simulates the same SBML in the thread
-pool of the server. Taking that lock for the length of a run would block every
-panel of the model for minutes, which is the opposite of what the service is
-for.
+A store runs one job at a time, in one `ThreadPoolExecutor` of a single worker: a run is
+`Project.run_experiments`, which builds an `ExperimentRunner` and loads models of its
+own in the thread of the job, whose instances of the engine are not shared between
+threads at once. Two runs therefore never load or simulate at once. A run is not
+serialized against the panels of the service, though: the lock of
+`sbmlsim.serve.runner.PanelRunner` covers its own warm models and the job does not take
+it, so a job may load a model in its thread while a panel request loads or simulates the
+same SBML in the thread pool of the server. Taking that lock for the length of a run
+would block every panel of the model for minutes, which is the opposite of what the
+service is for.
 
 The jobs which wait are `queued` and the store keeps at most `max_jobs` of
 them in flight, counting the queued and the running one (`IN_FLIGHT`): a

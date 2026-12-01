@@ -537,12 +537,12 @@ def _fold_of(
 class _Fold:
     """The changes of one plan, folded into the numbers of its request.
 
-    A formula at a change is evaluated with the state of the model at the time
-    of the change, which a request carries no formula of: the executor reads that state as the outputs of the segment which ends at the
-    change, with a request of its own, and sends the number. The changes are
-    folded in their order, the one of their times, so the request of a segment
-    carries the changes before it, already folded, and resumes from the state
-    of the segment before it.
+    A formula at a change is evaluated with the state of the model at the time of the
+    change, which a request carries no formula of: the executor reads that state as the
+    outputs of the segment which ends at the change, with a request of its own, and
+    sends the number. The changes are folded in their order, the one of their times, so
+    the request of a segment carries the changes before it, already folded, and resumes
+    from the state of the segment before it.
 
     The fold is a step at a time (`request_of`): `step` gives the request of
     the next segment, which the caller simulates, `take` folds the change that
@@ -880,10 +880,10 @@ def point_error(point: Any, model: SBMLModel) -> Exception:
 def _failed(err: Exception, model: SBMLModel, core: ModuleType) -> Exception:
     """Get the error of a simulation of the engine as the error of an executor.
 
-    The error of its cause, so that a caller handles the engines alike and no
-    error of the bindings reaches it, as none reaches a caller of `load_model`,
-    see `sbmlsim.model.model_core`. The four errors of a simulation of the
-    engine map onto the three a run tells apart:
+    The error of its cause, so that a caller handles it as the error of a run
+    and no error of the bindings reaches it, as none reaches a caller of
+    `load_model`, see `sbmlsim.model.model_core`. The four errors of a
+    simulation of the engine map onto the three a run tells apart:
 
     - a simulation the engine does not support is an `UnsupportedModelError`
       which names the feature with the message of the engine. It is a
@@ -1248,9 +1248,9 @@ def _segment_request(
     whose state the executor cannot set, starts at the start of the plan with
     its pre-initialization and its presimulation.
 
-    The outputs are the selections, `S` the amount of a species, `[S]` its
-    concentration and the id of a parameter or a compartment. A symbol which is no output of the engine is refused before
-    the request is built, see `_check_change`.
+    The outputs are the selections, `S` the amount of a species, `[S]` its concentration
+    and the id of a parameter or a compartment. A symbol which is no output of the
+    engine is refused before the request is built, see `_check_change`.
 
     Args:
         plan: the plan, which gives the output of the segment.
