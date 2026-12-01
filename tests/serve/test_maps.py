@@ -18,12 +18,13 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import numpy as np
 import pytest
 
-from examples.panels.lobule import FLOW, LOBULE_MAP, O2_IN, PROJECT
+from examples.panels.lobule import FLOW, LOBULE_MAP, O2_IN, PROJECT, LobuleFlow
+from sbmlsim.data import Data
 from sbmlsim.engine import Engine
 from sbmlsim.model.model_sbml import load_model
 from sbmlsim.model.tolerances import AbsoluteTolerance
@@ -34,10 +35,12 @@ from sbmlsim.panel import (
     AppFigure,
     AppPage,
     ContractError,
+    ExperimentFigure,
     live_from_payload,
     map_from_payload,
     map_payload,
 )
+from sbmlsim.plot import Axis, Figure
 from sbmlsim.project import Project
 from sbmlsim.serve.export import BUNDLE_FILE, export_bundles
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry
@@ -344,6 +347,73 @@ def test_the_recipe_of_a_live_figure_reproduces_the_service(
         rows, curves = _recipe_curves(exported, bundle, run, values, (O2_IN,))
         # the steps of the integrator, the time unit of the model is the x
         assert rows.tolist() == element["x"]
+        _assert_close(curves[binding["y"]], element["y"])
+
+
+class LobuleFlowHours(LobuleFlow):
+    """The figure of `LobuleFlow` drawn over hours, of a model of minutes."""
+
+    @override
+    def figures(self) -> dict[str, Figure]:
+        figure = Figure(experiment=self, sid="flow", num_cols=1)
+        (plot,) = figure.create_plots(
+            xaxis=Axis("time", unit="hr"), yaxis=Axis("oxygen", unit="µmol/l")
+        )
+        plot.curve(
+            x=Data("time", task="task_flows"),
+            y=Data("[O2_z20]", task="task_flows"),
+            over="flow",
+        )
+        return {"flow": figure}
+
+
+def test_the_recipe_of_the_steps_in_another_time_unit_reproduces_the_service(
+    tmp_path: Path,
+) -> None:
+    """The steps of the integrator of a live figure over hours of a model of minutes.
+
+    Their times are the ones of the integration, which a reader multiplies by
+    the `x_factor` of the recipe, the factor from the minutes of the model to
+    the hours of the axis.
+    """
+    hours = ExperimentFigure(
+        id="flow_hours",
+        title="Flow and oxygen over hours",
+        experiment="LobuleFlowHours",
+        figure="flow",
+        knobs=(O2_IN,),
+    )
+    project = PROJECT.replace(
+        experiments=[LobuleFlowHours],
+        live_figures={hours.id: hours},
+        app=None,
+        simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER}),
+    )
+    registry = ModelRegistry(
+        {"lobule": ModelEntry(id="lobule", project=project, title=project.title)}
+    )
+    export_bundles(registry, tmp_path)
+    content = json.loads(
+        (tmp_path / "lobule" / BUNDLE_FILE).read_text(encoding="utf-8")
+    )
+    figure = content["answers"][""]["figures"]["flow_hours"]
+    values = {"o2_in": 0.15}
+    with TestClient(create_app(registry)) as client:
+        served = client.post(
+            "/api/models/lobule/figures/flow_hours/simulate", json={"values": values}
+        ).json()
+    for binding in figure["declaration"]["bindings"]:
+        run = figure["runs"][binding["simulation"]]
+        element = served["elements"][binding["element"]]
+        assert run["output"] == "steps"
+        assert run["x"] is None
+        assert run["x_factor"] == pytest.approx(1 / 60)
+        assert run["units"]["x"] == element["x_unit"]
+        rows, curves = _recipe_curves(
+            tmp_path / "lobule", content, run, values, (O2_IN,)
+        )
+        # the times of the integration in minutes, times the factor, are the hours served
+        np.testing.assert_allclose(rows * run["x_factor"], element["x"], rtol=1e-12)
         _assert_close(curves[binding["y"]], element["y"])
 
 

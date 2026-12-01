@@ -169,6 +169,12 @@ def render_app(
     runtime = sbmlsim_core.runtime_wasm()
     components = web_components()
     answers = bundle.content["answers"][""]
+    # the renderer of the figures of sbmlsim-core, which only an app of map panels or live
+    # figures draws with: an app of panels alone is the page it was, without its bytes
+    figured = any(
+        one.get("maps") or one.get("figures")
+        for one in bundle.content["answers"].values()
+    )
     return (
         _environment()
         .get_template(_TEMPLATE)
@@ -188,6 +194,7 @@ def render_app(
             files=_json(files),
             engine=_base64(runtime["engine"]),
             mathlib=_base64(runtime["mathlib"]),
+            plot=_base64(sbmlsim_core.plot_wasm()) if figured else "",
             third_party=plain_notices(sbmlsim_core.THIRD_PARTY),
             web_license=components["license"],
         )

@@ -126,6 +126,9 @@ a { color: inherit; }
 <script type="application/json" id="sbmlsim-files">{{ files | safe }}</script>
 <script type="application/octet-stream" id="sbmlsim-engine">{{ engine }}</script>
 <script type="application/octet-stream" id="sbmlsim-mathlib">{{ mathlib }}</script>
+{%- if plot %}
+<script type="application/octet-stream" id="sbmlsim-plot">{{ plot }}</script>
+{%- endif %}
 <script>
 (() => {
   const text = (id) => document.getElementById(id).textContent;
@@ -139,6 +142,12 @@ a { color: inherit; }
     mathlib: bytes(text("sbmlsim-mathlib")),
   });
   sbmlsimWeb.registerEndpoint({{ ('local:' ~ model) | tojson }}, endpoint);
+{%- if plot %}
+  // the renderer of sbmlsim-core, which draws the map panels and the live figures of the app
+  sbmlsimWeb.registerRenderer(
+    sbmlsimCore.loadPlot(bytes(text("sbmlsim-plot"))).then((plot) => ({ plot, attachFigure: sbmlsimCore.attachFigure })),
+  );
+{%- endif %}
 })();
 </script>
 </body>
