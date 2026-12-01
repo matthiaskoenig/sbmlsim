@@ -1,0 +1,232 @@
+{
+  "sid": "PK_20261031_131420__650bf",
+  "opid": "PK_20261031_131420__650bf",
+  "parameters": [
+    {
+      "pid": "LI__GEDIM_OATP1B1_Vmax",
+      "start_value": 0.23036186351231272,
+      "lower_bound": 0.00064478,
+      "upper_bound": 32.239,
+      "unit": "mmole/min/l",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "LI__GEDEX2PL_Vmax",
+      "start_value": 0.1417614240127508,
+      "lower_bound": 0.14176142401275074,
+      "upper_bound": 0.33241209925638393,
+      "unit": "mmole/min/l",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "LI__GEDEX_Vmax",
+      "start_value": 0.011264802411783957,
+      "lower_bound": 0.004133415790220479,
+      "upper_bound": 0.011264802411783964,
+      "unit": "mmole/min/l",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "ftissue_ged",
+      "start_value": 0.4677599742902178,
+      "lower_bound": 0.018,
+      "upper_bound": 9.0,
+      "unit": "l/min",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    }
+  ],
+  "fits": [
+    {
+      "x": [
+        0.2335356851148622,
+        0.1417614240127508,
+        0.011264802411783957,
+        0.4543529236080688
+      ],
+      "x0": [
+        0.23036186351231272,
+        0.1417614240127508,
+        0.011264802411783957,
+        0.4677599742902178
+      ],
+      "cost": 106.68091878183328,
+      "success": true,
+      "status": 2,
+      "message": "`ftol` termination condition is satisfied.",
+      "duration": 7.046393871307373,
+      "optimality": 0.01603137041335748,
+      "nfev": 5,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "jac": "2-point",
+        "method": "trf",
+        "ftol": 1e-08,
+        "xtol": 1e-08,
+        "gtol": 1e-08,
+        "x_scale": null,
+        "loss": "linear",
+        "f_scale": 1.0,
+        "diff_step": 0.001,
+        "tr_solver": null,
+        "tr_options": null,
+        "jac_sparsity": null,
+        "max_nfev": null,
+        "verbose": 0,
+        "args": [],
+        "kwargs": null,
+        "callback": null,
+        "workers": null
+      }
+    }
+  ],
+  "trajectories": [
+    [
+      106.71055860386167,
+      106.71477772252236,
+      106.73243425704165,
+      106.84673042184784,
+      106.7099623985046,
+      106.68141077038003,
+      106.68167710859922,
+      106.69809705733643,
+      106.8069636416227,
+      106.68125862490024,
+      106.68094134454338,
+      106.68123746327416,
+      106.69745030241646,
+      106.80600780744356,
+      106.68091999119682,
+      106.68091923723566,
+      106.6812599094547,
+      106.69742653843699,
+      106.80594655669194,
+      106.68093119073134,
+      106.6809187818333,
+      106.68127295047134,
+      106.69742822363881,
+      106.80594153785657,
+      106.68093693394326,
+      106.6809187818333
+    ]
+  ],
+  "units": {
+    "LI__GEDIM_OATP1B1_Vmax": "mmol/min/l",
+    "LI__GEDEX2PL_Vmax": "mmol/min/l",
+    "LI__GEDEX_Vmax": "mmol/min/l",
+    "ftissue_ged": "l/min"
+  },
+  "settings": {
+    "residual": "NORMALIZED",
+    "parameter_scale": "LOG10",
+    "loss_function": "LINEAR",
+    "weighting_curves": [
+      "MAPPING",
+      "POINTS"
+    ],
+    "weighting_points": "ERROR_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+      "amount": 1e-09,
+      "concentration": 1e-09,
+      "other": 1e-06,
+      "ids": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before"
+  },
+  "provenance": {
+    "created": "2026-10-31T12:14:43+00:00",
+    "arguments": {
+      "size": 1,
+      "algorithm": "LEAST_SQUARE",
+      "strategy": "ALL",
+      "seed": 1234,
+      "study_ids": null,
+      "timeout": null,
+      "optimizer": {
+        "sampling": "SamplingType.START"
+      },
+      "subset": "PK",
+      "runs": 1,
+      "cores": 4,
+      "method": "LSQ",
+      "command": "run_fit pkdb_models.models.gdeobdtpa",
+      "start": "PK_20261031_120928__d20c9",
+      "fixed_fits": []
+    },
+    "seed": 1234,
+    "run_seeds": [
+      null
+    ],
+    "versions": {
+      "python": "3.14.9",
+      "sbmlsim": "0.14.0",
+      "libroadrunner": "2.11.0",
+      "scipy": "1.18.1",
+      "numpy": "2.5.3"
+    },
+    "git": {
+      "root": "/home/mkoenig/git/pkdb_models-pbpk-17",
+      "sha": "d875c835ea265488e5cafd58abcd9fef5a9faead",
+      "dirty": true
+    },
+    "files": {
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_Fig1.tsv": "92ae52b6639c554a66da30b855d276038b220397aa987b9894140bb54ab6e010",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_Fig2.tsv": "ade22a556bcac7e773f734c99e345a93a2670ac2094e53520ad09de674c520f8",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_Fig5.tsv": "bdd9851ecd32bacbe9f3bdab3179c14cfc7c86cc17366fa48f1c43289cd82ed8",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_Tab3.tsv": "9722858d7b78e142c82c8c64d3d5b4cf1fd2c6b91bdfb93d116c7e18a76fb584",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_TabGroups.tsv": "9e9303bdb6e9bd091a05c0470cbe67022efce1b84b402360c9095358543eee95",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_TabIndividuals.tsv": "067e514dd69ac0ca125f83cead1a77bb955f7634865377b5d04f188e25d95d2d",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Gschwend2011/.Gschwend2011_TabInterventions.tsv": "9b528de6b306f53d8bc0c5345385cdc41f9b6fb36b9a6ddbecd826b335299397",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_Fig1.tsv": "019b35af8c66510d724c3792cbdafb077ba2f4bf8d09a4baf346472798bc07bf",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_Fig2.tsv": "398bf2f50a907873f3de6765098cc5d95021168bbe5d235797ee036b56af8da5",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_Fig4.tsv": "835b32d6251994f0e9ac041c38fd19446313ea560050663fca7e577d99c7201c",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_Fig5.tsv": "b7ad5f5d04e4cc649a3de102625da9e95028ad218a8b72a3279ff52ccd8a76e1",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_Tab2.tsv": "22ae5503489ba6613162e472e16d576d1a346b2b6b82d38f0cc055a9e0526ec5",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_Tab3.tsv": "ee1a14c05726022e1be87db7a7ea6645ed8500381e8c0f63fbfee13732b482d8",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_TabGroups.tsv": "7abe075a4cc38e164e1ab5cbd174306164667d51ead3b687f43c32044e99782e",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Hamm1995/.Hamm1995_TabInterventions.tsv": "d1bda902c8e27c19b4de084273ea85c090ccaa44da1934e77d6ef5816af6bcd9",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Nassif2012/.Nassif2012_TabExcretion.tsv": "97dbcf57e8e6271bf63484b2d0236b22e845d108c48dd97a4e344b9919fbe805",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Nassif2012/.Nassif2012_TabGroups.tsv": "2aa0b4ec5fd9012e388ee192c4936d603d3b50d8f0c363e2ca585f1cd67f5e02",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Nassif2012/.Nassif2012_TabIndividuals.tsv": "139c8e1ee1d8a55a8646a25641b0a49b76f70d910d1535b95e1925675b437672",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Nassif2012/.Nassif2012_TabInterventions.tsv": "0c9d2c2c02bdc8585e8a13ef8a273589aeb2571912b050cc2e1e789dda85d43c",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Nassif2012/.Nassif2012_TabPharmacokinetics.tsv": "6a9cdfe2385c0df328c9fbd959cd14a3c631d8eae60a5e57170a420feee51ea4",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Nassif2012/.Nassif2012_TabTimecourse.tsv": "4a9d6a1e386ddc2b3651eb2a05b60b378df28b38a65cfbec389eab89340642c9",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_Fig2.tsv": "d71951c72d9835e1bc03641c6df7c2fe09a09fcc463242e79a710d25179a405a",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_Tab1.tsv": "c4c72636cbc990bb89a46b55f5dfa809705b112e1a210f50eebff683996c3079",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_Tab2.tsv": "aacb18dd0a8ccc2a23a11878c690ed59b61e29984d372a9cea1106579c88ea46",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_Tab4.tsv": "696b0cf2427d00d51b45b91c635a078ff2ce558d0473778b2da0bc1da6c6b9d0",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_TabGroups.tsv": "70cf7ac04311a1adf57f7fb5af51395d9896fd661680ef9a3f534883390fd1ba",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/SchuhmannGiampieri1997/.SchuhmannGiampieri1997_TabInterventions.tsv": "d250e3e3410574d4ee25f29ec3191a34e784c42f4e5662a09302d25801832245",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Weiss2021/.Weiss2021_Fig2.tsv": "4dae49095b834eba7d73f353e8ab688fa80290d54389804c70bb89d7d1b419ce",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Weiss2021/.Weiss2021_Tab1.tsv": "7139ace855187b052f15a9fafe36491c5ced908038e1a836b9bd1588610b2780",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Weiss2021/.Weiss2021_TabGroups.tsv": "e3a929845bc3bfdb7c6c267a10bb1e278aa7633725d4cb31180ccb091b94dece",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Weiss2021/.Weiss2021_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/gdeobdtpa/data/Gd-EOB-DTPA/Weiss2021/.Weiss2021_TabInterventions.tsv": "b744fb92cc86fa4a7e7b8cd666ab8f774450a4f3a4073a91c6d6e0a3faffd4d6",
+      "pkdb_models/models/gdeobdtpa/models/output/models/gdeobdtpa_body_female_flat.xml": "0637ca487e8ecb1dfbe9e94c5e8ed39c89eecd267c12e3d639ea2662ea0b4733",
+      "pkdb_models/models/gdeobdtpa/models/output/models/gdeobdtpa_body_flat.xml": "92307f1bfe58868bbff0768d6cad911dd0fabfbc3d0e881b58662afb36b29d37"
+    },
+    "start_values": {
+      "LI__GEDIM_OATP1B1_Vmax": 0.23036186351231272,
+      "LI__GEDEX2PL_Vmax": 0.1417614240127508,
+      "LI__GEDEX_Vmax": 0.011264802411783957,
+      "ftissue_ged": 0.4677599742902178
+    },
+    "fixed_values": {}
+  }
+}

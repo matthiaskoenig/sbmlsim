@@ -30,13 +30,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
 import libsbml
 from pint.facets.plain import PlainUnit
 
-from sbmlsim.engine import (
-    CORE,
-    check_engine,
-    check_jit_optimization,
-    check_jit_variable,
-    import_core,
-)
+from sbmlsim.engine import CORE, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_core import (
     COMPARTMENT,
@@ -157,9 +151,7 @@ class SBMLModel(AbstractModel):
         as constant parameters, see `AbstractModel`, and are not selected by
         default. The changes are normalized to the units of the model. The
         compiled model is shared by every model of the same SBML, see
-        `sbmlsim.model.model_core.compiled_model`. The environment variable
-        `SBMLSIM_JIT_OPTIMIZATION` is reported once per process and ignored
-        (`sbmlsim.engine.check_jit_variable`).
+        `sbmlsim.model.model_core.compiled_model`.
 
         Raises:
             UnsupportedModelError: for a model the compiler of the engine
@@ -171,7 +163,6 @@ class SBMLModel(AbstractModel):
                 setting, or a model which cannot be converted or flattened.
             ImportError: if the bindings of sbmlsim-core are not installed.
         """
-        check_jit_variable()
         super().__init__(
             source=source,
             language_type=AbstractModel.LanguageType.SBML,
@@ -992,10 +983,8 @@ def description(model: SBMLModel) -> AbstractModel:
 
 def load_model(
     model: AbstractModel | str | Path,
-    engine: object = None,
     *,
     ureg: UnitRegistry | None = None,
-    jit_optimization: object = None,
     reload: bool = False,
 ) -> SBMLModel:
     """Load a model in the engine core.
@@ -1005,12 +994,9 @@ def load_model(
 
     Args:
         model: a loaded model, the description of a model or its path or SBML.
-        engine: deprecated and ignored, see `sbmlsim.engine.check_engine`.
         ureg: the unit registry of the units of the model, the registry of
             the package without one; a loaded model which is loaded again
             keeps its own without one.
-        jit_optimization: deprecated and ignored, see
-            `sbmlsim.engine.check_jit_optimization`.
         reload: load a loaded model again as well, e.g. with another unit
             registry.
 
@@ -1018,11 +1004,8 @@ def load_model(
         The model.
 
     Raises:
-        ValueError: for another engine than the engine core.
         ImportError: without the bindings of sbmlsim-core.
     """
-    check_engine(engine, "load_model(engine=...)")
-    check_jit_optimization(jit_optimization, "load_model(jit_optimization=...)")
     if isinstance(model, SBMLModel):
         if not reload:
             return model
@@ -1303,6 +1286,23 @@ def _with_parameters(sbml: str, parameters: Mapping[str, float]) -> str:
     return libsbml.writeSBMLToString(doc)
 
 
+def check_setting_names(settings: Mapping[str, object]) -> None:
+    """Check that every name of settings is a setting of the integrator.
+
+    Args:
+        settings: the settings by their names.
+
+    Raises:
+        ValueError: naming the names which are no setting of the integrator.
+    """
+    unknown = sorted(set(settings) - REQUEST_SETTINGS - IGNORED_SETTINGS)
+    if unknown:
+        raise ValueError(
+            f"The integrator '{INTEGRATOR}' of the engine 'core' has no "
+            f"settings {unknown}, its settings are {sorted(REQUEST_SETTINGS)}."
+        )
+
+
 class _SettingsCheck:
     """The check of the settings of the integrator of a model.
 
@@ -1337,12 +1337,7 @@ class _SettingsCheck:
             ValueError: if the integrator has no setting of a name, or a value
                 is not valid.
         """
-        unknown = sorted(set(settings) - REQUEST_SETTINGS - IGNORED_SETTINGS)
-        if unknown:
-            raise ValueError(
-                f"The integrator '{INTEGRATOR}' of the engine 'core' has no "
-                f"settings {unknown}, its settings are {sorted(REQUEST_SETTINGS)}."
-            )
+        check_setting_names(settings)
         ignored = sorted((set(settings) & IGNORED_SETTINGS) - self._reported)
         if ignored:
             self._reported.update(ignored)

@@ -216,7 +216,7 @@ plot.add_data(
 )
 ```
 
-A figure an experiment draws itself (a `Chart` of `figures_mpl`) reads the draws from `self.uncertainty` and the dimension from `self.across()`, e.g. for `sbmlsim.result.scan.point_band`. The draws of the default variant run on every variant, so every variant must have the same fitted values and distributions: `sbmlsim.experiment.draws.check_fit_parameters(project)` lists the differences. In the run layer the draws are the field `uncertainty` of the kind [`simulate`](run.md#simulate-scan-sensitivity-and-uncertainty).
+A figure an experiment draws itself (a `Chart` of `charts`) reads the draws from `self.uncertainty` and the dimension from `self.across()`, e.g. for `sbmlsim.result.scan.point_band`. The draws of the default variant run on every variant, so every variant must have the same fitted values and distributions: `sbmlsim.experiment.draws.check_fit_parameters(project)` lists the differences. In the run layer the draws are the field `uncertainty` of the kind [`simulate`](run.md#simulate-scan-sensitivity-and-uncertainty).
 
 ## When something fails
 

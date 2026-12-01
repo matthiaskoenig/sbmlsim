@@ -8,7 +8,6 @@ import pytest
 from sbmlsim.release import manifest as manifest_module
 from sbmlsim.release.manifest import (
     BUILD_MARKER,
-    LEGACY_FRAMEWORK,
     Manifest,
     changed_by_build,
     check_file_sizes,
@@ -123,8 +122,8 @@ def test_manifest_lacks_a_library(release: tuple[Path, list[Path]]) -> None:
         )
 
 
-def test_manifest_of_pkpdsim(release: tuple[Path, list[Path]]) -> None:
-    """A manifest of pkpdsim 0.19 has the versions of its libraries as fields."""
+def test_manifest_of_pkpdsim_is_refused(release: tuple[Path, list[Path]]) -> None:
+    """A manifest of pkpdsim 0.19 names no framework, this version does not read it."""
     root, _ = release
     legacy = {
         "version": "0.8.0",
@@ -135,21 +134,8 @@ def test_manifest_of_pkpdsim(release: tuple[Path, list[Path]]) -> None:
         "files": {"README.md": "0" * 64},
     }
     (root / "release.json").write_text(json.dumps(legacy), encoding="utf-8")
-    manifest = Manifest.read(root / "release.json")
-    assert manifest is not None
-    assert (manifest.framework, manifest.framework_version) == (
-        LEGACY_FRAMEWORK,
-        "0.19.0",
-    )
-    assert manifest.libraries == {
-        "pkpdsim": "0.19.0",
-        "sbmlsim": "0.16.0",
-        "sbmlutils": "0.17.1",
-    }
-    assert manifest.files == {"README.md": "0" * 64}
-    # another framework, and the hash of the README differs
-    assert not matches(root, "0.8.0", "abc123", "0.19.0")
-    assert not manifest_module.matches(root, "0.8.0", "abc123", "pkpdsim", "0.19.0")
+    with pytest.raises(ReleaseError, match="names no framework, a manifest of pkpdsim"):
+        Manifest.read(root / "release.json")
     (root / "release.json").write_text('{"version": "0.8.0"}', encoding="utf-8")
     with pytest.raises(ReleaseError, match="not a release manifest"):
         Manifest.read(root / "release.json")

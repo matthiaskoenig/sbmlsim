@@ -70,9 +70,7 @@ the fit of the other parameters at a point a failed evaluation is the residual
 `1e3` of every row of the engine, where sbmlsim 0.57 gave the residuals of a
 failure of its python, so a fit which passes a region where the model fails
 can take another path. A `timeout` of the settings gives up the scans which
-have not begun when it passed, counted from the start of the scans; sbmlsim
-0.57 also gave up a scan between two of its points, and a `scan_timeout`, the
-time of a single scan, is refused.
+have not begun when it passed, counted from the start of the scans.
 
 References:
     Raue A, Kreutz C, Maiwald T, Bachmann J, Schilling M, Klingmüller U,
@@ -116,7 +114,7 @@ import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -243,9 +241,6 @@ class ProfileSettings:
             `FitSettings.loss_function`. The step of the finite differences
             is the one of a fit, `OptimizationProblem.optimizer_arguments`,
             unless `diff_step` is given.
-        scan_timeout: seconds a scan in python of sbmlsim 0.57 could take,
-            which a record keeps; an analysis refuses it, since sbmlsim-core
-            has no time of a single scan, see `profile_likelihood`.
         timeout: seconds after which the analysis is given up, `None` for no
             limit, so that an overnight run is bounded and writes what it
             has: the scans which have not begun when it passed, counted from
@@ -264,7 +259,6 @@ class ProfileSettings:
     flatness: float = 0.05
     reoptimize: bool = True
     optimizer_kwargs: Mapping[str, Any] = field(default_factory=dict)
-    scan_timeout: float | None = None
     timeout: float | None = None
 
     def __post_init__(self) -> None:
@@ -294,10 +288,10 @@ class ProfileSettings:
                 f"'max_cost_fraction' must be in (0, 1], got "
                 f"'{self.max_cost_fraction}'."
             )
-        for name in ("scan_timeout", "timeout"):
-            seconds = getattr(self, name)
-            if seconds is not None and seconds <= 0.0:
-                raise ValueError(f"'{name}' must be positive or None, got '{seconds}'.")
+        if self.timeout is not None and self.timeout <= 0.0:
+            raise ValueError(
+                f"'timeout' must be positive or None, got '{self.timeout}'."
+            )
         if self.max_points < 1:
             raise ValueError(
                 f"'max_points' must be at least 1, got '{self.max_points}'."
@@ -340,7 +334,6 @@ class ProfileSettings:
             "flatness": self.flatness,
             "reoptimize": self.reoptimize,
             "optimizer_kwargs": dict(self.optimizer_kwargs),
-            "scan_timeout": self.scan_timeout,
             "timeout": self.timeout,
         }
 
@@ -348,9 +341,19 @@ class ProfileSettings:
     def from_dict(d: Mapping[str, Any]) -> ProfileSettings:
         """Create settings from a dictionary, i.e., from the stored JSON.
 
-        A record written before the limits of #522 has neither, which is no
-        limit, the behaviour it ran with.
+        Raises:
+            ValueError: for a dictionary which lacks a setting or has another
+                one, e.g. the settings of a record of sbmlsim 0.61 or earlier
+                (`scan_timeout`, or no `timeout`), which
+                `sbmlsim.fit.records.migrate` rewrites.
         """
+        names = {f.name for f in fields(ProfileSettings)}
+        missing, extra = sorted(names - set(d)), sorted(set(d) - names)
+        if missing or extra:
+            raise ValueError(
+                f"The profile settings lack {missing} and have {extra}: a record "
+                f"of an older version, rewrite it with sbmlsim.fit.records.migrate."
+            )
         return ProfileSettings(**d)
 
 
@@ -613,13 +616,12 @@ class IdentifiabilityResult:
         duration: duration of the analysis in seconds.
         incomplete: why a parameter which was analysed has no profile, by
             parameter id, e.g. the scan which the `timeout` of the settings
-            gave up (#522), or the `scan_timeout` of a record of sbmlsim
-            0.57. Empty for an analysis whose every parameter has a profile.
+            gave up (#522). Empty for an analysis whose every parameter has a
+            profile.
         profiles_of: where the profiles were walked, `RUN_IN_THE_ENGINE`,
-            or `RUN_IN_PYTHON` of a record of sbmlsim 0.57 (`RUN_MIXED` for
-            a result whose parts were not all walked in one place, see
-            `combine`); `None` for a result which did not record it, i.e. one
-            of sbmlsim 0.27 or earlier.
+            or `RUN_IN_PYTHON` of a record of sbmlsim 0.57 or earlier
+            (`RUN_MIXED` for a result whose parts were not all walked in one
+            place, see `combine`).
     """
 
     opid: str
@@ -914,11 +916,9 @@ class IdentifiabilityResult:
                 pid: ParameterProfile.from_dict(profile)
                 for pid, profile in d["profiles"].items()
             },
-            duration=float(d.get("duration", 0.0)),
-            # a record written before #522 has every parameter it analysed
-            incomplete=dict(d.get("incomplete", {})),
-            # a record of sbmlsim 0.27 or earlier does not say where it walked
-            profiles_of=d.get("profiles_of"),
+            duration=float(d["duration"]),
+            incomplete=dict(d["incomplete"]),
+            profiles_of=d["profiles_of"],
         )
 
     def to_json(self, path: Path | None = None) -> str | Path:
@@ -948,44 +948,6 @@ class IdentifiabilityResult:
 # ----------------------------------------------------------------------------
 # the analysis
 # ----------------------------------------------------------------------------
-#: why the scans of python cannot be asked for, see `profile_likelihood`
-PYTHON_PROFILES_REMOVED = (
-    "the profiles are walked by sbmlsim-core; the scans of python were removed, "
-    "so they cannot be asked for (engine_profiles=False)"
-)
-
-#: why a `scan_timeout` is refused, see `profile_likelihood`
-SCAN_TIMEOUT_REFUSED = (
-    "sbmlsim-core walks the scans of an analysis one after another in one "
-    "process and gives up the scans which have not begun at the `timeout` of "
-    "the settings, counted from the start of the scans; it has no time of a "
-    "single scan, so a `scan_timeout` cannot be given, give a `timeout`"
-)
-
-
-def check_engine_settings(
-    profile_settings: ProfileSettings, engine_profiles: bool | None = None
-) -> None:
-    """Check what sbmlsim-core walks of the settings of an analysis.
-
-    Args:
-        profile_settings: the settings of the analysis.
-        engine_profiles: whether the profiles are walked in the engine, which
-            they always are; `False` is refused.
-
-    Raises:
-        ValueError: for `engine_profiles=False` and for a `scan_timeout`,
-            naming them.
-    """
-    if engine_profiles is False:
-        raise ValueError(PYTHON_PROFILES_REMOVED + ".")
-    if profile_settings.scan_timeout is not None:
-        raise ValueError(
-            f"The profile settings have the scan_timeout "
-            f"{profile_settings.scan_timeout} s: {SCAN_TIMEOUT_REFUSED}."
-        )
-
-
 def profile_likelihood(
     problem: OptimizationProblem,
     settings: FitSettings,
@@ -996,7 +958,6 @@ def profile_likelihood(
     serial: bool = False,
     show_progress: bool = True,
     on_profile: Callable[[IdentifiabilityResult], None] | None = None,
-    engine_profiles: bool | None = None,
 ) -> IdentifiabilityResult:
     """Analyse the identifiability of the parameters of a fit.
 
@@ -1028,23 +989,18 @@ def profile_likelihood(
             them; the duration of the first is the duration of the analysis.
             The results of all profiles combine to the result of the analysis,
             see `IdentifiabilityResult.combine`.
-        engine_profiles: whether the profiles are walked in the engine,
-            which they always are: `None` and `True` walk there, and `False`,
-            the scans of python, is refused: they were removed.
 
     Returns:
         The profiles with the confidence intervals and the classification.
 
     Raises:
         KeyError: if a parameter id is not a parameter of the problem.
-        ValueError: if `engine_profiles` is `False`, the settings have a
-            `scan_timeout`, the parameter set is outside of the bounds of the
+        ValueError: if the parameter set is outside of the bounds of the
             problem or not positive on a logarithmic scale, there is no
             parameter to profile, or an argument of the optimizer is none
             sbmlsim-core runs, naming it.
     """
     profile_settings = profile_settings or ProfileSettings()
-    check_engine_settings(profile_settings, engine_profiles)
     # the other parameters are optimized as a fit optimizes them
     problem.check_optimizer_arguments(
         OptimizationAlgorithmType.LEAST_SQUARE, profile_settings.optimizer_kwargs

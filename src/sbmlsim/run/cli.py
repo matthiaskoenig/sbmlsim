@@ -7,6 +7,7 @@
     python -m sbmlsim.run merge <kind> <spec> --out DIR [--summary FILE]
         [--input PORT=PATH ...]
     python -m sbmlsim.run list <project> [--json] [--experiments]
+    python -m sbmlsim.run migrate <path> ... [--count-weighting RULE] [--dry-run]
     python -m sbmlsim.run verify <subcommand> ...
 
 `--profile` anywhere after the program runs a command which writes into
@@ -19,6 +20,14 @@ writes the profile into `profiling/` of the output, see
 `scorecard`, see `sbmlsim.verify`), not a kind: it writes only where it is told
 to and has its own exit codes (0 nothing differs, 1 a difference, 2 a command
 which cannot be run), imported when it runs.
+
+`migrate` rewrites the stored records of fits of an older version to the
+schema of this one, once (`sbmlsim.fit.records.migrate`): every JSON file of
+a fit below each path, e.g. `fits/<fit id>/` of a model, in place, with the
+count weighting of settings without one (`smallest`, the rule of sbmlsim 0.59
+and earlier, unless `--count-weighting` names another); it prints every file
+it rewrote, `--dry-run` writes nothing. A record which cannot be migrated is a
+configuration error naming the file and the field, and nothing is written.
 
 A kind is the name of a registered kind or `module:attribute` of a kind, a
 spec a YAML or JSON file, an input `PORT=PATH` split at the first `=`, also
@@ -221,6 +230,22 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="also list the groups of experiments and every experiment",
     )
+    migrate = commands.add_parser(
+        "migrate", help="rewrite stored records of fits to the current schema"
+    )
+    migrate.add_argument(
+        "paths", nargs="+", type=Path, help="records of fits, directories or files"
+    )
+    migrate.add_argument(
+        "--count-weighting",
+        choices=["smallest", "row"],
+        default=None,
+        help="the count weighting of settings without one, smallest by default "
+        "(the rule of sbmlsim 0.59 and earlier)",
+    )
+    migrate.add_argument(
+        "--dry-run", action="store_true", help="write nothing, list what changes"
+    )
     commands.add_parser(
         "verify",
         help="compare the results of checkouts: dump, compare, ranges, fits, "
@@ -282,12 +307,44 @@ def _command(args: argparse.Namespace) -> None:
             summary=args.summary,
             progress=args.progress,
         )
+    elif args.command == "migrate":
+        _migrate(args)
     else:
         entries = api.list_analyses(args.project, experiments=args.experiments)
         if args.json:
             sys.stdout.write(json.dumps(entries, indent=2) + "\n")
         else:
             sys.stdout.write(_table(entries))
+
+
+def _migrate(args: argparse.Namespace) -> None:
+    """Run the command `migrate`, see `sbmlsim.fit.records.migrate`.
+
+    Every path is checked before the first one is written.
+
+    Raises:
+        ConfigurationError: for a path which does not exist or a record which
+            cannot be migrated.
+    """
+    from sbmlsim.fit.records import MigrationError, migrate
+
+    try:
+        for path in args.paths:
+            migrate(path, count_weighting=args.count_weighting, dry_run=True)
+        results = [
+            migrate(path, count_weighting=args.count_weighting, dry_run=args.dry_run)
+            for path in args.paths
+        ]
+    except (FileNotFoundError, MigrationError) as err:
+        raise ConfigurationError(str(err)) from err
+    verb = "would rewrite" if args.dry_run else "rewrote"
+    for result in results:
+        for file in result.changed:
+            sys.stdout.write(f"{verb} {file}\n")
+    changed = sum(len(result.changed) for result in results)
+    unchanged = sum(len(result.unchanged) for result in results)
+    done = "to rewrite" if args.dry_run else "rewritten"
+    sys.stdout.write(f"{changed} {done}, {unchanged} current\n")
 
 
 def _profiled(args: argparse.Namespace, arguments: list[str]) -> int:

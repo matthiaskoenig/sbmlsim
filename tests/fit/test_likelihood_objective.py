@@ -9,6 +9,7 @@ import pytest
 
 from sbmlsim.fit import FitSettings, ParameterSet
 from sbmlsim.fit.core_problem import CoreProblemError
+from sbmlsim.fit.migration import migrate_settings
 from sbmlsim.fit.objects import NoiseDistribution
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ObjectiveType, ParameterScaleType, ResidualType
@@ -198,10 +199,13 @@ def test_the_objective_of_the_settings() -> None:
     settings = FitSettings(objective="likelihood")  # ty: ignore[invalid-argument-type]
     assert settings.objective is ObjectiveType.LIKELIHOOD
     assert FitSettings.from_dict(settings.to_dict()) == settings
-    # settings stored without an objective are least squares
+    # settings stored without an objective are refused, and migrated to least squares
     stored = FitSettings().to_dict()
     del stored["objective"]
-    assert FitSettings.from_dict(stored).objective is ObjectiveType.LEAST_SQUARES
+    with pytest.raises(ValueError, match=r"lack \['objective'\]"):
+        FitSettings.from_dict(stored)
+    migrated = FitSettings.from_dict(migrate_settings(stored))
+    assert migrated.objective is ObjectiveType.LEAST_SQUARES
     with pytest.raises(ValueError, match="'objective' is one of"):
         FitSettings(objective="maximum")  # ty: ignore[invalid-argument-type]
 

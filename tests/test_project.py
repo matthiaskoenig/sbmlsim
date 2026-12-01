@@ -126,7 +126,7 @@ def test_a_project_is_frozen_and_forbids_extra_fields(tmp_path: Path) -> None:
 
 def test_simulator_settings() -> None:
     settings = SimulatorSettings(integrator={"maximum_num_steps": 1000})
-    assert settings.engine is None
+    assert not hasattr(settings, "engine")
     simulator = settings.simulator(n_workers=1)
     assert simulator.engine == "core"
     assert simulator.n_workers == 1

@@ -28,8 +28,6 @@ the feature, and so does a model the engine cannot load, so that nothing of
 the bindings reaches a caller of `load_model`. Algebraic rules are integrated
 with IDA and the delay csymbol with the integrator of the delays of the
 engine.
-
-`CoreSBMLModel` is a deprecated alias of `sbmlsim.model.SBMLModel`.
 """
 
 from __future__ import annotations
@@ -37,11 +35,10 @@ from __future__ import annotations
 import logging
 import os
 import threading
-import warnings
 from functools import cache
 from typing import Any, Final
 
-from sbmlsim.engine import DEPRECATION, UnsupportedModelError, import_core
+from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.units import sbml_unit_kinds
 
 logger = logging.getLogger(__name__)
@@ -100,12 +97,10 @@ REQUEST_SETTINGS: Final[frozenset[str]] = frozenset(
 #: the settings of the integrator which a request has no field for, ignored
 #: with one report per model: the linear solver and the Jacobian, which the
 #: engine chooses (`ENGINE_SETTINGS`), the output, which a request states
-#: itself (`variable_step_size`, `max_output_rows`, `multiple_steps`), and the
-#: deprecated `jit_optimization`
+#: itself (`variable_step_size`, `max_output_rows`, `multiple_steps`)
 IGNORED_SETTINGS: Final[frozenset[str]] = frozenset(
     {
         "jacobian",
-        "jit_optimization",
         "linear_solver",
         "max_output_rows",
         "multiple_steps",
@@ -362,23 +357,3 @@ def compiled_model(
             raise load_error(label, err) from err
         COMPILED[key] = loaded
         return loaded
-
-
-def __getattr__(name: str) -> Any:
-    """Get the deprecated alias `CoreSBMLModel` of `sbmlsim.model.SBMLModel`.
-
-    Raises:
-        AttributeError: for a name which the module does not have.
-    """
-    if name == "CoreSBMLModel":
-        warnings.warn(
-            "`sbmlsim.model.model_core.CoreSBMLModel` is deprecated and goes in "
-            "the next release: the model of the engine core is "
-            "`sbmlsim.model.SBMLModel`.",
-            DEPRECATION,
-            stacklevel=2,
-        )
-        from sbmlsim.model.model_sbml import SBMLModel
-
-        return SBMLModel
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

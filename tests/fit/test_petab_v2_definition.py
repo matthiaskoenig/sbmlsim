@@ -175,10 +175,10 @@ def test_two_models_of_one_file_name_are_two_files(
     assert "other" in names and len(names) == 2
 
 
-def test_the_info_of_a_mapping_falls_back_to_the_observable_only_before_0_2(
+def test_the_info_of_a_mapping_is_keyed_by_the_mapping(
     tmp_path: Path,
 ) -> None:
-    """Version 0.1.0 keyed the block by the observable, 0.2.0 by the mapping."""
+    """The block is keyed by the mapping; version 0.1.0, by the observable, is refused."""
     path = write_problem(
         tmp_path / "problem", {"prey_o": "prey"}, {"e1": None, "e2": None}
     )
@@ -193,8 +193,8 @@ def test_the_info_of_a_mapping_falls_back_to_the_observable_only_before_0_2(
 
     block["version"] = "0.1.0"
     yaml_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    info = PetabReader.from_yaml(yaml_file).observable_info("prey_o_e1")
-    assert info["mapping"] == "prey_o_e1"
+    with pytest.raises(ValueError, match="export the problem again"):
+        PetabReader.from_yaml(yaml_file)
 
 
 def test_the_observables_are_named_after_the_mappings(

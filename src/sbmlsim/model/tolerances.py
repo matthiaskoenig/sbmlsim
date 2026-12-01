@@ -178,18 +178,30 @@ class AbsoluteTolerance:
         }
 
     @classmethod
-    def from_dict(cls, d: float | Mapping[str, Any]) -> AbsoluteTolerance:
-        """Create a tolerance from `to_dict`, or from the float of stored settings."""
-        if isinstance(d, Mapping):
-            return cls(
-                amount=d["amount"],
-                concentration=d["concentration"],
-                other=d["other"],
-                ids=d.get("ids", {}),
-                relative=d.get("relative"),
-                scales=d.get("scales", {}),
+    def from_dict(cls, d: Mapping[str, Any]) -> AbsoluteTolerance:
+        """Create a tolerance from `to_dict`.
+
+        Raises:
+            KeyError: for a field the dictionary lacks, e.g. of the stored
+                settings of a fit of sbmlsim 0.61 or earlier, which
+                `sbmlsim.fit.records.migrate` rewrites.
+            TypeError: for a number, the tolerance of the stored settings of
+                sbmlsim 0.8.4 or earlier.
+        """
+        if not isinstance(d, Mapping):
+            raise TypeError(
+                f"The absolute tolerance {d!r} is no dictionary of `to_dict`, "
+                f"stored settings of sbmlsim 0.8.4 or earlier: rewrite them with "
+                f"sbmlsim.fit.records.migrate."
             )
-        return cls.of(d)
+        return cls(
+            amount=d["amount"],
+            concentration=d["concentration"],
+            other=d["other"],
+            ids=d["ids"],
+            relative=d["relative"],
+            scales=d["scales"],
+        )
 
     def __str__(self) -> str:
         """Get the tolerances per kind and the number of overrides."""

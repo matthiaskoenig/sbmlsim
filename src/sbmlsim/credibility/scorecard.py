@@ -274,17 +274,14 @@ def compare(
     verdict (`VERDICT_RANK`), a verified context which is no longer verified, a context
     whose rules were robust over the parameter draws and no longer are, a check which
     fails and did not fail in the baseline (`failed_checks`, also when the baseline was
-    not verified already, e.g. by a failed check which is retired now), the value of a
+    not verified already), the value of a
     rule of both which got worse by more than the tolerance (a percentage by `100 *
     tolerance` points, a GMFE by the share `tolerance`, an AFE by `tolerance` further
     from 1) and what every extension finds in its own columns
     (`EvidenceExtension.regressions`). A value which is no longer evaluable is worse, a
     new context or rule is none. The checks of the verification are compared through
-    `verified`, which the checks of the current record decide, so a check of the
-    baseline which the current record has not is retired and no regression, e.g.
-    `cross_simulator` since sbmlsim 0.61
-    (`sbmlsim.credibility.verification.RETIRED_CHECKS`). The scorecards are compared by
-    the names of their columns.
+    `verified`, which the checks of the current record decide. The scorecards are
+    compared by the names of their columns.
 
     Args:
         baseline: a scorecard, see `scorecard`, e.g. read from its TSV.
@@ -296,7 +293,7 @@ def compare(
         The regressions, in the order of the baseline.
     """
     found: list[Regression] = []
-    # a column of an extension of a baseline, e.g. of pkpdsim 0.19, is no
+    # a column of an extension of a baseline is no
     # rule; without its extension the current scorecard has no such column
     rules = [
         c
@@ -325,19 +322,16 @@ def compare(
             regression("verdict", old.value, new.value)
         if scorecard_true(before["verified"]) and not scorecard_true(after["verified"]):
             regression("verified", "True", str(after["verified"]))
-        failing = _failed_checks(before.get("failed_checks"))
-        failed = _failed_checks(after.get("failed_checks"))
+        failing = _failed_checks(before["failed_checks"])
+        failed = _failed_checks(after["failed_checks"])
         if failed - failing:
             regression(
                 "failed_checks", ",".join(sorted(failing)), ",".join(sorted(failed))
             )
-        # a baseline of pkpdsim 0.18 or earlier has no uncertainty column
-        if scorecard_true(before.get("uncertainty_robust")) and not scorecard_true(
-            after.get("uncertainty_robust")
+        if scorecard_true(before["uncertainty_robust"]) and not scorecard_true(
+            after["uncertainty_robust"]
         ):
-            regression(
-                "uncertainty_robust", "True", str(after.get("uncertainty_robust"))
-            )
+            regression("uncertainty_robust", "True", str(after["uncertainty_robust"]))
         for rule in rules:
             a, b = scorecard_number(before[rule]), scorecard_number(after[rule])
             if _worse(rule, a, b, tolerance):

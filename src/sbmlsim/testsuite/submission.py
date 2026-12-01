@@ -18,11 +18,10 @@ from pathlib import Path
 import pandas as pd
 
 from sbmlsim import __version__
-from sbmlsim.engine import CORE, check_engine
+from sbmlsim.engine import CORE
 from sbmlsim.testsuite.cases import SemanticCase, SemanticSuite
 from sbmlsim.testsuite.report import versions
 from sbmlsim.testsuite.runner import (
-    WHERE,
     case_simulator,
     load_case_model,
     map_cases,
@@ -32,7 +31,7 @@ from sbmlsim.testsuite.runner import (
 logger = logging.getLogger(__name__)
 
 
-def case_csv(case: SemanticCase, engine: object = None) -> tuple[str | None, str]:
+def case_csv(case: SemanticCase) -> tuple[str | None, str]:
     """Simulate a case and write its results as the submission names them.
 
     The function runs in the processes of `map_cases`, which do not share the
@@ -41,14 +40,11 @@ def case_csv(case: SemanticCase, engine: object = None) -> tuple[str | None, str
 
     Args:
         case: the case to simulate.
-        engine: deprecated, the engine core or nothing, see
-            `sbmlsim.engine.check_engine`.
 
     Returns:
         The CSV of the results and an empty message, or `None` and why the case
         could not be read or integrated.
     """
-    check_engine(engine, WHERE)
     simulator = case_simulator()
     try:
         model = load_case_model(case, simulator)
@@ -67,7 +63,6 @@ def write_submission(
     suite: SemanticSuite,
     output_dir: Path,
     workers: int | None = None,
-    engine: object = None,
 ) -> Path:
     """Write the archive which is submitted to the SBML Test Suite Database.
 
@@ -75,15 +70,12 @@ def write_submission(
         suite: the suite to run.
         output_dir: directory the archive is written into.
         workers: number of processes the cases are simulated in, the cores
-            available to this process by default.
-        engine: deprecated, the engine core or nothing, see
-            `sbmlsim.engine.check_engine`; the cases are simulated
+            available to this process by default. The cases are simulated
             on the engine core, which the manifest records.
 
     Returns:
         Path of the archive.
     """
-    check_engine(engine, WHERE)
     cases = list(suite.cases())
     results = map_cases(case_csv, cases, workers=workers)
 

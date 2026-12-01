@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 import numpy as np
 
-from sbmlsim.engine import COMPARE, CORE
+from sbmlsim.engine import CORE
 from sbmlsim.verify.common import UsageError, load_project_of, report
 
 if TYPE_CHECKING:
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from sbmlsim.simulation import Scan, Simulation
 
 __all__ = [
-    "COMPARE",
     "RESOLVED",
     "TIME_DIMENSIONS",
     "Dump",
@@ -87,8 +86,8 @@ class Dump(TypedDict):
     #: missing for the steps of the integrator
     grid: NotRequired[int]
     #: the engine and the settings of the integrator the experiments ran with
-    #: (`simulator_metadata`), missing in a dump written before #549
-    simulator: NotRequired[dict[str, str]]
+    #: (`simulator_metadata`)
+    simulator: dict[str, str]
 
 
 # --- dump -----------------------------------------------------------------------
@@ -406,11 +405,7 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
     A dump measures the project, so it simulates the way a run of the project
     does: with the settings of its integrator, on the engine core. `--atol`
     and `--rtol` override its tolerances (`--grid` is no setting of the
-    simulator, it replaces the output times of the simulations). A project
-    which names another engine is not loaded, its `SimulatorSettings` refuse
-    it, naming sbmlsim-compare (`COMPARE`). The option `--engine` is deprecated,
-    accepted with a warning when it names the engine core and refused
-    otherwise.
+    simulator, it replaces the output times of the simulations).
 
     Args:
         args: the arguments of the command.
@@ -422,26 +417,13 @@ def simulator_settings(args: argparse.Namespace, project: Project) -> SimulatorS
 
     Raises:
         UsageError: for a tolerance which is neither a number nor `model`,
-            `model` for a tolerance the project does not have, or `--engine`
-            naming another engine than the engine core.
+            or `model` for a tolerance the project does not have.
     """
     overrides: dict[str, Any] = {}
     for name, text in (("absolute", args.atol), ("relative", args.rtol)):
         value = _tolerance(name, text, project, f"--{name[0]}tol")
         if value is not None:
             overrides[f"{name}_tolerance"] = value
-    engine = getattr(args, "engine", None)
-    if engine is not None:
-        if engine != CORE:
-            raise UsageError(
-                f"--engine {engine}: a dump runs on the engine core of sbmlsim; "
-                f"the comparison of engines is {COMPARE}."
-            )
-        logger.warning(
-            "--engine is deprecated and goes in the next release: a dump runs on "
-            "the engine core of sbmlsim; the comparison of engines is %s.",
-            COMPARE,
-        )
     return project.simulator.model_copy(update=overrides)
 
 

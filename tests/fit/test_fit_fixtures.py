@@ -154,10 +154,10 @@ def _with_rule(record: dict[str, Any], rule: str) -> dict[str, Any]:
     return changed
 
 
-def test_a_record_before_the_count_weighting_is_one_of_the_smallest_count() -> None:
-    """The record has no `count_weighting` (#786): it is the rule `smallest`."""
+def test_the_record_names_the_smallest_count_it_was_migrated_to() -> None:
+    """The record was migrated to `count_weighting` `smallest` (#786), compared as such."""
     want = _committed("toy_decay")
-    assert "count_weighting" not in want["fits"][0]["settings"]
+    assert want["fits"][0]["settings"]["count_weighting"] == "smallest"
     assert fit_fixtures.RECORDED_COUNT_WEIGHTING.value == "smallest"
 
     assert fit_fixtures.compare(_with_rule(want, "smallest"), want) == []

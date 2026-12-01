@@ -133,7 +133,6 @@ def test_an_analysis_runs_on_the_runtime_of_the_simulations(
         problem=problem,
         settings=definition.settings,
         parameter_set=ParameterSet(sid="start", values={"w": 0.5}),
-        engine_jacobian=None,
     )
     assert fisher.matrix.shape == (1, 1)
     assert default_deadline == [], "no runtime of the bindings was made"

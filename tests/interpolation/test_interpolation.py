@@ -37,7 +37,11 @@ def f_interpolation(method: str, tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "method",
-    [ip.INTERPOLATION_CONSTANT, ip.INTERPOLATION_LINEAR, ip.INTERPOLATION_CUBIC_SPLINE],
+    [
+        ip.InterpolationMethod.CONSTANT,
+        ip.InterpolationMethod.LINEAR,
+        ip.InterpolationMethod.CUBIC_SPLINE,
+    ],
 )
 def test_interpolation(method: str, tmp_path: Path) -> None:
     """Constant interpolation of data points."""
@@ -49,7 +53,7 @@ def test_method_given_as_equal_string() -> None:
     x_ser = pd.Series([0.0, 1.0, 2.0], name="time")
     y_ser = pd.Series([0.0, 1.0, 0.0], name="y")
     method = "".join(["cubic", " ", "spline"])
-    assert method is not ip.INTERPOLATION_CUBIC_SPLINE
+    assert method is not ip.InterpolationMethod.CUBIC_SPLINE
     assert (
         ip.Interpolator(x=x_ser, y=y_ser, method=method)
         .formula()
@@ -83,7 +87,11 @@ def test_natural_spline_coefficients() -> None:
 
 @pytest.mark.parametrize(
     "method",
-    [ip.INTERPOLATION_CONSTANT, ip.INTERPOLATION_LINEAR, ip.INTERPOLATION_CUBIC_SPLINE],
+    [
+        ip.InterpolationMethod.CONSTANT,
+        ip.InterpolationMethod.LINEAR,
+        ip.InterpolationMethod.CUBIC_SPLINE,
+    ],
 )
 def test_unsorted_data_equals_sorted_data(method: str) -> None:
     """Shuffled rows give the same SBML as sorted rows."""
@@ -118,9 +126,9 @@ def test_interpolation_model_id_is_valid(method: str) -> None:
 
 
 METHODS = [
-    ip.INTERPOLATION_CONSTANT,
-    ip.INTERPOLATION_LINEAR,
-    ip.INTERPOLATION_CUBIC_SPLINE,
+    ip.InterpolationMethod.CONSTANT,
+    ip.InterpolationMethod.LINEAR,
+    ip.InterpolationMethod.CUBIC_SPLINE,
 ]
 
 

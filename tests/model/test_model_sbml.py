@@ -103,18 +103,6 @@ def test_load_model_loads_a_model_of_the_engine_core() -> None:
     assert load_model(model) is model
 
 
-def test_the_engine_of_load_model_is_deprecated() -> None:
-    """The engine core is accepted with a warning, another engine raises."""
-    with pytest.warns(FutureWarning, match="engine"):
-        model = load_model(AbstractModel(source=DEMO_SBML), "core")
-    assert isinstance(model, SBMLModel)
-    for engine in ("roadrunner", "copasi", "nonsense"):
-        with pytest.raises(ValueError, match="sbmlsim-compare"):
-            load_model(model, engine)
-    with pytest.warns(FutureWarning, match="jit_optimization"):
-        assert load_model(model, jit_optimization="O0") is model
-
-
 def test_default_selections_with_a_compartment_without_a_size_attribute() -> None:
     """roadrunner gives a compartment without a size the size 1 and selects it."""
     model = SBMLModel(source=_with_unsized_compartment())

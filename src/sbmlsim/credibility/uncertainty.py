@@ -25,8 +25,7 @@ per draw (`FitPropagation`) and records per context of use the prediction bands
 of the decisive points, their coverage of the observations and the
 probability that every acceptance rule is met, decided with the anytime-valid
 statements of `sbmlsim.uncertainty.testing` (`UncertaintyRecord`,
-`uncertainty_record_from_dict` reads the one of a record of pkpdsim 0.19 as
-well).
+`uncertainty_record_from_dict` reads the one of a record).
 
 The names differ from the ones of pkpdsim, which clashed with the propagation
 of `sbmlsim.uncertainty` and the settings of the draws of the experiments
@@ -602,9 +601,6 @@ def uncertainty_record_from_dict(
 ) -> UncertaintyRecord | None:
     """Get the uncertainty record of a context of use from plain data.
 
-    The record of pkpdsim 0.19 is read as well; a record of pkpdsim 0.18 or
-    earlier has none, and a record without the sensitivity has none.
-
     Args:
         data: the record, `None` for none.
 
@@ -624,5 +620,5 @@ def uncertainty_record_from_dict(
         coverage=data["coverage"],
         quantities=[QuantityBand(**q) for q in data["quantities"]],
         rules=[RuleProbability(**r) for r in data["rules"]],
-        sensitivity=[SensitivityIndex(**i) for i in data.get("sensitivity", ())],
+        sensitivity=[SensitivityIndex(**i) for i in data["sensitivity"]],
     )

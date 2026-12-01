@@ -181,8 +181,8 @@ def test_the_propagation_of_the_adopted_fit(credibility_project: Project) -> Non
     assert (values[later].std(axis=1) > 0).all()
 
 
-def test_the_record_of_pkpdsim() -> None:
-    """The uncertainty record of pkpdsim 0.19 is read, a record of 0.18 has none."""
+def test_the_record_needs_its_sensitivity() -> None:
+    """The uncertainty record of pkpdsim 0.19 reads, one without the sensitivity not."""
     data = json.loads(
         (DATA / "context-0.19-uncertainty.json").read_text(encoding="utf-8")
     )
@@ -191,8 +191,5 @@ def test_the_record_of_pkpdsim() -> None:
     assert record == data["uncertainty"]
     assert [f["fit"] for f in record["fits"]] == ["DECAY"]
     without = {k: v for k, v in data["uncertainty"].items() if k != "sensitivity"}
-    read = uncertainty_record_from_dict(without)
-    assert read is not None
-    assert read["sensitivity"] == []
-    old = json.loads((DATA / "context-0.18.json").read_text(encoding="utf-8"))
-    assert uncertainty_record_from_dict(old.get("uncertainty")) is None
+    with pytest.raises(KeyError, match="sensitivity"):
+        uncertainty_record_from_dict(without)

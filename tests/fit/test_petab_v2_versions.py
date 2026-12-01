@@ -17,6 +17,7 @@ import yaml
 
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.petab_v2.extension import EXTENSION_VERSION
 from sbmlsim.fit.petab_v2.reader import PetabReader
 from tests.simulator.models import sbml
 
@@ -127,7 +128,9 @@ def write_problem(
     )
     if with_extension:
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
-        config["extensions"] = {"sbmlsim": {"version": "0.4.0", "required": True}}
+        config["extensions"] = {
+            "sbmlsim": {"version": EXTENSION_VERSION, "required": True}
+        }
         path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return path
 

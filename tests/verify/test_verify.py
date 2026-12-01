@@ -11,6 +11,7 @@ import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 import numpy as np
 import pytest
@@ -502,46 +503,27 @@ def test_a_tolerance_of_a_dump_overrides_the_project(tmp_path: Path) -> None:
     assert simulator["absolute_tolerance"] == "1e-10", "the one of the project"
 
 
-def test_a_dump_of_the_engine_core_is_deprecated(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
-) -> None:
-    """`--engine core` is accepted with a warning, a dump runs on the core anyway."""
-    out = tmp_path / "core.pkl"
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.verify.dump"):
-        assert verify(dump_args(out, "--engine", "core", "ToyDecay")) == 0
-    assert "--engine is deprecated" in caplog.text
-    assert "sbmlsim-compare" in caplog.text
-    assert "experiments on core" in capsys.readouterr().out
-    dumped = load(str(out))
-    assert dumped["simulator"]["engine"] == "core"
-    assert dumped["results"]
-
-
-@pytest.mark.parametrize("engine", ["roadrunner", "copasi", "amici", "nothing"])
-def test_a_dump_of_another_engine_exits_with_2(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, engine: str
-) -> None:
-    """The comparison of engines is sbmlsim-compare's, which the refusal names."""
+@pytest.mark.parametrize("engine", ["core", "roadrunner"])
+def test_a_dump_refuses_the_option_engine(tmp_path: Path, engine: str) -> None:
+    """`--engine` of sbmlsim 0.61 is no option any more, a dump runs on the core."""
     out = tmp_path / "d.pkl"
-    with caplog.at_level(logging.ERROR):
-        assert verify(dump_args(out, "--engine", engine)) == 2
-    assert "sbmlsim-compare" in caplog.text
+    assert verify(dump_args(out, "--engine", engine)) == 2
     assert not out.exists()
 
 
 def test_a_dump_of_a_project_of_another_engine_is_refused(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A project which names roadrunner is not loaded, naming sbmlsim-compare.
+    """A project whose settings name an engine is not loaded.
 
-    Its settings refuse the engine when they are validated, so the project
-    cannot be loaded, exit code 4 as for the kinds of the run layer.
+    `engine` is no setting any more, so the project cannot be loaded, exit
+    code 4 as for the kinds of the run layer.
     """
     out = tmp_path / "d.pkl"
     project = ["--project", "tests.verify.projects:ROADRUNNER", "--root", str(ROOT)]
     with caplog.at_level(logging.ERROR):
         assert verify(dump_args(out, project=project)) == 4
-    assert "sbmlsim-compare" in caplog.text
+    assert "engine" in caplog.text
     assert not out.exists()
 
 
@@ -563,42 +545,19 @@ def test_a_compare_names_the_engines_and_the_settings_which_differ(
     assert "absolute_tolerance" not in out
 
 
-def test_a_compare_of_a_dump_without_a_simulator(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_compare_refuses_a_dump_without_a_simulator(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A dump of an earlier release names no simulator, which is unknown."""
+    """A dump of sbmlsim 0.59 or earlier names no simulator: dump it again."""
     old, new = tmp_path / "old.pkl", tmp_path / "new.pkl"
-    assert verify(dump_args(old, "ToyDecay")) == 0
-    dumped = load(str(old))
+    assert verify(dump_args(new, "ToyDecay")) == 0
+    dumped: dict[str, Any] = dict(load(str(new)))
     del dumped["simulator"]
     with old.open("wb") as f:
         pickle.dump(dumped, f)
-    shutil.copyfile(old, new)
-    assert verify(dump_args(new, "ToyDecay")) == 0
-    capsys.readouterr()
-
-    verify(["compare", str(old), str(new)])
-
-    out = capsys.readouterr().out
-    assert "engine: old unknown, new core" in out
-    assert "relative_tolerance: old unknown, new 1e-10" in out
-
-
-def test_two_dumps_without_a_simulator_report_none(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    old, new = tmp_path / "old.pkl", tmp_path / "new.pkl"
-    assert verify(dump_args(old, "ToyDecay")) == 0
-    dumped = load(str(old))
-    del dumped["simulator"]
-    for path in (old, new):
-        with path.open("wb") as f:
-            pickle.dump(dumped, f)
-    capsys.readouterr()
-
-    assert verify(["compare", str(old), str(new)]) == 0
-
-    assert "engine:" not in capsys.readouterr().out
+    with caplog.at_level(logging.ERROR):
+        assert verify(["compare", str(old), str(new)]) == 2
+    assert "The old dump names no simulator" in caplog.text
 
 
 def test_a_dump_stores_the_settings_and_the_size_of_a_figure(tmp_path: Path) -> None:
@@ -907,6 +866,7 @@ def synthetic(
         mappings=mappings or {"E": []},
         figures=figures or {"E": {}},
         ranges=ranges or {"E": {}},
+        simulator={"engine": "core"},
     )
     if versions is not None:
         dump["versions"] = versions

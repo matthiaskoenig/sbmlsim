@@ -40,12 +40,6 @@ class InterpolationMethod(StrEnum):
     CUBIC_SPLINE = "cubic spline"
 
 
-# aliases of the methods, kept for backwards compatibility
-INTERPOLATION_CONSTANT = InterpolationMethod.CONSTANT
-INTERPOLATION_LINEAR = InterpolationMethod.LINEAR
-INTERPOLATION_CUBIC_SPLINE = InterpolationMethod.CUBIC_SPLINE
-
-
 def _number(value: float) -> str:
     """Write a number exactly, in parentheses when it is negative.
 

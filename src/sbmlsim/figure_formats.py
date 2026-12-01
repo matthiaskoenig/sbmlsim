@@ -11,7 +11,6 @@ from collections.abc import Sequence
 __all__ = [
     "DEFAULT_FIGURE_FORMATS",
     "FIGURE_FORMATS",
-    "HTML_GONE",
     "SPEC_FORMAT",
     "figure_formats_of",
 ]
@@ -27,12 +26,6 @@ DEFAULT_FIGURE_FORMATS: tuple[str, ...] = ("svg",)
 #: since the report reads it
 SPEC_FORMAT = "json"
 
-#: the message of a run which asks for the interactive pages of plotly
-HTML_GONE = (
-    "the format html is gone with plotly; the report shows the svg and becomes "
-    "interactive with the renderer"
-)
-
 
 def figure_formats_of(figure_formats: Sequence[str] | None) -> list[str]:
     """Get the formats of the files a run writes of every figure.
@@ -47,8 +40,7 @@ def figure_formats_of(figure_formats: Sequence[str] | None) -> list[str]:
 
     Raises:
         TypeError: if the formats are a single string.
-        ValueError: for `html`, with `HTML_GONE`, and for a format which is
-            none of `FIGURE_FORMATS`.
+        ValueError: for a format which is none of `FIGURE_FORMATS`.
     """
     if isinstance(figure_formats, str):
         raise TypeError(
@@ -57,8 +49,6 @@ def figure_formats_of(figure_formats: Sequence[str] | None) -> list[str]:
         )
     asked = DEFAULT_FIGURE_FORMATS if figure_formats is None else figure_formats
     formats = list(dict.fromkeys(f.lower() for f in asked))
-    if "html" in formats:
-        raise ValueError(HTML_GONE)
     unknown = [f for f in formats if f not in FIGURE_FORMATS]
     if unknown:
         raise ValueError(

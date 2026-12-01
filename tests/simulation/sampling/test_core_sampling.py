@@ -4,8 +4,8 @@ Every public function of the distributions, the distrib grammar, the domains,
 the designs and the references is called with the inputs of the frozen
 fixtures of `scripts/sampling_fixtures.py` (the record of sbmlsim 0.56) and
 compared with their output under the rule of the case. The designs carry the
-generator of sbmlsim-core in their record, a record of `random` or `lhs`
-without it is refused when its unit cube is created again, and the references
+generator of sbmlsim-core in their record, a record without it (of sbmlsim
+0.56 or earlier) is refused when it is read, and the references
 are computed by the engine core, whatever the engine of the model.
 """
 
@@ -275,29 +275,31 @@ def test_a_design_gives_the_values_and_the_record_of_sbmlsim_core(
         )
 
 
+@pytest.mark.parametrize("method", ["random", "lhs", "sobol"])
+def test_an_old_record_without_its_generator_is_refused(method: str) -> None:
+    """A record of sbmlsim 0.56 or earlier names no generator and is not read."""
+    old = {
+        "method": method,
+        "distributions": {"a": Uniform(0.0, 1.0).to_dict()},
+        "options": {"n": 8, "seed": 3, "correlation": None},
+        "references": {},
+    }
+    with pytest.raises(ValueError, match="names no generator, a record of sbmlsim"):
+        Design.from_dict(old)
+
+
 @pytest.mark.parametrize("method", ["random", "lhs"])
-def test_an_old_record_of_numpy_is_refused_when_its_cube_is_created(
+def test_a_record_of_another_generator_is_refused_when_its_cube_is_created(
     method: str,
 ) -> None:
-    old = Design(
+    other = Design(
         method=method,
         distributions={"a": Uniform(0.0, 1.0).to_dict()},
         options={"n": 8, "seed": 3, "correlation": None},
+        generator="numpy",
     )
-    with pytest.raises(ValueError) as raised:
-        unit_cube(old, 1)
-    assert str(raised.value) == (
-        f"The record of the design '{method}' was written by sbmlsim 0.56 or earlier, "
-        f"whose points of the unit cube come from the generators of numpy and scipy; "
-        f"read it with sbmlsim 0.56 to recreate them."
-    )
-
-
-def test_an_old_record_of_a_sobol_design_still_gives_its_cube() -> None:
-    case = next(c for c in DESIGNS if c["case"] == "sobol")
-    old = Design.from_dict(case["output"]["dimension"]["design"])
-    assert old.generator is None
-    _compare(case, "unit_cube", _hex(unit_cube(old, len(old.distributions))))
+    with pytest.raises(ValueError, match="names the generator"):
+        unit_cube(other, 1)
 
 
 @pytest.mark.parametrize("design", [random, lhs])

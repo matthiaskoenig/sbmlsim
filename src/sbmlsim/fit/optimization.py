@@ -20,13 +20,7 @@ import numpy as np
 import scipy
 
 from sbmlsim.console import console
-from sbmlsim.engine import (
-    CORE,
-    check_engine,
-    check_jit_optimization,
-    core_module,
-    import_core,
-)
+from sbmlsim.engine import CORE, core_module, import_core
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit.core_problem import DERIVE, core_call, document_problem
 from sbmlsim.fit.derived import (
@@ -585,8 +579,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         base_path: Path | None = None,
         data_path: Path | Sequence[Path] | None = None,
         hybridizations: Sequence[DerivedChanges] | None = None,
-        jit_optimization: object = None,
-        engine: object = None,
         prior_correlation: Covariance | None = None,
         fixed_values: Mapping[str, float] | None = None,
     ):
@@ -609,11 +601,6 @@ class OptimizationProblem(ObjectJSONEncoder):
                 neural networks of a hybrid problem are what implements
                 them. They are part of the definition and are pickled with
                 it.
-            jit_optimization: deprecated and ignored, see
-                `sbmlsim.engine.check_jit_optimization`.
-            engine: deprecated and ignored: a fit evaluates in the engine
-                core, `"core"` warns and another engine raises, see
-                `sbmlsim.engine.check_engine`.
             prior_correlation: the correlation of the normal scores of the
                 priors of some parameters, `Covariance.correlation` by their
                 pids, which have a normal or a log-normal prior; the priors
@@ -631,16 +618,11 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         Raises:
             ValueError: if the problem has no parameters or two parameters of
-                one id, the engine is another engine than the engine core, or
-                the priors do not take the correlation.
+                one id, or the priors do not take the correlation.
             TypeError: if a hybridization does not provide the derived
                 changes.
         """
         super().__init__()
-        check_engine(engine, "OptimizationProblem(engine=...)")
-        check_jit_optimization(
-            jit_optimization, "OptimizationProblem(jit_optimization=...)"
-        )
         self.opid: str = opid
         self.hybridizations: list[DerivedChanges] = list(hybridizations or [])
         for hybridization in self.hybridizations:

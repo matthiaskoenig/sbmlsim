@@ -566,12 +566,3 @@ def test_the_bindings_outlive_the_thread_which_imported_them() -> None:
         f"the process exited with {done.returncode}\n{done.stderr[-2000:]}"
     )
     assert "compiled" in done.stdout
-
-
-def test_core_sbml_model_is_a_deprecated_alias_of_the_model() -> None:
-    """`CoreSBMLModel` is `SBMLModel`, with a `FutureWarning`."""
-    with pytest.warns(FutureWarning, match="SBMLModel"):
-        alias = model_core.CoreSBMLModel
-    assert alias is SBMLModel
-    with pytest.raises(AttributeError):
-        _ = model_core.no_such_name

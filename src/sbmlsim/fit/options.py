@@ -319,9 +319,9 @@ class CountWeightingType(StrEnum):
     without a positive count raises when the problem is initialized.
 
     `smallest` : the weight of the curve is the smallest count of its rows,
-    the rule of sbmlsim 0.59 and earlier, which the stored settings of a fit
-    without this setting are read with (`FitSettings.from_dict`), so a report
-    of such a fit reproduces it; it is warned of where it weights a mapping.
+    the rule of sbmlsim 0.59 and earlier, which `sbmlsim.fit.records.migrate`
+    writes into the stored settings of such a fit, so a report of it
+    reproduces it; it is warned of where it weights a mapping.
 
     The count of every row stays the count of its point (the conversion of a
     standard error into a standard deviation, the report and the document of
@@ -403,6 +403,24 @@ class ObjectiveType(StrEnum):
     LEAST_SQUARES = "least_squares"
     LIKELIHOOD = "likelihood"
     POSTERIOR = "posterior"
+
+
+#: the settings of `FitSettings.to_dict`, every one of which a stored
+#: dictionary has, in the order they are written
+SETTING_NAMES: tuple[str, ...] = (
+    "residual",
+    "parameter_scale",
+    "loss_function",
+    "weighting_curves",
+    "weighting_points",
+    "variable_step_size",
+    "relative_tolerance",
+    "absolute_tolerance",
+    "initial_time_step",
+    "data_at_change",
+    "objective",
+    "count_weighting",
+)
 
 
 @dataclass(frozen=True)
@@ -528,35 +546,38 @@ class FitSettings:
         """Create settings from a dictionary, i.e., from the stored JSON.
 
         Args:
-            d: dictionary as created by `to_dict`.
+            d: dictionary as created by `to_dict`, with every setting.
 
         Returns:
             The settings.
+
+        Raises:
+            ValueError: for a dictionary which lacks a setting, e.g. the
+                stored settings of a fit of sbmlsim 0.61 or earlier without
+                `count_weighting`, which `sbmlsim.fit.records.migrate`
+                rewrites.
         """
-        curves: Sequence[str] = d.get("weighting_curves", [])
+        missing = [name for name in SETTING_NAMES if name not in d]
+        if missing:
+            raise ValueError(
+                f"The fit settings lack {missing}: stored settings of an older "
+                f"version, rewrite them with sbmlsim.fit.records.migrate."
+            )
         return FitSettings(
             residual=ResidualType[d["residual"]],
-            parameter_scale=ParameterScaleType[
-                d.get("parameter_scale", ParameterScaleType.LOG10.name)
-            ],
+            parameter_scale=ParameterScaleType[d["parameter_scale"]],
             loss_function=LossFunctionType[d["loss_function"]],
-            weighting_curves=tuple(WeightingCurvesType[w] for w in curves),
-            weighting_points=WeightingPointsType[d["weighting_points"]],
-            variable_step_size=d.get("variable_step_size", True),
-            relative_tolerance=d.get("relative_tolerance", 1e-6),
-            # stored settings of 0.8.4 and earlier have a float, settings
-            # without the key the default of their time
-            absolute_tolerance=AbsoluteTolerance.from_dict(
-                d.get("absolute_tolerance", 1e-6)
+            weighting_curves=tuple(
+                WeightingCurvesType[w] for w in d["weighting_curves"]
             ),
-            initial_time_step=d.get("initial_time_step", 0.0),
-            # stored settings of 0.8.5 and earlier compared the data at a change
-            # with the state after it
-            data_at_change=d.get("data_at_change", DataAtChangeType.AFTER.value),
-            objective=d.get("objective", ObjectiveType.LEAST_SQUARES.value),
-            # stored settings of 0.59 and earlier weighted a mapping whose
-            # count differs per row with its smallest count
-            count_weighting=d.get("count_weighting", CountWeightingType.SMALLEST.value),
+            weighting_points=WeightingPointsType[d["weighting_points"]],
+            variable_step_size=d["variable_step_size"],
+            relative_tolerance=d["relative_tolerance"],
+            absolute_tolerance=AbsoluteTolerance.from_dict(d["absolute_tolerance"]),
+            initial_time_step=d["initial_time_step"],
+            data_at_change=d["data_at_change"],
+            objective=d["objective"],
+            count_weighting=d["count_weighting"],
         )
 
     def __str__(self) -> str:

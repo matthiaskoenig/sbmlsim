@@ -5,8 +5,8 @@ to sbmlsim 0.59 reads the results of roadrunner of that simulation from a
 record of `tests/data/before_switch/` instead, see its README: every call of
 `Simulator.simulate` or `Simulator.run` of roadrunner of the test was recorded
 under the node id of the test, in the order of the calls, at the commit before
-the engines left sbmlsim (`scripts/record_roadrunner.py`, which runs in a
-checkout of sbmlsim 0.59). `recorded()` gives the next recorded result of the
+the engines left sbmlsim (`scripts/record_roadrunner.py` of sbmlsim-compare,
+which runs in a checkout of sbmlsim 0.59). `recorded()` gives the next recorded result of the
 current test, so a test reads them in the order it computed them; the
 fixture `_recorded_calls` of `tests/conftest.py` starts every test, and every
 rerun of a test, at its first result (`reset`).

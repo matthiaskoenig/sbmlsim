@@ -1036,8 +1036,7 @@ def _optimizer_of(optimizer_of: str | None, of_scipy: str) -> list[Part]:
     """Write where the optimizer of a fit ran, after the name of its algorithm.
 
     A fit whose optimizer ran in python ran the one of SciPy (a record of
-    sbmlsim 0.57 or earlier, and one which did not record where it ran, of
-    sbmlsim 0.27 or earlier), a fit of sbmlsim-core its port of it, and a
+    sbmlsim 0.57 or earlier), a fit of sbmlsim-core its port of it, and a
     result combined of both names the two.
 
     Args:
@@ -1045,7 +1044,7 @@ def _optimizer_of(optimizer_of: str | None, of_scipy: str) -> list[Part]:
         of_scipy: the optimizer of SciPy, e.g. "the least squares optimizer of
             SciPy".
     """
-    if optimizer_of is None or optimizer_of == RUN_IN_PYTHON:
+    if optimizer_of == RUN_IN_PYTHON:
         return [f" of {of_scipy} ", SCIPY]
     if optimizer_of == RUN_MIXED:
         return [

@@ -44,12 +44,6 @@ from sbmlsim.progress import resolve as resolve_progress
 
 logger = logging.getLogger(__name__)
 
-#: why a fit with `engine_fit=False` is refused
-PYTHON_OPTIMIZER_REMOVED = (
-    "the optimizer of python was removed: a fit runs in sbmlsim-core, whose "
-    "optimizers are the ones of scipy which sbmlsim runs"
-)
-
 
 def resolve_n_cores(n_cores: int | None) -> int:
     """Resolve the number of threads of sbmlsim-core a fit runs on.
@@ -158,7 +152,6 @@ def run_optimization(
     sampling: SamplingType = SamplingType.LOGUNIFORM_LHS,
     provenance: FitProvenance | None = None,
     indices: Sequence[int] | None = None,
-    engine_fit: bool | None = None,
     **kwargs: Any,
 ) -> OptimizationResult:
     """Run the optimization of the problem in sbmlsim-core.
@@ -198,8 +191,6 @@ def run_optimization(
             a differential evolution and its file `<opid>_run_<k>.json`, so the
             repeats of pieces of a fit are the repeats of the whole fit and
             `OptimizationResult.from_directory` merges them.
-        engine_fit: `None` or `True`, the fit runs in sbmlsim-core; `False`,
-            the optimizer of python, is refused: it was removed.
         kwargs: additional arguments for the optimizer, the arguments of
             `scipy.optimize.least_squares` or
             `scipy.optimize.differential_evolution` which sbmlsim-core runs,
@@ -218,12 +209,10 @@ def run_optimization(
         ValueError: if a bound or a start value does not suit the scale of
             its parameter or the algorithm, if the indices are invalid, see
             `run_indices`, if an argument of the optimizer is none
-            sbmlsim-core runs (naming it), or if `engine_fit` is `False`.
+            sbmlsim-core runs (naming it).
         KeyboardInterrupt: if the fit is interrupted (Ctrl-C) before a repeat
             finished, there is no result to keep.
     """
-    if engine_fit is False:
-        raise ValueError(f"'{problem.opid}': {PYTHON_OPTIMIZER_REMOVED}.")
     if settings is None:
         settings = FitSettings()
     # checked before anything runs, the pieces of a fit are its repeats

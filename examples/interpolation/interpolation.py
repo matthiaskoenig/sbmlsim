@@ -50,9 +50,9 @@ def interpolation_example() -> Chart:
     colors = ["#d62728", "#2ca02c", "#1f77b4"]
     for k, method in enumerate(
         [
-            ip.INTERPOLATION_CONSTANT,
-            ip.INTERPOLATION_LINEAR,
-            ip.INTERPOLATION_CUBIC_SPLINE,
+            ip.InterpolationMethod.CONSTANT,
+            ip.InterpolationMethod.LINEAR,
+            ip.InterpolationMethod.CUBIC_SPLINE,
         ]
     ):
         with tempfile.TemporaryDirectory() as tmpdir:

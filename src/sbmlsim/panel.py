@@ -859,16 +859,6 @@ class PanelUncertainty(BaseModel):
         return self
 
 
-#: the fields of a simulation which were added after `panel/1` was released
-#: and their default, which a dump leaves out, see `PanelSimulation`
-_ADDED_SIMULATION_FIELDS: Final[Mapping[str, Any]] = {
-    "start": 0.0,
-    "changes": [],
-    "output": "grid",
-    "times": [],
-}
-
-
 class PanelSimulation(BaseModel):
     """The simulation a panel runs, the same for every point of its grid.
 
@@ -927,11 +917,6 @@ class PanelSimulation(BaseModel):
         times: the output times of the output `times`, ascending, within the
             simulation, in the time unit of the model, at most
             `MAX_OUTPUT_TIMES`; none for another output.
-
-    A field of a default (`start` 0, no `changes`, the output `grid` and no
-    `times`) is left out of the dump of a simulation, so the payload of a
-    panel which declares none of them is the one of sbmlsim 0.59, which its
-    readers accept.
     """
 
     model_config = _CONFIG
@@ -948,16 +933,6 @@ class PanelSimulation(BaseModel):
     changes: tuple[PanelChange, ...] = Field(default=(), max_length=MAX_CHANGES)
     output: Literal["grid", "times", "steps"] = "grid"
     times: tuple[_Number, ...] = Field(default=(), max_length=MAX_OUTPUT_TIMES)
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the simulation without the fields which are at their default.
-
-        The fields `start`, `changes`, `output` and `times` were added after
-        `panel/1` was first released, so a simulation which declares none of
-        them dumps as it did then, see the class.
-        """
-        return _without_unset(handler(self), _ADDED_SIMULATION_FIELDS)
 
     @model_validator(mode="after")
     def _check_output(self) -> Self:
@@ -2760,18 +2735,6 @@ class AppPage(BaseModel):
     figure: bool = False
     shown: tuple[str, ...] = ()
     scan: tuple[PageScan, ...] = Field(default=(), max_length=MAX_KNOBS)
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the page without `scan` for a page without one.
-
-        The scan was added after `app/1` was first released, so a page which
-        declares none dumps as it did then.
-        """
-        dumped = handler(self)
-        if not dumped.get("scan"):
-            dumped.pop("scan", None)
-        return dumped
 
     @model_validator(mode="after")
     def _check_page(self) -> Self:

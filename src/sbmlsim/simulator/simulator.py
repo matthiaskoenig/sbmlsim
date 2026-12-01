@@ -23,9 +23,8 @@ The integrator settings of a simulator apply to every model it runs: the model
 of a run and every model of a dimension of models, each with its own tolerance
 per state. A setting of a model which the simulator does not set stays.
 
-sbmlsim simulates with the engine core alone; the argument `engine` of the
-simulator is deprecated, see `sbmlsim.engine.check_engine`. Other simulators
-are compared with it by sbmlsim-compare (`sbmlsim.engine.COMPARE`).
+sbmlsim simulates with the engine core alone; other simulators are compared
+with it by sbmlsim-compare (`sbmlsim.engine.COMPARE`).
 """
 
 from __future__ import annotations
@@ -38,9 +37,13 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from sbmlsim import parallel
-from sbmlsim.engine import CORE, check_engine, import_core
+from sbmlsim.engine import CORE, import_core
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
-from sbmlsim.model.model_sbml import IntegratorSetting, IntegratorSettings
+from sbmlsim.model.model_sbml import (
+    IntegratorSetting,
+    IntegratorSettings,
+    check_setting_names,
+)
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.result.scan import TIME, ScanResult
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
@@ -79,7 +82,6 @@ class Simulator:
     def __init__(
         self,
         n_workers: int | None = None,
-        engine: object = None,
         **integrator_settings: Unpack[IntegratorSettings],
     ) -> None:
         """Create a simulator.
@@ -88,8 +90,6 @@ class Simulator:
             n_workers: the threads of the engine core which run the points of
                 a scan in this process, `1` one thread, `None` every CPU, see
                 `sbmlsim.simulator.scan_core.core_threads`.
-            engine: deprecated and ignored: `"core"` warns, any other engine
-                raises, see `sbmlsim.engine.check_engine`.
             **integrator_settings: the settings of the integrator by their
                 names, see `IntegratorSettings`, e.g. `relative_tolerance`;
                 `absolute_tolerance` is a float or an `AbsoluteTolerance`. A
@@ -98,13 +98,14 @@ class Simulator:
                 `relative_tolerance=1e-10`.
 
         Raises:
-            ValueError: if `n_workers` is less than 1 or the engine is
-                another engine than the engine core.
+            ValueError: if `n_workers` is less than 1 or a setting is no
+                setting of the integrator, e.g. `engine` of a simulator of
+                sbmlsim 0.60 or earlier.
             ImportError: without the bindings of sbmlsim-core, see
                 `sbmlsim.engine.import_core`.
         """
         parallel.check_workers(n_workers)
-        check_engine(engine, "Simulator(engine=...)")
+        check_setting_names(integrator_settings)
         self.n_workers = n_workers
         import_core()
         self.integrator_settings: dict[str, IntegratorSetting] = {

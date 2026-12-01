@@ -255,33 +255,19 @@ def test_the_cases_run_on_the_engine_core(
     assert engines == ["core"] * 3
 
 
-@pytest.mark.parametrize("engine", ["core"])
-def test_the_engine_core_is_deprecated_as_an_argument(
-    tmp_path: Path, engine: str
-) -> None:
-    """Naming the engine core still runs the case, with a `FutureWarning`."""
-    _case(tmp_path, "00001")
-    case = SemanticCase.from_directory(tmp_path / "00001")
-    assert case is not None
-    with pytest.warns(FutureWarning, match="engine"):
-        assert run_case(case, engine=engine).status is CaseStatus.PASS
-    with pytest.warns(FutureWarning, match="engine"):
-        assert case_csv(case, engine=engine)[0] is not None
-
-
-@pytest.mark.parametrize("engine", ["roadrunner", "copasi", "amici"])
-def test_another_engine_is_refused(tmp_path: Path, engine: str) -> None:
-    """The cases run on the engine core, another engine names sbmlsim-compare."""
+@pytest.mark.parametrize("engine", ["core", "roadrunner"])
+def test_an_engine_is_no_argument(tmp_path: Path, engine: str) -> None:
+    """The cases run on the engine core, `engine` of sbmlsim 0.61 is no argument."""
     suite = _suite(tmp_path / "suite")
     case = next(iter(suite.cases()))
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        run_case(case, engine=engine)
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        run_suite(suite, workers=1, engine=engine)
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        case_csv(case, engine=engine)
-    with pytest.raises(ValueError, match="sbmlsim-compare"):
-        write_submission(suite, tmp_path / "submission", engine=engine)
+    with pytest.raises(TypeError, match="engine"):
+        run_case(case, engine=engine)  # ty: ignore[unknown-argument]
+    with pytest.raises(TypeError, match="engine"):
+        run_suite(suite, workers=1, engine=engine)  # ty: ignore[unknown-argument]
+    with pytest.raises(TypeError, match="engine"):
+        case_csv(case, engine=engine)  # ty: ignore[unknown-argument]
+    with pytest.raises(TypeError, match="engine"):
+        write_submission(suite, tmp_path / "submission", engine=engine)  # ty: ignore[unknown-argument]
 
 
 def _interrupted(case: SemanticCase) -> CaseResult:
@@ -331,7 +317,7 @@ def test_the_submission_holds_the_cases_which_could_be_simulated(
 def test_the_command_line_refuses_another_engine(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`--engine` of the script names the engine core or exits with 2."""
+    """`--engine` of sbmlsim 0.61 is no option of the script any more."""
     import importlib.util
 
     script = Path(__file__).parent.parent.parent / "scripts" / "testsuite.py"
@@ -342,4 +328,4 @@ def test_the_command_line_refuses_another_engine(
     with pytest.raises(SystemExit) as raised:
         module.main(["run", "--engine", "roadrunner"])
     assert raised.value.code == 2
-    assert "sbmlsim-compare" in capsys.readouterr().err
+    assert "unrecognized arguments: --engine" in capsys.readouterr().err

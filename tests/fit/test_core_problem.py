@@ -47,19 +47,11 @@ def _toy(**kwargs: object) -> OptimizationProblem:
     )
 
 
-@pytest.mark.parametrize("engine", ["roadrunner", "copasi", "amici"])
-def test_a_problem_of_another_engine_is_refused(engine: str) -> None:
-    """A fit evaluates in the engine core, naming the engine it was given."""
-    with pytest.raises(ValueError, match=f"not with '{engine}'"):
-        _toy(engine=engine)
-
-
-def test_the_engine_of_a_problem_is_deprecated() -> None:
-    """The engine core is accepted with a warning, so is an optimization level."""
-    with pytest.warns(FutureWarning, match="engine"):
-        assert _toy(engine="core").engine == "core"
-    with pytest.warns(FutureWarning, match="jit_optimization"):
-        _toy(jit_optimization="O0")
+@pytest.mark.parametrize("name", ["engine", "jit_optimization"])
+def test_a_problem_has_no_engine_and_no_level(name: str) -> None:
+    """A fit evaluates in the engine core, `engine` and `jit_optimization` are gone."""
+    with pytest.raises(TypeError, match=name):
+        _toy(**{name: "core"})
 
 
 def test_the_simulator_of_the_experiments_runs_on_the_engine_core() -> None:

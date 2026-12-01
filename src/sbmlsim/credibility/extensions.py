@@ -62,12 +62,7 @@ for a command that prints them (by default every row as `column=value`).
 The records. The record of a context of use and of an assessment has the
 sections of the extensions by their name in its field `extensions`
 (`EXTENSIONS`), which the extension of that name writes and reads; the core
-keeps a section as it is. A record of pkpdsim 0.19 has the evidence of its
-extensions as fields of its own, which `read_sections` reads as their
-sections (`LEGACY_CONTEXT_SECTIONS`, `LEGACY_ASSESSMENT_SECTIONS`) and
-`read_acceptance` its rule of the ratio pairs, `ratio_acceptance`, as a row of
-the acceptance of the extension `ratios` (`LEGACY_ACCEPTANCE`); a record of
-pkpdsim 0.17 or 0.18 has none.
+keeps a section as it is.
 
 The report. The rows of the acceptance of an extension are rows of the
 acceptance table of its context, after the rows of the context, with the name
@@ -90,8 +85,7 @@ core compares as rules; the columns of `scorecard_names` it never compares
 column of pairs which drops from 10 to 4 is no regression of a rule. The core
 gives `regressions` the rows as they are: a scorecard of the process has the
 values `scorecard_columns` gave, a scorecard read back from its TSV has texts
-(an empty text for a missing value), and a baseline of an older record lacks
-the columns; `scorecard_number` and `scorecard_true` read a value of either.
+(an empty text for a missing value); `scorecard_number` and `scorecard_true` read a value of either.
 `pool` pools the sections of the contexts of several models with the options
 of the pooling, which the caller passes through as it got them (e.g.
 `{"field": "health"}` of the qualification of the ratio pairs by a value of
@@ -103,7 +97,6 @@ from __future__ import annotations
 import math
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
@@ -121,9 +114,6 @@ __all__ = [
     "ACCEPTANCE_EXTENSION",
     "CONTEXT_BLOCKS",
     "EXTENSIONS",
-    "LEGACY_ACCEPTANCE",
-    "LEGACY_ASSESSMENT_SECTIONS",
-    "LEGACY_CONTEXT_SECTIONS",
     "ContextBlock",
     "ContextContribution",
     "EvidenceExtension",
@@ -132,8 +122,6 @@ __all__ = [
     "Pairing",
     "ReportSection",
     "ScorecardChange",
-    "read_acceptance",
-    "read_sections",
     "rule_columns",
     "scorecard_columns",
     "scorecard_number",
@@ -155,24 +143,6 @@ CONTEXT_BLOCKS: Final = (
     "variability",
     "verification",
     "factors",
-)
-
-#: the fields of the record of a context of use of pkpdsim 0.19 which are the
-#: sections of its extensions, by the name of the extension
-LEGACY_CONTEXT_SECTIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
-    {"ratios": ("ratios",), "temporal": ("temporal",), "inputs": ("inputs",)}
-)
-
-#: the fields of the record of a context of use of pkpdsim 0.19 which are the
-#: result of a rule of an extension, by the name of the extension
-LEGACY_ACCEPTANCE: Final[Mapping[str, str]] = MappingProxyType(
-    {"ratios": "ratio_acceptance"}
-)
-
-#: the fields of the record of an assessment of pkpdsim 0.19 which are the
-#: sections of its extensions, by the name of the extension
-LEGACY_ASSESSMENT_SECTIONS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
-    {"studies": ("studies",), "inputs": ("inputs",)}
 )
 
 
@@ -477,7 +447,7 @@ class EvidenceExtension:
         Args:
             baseline: the row of the context in the baseline scorecard as it
                 is, values of `scorecard_columns` or texts of a TSV, see the
-                module; a baseline of an older record lacks the columns.
+                module.
             current: the row of the context in the current scorecard.
 
         Returns:
@@ -526,62 +496,6 @@ class EvidenceExtension:
             "  " + ", ".join(f"{column}={row[column]}" for column in table.columns)
             for row in table.to_dict("records")
         ]
-
-
-def read_sections(
-    data: Mapping[str, Any], legacy: Mapping[str, Sequence[str]]
-) -> dict[str, Any]:
-    """Get the sections of the extensions of a record.
-
-    The sections are the field `extensions` of the record; a record without
-    it, of pkpdsim 0.19 or earlier, has the evidence of the extensions as
-    fields of its own, which are read as the sections: every extension of
-    `legacy` with at least one of its fields in the record and not `None`
-    gets the section of these fields with their values, e.g.
-    `{"temporal": {"temporal": ...}}`; `{"temporal": None}` is no section.
-    A record of pkpdsim 0.17 or 0.18 has none of them.
-
-    Args:
-        data: the record of a context of use or of an assessment.
-        legacy: the fields of every extension in a record of pkpdsim 0.19,
-            `LEGACY_CONTEXT_SECTIONS` or `LEGACY_ASSESSMENT_SECTIONS`.
-
-    Returns:
-        The sections by the name of their extension, a copy.
-    """
-    if EXTENSIONS in data:
-        return {str(name): section for name, section in dict(data[EXTENSIONS]).items()}
-    sections: dict[str, Any] = {}
-    for name, fields in legacy.items():
-        # a field of pkpdsim 0.19 which is `None` is no record of the extension
-        present = {f: data[f] for f in fields if data.get(f) is not None}
-        if present:
-            sections[name] = present
-    return sections
-
-
-def read_acceptance(data: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Get the rows of the acceptance of the record of a context of use.
-
-    The rows of the rules of the context and of the extensions as the record
-    has them; a record of pkpdsim 0.19 has the rule of the ratio pairs as a
-    field of its own (`LEGACY_ACCEPTANCE`), which is read as the last row,
-    with the extension `ratios`.
-
-    Args:
-        data: the record of a context of use.
-
-    Returns:
-        The rows as plain data, copies.
-    """
-    rows = [dict(row) for row in data.get("acceptance", ())]
-    if EXTENSIONS in data:
-        return rows
-    for name, legacy in LEGACY_ACCEPTANCE.items():
-        row = data.get(legacy)
-        if row is not None:
-            rows.append({**row, ACCEPTANCE_EXTENSION: name})
-    return rows
 
 
 def scorecard_columns(

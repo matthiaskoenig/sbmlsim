@@ -19,8 +19,6 @@ from sbmlsim.credibility.report import print_summary, render_html, write_outputs
 from tests.credibility.tables import fit_table
 from tests.credibility_toy.credibility import CREDIBILITY
 
-DATA = Path(__file__).parents[1] / "data" / "credibility"
-
 FILES = {
     "credibility.json",
     "contexts.tsv",
@@ -395,20 +393,6 @@ def test_a_block_follows_a_block_of_the_core() -> None:
     )
     with pytest.raises(ValueError, match="follows one of"):
         ContextBlock("<p/>", after="quantities")
-
-
-def test_the_report_of_a_record_of_pkpdsim_0_19(tmp_path: Path) -> None:
-    record = CredibilityAssessment.from_json(DATA / "assessment-0.19.json")
-    output = write_outputs(record, tmp_path / "out")
-    html = (output / "index.html").read_text(encoding="utf-8")
-    # the checks of the PK battery of pkpdsim are shown with their labels
-    assert "mass balance" in html
-    assert "superposition" in html
-    battery = pd.read_csv(output / "battery.tsv", sep="\t", keep_default_na=False)
-    assert battery.set_index("check").loc["zero_dose", "factor"] == (
-        "numerical_code_verification"
-    )
-    assert {p.name for p in output.iterdir()} == FILES
 
 
 def test_write_outputs_keeps_its_directory(

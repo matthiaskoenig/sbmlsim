@@ -903,7 +903,6 @@ def print_summary(assessment: CredibilityAssessment) -> None:
             f"[{_VERDICT_STYLES[c.verdict]}]{c.verdict.label}[/]",
             c.decisive_role.value,
             str(c.n_decisive),
-            # a record of pkpdsim 0.17 has no minimum
             f"{c.n_evaluable}/{c.minimum_points}"
             if c.minimum_points
             else str(c.n_evaluable),

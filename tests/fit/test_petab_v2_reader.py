@@ -17,6 +17,7 @@ import yaml
 
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.petab_v2.extension import EXTENSION_VERSION
 from sbmlsim.fit.petab_v2.reader import PetabReader
 
 MODEL_PATH = Path(__file__).parent.parent / "data" / "models" / "lotka_volterra.xml"
@@ -183,7 +184,11 @@ def _add_sbmlsim_block(path: Path, parameters: dict[str, dict[str, Any]]) -> Non
     """Add a block of the `sbmlsim` extension with the info of the parameters."""
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     config["extensions"] = {
-        "sbmlsim": {"version": "0.1.0", "required": True, "parameters": parameters}
+        "sbmlsim": {
+            "version": EXTENSION_VERSION,
+            "required": True,
+            "parameters": parameters,
+        }
     }
     path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
 

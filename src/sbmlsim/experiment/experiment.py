@@ -55,15 +55,15 @@ logger = logging.getLogger(__name__)
 #: the tables of the data apart from the figures and the results
 DATASETS_DIR = "datasets"
 
-#: the key of the failure of a `figures_mpl()` which raised, no valid figure key
-HOOK_FAILURE = "figures_mpl()"
+#: the key of the failure of a `charts()` which raised, no valid figure key
+HOOK_FAILURE = "charts()"
 
 
 def _not_a_chart(cls: type, key: str, figure: object) -> str:
-    """Get the message of a figure of `figures_mpl()` which is no `Chart`."""
+    """Get the message of a figure of `charts()` which is no `Chart`."""
     kind = type(figure)
     return (
-        f"The figure '{key}' of {cls.__name__}.figures_mpl() is a "
+        f"The figure '{key}' of {cls.__name__}.charts() is a "
         f"{kind.__module__}.{kind.__qualname__}, not a sbmlsim.plot.Chart: every "
         f"figure is drawn by the renderer of sbmlsim-core, so draw it with the "
         f"chart builder (sbmlsim.plot.Chart) or describe it in figures(). "
@@ -197,6 +197,7 @@ class SimulationExperiment:
             self._check_types()
             self._check_task_data()
             self._check_figures()
+            self._check_hooks()
             FigureSettings.check(self.figure_settings, f"the experiment '{self.sid}'")
             run = self.uncertainty
         except Exception as err:
@@ -455,7 +456,25 @@ class SimulationExperiment:
         """
         return {}
 
-    def figures_mpl(self) -> Mapping[str, Chart]:
+    def _check_hooks(self) -> None:
+        """Check that the experiment defines no hook of an earlier name.
+
+        Raises:
+            TypeError: for a class which defines `figures_mpl()`, the name of
+                `charts()` up to sbmlsim 0.62, which would never be called, so
+                its figures would be dropped without a word.
+        """
+        for cls in type(self).__mro__:
+            if cls is SimulationExperiment:
+                break
+            if "figures_mpl" in vars(cls):
+                raise TypeError(
+                    f"{cls.__name__} defines `figures_mpl()`, the hook of the charts "
+                    f"of sbmlsim 0.62 and earlier, which is `charts()` now: rename "
+                    f"the method, it returns the same charts."
+                )
+
+    def charts(self) -> Mapping[str, Chart]:
         """Figures drawn after the run, outside of the figure model.
 
         The hook of figures the figure model cannot describe, called after
@@ -701,7 +720,7 @@ class SimulationExperiment:
                 `DATASETS_DIR`, results, figures and the serialization), none
                 are written without it.
             show_figures: show the figures in a notebook, those of
-                `figures_mpl()` included, also without an output path.
+                `charts()` included, also without an output path.
             save_results: write the results of the tasks into the output path.
             figure_formats: formats of the figures, see
                 `sbmlsim.figure_formats.figure_formats_of`; the spec of a
@@ -739,7 +758,7 @@ class SimulationExperiment:
         failed_figures: dict[str, str] = {}
         # the formats this run wrote of every figure
         written: dict[str, list[str]] = {}
-        # the keys of the charts of `figures_mpl()`, known once it returned
+        # the keys of the charts of the hook `charts()`, known once it returned
         hook_keys: list[str] = []
         error: str | None = None
         completed = False
@@ -1424,9 +1443,9 @@ class SimulationExperiment:
         on_error: Literal["raise", "log"] = "raise",
         failed: dict[str, str] | None = None,
     ) -> dict[str, Chart]:
-        """Get the charts of `figures_mpl()`.
+        """Get the charts the hook `charts()` returns.
 
-        A failing `figures_mpl()` fails all of its figures under the key
+        A failing `charts()` fails all of its figures under the key
         `HOOK_FAILURE`, which is no valid figure key. A figure which is no
         `Chart` fails under its own key with a `TypeError` which names the
         chart builder; the other figures are kept.
@@ -1439,7 +1458,7 @@ class SimulationExperiment:
             The charts by their keys, none after an error of the hook.
         """
         try:
-            figures = dict(self.figures_mpl())
+            figures = dict(self.charts())
         except Exception as err:
             self._figure_failed(HOOK_FAILURE, err, on_error, failed)
             return {}
@@ -1465,7 +1484,7 @@ class SimulationExperiment:
         dpi: float | None = None,
         figures: Mapping[str, Chart] | None = None,
     ) -> dict[str, list[Path]]:
-        """Write the charts of `figures_mpl()`, as `save_figures` does.
+        """Write the charts the hook `charts()` returns, as `save_figures` does.
 
         Args:
             results_path: directory of the files.
@@ -1630,7 +1649,7 @@ class ExperimentResult:
     #: the error of an experiment which failed in a run of the `ExperimentRunner`
     error: str | None = None
     #: the figures which failed and were skipped, `{key: error}`; the custom
-    #: figures of a failing `figures_mpl()` are under the key `HOOK_FAILURE`
+    #: figures of a failing `charts()` are under the key `HOOK_FAILURE`
     failed_figures: dict[str, str] = field(default_factory=dict)
     #: the figures this run wrote, `{key: [formats]}`, which the report shows;
     #: a figure which failed in one pass keeps the formats of the other one

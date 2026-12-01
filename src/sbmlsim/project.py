@@ -52,7 +52,7 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol, Self, override
+from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, override
 
 from pydantic import (
     BaseModel,
@@ -66,7 +66,6 @@ from pydantic import (
 
 from sbmlsim import cgroup
 from sbmlsim.atomic import write_text_atomic
-from sbmlsim.engine import check_engine, check_jit_optimization
 from sbmlsim.figure_formats import figure_formats_of
 from sbmlsim.panel import App, ExperimentFigure, MapPanel, Panel
 from sbmlsim.reference import check_reference
@@ -159,10 +158,6 @@ _FIT_DESCRIPTIONS: dict[str, str] = {
     "report": "report of the fit of the problem '{name}'",
     "petab": "PEtab v2 problem of the fit problem '{name}'",
 }
-
-#: the settings of the simulator which are fields of `SimulatorSettings` or
-#: arguments of the simulator and not settings of the integrator
-_NOT_INTEGRATOR_SETTINGS = frozenset({"engine", "n_workers", "jit_optimization"})
 
 #: the configuration of the models of a project
 _CONFIG = ConfigDict(arbitrary_types_allowed=True, extra="forbid", frozen=True)
@@ -435,45 +430,20 @@ class SimulatorSettings(BaseModel):
     `simulator`.
 
     Attributes:
-        engine: deprecated and ignored: `"core"` warns and any other engine
-            raises, see `sbmlsim.engine.check_engine`; read as `None`.
         absolute_tolerance: the absolute tolerance of the integrator, one value
             or an `AbsoluteTolerance` per kind and state; `None` for the
             default of `Simulator`.
         relative_tolerance: the relative tolerance of the integrator; `None`
             for the default of `Simulator`.
-        jit_optimization: deprecated and ignored, an optimization level of
-            the compilation of the model, see `sbmlsim.engine.check_jit_optimization`;
-            read as `None`.
         integrator: the other settings of the integrator, see
             `sbmlsim.simulator.Simulator`, e.g. `{"maximum_num_steps": 10000}`.
     """
 
     model_config = _CONFIG
 
-    engine: str | None = None
     absolute_tolerance: float | AbsoluteTolerance | None = None
     relative_tolerance: float | None = None
-    jit_optimization: str | None = None
     integrator: dict[str, Any] = {}
-
-    @field_validator("engine", mode="before")
-    @classmethod
-    def _deprecated_engine(cls, value: Any) -> None:
-        """Accept the deprecated engine core with a warning and ignore it.
-
-        Raises:
-            ValueError: for another engine than the engine core.
-        """
-        check_engine(value, "SimulatorSettings(engine=...)", stacklevel=2)
-
-    @field_validator("jit_optimization", mode="before")
-    @classmethod
-    def _deprecated_jit_optimization(cls, value: Any) -> None:
-        """Accept the deprecated optimization level of roadrunner and ignore it."""
-        check_jit_optimization(
-            value, "SimulatorSettings(jit_optimization=...)", stacklevel=2
-        )
 
     @field_validator("absolute_tolerance")
     @classmethod
@@ -500,16 +470,13 @@ class SimulatorSettings(BaseModel):
 
         Raises:
             ValueError: if the integrator settings repeat a tolerance which is
-                a field, or name the engine, the processes or the optimization
-                level.
+                a field, or name a setting the integrator has not, e.g. the
+                processes, which belong to a run.
         """
-        names = sorted(set(self.integrator) & _NOT_INTEGRATOR_SETTINGS)
-        if names:
-            raise ValueError(
-                f"The integrator settings name {names}, which are no settings of "
-                "the integrator: the processes belong to a run, the engine and the "
-                "optimization level of roadrunner are no settings any more."
-            )
+        if self.integrator:
+            from sbmlsim.model.model_sbml import check_setting_names
+
+            check_setting_names(self.integrator)
         for name in ("absolute_tolerance", "relative_tolerance"):
             if getattr(self, name) is not None and name in self.integrator:
                 raise ValueError(
@@ -1402,22 +1369,6 @@ class Project(BaseModel):
         model = load_model(self.variant_path(variant))
         model.set_integrator_settings(**self.simulator.integrator_settings())
         return model
-
-    def load_roadrunner(self, *args: Any, **kwargs: Any) -> NoReturn:
-        """Load a variant in roadrunner, removed: use `load_model`.
-
-        Kept for one release, so a caller learns the migration.
-
-        Raises:
-            AttributeError: always, naming `load_model` and sbmlsim-compare.
-        """
-        from sbmlsim.engine import COMPARE
-
-        raise AttributeError(
-            "`Project.load_roadrunner` was removed in sbmlsim 0.61.0: sbmlsim "
-            "simulates with the engine core only, load a variant with "
-            f"`Project.load_model(variant)`; roadrunner moved to {COMPARE}."
-        )
 
     def panels_of(self, variant: str | None = None) -> dict[str, Panel]:
         """Get the interactive panels of a variant of the model.

@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from sbmlsim.fit import FitSettings
+from sbmlsim.fit.migration import migrate_settings
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
     LossFunctionType,
@@ -82,10 +83,12 @@ def test_settings_round_trip() -> None:
 
 
 def test_settings_without_an_initial_time_step() -> None:
-    """Stored settings without the initial time step let the integrator choose it."""
+    """Stored settings without the initial time step are migrated to 0, the choice of CVODE."""
     stored = FitSettings().to_dict()
     del stored["initial_time_step"]
-    assert FitSettings.from_dict(stored).initial_time_step == 0.0
+    with pytest.raises(ValueError, match=r"lack \['initial_time_step'\]"):
+        FitSettings.from_dict(stored)
+    assert FitSettings.from_dict(migrate_settings(stored)).initial_time_step == 0.0
 
 
 def test_settings_normalize_weighting_curves() -> None:
@@ -420,8 +423,10 @@ def test_settings_default_tolerance() -> None:
 
 
 def test_stored_settings_with_a_float_tolerance() -> None:
-    """Stored settings of sbmlsim 0.8.4 have a float absolute tolerance."""
+    """Stored settings of sbmlsim 0.8.4 have a float, which is migrated."""
     stored = FitSettings().to_dict()
     stored["absolute_tolerance"] = 1e-7
-    settings = FitSettings.from_dict(stored)
+    with pytest.raises(TypeError, match=r"0\.8\.4"):
+        FitSettings.from_dict(stored)
+    settings = FitSettings.from_dict(migrate_settings(stored))
     assert settings.absolute_tolerance == AbsoluteTolerance.of(1e-7)

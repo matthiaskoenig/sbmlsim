@@ -1,7 +1,7 @@
 """The figures of an experiment are drawn by the renderer of sbmlsim-core.
 
 A figure of the figure model is resolved into a `Chart` and written as SVG,
-PNG on request, and its spec as JSON beside every figure; `figures_mpl()` is a
+PNG on request, and its spec as JSON beside every figure; `charts()` is a
 hook of charts, and a figure of it which is no chart fails under its key.
 """
 
@@ -25,11 +25,8 @@ from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
 from sbmlsim.task import Task
 
-#: the message of a run which asks for the pages of plotly
-HTML_GONE = (
-    "the format html is gone with plotly; the report shows the svg and becomes "
-    "interactive with the renderer"
-)
+#: the message of a run which asks for the pages of plotly, a format of none
+HTML_REFUSED = "The figure formats ['html'] are none of ['svg', 'png', 'json']."
 
 
 class _Repressilator(SimulationExperiment):
@@ -134,9 +131,9 @@ def test_html_format_refused(tmp_path: Path) -> None:
             figure_formats=["svg", "html"],
             on_error="log",
         )
-    assert str(error.value) == HTML_GONE
+    assert str(error.value) == HTML_REFUSED
     assert not list(tmp_path.iterdir())
-    with pytest.raises(ValueError, match="html is gone"):
+    with pytest.raises(ValueError, match=r"\['html'\] are none of"):
         FigureOutputs(formats=("svg", "html"))
 
 
@@ -175,19 +172,38 @@ class _Saved:
 
 
 class _Hooked(_Repressilator):
-    """An experiment with a chart of its own in `figures_mpl`."""
+    """An experiment with a chart of its own in `charts`."""
 
     @override
-    def figures_mpl(self) -> dict[str, Any]:
+    def charts(self) -> dict[str, Any]:
         return {"drawn": _chart()}
 
 
 class _Foreign(_Repressilator):
-    """An experiment whose `figures_mpl` returns a figure which is no chart."""
+    """An experiment whose `charts` returns a figure which is no chart."""
 
     @override
-    def figures_mpl(self) -> dict[str, Any]:
+    def charts(self) -> dict[str, Any]:
         return {"custom": _Saved(), "drawn": _chart()}
+
+
+class _OldHook(_Repressilator):
+    """An experiment of sbmlsim 0.62, whose hook of the charts is `figures_mpl`."""
+
+    def figures_mpl(self) -> dict[str, Any]:
+        return {"drawn": _chart()}
+
+
+def test_the_hook_of_an_earlier_name_is_refused() -> None:
+    """`figures_mpl()` is `charts()` now: a class which defines it is not initialized."""
+    runner = ExperimentRunner(
+        [_OldHook], simulator=Simulator(), base_path=Path("."), on_error="log"
+    )
+    assert "_OldHook" not in runner.experiments
+    with pytest.raises(TypeError, match=r"defines `figures_mpl\(\)`.*`charts\(\)`"):
+        ExperimentRunner(
+            [_OldHook], simulator=Simulator(), base_path=Path("."), on_error="raise"
+        )
 
 
 def test_a_chart_of_the_hook_is_drawn_by_the_renderer(tmp_path: Path) -> None:

@@ -214,11 +214,11 @@ def test_an_argument_of_differential_evolution_is_refused_by_its_name() -> None:
 
 
 def test_a_fit_in_python_is_refused() -> None:
-    """`engine_fit=False` asked for the optimizer of python, which was removed."""
+    """`engine_fit` of sbmlsim 0.61 is no argument: an argument the optimizer has not."""
     problem = _toy()
-    with pytest.raises(ValueError, match="optimizer of python was removed"):
+    with pytest.raises(ValueError, match="engine_fit"):
         _fit(problem, size=1, engine_fit=False)
-    result = _fit(problem, size=1, engine_fit=True, max_nfev=2)
+    result = _fit(problem, size=1, max_nfev=2)
     assert result.optimizer_of == RUN_IN_THE_ENGINE
 
 
@@ -411,7 +411,7 @@ def test_the_fit_of_a_definition_records_no_seed_of_a_run(tmp_path: Path) -> Non
     assert provenance is not None
     assert provenance.seed == 7
     assert provenance.run_seeds == [None, None]
-    with pytest.raises(ValueError, match="optimizer of python was removed"):
+    with pytest.raises(ValueError, match="engine_fit"):
         run_fit(FIT_DEFINITIONS["DECAY"], opid="toy", size=1, engine_fit=False)
     with pytest.raises(ValueError, match="'method'"):
         run_fit(FIT_DEFINITIONS["DECAY"], opid="toy", size=1, method="lm")

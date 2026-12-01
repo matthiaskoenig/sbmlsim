@@ -517,7 +517,8 @@
     },
     "initial_time_step": 0.0,
     "data_at_change": "before",
-    "objective": "least_squares"
+    "objective": "least_squares",
+    "count_weighting": "smallest"
    },
    "runs": [
     {

@@ -36,7 +36,9 @@ copula of the distributions of the SBML.
 
 The records of one fit which its report is built from are
 `sbmlsim.fit.cli.FitRecords` (`load_fit_records`); an `AdoptedRecord` is the
-fitted parameters of an adopted fit with their uncertainty.
+fitted parameters of an adopted fit with their uncertainty. A record of an
+older version is rewritten once to the schema of this version by `migrate`
+(`sbmlsim.fit.migration`, `python -m sbmlsim.run migrate`).
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ import numpy as np
 
 from sbmlsim.engine import core_module
 from sbmlsim.fit.fisher import FisherInformation
+from sbmlsim.fit.migration import MigrationError, MigrationResult, migrate
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.posterior import POSTERIOR_FILE, ParameterPosterior
 from sbmlsim.units import ureg
@@ -74,11 +77,14 @@ __all__ = [
     "UNCERTAINTY_FILES",
     "AdoptedRecord",
     "AdoptedRecords",
+    "MigrationError",
+    "MigrationResult",
     "ParameterCorrelation",
     "ParameterUncertainty",
     "UncertaintyMethod",
     "adopt_fit",
     "convert_value",
+    "migrate",
     "parameter_correlation",
 ]
 
@@ -134,7 +140,7 @@ def adopt_fit(
     metrics, the text report and the methods report as PDF and Typst source
     with its references (`RECORD_FILES`) and the figures the Typst source
     shows, in `plots/`, so that `report.typ` compiles in the record. The report
-    is optional, a record of an older fit without it is adopted as well. The
+    is optional, a fit without one is adopted as well. The
     runs, the other figures, the LaTeX sources with the PNG copies of their
     figures and the HTML report stay in the results of the fit.
 
@@ -568,6 +574,7 @@ def _convert_optional(
 
 
 def _scale(name: str | None, default: ParameterScaleType) -> ParameterScaleType:
+    """Get the scale of a parameter, the default scale of its fit without one."""
     if name is None:
         return default
     return ParameterScaleType[str(name)]
@@ -650,19 +657,16 @@ class AdoptedRecord:
         units: dict[str, str | None] = dict(best.get("units") or {})
         result = _read_json(directory / "optimization_result.json")
         fit_parameters = {p["pid"]: p for p in result["parameters"]}
-        default_scale = _scale(
-            result.get("settings", {}).get("parameter_scale"),
-            ParameterScaleType.LINEAR,
-        )
+        default_scale = ParameterScaleType[result["settings"]["parameter_scale"]]
 
         profiles: dict[str, Mapping[str, Any]] = {}
         alpha, df = 0.95, 1
         if (directory / "identifiability.json").exists():
             identifiability = _read_json(directory / "identifiability.json")
-            profiles = identifiability.get("profiles") or {}
-            settings = identifiability.get("settings") or {}
-            alpha = float(settings.get("alpha", alpha))
-            df = int(settings.get("degrees_of_freedom", df))
+            profiles = identifiability["profiles"]
+            settings = identifiability["settings"]
+            alpha = float(settings["alpha"])
+            df = int(settings["degrees_of_freedom"])
         fisher: FisherInformation | None = None
         if (directory / "fisher.json").exists():
             fisher = FisherInformation.from_dict(_read_json(directory / "fisher.json"))

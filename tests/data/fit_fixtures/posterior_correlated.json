@@ -920,7 +920,6 @@
     "flatness": 0.05,
     "reoptimize": true,
     "optimizer_kwargs": {},
-    "scan_timeout": null,
     "timeout": null
    },
    "result": {
@@ -986,7 +985,6 @@
      "flatness": 0.05,
      "reoptimize": true,
      "optimizer_kwargs": {},
-     "scan_timeout": null,
      "timeout": null
     },
     "fit_settings": {
@@ -1007,7 +1005,8 @@
      },
      "initial_time_step": 0.0,
      "data_at_change": "before",
-     "objective": "posterior"
+     "objective": "posterior",
+     "count_weighting": "smallest"
     },
     "cost": -1.3021090738822068,
     "profiles": {

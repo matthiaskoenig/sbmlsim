@@ -45,9 +45,8 @@ table without a project. Per context of use:
 The statement of the domain is recorded and shown, not assessed. The
 limitations are reported apart, with their metrics, and enter no acceptance.
 The assessment writes and reads JSON (`to_json`, `from_json`), with `NaN` as
-`null`; it reads the records of pkpdsim 0.17 to 0.19 as well, whose evidence
-of the extensions is read as their sections
-(`sbmlsim.credibility.extensions.read_sections`).
+`null`; a record of another schema, e.g. one of pkpdsim 0.19 or earlier, is
+refused naming the field it lacks (`RecordError`): assess again.
 """
 
 from __future__ import annotations
@@ -84,12 +83,8 @@ from sbmlsim.credibility.declaration import (
 from sbmlsim.credibility.extensions import (
     ACCEPTANCE_EXTENSION,
     EXTENSIONS,
-    LEGACY_ASSESSMENT_SECTIONS,
-    LEGACY_CONTEXT_SECTIONS,
     ContextContribution,
     EvidenceExtension,
-    read_acceptance,
-    read_sections,
 )
 from sbmlsim.credibility.factors import (
     FACTORS,
@@ -144,7 +139,6 @@ from sbmlsim.credibility.verification import (
     check_record_from_dict,
     check_record_to_dict,
     relative_differences,
-    retired_option,
     verify,
 )
 from sbmlsim.fit.evaluation import Fold, criteria_metrics
@@ -169,6 +163,7 @@ __all__ = [
     "EvidenceResult",
     "Provenance",
     "QuantityRecord",
+    "RecordError",
     "UnclaimedRecord",
     "Verdict",
     "applicable",
@@ -192,6 +187,10 @@ _VERDICT_LABELS: Final = {
     "insufficient_evidence": "insufficient evidence",
     "not_verified": "not verified",
 }
+
+
+class RecordError(ValueError):
+    """A credibility record of another schema, which this version does not read."""
 
 
 @unique
@@ -235,7 +234,7 @@ class QuantityRecord(TypedDict):
         coverage: `covered` with an applicable decisive point of the quantity
             inside the claimed domain, a ratio with a pairing with a point its
             extension derives, else `uncovered`; `None` for a ratio without a
-            pairing and in a record of pkpdsim 0.17, which did not assess it.
+            pairing.
         n_points: the applicable decisive points of the quantity inside the
             claimed domain, the points the extension derives for a ratio with
             a pairing, 0 for a ratio without one.
@@ -442,8 +441,7 @@ class ContextResult:
         acceptance: the results of the acceptance rules (`name`, `value`,
             `limit`, `met`, see `AcceptanceRecord`), the rules of the context
             followed by the rules of the extensions, each with the name of its
-            extension (`extension`); a record of pkpdsim 0.19 has its rule of
-            the ratio pairs as the last row, of the extension `ratios`.
+            extension (`extension`).
         verdict: the verdict.
         factors: the factors of V&V 40 (`id`, `name`, `status`, `statement`,
             `step`), in the order of `FACTORS`.
@@ -451,17 +449,16 @@ class ContextResult:
         n_evaluable: the decisive points which are applicable, see
             `applicable`.
         minimum_points: the evaluable points the verdict needs, see
-            `ContextOfUse.minimum_points`; 0 in a record of pkpdsim 0.17.
+            `ContextOfUse.minimum_points`.
         verification: the checks of the verification of the decisive
             predictions, the checks of the predictions followed by the checks
             of the battery; empty if the assessment was not verified.
         uncertainty: the parameter uncertainty of the decisive predictions,
             see `sbmlsim.credibility.uncertainty`; `None` for an assessment
-            without the propagation and a record of pkpdsim 0.18 or earlier.
+            without the propagation.
         variability: the predictive check of the decisive points with the
             declared variability of the subjects, see
-            `sbmlsim.credibility.variability`; `None` without it and in a
-            record of pkpdsim 0.18 or earlier.
+            `sbmlsim.credibility.variability`; `None` without it.
         extensions: the sections of the evidence extensions by their name,
             plain data which the extension of that name reads, see
             `sbmlsim.credibility.extensions`.
@@ -555,16 +552,11 @@ class ContextResult:
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
         """Get the result from plain data, `None` as `NaN`.
 
-        A record of pkpdsim 0.17 has no minimum of points, read as 0, and no
-        coverage of the quantities, read as `None` with 0 points; a record of
-        0.18 or earlier has no verification, no uncertainty and no predictive
-        check; a record of 0.19 has the evidence of its extensions as fields
-        of its own, read as their sections, and the rule of its ratio pairs as
-        a field, read as a row of the acceptance, see
-        `sbmlsim.credibility.extensions.read_sections` and `read_acceptance`.
+        Raises:
+            KeyError: for a field the record lacks.
         """
         acceptance: list[AcceptanceRecord] = []
-        for row in read_acceptance(data):
+        for row in data["acceptance"]:
             record = AcceptanceRecord(
                 name=row["name"],
                 value=_read(row["value"]),
@@ -590,8 +582,8 @@ class ContextResult:
                     id=q["id"],
                     description=q["description"],
                     ratio=q["ratio"],
-                    coverage=q.get("coverage"),
-                    n_points=q.get("n_points", 0),
+                    coverage=q["coverage"],
+                    n_points=q["n_points"],
                 )
                 for q in data["quantities"]
             ],
@@ -609,13 +601,11 @@ class ContextResult:
             ],
             n_decisive=data["n_decisive"],
             n_evaluable=data["n_evaluable"],
-            minimum_points=data.get("minimum_points", 0),
-            verification=[
-                check_record_from_dict(r) for r in data.get("verification", ())
-            ],
-            uncertainty=uncertainty_record_from_dict(data.get("uncertainty")),
-            variability=variability_record_from_dict(data.get("variability")),
-            extensions=read_sections(data, LEGACY_CONTEXT_SECTIONS),
+            minimum_points=data["minimum_points"],
+            verification=[check_record_from_dict(r) for r in data["verification"]],
+            uncertainty=uncertainty_record_from_dict(data["uncertainty"]),
+            variability=variability_record_from_dict(data["variability"]),
+            extensions={str(k): v for k, v in dict(data[EXTENSIONS]).items()},
         )
 
 
@@ -669,8 +659,7 @@ class Provenance:
             commit=data["commit"],
             dirty=data["dirty"],
             date=data["date"],
-            # a record of pkpdsim 0.18 or earlier knew no lock
-            lock=data.get("lock"),
+            lock=data["lock"],
         )
 
 
@@ -692,14 +681,13 @@ class CredibilityAssessment:
             assessment was not verified.
         cross_validations: the leave-one-study-out cross-validations of the
             adopted fits, see `sbmlsim.credibility.cross_validation`; empty
-            without one and in a record of pkpdsim 0.18 or earlier.
+            without one.
         vpc: every data point of the adopted fits with the band of its
             predictive check, see `sbmlsim.credibility.variability`; empty
-            without the check and in a record of pkpdsim 0.18 or earlier.
+            without the check.
         extensions: the sections of the evidence extensions in the
             assessment by their name, plain data, e.g. the provenance of the
-            data of every study; a record of pkpdsim 0.19 has them as fields of
-            its own, read as their sections.
+            data of every study.
     """
 
     provenance: Provenance
@@ -773,14 +761,14 @@ class CredibilityAssessment:
             notes=data["notes"],
             verification=(
                 None
-                if data.get("verification") is None
+                if data["verification"] is None
                 else VerificationSummary.from_dict(data["verification"])
             ),
             cross_validations=[
-                CrossValidation.from_dict(c) for c in data.get("cross_validations", ())
+                CrossValidation.from_dict(c) for c in data["cross_validations"]
             ],
-            vpc=[VpcPoint(**point) for point in data.get("vpc", ())],
-            extensions=read_sections(data, LEGACY_ASSESSMENT_SECTIONS),
+            vpc=[VpcPoint(**point) for point in data["vpc"]],
+            extensions={str(k): v for k, v in dict(data[EXTENSIONS]).items()},
         )
 
     def to_json(self, path: Path) -> None:
@@ -794,15 +782,26 @@ class CredibilityAssessment:
 
     @classmethod
     def from_json(cls, path: Path) -> CredibilityAssessment:
-        """Read an assessment written with `to_json`, or by pkpdsim 0.17 to 0.19.
+        """Read an assessment written with `to_json`.
 
         Args:
             path: the file.
 
         Returns:
             The assessment.
+
+        Raises:
+            RecordError: for a record of another schema, e.g. one of pkpdsim
+                0.19 or earlier, naming the field it lacks.
         """
-        return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        try:
+            return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        except KeyError as err:
+            raise RecordError(
+                f"The credibility record '{path}' lacks the field {err}: it is no "
+                f"record of this version of sbmlsim (e.g. one of pkpdsim 0.19 or "
+                f"earlier), assess the model again."
+            ) from err
 
 
 def _names(values: Iterable[object]) -> str:
@@ -1871,7 +1870,6 @@ def assess(
     *,
     verification: bool = True,
     battery: bool = True,
-    cross_simulator: bool | None = None,
     lock: Path | None = None,
     uncertainty: PropagationSettings | None = None,
     variability: VariabilitySettings | None = None,
@@ -1894,9 +1892,6 @@ def assess(
             verification are not assessed without.
         battery: run the battery of the checks of the variants with the
             verification, see `sbmlsim.credibility.battery`.
-        cross_simulator: deprecated and ignored, the check `cross_simulator`
-            of the battery is retired
-            (`sbmlsim.credibility.verification.RETIRED_CHECKS`).
         lock: write the lock of the evidence (`sbmlsim.credibility.lock`) into
             this directory instead of comparing the evidence with the lock of
             the project; the lock of the package is never written.
@@ -1935,8 +1930,6 @@ def assess(
     )
     from sbmlsim.fit.helpers import shared_fit_mappings
 
-    if cross_simulator is not None:
-        retired_option("cross_simulator", "assess")
     credibility = project.load_credibility()
     if not isinstance(credibility, Credibility):
         raise ValueError(

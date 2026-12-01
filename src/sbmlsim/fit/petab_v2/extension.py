@@ -18,12 +18,8 @@ import importlib.util
 from collections.abc import Collection, Mapping
 from typing import Any, Literal
 
-import numpy as np
 from petab.v2.extensions import ExtensionConfig
-from pint import UnitRegistry
 from pydantic import Field
-
-from sbmlsim.simulation import Change, Simulation
 
 #: id of the extension, the key of the block in the YAML of the problem
 EXTENSION_ID = "sbmlsim"
@@ -46,19 +42,11 @@ ProblemRole = Literal["fit", "training", "validation"]
 #: the roles of `ProblemRole`
 PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 
-#: version of the extension, raised when the block changes. 0.7.0 carries the
-#: setting `count_weighting` in `settings`, which the settings of an earlier
-#: version are read without, i.e. with the smallest count of a mapping as its
-#: weight (`FitSettings.from_dict`), and the count of every measurement of a
-#: fit mapping weighted by the counts of its rows, `counts` of its
-#: observable. 0.6.0 names the
-#: fit mappings an export left out, `skipped`, and the role of the problem in
-#: its fit, `role`. 0.5.0 carries the
-#: correlation of the priors, `prior_correlation`. 0.4.0 carries the
-#: setting `data_at_change` in `settings`; the settings of an earlier version
-#: do not have it and are read with `after`, the comparison they were written
-#: for (`FitSettings.from_dict`). 0.3.0 holds the `Simulation` of an
-#: experiment, the versions before its timecourses
+#: version of the extension, raised when the block changes; a problem of
+#: another version is refused (`extension_of`), it is exported again. 0.7.0
+#: carries the setting `count_weighting` in `settings` and the count of every
+#: measurement of a fit mapping weighted by the counts of its rows, `counts` of
+#: its observable.
 EXTENSION_VERSION = "0.7.0"
 
 
@@ -97,9 +85,7 @@ class SbmlsimExtension(ExtensionConfig):
             measurement (`counts`).
         experiments: the `Simulation` behind every PEtab experiment as its
             dictionary (`simulation`), i.e. the changes with their units and
-            the output, and the fit mapping collection it belongs to. A
-            problem of a version before 0.3.0 holds the timecourses it is
-            converted from, see `simulation_of_timecourses`.
+            the output, and the fit mapping collection it belongs to.
         collections: the `FitMappingCollection` objects of the fit, i.e. the id
             of the collection, the simulation experiment class its mappings
             come from and what the fit does with them.
@@ -154,6 +140,11 @@ def extension_of(config: Any) -> SbmlsimExtension | None:
 
     Returns:
         The extension, or `None` if the problem does not carry one.
+
+    Raises:
+        ValueError: for an extension of another version than
+            `EXTENSION_VERSION`, e.g. one of sbmlsim 0.59 (0.6.0), which this
+            version does not read: export the problem again.
     """
     extensions = getattr(config, "extensions", None)
     if not extensions:
@@ -165,7 +156,14 @@ def extension_of(config: Any) -> SbmlsimExtension | None:
         return extension
     # the generic `ExtensionConfig` of a problem which was read from the YAML
     data = extension.model_dump() if hasattr(extension, "model_dump") else extension
-    return SbmlsimExtension(**data)
+    read = SbmlsimExtension(**data)
+    if read.version != EXTENSION_VERSION:
+        raise ValueError(
+            f"The extension '{EXTENSION_ID}' of the problem is of version "
+            f"'{read.version}', this version of sbmlsim reads "
+            f"'{EXTENSION_VERSION}': export the problem again."
+        )
+    return read
 
 
 def sciml_installed() -> bool:
@@ -246,73 +244,3 @@ def check_extensions(
             f"problem, so the problem cannot be read without it."
         )
     return ignored
-
-
-def simulation_of_timecourses(
-    info: Mapping[str, Any], ureg: UnitRegistry
-) -> Simulation:
-    """Convert the timecourses of an extension before 0.3.0 into a `Simulation`.
-
-    The extension stored the `TimecourseSim` of `sbmlsim` before 0.9.0: the
-    timecourses with a relative interval each, the time offset of the
-    simulation and the discarded timecourses of a pre-simulation. A timecourse
-    starts where the one before it ended; a leading discarded timecourse runs
-    before the time offset and is the start of the simulation. The changes of
-    the first timecourse are the pre-initialization changes, the ones of a
-    later timecourse a `Change` at its start, and the output are the grids of
-    the kept timecourses.
-
-    Args:
-        info: the block of an experiment, with `timecourses` and
-            `time_offset`.
-        ureg: the registry the units of the changes are read with.
-
-    Returns:
-        The simulation.
-
-    Raises:
-        ValueError: if a discarded timecourse follows a kept one.
-    """
-    timecourses = list(info["timecourses"])
-    offset = float(info.get("time_offset", 0.0))
-
-    def changes_of(tc: Mapping[str, Any]) -> dict[str, Any]:
-        units = tc.get("units", {})
-        return {
-            target: ureg.Quantity(value, units[target]) if units.get(target) else value
-            for target, value in tc.get("changes", {}).items()
-        }
-
-    discarded = 0.0
-    for tc in timecourses:
-        if not tc.get("discard", False):
-            break
-        discarded += float(tc["end"]) - float(tc["start"])
-    start = offset - discarded
-
-    changes: list[Change] = []
-    times: list[float] = []
-    t = start
-    kept = False
-    for k, tc in enumerate(timecourses):
-        duration = float(tc["end"]) - float(tc["start"])
-        if tc.get("discard", False) and kept:
-            raise ValueError(
-                f"The timecourse {k} of the extension is discarded after a kept "
-                f"one, which a `Simulation` cannot express."
-            )
-        t_start = t + float(tc["start"]) if k else start
-        values = changes_of(tc)
-        if k and values:
-            changes.append(Change(t_start, values))
-        if not tc.get("discard", False):
-            kept = True
-            times.extend(np.linspace(t_start, t_start + duration, int(tc["steps"]) + 1))
-        t = t_start + duration
-    return Simulation(
-        start=start,
-        end=t,
-        preinit_changes=changes_of(timecourses[0]),
-        changes=changes,
-        times=sorted({float(round(x, 12)) for x in times}),
-    )

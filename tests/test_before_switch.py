@@ -316,7 +316,6 @@ def test_the_battery_is_the_recorded_one(
         read_build,
         run_battery,
     )
-    from sbmlsim.credibility.verification import RETIRED_CHECKS
 
     recorded = record("battery.json")["data"][name]
     project = battery_projects[name]
@@ -325,7 +324,8 @@ def test_the_battery_is_the_recorded_one(
     expected = {
         r["check"]: r
         for r in recorded["battery"]["results"]
-        if r["check"] not in RETIRED_CHECKS
+        # the check of the second simulator left the battery in 0.61
+        if r["check"] != "cross_simulator"
     }
     assert list(results) == list(expected)
     for check, result in results.items():

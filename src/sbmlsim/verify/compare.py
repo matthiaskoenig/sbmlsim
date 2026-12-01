@@ -38,29 +38,36 @@ def report_simulators(old: Dump, new: Dump) -> None:
 
     A dump says which engine and which settings of the integrator its numbers
     came from (`simulator_metadata`, #549), which is what a difference of two
-    dumps is read against: the engines are reported whenever one of the dumps
-    names them, and of the settings of the integrator those which differ, so
-    that a compare of two tolerances says so. A dump written before #549 names
-    nothing, which is reported as unknown.
+    dumps is read against: the engines are reported, and of the settings of
+    the integrator those which differ, so that a compare of two tolerances
+    says so.
 
     Args:
         old: the old dump.
         new: the new dump.
+
+    Raises:
+        UsageError: for a dump without its simulator, written before #549 by
+            sbmlsim 0.59 or earlier: dump it again.
     """
-    simulators = [dump_.get("simulator") for dump_ in (old, new)]
-    if not any(simulators):
-        return
+    for label, dump_ in (("old", old), ("new", new)):
+        if "simulator" not in dump_:
+            raise UsageError(
+                f"The {label} dump names no simulator, a dump of sbmlsim 0.59 or "
+                "earlier: dump it again with this version."
+            )
+    simulators = [old["simulator"], new["simulator"]]
     labels = ("old", "new")
-    engines = [(s or {}).get("engine", "unknown") for s in simulators]
+    engines = [s.get("engine", "") for s in simulators]
     report(
         "engine: "
         + ", ".join(
             f"{label} {engine}" for label, engine in zip(labels, engines, strict=True)
         )
     )
-    keys = sorted({k for s in simulators for k in s or {}} - {"engine"})
+    keys = sorted({k for s in simulators for k in s} - {"engine"})
     for key in keys:
-        values = [(s or {}).get(key, "unknown") for s in simulators]
+        values = [s.get(key, "-") for s in simulators]
         if values[0] != values[1]:
             report(
                 f"{key}: "

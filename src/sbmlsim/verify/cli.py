@@ -64,10 +64,6 @@ def parser() -> argparse.ArgumentParser:
         "--rtol", help="relative tolerance, or `model` for that of the project"
     )
     s.add_argument(
-        "--engine",
-        help="deprecated: a dump runs on the engine core, which this may name",
-    )
-    s.add_argument(
         "--reduced-selections",
         action="store_true",
         help="only the selections the experiments need, as a run of the project does",

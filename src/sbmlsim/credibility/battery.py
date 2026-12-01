@@ -26,12 +26,7 @@ results are checked against what every model must fulfil (`BATTERY_CHECKS`):
   (`sbmlsim.project.Project.changed_outputs`).
 
 The battery compares no simulators, the comparison with other simulators is
-sbmlsim-compare's (`sbmlsim.engine.COMPARE`): the check `cross_simulator` is
-retired (`sbmlsim.credibility.verification.RETIRED_CHECKS`), and the settings
-`cross_simulator`, `engines` and `compile_timeout` of `BatterySettings`, the
-field `cross_simulator` of `BatteryCase`, the option `cross_simulator` of
-`run_battery` and the id in `BatteryHook.order` are deprecated, accepted with
-a `FutureWarning` and ignored.
+sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
 
 A domain adds its simulations and checks with a `BatteryHook`, which the
 project registers (`sbmlsim.project.CredibilitySettings.battery`): what it
@@ -64,9 +59,8 @@ import logging
 import math
 import tempfile
 import time
-import warnings
 from collections.abc import Mapping, Sequence
-from dataclasses import InitVar, dataclass
+from dataclasses import dataclass
 from enum import StrEnum, unique
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
@@ -79,14 +73,11 @@ from sbmlsim.credibility.verification import (
     NON_NEGATIVITY,
     PLAUSIBILITY,
     REBUILD,
-    RETIRED_CHECKS,
     SCALE_FLOOR,
     STEADY_STATE,
     Check,
     check_of,
-    retired_option,
 )
-from sbmlsim.engine import DEPRECATION
 
 if TYPE_CHECKING:
     import libsbml
@@ -139,10 +130,6 @@ STEADY_LIMIT: Final = 1e-6
 #: the share of the range of a bound (in the scale of the fit) within which a
 #: fitted value lies at the bound
 BOUND_MARGIN: Final = 1e-3
-
-#: the settings of the retired check `cross_simulator`, accepted for one release
-#: and ignored, see `BatterySettings`
-RETIRED_SETTINGS: Final = ("cross_simulator", "engines", "compile_timeout")
 
 
 @unique
@@ -206,14 +193,10 @@ class BatteryResult:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
-        """Get the result from plain data, `None` as `NaN`.
-
-        A record of pkpdsim 0.19 has neither the label nor the factor of its
-        checks, see `sbmlsim.credibility.verification.check_of`.
-        """
+        """Get the result from plain data, `None` as `NaN`."""
         largest = data["largest"]
         return cls(
-            check=check_of(data["check"], data.get("factor"), data.get("label")),
+            check=check_of(data["check"], data["factor"], data["label"]),
             status=BatteryStatus(data["status"]),
             cases=int(data["cases"]),
             largest=math.nan if largest is None else float(largest),
@@ -231,8 +214,7 @@ class Battery:
         results: the result of every check, the generic ones and the ones of
             the hook, in the order of the report.
         sections: the sections of the hook, plain data by their name, e.g.
-            the fates of the doses of a PBPK model; a record of pkpdsim 0.19
-            has its fates as the section `fates`.
+            the fates of the doses of a PBPK model.
         settings: the settings of the simulations in words.
     """
 
@@ -273,19 +255,10 @@ class Battery:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Self:
-        """Get the battery from plain data.
-
-        A record of pkpdsim 0.19 has its sections as fields of their own,
-        `fates`, which are read as the sections.
-        """
-        sections = (
-            dict(data["sections"])
-            if "sections" in data
-            else {k: v for k, v in data.items() if k not in ("results", "settings")}
-        )
+        """Get the battery from plain data."""
         return cls(
             results=tuple(BatteryResult.from_dict(r) for r in data["results"]),
-            sections=sections,
+            sections=dict(data["sections"]),
             settings=data["settings"],
         )
 
@@ -307,10 +280,6 @@ class BatterySettings:
         steady_state: whether the model starts at its steady state, so the
             check `steady_state` runs; it is not applicable without, e.g. for
             a decay or an oscillator.
-        cross_simulator: deprecated and ignored, the settings of the retired
-            check `cross_simulator` (`RETIRED_SETTINGS`), no attributes.
-        engines: deprecated and ignored, see `cross_simulator`.
-        compile_timeout: deprecated and ignored, see `cross_simulator`.
     """
 
     horizon: float = HORIZON
@@ -320,27 +289,14 @@ class BatterySettings:
     steady_limit: float = STEADY_LIMIT
     bound_margin: float = BOUND_MARGIN
     steady_state: bool = False
-    cross_simulator: InitVar[bool | None] = None
-    engines: InitVar[Sequence[str] | None] = None
-    compile_timeout: InitVar[float | None] = None
 
-    def __post_init__(
-        self,
-        cross_simulator: bool | None,
-        engines: Sequence[str] | None,
-        compile_timeout: float | None,
-    ) -> None:
-        """Check the settings, warn of the settings of the retired check.
+    def __post_init__(self) -> None:
+        """Check the settings.
 
         Raises:
             ValueError: for a horizon, a tolerance or a limit which is not
                 positive and fewer than one step.
         """
-        given = (cross_simulator, engines, compile_timeout)
-        for name, value in zip(RETIRED_SETTINGS, given, strict=True):
-            if value is not None:
-                # the caller of the generated `__init__`
-                retired_option(name, "BatterySettings", stacklevel=4)
         for name in (
             "horizon",
             "relative_tolerance",
@@ -380,9 +336,7 @@ def battery_settings_of(project: Project, hook: BatteryHook | None) -> BatterySe
     """
     settings = BatterySettings() if hook is None else hook.settings()
     overrides = dict(project.credibility_settings.battery_settings)
-    known = {f.name for f in dataclasses.fields(BatterySettings)} | set(
-        RETIRED_SETTINGS
-    )
+    known = {f.name for f in dataclasses.fields(BatterySettings)}
     unknown = sorted(set(overrides) - known)
     if unknown:
         raise ValueError(
@@ -402,19 +356,11 @@ class BatteryCase:
             value of every id at that time; times on the grid of the battery.
         added: the ids whose change is added to their value instead of setting
             it, e.g. the state of a dose.
-        cross_simulator: deprecated and ignored, the check `cross_simulator`
-            is retired; no attribute.
     """
 
     name: str
     changes: Mapping[float, Mapping[str, float]]
     added: frozenset[str] = frozenset()
-    cross_simulator: InitVar[bool | None] = None
-
-    def __post_init__(self, cross_simulator: bool | None) -> None:
-        """Warn of the field of the retired check `cross_simulator`."""
-        if cross_simulator is not None:
-            retired_option("cross_simulator", "BatteryCase", stacklevel=4)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1180,17 +1126,6 @@ def _ordered(
     """
     if hook is not None and hook.order:
         order = list(hook.order)
-        retired = [check for check in order if check in RETIRED_CHECKS]
-        if retired:
-            warnings.warn(
-                f"The order of the battery hook '{hook.name}' names the retired "
-                f"checks {retired}, which are left out; naming them is deprecated "
-                f"and goes in the next release: "
-                + "; ".join(f"{c}: {RETIRED_CHECKS[c]}" for c in retired),
-                DEPRECATION,
-                stacklevel=3,
-            )
-            order = [check for check in order if check not in RETIRED_CHECKS]
     else:
         own = () if hook is None else hook.checks
         order = [*(c.id for c in BATTERY_CHECKS), *(c.id for c in own)]
@@ -1222,7 +1157,6 @@ def run_battery(
     project: Project,
     *,
     rebuild: bool = True,
-    cross_simulator: bool | None = None,
     hook: BatteryHook | None = None,
 ) -> Battery:
     """Run the battery of the checks of a project on its variants.
@@ -1230,8 +1164,6 @@ def run_battery(
     Args:
         project: the project, every variant of `Project.variants`.
         rebuild: run the check `rebuild`, which runs the factory.
-        cross_simulator: deprecated and ignored, the check `cross_simulator`
-            is retired (`sbmlsim.credibility.verification.RETIRED_CHECKS`).
         hook: the battery hook, the one of the project
             (`sbmlsim.project.Project.battery_hook`) without.
 
@@ -1242,8 +1174,6 @@ def run_battery(
         ValueError: if the hook gives a result of a check it does not add, or
             misses one, and for invalid settings of the project.
     """
-    if cross_simulator is not None:
-        retired_option("cross_simulator", "run_battery")
     hook = project.battery_hook() if hook is None else hook
     settings = battery_settings_of(project, hook)
     builds = [read_build(name, path, hook) for name, path in project.variants.items()]

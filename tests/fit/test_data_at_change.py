@@ -27,6 +27,7 @@ from sbmlsim.fit import (
     FitParameter,
     NoiseModel,
 )
+from sbmlsim.fit.migration import migrate_settings
 from sbmlsim.fit.objects import ObservableModel
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
@@ -960,7 +961,7 @@ def test_a_timecourse_reads_the_values_per_simulation_of_the_run(
 
 
 def test_the_settings_compare_the_data_before_a_change_by_default() -> None:
-    """`before` is the default, stored settings without the key are `after`."""
+    """`before` is the default, stored settings without the key are migrated to `after`."""
     settings = FitSettings()
     assert settings.data_at_change is DataAtChangeType.BEFORE
     assert settings.to_dict()["data_at_change"] == "before"
@@ -969,7 +970,11 @@ def test_the_settings_compare_the_data_before_a_change_by_default() -> None:
     # the settings stored by 0.8.5 compared the data with the state after
     stored = settings.to_dict()
     del stored["data_at_change"]
-    assert FitSettings.from_dict(stored).data_at_change is DataAtChangeType.AFTER
+    with pytest.raises(ValueError, match=r"lack \['data_at_change'\]"):
+        FitSettings.from_dict(stored)
+    assert FitSettings.from_dict(migrate_settings(stored)).data_at_change is (
+        DataAtChangeType.AFTER
+    )
     # a string is converted, the settings stay hashable and compare by value
     converted = FitSettings(data_at_change="after")  # ty: ignore[invalid-argument-type]
     assert converted == after
@@ -1041,7 +1046,7 @@ def test_the_round_trip_keeps_the_data_at_a_change(
 def test_an_extension_before_0_4_0_compares_the_data_after_a_change(
     tmp_path: Path,
 ) -> None:
-    """Version 0.4.0 carries `data_at_change`, the settings before it are `after`."""
+    """Version 0.4.0 carries `data_at_change`, a problem of an earlier one is refused."""
     problem = _problem(["fm_urine"], tmp_path)
     yaml_file = to_petab(
         problem, tmp_path / "petab", settings=problem.settings_initialized
@@ -1057,9 +1062,8 @@ def test_an_extension_before_0_4_0_compares_the_data_after_a_change(
     block["version"] = "0.3.0"
     del block["settings"]["data_at_change"]
     yaml_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
-    assert PetabReader.from_yaml(yaml_file).settings.data_at_change is (
-        DataAtChangeType.AFTER
-    )
+    with pytest.raises(ValueError, match="export the problem again"):
+        PetabReader.from_yaml(yaml_file)
 
 
 def test_a_problem_without_the_extension_has_the_semantics_of_petab() -> None:

@@ -54,7 +54,8 @@
        "value": -2.0,
        "unit": ""
       }
-     }
+     },
+     "generator": "sbmlsim-core"
     },
     "labels": [
      "reference",
@@ -225,7 +226,8 @@
        "value": 1.0,
        "unit": ""
       }
-     }
+     },
+     "generator": "sbmlsim-core"
     },
     "labels": [
      "reference",
@@ -365,7 +367,8 @@
        "value": 1.0,
        "unit": ""
       }
-     }
+     },
+     "generator": "sbmlsim-core"
     },
     "labels": [
      "reference",
@@ -591,7 +594,8 @@
        "value": 1.0,
        "unit": ""
       }
-     }
+     },
+     "generator": "sbmlsim-core"
     },
     "labels": [
      "reference",
@@ -817,7 +821,8 @@
        "value": 1.0,
        "unit": ""
       }
-     }
+     },
+     "generator": "sbmlsim-core"
     },
     "labels": [
      "reference",

@@ -473,12 +473,12 @@ def test_a_figure_is_an_svg_and_its_spec(tmp_path: Path) -> None:
 
 
 def test_the_interactive_format_is_refused(tmp_path: Path) -> None:
-    """`html` was the page of plotly, which is gone."""
+    """`html` was the page of plotly, which is no format any more."""
     runner = _runner(FigureExperiment)
     experiment = runner.experiments["FigureExperiment"]
-    with pytest.raises(ValueError, match="html is gone with plotly"):
+    with pytest.raises(ValueError, match=r"\['html'\] are none of"):
         experiment.run(runner.simulator, output_path=tmp_path, figure_formats=["html"])
-    with pytest.raises(ValueError, match="html is gone with plotly"):
+    with pytest.raises(ValueError, match=r"\['html'\] are none of"):
         runner.run_experiments(output_path=tmp_path, figure_formats=["svg", "html"])
     assert not (tmp_path / "FigureExperiment").exists()
 
