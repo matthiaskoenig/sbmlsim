@@ -58,8 +58,8 @@ def test_the_app_carries_the_values_every_scan_runs(client: TestClient) -> None:
         {"knob": "crcl", "values": [choice.value for choice in CRCL.choices]},
         {"knob": "dose", "values": [choice.value for choice in DOSE.choices]},
     ]
-    # a page without a scan carries none, as its payload did before scans
-    assert "scan" not in pages["dosing"]
+    # a page without a scan carries an empty one, every field is dumped
+    assert pages["dosing"]["scan"] == []
 
 
 def test_a_knob_a_page_scans_is_a_knob_of_the_page(project: Project) -> None:
@@ -338,7 +338,7 @@ def test_the_bundle_carries_the_values_every_scan_runs(registry: ModelRegistry) 
     assert pages["dose"]["scan"] == [
         {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0]}
     ]
-    assert "scan" not in pages["dosing"]
+    assert pages["dosing"]["scan"] == []
 
 
 def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:

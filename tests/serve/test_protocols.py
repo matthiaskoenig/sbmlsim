@@ -90,18 +90,25 @@ def bundle(exported: Path) -> dict[str, Any]:
 
 
 def test_a_change_of_a_formula_round_trips_through_its_payload() -> None:
-    """A change of a formula and of a state dumps its fields, one of a number its old ones."""
+    """A change dumps every field, also at its default."""
     payload = panel_payload(ZONES_PANEL)
     changes = payload["simulation"]["changes"]
     assert changes[0] == {
         "time": 60.0,
         "target": "[O2_z1]",
+        "value": None,
         "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
         "at": {"medium": 1.0},
     }
     assert panel_from_payload(payload) == ZONES_PANEL
     plain = PanelChange(time=1.0, target="k", value=2.0)
-    assert plain.model_dump(mode="json") == {"time": 1.0, "target": "k", "value": 2.0}
+    assert plain.model_dump(mode="json") == {
+        "time": 1.0,
+        "target": "k",
+        "value": 2.0,
+        "formula": None,
+        "at": None,
+    }
 
 
 def test_a_change_has_a_value_or_a_formula() -> None:
@@ -566,7 +573,7 @@ def test_a_knob_of_the_id_of_an_entity_a_formula_of_a_live_figure_reads_is_refus
 def test_a_change_of_an_empty_state_is_a_change_of_every_state() -> None:
     change = PanelChange(time=1.0, target="k", value=2.0, at={})
     assert change.at is None
-    assert change.model_dump(mode="json") == {"time": 1.0, "target": "k", "value": 2.0}
+    assert change.model_dump(mode="json")["at"] is None
 
 
 def test_a_zone_curve_of_another_selection_of_a_converted_readout_declares_its_unit() -> (

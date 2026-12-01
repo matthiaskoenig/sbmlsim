@@ -1556,7 +1556,7 @@ def test_a_simulation_of_a_panel_has_changes_and_a_start() -> None:
         changes=(PanelChange(time=30.0, target="[S]", value=1.5),),
     )
     assert simulation.model_dump(mode="json")["changes"] == [
-        {"time": 30.0, "target": "[S]", "value": 1.5}
+        {"time": 30.0, "target": "[S]", "value": 1.5, "formula": None, "at": None}
     ]
     with pytest.raises(ValidationError, match="outside of the simulation"):
         PanelSimulation(

@@ -413,29 +413,6 @@ class Knob(BaseModel):
         return (low, *inner, high)
 
 
-def _without_unset(
-    dumped: dict[str, Any], defaults: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Leave the fields which are at their default out of a dump.
-
-    A field which was added to a contract after its release is left out of
-    the dump of a part which does not set it, so the payload of a part which
-    declares none of them is the one it was, which its readers accept.
-
-    Args:
-        dumped: the dump of a part.
-        defaults: the added fields and their defaults.
-
-    Returns:
-        The dump without the added fields which are at their default.
-    """
-    for name, default in defaults.items():
-        value = dumped.get(name)
-        if (list(value) if isinstance(value, tuple) else value) == default:
-            dumped.pop(name, None)
-    return dumped
-
-
 class LinearConversion(BaseModel):
     """A linear conversion of the values of a curve or of a readout of a map.
 
@@ -477,11 +454,6 @@ class LinearConversion(BaseModel):
         return product if self.offset == 0.0 else product + self.offset
 
 
-#: the fields of a curve which were added after `panel/1` was released and
-#: their default, which a dump leaves out, see `_without_unset`
-_ADDED_CURVE_FIELDS: Final[Mapping[str, Any]] = {"conversion": None}
-
-
 class PanelCurve(BaseModel):
     """A curve of a panel: one output of the simulation over the time.
 
@@ -506,11 +478,6 @@ class PanelCurve(BaseModel):
     unit: _Text | None = None
     scale: Literal["linear", "log"] = "linear"
     conversion: LinearConversion | None = None
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the curve without a `conversion` it does not declare."""
-        return _without_unset(handler(self), _ADDED_CURVE_FIELDS)
 
     @model_validator(mode="after")
     def _check_conversion(self) -> Self:
@@ -693,15 +660,6 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     return times
 
 
-#: the fields of a change which were added after `panel/1` was released and
-#: their default, which a dump leaves out, see `_without_unset`
-_ADDED_CHANGE_FIELDS: Final[Mapping[str, Any]] = {
-    "value": None,
-    "formula": None,
-    "at": None,
-}
-
-
 class PanelChange(BaseModel):
     """A change of a simulation of a panel: a value set on an entity at a time.
 
@@ -746,9 +704,6 @@ class PanelChange(BaseModel):
             knob or of the named stops of a range knob, as the state of a
             series of the study data (`PanelData.at`, `Panel._check_changes`);
             `None` for a change of every state.
-
-    A change of a number and of no state dumps as it did when `panel/1` was
-    released, `{time, target, value}`.
     """
 
     model_config = _CONFIG
@@ -758,11 +713,6 @@ class PanelChange(BaseModel):
     value: _Number | None = None
     formula: _Text | None = None
     at: Mapping[str, _Number] | None = None
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the change without the fields it does not declare."""
-        return _without_unset(handler(self), _ADDED_CHANGE_FIELDS)
 
     @field_validator("at")
     @classmethod
@@ -1735,11 +1685,6 @@ class MapReadout(BaseModel):
     scale: ColorScaleSpec | None = None
     conversion: LinearConversion | None = None
 
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the readout without a `conversion` it does not declare."""
-        return _without_unset(handler(self), _ADDED_CURVE_FIELDS)
-
     @model_validator(mode="after")
     def _check_conversion(self) -> Self:
         """Check that a readout of a conversion declares the unit it delivers.
@@ -2084,11 +2029,6 @@ def map_from_payload(payload: Mapping[str, Any]) -> MapPanel:
     )
 
 
-#: the fields of a binding which were added after `livefigure/1` was first
-#: released and their default, which a dump leaves out, see `_without_unset`
-_ADDED_BINDING_FIELDS: Final[Mapping[str, Any]] = {"x_unit": None, "reads": []}
-
-
 class LiveBinding(BaseModel):
     """An element of a live figure which a simulation draws, see `LiveFigure`.
 
@@ -2132,11 +2072,6 @@ class LiveBinding(BaseModel):
     yerr: _Text | None = None
     x_unit: _Text | None = None
     reads: tuple[_Text, ...] = ()
-
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the binding without the fields it does not declare."""
-        return _without_unset(handler(self), _ADDED_BINDING_FIELDS)
 
     @property
     def selections(self) -> tuple[str, ...]:

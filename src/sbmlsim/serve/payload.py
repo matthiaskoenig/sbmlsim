@@ -807,14 +807,6 @@ class AppPagePayload(BaseModel):
     shown: list[str] = Field(default_factory=list)
     scan: list[PageScanPayload] = Field(default_factory=list)
 
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the page without `scan` for a page without one, as `AppPage` does."""
-        dumped = handler(self)
-        if not dumped.get("scan"):
-            dumped.pop("scan", None)
-        return dumped
-
 
 class AppVariantPayload(BaseModel):
     """One variant of the model of an app, see `AppResponse`.
