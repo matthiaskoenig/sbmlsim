@@ -18,7 +18,7 @@ bodies the routes answer: the registry of the service and its checks
 declaration of `sbmlsim.panel.panel_payload`, the study data of
 `sbmlsim.serve.data.panel_data` in the units of `PanelRunner.units`, and the
 units, the factors and the x of a run as the runner resolves them
-(`knob_unit`, `knob_factor`, `curve_factor`, `delivered_times`).
+(`knob_unit`, `knob_conversion`, `curve_factor`, `delivered_times`).
 
 The answers are keyed by the query `variant` of a request: the empty key for
 a request without one and every variant the app is served in
@@ -28,8 +28,10 @@ app, so a reader of the bundle never resolves a variant itself.
 Nothing of the semantics of a simulation is left to the reader of the bundle:
 the run of a panel names the model it runs on, its times, its curves with the
 factor from the unit of the model to the delivered one and its knobs with the
-target each sets, the factor into the unit of the target and the parameter of
-the model the formulas of the derived targets read. A panel without derived
+target each sets, the factor and the offset into the unit of the target and
+the parameter of the model the formulas of the derived targets read; the
+offset is 0 but for a knob in a unit with an offset, e.g. a temperature in
+°C, whose target holds a temperature (`knob_conversion`). A panel without derived
 targets runs on the SBML of its variant, as sbmlsim loads it (`SBMLModel.sbml`,
 flattened); a panel with derived targets runs on a model of its own per set of
 derived targets and knob parameters (`model_key`), the SBML of the variant
@@ -37,7 +39,7 @@ with a constant parameter `panel_knob__<knob id>` per knob a formula reads and
 an initial assignment of every derived target to its formula over them, as
 MathML written from the parse tree of the formula
 (`sbmlsim.simulator.formula.formula_mathml`). A value `v` of a knob sets its
-target to `v * factor` and its parameter to `v`, the pre-initialization of a
+target to `v * factor + offset` and its parameter to `v`, the pre-initialization of a
 point is these together with the `preinit` of the panel, and the initial
 assignments compute the derived targets from the parameters, as the service
 computes them from the numbers of the knobs.
@@ -119,6 +121,7 @@ from sbmlsim.serve.runner import (
     curve_factor,
     curve_unit,
     delivered_times,
+    knob_conversion,
     knob_factor,
     knob_unit,
     output_rows,
@@ -539,15 +542,22 @@ def _run(
         curves[curve.id] = {"selection": curve.id, "factor": factor}
         units[curve.id] = curve_unit(model, curve).text or None
     knob_of = {knob.id: knob for knob in panel.knobs}
+    doses = {dosing.dose for dosing in panel.simulation.dosing}
     knobs: dict[str, Any] = {}
     for knob in panel.knobs:
         try:
-            factor = None if knob.target is None else knob_factor(model, knob)
+            factor, offset = (
+                (None, None) if knob.target is None else knob_conversion(model, knob)
+            )
+            if knob.id in doses:
+                # a dose is added to its target, by its factor alone
+                knob_factor(model, knob)
         except ValueError as err:
             raise ValueError(f"The panel '{panel.id}' is no bundle: {err}") from err
         knobs[knob.id] = {
             "target": knob.target,
             "factor": factor,
+            "offset": offset,
             "parameter": parameters.get(knob.id),
             "unit": knob_unit(model, knob),
         }
