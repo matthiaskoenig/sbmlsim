@@ -126,7 +126,8 @@ def _check_function(function: Any, name: str) -> None:
         raise ValueError(
             f"The function '{qualname}' of the observable '{name}' is no function "
             f"of a module but a lambda or a closure; define it at the top level "
-            f"of a module, so that it pickles, e.g. for the workers of a run of experiments."
+            f"of a module, so that it pickles, e.g. for the workers of a run of "
+            f"experiments."
         )
 
 

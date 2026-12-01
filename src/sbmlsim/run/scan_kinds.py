@@ -1210,9 +1210,8 @@ def _run_simulate(spec: SimulateSpec, ctx: RunContext) -> dict[str, Any]:
     experiment, each in its worker, which builds a simulator of its own
     without a pool: the engine core runs the points of a scan there on the
     threads of the share of the worker of the CPUs
-    (`sbmlsim.parallel.worker_cores`), another engine one after the other.
-    The experiments which run in this process, a single one or
-    the ones `run_experiments` runs serially (see
+    (`sbmlsim.parallel.worker_cores`). The experiments which run in this
+    process, a single one or the ones `run_experiments` runs serially (see
     `ExperimentRunner.run_experiments`), run their scans on the workers of
     the run with the simulator of the run.
 

@@ -91,14 +91,13 @@ EXCLUDED_PROBLEMS: dict[str, str] = {
 }
 
 #: the problems which sbmlsim-core does not run yet, with the gap of the core
-#: (matthiaskoenig/sbmlsim-core#145), which are skipped with their gap until
-#: the core runs them; every other problem runs in the core. They were read
-#: and simulated with `PetabReader` up to sbmlsim 0.60. Since sbmlsim-core 0.40.0 the core
-#: runs every problem of the collection (matthiaskoenig/sbmlsim-core#145): it
-#: flattens `comp` (`Armistead_CellDeathDis2024`), reads an `<apply>` whose
-#: only child is an `<apply>` as libSBML does (`Beer_MolBioSystems2014`) and
-#: gives the steady state of a measurement at `inf` without an experiment
-#: (`Blasi_CellSystems2016`)
+#: (matthiaskoenig/sbmlsim-core#145), which are skipped with their gap until the core
+#: runs them; every other problem runs in the core. They were read and simulated with
+#: `PetabReader` up to sbmlsim 0.60. Since sbmlsim-core 0.40.0 the core runs every
+#: problem of the collection (matthiaskoenig/sbmlsim-core#145): it flattens `comp`
+#: (`Armistead_CellDeathDis2024`), reads an `<apply>` whose only child is an `<apply>`
+#: as libSBML does (`Beer_MolBioSystems2014`) and gives the steady state of a
+#: measurement at `inf` without an experiment (`Blasi_CellSystems2016`)
 CORE_GAPS: dict[str, str] = {}
 
 #: the log-likelihoods of AMICI at a commit

@@ -23,12 +23,12 @@ The ids of the parameters are the ids of `sbmlsim.sciml.network`. The
 expressions are written as the MathML of SBML by `sbmlmath`.
 
 A simulator which inlines the assignment rules when it compiles a model, e.g.
-libroadrunner, takes a time to load the model which grows with the size of the rules as they are
-inlined, not with the size of the file. A softmax over `n` units is written
-without a maximum and inlines to `n**2` terms. A `log_softmax` needs the
-maximum in every unit and inlines to `n**3` terms, and before L3V2 the
-maximum is a piecewise with `n**2` conditions: a `log_softmax` over more than
-a few units loads slowly, before L3V2 in particular.
+libroadrunner, takes a time to load the model which grows with the size of the rules as
+they are inlined, not with the size of the file. A softmax over `n` units is written
+without a maximum and inlines to `n**2` terms. A `log_softmax` needs the maximum in
+every unit and inlines to `n**3` terms, and before L3V2 the maximum is a piecewise with
+`n**2` conditions: a `log_softmax` over more than a few units loads slowly, before L3V2
+in particular.
 """
 
 from __future__ import annotations

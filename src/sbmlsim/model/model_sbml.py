@@ -773,7 +773,7 @@ class SBMLModel(AbstractModel):
         return frozenset(species)
 
     def resumes_exactly(self) -> bool:
-        """Whether a segment which resumes continues as the simulation from the start does.
+        """Whether a segment which resumes continues as the one from the start does.
 
         A request which starts at a change with a change of every target of
         `resume_targets` there continues exactly as the request from the start
@@ -891,11 +891,11 @@ class SBMLModel(AbstractModel):
     def integrator_state(self) -> tuple[str, tuple[tuple[str, Any], ...]]:
         """Get the name of the integrator of the model and every one of its settings.
 
-        The settings are every setting of a request, the defaults of the contract for the ones which were not set,
-        so that two models of equal settings have one state whatever was set
-        on them, and `set_integrator_state` is the inverse of this. The absolute tolerance is the
-        `AbsoluteTolerance` of the model and not the tolerances of its states,
-        see `request_settings`.
+        The settings are every setting of a request, the defaults of the contract for
+        the ones which were not set, so that two models of equal settings have one state
+        whatever was set on them, and `set_integrator_state` is the inverse of this. The
+        absolute tolerance is the `AbsoluteTolerance` of the model and not the
+        tolerances of its states, see `request_settings`.
 
         Returns:
             The name of the integrator and its settings, sorted by name.
@@ -960,11 +960,11 @@ class SBMLModel(AbstractModel):
 def description(model: SBMLModel) -> AbstractModel:
     """Get the description of a loaded model, which loads it again.
 
-    Its `sbml` as the source, so a file rewritten or deleted after the model
-    was loaded changes nothing, with the path of its file, its added
-    parameters, its changes, its selections (none for the default selections, so the engine selects its
-    own defaults, see `SBMLModel.selections_given`), its id, its name and its
-    base path; a state set on the model is not part of it.
+    Its `sbml` as the source, so a file rewritten or deleted after the model was loaded
+    changes nothing, with the path of its file, its added parameters, its changes, its
+    selections (none for the default selections, so the engine selects its own defaults,
+    see `SBMLModel.selections_given`), its id, its name and its base path; a state set
+    on the model is not part of it.
 
     Args:
         model: a loaded model.

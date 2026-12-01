@@ -1,4 +1,4 @@
-"""Record the results of roadrunner of the tests, the records of `tests/data/before_switch/`.
+"""Record the results of roadrunner of the tests, `tests/data/before_switch/`.
 
 This script runs in a checkout of sbmlsim 0.59 with its engines, not in this
 one: the commit before the engines left sbmlsim, commit `7ad7c2c8` of the
@@ -138,7 +138,7 @@ def finalize(raw: Path, out: Path, guards: str) -> None:
 
 
 def model_core(out: Path) -> None:
-    """Record the states, values as loaded and tolerance vectors of roadrunner of HCTZ."""
+    """Record the states, values as loaded and tolerances of roadrunner of HCTZ."""
     from sbmlsim.engine import Engine
     from sbmlsim.model import load_model
     from sbmlsim.model.tolerances import AbsoluteTolerance

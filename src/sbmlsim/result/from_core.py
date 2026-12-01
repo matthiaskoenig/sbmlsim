@@ -5,7 +5,7 @@ arrays of the result as columns: the sizes, the coordinates and the variables
 in the order of the dataset, the units, the times of the changes, the failed
 points and the block of a run of `points`, see the page Scans of the
 documentation of sbmlsim-core. `scan_result` builds the `ScanResult` of them
-with the names, coordinates and attributes `Simulator.run` gives every engine:
+with the names, coordinates and attributes of a result of `Simulator.run`:
 the arrays are taken as the bindings give them, numpy arrays of float64 in
 the shape of their variable; the provenance (`scan`, `engine`,
 `integrator_settings`, `observables`) comes from the run.
@@ -35,7 +35,7 @@ def scan_result(
     """Build the result of a scan from the answer of the planner.
 
     A run of `on_error: flag` logs a warning naming how many points failed and
-    the first of them, as every engine does.
+    the first of them.
 
     Args:
         answer: the result `scanresult/1` of `sbmlsim_core.scan.run`.
