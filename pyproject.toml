@@ -141,7 +141,9 @@ dependencies = [
 	# (sbmlsim-core#236), 0.54.1 a PEtab problem on the runtime of the process
 	# (sbmlsim-core#229), curves of tiny values with an axis (sbmlsim-core#233)
 	# and the offset of a knob in the panel endpoint (sbmlsim-core#242)
-	"sbmlsim-core>=0.54.1",
+	# 0.55.0 the drawings of the renderer: `currentColor`, a figure without
+	# paper cropped to its panels and the groups of elements
+	"sbmlsim-core>=0.55.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
