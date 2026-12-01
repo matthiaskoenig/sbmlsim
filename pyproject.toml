@@ -143,7 +143,7 @@ dependencies = [
 	# and the offset of a knob in the panel endpoint (sbmlsim-core#242)
 	# 0.55.0 the drawings of the renderer: `currentColor`, a figure without
 	# paper cropped to its panels and the groups of elements
-	"sbmlsim-core>=0.56.0",
+	"sbmlsim-core>=0.58.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

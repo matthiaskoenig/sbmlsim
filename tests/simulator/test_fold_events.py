@@ -25,11 +25,9 @@ from typing import Any, Final
 
 import numpy as np
 import pytest
-from packaging.version import Version
 
 pytest.importorskip("sbmlsim_core")
 
-from sbmlsim.engine import import_core
 from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.simulator import Simulator, executor_core
@@ -120,16 +118,10 @@ FRESH: Final = Formula("[A]", "(1 - 0.5)*[A] + 0.5*A_fresh", 5.0, (("[A]", 0.5),
 
 @dataclass(frozen=True)
 class Case:
-    """A model, the times of its formula and the output of its simulation.
-
-    `lost` says whether a segment which resumed lost an event, a pending
-    execution or a history, or failed (sbmlsim-core#258), which the planner
-    of sbmlsim-core did before 0.58.0.
-    """
+    """A model, the times of its formula and the output of its simulation."""
 
     model: str
     at: tuple[float, ...]
-    lost: bool
     formula: Formula = FRESH
     selections: tuple[str, ...] = ("time", "[A]", "[B]", "k1")
     end: float = 100.0
@@ -164,43 +156,22 @@ def _bits(values: Any) -> np.ndarray:
 
 #: the cases by their id
 CASES: Final[dict[str, Case]] = {
-    "at an event, then another formula": Case(EVENTS, (29.9, 60.0), lost=True),
-    "right after an event": Case(EVENTS, (30.0,), lost=False),
-    "at an event": Case(EVENTS, (29.9,), lost=False),
-    "after an event, at the other": Case(EVENTS, (30.0, 60.0), lost=False),
-    "five formulas": Case(EVENTS, (20.0, 29.9, 45.0, 60.0, 80.0), lost=True),
-    "trigger true at start": Case(EVENTS_TRUE_AT_THE_START, (29.9, 60.0), lost=True),
-    "a trigger of the state": Case(STATE_TRIGGER, (20.0, 60.0), lost=False),
-    "an execution pending": Case(DELAYED, (25.0, 60.0), lost=True),
-    "a delay": Case(DELAY, (25.0, 60.0), lost=True),
+    "at an event, then another formula": Case(EVENTS, (29.9, 60.0)),
+    "right after an event": Case(EVENTS, (30.0,)),
+    "at an event": Case(EVENTS, (29.9,)),
+    "after an event, at the other": Case(EVENTS, (30.0, 60.0)),
+    "five formulas": Case(EVENTS, (20.0, 29.9, 45.0, 60.0, 80.0)),
+    "trigger true at start": Case(EVENTS_TRUE_AT_THE_START, (29.9, 60.0)),
+    "a trigger of the state": Case(STATE_TRIGGER, (20.0, 60.0)),
+    "an execution pending": Case(DELAYED, (25.0, 60.0)),
+    "a delay": Case(DELAY, (25.0, 60.0)),
     "an algebraic rule": Case(
         ALGEBRAIC,
         (25.0, 60.0),
         # the resume set the algebraic unknown `C`, which the engine refused
-        lost=True,
         selections=("time", "[A]", "[B]", "C"),
     ),
 }
-
-#: the planner of sbmlsim-core resumed such a segment before 0.58.0
-LOST_BY_THE_PLANNER: Final = pytest.mark.xfail(
-    Version(import_core().__version__) < Version("0.58.0"),
-    strict=True,
-    reason="sbmlsim-core#258: the planner resumed a segment of a model of events "
-    "or delays before sbmlsim-core 0.58.0",
-)
-
-
-def _cases(planner: bool) -> list[Any]:
-    """Get the cases as parameters, the ones the planner lost marked for it."""
-    return [
-        pytest.param(
-            case,
-            id=name,
-            marks=[LOST_BY_THE_PLANNER] if planner and case.lost else [],
-        )
-        for name, case in CASES.items()
-    ]
 
 
 def _expected(case: Case, times: bool) -> tuple[Simulator, SBMLModel, Simulation, Any]:
@@ -219,7 +190,7 @@ def _expected(case: Case, times: bool) -> tuple[Simulator, SBMLModel, Simulation
 
 
 @pytest.mark.parametrize("times", [True, False], ids=["times", "steps"])
-@pytest.mark.parametrize("case", _cases(planner=False))
+@pytest.mark.parametrize("case", list(CASES.values()), ids=list(CASES))
 def test_the_fold_of_the_executor_is_the_simulation_of_the_forms(
     case: Case, times: bool
 ) -> None:
@@ -235,7 +206,7 @@ def test_the_fold_of_the_executor_is_the_simulation_of_the_forms(
 
 
 @pytest.mark.parametrize("times", [True, False], ids=["times", "steps"])
-@pytest.mark.parametrize("case", _cases(planner=True))
+@pytest.mark.parametrize("case", list(CASES.values()), ids=list(CASES))
 def test_the_fold_of_the_planner_is_the_simulation_of_the_forms(
     case: Case, times: bool
 ) -> None:
