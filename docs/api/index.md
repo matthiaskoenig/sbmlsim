@@ -13,7 +13,7 @@ The top level modules: data, units and the shared output.
 | [units](units.md) | unit registry of a model and unit conversions with pint |
 | [distrib](distrib.md) | the grammar of the distrib formulas of the fitted parameters (`normal`, `lognormal`, `uniform`, truncated), without a simulator |
 | [licenses](licenses.md) | the license texts of a model (CC BY-SA 4.0, MIT) and `write_license`, which writes them byte for byte |
-| [engine](engine.md) | the engine of sbmlsim, sbmlsim-core: the import of its bindings, `UnsupportedModelError` and the checks of the deprecated `engine` and `jit_optimization` arguments |
+| [engine](engine.md) | the engine of sbmlsim, sbmlsim-core: the import of its bindings and `UnsupportedModelError` |
 | [sbml_math](sbml_math.md) | the math of SBML as sympy expressions and numpy functions, the math of the events of a model |
 | [serialization](serialization.md) | JSON serialization of experiments |
 | [figure_formats](figure_formats.md) | the formats of the files of a figure: SVG, PNG and the spec of its chart as JSON |

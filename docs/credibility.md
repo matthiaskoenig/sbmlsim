@@ -339,7 +339,6 @@ The kind `credibility` assesses the project into `out/credibility/` (`python -m 
 | --- | --- | --- |
 | `verification` | `true` | verify the decisive predictions |
 | `battery` | `true` | run the battery of the checks of the variants with the verification |
-| `cross_simulator` | none | deprecated and ignored, the battery compares no simulators |
 | `lock` | `false` | write the lock of the evidence into the out, `credibility.lock.json`, instead of comparing the evidence with the lock of the project; the lock of the project is never written |
 | `uncertainty` | `false` | propagate the parameter uncertainty of the adopted fits, `draws` (128) and `seed` (1234) of the propagation |
 | `variability` | `false` | check the decisive points with the declared variability of the subjects, `subjects` (64) and `studies` (16) |
