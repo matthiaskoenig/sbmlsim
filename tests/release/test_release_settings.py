@@ -1,5 +1,6 @@
 """Tests of the release metadata of a model."""
 
+import dataclasses
 import datetime
 
 import pytest
@@ -67,6 +68,16 @@ def test_citation_name() -> None:
     assert Author("König, Matthias").citation_name == "König, M."
 
 
+def test_citation_name_keeps_every_initial_of_a_hyphenated_name() -> None:
+    assert Author("Tautenhahn, Hans-Michael").citation_name == "Tautenhahn, H.-M."
+    assert Author("Picard, Jean-Luc Paul").citation_name == "Picard, J.-L."
+    # several given names and particles stay as they were: the first initial
+    assert Author("König, Matthias Paul").citation_name == "König, M."
+    assert Author("van der Berg, Jan").citation_name == "van der Berg, J."
+    assert Author("de la Cruz, María").citation_name == "de la Cruz, M."
+    assert Author("Consortium").citation_name == "Consortium"
+
+
 def test_display_names() -> None:
     assert Author("König, Matthias").display_name == "Matthias König"
     assert Author("Consortium").display_name == "Consortium"
@@ -106,3 +117,26 @@ def test_the_citation_joins_the_authors_and_names_the_year() -> None:
     )
     # without a year, the year of a release which is built now
     assert f"({datetime.date.today().year})" in make_settings().citation()
+
+
+@pytest.mark.parametrize("doi", [None, "", "  "])
+def test_the_citation_without_a_doi_leaves_it_out(doi: str | None) -> None:
+    settings = make_settings(doi=doi)
+    assert settings.citation(2026) == (
+        "König, M. (2026). *A model of hydrochlorothiazide*. Zenodo."
+    )
+    assert "doi.org" not in settings.citation(2026, markdown=False)
+
+
+def test_the_doi_is_optional_and_missing_for_a_release() -> None:
+    values = {
+        f.name: getattr(make_settings(), f.name)
+        for f in dataclasses.fields(ReleaseSettings)
+        if f.name != "doi"
+    }
+    settings = ReleaseSettings(**values)
+    assert settings.doi is None
+    assert settings.missing() == ["doi"]
+    assert make_settings(doi="").missing() == ["doi"]
+    assert make_settings(doi=" ").missing() == ["doi"]
+    assert make_settings().doi_url == "https://doi.org/10.5281/zenodo.15427418"

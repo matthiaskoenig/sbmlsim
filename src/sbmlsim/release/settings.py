@@ -36,12 +36,19 @@ class Author:
 
     @property
     def citation_name(self) -> str:
-        """The name with the initial of the given name, `"Family, G."`."""
+        """The name with the initials of the first given name, `"Family, G."`.
+
+        A hyphenated given name keeps the initial of every part,
+        `"Tautenhahn, Hans-Michael"` is `"Tautenhahn, H.-M."`; of several given
+        names only the first is abbreviated, and the family name, its particles
+        included, is kept as it is.
+        """
         family, _, given = self.name.partition(",")
-        given = given.strip()
-        if not given:
+        first = given.strip().split()
+        if not first:
             return family.strip()
-        return f"{family.strip()}, {given[0]}."
+        parts = [part for part in first[0].split("-") if part]
+        return f"{family.strip()}, {'-'.join(f'{part[0]}.' for part in parts)}"
 
     @property
     def display_name(self) -> str:
@@ -61,7 +68,10 @@ class ReleaseSettings:
         title: the title of the release: the Zenodo record, the citation, the
             README and the docs site.
         repository: the GitHub repository as `owner/name`.
-        doi: the concept DOI of Zenodo.
+        doi: the concept DOI of Zenodo, e.g. `"10.5281/zenodo.1"`; `None` or
+            an empty text for a model which has none yet, whose citation and
+            docs then leave the DOI out, while a release lacks it
+            (`missing`).
         authors: the authors of the citation, in order.
         keywords: the keywords of the Zenodo record.
         docker_image: the Docker image of the model.
@@ -92,7 +102,7 @@ class ReleaseSettings:
 
     title: str
     repository: str
-    doi: str
+    doi: str | None = None
     authors: Sequence[Author]
     keywords: Sequence[str]
     docker_image: str
@@ -150,6 +160,12 @@ class ReleaseSettings:
         return ", ".join(names[:-1]) + " and " + names[-1]
 
     @property
+    def doi_url(self) -> str | None:
+        """The URL of the DOI, `https://doi.org/<doi>`; `None` without a DOI."""
+        doi = (self.doi or "").strip()
+        return f"https://doi.org/{doi}" if doi else None
+
+    @property
     def raw_url(self) -> str:
         """The base URL of the raw files of the main branch."""
         return f"https://raw.githubusercontent.com/{self.repository}/main/"
@@ -161,7 +177,7 @@ class ReleaseSettings:
         carry (`sbmlsim.release.docs.citation`) and the one an app of the model
         shows in its provenance footer (`sbmlsim.panel.App.citation`): the
         authors as `"Family, G."`, the last joined with `&`, the year, the
-        title, Zenodo and the DOI.
+        title, Zenodo and the DOI, which a model without one leaves out.
 
         Args:
             year: the year of the release; the current year without, which is
@@ -181,20 +197,25 @@ class ReleaseSettings:
         )
         when = datetime.date.today().year if year is None else year
         title = f"*{self.title}*" if markdown else self.title
-        return f"{authors} ({when}). {title}. Zenodo. https://doi.org/{self.doi}"
+        citation = f"{authors} ({when}). {title}. Zenodo."
+        url = self.doi_url
+        return citation if url is None else f"{citation} {url}"
 
     def missing(self) -> list[str]:
         """Get the names of the fields a release lacks, sorted.
 
-        A field is missing if it is empty; `exclude` (everything is released),
-        `core_libraries`, `archive` and `hook` may be empty, `first_year` is
-        missing unless it is a positive int.
+        A field is missing if it is empty, the DOI also when it is blank;
+        `exclude` (everything is released), `core_libraries`, `archive` and
+        `hook` may be empty, `first_year` is missing unless it is a positive
+        int.
         """
         names = [
             f.name
             for f in fields(self)
             if f.name not in _OPTIONAL and not getattr(self, f.name)
         ]
+        if self.doi and self.doi_url is None:
+            names.append("doi")
         year = self.first_year
         if isinstance(year, bool) or not isinstance(year, int) or year < 1:
             names.append("first_year")

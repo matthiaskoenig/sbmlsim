@@ -388,6 +388,20 @@ def test_badges_image_of_another_registry(release: tuple[ProjectContext, Path]) 
     assert "Docker" not in "\n".join(badge_lines(readme))
 
 
+def test_no_doi_no_doi_badge_and_citation(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """A model without a DOI has no DOI badge and cites no bare doi.org."""
+    context, path = release
+    settings = dataclasses.replace(SETTINGS, doi=None)
+    write_docs(dataclasses.replace(context, settings=settings), path)
+    readme = (path / "README.md").read_text(encoding="utf-8")
+    index = (path / "docs" / "index.md").read_text(encoding="utf-8")
+    assert "DOI" not in "\n".join(badge_lines(readme))
+    assert "doi.org" not in readme
+    assert "doi.org" not in index
+
+
 def test_readme_thin(release: tuple[ProjectContext, Path]) -> None:
     context, path = release
     write_docs(context, path)

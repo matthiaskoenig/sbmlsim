@@ -168,7 +168,7 @@ def badges(context: ProjectContext) -> list[Badge]:
         context: the project context.
 
     Returns:
-        The DOI, the latest release, the documentation (the status of its
+        The DOI (none without one), the latest release, the documentation (the status of its
         workflow, linked to the site), the tests, the Docker image (an image of
         Docker Hub only), the Python versions and the licenses of the code and of
         the models.
@@ -177,11 +177,18 @@ def badges(context: ProjectContext) -> list[Badge]:
     repository = f"https://github.com/{settings.repository}"
     workflows = f"{repository}/actions/workflows"
     image = settings.docker_image
+    doi = settings.doi_url
     return [
-        Badge(
-            "DOI",
-            f"https://zenodo.org/badge/DOI/{settings.doi}.svg",
-            f"https://doi.org/{settings.doi}",
+        *(
+            [
+                Badge(
+                    "DOI",
+                    f"https://zenodo.org/badge/DOI/{(settings.doi or '').strip()}.svg",
+                    doi,
+                )
+            ]
+            if doi is not None
+            else []
         ),
         Badge(
             "Release",

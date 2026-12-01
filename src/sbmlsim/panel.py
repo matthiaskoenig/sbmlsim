@@ -134,6 +134,28 @@ def _has_text(value: str) -> str:
 
 #: a text of a declaration which is not empty, see `_has_text`
 type _Text = Annotated[str, AfterValidator(_has_text)]
+
+
+def _doi_or_none(value: str | None) -> str | None:
+    """Read a DOI of an app, `None` for one which is not given or blank.
+
+    `sbmlsim.release.settings.ReleaseSettings.doi` is `None` or empty for a
+    model which has no DOI yet, so an app which passes it on has none either,
+    and the provenance footer shows no DOI line for it.
+
+    Args:
+        value: the DOI.
+
+    Returns:
+        The DOI without the white space around it, `None` without one.
+    """
+    if value is None or not value.strip():
+        return None
+    return value.strip()
+
+
+#: the DOI of an app, `None` without one, see `_doi_or_none`
+type _Doi = Annotated[str | None, AfterValidator(_doi_or_none)]
 #: a number of a declaration, which is finite: a bound, a default or a value
 #: of infinity or `NaN` has no JSON and no point of a grid
 type _Number = Annotated[float, Field(allow_inf_nan=False)]
@@ -1306,7 +1328,10 @@ class App(BaseModel):
             a page; free text, e.g. `"König et al. (2026)"`, and for a released
             model the citation of its release,
             `sbmlsim.release.settings.ReleaseSettings.citation(markdown=False)`.
-        doi: the DOI of the model, shown in that footer; free text.
+        doi: the DOI of the model, shown in that footer; free text, `None`
+            (also for an empty text) for a model without one, which shows no
+            DOI line, e.g. the `doi` of release settings of a model which has
+            not been released yet. The payload carries it as an empty text.
         licenses: the licenses of the model and its data, shown in that
             footer; free text, e.g. `("CC BY-SA 4.0",)`.
         figure: the figure of the model a page shows (`AppPage.figure`); none
@@ -1320,7 +1345,7 @@ class App(BaseModel):
     pages: tuple[AppPage, ...]
     variants: tuple[AppVariant, ...] = ()
     citation: str = ""
-    doi: str = ""
+    doi: _Doi = None
     licenses: tuple[str, ...] = ()
     figure: AppFigure | None = None
 
@@ -1432,7 +1457,7 @@ def app_payload(app: App) -> dict[str, Any]:
         "pages": [page.model_dump(mode="json") for page in app.pages],
         "variants": [variant.model_dump(mode="json") for variant in app.variants],
         "citation": app.citation,
-        "doi": app.doi,
+        "doi": app.doi or "",
         "licenses": list(app.licenses),
         "figure": None if app.figure is None else app.figure.model_dump(mode="json"),
     }
