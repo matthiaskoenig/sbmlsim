@@ -989,9 +989,25 @@ def test_the_app_payload_round_trips_a_minimal_app() -> None:
         title="decay",
         pages=(AppPage(id="decay", title="decay", panels=("decay",)),),
     )
-    assert (minimal.subtitle, minimal.citation, minimal.doi) == ("", "", "")
+    assert (minimal.subtitle, minimal.citation, minimal.doi) == ("", "", None)
     assert (minimal.variants, minimal.licenses) == ((), ())
     assert app_from_payload(app_payload(minimal)) == minimal
+
+
+@pytest.mark.parametrize("doi", [None, "", "  "])
+def test_an_app_without_a_doi_has_none_and_its_payload_an_empty_text(
+    doi: str | None,
+) -> None:
+    """An app passes on the DOI of release settings without one: no DOI line."""
+    app = App(
+        title="decay",
+        pages=(AppPage(id="decay", title="decay", panels=("decay",)),),
+        doi=doi,
+    )
+    assert app.doi is None
+    # the shell shows a DOI line for a text which is not empty only
+    assert app_payload(app)["doi"] == ""
+    assert app_from_payload(app_payload(app)) == app
 
 
 def test_the_app_payload_is_json_and_carries_no_python_type(app: App) -> None:
