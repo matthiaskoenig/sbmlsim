@@ -42,6 +42,16 @@ point is these together with the `preinit` of the panel, and the initial
 assignments compute the derived targets from the parameters, as the service
 computes them from the numbers of the knobs.
 
+A map panel (`sbmlsim.panel.MapPanel`) and a simulation of a live figure
+(`sbmlsim.panel.LiveFigure`) run as panels (`MapPanel.run_panel`,
+`LiveFigure.run_panel`), so the bundle carries the recipe of their runs as it
+carries the one of a panel: under `maps` the declaration and the `run` of
+every map panel, under `figures` the declaration and the `runs` of every
+simulation of every live figure by its key, which runs on the variant its
+simulation names, as the service runs it. A run carries the `start` of its
+simulation and its timed `changes` as `[time, target, value]` in the units of
+the model, which set their target in the state before them at their time.
+
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
 distribution and one vector of `max_draws` draws per parameter, drawn as the
@@ -86,7 +96,7 @@ from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.model.tolerances import AbsoluteTolerance
-from sbmlsim.panel import Panel, panel_payload
+from sbmlsim.panel import Panel, live_payload, map_payload, panel_payload
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -373,7 +383,31 @@ def build_bundle(
             }
             for panel in entry.project.panels_of(query).values()
         }
-        answers[query or ""] = {"app": app, "panels": panels}
+        maps = {
+            one.id: {
+                "declaration": map_payload(one),
+                "run": _run(runner, entry, one.run_panel(), query, models, reads),
+            }
+            for one in entry.project.maps_of(query).values()
+        }
+        figures: dict[str, Any] = {}
+        for figure_id in entry.project.live_figures_of(query):
+            figure = entry.live(figure_id, query)
+            # every simulation runs on the variant it names, which the
+            # derivation of the figure resolved, as the service runs it
+            figures[figure_id] = {
+                "declaration": live_payload(figure),
+                "runs": {
+                    key: _run(runner, entry, figure.run_panel(key), None, models, reads)
+                    for key in figure.simulations
+                },
+            }
+        answers[query or ""] = {
+            "app": app,
+            "panels": panels,
+            "maps": maps,
+            "figures": figures,
+        }
     settings = _settings(entry)
     content = {
         "contract": CONTRACT,
@@ -437,6 +471,9 @@ def _run(
 ) -> dict[str, Any]:
     """Get the recipe of the simulation of a panel, and add its model.
 
+    A map panel and a simulation of a live figure are run as their panels,
+    see the module.
+
     Args:
         runner: the runner, whose models resolve the units.
         entry: the model.
@@ -495,7 +532,7 @@ def _run(
         "variant": variant,
         "model": key,
         "model_sha256": runner.sha256(path),
-        "start": 0.0,
+        "start": float(panel.simulation.start),
         "end": float(panel.simulation.end),
         "points": panel.simulation.points,
         "x": list(x),
@@ -504,6 +541,10 @@ def _run(
         "preinit": [
             [target, float(value)]
             for target, value in sorted(panel.simulation.preinit.items())
+        ],
+        "changes": [
+            [float(change.time), change.target, float(change.value)]
+            for change in panel.simulation.changes
         ],
         "knobs": knobs,
         "dosing": [

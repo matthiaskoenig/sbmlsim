@@ -157,6 +157,7 @@ def test_the_app_route_names_the_heads_of_the_panels_of_each_page(
                 "id": one,
                 "title": panels[one]["title"],
                 "subtitle": panels[one]["subtitle"],
+                "kind": "panel",
             }
             for one in page["panels"]
         ]

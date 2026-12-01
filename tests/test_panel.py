@@ -4,6 +4,7 @@ import ast
 import json
 import math
 import pickle
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -1392,3 +1393,295 @@ def test_two_scenarios_of_one_id_in_a_variant_are_refused() -> None:
                 AppVariant(id="male", label="male", scenarios={"renal": (one, one)}),
             ),
         )
+
+
+# ----------------------------------------------------------------------------
+# map panels, knob regions and live figures
+# ----------------------------------------------------------------------------
+def _triangle(dx: float) -> tuple[tuple[tuple[float, float], ...], ...]:
+    """The rings of a polygon of one triangle, moved by `dx`."""
+    return (((dx, 0.0), (dx + 1.0, 0.0), (dx + 1.0, 1.0)),)
+
+
+def _map(**changes: Any) -> Any:
+    """A map of two zones and two readouts, of the fields of `changes`."""
+    from sbmlsim.panel import ColorScaleSpec, MapGeometry, MapMark, MapPanel, MapReadout
+
+    fields: dict[str, Any] = {
+        "id": "lobule",
+        "title": "Lobule",
+        "subtitle": "Where does the oxygen run out?",
+        "geometry": MapGeometry(
+            rings=(_triangle(0.0), _triangle(2.0)),
+            ids=("z1", "z2"),
+            outline=(((0.0, 0.0), (3.0, 0.0), (3.0, 1.0)),),
+            marks=(MapMark(x=0.5, y=0.5, label="portal triad"),),
+        ),
+        "readouts": (
+            MapReadout(
+                id="o2", label="oxygen", unit="mM", targets=("[O2_z1]", "[O2_z2]")
+            ),
+            MapReadout(
+                id="atp",
+                label="ATP",
+                unit="mM",
+                targets=("[ATP_z1]", "[ATP_z2]"),
+                scale=ColorScaleSpec(
+                    stops=((0.0, "#000000"), (1.0, "#ffffff")), high=2.0
+                ),
+            ),
+        ),
+        "knobs": (EGFR,),
+        "simulation": PanelSimulation(end=120.0, points=60, x_unit="hr"),
+        "time": 1.0,
+        "curves_of_zone": (PanelCurve(id="{target}", label="{readout}, {zone}"),),
+    }
+    fields.update(changes)
+    return MapPanel(**fields)
+
+
+def test_a_map_panel_round_trips_through_its_payload() -> None:
+    from sbmlsim.panel import MAP_CONTRACT, map_from_payload, map_payload
+
+    lobule = _map()
+    payload = map_payload(lobule)
+    assert payload["contract"] == MAP_CONTRACT
+    assert set(payload) == {
+        "contract",
+        "map",
+        "geometry",
+        "readouts",
+        "axes",
+        "simulation",
+        "curves_of_zone",
+        "limits",
+    }
+    # plain JSON, which reads back as the map it was written of
+    text = json.dumps(payload, allow_nan=False)
+    assert map_from_payload(json.loads(text)) == lobule
+    assert pickle.loads(pickle.dumps(lobule)) == lobule
+    # the scale of a readout is the `ColorScale` of `figure/1`, the default
+    # map viridis where the readout declares none
+    scale = payload["readouts"][1]["scale"]
+    assert scale["stops"] == [[0.0, "#000000"], [1.0, "#ffffff"]]
+    assert scale["name"] is None
+    assert payload["readouts"][0]["scale"] is None
+    with pytest.raises(ContractError, match="panel/1"):
+        map_from_payload({**payload, "contract": "panel/1"})
+
+
+def test_a_map_runs_as_the_panel_of_its_targets_and_zones() -> None:
+    lobule = _map()
+    run = lobule.run_panel()
+    assert isinstance(run, Panel)
+    assert run.id == lobule.id
+    assert run.knobs == lobule.knobs
+    assert run.simulation == lobule.simulation
+    # the targets of the readouts, then the curves of the zones, each once
+    assert [curve.id for curve in run.curves] == [
+        "[O2_z1]",
+        "[O2_z2]",
+        "[ATP_z1]",
+        "[ATP_z2]",
+    ]
+    assert lobule.zone_curves("z2") == (
+        PanelCurve(id="[O2_z2]", label="oxygen, z2", unit="mM"),
+        PanelCurve(id="[ATP_z2]", label="ATP, z2", unit="mM"),
+    )
+    with pytest.raises(KeyError, match="'z3' is no polygon"):
+        lobule.zone_curves("z3")
+
+
+def test_a_map_readout_needs_one_target_per_polygon() -> None:
+    from sbmlsim.panel import MapReadout
+
+    wrong = MapReadout(id="o2", label="oxygen", targets=("[O2_z1]",))
+    with pytest.raises(ValidationError, match="'o2' of the map panel 'lobule' has 1"):
+        _map(readouts=(wrong,))
+    with pytest.raises(ValidationError, match=re.escape("has no '{target}'")):
+        _map(curves_of_zone=(PanelCurve(id="[O2]", label="oxygen"),))
+    with pytest.raises(ValidationError, match="2 ids for 1 polygons"):
+        from sbmlsim.panel import MapGeometry
+
+        MapGeometry(rings=(_triangle(0.0),), ids=("z1", "z2"))
+    with pytest.raises(ValidationError, match="'\\[O2_z1\\]' in the units"):
+        _map(curves_of_zone=(PanelCurve(id="{target}", label="x", unit="uM"),))
+
+
+def test_a_colour_scale_draws_polygons_through_the_plot_api() -> None:
+    from sbmlsim.panel import ColorScaleSpec
+    from sbmlsim.plot import Chart
+
+    scale = ColorScaleSpec(name="magma", low=0.0, high=2.0)
+    assert scale.arguments() == {
+        "scale": "magma",
+        "log": False,
+        "start": 0.0,
+        "end": 1.0,
+        "low": 0.0,
+        "high": 2.0,
+    }
+    lobule = _map()
+    chart = Chart()
+    chart.plot().polygons(
+        [[list(ring) for ring in rings] for rings in lobule.geometry.rings],
+        [0.5, math.nan],
+        ids=list(lobule.geometry.ids),
+        **scale.arguments(),
+    )
+    (element,) = chart.spec()["plots"][0]["elements"]
+    assert element["kind"] == "polygons"
+    assert element["polygon_ids"] == ["z1", "z2"]
+    assert element["values"] == [0.5, None]
+    assert element["scale"] == {
+        "name": "magma",
+        "low": 0.0,
+        "high": 2.0,
+        "log": False,
+    }
+    with pytest.raises(ValidationError, match="the map 'magma' or stops"):
+        ColorScaleSpec(name="magma", stops=((0.0, "#000000"), (1.0, "#ffffff")))
+    with pytest.raises(ValidationError, match="low <= high"):
+        ColorScaleSpec(low=2.0, high=1.0)
+
+
+def test_a_simulation_of_a_panel_has_changes_and_a_start() -> None:
+    from sbmlsim.panel import PanelChange
+
+    simulation = PanelSimulation(
+        start=-10.0,
+        end=60.0,
+        changes=(PanelChange(time=30.0, target="[S]", value=1.5),),
+    )
+    assert simulation.model_dump(mode="json")["changes"] == [
+        {"time": 30.0, "target": "[S]", "value": 1.5}
+    ]
+    with pytest.raises(ValidationError, match="outside of the simulation"):
+        PanelSimulation(
+            end=60.0, changes=(PanelChange(time=90.0, target="S", value=1),)
+        )
+    with pytest.raises(ValidationError, match="twice at the time"):
+        PanelSimulation(
+            end=60.0,
+            changes=(
+                PanelChange(time=1.0, target="S", value=1),
+                PanelChange(time=1.0, target="S", value=2),
+            ),
+        )
+    with pytest.raises(ValidationError, match="start < end"):
+        PanelSimulation(start=60.0, end=60.0)
+    # a panel of the defaults is the panel it was
+    assert "start" in PanelSimulation(end=1.0).model_dump()
+
+
+def test_a_knob_region_names_only_knobs_of_the_app() -> None:
+    figure = AppFigure(
+        svg="<svg><g data-k='pump'/></svg>",
+        title="circuit",
+        panels={},
+        knobs={"pump": ("egfr",)},
+        values={"pump": "egfr"},
+    )
+    app = App(
+        title="t",
+        pages=(
+            AppPage(id="setup", title="setup", panels=("renal",), figure=True),
+            AppPage(id="other", title="other", panels=("dose",)),
+        ),
+        figure=figure,
+    )
+    assert figure.region_knobs() == {"egfr"}
+    assert app_from_payload(app_payload(app)) == app
+    # a knob of the page which shows the figure, whatever the other pages have
+    app.check_figure_knobs({"setup": {"egfr", "dose"}, "other": set()})
+    with pytest.raises(ValueError, match=r"region 'pump' .* knob 'egfr'.*'setup'"):
+        app.check_figure_knobs({"setup": {"dose"}, "other": {"egfr"}})
+    with pytest.raises(ValidationError, match="opens the knobs \\['egfr'\\] twice"):
+        AppFigure(svg="<svg/>", title="t", panels={}, knobs={"pump": ("egfr", "egfr")})
+    with pytest.raises(ValidationError, match="opens no knob"):
+        AppFigure(svg="<svg/>", title="t", panels={}, knobs={"pump": ()})
+
+
+def _lobule_experiment() -> Any:
+    """The experiment of the live figure of the lobule demo, initialized and run."""
+    from examples.panels.lobule import LobuleFlow
+    from sbmlsim.experiment import ExperimentRunner
+    from sbmlsim.simulator import Simulator
+
+    runner = ExperimentRunner(
+        [LobuleFlow], simulator=Simulator(), base_path=Path("."), data_path=Path(".")
+    )
+    experiment = runner.experiments["LobuleFlow"]
+    experiment.run(runner.simulator)
+    return experiment
+
+
+def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
+    from examples.panels.lobule import O2_IN
+    from sbmlsim.live import live_figures
+    from sbmlsim.panel import LIVE_CONTRACT, live_from_payload, live_payload
+
+    experiment = _lobule_experiment()
+    static = experiment.create_figures()["flow"].spec()
+    live = live_figures(experiment, knobs=[O2_IN], points=100)["flow"]
+    # the spec of the live figure is the spec of the static figure
+    assert live.spec == static
+    elements = {
+        element["id"]: element
+        for plot in static["plots"]
+        for element in plot["elements"]
+    }
+    bound = {binding.element: binding for binding in live.bindings}
+    # every curve of a simulation, one per point of the scan of the flow in
+    # each of the two plots, and the study data stays as it is drawn
+    assert len(bound) == 6
+    unbound = set(elements) - set(bound)
+    assert {elements[one].get("label") for one in unbound} == {"study"}
+    assert sorted(live.simulations) == [
+        "task_flows[0]",
+        "task_flows[1]",
+        "task_flows[2]",
+    ]
+    assert {binding.y for binding in bound.values()} == {"[O2_z1]", "[O2_z20]"}
+    assert {binding.unit for binding in bound.values()} == {"micromolar"}
+    # a point of the scan is its value of the flow in the unit of the model,
+    # l/min, over the pre-initialization of the plan, from 0 to 2 h in min
+    flows = [live.simulations[f"task_flows[{k}]"] for k in range(3)]
+    assert [simulation.preinit["Q"] for simulation in flows] == pytest.approx(
+        [0.5e-3, 1e-3, 2e-3]
+    )
+    assert {(s.start, s.end, s.points, s.x_unit) for s in flows} == {
+        (0.0, 120.0, 100, "minute")
+    }
+    assert live_from_payload(json.loads(json.dumps(live_payload(live)))) == live
+    assert live_payload(live)["contract"] == LIVE_CONTRACT
+    run = live.run_panel("task_flows[1]")
+    assert [(curve.id, curve.unit) for curve in run.curves] == [
+        ("[O2_z1]", "micromolar"),
+        ("[O2_z20]", "micromolar"),
+    ]
+    assert run.knobs == (O2_IN,)
+
+
+def test_an_underivable_figure_names_its_element() -> None:
+    from sbmlsim.data import Data
+    from sbmlsim.live import live_figures
+    from sbmlsim.plot import Axis, Figure
+
+    experiment = _lobule_experiment()
+    figure = Figure(experiment=experiment, sid="drawn")
+    plot = figure.create_plots(xaxis=Axis("oxygen"), yaxis=Axis("ATP"))[0]
+    # a curve of the oxygen of one zone over the one of another is no curve
+    # over the time
+    plot.curve(
+        x=Data("[O2_z1]", task="task_flows"),
+        y=Data("[O2_z20]", task="task_flows"),
+        over="flow",
+    )
+    experiment._figures["drawn"] = figure
+    with pytest.raises(
+        ContractError, match=r"'e0' of the figure 'drawn'.*over '\[O2_z1\]'"
+    ):
+        live_figures(experiment, figures=["drawn"])
+    with pytest.raises(ContractError, match="no figures of the experiment"):
+        live_figures(experiment, figures=["missing"])

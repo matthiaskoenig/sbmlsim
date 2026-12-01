@@ -124,9 +124,13 @@ from sbmlsim.panel import (
     AppFigure,
     AppPage,
     Knob,
+    LiveFigure,
+    MapPanel,
+    PagePart,
     Panel,
     PanelCurve,
     PanelData,
+    PanelSimulation,
     PanelUncertainty,
     Scenario,
     dose_times,
@@ -442,12 +446,12 @@ class SharedKnob:
 
     Attributes:
         knob: its declaration, which every panel of `panels` declares alike.
-        panels: the panels of the page which declare it, in the order the page
-            shows them.
+        panels: the panels, map panels and live figures of the page which
+            declare it, in the order the page shows them.
     """
 
     knob: Knob
-    panels: tuple[Panel, ...]
+    panels: tuple[PagePart, ...]
 
 
 @dataclass(frozen=True)
@@ -470,8 +474,16 @@ class ModelEntry:
     project: Project
     title: str
     #: the panels of each page of the app, by the name of the variant
-    _pages: dict[str | None, dict[str, tuple[Panel, ...]]] = field(
+    _pages: dict[str | None, dict[str, tuple[PagePart, ...]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
+    )
+    #: the live figures which were derived, by the variant and the id
+    _live: dict[tuple[str | None, str], LiveFigure] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    #: the lock of the derivation of the live figures
+    _live_lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
     )
     #: the knobs the shell of each page owns, by the name of the variant
     _shared: dict[str | None, dict[str, tuple[SharedKnob, ...]]] = field(
@@ -512,7 +524,61 @@ class ModelEntry:
         named = [] if app is None else [variant.id for variant in app.variants]
         return (default, *(name for name in named if name != default))
 
-    def pages(self, variant: str | None = None) -> dict[str, tuple[Panel, ...]]:
+    def parts(self, variant: str | None = None) -> dict[str, PagePart]:
+        """Get what a page of the app may name in a variant of the model.
+
+        Args:
+            variant: the name of the variant, the default variant without.
+
+        Returns:
+            The panels, the map panels and the live figures the variant
+            declares (`sbmlsim.project.Project.panels_of`, `maps_of`,
+            `live_figures_of`), by their id, in that order.
+        """
+        return {
+            **self.project.panels_of(variant),
+            **self.project.maps_of(variant),
+            **self.project.live_figures_of(variant),
+        }
+
+    def live(self, figure_id: str, variant: str | None = None) -> LiveFigure:
+        """Get a live figure of the model, derived on its first use and kept.
+
+        The live figure is derived from a run of its experiment
+        (`sbmlsim.live.live_figure_of`), which is seconds and not a request:
+        it is derived once per variant and kept, under a lock, so two requests
+        of a figure run its experiment once.
+
+        Args:
+            figure_id: the id of the live figure.
+            variant: the name of the variant, the default variant without.
+
+        Returns:
+            The live figure.
+
+        Raises:
+            UnknownPanel: naming the id, for a live figure the variant does
+                not declare.
+            sbmlsim.panel.ContractError: for a figure which cannot be derived.
+        """
+        from sbmlsim.live import live_figure_of
+
+        declaration = self.project.live_figures_of(variant).get(figure_id)
+        if declaration is None:
+            within = "" if variant is None else f" in its variant '{variant}'"
+            raise UnknownPanel(
+                f"'{figure_id}' is no live figure of the model '{self.id}'{within}."
+            )
+        key = (self.variant_name(variant), figure_id)
+        with self._live_lock:
+            figure = self._live.get(key)
+            if figure is None:
+                figure = self._live[key] = live_figure_of(
+                    self.project, declaration, key[0]
+                )
+        return figure
+
+    def pages(self, variant: str | None = None) -> dict[str, tuple[PagePart, ...]]:
         """Get the panels of each page of the app of the model in a variant.
 
         They are the panels `ModelRegistry.panel` serves for that variant,
@@ -524,8 +590,9 @@ class ModelEntry:
             variant: the name of the variant, the default variant without.
 
         Returns:
-            The panels of every page by its id, in the order the page shows
-            them; a model without an app has no pages.
+            The panels, map panels and live figures of every page by its id,
+            in the order the page shows them; a model without an app has no
+            pages.
 
         Raises:
             KeyError: for a page which names a panel the variant does not
@@ -537,7 +604,7 @@ class ModelEntry:
             app = self.project.app
             if app is None:
                 return {}
-            panels = self.project.panels_of(name)
+            panels = self.parts(name)
             self._pages[name] = {
                 page.id: tuple(panels[one] for one in page.panels) for page in app.pages
             }
@@ -550,7 +617,9 @@ class ModelEntry:
         the app (`sbmlsim.panel.App`): the app names the panels of a page, the
         panels declare their knobs, and a knob id which more than one panel of
         a page declares is one knob of that page. A knob a scenario of the
-        page sets (`sbmlsim.panel.Scenario`) is a knob of the page as well,
+        page sets (`sbmlsim.panel.Scenario`), or a region of the figure of a
+        page which shows it opens or prints (`sbmlsim.panel.AppFigure.knobs`),
+        is a knob of the page as well,
         even when one panel declares it: the shell sets it when a reader picks
         the scenario, so it owns its control, and a panel shows no control of
         a knob the shell sets. They are worked out once per variant, from the
@@ -582,6 +651,9 @@ class ModelEntry:
             pages = self.pages(name)
             # the scenarios of this variant, which may be its own (#524)
             scenarios = app.scenarios_of(name)
+            # the knobs the regions of the figure open, which the shell of a
+            # page of the figure sets, as it sets the knobs of a scenario
+            regions = set() if app.figure is None else app.figure.region_knobs()
             self._shared[name] = {
                 page.id: _shared_knobs(
                     f"the model '{self.id}' in its variant '{name}'",
@@ -591,7 +663,8 @@ class ModelEntry:
                         knob
                         for scenario in scenarios[page.id]
                         for knob in scenario.values
-                    },
+                    }
+                    | (regions if page.figure else set()),
                 )
                 for page in app.pages
             }
@@ -694,6 +767,50 @@ class ModelRegistry:
         except KeyError:
             raise UnknownModel(f"'{model_id}' is no model of this service.") from None
 
+    def map(self, model_id: str, map_id: str, variant: str | None = None) -> MapPanel:
+        """Get a map panel of a served model in a variant.
+
+        Args:
+            model_id: the id of the model.
+            map_id: the id of the map panel.
+            variant: the name of the variant, the default variant without.
+
+        Returns:
+            The map panel of the annotation of the SBML of the variant.
+
+        Raises:
+            UnknownModel: for a model which is not served.
+            UnknownVariant: for a variant the project does not have.
+            UnknownPanel: naming the id, for a map panel the variant does not
+                declare.
+        """
+        entry = self.entry(model_id)
+        check_variant(entry, variant)
+        maps = entry.project.maps_of(variant)
+        try:
+            return maps[map_id]
+        except KeyError:
+            within = "" if variant is None else f" in its variant '{variant}'"
+            raise UnknownPanel(
+                f"'{map_id}' is no map panel of the model '{model_id}'{within}."
+            ) from None
+
+    def live(
+        self, model_id: str, figure_id: str, variant: str | None = None
+    ) -> LiveFigure:
+        """Get a live figure of a served model in a variant, see `ModelEntry.live`.
+
+        Raises:
+            UnknownModel: for a model which is not served.
+            UnknownVariant: for a variant the project does not have.
+            UnknownPanel: naming the id, for a live figure the variant does
+                not declare.
+            sbmlsim.panel.ContractError: for a figure which cannot be derived.
+        """
+        entry = self.entry(model_id)
+        check_variant(entry, variant)
+        return entry.live(figure_id, variant)
+
     def panel(self, model_id: str, panel_id: str, variant: str | None = None) -> Panel:
         """Get a panel of a served model in a variant.
 
@@ -787,7 +904,7 @@ def _check_app(entry: ModelEntry) -> None:
         )
     for variant in entry.app_variants():
         model = f"the model '{entry.id}' in its variant '{variant}'"
-        declared = sorted(entry.project.panels_of(variant))
+        declared = sorted(entry.parts(variant))
         for page in app.pages:
             missing = sorted(set(page.panels).difference(declared))
             if missing:
@@ -805,6 +922,15 @@ def _check_app(entry: ModelEntry) -> None:
         for page in app.pages:
             _check_scenarios(model, page, scenarios[page.id], pages[page.id])
         if app.figure is not None:
+            try:
+                app.check_figure_knobs(
+                    {
+                        page_id: {knob.id for part in parts for knob in part.knobs}
+                        for page_id, parts in pages.items()
+                    }
+                )
+            except ValueError as err:
+                raise ValueError(f"The app of {model}: {err}") from err
             _check_figure(entry, variant, model, app.figure, pages)
 
 
@@ -813,7 +939,7 @@ def _check_figure(
     variant: str | None,
     where: str,
     figure: AppFigure,
-    pages: Mapping[str, Sequence[Panel]],
+    pages: Mapping[str, Sequence[PagePart]],
 ) -> None:
     """Check the curves of the panels a figure selects against the compiled model.
 
@@ -836,7 +962,12 @@ def _check_figure(
             the curve, for a curve the compiled model cannot select; naming the
             curve for a unit it does not convert to, see `curve_unit`.
     """
-    selected = {panel.id: panel for panels in pages.values() for panel in panels}
+    selected = {
+        part.id: part
+        for parts in pages.values()
+        for part in parts
+        if isinstance(part, Panel)
+    }
     keys = {
         pid: key for key, ids in figure.panels.items() for pid in ids if pid in selected
     }
@@ -860,7 +991,7 @@ def _check_scenarios(
     model: str,
     page: AppPage,
     scenarios: Sequence[Scenario],
-    panels: Sequence[Panel],
+    panels: Sequence[PagePart],
 ) -> None:
     """Check the scenarios of a page of an app against the knobs of its panels.
 
@@ -957,8 +1088,10 @@ def _check_derived(entry: ModelEntry) -> None:
         entry: the model of the registry.
 
     Raises:
-        ValueError: naming the model, the variant, the panel, the target and
-            the formula, for a formula which is no math of PEtab; naming them
+        ValueError: naming the model, the variant and the ids, for an id of
+            more than one panel, map panel or live figure; naming the model,
+            the variant, the panel, the target and the formula, for a formula
+            which is no math of PEtab; naming them
             and the symbols, for a formula which reads a symbol which is no
             knob of its panel; naming the model, the variant, the panel and
             the knob, for a knob without a target which no formula reads; and
@@ -968,7 +1101,36 @@ def _check_derived(entry: ModelEntry) -> None:
     """
     for variant in entry.project.variants:
         entities = entry.project.model_entities(variant)
-        for panel in entry.project.panels_of(variant).values():
+        # a page names a panel, a map panel and a live figure by one id
+        ids = [
+            *entry.project.panels_of(variant),
+            *entry.project.maps_of(variant),
+            *entry.project.live_figures_of(variant),
+        ]
+        twice = sorted({one for one in ids if ids.count(one) > 1})
+        if twice:
+            raise ValueError(
+                f"The model '{entry.id}' in its variant '{variant}' declares the ids "
+                f"{twice} for more than one panel, map panel or live figure; a page "
+                f"names each by its id."
+            )
+        panels = [
+            *entry.project.panels_of(variant).values(),
+            *(one.run_panel() for one in entry.project.maps_of(variant).values()),
+        ]
+        for figure in entry.project.live_figures_of(variant).values():
+            # the knobs of a live figure set targets of the model, whose
+            # simulations are derived where the figure is first served
+            panels.append(
+                Panel(
+                    id=figure.id,
+                    title=figure.title,
+                    knobs=figure.knobs,
+                    curves=(),
+                    simulation=PanelSimulation(end=1.0),
+                )
+            )
+        for panel in panels:
             where = f" of the model '{entry.id}' in its variant '{variant}'"
             if entities is not None:
                 _check_entities(panel, entities, where)
@@ -1029,6 +1191,10 @@ def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:
             ("a target of a dosing", dosing.target)
             for dosing in panel.simulation.dosing
         ),
+        *(
+            ("a target of a change", change.target)
+            for change in panel.simulation.changes
+        ),
     ]
     for what, target in targets:
         if target not in entities:
@@ -1043,7 +1209,7 @@ def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:
 def _shared_knobs(
     model: str,
     page_id: str,
-    panels: Sequence[Panel],
+    panels: Sequence[PagePart],
     named: Set[str] = frozenset(),
 ) -> tuple[SharedKnob, ...]:
     """Get the knobs the panels of a page share, and check they declare them alike.
@@ -1080,8 +1246,8 @@ def _shared_knobs(
             two panels and the fields, for a knob id which two panels of the
             page declare differently.
     """
-    first: dict[str, tuple[Panel, Knob]] = {}
-    declaring: dict[str, list[Panel]] = {}
+    first: dict[str, tuple[PagePart, Knob]] = {}
+    declaring: dict[str, list[PagePart]] = {}
     for panel in panels:
         for knob in panel.knobs:
             seen = first.setdefault(knob.id, (panel, knob))
@@ -1774,8 +1940,8 @@ def _run(
         selections: the selections the result keeps.
 
     Returns:
-        The result, on the grid of `points + 1` times from 0 to the `end` of
-        the simulation of the panel; a point which did not integrate is `NaN`
+        The result, on the grid of `points + 1` times from the `start` to the
+        `end` of the simulation of the panel; a point which did not integrate is `NaN`
         and flagged.
     """
     return warm.simulator.run(
@@ -1854,8 +2020,13 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
             "model_sha256": warm.sha256,
             "engine": entry.project.simulator.engine.value,
             "simulator": entry.project.simulator.model_dump(mode="json"),
+            "start": _exact(panel.simulation.start),
             "end": _exact(panel.simulation.end),
             "points": panel.simulation.points,
+            "changes": [
+                [_exact(change.time), change.target, _exact(change.value)]
+                for change in panel.simulation.changes
+            ],
             "preinit": [[t, _exact(v)] for t, v in resolved.preinit.items()],
             "grid": [[t, _exact(v)] for t, v in resolved.grid.items()],
             "sample": [[t, _exact(v)] for t, v in sorted(resolved.sample.items())],
@@ -2007,12 +2178,16 @@ def _scan(
         # values has them
         simulations = {
             str(i): Simulation(
+                start=panel.simulation.start,
                 end=panel.simulation.end,
                 preinit_changes={
                     **preinit,
                     **{target: value[i] for target, value in changed.items()},
                 },
-                changes=_dose_changes(doses[i]) if doses else [],
+                changes=[
+                    *(_dose_changes(doses[i]) if doses else []),
+                    *_panel_changes(panel),
+                ],
                 times=times,
             )
             for i in range(size)
@@ -2030,9 +2205,10 @@ def _scan(
             sample=drawn,
         )
     simulation = Simulation(
+        start=panel.simulation.start,
         end=panel.simulation.end,
         preinit_changes=preinit,
-        changes=_dose_changes(doses[0]) if doses else [],
+        changes=[*(_dose_changes(doses[0]) if doses else []), *_panel_changes(panel)],
         times=times,
     )
     return _Resolved(
@@ -2113,6 +2289,22 @@ def _dose_changes(
         Change(times=list(times), values={target: f"{target} + {dose!r}"})
         for target, times, dose in doses
     ]
+
+
+def _panel_changes(panel: Panel) -> list[Change]:
+    """Get the timed changes of the simulation of a panel, one change per time.
+
+    Args:
+        panel: the panel, see `sbmlsim.panel.PanelSimulation.changes`.
+
+    Returns:
+        The changes, in the order of their times, every value a number in the
+        unit of its target in the model.
+    """
+    timed: dict[float, dict[str, float]] = {}
+    for change in panel.simulation.changes:
+        timed.setdefault(change.time, {})[change.target] = change.value
+    return [Change(times=time, values=values) for time, values in sorted(timed.items())]
 
 
 def _formulas(panel: Panel, where: str = "") -> dict[str, CompiledFormula]:
@@ -2617,9 +2809,11 @@ def output_times(panel: Panel) -> np.ndarray:
         panel: the panel.
 
     Returns:
-        The grid of `points + 1` times from 0 to the `end` of its simulation.
+        The grid of `points + 1` times from the `start` to the `end` of its
+        simulation.
     """
-    return np.linspace(0.0, panel.simulation.end, panel.simulation.points + 1)
+    simulation = panel.simulation
+    return np.linspace(simulation.start, simulation.end, simulation.points + 1)
 
 
 def delivered_times(

@@ -20,6 +20,19 @@ the declaration cannot check itself, since a project is imported without its
 SBML; it is checked where the models of a service are registered
 (`sbmlsim.serve.runner.ModelRegistry.of`), before any request.
 
+A `MapPanel` colours the polygons of a geometry, e.g. the zones of a lobule,
+by readouts of a run over time, one map per readout, and shows the time
+courses of a zone a reader clicks; it carries the contract `MAP_CONTRACT` of
+its own (`map_payload`, `map_from_payload`). A `LiveFigure` is a figure of a
+simulation experiment whose curves a renderer simulates, the static spec
+`figure/1` with the bindings of its curves to simulations, of the contract
+`LIVE_CONTRACT` (`live_payload`, `live_from_payload`); a model declares it by
+reference to its experiment (`ExperimentFigure`), and `sbmlsim.live` derives
+it. A map panel and a live figure each run as a `Panel` (`MapPanel.run_panel`,
+`LiveFigure.run_panel`), so the service and a renderer which simulates a panel
+itself run them as they run a panel. A region of the figure of an app may
+open knobs (`AppFigure.knobs`), so a drawing of a setup is a control panel.
+
 The module is pure data: it imports pydantic and the standard library only, no
 simulator, no libsbml and no project, so `sbmlsim.project` imports it for the
 fields `Project.panels` and `Project.app`.
@@ -32,6 +45,7 @@ knows the limits of the endpoint it talks to without a contract of its own.
 
 import re
 from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
@@ -39,6 +53,10 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 __all__ = [
     "APP_CONTRACT",
     "CONTRACT",
+    "LIVE_CONTRACT",
+    "MAP_CONTRACT",
+    "MAX_BINDINGS",
+    "MAX_CHANGES",
     "MAX_CURVES",
     "MAX_DOSES",
     "MAX_DRAWS",
@@ -46,15 +64,29 @@ __all__ = [
     "MAX_FIGURE_BYTES",
     "MAX_GRID",
     "MAX_KNOBS",
+    "MAX_LIVE_SIMULATIONS",
+    "MAX_MAP_CURVES",
     "MAX_POINTS",
+    "MAX_POLYGONS",
+    "MAX_READOUTS",
     "App",
     "AppFigure",
     "AppPage",
     "AppVariant",
     "Choice",
+    "ColorScaleSpec",
     "ContractError",
+    "ExperimentFigure",
     "Knob",
+    "LiveBinding",
+    "LiveFigure",
+    "MapGeometry",
+    "MapMark",
+    "MapPanel",
+    "MapReadout",
+    "PagePart",
     "Panel",
+    "PanelChange",
     "PanelCurve",
     "PanelData",
     "PanelDosing",
@@ -64,6 +96,10 @@ __all__ = [
     "app_from_payload",
     "app_payload",
     "dose_times",
+    "live_from_payload",
+    "live_payload",
+    "map_from_payload",
+    "map_payload",
     "panel_from_payload",
     "panel_payload",
 ]
@@ -74,6 +110,12 @@ CONTRACT: Final = "panel/1"
 #: the version of the wire contract of the app of a model, in every payload of
 #: it, see `app_payload`
 APP_CONTRACT: Final = "app/1"
+
+#: the version of the wire contract of a map panel, see `map_payload`
+MAP_CONTRACT: Final = "mappanel/1"
+
+#: the version of the wire contract of a live figure, see `live_payload`
+LIVE_CONTRACT: Final = "livefigure/1"
 
 #: the largest end of the simulation of a panel, in the time unit of its model
 MAX_END: Final = 10000.0
@@ -95,6 +137,19 @@ MAX_DOSES: Final = 1000
 #: the most draws of the uncertainty of a panel, which a request runs on top of
 #: the points of its grid
 MAX_DRAWS: Final = 256
+#: the most timed changes of the simulation of a panel, see `PanelChange`
+MAX_CHANGES: Final = 1000
+#: the most polygons of the geometry of a map, see `MapGeometry`
+MAX_POLYGONS: Final = 1024
+#: the most readouts of a map panel, one map each, see `MapPanel`
+MAX_READOUTS: Final = 8
+#: the most selections the run of a map panel keeps: the targets of its
+#: readouts and the curves of its zones, see `MapPanel.run_panel`
+MAX_MAP_CURVES: Final = 1024
+#: the most simulations of a live figure, see `LiveFigure`
+MAX_LIVE_SIMULATIONS: Final = 256
+#: the most elements of a live figure which are bound to a simulation
+MAX_BINDINGS: Final = 1024
 
 #: a panel and its parts forbid unknown fields and do not change
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
@@ -514,6 +569,32 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     return times
 
 
+class PanelChange(BaseModel):
+    """A change of a simulation of a panel: a value set on an entity at a time.
+
+    It is the timed change of a simulation of an experiment which a live figure
+    runs (`LiveFigure`, `sbmlsim.live.live_figures`), e.g. the medium changed
+    at two hours, already in the units of the model: the time in the time unit
+    of the model and the value in the unit of its target, which the
+    simulation sets in the state before the change, as a `Change` of
+    `sbmlsim.simulation` does.
+
+    Attributes:
+        time: the time of the change, in the time unit of the model, within
+            the simulation.
+        target: the entity of the model the change sets, a selection of
+            roadrunner: `S` the amount of a species, `[S]` its concentration,
+            the id of a parameter or a compartment.
+        value: the value, in the unit of the target in the model.
+    """
+
+    model_config = _CONFIG
+
+    time: _Number
+    target: _Text
+    value: _Number
+
+
 class PanelUncertainty(BaseModel):
     """The uncertainty of the parameters of a model, which a panel draws as a band.
 
@@ -566,9 +647,14 @@ class PanelSimulation(BaseModel):
     Attributes:
         variant: the variant of the model, the default variant of the project
             without.
+        start: the start of the simulation, in the time unit of the model, 0
+            by default; it is below `end` and not below `-MAX_END`, e.g. the
+            negative start of a simulation of an experiment with a run in
+            before its dose (`LiveFigure`).
         end: the end of the simulation, in the time unit of the model; at most
             `MAX_END`.
-        points: the output times of the simulation, at most `MAX_POINTS`.
+        points: the intervals of the output times of the simulation, at most
+            `MAX_POINTS`: `points + 1` times from `start` to `end`.
         x_unit: the unit the time axis of a result is delivered in, e.g.
             `"hr"` for a model whose time unit is minutes; `None` delivers it
             in the time unit of the model. The `end` and the `points` are in
@@ -594,11 +680,17 @@ class PanelSimulation(BaseModel):
         uncertainty: the uncertainty of the parameters of the model, which the
             panel draws as a band around its curves, see `PanelUncertainty`;
             `None` for a panel of the curves alone.
+        changes: the changes of the simulation at their times, in their order,
+            at most `MAX_CHANGES`, e.g. the changes of a simulation of an
+            experiment, see `LiveFigure`; two changes of one target at one
+            time are no declaration of one value and are refused, see
+            `_check_changes`.
     """
 
     model_config = _CONFIG
 
     variant: _Text | None = None
+    start: float = Field(default=0.0, ge=-MAX_END, allow_inf_nan=False)
     end: float = Field(gt=0.0, le=MAX_END)
     points: int = Field(default=200, ge=2, le=MAX_POINTS)
     x_unit: _Text | None = None
@@ -606,6 +698,38 @@ class PanelSimulation(BaseModel):
     derived: Mapping[str, str] = {}
     dosing: tuple[PanelDosing, ...] = ()
     uncertainty: PanelUncertainty | None = None
+    changes: tuple[PanelChange, ...] = Field(default=(), max_length=MAX_CHANGES)
+
+    @model_validator(mode="after")
+    def _check_changes(self) -> Self:
+        """Check the interval and the changes of the simulation.
+
+        Raises:
+            ValueError: for a `start` which is not below `end`, naming the
+                change, for a change outside of the simulation, and naming the
+                target and the time, for two changes of one target at one
+                time.
+        """
+        if not self.start < self.end:
+            raise ValueError(
+                f"A simulation of a panel needs start < end, not start={self.start} "
+                f"and end={self.end}."
+            )
+        seen: set[tuple[float, str]] = set()
+        for change in self.changes:
+            if not self.start <= change.time <= self.end:
+                raise ValueError(
+                    f"The change of '{change.target}' at {change.time} lies outside "
+                    f"of the simulation from {self.start} to {self.end}."
+                )
+            key = (change.time, change.target)
+            if key in seen:
+                raise ValueError(
+                    f"The simulation changes '{change.target}' twice at the time "
+                    f"{change.time}; a change sets one value."
+                )
+            seen.add(key)
+        return self
 
     @model_validator(mode="after")
     def _check_derived(self) -> Self:
@@ -1068,6 +1192,783 @@ def panel_from_payload(payload: Mapping[str, Any]) -> Panel:
     )
 
 
+class ColorScaleSpec(BaseModel):
+    """The colour scale of a map, the `ColorScale` of the spec `figure/1`.
+
+    Its fields are the ones of a colour scale of the renderer of sbmlsim-core,
+    so a renderer of a map hands it to the `polygons` element of the spec and
+    to the colour bar beside it as it is: the colour map `name` (a colour map
+    of matplotlib in lower case, e.g. `viridis`) or its `stops`, the ends `low`
+    and `high`, a diverging `center`, a logarithmic scale (`log`), the exponent
+    of a power scale (`gamma`) and the part of the map the ends take (`start`,
+    `end`). A scale without a map is `viridis`.
+
+    Attributes:
+        name: the name of the colour map, `None` for a map of `stops`.
+        stops: the colour map as pairs of a position from 0 to 1 and a colour
+            (`#rrggbb` or a name of matplotlib), empty for a named map.
+        low: the value of the lower end, `None` for the smallest finite value
+            the map shows (positive on a log scale): a renderer takes it over
+            the zones and the times of the simulation, see `MapReadout`.
+        high: the value of the upper end, `None` for the largest finite value;
+            it may equal `low`, a readout of one value, whose polygons take the
+            middle colour of the part of the map.
+        center: the value at the middle of a diverging map, `None` without.
+        log: whether the scale is logarithmic; its ends are positive then.
+        gamma: the exponent of a power scale, `None` for a linear one.
+        start: the part of the colour map `low` takes, from 0 to 1.
+        end: the part of the colour map `high` takes, above `start`.
+    """
+
+    model_config = _CONFIG
+
+    name: _Text | None = None
+    stops: tuple[tuple[_Number, _Text], ...] = ()
+    low: _Number | None = None
+    high: _Number | None = None
+    center: _Number | None = None
+    log: bool = False
+    gamma: float | None = Field(default=None, gt=0.0, allow_inf_nan=False)
+    start: float = Field(default=0.0, ge=0.0, le=1.0)
+    end: float = Field(default=1.0, ge=0.0, le=1.0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_map(cls, data: Any) -> Any:
+        """Give a scale without a map the map `viridis`."""
+        if isinstance(data, Mapping) and not data.get("name") and not data.get("stops"):
+            return {**data, "name": "viridis"}
+        return data
+
+    @model_validator(mode="after")
+    def _check_scale(self) -> Self:
+        """Check the map, the ends and the parts of the scale.
+
+        Raises:
+            ValueError: for a scale of a name and stops, for fewer than two
+                stops, for ends of which `high` is below `low`, for an end
+                which is not positive on a log scale and for a `start` which
+                is not below `end`.
+        """
+        if self.name is not None and self.stops:
+            raise ValueError(
+                f"A colour scale has the map '{self.name}' or stops, not both."
+            )
+        if self.stops and len(self.stops) < 2:
+            raise ValueError("A colour map of stops needs two stops at least.")
+        if self.low is not None and self.high is not None and self.high < self.low:
+            raise ValueError(
+                f"A colour scale needs low <= high, not low={self.low} and "
+                f"high={self.high}."
+            )
+        if self.log:
+            for end in ("low", "high"):
+                value = getattr(self, end)
+                if value is not None and value <= 0.0:
+                    raise ValueError(
+                        f"The {end}={value} of a logarithmic colour scale is not "
+                        f"positive."
+                    )
+        if not self.start < self.end:
+            raise ValueError(
+                f"A colour scale needs start < end, not start={self.start} and "
+                f"end={self.end}."
+            )
+        return self
+
+    def arguments(self) -> dict[str, Any]:
+        """Get the keyword arguments of `ChartPlot.polygons` of the scale.
+
+        So a static figure draws a map in the very scale of its readout,
+        `plot.polygons(rings, values, ids=ids, **scale.arguments())`, which
+        the renderer of a page draws from the payload of the map.
+
+        Returns:
+            The colour map as `scale` and the other fields by their name; an
+            end which is `None` is left out, so the polygons take the range of
+            their values.
+        """
+        arguments: dict[str, Any] = {
+            "scale": self.name if self.name is not None else list(self.stops),
+            "log": self.log,
+            "start": self.start,
+            "end": self.end,
+        }
+        for name in ("low", "high", "center", "gamma"):
+            value = getattr(self, name)
+            if value is not None:
+                arguments[name] = value
+        return arguments
+
+
+#: a point of a geometry, `(x, y)` in the coordinates of the geometry
+type _Point = tuple[_Number, _Number]
+#: a ring of a geometry, at least 3 points, closed implicitly
+type _Ring = Annotated[tuple[_Point, ...], Field(min_length=3)]
+
+
+class MapMark(BaseModel):
+    """A mark of a geometry: a point drawn over the map, e.g. a portal triad.
+
+    Attributes:
+        x: the x of the mark, in the coordinates of the geometry.
+        y: the y of the mark.
+        label: the label of the mark, e.g. `"portal triad"`; none without.
+    """
+
+    model_config = _CONFIG
+
+    x: _Number
+    y: _Number
+    label: str = ""
+
+
+class MapGeometry(BaseModel):
+    """The geometry of a map: the polygons a readout colours, e.g. the zones of a lobule.
+
+    Attributes:
+        rings: the rings of every polygon, in the order of `ids`: each polygon
+            one or more rings (a ring inside another one is a hole, the
+            even-odd rule of the renderer), each ring at least 3 `(x, y)`
+            points in the coordinates of the geometry.
+        ids: the id of every polygon, distinct, e.g. the zones `z1` to `z20`;
+            at most `MAX_POLYGONS`.
+        outline: closed rings drawn as lines over the polygons, e.g. the
+            hexagon of a lobule; none without.
+        marks: points drawn over the polygons, e.g. the portal triads and the
+            central vein; none without.
+    """
+
+    model_config = _CONFIG
+
+    rings: tuple[Annotated[tuple[_Ring, ...], Field(min_length=1)], ...] = Field(
+        min_length=1, max_length=MAX_POLYGONS
+    )
+    ids: tuple[_Text, ...]
+    outline: tuple[_Ring, ...] = ()
+    marks: tuple[MapMark, ...] = ()
+
+    @model_validator(mode="after")
+    def _check_ids(self) -> Self:
+        """Check that every polygon has one id and no id is given twice.
+
+        Raises:
+            ValueError: naming both numbers, for a number of ids which is not
+                the number of polygons, and naming the ids, for an id given
+                twice.
+        """
+        if len(self.ids) != len(self.rings):
+            raise ValueError(
+                f"The geometry of a map has {len(self.ids)} ids for "
+                f"{len(self.rings)} polygons; every polygon has one id."
+            )
+        twice = sorted({one for one in self.ids if self.ids.count(one) > 1})
+        if twice:
+            raise ValueError(
+                f"The geometry of a map names the polygons {twice} twice; an id "
+                f"names one polygon."
+            )
+        return self
+
+
+class MapReadout(BaseModel):
+    """A readout of a map panel: one map, its polygons coloured by a quantity.
+
+    Attributes:
+        id: the id of the readout, distinct within its panel.
+        label: the readout as it is shown, the label of its colour bar, e.g.
+            `"ATP"`.
+        unit: the unit its values are delivered and coloured in, the unit the
+            model gives its targets without.
+        targets: one selection of the model per polygon, in the order of the
+            ids of the geometry, e.g. the ATP of zone 1 to 20; a target is the
+            curve of its polygon in a run of the panel.
+        scale: the colour scale of the map; `None` is `viridis` from the
+            smallest to the largest value of the readout over the polygons and
+            the times of the simulation, which a renderer takes from the run
+            it draws.
+    """
+
+    model_config = _CONFIG
+
+    id: _Text
+    label: _Text
+    unit: _Text | None = None
+    targets: tuple[_Text, ...] = Field(min_length=1)
+    scale: ColorScaleSpec | None = None
+
+
+#: the placeholders of a template of the curves of a zone, see `MapPanel`
+ZONE_TARGET: Final = "{target}"
+ZONE_ID: Final = "{zone}"
+ZONE_READOUT: Final = "{readout}"
+
+
+class MapPanel(BaseModel):
+    """A map panel of a model: the polygons of a geometry coloured by readouts over time.
+
+    The panel shows one map per readout side by side, all of one geometry, and
+    one time slider which they share: at a time of the slider, the polygon `k`
+    of a readout takes the colour of its value, the value of its target
+    `targets[k]` at that time in the run of the panel. A reader sets the knobs,
+    which run the simulation as a panel does, and plays the time.
+
+    A click on a polygon selects its zone and shows the time courses of that
+    zone: the curves of `curves_of_zone`, which are templates filled in for
+    every readout with the target of the readout in the clicked polygon, see
+    `zone_curves`. A run of a map panel is the run of the panel of its curves,
+    `run_panel`, so the service and a renderer which simulates a panel itself
+    run a map as they run any panel.
+
+    Attributes:
+        id: the id of the panel, distinct from every panel, map panel and live
+            figure of its model, the one a page of the app names.
+        title: the title of the panel.
+        subtitle: the question the panel answers, shown below the title.
+        geometry: the polygons the readouts colour.
+        readouts: the readouts, one map each, in the order they are shown; at
+            least one and at most `MAX_READOUTS`, of distinct ids.
+        knobs: the knobs of the panel, as the knobs of a `Panel`, at most
+            `MAX_KNOBS`; a map runs one state of them and no grid.
+        simulation: the simulation the panel runs.
+        time: the time the maps show first, in the unit the x of a run is
+            delivered in (`PanelSimulation.x_unit`); `None` is the end of the
+            simulation.
+        curves_of_zone: the templates of the curves of a clicked zone: an id
+            which contains `{target}`, filled in with the target of a readout
+            in the zone, and a label which may contain `{readout}` and
+            `{zone}`, the label of the readout and the id of the polygon; the
+            unit of a template is the one it declares, else the unit of its
+            readout. Every filled curve of every zone is a selection of the
+            run of the panel, so a click shows what the run holds already.
+    """
+
+    model_config = _CONFIG
+
+    id: _Text
+    title: _Text
+    subtitle: str = ""
+    geometry: MapGeometry
+    readouts: tuple[MapReadout, ...] = Field(min_length=1, max_length=MAX_READOUTS)
+    knobs: tuple[Knob, ...] = Field(default=(), max_length=MAX_KNOBS)
+    simulation: PanelSimulation
+    time: float | None = Field(default=None, allow_inf_nan=False)
+    curves_of_zone: tuple[PanelCurve, ...] = Field(default=(), max_length=MAX_CURVES)
+
+    @model_validator(mode="after")
+    def _check_map(self) -> Self:
+        """Check the readouts, the templates and the knobs of the map.
+
+        Raises:
+            ValueError: naming the ids, for readouts, knobs or templates of
+                one id; naming the readout and both numbers, for a readout
+                whose targets are not one per polygon of the geometry; naming
+                the template, for a template whose id has no `{target}`;
+                naming the curve and both units, for one selection of the run
+                in two units; for more selections than `MAX_MAP_CURVES`; and the
+                errors of the knobs and the simulation a `Panel` of them raises.
+        """
+        parts: tuple[tuple[str, list[str]], ...] = (
+            ("readouts", [readout.id for readout in self.readouts]),
+            ("knobs", [knob.id for knob in self.knobs]),
+            ("curves of a zone", [curve.id for curve in self.curves_of_zone]),
+        )
+        for kind, ids in parts:
+            twice = sorted({id_ for id_ in ids if ids.count(id_) > 1})
+            if twice:
+                raise ValueError(
+                    f"The {kind} of the map panel '{self.id}' declare {twice} twice."
+                )
+        polygons = len(self.geometry.ids)
+        for readout in self.readouts:
+            if len(readout.targets) != polygons:
+                raise ValueError(
+                    f"The readout '{readout.id}' of the map panel '{self.id}' has "
+                    f"{len(readout.targets)} targets for the {polygons} polygons of "
+                    f"its geometry; a readout has one target per polygon, in the "
+                    f"order of the ids of the geometry."
+                )
+        for curve in self.curves_of_zone:
+            if ZONE_TARGET not in curve.id:
+                raise ValueError(
+                    f"The curve of a zone '{curve.id}' of the map panel '{self.id}' "
+                    f"has no '{ZONE_TARGET}' in its id, which the target of a "
+                    f"readout in the clicked zone fills in."
+                )
+        # the knobs and the simulation are those of a panel, whose checks of
+        # the targets, the derived targets and the dosing apply alike
+        Panel(
+            id=self.id,
+            title=self.title,
+            knobs=self.knobs,
+            curves=(),
+            simulation=self.simulation,
+        )
+        units: dict[str, str | None] = {}
+        for curve in self._curves():
+            known = units.setdefault(curve.id, curve.unit)
+            if known != curve.unit:
+                raise ValueError(
+                    f"The map panel '{self.id}' reads '{curve.id}' in the units "
+                    f"{known!r} and {curve.unit!r}; a selection of its run is "
+                    f"delivered in one unit."
+                )
+        if len(units) > MAX_MAP_CURVES:
+            raise ValueError(
+                f"The map panel '{self.id}' reads {len(units)} selections, more "
+                f"than the {MAX_MAP_CURVES} of a run of a map (`MAX_MAP_CURVES`)."
+            )
+        return self
+
+    def zone_curves(self, zone: str) -> tuple[PanelCurve, ...]:
+        """Get the curves of a zone, the templates filled in for every readout.
+
+        The one place a template is filled in, by plain replacement of its
+        placeholders, which a renderer does alike: per readout and template,
+        in their order, `{target}` of the id is the target of the readout in
+        the zone, `{readout}` and `{zone}` of the label are the label of the
+        readout and the id of the zone, and the unit is the one of the
+        template, else the one of the readout.
+
+        Args:
+            zone: the id of a polygon of the geometry.
+
+        Returns:
+            The curves, each once.
+
+        Raises:
+            KeyError: naming the zone, for an id which is no polygon.
+        """
+        if zone not in self.geometry.ids:
+            raise KeyError(f"'{zone}' is no polygon of the map panel '{self.id}'.")
+        k = self.geometry.ids.index(zone)
+        curves: dict[str, PanelCurve] = {}
+        for readout in self.readouts:
+            target = readout.targets[k]
+            for template in self.curves_of_zone:
+                curve_id = template.id.replace(ZONE_TARGET, target)
+                if curve_id in curves:
+                    continue
+                label = template.label.replace(ZONE_READOUT, readout.label).replace(
+                    ZONE_ID, zone
+                )
+                curves[curve_id] = PanelCurve(
+                    id=curve_id,
+                    label=label,
+                    unit=template.unit if template.unit is not None else readout.unit,
+                    scale=template.scale,
+                )
+        return tuple(curves.values())
+
+    def _curves(self) -> list[PanelCurve]:
+        """Get every curve of a run of the map: the readouts, then the zones."""
+        curves = [
+            PanelCurve(id=target, label=readout.label, unit=readout.unit)
+            for readout in self.readouts
+            for target in readout.targets
+        ]
+        for zone in self.geometry.ids:
+            curves.extend(self.zone_curves(zone))
+        return curves
+
+    def run_panel(self) -> Panel:
+        """Get the panel whose run is the run of the map.
+
+        Its curves are every selection the map reads, the targets of the
+        readouts in their order and then the curves of every zone, each once
+        (`zone_curves`), its knobs and its simulation are the ones of the map,
+        so the service, its cache and the recipe of a bundle run a map as the
+        panel it is. It may have more curves than `MAX_CURVES`, which bounds
+        the curves a panel draws and not the selections a map reads
+        (`MAX_MAP_CURVES`), so it is built from the validated map without the
+        validation of a declaration, and it is never written into a model.
+
+        Returns:
+            The panel, of the id, the title and the subtitle of the map.
+        """
+        curves: dict[str, PanelCurve] = {}
+        for curve in self._curves():
+            curves.setdefault(curve.id, curve)
+        return Panel.model_construct(
+            id=self.id,
+            title=self.title,
+            subtitle=self.subtitle,
+            knobs=self.knobs,
+            curves=tuple(curves.values()),
+            simulation=self.simulation,
+        )
+
+
+def map_payload(panel: MapPanel) -> dict[str, Any]:
+    """Get the `mappanel/1` payload of a map panel, the shape a renderer sees.
+
+    Args:
+        panel: the map panel.
+
+    Returns:
+        The payload: its `contract`, the texts and the first time of the
+        `map`, its `geometry`, its `readouts`, its knobs as `axes`, its
+        `simulation`, its `curves_of_zone` and the `limits` of a request.
+        Plain JSON values only, see `map_from_payload`.
+    """
+    return {
+        "contract": MAP_CONTRACT,
+        "map": {
+            "id": panel.id,
+            "title": panel.title,
+            "subtitle": panel.subtitle,
+            "time": panel.time,
+        },
+        "geometry": panel.geometry.model_dump(mode="json"),
+        "readouts": [readout.model_dump(mode="json") for readout in panel.readouts],
+        "axes": [knob.model_dump(mode="json") for knob in panel.knobs],
+        "simulation": panel.simulation.model_dump(mode="json"),
+        "curves_of_zone": [
+            curve.model_dump(mode="json") for curve in panel.curves_of_zone
+        ],
+        "limits": {
+            "end": MAX_END,
+            "points": MAX_POINTS,
+            "knobs": MAX_KNOBS,
+            "polygons": MAX_POLYGONS,
+            "readouts": MAX_READOUTS,
+            "curves": MAX_MAP_CURVES,
+        },
+    }
+
+
+def map_from_payload(payload: Mapping[str, Any]) -> MapPanel:
+    """Read the map panel of a `mappanel/1` payload, the inverse of `map_payload`.
+
+    Args:
+        payload: the payload.
+
+    Returns:
+        The map panel.
+
+    Raises:
+        ContractError: for a payload of another contract version.
+        pydantic.ValidationError: for a payload which declares no map panel,
+            naming the field which is wrong or unknown.
+    """
+    contract = payload.get("contract")
+    if contract != MAP_CONTRACT:
+        raise ContractError(
+            f"The payload is of the contract {contract!r} and not of {MAP_CONTRACT!r}."
+        )
+    return MapPanel.model_validate(
+        {
+            **dict(payload.get("map") or {}),
+            "geometry": payload.get("geometry"),
+            "readouts": list(payload.get("readouts") or ()),
+            "knobs": list(payload.get("axes") or ()),
+            "simulation": dict(payload.get("simulation") or {}),
+            "curves_of_zone": list(payload.get("curves_of_zone") or ()),
+        }
+    )
+
+
+class LiveBinding(BaseModel):
+    """An element of a live figure which a simulation draws, see `LiveFigure`.
+
+    Attributes:
+        element: the id of a `curve` element of the spec of the figure.
+        simulation: the key of the simulation of the figure which draws it.
+        x: the selection of its x, `time`, delivered in the `x_unit` of its
+            simulation.
+        y: the selection of its y, e.g. `"[Cve_hctz]"`.
+        unit: the unit its y is delivered in, the unit of the axis of the
+            element in the spec; the unit the model gives the selection
+            without.
+        yerr: the selection of its error, none without; the curves of a
+            simulation have none.
+    """
+
+    model_config = _CONFIG
+
+    element: _Text
+    simulation: _Text
+    x: _Text = "time"
+    y: _Text
+    unit: _Text | None = None
+    yerr: _Text | None = None
+
+
+class LiveFigure(BaseModel):
+    """A figure of an experiment whose curves a renderer simulates: a live figure.
+
+    The figure is the static figure of the experiment, the spec `figure/1` the
+    renderer of sbmlsim-core draws (`sbmlsim.plot.resolve.figure_chart`), and
+    every curve of it which a simulation draws is bound to that simulation:
+    a renderer runs the simulations at the values of the knobs and replaces
+    the `x` and the `y` of the bound elements with the curves of the run, and
+    the renderer draws the very spec again, so the static figure and its live
+    version are one drawing. The study data and every element which is not
+    bound are drawn as they are. A live figure is derived from an experiment
+    (`sbmlsim.live.live_figures`) and declared in the SBML of a model by
+    reference (`ExperimentFigure`).
+
+    A simulation runs as the simulation of a panel: its pre-initialization,
+    over which every knob of the figure sets its target, and its changes at
+    their times, on the variant it names; its output is `points + 1` times
+    from its start to its end, delivered in its `x_unit`.
+
+    Attributes:
+        id: the id of the figure, distinct from every panel and map panel of
+            its model, the one a page of the app names.
+        title: the title of the figure.
+        spec: the spec `figure/1` of the figure, as its static version draws
+            it.
+        bindings: the bound elements, every element at most once and at most
+            `MAX_BINDINGS`.
+        simulations: the simulations by their key, at most
+            `MAX_LIVE_SIMULATIONS`.
+        knobs: the knobs of the figure, at most `MAX_KNOBS`; each sets its
+            target in every simulation of the figure.
+    """
+
+    model_config = _CONFIG
+
+    id: _Text
+    title: _Text
+    spec: dict[str, Any]
+    bindings: tuple[LiveBinding, ...] = Field(max_length=MAX_BINDINGS)
+    simulations: Mapping[str, PanelSimulation]
+    knobs: tuple[Knob, ...] = Field(default=(), max_length=MAX_KNOBS)
+
+    @model_validator(mode="after")
+    def _check_figure(self) -> Self:
+        """Check the bindings against the spec and the simulations.
+
+        Raises:
+            ValueError: for more simulations than `MAX_LIVE_SIMULATIONS`;
+                naming the ids, for knobs of one id and for an element bound
+                twice; naming the element, for an element which is no curve
+                of the spec and for a binding of a simulation the figure has
+                not; naming the simulation, the selection and both units, for
+                a selection of a simulation bound in two units; and the errors
+                of the knobs and a simulation a `Panel` of them raises.
+        """
+        if len(self.simulations) > MAX_LIVE_SIMULATIONS:
+            raise ValueError(
+                f"The live figure '{self.id}' has {len(self.simulations)} "
+                f"simulations, more than {MAX_LIVE_SIMULATIONS}."
+            )
+        ids = [knob.id for knob in self.knobs]
+        twice = sorted({one for one in ids if ids.count(one) > 1})
+        if twice:
+            raise ValueError(
+                f"The knobs of the live figure '{self.id}' declare {twice} twice."
+            )
+        kinds = {
+            str(element.get("id")): element.get("kind")
+            for plot in self.spec.get("plots") or ()
+            for element in plot.get("elements") or ()
+        }
+        bound = [binding.element for binding in self.bindings]
+        twice = sorted({one for one in bound if bound.count(one) > 1})
+        if twice:
+            raise ValueError(
+                f"The live figure '{self.id}' binds the elements {twice} twice."
+            )
+        units: dict[tuple[str, str], str | None] = {}
+        for binding in self.bindings:
+            if kinds.get(binding.element) != "curve":
+                raise ValueError(
+                    f"The element '{binding.element}' of the live figure "
+                    f"'{self.id}' is no curve of its spec; a simulation draws a "
+                    f"curve."
+                )
+            if binding.simulation not in self.simulations:
+                raise ValueError(
+                    f"The element '{binding.element}' of the live figure "
+                    f"'{self.id}' is drawn by the simulation '{binding.simulation}', "
+                    f"which the figure has not; its simulations are "
+                    f"{sorted(self.simulations)}."
+                )
+            key = (binding.simulation, binding.y)
+            known = units.setdefault(key, binding.unit)
+            if known != binding.unit:
+                raise ValueError(
+                    f"The live figure '{self.id}' reads '{binding.y}' of the "
+                    f"simulation '{binding.simulation}' in the units {known!r} and "
+                    f"{binding.unit!r}; a selection of a simulation is delivered in "
+                    f"one unit."
+                )
+        for key in self.simulations:
+            # the knobs over a simulation are those of a panel, whose checks
+            # of the targets, the derived targets and the dosing apply alike
+            self.run_panel(key, validate=True)
+        return self
+
+    def run_panel(self, simulation: str, *, validate: bool = False) -> Panel:
+        """Get the panel whose run is the run of a simulation of the figure.
+
+        Its curves are the selections the bindings of the simulation read, in
+        the units of their elements, its knobs are the knobs of the figure and
+        its simulation is the simulation, so the service, its cache and the
+        recipe of a bundle run a simulation of a live figure as the panel it
+        is. A simulation may draw more curves than `MAX_CURVES`, which bounds
+        what a panel draws, so the panel is built without the validation of a
+        declaration and never written into a model.
+
+        Args:
+            simulation: the key of the simulation.
+            validate: whether the panel of the knobs and the simulation without
+                curves is validated as a declaration, which the figure does
+                when it is created.
+
+        Returns:
+            The panel, of the id `<figure id>/<simulation key>`.
+
+        Raises:
+            KeyError: for a simulation the figure has not.
+        """
+        declared = self.simulations[simulation]
+        curves: dict[str, PanelCurve] = {}
+        for binding in self.bindings:
+            if binding.simulation == simulation and binding.y not in curves:
+                curves[binding.y] = PanelCurve(
+                    id=binding.y, label=binding.y, unit=binding.unit
+                )
+        panel_id = f"{self.id}/{simulation}"
+        if validate:
+            Panel(
+                id=panel_id,
+                title=self.title,
+                knobs=self.knobs,
+                curves=(),
+                simulation=declared,
+            )
+        return Panel.model_construct(
+            id=panel_id,
+            title=self.title,
+            knobs=self.knobs,
+            curves=tuple(curves.values()),
+            simulation=declared,
+        )
+
+
+def live_payload(figure: LiveFigure) -> dict[str, Any]:
+    """Get the `livefigure/1` payload of a live figure, the shape a renderer sees.
+
+    Args:
+        figure: the live figure.
+
+    Returns:
+        The payload: its `contract`, the id and the title of the `figure`, its
+        `spec`, its `bindings`, its `simulations` by their key, its knobs as
+        `axes` and the `limits` of a request. Plain JSON values only, see
+        `live_from_payload`.
+    """
+    return {
+        "contract": LIVE_CONTRACT,
+        "figure": {"id": figure.id, "title": figure.title},
+        "spec": figure.spec,
+        "bindings": [binding.model_dump(mode="json") for binding in figure.bindings],
+        "simulations": {
+            key: simulation.model_dump(mode="json")
+            for key, simulation in figure.simulations.items()
+        },
+        "axes": [knob.model_dump(mode="json") for knob in figure.knobs],
+        "limits": {
+            "end": MAX_END,
+            "points": MAX_POINTS,
+            "knobs": MAX_KNOBS,
+            "simulations": MAX_LIVE_SIMULATIONS,
+            "bindings": MAX_BINDINGS,
+        },
+    }
+
+
+def live_from_payload(payload: Mapping[str, Any]) -> LiveFigure:
+    """Read the live figure of a `livefigure/1` payload, the inverse of `live_payload`.
+
+    Args:
+        payload: the payload.
+
+    Returns:
+        The live figure.
+
+    Raises:
+        ContractError: for a payload of another contract version.
+        pydantic.ValidationError: for a payload which declares no live figure,
+            naming the field which is wrong or unknown.
+    """
+    contract = payload.get("contract")
+    if contract != LIVE_CONTRACT:
+        raise ContractError(
+            f"The payload is of the contract {contract!r} and not of {LIVE_CONTRACT!r}."
+        )
+    return LiveFigure.model_validate(
+        {
+            **dict(payload.get("figure") or {}),
+            "spec": dict(payload.get("spec") or {}),
+            "bindings": list(payload.get("bindings") or ()),
+            "simulations": dict(payload.get("simulations") or {}),
+            "knobs": list(payload.get("axes") or ()),
+        }
+    )
+
+
+class ExperimentFigure(BaseModel):
+    """The declaration of a live figure in a model: a figure of an experiment.
+
+    A live figure carries the spec of its static figure, which is drawn from
+    the results of a run of its experiment, so the model declares it by
+    reference: the experiment of the project of the model and the key of its
+    figure, with the knobs of the live figure, and the live figure is derived
+    where it is served, from a run of that experiment
+    (`sbmlsim.live.live_figure_of`), as the study data of a panel is read from
+    the data of the project where it is served.
+
+    Attributes:
+        id: the id of the live figure, distinct from every panel and map panel
+            of its model, the one a page of the app names.
+        title: the title of the live figure, which a page shows before the
+            figure is derived.
+        subtitle: the question the figure answers, shown below the title.
+        experiment: the name of the class of the experiment among the
+            experiments of the project, see
+            `sbmlsim.project.Project.experiment_classes`.
+        figure: the key of the figure among the figures of the experiment.
+        knobs: the knobs of the live figure, at most `MAX_KNOBS`, see
+            `LiveFigure`.
+        points: the intervals of the output times of every simulation of the
+            live figure, at most `MAX_POINTS`.
+    """
+
+    model_config = _CONFIG
+
+    id: _Text
+    title: _Text
+    subtitle: str = ""
+    experiment: _Text
+    figure: _Text
+    knobs: tuple[Knob, ...] = Field(default=(), max_length=MAX_KNOBS)
+    points: int = Field(default=500, ge=2, le=MAX_POINTS)
+
+    @model_validator(mode="after")
+    def _check_knobs(self) -> Self:
+        """Check that the knobs have distinct ids.
+
+        Raises:
+            ValueError: naming the ids which are declared twice.
+        """
+        ids = [knob.id for knob in self.knobs]
+        twice = sorted({one for one in ids if ids.count(one) > 1})
+        if twice:
+            raise ValueError(
+                f"The knobs of the live figure '{self.id}' declare {twice} twice."
+            )
+        return self
+
+
+#: what a page of an app may name: a panel, a map panel or a live figure of
+#: the model, by its id, which they share
+type PagePart = Panel | MapPanel | ExperimentFigure
+
+
 class Scenario(BaseModel):
     """A named state of the knobs of a page of an app, e.g. an example patient.
 
@@ -1134,6 +2035,17 @@ class AppFigure(BaseModel):
         panels: the panel ids a click selects, by the key path of the part,
             the `data-k` attributes from the outside in joined by `/`, e.g.
             `li` or `li/sub:gli`. Which panels exist is checked by `App`.
+        knobs: the knob ids a click opens, by the key path of the part (its
+            region), e.g. the flow of a pump of a drawing of a perfusion
+            circuit: a region of a drawing which is a control panel. A key
+            path of a drawing which the renderer of sbmlsim-core drew names
+            the id of an element (`data-element`) where a part has no
+            `data-k`. A knob of a region is a knob of every page which shows
+            the figure, which the shell of the page owns, see
+            `App.check_figure_knobs`.
+        values: the knob id whose value is printed beside a region, by its key
+            path, e.g. the flow beside the pump; a knob of every page which
+            shows the figure, as `knobs`.
     """
 
     model_config = _CONFIG
@@ -1142,6 +2054,8 @@ class AppFigure(BaseModel):
     title: _Text
     credit: str = ""
     panels: Mapping[str, tuple[str, ...]]
+    knobs: Mapping[str, tuple[str, ...]] = {}
+    values: Mapping[str, str] = {}
 
     @model_validator(mode="after")
     def _check_figure(self) -> Self:
@@ -1166,7 +2080,25 @@ class AppFigure(BaseModel):
                     f"The figure of an app selects the panels {twice} twice at "
                     f"'{key}'; a part selects a panel once."
                 )
+        for key, opened in self.knobs.items():
+            twice = sorted({id_ for id_ in opened if opened.count(id_) > 1})
+            if twice:
+                raise ValueError(
+                    f"The figure of an app opens the knobs {twice} twice at "
+                    f"'{key}'; a region opens a knob once."
+                )
+            if not opened:
+                raise ValueError(
+                    f"The region '{key}' of the figure of an app opens no knob."
+                )
         return self
+
+    def region_knobs(self) -> set[str]:
+        """Get the knob ids the regions of the figure open or print, each once."""
+        return {
+            *(knob for opened in self.knobs.values() for knob in opened),
+            *self.values.values(),
+        }
 
 
 class AppPage(BaseModel):
@@ -1178,8 +2110,8 @@ class AppPage(BaseModel):
         title: the page as it is shown, its entry in the navigation; it is not
             empty.
         panels: the ids of the panels of the page, in the order they are
-            shown; at least one and every one once. A panel id is a panel the
-            model declares, which is checked where the models of a service are
+            shown; at least one and every one once. A panel id is a panel, a
+            map panel or a live figure the model declares (`PagePart`), which is checked where the models of a service are
             registered (`sbmlsim.serve.runner.ModelRegistry.of`) and not here,
             see the module.
         scenarios: the named states of the knobs of the page a reader picks
@@ -1411,6 +2343,47 @@ class App(BaseModel):
                         f"'{page_id}' twice; an id is the one a reader names."
                     )
         return self
+
+    def check_figure_knobs(self, page_knobs: Mapping[str, AbstractSet[str]]) -> None:
+        """Check that every knob of a region of the figure is a knob of its pages.
+
+        A region of the figure opens knobs and prints the value of one
+        (`AppFigure.knobs`, `AppFigure.values`) on every page which shows the
+        figure, so each of them is a knob some part of each such page
+        declares. The panels of a model are read from its SBML, so the knobs
+        of a page are given here by the caller, see
+        `sbmlsim.serve.runner.ModelRegistry.of`.
+
+        Args:
+            page_knobs: the knob ids the parts of every page declare, by the id
+                of the page.
+
+        Raises:
+            ValueError: naming the region, the knob, the page and its knobs,
+                for a knob of a region which a page that shows the figure does
+                not declare.
+        """
+        if self.figure is None:
+            return
+        regions = [
+            *(
+                (key, knob)
+                for key, opened in self.figure.knobs.items()
+                for knob in opened
+            ),
+            *self.figure.values.items(),
+        ]
+        for page in self.pages:
+            if not page.figure:
+                continue
+            known = page_knobs.get(page.id, set())
+            for key, knob in regions:
+                if knob not in known:
+                    raise ValueError(
+                        f"The region '{key}' of the figure of the app '{self.title}' "
+                        f"names the knob '{knob}', which no part of the page "
+                        f"'{page.id}' declares; its knobs are {sorted(known)}."
+                    )
 
     def scenarios_of(
         self, variant: str | None = None

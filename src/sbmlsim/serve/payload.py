@@ -54,9 +54,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sbmlsim.panel import (
     APP_CONTRACT,
     CONTRACT,
+    LIVE_CONTRACT,
     MAX_DRAWS,
     MAX_GRID,
     MAX_KNOBS,
+    MapPanel,
+    Panel,
     app_payload,
 )
 from sbmlsim.serve.jobs import MAX_EXPERIMENTS, JobStatus
@@ -64,7 +67,7 @@ from sbmlsim.serve.jobs import MAX_EXPERIMENTS, JobStatus
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from sbmlsim.panel import App, Panel
+    from sbmlsim.panel import App, PagePart
     from sbmlsim.serve.data import PanelSeries
     from sbmlsim.serve.jobs import Job
     from sbmlsim.serve.runner import GridAxis, PanelBand, PanelResult, SharedKnob
@@ -80,6 +83,9 @@ __all__ = [
     "GridAxisPayload",
     "HealthResponse",
     "JobResponse",
+    "LiveElementPayload",
+    "LiveSimulateResponse",
+    "LiveStatus",
     "ModelPayload",
     "ModelsResponse",
     "PanelDataResponse",
@@ -409,6 +415,70 @@ class SimulateResponse(BaseModel):
         )
 
 
+class LiveElementPayload(BaseModel):
+    """The curve of a bound element of a live figure, see `LiveSimulateResponse`.
+
+    Attributes:
+        simulation: the key of the simulation which drew it.
+        x: the x of the curve, the output times of its simulation in the
+            unit `x_unit`, which replace the `x` of the element.
+        y: the y of the curve, which replace the `y` of the element; a value
+            which is not finite is `null`.
+        x_unit: the unit of the x, the one of the x axis of the element,
+            `null` for none.
+        unit: the unit of the y, the one of the y axis of the element, `null`
+            for none.
+    """
+
+    model_config = _CONFIG
+
+    simulation: str
+    x: list[float]
+    y: list[float | None]
+    x_unit: str | None
+    unit: str | None
+
+
+class LiveStatus(BaseModel):
+    """The outcome of a run of a live figure.
+
+    Attributes:
+        ok: whether every simulation integrated.
+        simulations: the simulations which ran.
+        failed: the keys of the simulations which did not integrate, whose
+            curves are `null`.
+    """
+
+    model_config = _CONFIG
+
+    ok: bool
+    simulations: int
+    failed: list[str]
+
+
+class LiveSimulateResponse(BaseModel):
+    """The answer of a simulation of a live figure, see the module.
+
+    Attributes:
+        contract: the version of the payloads, `sbmlsim.panel.LIVE_CONTRACT`.
+        spec_hash: the sha256 of the canonical JSON of the resolved request.
+        elements: the curve of every bound element by the id of the element
+            in the spec of the figure, which a renderer writes into the spec
+            and draws again.
+        provenance: where the curves come from; its `panel` is the id of the
+            figure.
+        status: the outcome of the run.
+    """
+
+    model_config = _CONFIG
+
+    contract: str = LIVE_CONTRACT
+    spec_hash: str
+    elements: dict[str, LiveElementPayload]
+    provenance: Provenance
+    status: LiveStatus
+
+
 class SeriesPayload(BaseModel):
     """One series of the study data of a panel, the payload of a `PanelSeries`.
 
@@ -520,6 +590,10 @@ class PanelSummary(BaseModel):
         id: the id of the panel, the one a request names.
         title: the title of the panel.
         subtitle: the question the panel answers.
+        kind: what the id names: `panel`, whose declaration a shell asks for
+            with `GET /api/models/{model}/panels/{id}`, `map`, a map panel of
+            `GET .../maps/{id}`, or `figure`, a live figure of
+            `GET .../figures/{id}`.
     """
 
     model_config = _CONFIG
@@ -527,6 +601,19 @@ class PanelSummary(BaseModel):
     id: str
     title: str
     subtitle: str
+    kind: Literal["panel", "map", "figure"] = "panel"
+
+    @classmethod
+    def of(cls, part: PagePart) -> PanelSummary:
+        """Get the summary of a panel, a map panel or a live figure."""
+        kind: Literal["panel", "map", "figure"] = (
+            "panel"
+            if isinstance(part, Panel)
+            else "map"
+            if isinstance(part, MapPanel)
+            else "figure"
+        )
+        return cls(id=part.id, title=part.title, subtitle=part.subtitle, kind=kind)
 
 
 class PanelsResponse(BaseModel):
@@ -573,6 +660,11 @@ class AppFigurePayload(BaseModel):
         credit: the source of the drawing, empty without.
         panels: the panel ids a click selects, by the key path of the part of
             the drawing; an empty list for a decoration.
+        knobs: the knob ids a click opens, by the key path of the region,
+            see `sbmlsim.panel.AppFigure.knobs`; every one a knob of `shared`
+            of a page which shows the figure.
+        values: the knob id whose value is printed beside a region, by its key
+            path, a knob of `shared` of a page which shows the figure.
     """
 
     model_config = _CONFIG
@@ -581,6 +673,8 @@ class AppFigurePayload(BaseModel):
     title: str
     credit: str = ""
     panels: dict[str, list[str]]
+    knobs: dict[str, list[str]] = Field(default_factory=dict)
+    values: dict[str, str] = Field(default_factory=dict)
 
 
 class AppPagePayload(BaseModel):
@@ -745,7 +839,7 @@ class AppResponse(BaseModel):
         cls,
         app: App,
         shared: Mapping[str, Sequence[SharedKnob]],
-        pages: Mapping[str, Sequence[Panel]],
+        pages: Mapping[str, Sequence[PagePart]],
         variant: str,
     ) -> AppResponse:
         """Get the payload of the app of a model.
@@ -790,10 +884,7 @@ class AppResponse(BaseModel):
             for page in app.pages
         }
         heads = {
-            page.id: [
-                PanelSummary(id=panel.id, title=panel.title, subtitle=panel.subtitle)
-                for panel in pages.get(page.id, ())
-            ]
+            page.id: [PanelSummary.of(part) for part in pages.get(page.id, ())]
             for page in app.pages
         }
         return cls.model_validate(
