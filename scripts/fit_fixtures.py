@@ -68,6 +68,7 @@ from sbmlsim.engine import Engine
 from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
+    CountWeightingType,
     LossFunctionType,
     OptimizationAlgorithmType,
     ParameterScaleType,
@@ -84,10 +85,18 @@ FIXTURES = ROOT / "tests" / "data" / "fit_fixtures"
 FORMAT: Final = "fit-fixtures/1"
 #: the sections of a case, in the order of a file
 SECTIONS: Final = ("problem", "fits", "analyses")
+#: the sections which carry the `FitSettings` of a fit
+FITTED: Final = ("fits", "analyses")
 #: the seed of every seeded fit
 SEED: Final = 1234
 #: what stands for the directory a case is built in, in a message
 WORKDIR: Final = "{workdir}"
+#: the weight of a mapping whose count differs per row in the record: the
+#: fits of sbmlsim 0.57 weighted it with its smallest count, before the field
+#: `count_weighting` of `FitSettings` (#786), whose settings the record has
+#: not; every case runs under it, and a recorded `FitSettings` without the
+#: field is compared as one of this rule, as `FitSettings.from_dict` reads it
+RECORDED_COUNT_WEIGHTING: Final = CountWeightingType.SMALLEST
 
 # --- the rules of the comparison ----------------------------------------------
 
@@ -1502,6 +1511,7 @@ def record(
     with tempfile.TemporaryDirectory() as directory, _quiet():
         workdir = Path(directory)
         problem, settings = case.build(workdir)
+        settings = replace(settings, count_weighting=RECORDED_COUNT_WEIGHTING)
         try:
             problem.initialize(settings)
         except CoreProblemError as err:
@@ -1733,6 +1743,13 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     found: list[str] = []
     if list(got) != list(want):
         return [f"other keys {list(got)}"]
+    # the settings of the fits and the analyses, read as `FitSettings.from_dict`
+    # reads them; the document of the problem carries no `count_weighting`
+    # (`problem_contract`)
+    got, want = (
+        {**record, **{key: _with_count_weighting(record[key]) for key in FITTED}}
+        for record in (got, want)
+    )
     for key in ("format", "case", "description", "models"):
         if got[key] != want[key]:
             found.append(f"{key}: {got[key]!r} != {want[key]!r}")
@@ -1750,6 +1767,26 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
         ridge = case is not None and not case.fit_x
         found += _compare_analyses(got["analyses"], want["analyses"], rules, ridge)
     return found
+
+
+def _with_count_weighting(value: Any) -> Any:
+    """Get a section whose `FitSettings` without `count_weighting` carry its rule.
+
+    The record of the fits and the analyses was written before the field
+    (#786): a mapping of the fields
+    of `FitSettings.to_dict()` (it has `weighting_curves`) without
+    `count_weighting` gets `RECORDED_COUNT_WEIGHTING` as its last field, where
+    `to_dict` writes it, as `FitSettings.from_dict` reads such settings.
+    Nothing else of the record changes.
+    """
+    if isinstance(value, Mapping):
+        out = {key: _with_count_weighting(item) for key, item in value.items()}
+        if "weighting_curves" in out and "count_weighting" not in out:
+            out["count_weighting"] = RECORDED_COUNT_WEIGHTING.value
+        return out
+    if isinstance(value, list):
+        return [_with_count_weighting(item) for item in value]
+    return value
 
 
 def _compare_problem(

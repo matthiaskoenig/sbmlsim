@@ -37,7 +37,7 @@ from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.simulation.definition import Simulation, _encode
 from sbmlsim.simulation.scan import Scan
 from sbmlsim.simulator.plan import Plan, model_units, number
-from sbmlsim.units import UnitsInformation, host_units
+from sbmlsim.units import UnitsInformation, host_units, sbml_unit_kinds
 
 #: the contract of the request of a scan
 CONTRACT = "scan/1"
@@ -90,7 +90,7 @@ def jsonable(value: Any) -> Any:
 @functools.lru_cache(maxsize=32)
 def _compiled(sbml: str) -> Any:
     """Compile an SBML with sbmlsim-core for its plans, once per SBML."""
-    return import_core().compile_sbml(sbml, optimize=False)
+    return import_core().compile_sbml(sbml_unit_kinds(sbml), optimize=False)
 
 
 def planning_model(sbml: str, label: str, engine: str | None = None) -> Any:

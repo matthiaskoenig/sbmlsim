@@ -2926,8 +2926,11 @@ def _conversion(units: UnitsInformation, knob: Knob) -> tuple[float, float]:
     scale = _reading_scale(units, declared, target, f"{what} sets '{knob.target}'")
     offset_unit = _has_offset(units, knob.unit)
     if scale is None:
-        if not offset_unit:
+        if not offset_unit and not _has_offset(units, target):
             return _unit_factor(units, knob.unit, target, what), 0.0
+        # a knob or a target in a unit with an offset, e.g. the temperature
+        # in degrees Celsius of the unit kind celsius of SBML Level 2 Version
+        # 1, whose number is the temperature on that scale: 310.15 K is 37
         return _affine(units, knob.unit, target, what)
     if not offset_unit and not _is_step(units, knob.unit):
         raise ValueError(
@@ -3023,7 +3026,9 @@ def _reading_scale(
 ) -> str | None:
     """Get the scale a temperature of the model is a reading on, from its unit id.
 
-    SBML has no unit with an offset, so a model which holds a temperature as
+    SBML has no unit with an offset (but the unit kind celsius of Level 2
+    Version 1, an absolute temperature on its scale and no reading, for which
+    this gives `None`), so a model which holds a temperature as
     its degrees Celsius declares it in a step of a kelvin, a unit definition
     of the kind kelvin without an offset, whose id says what its number is:
 
@@ -3064,6 +3069,11 @@ def _reading_scale(
     except _UNIT_ERRORS:
         return None
     if own.dimensionality != {"[temperature]": 1}:
+        return None
+    if _has_offset(units, target):
+        # the model defines the unit with its offset, the unit kind celsius of
+        # SBML Level 2 Version 1: an absolute temperature on its scale, which
+        # converts with that offset, and no reading in a step of it
         return None
     if own._is_multiplicative:
         scale = _step_of(units, own)
@@ -3114,11 +3124,9 @@ def _affine(
             convert.
     """
     try:
-        quantity = units.quantity(1.0, source)
         # the factor is the one of the step of the source unit, e.g. 5/9 of a
         # °F into a kelvin, and not the difference of two converted values
-        (name, _), *_ = quantity.unit_items()
-        step = units.ureg.Quantity(1.0, f"delta_{name}")
+        step = units.ureg.Quantity(1.0, _step_unit(units, source))
         factor = float(step.to(_step_unit(units, target)).m)
         offset = float(units.quantity(0.0, source).to(target).m)
     except _UNIT_ERRORS as err:

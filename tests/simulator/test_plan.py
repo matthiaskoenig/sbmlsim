@@ -1,6 +1,7 @@
 """A simulation is compiled against a model into a plan without units."""
 
 import dataclasses
+import json
 import pickle
 import types
 import typing
@@ -200,6 +201,37 @@ def test_a_request_carries_the_units_it_names_and_no_other() -> None:
     assert host_units(f"micro{short}") == {short: "2 * mg"}
     assert host_units(f"x{short}") == {}
     assert other not in host_units(f"{long}")
+
+
+def test_a_request_carries_the_units_of_its_units_and_not_of_its_ids() -> None:
+    """A unit is used where a request names it as a unit, not as an id or a text.
+
+    A unit a model defined earlier in the process, e.g. `two`, is no unit of a
+    request whose problem, selection or description is named `two`, so the
+    request does not depend on the models the process loaded before.
+    """
+    from sbmlsim.units import define_unit, host_units
+
+    name = define_unit("W_sbmlsim_hu = 7 * mg")
+    request = {
+        "id": name,
+        "description": f"the {name} of a study",
+        "selections": [name, f"[{name}]"],
+        "observables": [{"id": "o", "formula": f"{name} * 2", "unit": "mg"}],
+    }
+    assert host_units(json.dumps(request)) == {}
+    # the keys of units: `unit`, `units` and `*_unit(s)`, at any depth below
+    for used in (
+        {"unit": f"m{name}"},
+        {"time_unit": name},
+        {"scan": {"dose_units": [f"{name}/min"]}},
+        {"units": {"cp": f"{name}/l"}},
+        {"units": {"cp": {"expression": name}}},
+    ):
+        assert host_units(json.dumps(used)) == {name: "7 * mg"}, used
+    # a unit given as it is, also as the argument of a call
+    assert host_units(json.dumps([{"low": 1}, name])) == {name: "7 * mg"}
+    assert host_units(json.dumps(name)) == {name: "7 * mg"}
 
 
 def test_time_unit_of_the_wrong_dimension_raises(minutes) -> None:

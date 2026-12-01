@@ -182,6 +182,38 @@ def test_a_knob_of_a_temperature_converts_as_its_target_holds_it(
         assert value == (37.0 if uid in ("delta_degC", "degC", "celsius") else 310.15)
 
 
+@pytest.mark.parametrize("units", ["temperature", "celsius"])
+@pytest.mark.parametrize(
+    ("unit", "expected"),
+    [
+        ("°C", (1.0, 0.0)),
+        ("K", (1.0, -273.15)),
+        ("degF", (5 / 9, -160 / 9)),
+    ],
+)
+def test_a_knob_of_a_temperature_in_the_unit_kind_celsius_is_absolute(
+    tmp_path: Path, units: str, unit: str, expected: tuple[float, float]
+) -> None:
+    """The unit kind celsius of level 2 version 1 holds the temperature in °C.
+
+    The model defines the offset itself, so the number of the model is the
+    absolute temperature on the Celsius scale, which every unit of a
+    temperature converts into: 37 °C and 310.15 K are 37, no reading in a step.
+    """
+    from tests.test_units import celsius_model
+
+    sbml = tmp_path / "celsius.xml"
+    sbml.write_text(celsius_model(units), encoding="utf-8")
+    factor, offset = conversion(sbml, knob(unit))
+    assert math.isclose(factor, expected[0], rel_tol=1e-15)
+    assert math.isclose(offset, expected[1], rel_tol=1e-14, abs_tol=1e-12)
+    value = {"°C": 37.0, "K": 310.15, "degF": 98.6}[unit]
+    assert value * factor + offset == pytest.approx(37.0, rel=1e-14)
+    # a step of the scale is no temperature on it
+    with pytest.raises(ValueError, match="does not convert"):
+        conversion(sbml, knob("Δ°C"))
+
+
 @pytest.mark.parametrize(
     ("uid", "multiplier", "unit", "message"),
     [

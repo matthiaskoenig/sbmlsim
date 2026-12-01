@@ -5,6 +5,7 @@ Used for model and data unit conversions.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
@@ -226,6 +227,35 @@ _UNIT_TOKEN = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+#: the name of the unit kind celsius of SBML Level 2 Version 1 in libsbml
+#: (`libsbml.UnitKind_toString`), which is no unit of pint, see `Units._is_celsius`
+CELSIUS = "Celsius"
+
+#: the attribute of a unit of the kind celsius as libsbml writes it, also into a
+#: document it converted to level 3, whose units keep the kind
+_LIBSBML_CELSIUS = re.compile(r'(<unit\b[^>]*\bkind=")Celsius(")')
+
+
+def sbml_unit_kinds(sbml: str) -> str:
+    """Get an SBML with the unit kind celsius spelled as the specification spells it.
+
+    libsbml writes the kind of a unit of SBML Level 2 Version 1 in degrees
+    Celsius as `Celsius`, also when it writes a model it read or converted to
+    level 3, while SBML names it `celsius`, which the compiler of sbmlsim-core
+    reads as the temperature on the Celsius scale (`degC`), as sbmlsim does
+    (`Units._is_celsius`). Every other text is unchanged.
+
+    Args:
+        sbml: the SBML, e.g. of a model as its engine loads it.
+
+    Returns:
+        The SBML with `kind="celsius"` for every unit of that kind.
+    """
+    if "Celsius" not in sbml:
+        return sbml
+    return _LIBSBML_CELSIUS.sub(r"\1celsius\2", sbml)
+
+
 #: the units `define_unit` and the unit definitions of the models
 #: (`UnitsInformation._define`) defined in the registry of the package, the name
 #: and its expression in the order of their definitions, which the requests of
@@ -241,16 +271,21 @@ def host_units(text: str) -> dict[str, str]:
 
     The registry of sbmlsim-core has the builtin units of pint which sbmlsim
     uses, not the units a model or a study defines in the registry of the
-    package, so a request carries the ones it names (`units` of `scan/1`): a
-    definition whose name an identifier of the request is, with or without a
-    prefix of pint (`milliIU_insulin`), and the definitions those name, in the
-    order of their definitions; a shorter name inside a longer one (`IU` in
-    `IU_insulin`) is not named. A unit no request names is left out, so a
-    definition which the registry of sbmlsim-core does not read fails only
-    the requests which use it.
+    package, so a request carries the ones it uses (`units` of `scan/1`): a
+    definition whose name an identifier of a unit of the request is, with or
+    without a prefix of pint (`milliIU_insulin`), and the definitions those
+    name, in the order of their definitions; a shorter name inside a longer
+    one (`IU` in `IU_insulin`) is not named. The units of a request are its
+    texts under a key of units (`_unit_texts`: `unit`, `units` and a key
+    ending in `_unit` or `_units`, e.g. `time_unit`), so an id, a selection, a
+    formula or a description which is the name of a unit is none of them and
+    the request does not depend on the units the process defined before; a
+    text which is no JSON, or the text of a JSON string, is a unit itself. A
+    unit no request uses is left out, so a definition which the registry of
+    sbmlsim-core does not read fails only the requests which use it.
 
     Args:
-        text: the request as JSON text, or any text of the units it uses.
+        text: the request as JSON text, or the text of a unit.
 
     Returns:
         The name and the expression of every unit it needs.
@@ -258,7 +293,7 @@ def host_units(text: str) -> dict[str, str]:
     if not _HOST_UNITS:
         return {}
     prefixes = _package_registry()._prefixes
-    named = _named_units(text, prefixes)
+    named = _named_units(" ".join(_unit_texts_of(text)), prefixes)
     needed: set[str] = set()
     # the later definitions may name the earlier ones, never the other way
     for name in reversed(_HOST_UNITS):
@@ -266,6 +301,58 @@ def host_units(text: str) -> dict[str, str]:
             needed.add(name)
             named |= _named_units(_HOST_UNITS[name], prefixes)
     return {n: e for n, e in _HOST_UNITS.items() if n in needed}
+
+
+def _is_unit_key(key: object) -> bool:
+    """Check whether a key of a request holds units: `unit`, `units`, `*_unit(s)`."""
+    return isinstance(key, str) and (
+        key in ("unit", "units") or key.endswith(("_unit", "_units"))
+    )
+
+
+def _unit_texts_of(text: str) -> list[str]:
+    """Get the units of a request as JSON text, or of the text of a unit.
+
+    A text which is no JSON is a unit (`"mIU_insulin/min"`); of a JSON value,
+    a string at the top or in a list at the top is a unit (the arguments of a
+    call, `units_of_host(d, unit)`), and so is every string under a key of
+    units, see `_unit_texts`.
+    """
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return [text]
+    items = value if isinstance(value, list) else [value]
+    return [
+        unit
+        for item in items
+        for unit in ([item] if isinstance(item, str) else _unit_texts(item, False))
+    ]
+
+
+def _unit_texts(value: Any, under: bool) -> Iterator[str]:
+    """Get the strings of a JSON value which are units.
+
+    A string is a unit when it is under a key of units (`_is_unit_key`), at
+    any depth below it; a key itself is none (the outputs of a map of units
+    by output).
+
+    Args:
+        value: the value, JSON types.
+        under: whether the value is under a key of units.
+
+    Yields:
+        The units of the value.
+    """
+    if isinstance(value, str):
+        if under:
+            yield value
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            yield from _unit_texts(item, under or _is_unit_key(key))
+    elif isinstance(value, list):
+        for item in value:
+            yield from _unit_texts(item, under)
 
 
 def _named_units(text: str, prefixes: Mapping[str, object]) -> set[str]:
@@ -673,6 +760,7 @@ class UnitsInformation(MutableMapping):
         "radian",
         "volt",
         "avogadro",
+        "celsius",
         "gram",
         "katal",
         "metre",
@@ -1066,6 +1154,27 @@ class Units:
         """
         return 6.02214076e23 if u.getVersion() >= 2 else 6.02214179e23
 
+    @staticmethod
+    def _is_celsius(udef: libsbml.UnitDefinition) -> bool:
+        """Check whether a unit definition is the temperature in degrees Celsius.
+
+        The unit kind celsius of SBML Level 2 Version 1 is the temperature on
+        the Celsius scale, `T [K] = T [°C] + 273.15`, which pint has as `degC`:
+        a definition of the kind alone, of the exponent, multiplier and scale
+        of one and no offset. Any other definition with the kind is a step of
+        the scale, see `_unit_to_str`.
+        """
+        if udef.getNumUnits() != 1:
+            return False
+        u: libsbml.Unit = udef.getUnit(0)
+        return (
+            libsbml.UnitKind_toString(u.getKind()) == CELSIUS
+            and u.getExponentAsDouble() == 1.0
+            and u.getMultiplier() == 1.0
+            and u.getScale() == 0
+            and u.getOffset() == 0.0
+        )
+
     @classmethod
     def _unit_to_str(cls, u: libsbml.Unit) -> str:
         """Format a unit of a unit definition without the sign of its exponent.
@@ -1086,6 +1195,11 @@ class Units:
             # the level and version of the document; it is no pint unit name
             symbol = ""
             multiplier *= cls._avogadro(u)
+        elif kind == CELSIUS:
+            # in a product, a power or with a factor a degree Celsius is a
+            # step of its scale, the size of a kelvin, as pint reads `degC/min`;
+            # alone it is the temperature on that scale (`udef_to_str`)
+            symbol = "delta_degC"
         scale = u.getScale()
         exponent = abs(u.getExponentAsDouble())
 
@@ -1113,7 +1227,9 @@ class Units:
                 # e.g. `0.0174532925199433*dimensionless` of a degree, and not
                 # nothing, which pint does not read
                 name = symbol or "dimensionless"
-            elif scale in cls._prefixes and kind != "kilogram" and symbol:
+            elif (
+                scale in cls._prefixes and kind not in ("kilogram", CELSIUS) and symbol
+            ):
                 name = f"{cls._prefixes[scale]}{symbol}"
             elif kind == "kilogram" and scale + 3 in cls._prefixes:
                 name = f"{cls._prefixes[scale + 3]}g" if scale + 3 else "g"
@@ -1147,6 +1263,8 @@ class Units:
 
         # order the unit definition
         libsbml.UnitDefinition.reorder(udef)
+        if cls._is_celsius(udef):
+            return "degC"
 
         # collect formated nominators and denominators
         nom: list[str] = []

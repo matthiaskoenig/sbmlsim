@@ -15,6 +15,7 @@ from sbmlsim.units import (
     Units,
     UnitsInformation,
     define_unit,
+    sbml_unit_kinds,
     unit_signature,
     ureg,
 )
@@ -1173,3 +1174,110 @@ def test_the_unit_kind_avogadro_is_the_count_of_its_version(
     # loads on the engine core
     model = load_model(_avogadro_model(version), engine="core")
     assert model.uinfo["k"] == uinfo["k"]
+
+
+def celsius_model(units: str = "temperature") -> str:
+    """A model of level 2 version 1 whose temperature `T` is in degrees Celsius.
+
+    The unit definition `temperature` is the unit kind celsius alone, the
+    temperature on the Celsius scale; `per_degC_min` uses the kind in a product,
+    a step of the scale per minute. `T` declares `units` (the definition or
+    the kind itself) and `x` grows with it.
+    """
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level2" level="2" version="1">
+  <model id="celsius_l2v1">
+    <listOfUnitDefinitions>
+      <unitDefinition id="temperature">
+        <listOfUnits>
+          <unit kind="celsius"/>
+        </listOfUnits>
+      </unitDefinition>
+      <unitDefinition id="per_degC_min">
+        <listOfUnits>
+          <unit kind="celsius" exponent="-1"/>
+          <unit kind="second" exponent="-1" multiplier="60"/>
+        </listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+    <listOfCompartments>
+      <compartment id="c" size="1"/>
+    </listOfCompartments>
+    <listOfParameters>
+      <parameter id="T" value="37" units="{units}"/>
+      <parameter id="k" value="0.01" units="per_degC_min"/>
+      <parameter id="x" value="1" constant="false"/>
+    </listOfParameters>
+    <listOfRules>
+      <rateRule variable="x">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <apply><times/><ci>k</ci><ci>T</ci></apply>
+        </math>
+      </rateRule>
+    </listOfRules>
+  </model>
+</sbml>"""
+
+
+@pytest.mark.parametrize("units", ["temperature", "celsius"])
+def test_the_unit_kind_celsius_is_the_temperature_in_degrees_celsius(
+    units: str,
+) -> None:
+    """The kind celsius of level 2 version 1 is pint's `degC`, alone; a step in a product."""
+    uinfo = UnitsInformation.from_sbml(celsius_model(units))
+    assert ureg.Quantity(37.0, uinfo["T"]).to("kelvin").magnitude == pytest.approx(
+        310.15
+    )
+    assert uinfo.unit_ids["temperature"] == "degC"
+    # in a product the kind is a step of the scale, the size of a kelvin
+    step = ureg.Quantity(1.0, uinfo["k"]).to_base_units()
+    assert step.magnitude == pytest.approx(1 / 60)
+    assert step.dimensionality == {"[temperature]": -1, "[time]": -1}
+
+
+@pytest.mark.parametrize("engine", ["core", "roadrunner"])
+@pytest.mark.parametrize("units", ["temperature", "celsius"])
+def test_a_model_of_the_unit_kind_celsius_simulates_with_its_temperatures(
+    tmp_path: Path, engine: str, units: str
+) -> None:
+    """A temperature in °C or K is set as the °C of the model, in every engine."""
+    from sbmlsim import Q
+    from sbmlsim.simulation import Dimension, Scan, Simulation
+    from sbmlsim.simulator import Simulator
+
+    if engine == "core":
+        pytest.importorskip("sbmlsim_core")
+    path = tmp_path / "celsius.xml"
+    path.write_text(celsius_model(units), encoding="utf-8")
+    simulator = Simulator(n_workers=1, engine=engine)
+    model = simulator.load(path)
+
+    result = simulator.simulate(model, Simulation(end=1.0))
+    assert result["T"][-1] == 37.0
+    assert result["x"][-1] == pytest.approx(1.37)
+    for value in (Q(40.0, "degC"), Q(313.15, "kelvin")):
+        result = simulator.simulate(
+            model, Simulation(end=1.0, preinit_changes={"T": value})
+        )
+        assert result["T"][-1] == pytest.approx(40.0)
+    scan = Scan(
+        Simulation(end=1.0), [Dimension("t", values={"T": Q([20, 30], "degC")})]
+    )
+    res = simulator.run(model, scan)
+    np.testing.assert_allclose(res.ds["T"].values[:, -1], [20.0, 30.0])
+    np.testing.assert_allclose(
+        res.q["T"].to("kelvin").magnitude[:, -1], [293.15, 303.15]
+    )
+
+
+def test_the_unit_kind_celsius_is_spelled_as_sbml_spells_it() -> None:
+    """libsbml writes the kind `Celsius`, which sbmlsim-core reads as `celsius`."""
+    written = libsbml.writeSBMLToString(libsbml.readSBMLFromString(celsius_model()))
+    assert 'kind="Celsius"' in written
+    spelled = sbml_unit_kinds(written)
+    assert 'kind="Celsius"' not in spelled
+    assert spelled.count('kind="celsius"') == 2
+    assert spelled.replace('kind="celsius"', 'kind="Celsius"') == written
+    assert sbml_unit_kinds(DEMO_SBML.read_text(encoding="utf-8")) == (
+        DEMO_SBML.read_text(encoding="utf-8")
+    )
