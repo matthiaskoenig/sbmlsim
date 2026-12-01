@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -198,9 +199,11 @@ def migrate(
     Every JSON file of a fit below `path` (or `path` itself) is read, the
     fields an older version did not write are written with the value its
     readers inferred, see the module, and the file is rewritten atomically
-    when it changed, in the layout it had (its indentation, whether it
-    escapes the characters which are not ASCII, and its final newline, see
-    `_dumped`). A record of this version is left as it is, so a migration
+    when it changed, in the layout it had: the text of every value the
+    migration does not change is kept as it is, and the values it changes
+    are written with the indentation of the file, escaping the characters
+    which are not ASCII when the file does, with its final newline, see
+    `_dumped`. A record of this version is left as it is, so a migration
     which runs twice changes nothing the second time. Every file is checked
     before the first one is written.
 
@@ -254,9 +257,15 @@ def migrate(
 def _dumped(data: Any, text: str) -> str:
     """Get data as JSON in the layout of the text it was read from.
 
-    The indentation is the one of the second line of the text (none for a
-    text of one line), the characters which are not ASCII are escaped when
-    the text is ASCII only, and the final newline is kept.
+    The text of every value which the migration did not change is kept as it
+    is, e.g. the trajectories of a differential evolution which a record
+    holds as compact lines, so a migrated file differs from the file it was
+    read from by the fields the migration changed only and every number keeps
+    the text it had. An object which changed is written again member by
+    member and an array which changed but not its length element by element,
+    what did not change with its text and the rest by `json.dumps`, with the indentation of the text (the one of its second
+    line, none for a text of one line), the characters which are not ASCII
+    escaped when the text is ASCII only, and the final newline of the text.
 
     Args:
         data: the migrated data.
@@ -268,7 +277,144 @@ def _dumped(data: Any, text: str) -> str:
     lines = text.strip().splitlines()
     indent = len(lines[1]) - len(lines[1].lstrip(" ")) if len(lines) > 1 else None
     newline = "\n" if text.endswith("\n") else ""
-    return json.dumps(data, indent=indent, ensure_ascii=text.isascii()) + newline
+    layout = _Layout(indent=indent, ensure_ascii=text.isascii())
+    start = _skip(text, 0)
+    old, end = _DECODER.raw_decode(text, start)
+    return _spliced(old, data, text, (start, end), 0, layout) + newline
+
+
+#: the decoder which finds the end of a value in the text of a record
+_DECODER = json.JSONDecoder()
+
+#: the whitespace of JSON
+_WHITESPACE = re.compile(r"[ \t\n\r]*")
+
+
+@dataclass(frozen=True)
+class _Layout:
+    """The layout of a migrated file, see `_dumped`."""
+
+    indent: int | None
+    ensure_ascii: bool
+
+    def dumps(self, value: Any, level: int) -> str:
+        """Get a value as JSON at a level of nesting of the file."""
+        text = json.dumps(value, indent=self.indent, ensure_ascii=self.ensure_ascii)
+        if self.indent is None:
+            return text
+        # a string of JSON holds no newline, every newline is one of the layout
+        return text.replace("\n", "\n" + " " * (self.indent * level))
+
+
+def _skip(text: str, index: int) -> int:
+    """Get the index of the first character after the whitespace at an index."""
+    match = _WHITESPACE.match(text, index)
+    return match.end() if match else index
+
+
+def _members(text: str, start: int) -> dict[str, tuple[int, int]] | None:
+    """Get the start and end of the text of every member of an object of a text.
+
+    Args:
+        text: the text of a JSON document, which `json.loads` read.
+        start: the index of the `{` of the object.
+
+    Returns:
+        The start and end of the value of every key in the text, `None` for an
+        object with a key twice.
+    """
+    members: dict[str, tuple[int, int]] = {}
+    index = _skip(text, start + 1)
+    if text[index] == "}":
+        return members
+    while True:
+        key, index = _DECODER.raw_decode(text, index)
+        index = _skip(text, _skip(text, index) + 1)  # the `:`
+        _, end = _DECODER.raw_decode(text, index)
+        if key in members:
+            return None
+        members[key] = (index, end)
+        index = _skip(text, end)
+        if text[index] == "}":
+            return members
+        index = _skip(text, index + 1)  # the `,`
+
+
+def _elements(text: str, start: int) -> list[tuple[int, int]]:
+    """Get the start and end of the text of every element of an array of a text.
+
+    Args:
+        text: the text of a JSON document, which `json.loads` read.
+        start: the index of the `[` of the array.
+
+    Returns:
+        The start and end of every element in the text.
+    """
+    elements: list[tuple[int, int]] = []
+    index = _skip(text, start + 1)
+    if text[index] == "]":
+        return elements
+    while True:
+        _, end = _DECODER.raw_decode(text, index)
+        elements.append((index, end))
+        index = _skip(text, end)
+        if text[index] == "]":
+            return elements
+        index = _skip(text, index + 1)  # the `,`
+
+
+def _spliced(
+    old: Any,
+    new: Any,
+    text: str,
+    span: tuple[int, int],
+    level: int,
+    layout: _Layout,
+) -> str:
+    """Get the text of a migrated value, keeping the text of what did not change.
+
+    Args:
+        old: the value as it was read.
+        new: the migrated value.
+        text: the text the value was read from.
+        span: the start and end of the text of the value.
+        level: the level of nesting of the value in the file.
+        layout: the layout of the file.
+
+    Returns:
+        The text of the migrated value at its level of nesting.
+    """
+    if _same_json(old, new):
+        return text[span[0] : span[1]]
+    items: list[str]
+    if isinstance(old, dict) and isinstance(new, dict) and new:
+        members = _members(text, span[0])
+        if members is None:
+            return layout.dumps(new, level)
+        items = [
+            f"{layout.dumps(key, 0)}: "
+            + (
+                _spliced(old[key], value, text, members[key], level + 1, layout)
+                if key in members
+                else layout.dumps(value, level + 1)
+            )
+            for key, value in new.items()
+        ]
+        brackets = "{}"
+    elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        elements = _elements(text, span[0])
+        items = [
+            _spliced(o, n, text, element, level + 1, layout)
+            for o, n, element in zip(old, new, elements, strict=True)
+        ]
+        brackets = "[]"
+    else:
+        return layout.dumps(new, level)
+    if layout.indent is None:
+        return brackets[0] + ", ".join(items) + brackets[1]
+    inner = "\n" + " " * (layout.indent * (level + 1))
+    outer = "\n" + " " * (layout.indent * level)
+    return brackets[0] + inner + ("," + inner).join(items) + outer + brackets[1]
 
 
 def migrate_settings(
