@@ -1,0 +1,255 @@
+{
+ "source": "pkdb_models/misc/machine_perfusion/experiments/flow_rate.py FlowRate (pkdb_models 10b3e18d8, pkpdsim 0.49.4), the groups q3_mc1 and q3_mc2",
+ "selections": [
+  "M_li",
+  "VO2_per_mass",
+  "[atp_z10_cell]",
+  "[atp_z11_cell]",
+  "[atp_z12_cell]",
+  "[atp_z13_cell]",
+  "[atp_z14_cell]",
+  "[atp_z15_cell]",
+  "[atp_z16_cell]",
+  "[atp_z17_cell]",
+  "[atp_z18_cell]",
+  "[atp_z19_cell]",
+  "[atp_z1_cell]",
+  "[atp_z20_cell]",
+  "[atp_z2_cell]",
+  "[atp_z3_cell]",
+  "[atp_z4_cell]",
+  "[atp_z5_cell]",
+  "[atp_z6_cell]",
+  "[atp_z7_cell]",
+  "[atp_z8_cell]",
+  "[atp_z9_cell]",
+  "[damp_vas_z10]",
+  "[damp_vas_z11]",
+  "[damp_vas_z12]",
+  "[damp_vas_z13]",
+  "[damp_vas_z14]",
+  "[damp_vas_z15]",
+  "[damp_vas_z16]",
+  "[damp_vas_z17]",
+  "[damp_vas_z18]",
+  "[damp_vas_z19]",
+  "[damp_vas_z1]",
+  "[damp_vas_z20]",
+  "[damp_vas_z2]",
+  "[damp_vas_z3]",
+  "[damp_vas_z4]",
+  "[damp_vas_z5]",
+  "[damp_vas_z6]",
+  "[damp_vas_z7]",
+  "[damp_vas_z8]",
+  "[damp_vas_z9]",
+  "[glc_out]",
+  "[glc_res]",
+  "[hco3_out]",
+  "[hco3_res]",
+  "[hmgb1_z10_cell]",
+  "[hmgb1_z11_cell]",
+  "[hmgb1_z12_cell]",
+  "[hmgb1_z13_cell]",
+  "[hmgb1_z14_cell]",
+  "[hmgb1_z15_cell]",
+  "[hmgb1_z16_cell]",
+  "[hmgb1_z17_cell]",
+  "[hmgb1_z18_cell]",
+  "[hmgb1_z19_cell]",
+  "[hmgb1_z1_cell]",
+  "[hmgb1_z20_cell]",
+  "[hmgb1_z2_cell]",
+  "[hmgb1_z3_cell]",
+  "[hmgb1_z4_cell]",
+  "[hmgb1_z5_cell]",
+  "[hmgb1_z6_cell]",
+  "[hmgb1_z7_cell]",
+  "[hmgb1_z8_cell]",
+  "[hmgb1_z9_cell]",
+  "[k_out]",
+  "[k_res]",
+  "alt_act_out",
+  "alt_act_res",
+  "ast_act_out",
+  "ast_act_res",
+  "bile_per_mass",
+  "bile_rate",
+  "f_alive_pc",
+  "f_alive_pp",
+  "f_alive_z1",
+  "f_alive_z10",
+  "f_alive_z11",
+  "f_alive_z12",
+  "f_alive_z13",
+  "f_alive_z14",
+  "f_alive_z15",
+  "f_alive_z16",
+  "f_alive_z17",
+  "f_alive_z18",
+  "f_alive_z19",
+  "f_alive_z2",
+  "f_alive_z20",
+  "f_alive_z3",
+  "f_alive_z4",
+  "f_alive_z5",
+  "f_alive_z6",
+  "f_alive_z7",
+  "f_alive_z8",
+  "f_alive_z9",
+  "hmgb1_area_pc",
+  "hmgb1_area_pp",
+  "ldh_act_out",
+  "ldh_act_res",
+  "pH_out",
+  "pH_res",
+  "pO2_in",
+  "pO2_out",
+  "pO2_z1",
+  "pO2_z10",
+  "pO2_z11",
+  "pO2_z12",
+  "pO2_z13",
+  "pO2_z14",
+  "pO2_z15",
+  "pO2_z16",
+  "pO2_z17",
+  "pO2_z18",
+  "pO2_z19",
+  "pO2_z2",
+  "pO2_z20",
+  "pO2_z3",
+  "pO2_z4",
+  "pO2_z5",
+  "pO2_z6",
+  "pO2_z7",
+  "pO2_z8",
+  "pO2_z9",
+  "time"
+ ],
+ "simulations": {
+  "q3_mc1": {
+   "type": "Simulation",
+   "time_unit": "hr",
+   "start": 0.0,
+   "end": 6.0,
+   "preinit_changes": {
+    "Q_pump": {
+     "value": 0.03,
+     "unit": "liter / minute"
+    },
+    "M_li": {
+     "value": 0.01,
+     "unit": "kilogram"
+    },
+    "T": 37.0,
+    "WIT": {
+     "value": 31.0,
+     "unit": "minute"
+    }
+   },
+   "changes": [
+    {
+     "times": [
+      {
+       "value": 3.0,
+       "unit": "hour"
+      }
+     ],
+     "values": {
+      "[glc_res]": "(1 - 0.5208333333333334)*[glc_res] + 0.5208333333333334*glc_fresh",
+      "[o2_res]": "(1 - 0.5208333333333334)*[o2_res] + 0.5208333333333334*o2_fresh",
+      "[lac_res]": "(1 - 0.5208333333333334)*[lac_res] + 0.5208333333333334*lac_fresh",
+      "[co2_res]": "(1 - 0.5208333333333334)*[co2_res] + 0.5208333333333334*co2_fresh",
+      "[hco3_res]": "(1 - 0.5208333333333334)*[hco3_res] + 0.5208333333333334*hco3_fresh",
+      "[h_res]": "(1 - 0.5208333333333334)*[h_res] + 0.5208333333333334*h_fresh",
+      "[k_res]": "(1 - 0.5208333333333334)*[k_res] + 0.5208333333333334*k_fresh",
+      "[alt_res]": "(1 - 0.5208333333333334)*[alt_res] + 0.5208333333333334*alt_fresh",
+      "[ast_res]": "(1 - 0.5208333333333334)*[ast_res] + 0.5208333333333334*ast_fresh",
+      "[ldh_res]": "(1 - 0.5208333333333334)*[ldh_res] + 0.5208333333333334*ldh_fresh",
+      "[damp_res]": "(1 - 0.5208333333333334)*[damp_res] + 0.5208333333333334*damp_fresh",
+      "[hbo2_res]": "(1 - 0.5208333333333334)*[hbo2_res] + 0.5208333333333334*hbo2_fresh",
+      "[tca_res]": "(1 - 0.5208333333333334)*[tca_res] + 0.5208333333333334*tca_fresh"
+     }
+    }
+   ],
+   "presimulation": null,
+   "times": null,
+   "steps": 360,
+   "time_shift": 0.0
+  },
+  "q3_mc2": {
+   "type": "Simulation",
+   "time_unit": "hr",
+   "start": 0.0,
+   "end": 6.0,
+   "preinit_changes": {
+    "Q_pump": {
+     "value": 0.025500000000000002,
+     "unit": "liter / minute"
+    },
+    "M_li": {
+     "value": 0.0085,
+     "unit": "kilogram"
+    },
+    "T": 37.0,
+    "WIT": {
+     "value": 35.333333333333336,
+     "unit": "minute"
+    }
+   },
+   "changes": [
+    {
+     "times": [
+      {
+       "value": 2.0,
+       "unit": "hour"
+      }
+     ],
+     "values": {
+      "[glc_res]": "(1 - 0.5208333333333334)*[glc_res] + 0.5208333333333334*glc_fresh",
+      "[o2_res]": "(1 - 0.5208333333333334)*[o2_res] + 0.5208333333333334*o2_fresh",
+      "[lac_res]": "(1 - 0.5208333333333334)*[lac_res] + 0.5208333333333334*lac_fresh",
+      "[co2_res]": "(1 - 0.5208333333333334)*[co2_res] + 0.5208333333333334*co2_fresh",
+      "[hco3_res]": "(1 - 0.5208333333333334)*[hco3_res] + 0.5208333333333334*hco3_fresh",
+      "[h_res]": "(1 - 0.5208333333333334)*[h_res] + 0.5208333333333334*h_fresh",
+      "[k_res]": "(1 - 0.5208333333333334)*[k_res] + 0.5208333333333334*k_fresh",
+      "[alt_res]": "(1 - 0.5208333333333334)*[alt_res] + 0.5208333333333334*alt_fresh",
+      "[ast_res]": "(1 - 0.5208333333333334)*[ast_res] + 0.5208333333333334*ast_fresh",
+      "[ldh_res]": "(1 - 0.5208333333333334)*[ldh_res] + 0.5208333333333334*ldh_fresh",
+      "[damp_res]": "(1 - 0.5208333333333334)*[damp_res] + 0.5208333333333334*damp_fresh",
+      "[hbo2_res]": "(1 - 0.5208333333333334)*[hbo2_res] + 0.5208333333333334*hbo2_fresh",
+      "[tca_res]": "(1 - 0.5208333333333334)*[tca_res] + 0.5208333333333334*tca_fresh"
+     }
+    },
+    {
+     "times": [
+      {
+       "value": 4.0,
+       "unit": "hour"
+      }
+     ],
+     "values": {
+      "[glc_res]": "(1 - 0.5208333333333334)*[glc_res] + 0.5208333333333334*glc_fresh",
+      "[o2_res]": "(1 - 0.5208333333333334)*[o2_res] + 0.5208333333333334*o2_fresh",
+      "[lac_res]": "(1 - 0.5208333333333334)*[lac_res] + 0.5208333333333334*lac_fresh",
+      "[co2_res]": "(1 - 0.5208333333333334)*[co2_res] + 0.5208333333333334*co2_fresh",
+      "[hco3_res]": "(1 - 0.5208333333333334)*[hco3_res] + 0.5208333333333334*hco3_fresh",
+      "[h_res]": "(1 - 0.5208333333333334)*[h_res] + 0.5208333333333334*h_fresh",
+      "[k_res]": "(1 - 0.5208333333333334)*[k_res] + 0.5208333333333334*k_fresh",
+      "[alt_res]": "(1 - 0.5208333333333334)*[alt_res] + 0.5208333333333334*alt_fresh",
+      "[ast_res]": "(1 - 0.5208333333333334)*[ast_res] + 0.5208333333333334*ast_fresh",
+      "[ldh_res]": "(1 - 0.5208333333333334)*[ldh_res] + 0.5208333333333334*ldh_fresh",
+      "[damp_res]": "(1 - 0.5208333333333334)*[damp_res] + 0.5208333333333334*damp_fresh",
+      "[hbo2_res]": "(1 - 0.5208333333333334)*[hbo2_res] + 0.5208333333333334*hbo2_fresh",
+      "[tca_res]": "(1 - 0.5208333333333334)*[tca_res] + 0.5208333333333334*tca_fresh"
+     }
+    }
+   ],
+   "presimulation": null,
+   "times": null,
+   "steps": 360,
+   "time_shift": 0.0
+  }
+ }
+}
