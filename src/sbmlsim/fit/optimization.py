@@ -1228,7 +1228,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 if weight_curve_user is not None and weight_curve_user < 0:
                     raise ValueError(
                         f"Mapping weights must be positive but "
-                        f"weight '{mapping.weight}' in {mapping}"
+                        f"weight '{weight_curve_user}' in {mapping}"
                     )
 
                 task_id = mapping.observable.task_id
@@ -1556,6 +1556,11 @@ class OptimizationProblem(ObjectJSONEncoder):
                             f"{sid}.{mapping_id}: weight of mapping is required."
                         )
                     weight_curve = weight_curve * weight_curve_user
+                    if mapping_collection.use_mapping_weights:
+                        # the weight of a mapping without one is its count
+                        warning = mapping.count_weight_warning()
+                        if warning is not None:
+                            logger.warning("%s: %s", f"{sid}.{mapping_id}", warning)
                 if WeightingCurvesType.POINTS in self.weighting_curves:
                     weight_curve = weight_curve / len(y_ref)
                 # if WeightingCurvesType.MEAN in self.weighting_curves:

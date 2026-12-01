@@ -974,6 +974,32 @@ class FitMapping:
             )
         return float(self.reference.count)
 
+    def count_weight_warning(self) -> str | None:
+        """Get the warning of a weight which is the smallest of different counts.
+
+        A mapping without a `weight` has the count of its reference data as
+        its weight; a count column whose rows differ gives it the smallest of
+        them, while the count of every row stays the count of its point in
+        the report and the document of the problem. The weight is used only
+        with `use_mapping_weights` of its collection and the curve weighting
+        `WeightingCurvesType.MAPPING`, where the problem asks for this warning,
+        so a mapping with a `weight` or a fit whose weighting does not read
+        the count is not warned of.
+
+        Returns:
+            The warning, `None` for a mapping with a `weight` or a count which
+            is the same in every row.
+        """
+        counts = self.reference.distinct_counts
+        if self._weight is not None or len(counts) <= 1:
+            return None
+        return (
+            f"The count '{self.reference.count_source}' of the reference data of "
+            f"{self} is not unique, {list(counts)}: the weight of the mapping is "
+            f"its smallest count, {self.reference.count}. Give the mapping a "
+            f"'weight' to choose it."
+        )
+
     def __str__(self) -> str:
         """Get string."""
         return (
@@ -1372,6 +1398,9 @@ class FitData:
         self.sel: dict[str, Any] = dict(sel) if sel else {}
         #: the count as given, an integer or a column of the dataset
         self.count_source: int | str | None = count
+        #: the distinct counts of the rows of a count column, sorted, see
+        #: `_resolve_count`; empty for an integer and without a count
+        self.distinct_counts: tuple[Any, ...] = ()
         self.count: int | None = self._resolve_count(count)
 
         # actual data
@@ -1431,8 +1460,11 @@ class FitData:
         )
         counts = count_data.get_data(self.experiment)
         counts_unique = np.unique(np.asarray(counts.values))
-        if counts_unique.size > 1:
-            logger.warning("count is not unique for dataset: '%s'", counts)
+        # the count of every row is the count of its point (`_counts`), which
+        # the report and the document carry; the smallest is the count of the
+        # data, the weight of a mapping without one, which warns where it is
+        # used as such, see `FitMapping.count_weight_warning`
+        self.distinct_counts = tuple(counts_unique.tolist())
         return int(counts_unique[0])
 
     def __str__(self) -> str:
