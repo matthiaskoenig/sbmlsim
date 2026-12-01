@@ -14,13 +14,26 @@ spec of the static figure, element for element:
   (a curve over the points of a scan, `over`, draws one line per point, and
   `Data(sel=...)` selects the point of the other dimensions), its formulas in
   the units of the axes of its plot (`LiveBinding`, `binding_formula`);
+- a curve whose line spans one dimension of values of the scan of its task
+  (not `over`, of more than one label, not selected) is a curve of one point
+  per simulation (`LiveBinding.points`): its points are the simulations of
+  the labels of that dimension, in their order, each delivering its time in
+  the time unit of the model, its x a coordinate `<dimension>.<target>` (the
+  formula `<target>`) or a formula of the selections, its y a selection or a
+  `Formula` observable all of whose reductions are `at(e, t)` of one number
+  `t` (the formula with every `at(e, t)` replaced by `(e)`), and every point
+  is read at the row of `t` (`LiveBinding.at`), which must be a row of every
+  simulation: its end, a change after its start or one of its output times,
+  with its shift, since a page reads rows and does not interpolate;
 - the study data (a curve, bars or an area of dataset data) and every element
   of the legend alone stay as they are drawn;
 - every other element of task data cannot be derived: bars, a band, an area,
-  a curve of an observable or of errors (a page fills the x and the y of an
-  element and no error bar), a function of a reduction, of the time or of
-  selected rows, the point of a dimension of models. It raises a
-  `ContractError` which names the element and why.
+  a curve over the time of an observable or of errors (a page fills the x
+  and the y of an element and no error bar), a function of a reduction, of
+  the time or of selected rows, the point of a dimension of models, a curve
+  of points of a reduction other than `at`, of an `at` of a time which is no
+  row, of an observable of other observables or of a parameter of a `PK`
+  observable. It raises a `ContractError` which names the element and why.
 
 A simulation is the plan of its point, compiled by sbmlsim-core against the
 model of the task (`sbmlsim.simulator.plans.compile_scan`), so its values are
@@ -28,9 +41,14 @@ the ones the experiment ran with, in the units of the model: the
 pre-initialization of the plan (the changes of the model included) and its
 changes at their times, a change of a formula as that formula
 (`sbmlsim.panel.PanelChange.formula`), which the service folds as the
-experiment folds it, e.g. a medium change `(1 - f)*[X_res] + f*X_fresh`. A
-plan with a steady state, before the start or after the end, or with a value
-of a formula before its initialization cannot be derived either.
+experiment folds it, e.g. a medium change `(1 - f)*[X_res] + f*X_fresh`, its
+steady state before the start (`sbmlsim.panel.PanelSteadyState`, the
+criterion of the `SteadyState` of the simulation) and the shift of its time
+(`PanelSimulation.time_shift`). A plan with a steady state which has a
+pre-initialization of its own or which is after the end, or with a value of
+a formula before its initialization cannot be derived either. The simulation
+of a task runs on the variant whose file is the model of the task; a variant
+the experiment names (`SimulationExperiment.variant_of`) must be that file.
 
 `live_figure_of` derives the live figure a model declares
 (`sbmlsim.panel.ExperimentFigure`) from a run of its experiment in its
@@ -58,6 +76,7 @@ from sbmlsim.panel import (
     LiveFigure,
     PanelChange,
     PanelSimulation,
+    PanelSteadyState,
 )
 from sbmlsim.simulator.formula import (
     CompiledFormula,
@@ -72,6 +91,7 @@ if TYPE_CHECKING:
     from sbmlsim.plot.plotting import FigureSettings
     from sbmlsim.plot.resolve import ElementOrigin
     from sbmlsim.project import Project
+    from sbmlsim.simulation import Scan
     from sbmlsim.simulator.plan import Plan
     from sbmlsim.simulator.plans import CompiledScan
 
@@ -228,9 +248,10 @@ def live_figures(
             by its name: the simulation of a task runs on the variant whose
             file is the source of the model of the task, else the one variant
             of its file name (a rebuild of the package writes the files of the
-            package elsewhere), unless the experiment names the variant
-            (`SimulationExperiment.variant_of`); without, every simulation
-            runs on the default variant.
+            package elsewhere), and a variant the experiment names
+            (`SimulationExperiment.variant_of`) must be that file; without,
+            every simulation runs on the default variant, or the variant the
+            experiment names.
         figure_settings: the settings of the figures of the run, see
             `SimulationExperiment.run`, so the spec is the one of the static
             figure of that run.
@@ -243,7 +264,8 @@ def live_figures(
         ContractError: naming the figure, the element and why, for an element
             of task data which cannot be derived, see the module; for a key
             which is no figure of the experiment and for a model which is no
-            variant of `variants`; naming the figure, the element and the knob,
+            variant of `variants` or not the file of the variant the
+            experiment names; naming the figure, the element and the knob,
             for a knob which does not reproduce the experiment at its default,
             see `_Derivation.check_knobs`.
     """
@@ -406,6 +428,26 @@ def _unbound(spec: dict[str, Any], bindings: Sequence[LiveBinding]) -> dict[str,
     return unbound
 
 
+@dataclass(frozen=True)
+class _Located:
+    """The point of the scan of a task a line of a curve draws, see `_Derivation._locate`.
+
+    Attributes:
+        task: the key of the task.
+        scan: the scan of the task.
+        position: the position of the point along every dimension of the scan,
+            0 along the dimension the line spans.
+        spanned: the index of the dimension of values the line spans, one
+            point per simulation, `None` for a line over the rows of one
+            simulation.
+    """
+
+    task: str
+    scan: Scan
+    position: tuple[int, ...]
+    spanned: int | None
+
+
 class _Derivation:
     """The simulations of the elements of the figures of one experiment.
 
@@ -493,6 +535,16 @@ class _Derivation:
                 f"{where} draws errors of task data, which a live figure does not "
                 f"draw: a page fills the x and the y of an element and no error bar."
             )
+        read = _task_ids(x) | _task_ids(y)
+        located = (
+            self._locate(where, next(iter(read)), source, origin)
+            if len(read) == 1
+            else None
+        )
+        if located is not None and located.spanned is not None:
+            return self._points(
+                where, located, located.spanned, source, origin, simulations
+            )
         x_formula, x_tasks, x_reads = self._formula(where, x)
         y_formula, y_tasks, y_reads = self._formula(where, y)
         if y_formula == _TIME:
@@ -507,20 +559,16 @@ class _Derivation:
                 f"simulates the x and the y of one task."
             )
         task = next(iter(tasks))
+        if located is None:
+            located = self._locate(where, task, source, origin)
         over_time = x_formula == _TIME
-        key, simulation = self._simulation(
-            where, task, source, origin, origin.x_unit if over_time else None
+        key = self._add_simulation(
+            where,
+            located,
+            located.position,
+            origin.x_unit if over_time else None,
+            simulations,
         )
-        if key in simulations and simulations[key] != simulation:
-            # the point drawn on an axis of another unit of the time
-            key = f"{key}@{simulation.x_unit}"
-        known = simulations.setdefault(key, simulation)
-        self._tasks[key] = task
-        if known != simulation:
-            raise ContractError(
-                f"{where} draws the simulation '{key}' otherwise than another "
-                f"element of the figure, e.g. in another unit of the time."
-            )
         reads = list(dict.fromkeys([*x_reads, *y_reads]))
         plain = over_time and y_reads == [y_formula]
         binding = LiveBinding(
@@ -689,19 +737,21 @@ class _Derivation:
                     f"a formula on numbers."
                 )
 
-    def _simulation(
-        self,
-        where: str,
-        task: str,
-        curve: Any,
-        origin: ElementOrigin,
-        x_unit: str | None,
-    ) -> tuple[str, PanelSimulation]:
-        """Get the key and the simulation of the point of a task a line draws.
+    def _locate(
+        self, where: str, task: str, curve: Any, origin: ElementOrigin
+    ) -> _Located:
+        """Get the point of the scan of a task a line draws, or the dimension it spans.
+
+        The position along a dimension is the point of the line of a curve
+        over it (`over`), the label `Data(sel=...)` of the y selects or the one
+        label of a dimension of one; a dimension of values of more labels,
+        which none of them names, is the dimension the line spans, one point
+        per simulation (see `_points`).
 
         Raises:
-            ContractError: naming the element, for a point which cannot be
-                derived, see the module.
+            ContractError: naming the element, for a point of a dimension of
+                models, a line which spans a dimension of simulations or more
+                than one dimension, and a label the dimension has not.
         """
         from sbmlsim.simulation import Scan
         from sbmlsim.simulation.scan import DimensionKind
@@ -709,7 +759,8 @@ class _Derivation:
         experiment = self.experiment
         scan = Scan.of(experiment._simulations[experiment._tasks[task].simulation_id])
         position: list[int] = []
-        for dimension in scan.dimensions:
+        spanned: list[int] = []
+        for i, dimension in enumerate(scan.dimensions):
             if dimension.kind is DimensionKind.MODELS:
                 raise ContractError(
                     f"{where} draws a point of the dimension of models "
@@ -723,10 +774,15 @@ class _Derivation:
             elif len(names) == 1:
                 label = names[0]
             else:
-                raise ContractError(
-                    f"{where} draws every point of the dimension '{dimension.id}' "
-                    f"in one line."
-                )
+                if dimension.kind is not DimensionKind.VALUES:
+                    raise ContractError(
+                        f"{where} draws every point of the dimension "
+                        f"'{dimension.id}' in one line; a curve of one point per "
+                        f"simulation spans a dimension of values."
+                    )
+                spanned.append(i)
+                position.append(0)
+                continue
             matches = [k for k, name in enumerate(names) if _same_label(name, label)]
             if not matches:
                 raise ContractError(
@@ -734,10 +790,351 @@ class _Derivation:
                     f"'{dimension.id}', which it has not."
                 )
             position.append(matches[0])
-        plan = self._plan(where, task, scan, position)
-        simulation = self._panel_simulation(where, task, plan, x_unit)
+        if len(spanned) > 1:
+            ids = [scan.dimensions[i].id for i in spanned]
+            raise ContractError(
+                f"{where} draws every point of the dimensions {ids} in one line; a "
+                f"curve of one point per simulation spans one dimension."
+            )
+        return _Located(task, scan, tuple(position), spanned[0] if spanned else None)
+
+    def _add_simulation(
+        self,
+        where: str,
+        located: _Located,
+        position: Sequence[int],
+        x_unit: str | None,
+        simulations: dict[str, PanelSimulation],
+    ) -> str:
+        """Add the simulation of a point of the scan of a task to those of a figure.
+
+        Args:
+            where: the element, which a problem names.
+            located: the task and its scan.
+            position: the position of the point along every dimension.
+            x_unit: the unit the simulation delivers its time in.
+            simulations: the simulations of the figure by their key.
+
+        Returns:
+            The key of the simulation, `<task>[<flat index>]` of a point of a
+            scan, with `@<x_unit>` for a point another element draws in
+            another unit of the time.
+
+        Raises:
+            ContractError: naming the element, for a point which cannot be
+                derived, see the module.
+        """
+        key, simulation = self._simulation(where, located, position, x_unit)
+        if key in simulations and simulations[key] != simulation:
+            # the point drawn on an axis of another unit of the time
+            key = f"{key}@{simulation.x_unit}"
+        known = simulations.setdefault(key, simulation)
+        self._tasks[key] = located.task
+        if known != simulation:
+            raise ContractError(
+                f"{where} draws the simulation '{key}' otherwise than another "
+                f"element of the figure, e.g. in another unit of the time."
+            )
+        return key
+
+    def _simulation(
+        self,
+        where: str,
+        located: _Located,
+        position: Sequence[int],
+        x_unit: str | None,
+    ) -> tuple[str, PanelSimulation]:
+        """Get the key and the simulation of a point of the scan of a task.
+
+        Raises:
+            ContractError: naming the element, for a point which cannot be
+                derived, see the module.
+        """
+        scan = located.scan
+        plan = self._plan(where, located.task, scan, list(position))
+        simulation = self._panel_simulation(where, located.task, plan, x_unit)
         flat = int(np.ravel_multi_index(position, scan.shape)) if position else 0
+        task = located.task
         return (task if scan.size == 1 else f"{task}[{flat}]"), simulation
+
+    def _points(
+        self,
+        where: str,
+        located: _Located,
+        spanned: int,
+        curve: Any,
+        origin: ElementOrigin,
+        simulations: dict[str, PanelSimulation],
+    ) -> LiveBinding:
+        """Get the binding of a curve of one point per simulation of a dimension.
+
+        The line of the curve spans the dimension of values `D` of the scan of
+        its task: its point `k` is the simulation of the label `k` of `D`, the
+        other dimensions resolved as for a line over the time, each delivering
+        its time in the time unit of the model. Its x is a coordinate
+        `D.<target>` (the formula `<target>`, the value the simulation sets),
+        a selection or a function of the selections, its y a selection or a
+        `Formula` observable all of whose reductions are `at(e, t)` of one
+        number `t` (the formula with every `at(e, t)` replaced by `(e)`), and
+        every point is read at the row of `t`, which must be a row of every
+        simulation (`_rows`).
+
+        Raises:
+            ContractError: naming the element, for an x of the time, a curve
+                which reads no time or two, a time which is no row of a
+                simulation, the problems of `_point_formula` and a formula
+                whose values are not the ones of the figure (`_check_points`).
+        """
+        dimension = located.scan.dimensions[spanned]
+        x_formula, x_reads, x_times = self._point_formula(where, curve.x, dimension)
+        if x_formula == _TIME:
+            raise ContractError(
+                f"{where} draws every point of the dimension '{dimension.id}' in "
+                f"one line over the time; a curve of one point per simulation has "
+                f"an x of the selections or of a coordinate of the dimension."
+            )
+        y_formula, y_reads, y_times = self._point_formula(where, curve.y, dimension)
+        if y_formula == _TIME:
+            raise ContractError(
+                f"{where} draws the time as its y; a live figure draws a formula "
+                f"of the selections of a simulation over its time or a formula."
+            )
+        times = sorted({*x_times, *y_times})
+        if not times:
+            raise ContractError(
+                f"{where} draws one point per simulation of the dimension "
+                f"'{dimension.id}' and reads them at no time; a curve of points "
+                f"reads every point at one time, an observable `at(e, t)`."
+            )
+        if len(times) > 1:
+            raise ContractError(
+                f"{where} reads its points at the times {times}; a curve of points "
+                f"reads every point at one time."
+            )
+        at = times[0]
+        keys: list[str] = []
+        for k in range(len(dimension.labels)):
+            position = list(located.position)
+            position[spanned] = k
+            key = self._add_simulation(where, located, position, None, simulations)
+            rows = _rows(simulations[key])
+            if at not in rows:
+                raise ContractError(
+                    f"{where} reads its points at {at!r}, which is no row of the "
+                    f"simulation '{key}': its rows of exact times are "
+                    f"{sorted(rows)} (its end, its changes after the start and its "
+                    f"output times, with its shift); a page reads the rows of a run "
+                    f"and does not interpolate."
+                )
+            keys.append(key)
+        reads = list(dict.fromkeys([*x_reads, *y_reads]))
+        plain = x_reads == [x_formula] and y_reads == [y_formula]
+        binding = LiveBinding(
+            element=origin.id,
+            points=tuple(keys),
+            at=at,
+            x=x_formula,
+            y=y_formula,
+            unit=origin.y_unit,
+            x_unit=origin.x_unit,
+            reads=() if plain else tuple(reads),
+        )
+        self._check_points(where, located, spanned, binding, curve)
+        return binding
+
+    def _point_formula(
+        self, where: str, data: Any, dimension: Any
+    ) -> tuple[str, list[str], set[float]]:
+        """Get the formula of an axis of a curve of points, see `_points`.
+
+        Returns:
+            The formula, the selections it reads and the times of its
+            reductions `at`, empty for none.
+
+        Raises:
+            ContractError: naming the element, for a coordinate which is no
+                target of the dimension the points span, the problems of
+                `_observable` and of `_formula`.
+        """
+        experiment = self.experiment
+        if isinstance(data, str):
+            data = experiment._data[data]
+        if not data.is_task() or data.selection == _TIME:
+            formula, _, reads = self._formula(where, data)
+            return formula, reads, set()
+        kind = experiment._index_kind(data)
+        if kind == "coordinate":
+            head, _, target = str(data.selection).partition(".")
+            if head != dimension.id or target not in dimension.values:
+                raise ContractError(
+                    f"{where} draws the coordinate '{data.selection}', which is no "
+                    f"target the dimension '{dimension.id}' its points span sets; "
+                    f"a curve of points draws the value a target of that "
+                    f"dimension has in every simulation, `{dimension.id}.<target>`."
+                )
+            return target, [target], set()
+        if kind == "observable":
+            return self._observable(where, str(data.selection))
+        formula, _, reads = self._formula(where, data)
+        return formula, reads, set()
+
+    def _observable(self, where: str, name: str) -> tuple[str, list[str], set[float]]:
+        """Get the formula of an observable read at a row of every point.
+
+        A `Formula` observable all of whose reductions are `at(e, t)` of a
+        number `t` is its formula with every reduction replaced by `(e)`, the
+        value of `e` at the row of `t`.
+
+        Returns:
+            The formula, the selections it reads and the times `t`.
+
+        Raises:
+            ContractError: naming the element, for an observable which is no
+                `Formula` (a parameter of a `PK` observable), reads other
+                observables, has a reduction other than `at`, an `at` inside a
+                reduction or an `at` of a time which is no finite number.
+        """
+        from sbmlsim.simulation import Formula
+        from sbmlsim.simulator.formula import reduce_formula
+
+        experiment = self.experiment
+        observable = experiment._observables.get(name)
+        if not isinstance(observable, Formula):
+            kind = (
+                "a parameter of a PK observable"
+                if observable is None
+                else f"a {type(observable).__name__} observable"
+            )
+            raise ContractError(
+                f"{where} draws '{name}', {kind}; a curve of points draws a Formula "
+                f"observable whose reductions are values at a time, `at(e, t)`."
+            )
+        what = f"the observable '{name}' = '{observable.formula}'"
+        reduced = reduce_formula(observable.formula)
+        others = sorted(set(reduced.symbols) & set(experiment._observables))
+        if others:
+            raise ContractError(
+                f"{where} draws {what}, which reads the observables {others}; a "
+                f"curve of points draws an observable of the selections."
+            )
+        texts: dict[str, str] = {}
+        times: set[float] = set()
+        for reduction in reduced.reductions:
+            if reduction.function != "at":
+                raise ContractError(
+                    f"{where} draws {what} of the reduction '{reduction.function}'; "
+                    f"a curve of points reads the value of a row of every point, "
+                    f"`at(e, t)`."
+                )
+            value, time = (one.strip() for one in reduction.arguments)
+            inner = reduced.placeholders & set(compile_formula(value).symbols)
+            try:
+                number = float(time)
+            except ValueError:
+                number = math.nan
+            if inner or not math.isfinite(number):
+                raise ContractError(
+                    f"{where} draws {what}, which reads `at({value}, {time})`; a "
+                    f"curve of points reads a value of the selections at a time "
+                    f"which is a number."
+                )
+            texts[reduction.symbol] = f"({value})"
+            times.add(number)
+        formula = reduced.outer
+        if texts:
+            names = "|".join(re.escape(one) for one in sorted(texts, key=len)[::-1])
+            formula = re.sub(
+                rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])",
+                lambda match: texts[match.group(0)],
+                formula,
+            )
+        return formula, list(compile_formula(formula).symbols), times
+
+    def _check_points(
+        self,
+        where: str,
+        located: _Located,
+        spanned: int,
+        binding: LiveBinding,
+        curve: Any,
+    ) -> None:
+        """Check that the formulas of a binding of points compute the static curve.
+
+        The scan of the task runs again with the selections the binding reads
+        (the curves of the engine core do not change with the selections), and
+        the formulas the binding serves, compiled as the service compiles them
+        (`binding_formula`), are evaluated on the row of its time of every
+        point, the last one of that time, as the service reads it, times their
+        factor into the unit of their axis, and compared with the x and the y
+        of the static figure along the dimension of the points, to the bit.
+
+        Raises:
+            ContractError: naming the element, for an experiment without a
+                simulator, a point without the row of the time and a formula
+                whose values are not the values of the figure.
+        """
+        from sbmlsim.data import to_quantity
+        from sbmlsim.result.scan import point_timecourse
+
+        experiment = self.experiment
+        simulator = experiment.simulator
+        if simulator is None:
+            raise ContractError(
+                f"{where}: the experiment has no simulator; a live figure is "
+                f"derived from an experiment which ran."
+            )
+        model = self._model(binding.points[0])
+        reads = binding.selections
+        # the selections of the experiment's model are given back after the run
+        selections, given = list(model.selections or ()), model.selections_given
+        try:
+            model.set_selections([_TIME, *reads])
+            result = simulator.run(model, located.scan, progress=False)
+        except ValueError as err:
+            raise ContractError(f"{where}: {err}") from err
+        finally:
+            model.set_selections(selections if given else None)
+        dims = [dimension.id for dimension in located.scan.dimensions]
+        columns: dict[str, list[float]] = {one: [] for one in reads}
+        for k in range(len(located.scan.dimensions[spanned].labels)):
+            position = list(located.position)
+            position[spanned] = k
+            point = dict(zip(dims, position, strict=True))
+            for symbol in reads:
+                times, values = point_timecourse(result, symbol, **point)
+                rows = np.flatnonzero(times == binding.at)
+                if not len(rows):
+                    raise ContractError(
+                        f"{where} reads its points at {binding.at!r}, which is no "
+                        f"row of the run of the point {point}."
+                    )
+                columns[symbol].append(float(values[rows[-1]]))
+        arrays = {
+            one: np.asarray(values, dtype=float) for one, values in columns.items()
+        }
+        for formula, data, unit in (
+            (binding.x, curve.x, binding.x_unit),
+            (binding.y, curve.y, binding.unit),
+        ):
+            try:
+                resolved = binding_formula(model, formula, (), unit)
+            except ValueError as err:
+                raise ContractError(f"{where}: {err}") from err
+            served = evaluate_binding(resolved, arrays, {}, len(binding.points))
+            quantity = to_quantity(
+                data.get_data(experiment=experiment), experiment.ureg
+            )
+            if unit is not None:
+                quantity = quantity.to(unit)
+            expected = np.asarray(quantity.magnitude, dtype=float).ravel()
+            if served.shape != expected.shape or not np.array_equal(
+                served, expected, equal_nan=True
+            ):
+                raise ContractError(
+                    f"{where} draws '{formula}' at {binding.at!r}, whose values on "
+                    f"the rows of the points are not the values of the figure; a "
+                    f"curve of points reads the rows of the runs of its points."
+                )
 
     def _plan(self, where: str, task: str, scan: Any, position: list[int]) -> Plan:
         """Get the plan of a point of the scan of a task, in the units of its model.
@@ -782,19 +1179,23 @@ class _Derivation:
         """Get the simulation of a panel of a plan, see the module.
 
         Raises:
-            ContractError: naming the element, for a plan of a steady state, of
-                a formula before its initialization or of a time which a panel
+            ContractError: naming the element, for a plan of a steady state
+                with a pre-initialization of its own or after the end, of a
+                formula before its initialization or of a time which a panel
                 does not run.
         """
-        if plan.steady_state is not None or plan.steady_state_output is not None:
+        if plan.steady_state_output is not None:
             raise ContractError(
-                f"{where} draws a simulation with a steady state, which a live "
-                f"figure does not run."
+                f"{where} draws a simulation with a steady state after its end, "
+                f"which a live figure does not run."
             )
-        if plan.time_shift != 0.0:
+        steady = plan.steady_state
+        if steady is not None and steady.preinit:
+            targets = sorted({assignment.target for assignment in steady.preinit})
             raise ContractError(
-                f"{where} draws a simulation whose times are shifted by "
-                f"{plan.time_shift}, which a live figure does not run."
+                f"{where} draws a simulation whose steady state has a "
+                f"pre-initialization of its own, of {targets}; a live figure "
+                f"equilibrates in the pre-initialization of its simulation."
             )
         formulas = [
             assignment.target for assignment in plan.preinit if assignment.value is None
@@ -847,6 +1248,16 @@ class _Derivation:
                     for event in plan.events
                     for assignment in event.assignments
                 ),
+                steady_state=(
+                    None
+                    if steady is None
+                    else PanelSteadyState(
+                        absolute_tolerance=steady.absolute_tolerance,
+                        relative_tolerance=steady.relative_tolerance,
+                        max_time=steady.max_time,
+                    )
+                ),
+                time_shift=plan.time_shift,
             )
         except ValueError as err:
             raise ContractError(f"{where}: {err}") from err
@@ -888,7 +1299,9 @@ class _Derivation:
         from sbmlsim.serve.runner import knob_factor
 
         experiment = self.experiment
-        element_of = {binding.simulation: binding.element for binding in bindings}
+        element_of = {
+            key: binding.element for binding in bindings for key in binding.simulations
+        }
         ids = {knob.id for knob in knobs}
         # a formula of the experiment reads the entities of the model, and a
         # page and the service read a knob of its id in its place
@@ -967,36 +1380,78 @@ class _Derivation:
     def _variant(self, where: str, task: str) -> str | None:
         """Get the variant the simulation of a task runs on, `None` for the default.
 
+        The variant is the one whose file is the source of the model of the
+        task, else the one variant of its file name (a rebuild of the package
+        writes the files of the package elsewhere). A variant the experiment
+        names (`SimulationExperiment.variant_of`) must be that file.
+
         Raises:
             ContractError: naming the element, for a model which is no variant
-                of the variants of the derivation.
+                of the variants of the derivation; naming the element, the
+                model file and the variant, for a variant the experiment names
+                whose file is not the one of the model.
         """
         experiment = self.experiment
         chosen = experiment.variant_of(experiment._tasks[task].simulation_id)
-        if chosen is not None:
-            return str(chosen)
         if self.variants is None:
-            return None
+            return None if chosen is None else str(chosen)
         model = experiment._models[experiment._tasks[task].model_id]
         path = getattr(getattr(model, "source", None), "path", None)
+        files: list[str] = []
         if path is not None:
             resolved = Path(path).resolve()
-            for name, variant_path in self.variants.items():
-                if Path(variant_path).resolve() == resolved:
-                    return name
-            # the variants of a rebuild of the package are the files of the
-            # factory written elsewhere, of the names of the package's files
-            named = [
+            files = [
                 name
                 for name, variant_path in self.variants.items()
-                if Path(variant_path).name == resolved.name
+                if Path(variant_path).resolve() == resolved
             ]
-            if len(named) == 1:
-                return named[0]
+            if not files:
+                # the variants of a rebuild of the package are the files of the
+                # factory written elsewhere, of the names of the package's files
+                named = [
+                    name
+                    for name, variant_path in self.variants.items()
+                    if Path(variant_path).name == resolved.name
+                ]
+                files = named if len(named) == 1 else []
+        if chosen is not None:
+            chosen = str(chosen)
+            if chosen not in files:
+                raise ContractError(
+                    f"{where} draws the model '{path}', which is not the file of "
+                    f"the variant '{chosen}' the experiment names "
+                    f"('{self.variants.get(chosen)}'); a simulation runs on the "
+                    f"variant whose file is the model of its task."
+                )
+            return chosen
+        if files:
+            return files[0]
         raise ContractError(
             f"{where} draws the model '{path}', which is no variant of the model: "
             f"{sorted(self.variants)}."
         )
+
+
+def _task_ids(data: Any) -> set[str]:
+    """Get the tasks data reads, also through the variables of a function."""
+    if data.is_task():
+        return {str(data.task_id)}
+    return {task for one in data.variables.values() for task in _task_ids(one)}
+
+
+def _rows(simulation: PanelSimulation) -> set[float]:
+    """Get the times of the rows of a run which are exact, with the shift.
+
+    They are the end of a simulation which outputs the steps of the integrator
+    or a grid, the times of a simulation of output times, and the time of
+    every change after the start, in the time unit of the model, each plus the
+    shift, as the service and a page compute the time of a row.
+    """
+    rows = set(simulation.times) if simulation.output == "times" else {simulation.end}
+    rows.update(
+        change.time for change in simulation.changes if change.time > simulation.start
+    )
+    return {row + simulation.time_shift for row in rows}
 
 
 def _reads_task(data: Any) -> bool:

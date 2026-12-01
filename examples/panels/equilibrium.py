@@ -21,7 +21,10 @@ by -120 min, so the dose is at 0, and `sim_renal` is the scan of that simulation
 without its shift over the renal function, whose observable `U_end` is the
 amount excreted at the end. The panel `equilibrium` runs the simulation of
 `sim_shifted` (`PanelSimulation.steady_state`, `PanelSimulation.time_shift`), so
-the knob of the renal function equilibrates the marker again.
+the knob of the renal function equilibrates the marker again. Its figures are
+live figures (`FIGURES`), which the service derives from a run of the
+experiment, the figure `renal` a curve of one point per simulation of the scan
+(`sbmlsim.panel.LiveBinding.points`).
 """
 
 import atexit
@@ -36,6 +39,7 @@ from sbmlsim.model import AbstractModel
 from sbmlsim.panel import (
     App,
     AppPage,
+    ExperimentFigure,
     Knob,
     Panel,
     PanelChange,
@@ -255,6 +259,27 @@ EQUILIBRIUM_PANEL: Final = Panel(
     simulation=SHIFTED,
 )
 
+#: the live figures of the experiment by their id, its figures: the timecourses
+#: and the parametric curve with the knob of the renal function, which
+#: equilibrates the marker again, and the curve of the amount excreted at the
+#: end over the scan of the renal function, one point per simulation, which
+#: has no knob of the renal function, since its points set it
+FIGURES: Final = {
+    key: ExperimentFigure(
+        id=key,
+        title=title,
+        experiment="Equilibrium",
+        figure=key,
+        knobs=() if key == "renal" else (F_RENAL,),
+    )
+    for key, title in (
+        ("timecourse", "Drug, marker and urine"),
+        ("timecourse_hours", "Drug, marker and urine in hours"),
+        ("parametric", "Marker over drug"),
+        ("renal", "Excretion over the renal function"),
+    )
+}
+
 #: the project of the toy
 PROJECT: Final = Project(
     name="equilibrium",
@@ -263,10 +288,12 @@ PROJECT: Final = Project(
     variants={"toy": MODEL_PATH},
     experiments=[Equilibrium],
     panels={EQUILIBRIUM_PANEL.id: EQUILIBRIUM_PANEL},
+    live_figures=FIGURES,
     app=App(
         title="Drug and marker in steady state",
         pages=(
             AppPage(id="equilibrium", title="Equilibrium", panels=("equilibrium",)),
+            AppPage(id="figures", title="Figures", panels=tuple(FIGURES)),
         ),
     ),
 )

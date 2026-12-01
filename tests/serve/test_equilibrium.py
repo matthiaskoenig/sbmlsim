@@ -10,7 +10,8 @@ equilibrated `Simulation` the experiment declares, to the bit.
 """
 
 from collections.abc import Iterator
-from typing import Any
+from pathlib import Path
+from typing import Any, override
 
 import numpy as np
 import pytest
@@ -23,32 +24,38 @@ import sbmlsim.live
 from examples.panels.equilibrium import (
     END,
     EQUILIBRIUM_PANEL,
+    F_RENAL,
+    FIGURES,
     K_EL,
     K_SYN,
+    MODEL_PATH,
     PROJECT,
     RENAL,
     SHIFTED,
     STEADY_STATE,
     TIME_SHIFT,
+    Equilibrium,
     dose,
 )
+from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.live import live_figures
+from sbmlsim.model import AbstractModel
 from sbmlsim.panel import (
-    ExperimentFigure,
-    LiveBinding,
+    ContractError,
     LiveFigure,
     Panel,
-    PanelChange,
     PanelSimulation,
+    PanelSteadyState,
+    live_from_payload,
 )
 from sbmlsim.result import ScanResult
 from sbmlsim.serve.app import create_app
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner
-from sbmlsim.simulation import Dimension, Formula, Scan, Simulation
+from sbmlsim.simulation import Formula, Observable, Scan, Simulation, SteadyState
 
 #: the routes of the demo
 BASE = "/api/models/equilibrium"
 PANEL = f"{BASE}/panels/equilibrium"
-FIGURE = f"{BASE}/figures/renal_figure"
 #: the curves of the panel
 CURVES = ("[C]", "[X]")
 
@@ -117,8 +124,10 @@ def test_a_condition_without_a_steady_state_is_a_failed_point(
     assert response.status_code == 200
     served = response.json()
     assert served["status"]["failed"] == [0]
+    # the steps of a failed point are no rows: an empty x and an empty curve
+    assert served["x"] == []
     for curve in CURVES:
-        assert all(value is None for value in served["curves"][curve][0])
+        assert served["curves"][curve] == [[]]
 
 
 def test_the_shift_moves_the_x_and_not_the_changes(client: TestClient) -> None:
@@ -182,113 +191,258 @@ def test_x_max_is_checked_against_the_shifted_end() -> None:
 #: the keys of the simulations of the points of the scan of the renal function
 POINTS: tuple[str, ...] = tuple(f"task_renal[{k}]" for k in range(len(RENAL)))
 
-#: the live figure of the scan of the renal function, declared by hand: the
-#: amount excreted at the end over the renal function, one point per
-#: simulation, each equilibrated in its own condition
-RENAL_FIGURE: LiveFigure = LiveFigure(
-    id="renal_figure",
-    title="Excretion over the renal function",
-    spec={
-        "contract": "figure/1",
-        "plots": [{"elements": [{"id": "excreted", "kind": "curve"}]}],
-    },
-    bindings=(
-        LiveBinding(
-            element="excreted", points=POINTS, at=END, x="f_renal", y="U", unit="mmol"
-        ),
-    ),
-    simulations={
-        key: PanelSimulation(
-            end=END,
-            output="steps",
-            preinit={"f_renal": f_renal},
-            changes=(PanelChange(time=120.0, target="A_gut", formula="A_gut + 10"),),
-            steady_state=SHIFTED.steady_state,
-        )
-        for key, f_renal in zip(POINTS, RENAL, strict=True)
-    },
-)
+
+@pytest.fixture(scope="module")
+def experiment() -> SimulationExperiment:
+    """Get the experiment of the demo, run with its results kept."""
+    return _run(Equilibrium)
 
 
-@pytest.fixture
-def figure_client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    """Get a client of the demo which serves the live figure declared by hand."""
-    monkeypatch.setattr(
-        sbmlsim.live,
-        "derive_live_figures",
-        lambda *_: {RENAL_FIGURE.id: RENAL_FIGURE},
+def _run(experiment_class: type[SimulationExperiment]) -> SimulationExperiment:
+    """Run an experiment of the demo serially with the settings of its project."""
+    simulator = PROJECT.simulator.simulator(n_workers=1)
+    runner = PROJECT.experiment_runner(
+        [experiment_class], simulator=simulator, on_error="raise"
     )
-    project = PROJECT.replace(
-        live_figures={
-            RENAL_FIGURE.id: ExperimentFigure(
-                id=RENAL_FIGURE.id,
-                title=RENAL_FIGURE.title,
-                experiment="Equilibrium",
-                figure="renal",
+    experiment = runner.experiments[experiment_class.__name__]
+    experiment.run(
+        simulator,
+        output_path=None,
+        keep_results=True,
+        figure_settings=PROJECT.figure_settings,
+    )
+    return experiment
+
+
+def _derive(
+    experiment_class: type[SimulationExperiment], figure: str, **kwargs: Any
+) -> LiveFigure:
+    """Derive a live figure of an experiment of the demo, on the variants of its project."""
+    variants = {name: PROJECT.variant_path(name) for name in PROJECT.variants}
+    return live_figures(
+        _run(experiment_class),
+        figures=[figure],
+        variants=variants,
+        figure_settings=PROJECT.figure_settings,
+        **kwargs,
+    )[figure]
+
+
+def _static(
+    experiment: SimulationExperiment, figure: str
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Get the x and the y of every curve of a static figure in the units of its axes."""
+    from sbmlsim.data import to_quantity
+    from sbmlsim.plot.plotting import Curve
+    from sbmlsim.plot.resolve import figure_elements
+
+    _, origins = figure_elements(
+        experiment, experiment._figures[figure], settings=PROJECT.figure_settings
+    )
+    drawn: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for origin in origins:
+        curve = origin.source
+        if not isinstance(curve, Curve):
+            continue
+        axes = []
+        for data, unit in ((curve.x, origin.x_unit), (curve.y, origin.y_unit)):
+            quantity = to_quantity(
+                data.get_data(experiment=experiment), experiment.ureg
             )
-        }
-    )
-    with TestClient(
-        create_app(ModelRegistry.of_projects({"equilibrium": project}))
-    ) as client:
-        yield client
+            if unit is not None:
+                quantity = quantity.to(unit)
+            values = np.asarray(quantity.magnitude, dtype=float).ravel()
+            axes.append(values)
+        drawn[origin.id] = (axes[0], axes[1])
+    return drawn
 
 
-def test_a_curve_of_points_reads_the_row_of_its_time(
-    figure_client: TestClient,
+@pytest.mark.parametrize("figure", list(FIGURES))
+def test_a_live_figure_at_its_defaults_is_the_static_figure(
+    client: TestClient, experiment: SimulationExperiment, figure: str
 ) -> None:
-    """The amount excreted at the end is the observable `U_end` of the scan, to the bit."""
-    response = figure_client.post(f"{FIGURE}/simulate", json={})
+    """The service at the defaults draws the curves of the static figure, to the bit."""
+    response = client.post(f"{BASE}/figures/{figure}/simulate", json={})
     assert response.status_code == 200
     body = response.json()
     assert body["status"]["ok"]
-    element = body["elements"]["excreted"]
+    static = _static(experiment, figure)
+    assert sorted(body["elements"]) == sorted(static)
+    for element, (x, y) in static.items():
+        served = body["elements"][element]
+        assert np.array_equal(np.asarray(served["x"], dtype=float), x)
+        assert np.array_equal(np.asarray(served["y"], dtype=float), y)
+
+
+def test_a_curve_of_points_is_bound_to_the_simulation_of_every_point(
+    client: TestClient,
+) -> None:
+    """The curve of the renal function reads the end of the run of every point."""
+    figure = live_from_payload(client.get(f"{BASE}/figures/renal").json())
+    (binding,) = figure.bindings
+    assert binding.simulation is None
+    assert binding.points == POINTS
+    assert binding.at == END
+    assert (binding.x, binding.y, binding.unit) == ("f_renal", "(U)", "millimole")
+    for key, f_renal in zip(POINTS, RENAL, strict=True):
+        simulation = figure.simulations[key]
+        assert simulation.x_unit is None
+        assert simulation.preinit["f_renal"] == f_renal
+        assert simulation.steady_state == SHIFTED.steady_state
+        assert simulation.time_shift == 0.0
+    element = client.post(f"{BASE}/figures/renal/simulate", json={}).json()["elements"][
+        binding.element
+    ]
     assert element["simulation"] is None
     assert element["points"] == list(POINTS)
     assert element["x"] == list(RENAL)
     assert element["unit"] == "mmol"
-    simulator = PROJECT.simulator.simulator(n_workers=1)
-    model = simulator.load(PROJECT.variant_path("toy"))
-    scan = Scan(
-        Simulation(start=0.0, end=END, changes=[dose()], presimulation=STEADY_STATE),
-        [Dimension("dim_renal", values={"f_renal": list(RENAL)})],
+
+
+def test_a_knob_of_the_condition_of_a_figure_equilibrates_again(
+    client: TestClient,
+) -> None:
+    """The knob of the renal function of a figure starts the marker elsewhere."""
+    figure = f"{BASE}/figures/timecourse/simulate"
+    half = client.post(figure, json={"values": {"f_renal": 0.5}}).json()
+    marker = next(
+        element for element in half["elements"].values() if element["y"][0] > 1.0
     )
-    result = simulator.run(
-        model,
-        scan,
-        observables=[Formula("U_end", f"at(U, {END:g})", unit="mmol")],
-        progress=False,
+    assert marker["y"][0] == pytest.approx(2 * K_SYN / K_EL, rel=1e-10)
+
+
+def test_a_steady_state_is_derived_with_its_criterion() -> None:
+    """The simulation of `sim_shifted` starts from the steady state the experiment declares."""
+    figure = _derive(Equilibrium, "timecourse")
+    simulation = figure.simulations["task_shifted"]
+    assert simulation.steady_state == PanelSteadyState(
+        absolute_tolerance=1e-12, relative_tolerance=1e-10, max_time=1e8
     )
-    expected = np.asarray(result.ds["U_end"].values, dtype=float)
-    assert len(element["y"]) == len(RENAL)
-    assert np.array_equal(np.asarray(element["y"], dtype=float), expected)
+    assert simulation.time_shift == -120
+
+
+class _OwnPreinit(Equilibrium):
+    """`Equilibrium` whose steady state has a pre-initialization of its own."""
+
+    @override
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        steady = SteadyState(preinit_changes={"f_renal": 2.0})
+        return {
+            **super().simulations(),
+            "sim_shifted": Simulation(
+                end=END, changes=[dose()], presimulation=steady, time_shift=TIME_SHIFT
+            ),
+        }
+
+
+def test_a_steady_state_with_a_preinit_of_its_own_is_refused() -> None:
+    with pytest.raises(ContractError, match=r"pre-initialization of its own.*f_renal"):
+        _derive(_OwnPreinit, "timecourse")
+
+
+class _AfterTheEnd(Equilibrium):
+    """`Equilibrium` whose shifted simulation outputs the steady state after its end."""
+
+    @override
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            **super().simulations(),
+            "sim_shifted": Simulation(
+                end=END, changes=[dose()], times=[0.0, 60.0, END, float("inf")]
+            ),
+        }
+
+
+def test_a_steady_state_after_the_end_is_refused() -> None:
+    with pytest.raises(ContractError, match=r"steady state after its end"):
+        _derive(_AfterTheEnd, "timecourse")
+
+
+class _NoRow(Equilibrium):
+    """`Equilibrium` whose observable reads a time which is no row of a point."""
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        return {"U_end": Formula("U_end", "at(U, 700)", unit="mmol")}
+
+
+def test_a_reduction_which_is_no_row_is_refused() -> None:
+    with pytest.raises(ContractError, match=r"at 700.*no row"):
+        _derive(_NoRow, "renal")
+
+
+class _Maximum(Equilibrium):
+    """`Equilibrium` whose observable is the largest amount and no value at a time."""
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        return {"U_end": Formula("U_end", "max(U)", unit="mmol")}
+
+
+def test_a_reduction_other_than_at_is_refused() -> None:
+    with pytest.raises(ContractError, match=r"'max'"):
+        _derive(_Maximum, "renal")
+
+
+class _OtherFile(Equilibrium):
+    """`Equilibrium` of a copy of the model in another file, which names the variant `toy`."""
+
+    #: the file of the copy, set by the test
+    path: Path
+
+    @override
+    def models(self) -> dict[str, AbstractModel | Path]:
+        return {"toy": AbstractModel(source=self.path)}
+
+    @override
+    def variant_of(self, simulation: str) -> str | None:
+        return "toy"
+
+
+def test_a_variant_named_by_the_experiment_is_the_file_of_its_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "other.xml"
+    path.write_text(MODEL_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.setattr(_OtherFile, "path", path, raising=False)
+    with pytest.raises(ContractError, match=r"other\.xml.*variant 'toy'"):
+        _derive(_OtherFile, "timecourse")
+
+
+def test_a_knob_of_a_scanned_target_is_refused() -> None:
+    """The points of the scan set the renal function to different values."""
+    with pytest.raises(ContractError, match=r"knob 'f_renal'.*different values"):
+        _derive(Equilibrium, "renal", knobs=(F_RENAL,))
+
+
+def _moved(figure: LiveFigure, at: float) -> LiveFigure:
+    """Get a live figure whose curve of points is read at another time."""
+    (binding,) = figure.bindings
+    return figure.model_copy(
+        update={"bindings": (binding.model_copy(update={"at": at}),)}
+    )
 
 
 def test_a_point_without_the_row_of_its_time_is_null(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A point whose run has no row of the time of the binding is `null`."""
-    binding = RENAL_FIGURE.bindings[0].model_copy(update={"at": 719.5})
-    figure = RENAL_FIGURE.model_copy(update={"bindings": (binding,)})
-    monkeypatch.setattr(
-        sbmlsim.live, "derive_live_figures", lambda *_: {figure.id: figure}
-    )
-    project = PROJECT.replace(
-        live_figures={
-            figure.id: ExperimentFigure(
-                id=figure.id,
-                title=figure.title,
-                experiment="Equilibrium",
-                figure="renal",
-            )
+    derive = sbmlsim.live.derive_live_figures
+
+    def moved(*args: Any, **kwargs: Any) -> dict[str, LiveFigure]:
+        derived = derive(*args, **kwargs)
+        return {
+            key: _moved(one, 719.5) if key == "renal" else one
+            for key, one in derived.items()
         }
-    )
+
+    monkeypatch.setattr(sbmlsim.live, "derive_live_figures", moved)
     with TestClient(
-        create_app(ModelRegistry.of_projects({"equilibrium": project}))
+        create_app(ModelRegistry.of_projects({"equilibrium": PROJECT}))
     ) as client:
-        element = client.post(f"{FIGURE}/simulate", json={}).json()["elements"][
-            "excreted"
-        ]
+        element = client.post(f"{BASE}/figures/renal/simulate", json={}).json()[
+            "elements"
+        ]["e0"]
     assert element["x"] == [None] * len(RENAL)
     assert element["y"] == [None] * len(RENAL)
 
@@ -349,3 +503,16 @@ def test_a_shifted_grid_is_the_grid_of_the_shifted_time() -> None:
             np.asarray(result.ds[curve].values, dtype=float),
         )
     assert served.curves["[X]"][0][0] == pytest.approx(K_SYN / K_EL, rel=1e-10)
+
+
+class _TwoTimes(Equilibrium):
+    """`Equilibrium` whose observable reads the amount at two times."""
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        return {"U_end": Formula("U_end", "at(U, 720) - at(U, 120)", unit="mmol")}
+
+
+def test_a_curve_of_points_at_two_times_is_refused() -> None:
+    with pytest.raises(ContractError, match=r"at the times \[120\.0, 720\.0\]"):
+        _derive(_TwoTimes, "renal")
