@@ -58,7 +58,9 @@ the times sbmlsim simulates, the grid with the times of the changes after the
 start for `grid`, its `times` for `times` and the steps of the integrator for
 `steps`, a time of a change after the start as two rows, the state before the
 change and the state after it, which the `x` of the run lists twice (`x` is
-`null` for the steps of the integrator, whose times the integration decides).
+`null` for the steps of the integrator, whose times the integration decides,
+and which a reader multiplies by the `x_factor` of the run, the factor from
+the time unit of the model to the unit of the x).
 A live figure carries no curve of a run: the `x` and the `y` of its bound
 elements are empty, which a page fills from its runs.
 
@@ -520,6 +522,11 @@ def _run(
             time_unit(model) or "dimensionless",
         ),
     )
+    # the factor from the time of the model to the unit of the x, which a reader of the steps of
+    # the integrator, whose times the integration decides, multiplies their times with
+    (x_factor,), _ = delivered_times(
+        model, panel, model.Q([1.0], time_unit(model) or "dimensionless")
+    )
     # the checks of the units and the limits of the panel a run makes
     runner.units(entry, panel, query)
     units: dict[str, str | None] = {X: x_unit}
@@ -552,6 +559,7 @@ def _run(
         "end": float(panel.simulation.end),
         "points": panel.simulation.points,
         "x": None if rows is None else list(x),
+        "x_factor": x_factor,
         "units": units,
         "curves": curves,
         "preinit": [

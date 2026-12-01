@@ -113,6 +113,32 @@ def test_the_page_embeds_the_runtime_and_the_scripts(scripts: _Scripts) -> None:
     assert '"local:hctz"' in texts[2]
 
 
+def test_an_app_of_panels_alone_carries_no_renderer(scripts: _Scripts) -> None:
+    """The renderer of figures is embedded only for maps and live figures.
+
+    An app of panels alone is the page it was before: no bytes of `plot.wasm`
+    and no registration of the renderer.
+    """
+    assert all(attrs.get("id") != "sbmlsim-plot" for attrs, _ in scripts.scripts)
+    assert not any("registerRenderer" in text for _, text in scripts.scripts[2:])
+
+
+def test_an_app_of_maps_and_live_figures_registers_the_renderer(
+    tmp_path: Path,
+) -> None:
+    from examples.panels.lobule import PROJECT as LOBULE
+
+    page = _Scripts()
+    page.feed(write_app(LOBULE, tmp_path).read_text(encoding="utf-8"))
+    plot = _script(page, "sbmlsim-plot")
+    assert base64.b64decode(plot) == sbmlsim_core.plot_wasm()
+    register = [text for attrs, text in page.scripts if not attrs][2]
+    assert "registerEndpoint" in register
+    assert "sbmlsimWeb.registerRenderer(" in register
+    assert "sbmlsimCore.loadPlot(" in register
+    assert "attachFigure: sbmlsimCore.attachFigure" in register
+
+
 def test_the_page_names_the_versions_and_carries_the_licenses(app: Path) -> None:
     text = app.read_text(encoding="utf-8")
     assert f"sbmlsim</a> {sbmlsim.__version__}" in text

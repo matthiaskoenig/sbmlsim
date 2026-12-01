@@ -153,7 +153,10 @@ dependencies = [
 	# 0.53.0 the fold of a scan is a chain of segments, the guard of the roots
 	# across requests (`root_guard` of `simulation/1`) and a resume which sets
 	# what the engine stores (sbmlsim-core#231)
-	"sbmlsim-core>=0.53.0",
+	# 0.54.0 the panel endpoint of the app of a model answers its map panels and
+	# live figures and the recipes of timed changes and an exact output
+	# (sbmlsim-core#236)
+	"sbmlsim-core>=0.54.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
