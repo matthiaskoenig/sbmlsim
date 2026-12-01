@@ -62,9 +62,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    SerializerFunctionWrapHandler,
     field_validator,
-    model_serializer,
     model_validator,
 )
 
@@ -2534,16 +2532,6 @@ class PageScan(BaseModel):
     points: int | None = Field(default=None, ge=2, le=MAX_SCAN_VALUES)
     on: bool = False
 
-    @model_serializer(mode="wrap")
-    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Dump the scan without `values`, `points` and `on` at their default."""
-        dumped = handler(self)
-        for name, default in (("values", []), ("points", None), ("on", False)):
-            value = dumped.get(name)
-            if (list(value) if isinstance(value, tuple) else value) == default:
-                dumped.pop(name)
-        return dumped
-
     @model_validator(mode="after")
     def _check_scan(self) -> Self:
         """Check the knob id and the values of the scan.
@@ -2656,8 +2644,8 @@ class AppPage(BaseModel):
             reader picks them from the figure.
         scan: the knobs of the page a reader may scan, one at a time, in the
             order a shell offers them, each knob once and at most `MAX_KNOBS`,
-            at most one of them `on`; none for a page without a scan, whose
-            payload carries no `scan`, see `PageScan`.
+            at most one of them `on`; an empty one for a page without a
+            scan, see `PageScan`.
     """
 
     model_config = _CONFIG

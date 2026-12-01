@@ -1925,10 +1925,11 @@ def test_a_page_dumps_its_scans() -> None:
             )
         }
     )
+    # every field is dumped, also at its default
     assert page.model_dump(mode="json")["scan"] == [
-        {"knob": "dose"},
-        {"knob": "egfr", "values": [0.4, 1.0], "on": True},
-        {"knob": "crcl", "points": 4},
+        {"knob": "dose", "values": [], "points": None, "on": False},
+        {"knob": "egfr", "values": [0.4, 1.0], "points": None, "on": True},
+        {"knob": "crcl", "values": [], "points": 4, "on": False},
     ]
 
 
@@ -1943,6 +1944,21 @@ def test_the_scans_of_a_page_round_trip_through_the_app_payload() -> None:
     payload = app_payload(app)
     assert json.loads(json.dumps(payload)) == payload
     assert app_from_payload(payload) == app
+
+
+def test_a_scan_without_on_round_trips_with_on_false() -> None:
+    """A scan which leaves `on` unset dumps `on: false` and reads back as itself."""
+    page = AppPage(
+        id="dose", title="Dose", panels=("plasma",), scan=(PageScan(knob="dose"),)
+    )
+    app = App(title="HCTZ", pages=(page,))
+    payload = app_payload(app)
+    assert payload["pages"][0]["scan"] == [
+        {"knob": "dose", "values": [], "points": None, "on": False}
+    ]
+    read = app_from_payload(json.loads(json.dumps(payload)))
+    assert read == app
+    assert read.pages[0].scan[0].on is False
 
 
 @pytest.mark.parametrize(

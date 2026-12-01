@@ -47,16 +47,28 @@ def test_the_app_carries_the_values_every_scan_runs(client: TestClient) -> None:
     pages = {page["id"]: page for page in client.get(APP).json()["pages"]}
     # the stages of a choice knob
     assert pages["renal"]["scan"] == [
-        {"knob": "egfr", "values": [choice.value for choice in EGFR_STAGES.choices]}
+        {
+            "knob": "egfr",
+            "values": [choice.value for choice in EGFR_STAGES.choices],
+            "on": False,
+        }
     ]
     # four points over the range of the dose, as a grid of 4 runs them
     assert pages["dose"]["scan"] == [
-        {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0]}
+        {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0], "on": False}
     ]
     # the named stops of a range knob and the choices of the dose
     assert pages["patient"]["scan"] == [
-        {"knob": "crcl", "values": [choice.value for choice in CRCL.choices]},
-        {"knob": "dose", "values": [choice.value for choice in DOSE.choices]},
+        {
+            "knob": "crcl",
+            "values": [choice.value for choice in CRCL.choices],
+            "on": False,
+        },
+        {
+            "knob": "dose",
+            "values": [choice.value for choice in DOSE.choices],
+            "on": False,
+        },
     ]
     # a page without a scan carries an empty one, every field is dumped
     assert pages["dosing"]["scan"] == []
@@ -336,7 +348,7 @@ def test_the_bundle_carries_the_values_every_scan_runs(registry: ModelRegistry) 
     bundle = build_bundle(registry, "hctz")
     pages = {page["id"]: page for page in bundle.content["answers"][""]["app"]["pages"]}
     assert pages["dose"]["scan"] == [
-        {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0]}
+        {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0], "on": False}
     ]
     assert pages["dosing"]["scan"] == []
 
@@ -349,8 +361,8 @@ def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:
     payload = AppResponse.of(entry.project.app, entry.shared(), entry.pages(), "")
     pages = {page.id: page for page in payload.pages}
     assert [scan.model_dump(mode="json") for scan in pages["map"].scan] == [
-        {"knob": "flow", "values": [0.5, 1.0, 2.0]},
-        {"knob": "o2_in", "values": list(O2_IN.values(12))},
+        {"knob": "flow", "values": [0.5, 1.0, 2.0], "on": False},
+        {"knob": "o2_in", "values": list(O2_IN.values(12)), "on": False},
     ]
     shared = {one.knob.id: one for one in entry.shared()["map"]}
     assert [part.id for part in shared["flow"].panels] == ["lobule", "zones"]
