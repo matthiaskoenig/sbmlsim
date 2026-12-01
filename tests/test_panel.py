@@ -1800,7 +1800,7 @@ def test_a_live_figure_draws_a_selection_over_another() -> None:
     experiment = _lobule_experiment()
     figure = Figure(experiment=experiment, sid="phase")
     plot = figure.create_plots(
-        xaxis=Axis("oxygen", unit="µmol/l"), yaxis=Axis("oxygen", unit="mmol/l")
+        xaxis=Axis("oxygen", unit="µM"), yaxis=Axis("oxygen", unit="mmol/l")
     )[0]
     plot.curve(
         x=Data("[O2_z1]", task="task_flows"),
@@ -1815,7 +1815,7 @@ def test_a_live_figure_draws_a_selection_over_another() -> None:
         "[O2_z20]",
         ("[O2_z1]", "[O2_z20]"),
     )
-    assert binding.x_unit == "micromole / liter"
+    assert binding.x_unit == "micromolar"
     assert all(s.x_unit is None for s in live.simulations.values())
 
 
