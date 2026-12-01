@@ -356,14 +356,19 @@ def scan_error(err: Exception) -> Exception:
     `ScanError` of `sbmlsim.simulator.simulator` with the labels and values of
     the point, a simulation the engine does not simulate as roadrunner does
     (`unsupported`) an `UnsupportedModelError`, and a request which does not
-    fit itself or its models (`request`, `units`) a `ValueError`.
+    fit itself or its models (`request`, `units`) a `ValueError`. A point the
+    wall clock deadline of the runtime interrupted names the deadline, see
+    `sbmlsim.model.model_core.deadline_message`.
     """
+    from sbmlsim.model import model_core
     from sbmlsim.simulator.simulator import ScanError
 
     kind = getattr(err, "kind", None)
     message = str(err)
     if kind == "point":
-        return ScanError(message)
+        # a wall clock deadline which fired names itself and what to do
+        interrupted = model_core.deadline_message("a point of the scan", message)
+        return ScanError(message if interrupted is None else interrupted)
     if kind == "unsupported":
         return UnsupportedModelError(message)
     return ValueError(message)

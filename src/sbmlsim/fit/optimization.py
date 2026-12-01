@@ -2737,7 +2737,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         evolution starts from no point of its own, as a run of scipy, so its
         start is `None`.
         """
-        from sbmlsim.fit import fit_core
+        from sbmlsim.fit import core_problem, fit_core
 
         factors = np.asarray(fit_core._factors_of(self), dtype=float)
         x = np.asarray(run["values"], dtype=float) / factors
@@ -2749,7 +2749,10 @@ class OptimizationProblem(ObjectJSONEncoder):
         message = status
         if status == failed_run:
             cost, success = float("inf"), False
-            message = f"{status}: {run.get('message') or 'the run failed'}"
+            reason = str(run.get("message") or "the run failed")
+            # a wall clock deadline which fired names itself and what to do
+            interrupted = core_problem.deadline_error(self.opid, reason)
+            message = f"{status}: {reason if interrupted is None else interrupted}"
             logger.error("%s: a run of the fit failed: %s", self.opid, message)
         else:
             try:

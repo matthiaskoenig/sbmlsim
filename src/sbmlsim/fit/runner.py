@@ -208,7 +208,9 @@ def run_optimization(
     Returns:
         OptimizationResult with the fits of the repeats. A repeat which failed
         is part of the result and carries its message, its file is written as
-        the one of every repeat, and the other repeats go on. A fit which is
+        the one of every repeat, and the other repeats go on; the failed
+        repeats are logged, an error for a fit none of whose repeats reached a
+        finite cost, see `report_failures`. A fit which is
         interrupted (Ctrl-C) after some repeats finished returns these and
         carries `interrupted`.
 
@@ -316,7 +318,29 @@ def run_optimization(
     )
     opt_result.interrupted = interrupted
     _print_summary(opt_result)
+    report_failures(opt_result)
     return opt_result
+
+
+def report_failures(opt_result: OptimizationResult) -> None:
+    """Log the runs of a fit which failed, loudly.
+
+    A fit none of whose runs reached a finite cost is an error naming the
+    failures (`OptimizationResult.failure_message`), a fit some of whose runs
+    failed a warning with their count and their messages. The result is kept
+    either way, its runs carry their messages; a command line exits with the
+    code of a failed analysis for a fit which failed, see `FitFailedError`.
+
+    Args:
+        opt_result: the result of the fit.
+    """
+    message = opt_result.failure_message()
+    if message is None:
+        return
+    if opt_result.failed:
+        logger.error("%s", message)
+    else:
+        logger.warning("%s", message)
 
 
 def _runs_label(size: int, selected: Sequence[int]) -> str | int:
@@ -333,6 +357,9 @@ def _print_summary(opt_result: OptimizationResult) -> None:
     info: dict[str, Any] = {
         "converged": f"[{style}]{successful}/{opt_result.size} runs[/{style}]"
     }
+    failed = len(opt_result.failed_runs)
+    if failed:
+        info["failed"] = f"[red]{failed}/{opt_result.size} runs[/red]"
     if opt_result.size:
         info["best cost"] = f"{opt_result.df_fits.cost.iloc[0]:.6g}"
         # the sum over the runs, which is more than the wall time in parallel

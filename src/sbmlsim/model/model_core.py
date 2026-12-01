@@ -203,11 +203,30 @@ def deadline_error(label: str, message: str) -> RuntimeError | None:
         The `RuntimeError` naming the deadline, `None` for an error the deadline
         did not cause.
     """
+    text = deadline_message(f"the model '{label}'", message)
+    return None if text is None else RuntimeError(text)
+
+
+def deadline_message(subject: str, message: str) -> str | None:
+    """Get the message of an execution the wall clock deadline interrupted.
+
+    The text of `deadline_error` for any execution of the engine on the
+    runtime of this process: a simulation, the evaluation of a fit and the
+    run of a fit (`sbmlsim.fit.core_problem`), the point of a scan.
+
+    Args:
+        subject: what was interrupted, e.g. `the model 'x'` or `the fit 'y'`.
+        message: the message of the error of the bindings.
+
+    Returns:
+        The message naming the deadline, its length and what to do, `None`
+        for a message the deadline did not cause.
+    """
     if INTERRUPT not in message:
         return None
-    return RuntimeError(
-        f"The engine 'core' was interrupted on the model '{label}' by the wall "
-        f"clock deadline of its runtime, {runtime_timeout_ms()} ms of "
+    return (
+        f"The engine 'core' was interrupted on {subject} by the wall clock "
+        f"deadline of its runtime, {runtime_timeout_ms()} ms of "
         f"{TIMEOUT_VARIABLE}: the simulation needed longer than that, which "
         f"depends on the load of the machine. Raise the deadline or unset it "
         f"for none: {message}"

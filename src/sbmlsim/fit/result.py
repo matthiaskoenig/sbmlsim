@@ -26,6 +26,19 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: the key of the JSON of a result which lists its failed runs, see
+#: `OptimizationResult.failed_runs`; written only for a result with one
+FAILED_RUNS = "failed_runs"
+
+
+class FitFailedError(RuntimeError):
+    """A fit none of whose runs reached a finite cost, see `OptimizationResult.failed`.
+
+    Its records are written, with the failed runs and their messages
+    (`FAILED_RUNS`), before it is raised, so the failure can be read; a
+    command line which runs the fit exits with the code of a failed analysis.
+    """
+
 
 def fit_id(name: str | None = None) -> str:
     """Create the unique id of a fit from the time and a short hash.
@@ -424,6 +437,12 @@ class OptimizationResult(ObjectJSONEncoder):
         if self.prior_correlation is not None:
             d["prior_correlation"] = self.prior_correlation.to_dict()
         d["optimizer_of"] = self.optimizer_of
+        failed = self.failed_runs
+        if failed:
+            # derived from the runs and read back from them, so a reader of
+            # the file sees the failure without reading every run; a result
+            # without a failed run writes the file of sbmlsim 0.59.7
+            d[FAILED_RUNS] = [{"run": k, "message": m} for k, m in failed]
         return d
 
     def to_json(self, path: Path | None = None) -> str | Path:
@@ -441,6 +460,8 @@ class OptimizationResult(ObjectJSONEncoder):
         :return:
         """
         d = from_json(json_info)
+        # derived from the runs, see `to_dict`
+        d.pop(FAILED_RUNS, None)
         return OptimizationResult(**d)
 
     def __str__(self) -> str:
@@ -581,6 +602,56 @@ class OptimizationResult(ObjectJSONEncoder):
     def size(self) -> int:
         """Get number of optimization runs in result."""
         return len(self.df_fits)
+
+    @property
+    def failed_runs(self) -> list[tuple[int, str]]:
+        """Get the runs which failed, in the order of `fits`.
+
+        A run failed when it has no finite cost: it failed with an error of
+        its own (the status `sbmlsim_core.FIT_FAILED_RUN`, e.g. a trap of the
+        engine or a hook which raised), its optimum is a failed simulation or
+        its evaluation failed. Its message says why.
+
+        Returns:
+            The position of every failed run in `fits` with its message.
+        """
+        failed: list[tuple[int, str]] = []
+        for k, fit in enumerate(self.fits):
+            cost = fit.get("cost")
+            if cost is None or not np.isfinite(float(cost)):
+                failed.append((k, str(fit.get("message") or "the run failed")))
+        return failed
+
+    @property
+    def failed(self) -> bool:
+        """Get whether the fit failed: it has runs and none reached a finite cost."""
+        return bool(self.fits) and len(self.failed_runs) == len(self.fits)
+
+    def failure_message(self) -> str | None:
+        """Get the message of the failed runs of the fit, `None` without one.
+
+        It names the fit, how many of its runs failed and the distinct
+        messages of the failed runs with the runs which gave each.
+        """
+        failed = self.failed_runs
+        if not failed:
+            return None
+        by_message: dict[str, list[int]] = {}
+        for k, message in failed:
+            by_message.setdefault(" ".join(message.split()), []).append(k)
+        reasons = "; ".join(
+            f"run{'s' if len(runs) > 1 else ''} {', '.join(map(str, runs))}: {message}"
+            for message, runs in by_message.items()
+        )
+        if len(failed) == len(self.fits):
+            return (
+                f"'{self.sid}': the fit failed, every one of its {len(failed)} "
+                f"runs failed and none reached a finite cost: {reasons}"
+            )
+        return (
+            f"'{self.sid}': {len(failed)} of the {len(self.fits)} runs of the fit "
+            f"failed: {reasons}"
+        )
 
     @property
     def xopt(self) -> np.ndarray:
