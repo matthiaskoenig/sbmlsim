@@ -1,0 +1,74 @@
+{
+ "reference": "protocols=examples.panels.protocols:PROJECT",
+ "requests": [
+  {
+   "route": "panels/medium_zones/simulate",
+   "body": {
+    "values": {
+     "medium": 1.0,
+     "fraction": 0.75
+    }
+   }
+  },
+  {
+   "route": "panels/medium_zones/simulate",
+   "body": {
+    "values": {}
+   }
+  },
+  {
+   "route": "panels/medium_zones/simulate",
+   "body": {
+    "values": {},
+    "grid": {
+     "medium": [
+      0.0,
+      1.0,
+      2.0
+     ]
+    }
+   }
+  },
+  {
+   "route": "panels/medium_zones/simulate",
+   "body": {
+    "values": {
+     "medium": 2.0
+    },
+    "grid": {
+     "fraction": [
+      0.25,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "route": "maps/medium_map/simulate",
+   "body": {
+    "values": {
+     "medium": 2.0,
+     "fraction": 1.0
+    }
+   }
+  },
+  {
+   "route": "maps/medium_map/simulate",
+   "body": {
+    "values": {},
+    "grid": {
+     "medium": [
+      0.0,
+      2.0
+     ]
+    }
+   }
+  },
+  {
+   "route": "figures/medium_figure/simulate",
+   "body": {
+    "values": {}
+   }
+  }
+ ]
+}

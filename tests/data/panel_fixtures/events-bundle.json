@@ -1,0 +1,45 @@
+{
+ "reference": "events=tests.serve.events_toy:PROJECT",
+ "requests": [
+  {
+   "route": "panels/events/simulate",
+   "body": {
+    "values": {
+     "protocol": 0.0
+    }
+   }
+  },
+  {
+   "route": "panels/events/simulate",
+   "body": {
+    "values": {
+     "protocol": 1.0
+    }
+   }
+  },
+  {
+   "route": "panels/events/simulate",
+   "body": {
+    "values": {
+     "protocol": 2.0
+    }
+   }
+  },
+  {
+   "route": "panels/events/simulate",
+   "body": {
+    "values": {
+     "protocol": 3.0
+    }
+   }
+  },
+  {
+   "route": "panels/events/simulate",
+   "body": {
+    "values": {
+     "protocol": 4.0
+    }
+   }
+  }
+ ]
+}

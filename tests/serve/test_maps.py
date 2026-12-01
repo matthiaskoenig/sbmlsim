@@ -522,6 +522,43 @@ def test_the_recipe_of_a_steady_state_and_a_shift_reproduces_the_service(
         )
 
 
+def test_the_recipe_of_a_shifted_interpolated_grid_reproduces_the_service(
+    tmp_path: Path,
+) -> None:
+    """A grid without changes of an equilibrated and shifted panel.
+
+    The result of the simulation of the recipe is interpolated onto the grid in
+    its shifted time, as the service interpolates it.
+    """
+    from examples.panels.equilibrium import EQUILIBRIUM_PANEL, F_RENAL
+    from examples.panels.equilibrium import PROJECT as EQUILIBRIUM
+
+    simulation = EQUILIBRIUM_PANEL.simulation.model_copy(
+        update={"output": "grid", "points": 72, "changes": ()}
+    )
+    panel = EQUILIBRIUM_PANEL.model_copy(update={"simulation": simulation})
+    project = EQUILIBRIUM.replace(panels={panel.id: panel}, app=None)
+    registry = ModelRegistry.of_projects({"equilibrium": project})
+    export_bundles(registry, tmp_path)
+    content = json.loads(
+        (tmp_path / "equilibrium" / BUNDLE_FILE).read_text(encoding="utf-8")
+    )
+    run = content["answers"][""]["panels"]["equilibrium"]["run"]
+    values = {"f_renal": 2.0}
+    with TestClient(create_app(registry)) as client:
+        served = client.post(
+            "/api/models/equilibrium/panels/equilibrium/simulate",
+            json={"values": values},
+        ).json()
+    rows, curves = _recipe_curves(
+        tmp_path / "equilibrium", content, run, values, (F_RENAL,)
+    )
+    assert rows.tolist() == run["x"] == served["x"]
+    assert rows[0] == run["x_shift"]
+    for curve_id, values_of in curves.items():
+        assert values_of.tolist() == served["curves"][curve_id][0]
+
+
 def _assert_close(recipe: np.ndarray, served: list[float | None]) -> None:
     """Assert a curve of a recipe and of the service agree, see `RTOL`."""
     expected = np.asarray([np.nan if v is None else v for v in served], dtype=float)

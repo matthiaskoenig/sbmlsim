@@ -687,20 +687,21 @@ def _bindings(
 
     out: dict[str, dict[str, Any]] = {}
     for binding in figure.bindings:
-        variants = sorted(
-            {
-                _variant_of(entry, figure.simulations[key].variant)
-                for key in binding.simulations
-            }
-        )
+        # the declaration refuses simulations of different variants by their
+        # names; the bundle refuses them as the variants they resolve to, the
+        # models it compiles the formulas against
+        variants = {
+            entry.variant_name(figure.simulations[key].variant)
+            for key in binding.simulations
+        }
         if len(variants) > 1:
             raise ValueError(
                 f"The live figure '{figure.id}' is no bundle: the element "
                 f"'{binding.element}' is drawn by simulations of the variants "
-                f"{variants}; the formulas of a binding read the selections of "
-                f"one model."
+                f"{sorted(map(str, variants))}; the formulas of a binding read the "
+                f"selections of one model."
             )
-        model = runner.model(entry, variants[0])
+        model = runner.model(entry, next(iter(variants)))
         recipes: dict[str, Any] = {}
         for name, formula, unit in (
             ("x", binding.x, binding.x_unit),
@@ -719,19 +720,6 @@ def _bindings(
             recipes[name] = {"tree": one.tree, "factor": one.factor, "unit": one.unit}
         out[binding.element] = recipes
     return out
-
-
-def _variant_of(entry: ModelEntry, variant: str | None) -> str:
-    """Get the variant a simulation runs on, the default variant for none.
-
-    Args:
-        entry: the model.
-        variant: the variant a simulation names, `None` for the default.
-
-    Returns:
-        The name of the variant.
-    """
-    return variant or next(iter(entry.project.variants))
 
 
 def _forms(panel: Panel) -> list[dict[str, Any]]:

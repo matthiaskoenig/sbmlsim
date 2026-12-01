@@ -51,7 +51,7 @@ from sbmlsim.serve.export import (
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, grid_values
 from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.simulator import Simulator
-from tests.serve.recipes import binding_values, engine_run, point_values
+from tests.serve.recipes import binding_values, bundle_model, engine_run, point_values
 
 #: the reference of the HCTZ demo
 HCTZ = "examples.panels.hctz:PROJECT"
@@ -731,10 +731,31 @@ def _equilibrium_registry(project: Any = None) -> ModelRegistry:
     return ModelRegistry.of_projects({"equilibrium": project})
 
 
+def _export(registry: ModelRegistry, out: Path) -> tuple[Path, dict[str, Any]]:
+    """Export the bundle of the model `equilibrium` and read it back."""
+    export_bundles(registry, out)
+    directory = out / "equilibrium"
+    return directory, json.loads((directory / BUNDLE_FILE).read_text(encoding="utf-8"))
+
+
 @pytest.fixture(scope="module")
-def equilibrium() -> Mapping[str, Any]:
+def equilibrium_exported(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, dict[str, Any]]:
     """The bundle of the demo of a steady state, a shift and a curve of points."""
-    return build_bundle(_equilibrium_registry(), "equilibrium").content
+    return _export(_equilibrium_registry(), tmp_path_factory.mktemp("equilibrium"))
+
+
+@pytest.fixture(scope="module")
+def equilibrium_dir(equilibrium_exported: tuple[Path, dict[str, Any]]) -> Path:
+    """The directory of the bundle of the demo."""
+    return equilibrium_exported[0]
+
+
+@pytest.fixture(scope="module")
+def equilibrium(equilibrium_exported: tuple[Path, dict[str, Any]]) -> dict[str, Any]:
+    """The content of the bundle of the demo."""
+    return equilibrium_exported[1]
 
 
 def _equilibrium_client(registry: ModelRegistry) -> Any:
@@ -746,13 +767,8 @@ def _equilibrium_client(registry: ModelRegistry) -> Any:
     return TestClient(create_app(registry))
 
 
-def _engine_model(registry: ModelRegistry, run: Mapping[str, Any]) -> SBMLModel:
-    """Load the model of a run of a bundle as the service loads it."""
-    return PanelRunner(registry).model(registry.entry("equilibrium"), run["variant"])
-
-
 def test_the_recipe_carries_the_steady_state_and_the_shift(
-    equilibrium: Mapping[str, Any], bundle: dict[str, Any]
+    equilibrium: dict[str, Any], bundle: dict[str, Any]
 ) -> None:
     from examples.panels.equilibrium import STEADY_STATE, TIME_SHIFT
 
@@ -782,7 +798,7 @@ def test_the_recipe_carries_the_steady_state_and_the_shift(
 
 @pytest.mark.parametrize("f_renal", [1.0, 0.5, 0.0])
 def test_the_recipe_reproduces_the_service_with_a_steady_state(
-    f_renal: float, equilibrium: Mapping[str, Any]
+    f_renal: float, equilibrium: dict[str, Any], equilibrium_dir: Path
 ) -> None:
     """Every point equilibrates in its condition, in the service and in the recipe.
 
@@ -796,7 +812,8 @@ def test_the_recipe_reproduces_the_service_with_a_steady_state(
             json={"values": {"f_renal": f_renal}},
         ).json()
     run = equilibrium["answers"][""]["panels"]["equilibrium"]["run"]
-    recipe = engine_run(_engine_model(registry, run), run, {"f_renal": f_renal})
+    model = bundle_model(equilibrium_dir, equilibrium, run)
+    recipe = engine_run(model, run, {"f_renal": f_renal})
     if f_renal == 0.0:
         assert served["status"]["failed"] == [0]
         assert recipe is None
@@ -808,29 +825,36 @@ def test_the_recipe_reproduces_the_service_with_a_steady_state(
         assert _bits(rows) == _bits(served["curves"][curve][0]), curve
 
 
-def test_the_recipe_of_a_shifted_grid_reproduces_the_service() -> None:
-    """The x of an exact output of a bundle carries the shift, as the service delivers it."""
+@pytest.mark.parametrize("changed", [True, False])
+def test_the_recipe_of_a_shifted_grid_reproduces_the_service(
+    changed: bool, tmp_path: Path
+) -> None:
+    """The x of a grid of a bundle carries the shift, as the service delivers it.
+
+    A grid with the change of the dose is an exact output, the grid with the
+    time of the change twice; a grid without changes is interpolated onto the
+    grid in the shifted time of its result.
+    """
     from examples.panels.equilibrium import EQUILIBRIUM_PANEL, PROJECT, TIME_SHIFT
 
-    grid = EQUILIBRIUM_PANEL.model_copy(
-        update={
-            "simulation": EQUILIBRIUM_PANEL.simulation.model_copy(
-                update={"output": "grid", "points": 72, "x_unit": "hr"}
-            )
-        }
+    simulation = EQUILIBRIUM_PANEL.simulation.model_copy(
+        update={"output": "grid", "points": 72, "x_unit": "hr"}
     )
+    if not changed:
+        simulation = simulation.model_copy(update={"changes": ()})
+    grid = EQUILIBRIUM_PANEL.model_copy(update={"simulation": simulation})
     registry = _equilibrium_registry(PROJECT.replace(panels={grid.id: grid}, app=None))
-    run = build_bundle(registry, "equilibrium").content["answers"][""]["panels"][
-        "equilibrium"
-    ]["run"]
+    directory, content = _export(registry, tmp_path)
+    run = content["answers"][""]["panels"]["equilibrium"]["run"]
     assert run["x"][0] == TIME_SHIFT / 60.0
+    assert len(run["x"]) == 73 + (1 if changed else 0)
     with _equilibrium_client(registry) as client:
         served = client.post(
             f"{EQUILIBRIUM_ROUTE}/panels/equilibrium/simulate",
             json={"values": {"f_renal": 0.5}},
         ).json()
     assert _bits(run["x"]) == _bits(served["x"])
-    recipe = engine_run(_engine_model(registry, run), run, {"f_renal": 0.5})
+    recipe = engine_run(bundle_model(directory, content, run), run, {"f_renal": 0.5})
     assert recipe is not None
     for curve, rows in recipe.curves.items():
         assert _bits(rows) == _bits(served["curves"][curve][0]), curve
@@ -849,7 +873,7 @@ def _live(registry: ModelRegistry, figure_id: str, values: Mapping[str, float]) 
 
 @pytest.mark.parametrize("f_renal", [1.0, 0.5])
 def test_the_recipe_of_shifted_steps_in_hours_reproduces_the_service(
-    f_renal: float, equilibrium: Mapping[str, Any]
+    f_renal: float, equilibrium: dict[str, Any], equilibrium_dir: Path
 ) -> None:
     """The steps of the integrator of a model of minutes over shifted hours.
 
@@ -865,7 +889,8 @@ def test_the_recipe_of_shifted_steps_in_hours_reproduces_the_service(
         assert run["x"] is None
         assert run["x_factor"] == 1 / 60
         element = served["elements"][binding["element"]]
-        recipe = engine_run(_engine_model(registry, run), run, {"f_renal": f_renal})
+        model = bundle_model(equilibrium_dir, equilibrium, run)
+        recipe = engine_run(model, run, {"f_renal": f_renal})
         assert recipe is not None
         assert _bits(recipe.x) == _bits(element["x"])
         assert recipe.x[0] == run["x_shift"] / 60
@@ -875,7 +900,7 @@ def test_the_recipe_of_shifted_steps_in_hours_reproduces_the_service(
 
 
 def test_the_recipe_of_a_curve_of_points_reproduces_the_service(
-    equilibrium: Mapping[str, Any],
+    equilibrium: dict[str, Any], equilibrium_dir: Path
 ) -> None:
     """A point per simulation of the scan, read at the row of its time."""
     registry = _equilibrium_registry()
@@ -888,7 +913,9 @@ def test_the_recipe_of_a_curve_of_points_reproduces_the_service(
         assert binding["at"] is not None
         runs = {
             key: engine_run(
-                _engine_model(registry, figure["runs"][key]), figure["runs"][key], {}
+                bundle_model(equilibrium_dir, equilibrium, figure["runs"][key]),
+                figure["runs"][key],
+                {},
             )
             for key in binding["points"]
         }

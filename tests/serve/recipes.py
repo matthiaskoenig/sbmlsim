@@ -1,8 +1,9 @@
 """The recipes of a bundle, run and evaluated as a page runs them.
 
-A page runs the recipe of a run of a bundle (`sbmlsim.serve.export`) with one
-request of the contract `simulation/1` of the engine core per point
-(`engine_run`): the pre-initialization of the run and of the knobs, the
+A page compiles the models of a bundle (`sbmlsim.serve.export`) from the
+bundle alone (`bundle_model`: the exported SBML with the settings and the
+tolerances of the bundle) and runs the recipe of a run with one request of the
+contract `simulation/1` of the engine core per point (`engine_run`): the pre-initialization of the run and of the knobs, the
 changes of the run and the forms of the state of the knobs, the steady state
 of the run, the output of the run; it delivers the x of an exact output as the
 `x` of the run and the x of the steps of the integrator as
@@ -13,9 +14,15 @@ on the row of its time of the run of every point (`point_values`).
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from sbmlsim.engine import import_core
+from sbmlsim.model.model_sbml import SBMLModel
+from sbmlsim.model.tolerances import AbsoluteTolerance
+from sbmlsim.simulator import Simulator
 
 #: the functions of a tree, as numpy computes them
 _FUNCTIONS = {
@@ -92,8 +99,51 @@ def constant_value(value: Any, state: Mapping[str, float]) -> float:
     return {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator]
 
 
+def bundle_model(
+    directory: Path, bundle: Mapping[str, Any], run: Mapping[str, Any]
+) -> SBMLModel:
+    """Load the model of a run of a bundle as a page compiles it: from the bundle alone.
+
+    The exported SBML of the model of the run is loaded in the engine core with
+    the settings of the integrator of the model of the bundle and the absolute
+    tolerance of every state it carries, whose tolerances are checked against
+    them, so the request of a point carries the settings of the bundle.
+
+    Args:
+        directory: the directory of the bundle.
+        bundle: the content of its `bundle.json`.
+        run: the recipe of the run.
+
+    Returns:
+        The loaded model.
+    """
+    model_of = bundle["models"][run["model"]]
+    settings = model_of["settings"]
+    scalar = settings["absolute_tolerance"]["scalar"]
+    simulator = Simulator(
+        n_workers=1,
+        relative_tolerance=settings["relative_tolerance"],
+        absolute_tolerance=AbsoluteTolerance(
+            amount=scalar,
+            concentration=scalar,
+            other=scalar,
+            ids=model_of["absolute_tolerances"],
+        ),
+        maximum_num_steps=settings["maximum_num_steps"],
+        maximum_time_step=settings["maximum_time_step"],
+        initial_time_step=settings["initial_time_step"],
+        stiff=settings["stiff"],
+    )
+    model = simulator.load(directory / model_of["sbml"])
+    assert isinstance(model, SBMLModel)
+    frame = model.tolerances()
+    tolerances = dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
+    assert tolerances == model_of["absolute_tolerances"]
+    return model
+
+
 def engine_run(
-    model: Any, run: Mapping[str, Any], state: Mapping[str, float]
+    model: SBMLModel, run: Mapping[str, Any], state: Mapping[str, float]
 ) -> RecipeRun | None:
     """Run a recipe at a state of its knobs with one request of the engine core.
 
@@ -108,12 +158,12 @@ def engine_run(
     the run.
 
     Args:
-        model: the loaded model of the run, an `SBMLModel` of the engine core.
+        model: the loaded model of the run, see `bundle_model`.
         run: the recipe of the run.
         state: the number of every knob.
 
     Returns:
-        The run, `None` for a request the engine does not answer, e.g. a
+        The run, `None` for a request whose integration fails, e.g. a
         condition without a steady state, which a page answers as a failed
         point.
     """
@@ -172,7 +222,8 @@ def engine_run(
     }
     try:
         out = model.instance().simulate(request)
-    except Exception:  # the failure of a point, as a page answers it
+    except import_core().IntegrationError:
+        # the failure of a point, as a page answers it
         return None
     values = np.asarray(out.values, dtype=float)
     columns = list(out.columns)
@@ -212,7 +263,7 @@ def engine_run(
 
 
 def engine_curves(
-    model: Any, run: Mapping[str, Any], state: Mapping[str, float]
+    model: SBMLModel, run: Mapping[str, Any], state: Mapping[str, float]
 ) -> dict[str, np.ndarray]:
     """Get the curves of a recipe at a state of its knobs, see `engine_run`."""
     result = engine_run(model, run, state)

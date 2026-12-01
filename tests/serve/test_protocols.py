@@ -34,7 +34,6 @@ from examples.panels.protocols import (
     ZONES_PANEL,
 )
 from sbmlsim.data import to_quantity
-from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.panel import (
     LinearConversion,
     PanelChange,
@@ -46,9 +45,9 @@ from sbmlsim.panel import (
 )
 from sbmlsim.serve.app import create_app
 from sbmlsim.serve.export import BUNDLE_FILE, export_bundles
-from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, point_changes
+from sbmlsim.serve.runner import ModelEntry, ModelRegistry, point_changes
 from sbmlsim.simulation import Change, Scan, Simulation
-from tests.serve.recipes import binding_values, engine_curves
+from tests.serve.recipes import binding_values, bundle_model, engine_curves
 
 #: the routes of the demo
 BASE = "/api/models/protocols"
@@ -386,7 +385,7 @@ def test_the_recipe_runs_the_forms_as_the_service(
     knobs = {knob["id"]: knob for knob in answer["declaration"]["axes"]}
     gridded = [k for k in knobs if k in grid]
     points = [dict(zip(gridded, one, strict=True)) for one in _product(grid, gridded)]
-    model = _bundle_model(exported, bundle, run)
+    model = bundle_model(exported, bundle, run)
     for p, point in enumerate(points):
         state = {
             k: float(point.get(k, values.get(k, knob["default"])))
@@ -408,7 +407,7 @@ def test_the_recipe_of_the_live_figure_runs_its_formulas_as_the_service(
         run = figure["runs"][binding["simulation"]]
         assert run["output"] == "steps"
         assert len(run.get("forms", [])) in (0, 20, 40)
-        model = _bundle_model(exported, bundle, run)
+        model = bundle_model(exported, bundle, run)
         curves = engine_curves(model, run, {"flow": 1.0})
         element = served["elements"][binding["element"]]
         recipe = figure["bindings"][binding["element"]]["y"]
@@ -426,16 +425,6 @@ def _product(
     import itertools
 
     return list(itertools.product(*(grid[k] for k in ids)))
-
-
-def _bundle_model(
-    directory: Path, bundle: Mapping[str, Any], run: Mapping[str, Any]
-) -> SBMLModel:
-    """Load the model of a run of a bundle as the service loads it."""
-    del directory, bundle
-    runner = PanelRunner(_registry())
-    entry = ModelEntry(id="protocols", project=PROJECT, title=PROJECT.title)
-    return runner.model(entry, run["variant"])
 
 
 def test_the_demo_knobs_are_choices_and_ranges() -> None:
@@ -520,7 +509,7 @@ def test_a_readout_of_two_conversions_is_no_panel(tmp_path: Path) -> None:
     ],
 )
 def test_formula_changes_at_events_of_the_model_run_as_the_service(
-    choice: float,
+    choice: float, tmp_path: Path
 ) -> None:
     """A formula change at the time of an event and right after one, through the forms.
 
@@ -537,13 +526,13 @@ def test_formula_changes_at_events_of_the_model_run_as_the_service(
     route = "/api/models/events/panels/events/simulate"
     with TestClient(create_app(registry)) as client:
         served = client.post(route, json={"values": {"protocol": choice}}).json()
-    from sbmlsim.serve.export import build_bundle
-
-    answer = build_bundle(registry, "events").content["answers"][""]["panels"]["events"]
-    run = answer["run"]
+    export_bundles(registry, tmp_path)
+    content = json.loads(
+        (tmp_path / "events" / BUNDLE_FILE).read_text(encoding="utf-8")
+    )
+    run = content["answers"][""]["panels"]["events"]["run"]
     assert run["x"] == served["x"]
-    entry = ModelEntry(id="events", project=EVENTS, title=EVENTS.title)
-    model = PanelRunner(_registry(EVENTS)).model(entry, run["variant"])
+    model = bundle_model(tmp_path / "events", content, run)
     curves = engine_curves(model, run, {"protocol": choice})
     for curve, rows in curves.items():
         assert np.array_equal(rows, np.asarray(served["curves"][curve][0], dtype=float))
