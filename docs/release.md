@@ -65,7 +65,7 @@ Once per release repository:
 - The repository exists on GitHub (the command does not create it), it may be empty; the command clones it when there is no checkout.
 - The GitHub integration of Zenodo is switched on for the repository (Zenodo, account settings, GitHub), so that Zenodo archives every GitHub release under the concept DOI.
 
-A release depends on released packages only: the versions of sbmlsim and of the libraries which the lock of the release holds must be on PyPI.
+A release depends on released packages only: the versions of sbmlsim and of the libraries which the lock of the release holds must be on PyPI. A source whose lock takes a package from another index than PyPI is refused when the release is prepared, with an error naming the package, its version and the index, before the release repository is cloned.
 
 ## The build
 
