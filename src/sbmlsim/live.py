@@ -7,17 +7,20 @@ derives them from an experiment which ran, through the figure model itself
 (`sbmlsim.plot.resolve.figure_elements`), so the spec of a live figure is the
 spec of the static figure, element for element:
 
-- a curve of task data whose x is the time and whose y is a selection of the
-  model is bound to the simulation of its point: the simulation of its task,
-  of the point of the scan of the task its line draws (a curve over the points
-  of a scan, `over`, draws one line per point, and `Data(sel=...)` selects the
-  point of the other dimensions), in the units of the axes of its plot;
+- a curve of task data whose x is the time or a formula and whose y is a
+  selection of the model or a function of the selections of one task
+  (`Data(function=...)`) is bound to the simulation of its point: the
+  simulation of its task, of the point of the scan of the task its line draws
+  (a curve over the points of a scan, `over`, draws one line per point, and
+  `Data(sel=...)` selects the point of the other dimensions), its formulas in
+  the units of the axes of its plot (`LiveBinding`, `binding_formula`);
 - the study data (a curve, bars or an area of dataset data) and every element
   of the legend alone stay as they are drawn;
 - every other element of task data cannot be derived: bars, a band, an area,
-  a curve of an observable, of a function, of errors or whose x is no time,
-  the point of a dimension of models. It raises a `ContractError` which names
-  the element and why.
+  a curve of an observable or of errors (a page fills the x and the y of an
+  element and no error bar), a function of a reduction, of the time or of
+  selected rows, the point of a dimension of models. It raises a
+  `ContractError` which names the element and why.
 
 A simulation is the plan of its point, compiled by sbmlsim-core against the
 model of the task (`sbmlsim.simulator.plans.compile_scan`), so its values are
@@ -486,7 +489,10 @@ class _Derivation:
             )
         x, y = source.x, source.y
         if source.xerr is not None or source.yerr is not None:
-            raise ContractError(f"{where} draws errors of task data.")
+            raise ContractError(
+                f"{where} draws errors of task data, which a live figure does not "
+                f"draw: a page fills the x and the y of an element and no error bar."
+            )
         x_formula, x_tasks, x_reads = self._formula(where, x)
         y_formula, y_tasks, y_reads = self._formula(where, y)
         if y_formula == _TIME:
@@ -529,7 +535,9 @@ class _Derivation:
         self._check_static(where, key, binding, source)
         return binding
 
-    def _formula(self, where: str, data: Any) -> tuple[str, set[str], list[str]]:
+    def _formula(
+        self, where: str, data: Any, variable: bool = False
+    ) -> tuple[str, set[str], list[str]]:
         """Get the formula of the selections of a task which data draws.
 
         Task data of a selection is that selection, of the time `time`, and a
@@ -541,6 +549,8 @@ class _Derivation:
         Args:
             where: the element, which a problem names.
             data: the data, the x or the y of a curve.
+            variable: whether the data is a variable of a function, whose rows
+                are those of the point the line draws and of no selection.
 
         Returns:
             The formula, the tasks it reads and the selections it reads.
@@ -557,6 +567,12 @@ class _Derivation:
         if isinstance(data, str):
             data = experiment._data[data]
         if data.is_task():
+            if variable and data.sel:
+                raise ContractError(
+                    f"{where} draws a function of '{data.selection}' of the rows "
+                    f"{data.sel}; a live figure evaluates a function of the "
+                    f"selections of the point its line draws."
+                )
             if data.selection == _TIME:
                 return _TIME, {str(data.task_id)}, []
             kind = experiment._index_kind(data)
@@ -581,8 +597,8 @@ class _Derivation:
         tasks: set[str] = set()
         reads: list[str] = []
         texts: dict[str, str] = {}
-        for name, variable in data.variables.items():
-            text, of, read = self._formula(where, variable)
+        for name, one in data.variables.items():
+            text, of, read = self._formula(where, one, variable=True)
             if text == _TIME:
                 raise ContractError(
                     f"{where} draws the function '{formula}' of the time; a live "
@@ -593,10 +609,13 @@ class _Derivation:
             reads += [one for one in read if one not in reads]
         for name, value in data.parameters.items():
             texts[name] = f"({float(value)!r})"
-        for name, text in texts.items():
+        if texts:
+            # every name in one pass, so a replacement is never replaced again,
+            # e.g. `rate / M` of `rate` the variable `M` and the parameter `M`
+            names = "|".join(re.escape(name) for name in sorted(texts, key=len)[::-1])
             formula = re.sub(
-                rf"(?<![A-Za-z0-9_.\[]){re.escape(name)}(?![A-Za-z0-9_\]])",
-                lambda _match, text=text: text,
+                rf"(?<![A-Za-z0-9_.\[])(?:{names})(?![A-Za-z0-9_\]])",
+                lambda match: texts[match.group(0)],
                 formula,
             )
         return formula, tasks, reads
@@ -606,23 +625,27 @@ class _Derivation:
     ) -> None:
         """Check that the formulas of a binding compute the curve of the static figure.
 
-        A page and the service evaluate a formula on the numbers of the
-        selections in the units of the model, its result times the factor
-        into the unit of its axis (`binding_formula`), where the static figure
-        evaluates its function on quantities, whose units pint may convert in
-        an operation (e.g. the sum of two concentrations of different units).
-        The two are compared on the results of the experiment, element by
-        element and to the bit.
+        The formula a binding serves, compiled as the service compiles it
+        (`binding_formula`), is evaluated on the numbers of the selections it
+        reads in the results of the experiment, in the units of the model,
+        times its factor into the unit of its axis, which is what the service
+        and a page compute; the static figure evaluates the function of its
+        data on quantities, whose units pint may convert in an operation (e.g.
+        the sum of two concentrations of different units). The two are
+        compared element by element and to the bit.
 
         Raises:
-            ContractError: naming the element, for a formula whose values on
-                numbers are not the values of the figure, and for a formula
-                which no page evaluates (`formula_tree`).
+            ContractError: naming the element, for a formula whose values are
+                not the values of the figure, and for a formula which no page
+                evaluates (`formula_tree`).
         """
-        from sbmlsim.data import to_quantity
+        import xarray as xr
+
+        from sbmlsim.data import Data, to_quantity
 
         experiment = self.experiment
         model = self._model(key)
+        task = self._tasks[key]
         axes = [(binding.y, curve.y, binding.unit)]
         if binding.x != _TIME:
             axes.append((binding.x, curve.x, binding.x_unit))
@@ -631,40 +654,40 @@ class _Derivation:
                 resolved = binding_formula(model, formula, (), unit)
             except ValueError as err:
                 raise ContractError(f"{where}: {err}") from err
-            static = to_quantity(data.get_data(experiment=experiment), experiment.ureg)
+            static = data.get_data(experiment=experiment)
+            quantity = to_quantity(static, experiment.ureg)
             if unit is not None:
-                static = static.to(unit)
-            expected = np.asarray(static.magnitude, dtype=float)
-            plain = np.asarray(self._plain(data).values, dtype=float)
+                quantity = quantity.to(unit)
+            expected = np.asarray(quantity.magnitude, dtype=float)
+            # the selections the served formula reads, at the rows of the data
+            rows = getattr(data, "sel", None) if data.is_task() else None
+            columns = []
+            for symbol in resolved.compiled.symbols:
+                array = Data(symbol, task=task, sel=rows).get_data(
+                    experiment=experiment
+                )
+                columns.append(
+                    xr.DataArray(array.values, dims=array.dims, coords=array.coords)
+                )
+            aligned = xr.broadcast(*columns)
+            values = np.asarray(
+                resolved.compiled.apply([one.values for one in aligned]), dtype=float
+            )
             if resolved.factor != 1.0:
-                plain = plain * resolved.factor
+                values = values * resolved.factor
+            served = xr.DataArray(
+                np.broadcast_to(values, aligned[0].shape), dims=aligned[0].dims
+            ).transpose(*static.dims)
+            plain = np.asarray(served.values, dtype=float)
             if plain.shape != expected.shape or not np.array_equal(
                 plain, expected, equal_nan=True
             ):
                 raise ContractError(
                     f"{where} draws '{formula}', whose values on the numbers of "
                     f"its selections are not the values of the figure, which "
-                    f"converts the units of its function; a live figure "
-                    f"evaluates a formula on numbers."
+                    f"evaluates its function with units; a live figure evaluates "
+                    f"a formula on numbers."
                 )
-
-    def _plain(self, data: Any) -> Any:
-        """Get the values of data evaluated on numbers, as a page evaluates them."""
-        import xarray as xr
-
-        from sbmlsim.data import evaluate_function
-
-        experiment = self.experiment
-        if isinstance(data, str):
-            data = experiment._data[data]
-        if not data.is_function():
-            array = data.get_data(experiment=experiment)
-            return xr.DataArray(array.values, dims=array.dims, coords=array.coords)
-        variables: dict[str, Any] = {
-            name: self._plain(variable) for name, variable in data.variables.items()
-        }
-        variables.update(data.parameters)
-        return evaluate_function(str(data.function), variables, experiment.ureg)
 
     def _simulation(
         self,
@@ -854,9 +877,9 @@ class _Derivation:
 
         Raises:
             ContractError: naming the figure, an element and the knobs, for a
-                formula of a change or of a binding which reads an entity of the
-                id of a knob of the figure, which the service and a page would
-                read as the knob; naming the figure, an element and the knob,
+                formula of a change which reads an entity of the id of a knob of
+                the figure, which the service and a page would read as the knob
+                (a binding reads selections and no knob); naming the figure, an element and the knob,
                 for a target a simulation sets at a change, for a target the bound
                 simulations set to different values and for a default which is
                 not the value of the target in the simulations, within
@@ -882,19 +905,6 @@ class _Derivation:
                         f"'{change.formula}', which reads {read} of the model, the "
                         f"ids of knobs of the figure; a formula reads a knob or an "
                         f"entity by its id, so the knobs need ids of their own."
-                    )
-        for binding in bindings:
-            for formula in (binding.x, binding.y, binding.yerr):
-                if formula is None:
-                    continue
-                read = sorted(ids.intersection(compile_formula(formula).symbols))
-                if read:
-                    raise ContractError(
-                        f"The element '{binding.element}' of the figure '{figure}' "
-                        f"of the experiment '{experiment.sid}' draws '{formula}', "
-                        f"which reads {read} of the model, the ids of knobs of the "
-                        f"figure; a formula reads a knob or an entity by its id, "
-                        f"so the knobs need ids of their own."
                     )
         for knob in knobs:
             if knob.target is None:

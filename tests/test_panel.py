@@ -8,7 +8,7 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from pydantic import ValidationError
@@ -1979,3 +1979,55 @@ def test_a_page_of_scans_it_cannot_offer_is_refused(
 ) -> None:
     with pytest.raises(ValidationError, match=message):
         AppPage(id="dose", title="Dose", panels=("plasma",), scan=scan)
+
+
+def test_a_function_whose_names_collide_derives_the_formula_it_draws() -> None:
+    """The names of a function are replaced in one pass, so a replacement stays.
+
+    `rate / Km` of the variable `rate`, the parameter `Km` of the model, and of
+    the number `Km = 2.5` is `(Km) / (2.5)`, never `((2.5)) / (2.5)`, and the
+    served formula is checked against the static curve when it is derived.
+    """
+    from examples.panels.lobule import LobuleFlow
+    from sbmlsim.data import Data
+    from sbmlsim.experiment import ExperimentRunner
+    from sbmlsim.live import live_figures
+    from sbmlsim.plot import Axis, Figure
+    from sbmlsim.simulator import Simulator
+
+    class Collision(LobuleFlow):
+        @override
+        def figures(self) -> dict[str, Figure]:
+            figure = Figure(experiment=self, sid="collision")
+            (plot,) = figure.create_plots(xaxis=Axis("time", unit="min"))
+            plot.curve(
+                x=Data("time", task="task_flows"),
+                y=Data(
+                    index="ratio",
+                    function="rate / Km",
+                    variables={"rate": Data("Km", task="task_flows")},
+                    parameters={"Km": 2.5},
+                ),
+                over="flow",
+            )
+            return {"collision": figure}
+
+    runner = ExperimentRunner(
+        [Collision], simulator=Simulator(), base_path=Path("."), data_path=Path(".")
+    )
+    experiment = runner.experiments["Collision"]
+    experiment.run(runner.simulator)
+    live = live_figures(experiment)["collision"]
+    assert {binding.y for binding in live.bindings} == {"(Km) / (2.5)"}
+    assert {binding.reads for binding in live.bindings} == {("Km",)}
+
+
+def test_a_selection_of_the_id_of_a_knob_is_the_selection_of_a_binding() -> None:
+    """A binding reads no knob, so a knob whose id is a selection it draws is no conflict."""
+    from examples.panels.lobule import O2_IN
+    from sbmlsim.live import live_figures
+
+    experiment = _lobule_experiment()
+    knob = O2_IN.model_copy(update={"id": "[O2_z20]"})
+    live = live_figures(experiment, knobs=[knob])["flow"]
+    assert "[O2_z20]" in {binding.y for binding in live.bindings}

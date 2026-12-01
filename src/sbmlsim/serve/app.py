@@ -88,6 +88,7 @@ from fastapi.staticfiles import StaticFiles
 import sbmlsim
 from sbmlsim.engine import CORE
 from sbmlsim.hashing import canonical_json_sha256
+from sbmlsim.live import BindingFormula
 from sbmlsim.panel import (
     CONTRACT,
     LIVE_CONTRACT,
@@ -803,6 +804,11 @@ def create_app(
         """
         return live_payload(live_of(model, figure_id, variant))
 
+    #: the compiled formulas of the bindings of every live figure served, by
+    #: the model, the variant of the request and the figure, compiled once
+    formulas: dict[tuple[str, str, str], dict[str, dict[str, BindingFormula]]] = {}
+    formulas_lock = threading.Lock()
+
     @app.post(
         "/api/models/{model}/figures/{figure_id}/simulate",
         response_model=LiveSimulateResponse,
@@ -862,9 +868,14 @@ def create_app(
                     for key, one in panels.items()
                 }
                 seconds = time.perf_counter() - started
-                elements = _live_elements(
-                    entry, figure, results, request.values, runner
-                )
+                key = (entry.id, request.variant or "", figure.id)
+                with formulas_lock:
+                    compiled = formulas.get(key)
+                if compiled is None:
+                    compiled = binding_formulas(entry, figure, runner)
+                    with formulas_lock:
+                        formulas[key] = compiled
+                elements = _live_elements(figure, results, compiled)
                 failed = [key for key, result in results.items() if result.failed]
                 response = LiveSimulateResponse(
                     spec_hash=spec_hash,
@@ -1184,12 +1195,45 @@ def _body(body: bytes, headers: dict[str, str] | None = None) -> Response:
     return Response(content=body, media_type="application/json", headers=headers)
 
 
+def binding_formulas(
+    entry: ModelEntry, figure: LiveFigure, runner: PanelRunner
+) -> dict[str, dict[str, BindingFormula]]:
+    """Compile the formulas of the bindings of a live figure, once per figure.
+
+    Every formula of a binding is compiled against the warm model of the
+    variant of its simulation (`sbmlsim.live.binding_formula`), its factor and
+    its unit with it; a binding reads selections and no knob.
+
+    Args:
+        entry: the model.
+        figure: the live figure.
+        runner: the runner, whose warm models resolve the units.
+
+    Returns:
+        By the id of every bound element the compiled `x` (none for the time),
+        `y` and `yerr` (none without).
+    """
+    from sbmlsim.live import binding_formula
+
+    compiled: dict[str, dict[str, BindingFormula]] = {}
+    for binding in figure.bindings:
+        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        compiled[binding.element] = {
+            name: binding_formula(model, formula, (), unit)
+            for name, formula, unit in (
+                ("x", binding.x, binding.x_unit),
+                ("y", binding.y, binding.unit),
+                ("yerr", binding.yerr, binding.unit),
+            )
+            if formula is not None and formula != "time"
+        }
+    return compiled
+
+
 def _live_elements(
-    entry: ModelEntry,
     figure: LiveFigure,
     results: Mapping[str, PanelResult],
-    values: Mapping[str, float],
-    runner: PanelRunner,
+    compiled: Mapping[str, Mapping[str, BindingFormula]],
 ) -> dict[str, LiveElementPayload]:
     """Evaluate the formulas of the bindings of a live figure on its runs.
 
@@ -1201,54 +1245,39 @@ def _live_elements(
     simulation.
 
     Args:
-        entry: the model.
         figure: the live figure.
         results: the result of every simulation by its key.
-        values: the values of the knobs of the request.
-        runner: the runner, whose warm models resolve the units.
+        compiled: the compiled formulas of the bindings, see `binding_formulas`.
 
     Returns:
         The curve of every bound element.
     """
-    from sbmlsim.live import binding_formula, evaluate_binding
+    from sbmlsim.live import evaluate_binding
 
-    knobs = {knob.id: float(values.get(knob.id, knob.default)) for knob in figure.knobs}
-    ids = list(knobs)
     elements: dict[str, LiveElementPayload] = {}
     for binding in figure.bindings:
         result = results[binding.simulation]
-        simulation = figure.simulations[binding.simulation]
-        model = runner.model(entry, simulation.variant)
         columns = {
             selection: np.asarray(result.curves[selection][0], dtype=float)
             for selection in binding.selections
         }
         rows = len(result.x)
-        evaluated = {
-            name: binding_formula(model, formula, ids, unit)
-            for name, formula, unit in (
-                ("x", binding.x, binding.x_unit),
-                ("y", binding.y, binding.unit),
-                ("yerr", binding.yerr, binding.unit),
-            )
-            if formula is not None and formula != "time"
-        }
+        evaluated = compiled[binding.element]
         curves = {
-            name: evaluate_binding(one, columns, knobs, rows)
+            name: evaluate_binding(one, columns, {}, rows)
             for name, one in evaluated.items()
         }
         if binding.x == "time":
             x, x_unit = list(result.x), result.units[X]
         else:
             x, x_unit = [float(value) for value in curves["x"]], evaluated["x"].unit
-        y, unit = curves["y"], evaluated["y"].unit
         yerr = curves.get("yerr")
         elements[binding.element] = LiveElementPayload(
             simulation=binding.simulation,
             x=x,
-            y=_finite_or_none(y),
+            y=_finite_or_none(curves["y"]),
             x_unit=x_unit,
-            unit=unit,
+            unit=evaluated["y"].unit,
             yerr=None if yerr is None else _finite_or_none(yerr),
         )
     return elements

@@ -2118,17 +2118,17 @@ class LiveBinding(BaseModel):
     """An element of a live figure which a simulation draws, see `LiveFigure`.
 
     Its `x`, `y` and `yerr` are formulas of the math of PEtab over the
-    selections of the model in its simulation and the knobs of the figure (as
-    the numbers they carry in their declared units), evaluated on the result
-    of the run, time by time, e.g. `BILE_RATE / M_liver` or `1 - alive`; a
+    selections of the model in its simulation, evaluated on the result of the
+    run, time by time (a binding reads no knob), e.g. `BILE_RATE / M_liver` or `1 - alive`; a
     selection alone is the formula of its values. The values of a formula are
     in the units the model gives its selections, and its result is converted
     into the unit of its axis. The `x` is the time of the simulation, `time`,
     or a formula of no time. The formulas are compiled where a figure is
     served (`sbmlsim.live.binding_formula`): the service evaluates them with
     numpy as `compile_formula` does and a page their tree
-    (`sbmlsim.simulator.formula.formula_tree`), the arithmetic to the bit and a
-    function of numpy within its math library.
+    (`sbmlsim.simulator.formula.formula_tree`), the arithmetic to the bit and
+    the power and a function of numpy within 4 units in the last place. A
+    derived figure has no `yerr`: a page fills the x and the y of an element.
 
     Attributes:
         element: the id of a `curve` element of the spec of the figure.

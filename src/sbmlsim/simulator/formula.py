@@ -1639,11 +1639,12 @@ def formula_tree(formula: str, knobs: Iterable[str]) -> FormulaTree:
     `sec(x)` is `1 / cos(x)`, `arcsec(x)` is `arccos(1 / x)` and so on for the
     other reciprocal functions, `log(x, b)` is `log10(x)` or `log2(x)` for the
     bases 10 and 2 and `log(x) / log(b)` for any other, `min` and `max` of two
-    arguments the `minimum` and `maximum` of numpy. The arithmetic of a tree is
-    the one of IEEE 754 in every reader, so a page computes what the service
-    computes to the bit; a function of `TREE_FUNCTIONS` is the one of the math
-    library of the reader, which agrees with numpy within a few units in the
-    last place but not always to the bit.
+    arguments the `minimum` and `maximum` of numpy. The arithmetic `+ - * /`
+    and the negation of a tree are the ones of IEEE 754 in every reader, so a
+    page computes what the service computes to the bit; the power `^` (the
+    `pow` of numpy, with its values at the edges, `1 ^ NaN` is 1) and a
+    function of `TREE_FUNCTIONS` are the ones of the math library of the
+    reader, each call within 4 units in the last place of its value of numpy.
 
     Args:
         formula: the formula, with `[S]` the concentration of a species.

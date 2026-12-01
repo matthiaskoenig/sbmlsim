@@ -654,7 +654,6 @@ def _bindings(
     """
     from sbmlsim.live import binding_formula
 
-    knobs = [knob.id for knob in figure.knobs]
     out: dict[str, dict[str, Any]] = {}
     for binding in figure.bindings:
         model = runner.model(entry, figure.simulations[binding.simulation].variant)
@@ -668,7 +667,7 @@ def _bindings(
                 recipes[name] = None
                 continue
             try:
-                one = binding_formula(model, formula, knobs, unit)
+                one = binding_formula(model, formula, (), unit)
             except ValueError as err:
                 raise ValueError(
                     f"The live figure '{figure.id}' is no bundle: {err}"
