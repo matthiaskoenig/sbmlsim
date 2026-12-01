@@ -1758,9 +1758,11 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
         [0.5e-3, 1e-3, 2e-3]
     )
     # the output of the experiment, the steps of the integrator, so the live
-    # figure at the defaults of its knobs draws the curves of the static one
+    # figure at the defaults of its knobs draws the curves of the static one;
+    # its axis is in the time unit of the model, minutes, which is delivered
+    # as it is (`x_unit=None`)
     assert {(s.start, s.end, s.output, s.x_unit) for s in flows} == {
-        (0.0, 120.0, "steps", "minute")
+        (0.0, 120.0, "steps", None)
     }
     assert {(c.time, c.target) for s in flows for c in s.changes} == {(60.0, "vmax")}
     # a grid of output times is an opt-in

@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 
 import sbmlsim.live
 from examples.panels.equilibrium import (
+    DOSE_TIME,
     END,
     EQUILIBRIUM_PANEL,
     F_RENAL,
@@ -37,21 +38,32 @@ from examples.panels.equilibrium import (
     Equilibrium,
     dose,
 )
+from sbmlsim.data import Data
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.live import live_figures
 from sbmlsim.model import AbstractModel
 from sbmlsim.panel import (
     ContractError,
+    ExperimentFigure,
     LiveFigure,
     Panel,
     PanelSimulation,
     PanelSteadyState,
     live_from_payload,
 )
+from sbmlsim.plot import Axis, Figure
 from sbmlsim.result import ScanResult
 from sbmlsim.serve.app import create_app
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner
-from sbmlsim.simulation import Formula, Observable, Scan, Simulation, SteadyState
+from sbmlsim.simulation import (
+    PK,
+    Dimension,
+    Formula,
+    Observable,
+    Scan,
+    Simulation,
+    SteadyState,
+)
 
 #: the routes of the demo
 BASE = "/api/models/equilibrium"
@@ -246,9 +258,16 @@ def _static(
             continue
         axes = []
         for data, unit in ((curve.x, origin.x_unit), (curve.y, origin.y_unit)):
-            quantity = to_quantity(
-                data.get_data(experiment=experiment), experiment.ureg
+            array = data.get_data(experiment=experiment)
+            # the line of the element, a point of every `over` dimension
+            line = array.isel(
+                {
+                    dim: k
+                    for dim, k in zip(curve.over, origin.index, strict=True)
+                    if dim in array.dims
+                }
             )
+            quantity = to_quantity(line, experiment.ureg)
             if unit is not None:
                 quantity = quantity.to(unit)
             values = np.asarray(quantity.magnitude, dtype=float).ravel()
@@ -277,26 +296,33 @@ def test_a_live_figure_at_its_defaults_is_the_static_figure(
 def test_a_curve_of_points_is_bound_to_the_simulation_of_every_point(
     client: TestClient,
 ) -> None:
-    """The curve of the renal function reads the end of the run of every point."""
+    """The curves of the renal function read the end of the run of every point."""
     figure = live_from_payload(client.get(f"{BASE}/figures/renal").json())
-    (binding,) = figure.bindings
-    assert binding.simulation is None
-    assert binding.points == POINTS
-    assert binding.at == END
-    assert (binding.x, binding.y, binding.unit) == ("f_renal", "(U)", "millimole")
+    excreted, marker = figure.bindings
+    for binding in figure.bindings:
+        assert binding.simulation is None
+        assert binding.points == POINTS
+        assert binding.at == END
+        assert binding.reads == ()
+    assert (excreted.x, excreted.y, excreted.unit) == ("f_renal", "U", "millimole")
+    assert (marker.x, marker.y) == ("f_renal", "[X]")
     for key, f_renal in zip(POINTS, RENAL, strict=True):
         simulation = figure.simulations[key]
         assert simulation.x_unit is None
         assert simulation.preinit["f_renal"] == f_renal
         assert simulation.steady_state == SHIFTED.steady_state
         assert simulation.time_shift == 0.0
-    element = client.post(f"{BASE}/figures/renal/simulate", json={}).json()["elements"][
-        binding.element
-    ]
+    elements = client.post(f"{BASE}/figures/renal/simulate", json={}).json()["elements"]
+    element = elements[excreted.element]
     assert element["simulation"] is None
     assert element["points"] == list(POINTS)
     assert element["x"] == list(RENAL)
     assert element["unit"] == "mmol"
+    # the marker at the end falls with the renal function, in the order of
+    # the points
+    values = elements[marker.element]["y"]
+    assert values == sorted(values, reverse=True)
+    assert values[0] > 4 * values[-1]
 
 
 def test_a_knob_of_the_condition_of_a_figure_equilibrates_again(
@@ -363,7 +389,10 @@ class _NoRow(Equilibrium):
 
     @override
     def observables(self) -> dict[str, Observable]:
-        return {"U_end": Formula("U_end", "at(U, 700)", unit="mmol")}
+        return {
+            **super().observables(),
+            "U_end": Formula("U_end", "at(U, 700)", unit="mmol"),
+        }
 
 
 def test_a_reduction_which_is_no_row_is_refused() -> None:
@@ -376,7 +405,10 @@ class _Maximum(Equilibrium):
 
     @override
     def observables(self) -> dict[str, Observable]:
-        return {"U_end": Formula("U_end", "max(U)", unit="mmol")}
+        return {
+            **super().observables(),
+            "U_end": Formula("U_end", "max(U)", unit="mmol"),
+        }
 
 
 def test_a_reduction_other_than_at_is_refused() -> None:
@@ -416,11 +448,9 @@ def test_a_knob_of_a_scanned_target_is_refused() -> None:
 
 
 def _moved(figure: LiveFigure, at: float) -> LiveFigure:
-    """Get a live figure whose curve of points is read at another time."""
-    (binding,) = figure.bindings
-    return figure.model_copy(
-        update={"bindings": (binding.model_copy(update={"at": at}),)}
-    )
+    """Get a live figure whose curves of points are read at another time."""
+    bindings = tuple(one.model_copy(update={"at": at}) for one in figure.bindings)
+    return figure.model_copy(update={"bindings": bindings})
 
 
 def test_a_point_without_the_row_of_its_time_is_null(
@@ -440,11 +470,13 @@ def test_a_point_without_the_row_of_its_time_is_null(
     with TestClient(
         create_app(ModelRegistry.of_projects({"equilibrium": PROJECT}))
     ) as client:
-        element = client.post(f"{BASE}/figures/renal/simulate", json={}).json()[
+        elements = client.post(f"{BASE}/figures/renal/simulate", json={}).json()[
             "elements"
-        ]["e0"]
-    assert element["x"] == [None] * len(RENAL)
-    assert element["y"] == [None] * len(RENAL)
+        ]
+    assert len(elements) == 2
+    for element in elements.values():
+        assert element["x"] == [None] * len(RENAL)
+        assert element["y"] == [None] * len(RENAL)
 
 
 def test_a_grid_of_the_condition_equilibrates_every_point() -> None:
@@ -510,9 +542,271 @@ class _TwoTimes(Equilibrium):
 
     @override
     def observables(self) -> dict[str, Observable]:
-        return {"U_end": Formula("U_end", "at(U, 720) - at(U, 120)", unit="mmol")}
+        return {
+            **super().observables(),
+            "U_end": Formula("U_end", "at(U, 720) - at(U, 120)", unit="mmol"),
+        }
 
 
 def test_a_curve_of_points_at_two_times_is_refused() -> None:
     with pytest.raises(ContractError, match=r"at the times \[120\.0, 720\.0\]"):
         _derive(_TwoTimes, "renal")
+
+
+#: the absorptions of the second dimension of the scans of two dimensions
+KA: tuple[float, ...] = (0.02, 0.05)
+
+
+class _TwoDimensions(Equilibrium):
+    """`Equilibrium` whose renal scan is also one over the absorption.
+
+    `RENAL_FIRST` orders the dimension of the renal function first, else last,
+    and the figures `over` and `sel` draw the curves of points over the renal
+    function per absorption and at the second absorption.
+    """
+
+    #: whether the dimension of the renal function is the first
+    RENAL_FIRST: bool = True
+
+    @override
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        renal = Dimension("dim_renal", values={"f_renal": list(RENAL)})
+        ka = Dimension("dim_ka", values={"ka": list(KA)})
+        dimensions = [renal, ka] if self.RENAL_FIRST else [ka, renal]
+        simulation = Simulation(end=END, changes=[dose()], presimulation=STEADY_STATE)
+        return {
+            **super().simulations(),
+            "sim_renal": Scan(simulation, dimensions),
+        }
+
+    @override
+    def figures(self) -> dict[str, Figure]:
+        f_renal = Data("dim_renal.f_renal", task="task_renal")
+        over = Figure(experiment=self, sid="over")
+        plot = over.create_plots(
+            xaxis=Axis("renal function"), yaxis=Axis("marker", unit="mM")
+        )[0]
+        plot.curve(
+            x=f_renal,
+            y=Data("X_end", task="task_renal"),
+            over=["dim_ka"],
+            label="marker",
+        )
+        selected = Figure(experiment=self, sid="sel")
+        plot = selected.create_plots(
+            xaxis=Axis("renal function"), yaxis=Axis("excreted", unit="mmol")
+        )[0]
+        plot.curve(
+            x=f_renal,
+            y=Data("U_end", task="task_renal", sel={"dim_ka": 1}),
+            label="excreted",
+        )
+        return {"over": over, "sel": selected}
+
+
+class _RenalLast(_TwoDimensions):
+    """`_TwoDimensions` with the dimension of the renal function last."""
+
+    RENAL_FIRST = False
+
+
+def _served(
+    experiment_class: type[SimulationExperiment], figures: list[str]
+) -> dict[str, dict[str, Any]]:
+    """Get the answers of the service at the defaults of live figures of an experiment."""
+    declared = {
+        key: ExperimentFigure(
+            id=key, title=key, experiment=experiment_class.__name__, figure=key
+        )
+        for key in figures
+    }
+    project = PROJECT.replace(
+        experiments=[experiment_class], live_figures=declared, app=None
+    )
+    with TestClient(
+        create_app(ModelRegistry.of_projects({"equilibrium": project}))
+    ) as client:
+        return {
+            key: client.post(f"{BASE}/figures/{key}/simulate", json={}).json()
+            for key in figures
+        }
+
+
+def _equals_static(
+    experiment_class: type[SimulationExperiment], figures: list[str]
+) -> dict[str, dict[str, Any]]:
+    """Check that the service draws the static figures of an experiment, to the bit."""
+    served = _served(experiment_class, figures)
+    experiment = _run(experiment_class)
+    for key in figures:
+        assert served[key]["status"]["ok"]
+        static = _static(experiment, key)
+        assert sorted(served[key]["elements"]) == sorted(static)
+        for element, (x, y) in static.items():
+            drawn = served[key]["elements"][element]
+            assert np.array_equal(np.asarray(drawn["x"], dtype=float), x)
+            assert np.array_equal(np.asarray(drawn["y"], dtype=float), y)
+    return served
+
+
+@pytest.mark.parametrize("experiment_class", [_TwoDimensions, _RenalLast])
+def test_a_curve_of_points_of_a_scan_of_two_dimensions_is_the_static_figure(
+    experiment_class: type[_TwoDimensions],
+) -> None:
+    """A line per absorption (`over`) and a selected absorption (`sel`)."""
+    _equals_static(experiment_class, ["over", "sel"])
+    selected = _derive(experiment_class, "sel")
+    (binding,) = selected.bindings
+    shape = (len(RENAL), len(KA)) if experiment_class.RENAL_FIRST else None
+    for k, key in enumerate(binding.points):
+        position = (k, 1) if shape is not None else (1, k)
+        dims = shape if shape is not None else (len(KA), len(RENAL))
+        assert key == f"task_renal[{np.ravel_multi_index(position, dims)}]"
+        simulation = selected.simulations[key]
+        assert simulation.preinit["f_renal"] == RENAL[k]
+        assert simulation.preinit["ka"] == KA[1]
+    over = _derive(experiment_class, "over")
+    assert [
+        sorted({over.simulations[key].preinit["ka"] for key in binding.points})
+        for binding in over.bindings
+    ] == [[ka] for ka in KA]
+
+
+class _AtTheDose(Equilibrium):
+    """`Equilibrium` whose renal curves read the dose in the gut at its time.
+
+    `SHIFT` shifts the time of the renal scan, so the dose is read at
+    `DOSE_TIME + SHIFT`.
+    """
+
+    #: the shift of the time of the renal scan
+    SHIFT: float = 0.0
+
+    @override
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        simulation = Simulation(
+            end=END,
+            changes=[dose()],
+            presimulation=STEADY_STATE,
+            time_shift=self.SHIFT,
+        )
+        renal = Dimension("dim_renal", values={"f_renal": list(RENAL)})
+        return {**super().simulations(), "sim_renal": Scan(simulation, [renal])}
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        at = DOSE_TIME + self.SHIFT
+        return {
+            "U_end": Formula("U_end", f"at(A_gut, {at:g})", unit="mmol"),
+            "X_end": Formula("X_end", f"at([X], {at:g})", unit="mM"),
+        }
+
+
+class _AtTheShiftedDose(_AtTheDose):
+    """`_AtTheDose` with the time of the renal scan shifted to the dose at 0."""
+
+    SHIFT = TIME_SHIFT
+
+
+@pytest.mark.parametrize("experiment_class", [_AtTheDose, _AtTheShiftedDose])
+def test_a_curve_of_points_at_a_change_reads_the_state_after_it(
+    experiment_class: type[_AtTheDose],
+) -> None:
+    """Of the two rows of the dose the last: the dose of 10 mmol in the gut, not 0."""
+    served = _equals_static(experiment_class, ["renal"])
+    figure = _derive(experiment_class, "renal")
+    assert {binding.at for binding in figure.bindings} == {
+        DOSE_TIME + experiment_class.SHIFT
+    }
+    excreted = served["renal"]["elements"][figure.bindings[0].element]
+    assert excreted["y"] == [10.0] * len(RENAL)
+
+
+class _Refused(Equilibrium):
+    """`Equilibrium` with a figure `probe` which cannot be derived, set by a test."""
+
+    #: the figure `probe`, a function of the experiment
+    probe: Any = None
+    #: the observables over those of `Equilibrium`
+    extra: dict[str, Observable] = {}  # noqa: RUF012
+
+    @override
+    def observables(self) -> dict[str, Observable]:
+        return {**super().observables(), **self.extra}
+
+    @override
+    def figures(self) -> dict[str, Figure]:
+        return {**super().figures(), "probe": type(self).probe(self)}
+
+
+def _figure(
+    experiment: SimulationExperiment,
+    x: str,
+    y: str,
+    unit: str | None = None,
+    **curve: Any,
+) -> Figure:
+    """Get a figure of one curve of the task of the renal scan."""
+    figure = Figure(experiment=experiment, sid="probe")
+    plot = figure.create_plots(xaxis=Axis("x"), yaxis=Axis("y", unit=unit))[0]
+    plot.curve(x=Data(x, task="task_renal"), y=Data(y, task="task_renal"), **curve)
+    return figure
+
+
+#: the refusals of a curve of points: the observables, the figure and the
+#: message
+REFUSALS: dict[str, tuple[dict[str, Observable], Any, str]] = {
+    "an at of a time which is no number": (
+        {"U_t": Formula("U_t", "at(U, 720 + 0 * at(U, 720))", unit="mmol")},
+        lambda e: _figure(e, "dim_renal.f_renal", "U_t", "mmol"),
+        r"at\(U, 720 \+ 0 \* at\(U, 720\)\).*a time which is a number",
+    ),
+    "an at inside an at": (
+        {"U_t": Formula("U_t", "at(U + at(U, 720), 720)", unit="mmol")},
+        lambda e: _figure(e, "dim_renal.f_renal", "U_t", "mmol"),
+        r"at\(U \+ at\(U, 720\), 720\)",
+    ),
+    "an observable of observables": (
+        {"U_twice": Formula("U_twice", "2 * U_end", unit="mmol")},
+        lambda e: _figure(e, "dim_renal.f_renal", "U_twice", "mmol"),
+        r"reads the observables \['U_end'\]",
+    ),
+    "a coordinate which is no target": (
+        {},
+        lambda e: _figure(e, "dim_renal", "X_end", "mM"),
+        r"coordinate 'dim_renal', which is no target the dimension 'dim_renal'",
+    ),
+    "a parameter of a PK observable": (
+        {"pk": PK("pk", "[C]")},
+        lambda e: _figure(e, "dim_renal.f_renal", "pk.cmax"),
+        r"'pk\.cmax', a parameter of a PK observable",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(REFUSALS))
+def test_a_curve_of_points_which_cannot_be_derived_is_refused(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    extra, probe, message = REFUSALS[case]
+    monkeypatch.setattr(_Refused, "extra", extra)
+    monkeypatch.setattr(_Refused, "probe", probe)
+    with pytest.raises(ContractError, match=message):
+        _derive(_Refused, "probe")
+
+
+class _InlineFile(Equilibrium):
+    """`Equilibrium` of the model as inline SBML, which names the variant `toy`."""
+
+    @override
+    def models(self) -> dict[str, AbstractModel | Path]:
+        return {"toy": AbstractModel(source=MODEL_PATH.read_text(encoding="utf-8"))}
+
+    @override
+    def variant_of(self, simulation: str) -> str | None:
+        return "toy"
+
+
+def test_a_variant_named_for_an_sbml_of_no_file_is_refused() -> None:
+    with pytest.raises(ContractError, match=r"an SBML of no file.*variant 'toy'"):
+        _derive(_InlineFile, "timecourse")

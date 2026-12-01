@@ -18,8 +18,8 @@ function (`f_renal = 0`) the marker has none.
 The experiment `Equilibrium` equilibrates every simulation in its condition
 (`SteadyState`) and doses 10 mmol at 120 min: `sim_shifted` shifts its time
 by -120 min, so the dose is at 0, and `sim_renal` is the scan of that simulation
-without its shift over the renal function, whose observable `U_end` is the
-amount excreted at the end. The panel `equilibrium` runs the simulation of
+without its shift over the renal function, whose observables `U_end` and
+`X_end` are the amount excreted and the marker at the end. The panel `equilibrium` runs the simulation of
 `sim_shifted` (`PanelSimulation.steady_state`, `PanelSimulation.time_shift`), so
 the knob of the renal function equilibrates the marker again. Its figures are
 live figures (`FIGURES`), which the service derives from a run of the
@@ -172,7 +172,10 @@ class Equilibrium(SimulationExperiment):
 
     @override
     def observables(self) -> dict[str, Observable]:
-        return {"U_end": Formula("U_end", f"at(U, {END:g})", unit="mmol")}
+        return {
+            "U_end": Formula("U_end", f"at(U, {END:g})", unit="mmol"),
+            "X_end": Formula("X_end", f"at([X], {END:g})", unit="mM"),
+        }
 
     @override
     def tasks(self) -> dict[str, Task]:
@@ -196,14 +199,16 @@ class Equilibrium(SimulationExperiment):
             y=Data("[X]", task="task_shifted"),
             label="marker over drug",
         )
-        renal = Figure(experiment=self, sid="renal")
-        plot = renal.create_plots(
-            xaxis=Axis("renal function"), yaxis=Axis("excreted", unit="mmol")
-        )[0]
-        plot.curve(
-            x=Data("dim_renal.f_renal", task="task_renal"),
-            y=Data("U_end", task="task_renal"),
-            label="excreted at the end",
+        renal = Figure(experiment=self, sid="renal", num_cols=2)
+        excreted, marker = renal.create_plots(xaxis=Axis("renal function"))
+        f_renal = Data("dim_renal.f_renal", task="task_renal")
+        excreted.set_yaxis("excreted", unit="mmol")
+        excreted.curve(
+            x=f_renal, y=Data("U_end", task="task_renal"), label="excreted at the end"
+        )
+        marker.set_yaxis("marker", unit="mM")
+        marker.curve(
+            x=f_renal, y=Data("X_end", task="task_renal"), label="marker at the end"
         )
         return {**figures, "parametric": parametric, "renal": renal}
 
@@ -261,9 +266,10 @@ EQUILIBRIUM_PANEL: Final = Panel(
 
 #: the live figures of the experiment by their id, its figures: the timecourses
 #: and the parametric curve with the knob of the renal function, which
-#: equilibrates the marker again, and the curve of the amount excreted at the
-#: end over the scan of the renal function, one point per simulation, which
-#: has no knob of the renal function, since its points set it
+#: equilibrates the marker again, and the curves of the amount excreted and of
+#: the marker at the end over the scan of the renal function, one point per
+#: simulation, which have no knob of the renal function, since their points
+#: set it
 FIGURES: Final = {
     key: ExperimentFigure(
         id=key,
@@ -276,7 +282,7 @@ FIGURES: Final = {
         ("timecourse", "Drug, marker and urine"),
         ("timecourse_hours", "Drug, marker and urine in hours"),
         ("parametric", "Marker over drug"),
-        ("renal", "Excretion over the renal function"),
+        ("renal", "Excretion and marker over the renal function"),
     )
 }
 
