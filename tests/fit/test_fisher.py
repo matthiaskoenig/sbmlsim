@@ -145,14 +145,32 @@ def test_the_information_takes_the_differences_of_a_step(
 def test_the_jacobian_switch_is_a_bool(
     op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
 ) -> None:
-    """`engine_jacobian` is a bool: `False` takes the jacobian the problem has."""
+    """`require_sensitivities` is a bool: `False` takes the jacobian the problem has."""
     problem = op_hctz_pk
     problem.initialize(fit_settings)
 
     fisher = fisher_information(
-        problem, fit_settings, problem.parameter_set_model(), engine_jacobian=False
+        problem,
+        fit_settings,
+        problem.parameter_set_model(),
+        require_sensitivities=False,
     )
     assert fisher.k == len(problem.parameters)
+
+
+def test_the_switch_of_sbmlsim_0_62_is_no_argument(
+    op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """`engine_jacobian` is `require_sensitivities`, without the old name."""
+    problem = op_hctz_pk
+    problem.initialize(fit_settings)
+    with pytest.raises(TypeError, match="engine_jacobian"):
+        fisher_information(
+            problem,
+            fit_settings,
+            problem.parameter_set_model(),
+            engine_jacobian=True,  # ty: ignore[unknown-argument]
+        )
 
 
 def test_the_fisher_information_of_the_example(

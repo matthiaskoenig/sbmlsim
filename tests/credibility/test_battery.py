@@ -301,7 +301,9 @@ class _RetiredOrder(BatteryHook):
 
 def test_an_order_which_names_the_retired_check_is_refused(tmp_path: Path) -> None:
     """An order is every check of the battery once, a retired one is none."""
-    with pytest.raises(ValueError, match="is not its checks"):
+    with pytest.raises(
+        ValueError, match=r"is not its checks.*`cross_simulator` left the battery"
+    ):
         _battery(_project(tmp_path), hook=_RetiredOrder())
 
 

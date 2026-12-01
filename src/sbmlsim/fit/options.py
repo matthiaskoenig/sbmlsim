@@ -413,7 +413,6 @@ SETTING_NAMES: tuple[str, ...] = (
     "loss_function",
     "weighting_curves",
     "weighting_points",
-    "variable_step_size",
     "relative_tolerance",
     "absolute_tolerance",
     "initial_time_step",
@@ -438,10 +437,6 @@ class FitSettings:
         loss_function: loss function applied to the squared residuals.
         weighting_curves: weighting of the curves (fit mappings).
         weighting_points: weighting of the data points within a curve.
-        variable_step_size: kept with the settings of a fit and in its
-            records, no setting of the integrator: CVODE takes variable steps
-            and the output of a simulation is the one of its plan, the steps
-            of the integrator or the times of its data.
         relative_tolerance: relative tolerance of the simulator.
         absolute_tolerance: absolute tolerance of the simulator, one per kind
             of state, see `sbmlsim.model.tolerances`; a float is the same for
@@ -473,7 +468,6 @@ class FitSettings:
     # settings are hashable and compare by value
     weighting_curves: Sequence[WeightingCurvesType] = field(default_factory=tuple)
     weighting_points: WeightingPointsType = WeightingPointsType.NO_WEIGHTING
-    variable_step_size: bool = True
     relative_tolerance: float = 1e-6
     absolute_tolerance: float | AbsoluteTolerance = 1e-10
     initial_time_step: float = 0.0
@@ -530,7 +524,6 @@ class FitSettings:
             "loss_function": self.loss_function.name,
             "weighting_curves": [w.name for w in self.weighting_curves],
             "weighting_points": self.weighting_points.name,
-            "variable_step_size": self.variable_step_size,
             "relative_tolerance": self.relative_tolerance,
             "absolute_tolerance": AbsoluteTolerance.of(
                 self.absolute_tolerance
@@ -552,16 +545,22 @@ class FitSettings:
             The settings.
 
         Raises:
-            ValueError: for a dictionary which lacks a setting, e.g. the
-                stored settings of a fit of sbmlsim 0.61 or earlier without
-                `count_weighting`, which `sbmlsim.fit.records.migrate`
+            ValueError: for a dictionary which lacks a setting or has one
+                which is none, e.g. the stored settings of a fit of sbmlsim
+                0.62 or earlier, without `count_weighting` or with
+                `variable_step_size`, which `sbmlsim.fit.records.migrate`
                 rewrites.
         """
         missing = [name for name in SETTING_NAMES if name not in d]
-        if missing:
+        unknown = sorted(set(d) - set(SETTING_NAMES))
+        if missing or unknown:
+            problems = [
+                *([f"lack {missing}"] if missing else []),
+                *([f"have no settings {unknown}"] if unknown else []),
+            ]
             raise ValueError(
-                f"The fit settings lack {missing}: stored settings of an older "
-                f"version, rewrite them with sbmlsim.fit.records.migrate."
+                f"The fit settings {' and '.join(problems)}: stored settings of "
+                f"an older version, rewrite them with sbmlsim.fit.records.migrate."
             )
         return FitSettings(
             residual=ResidualType[d["residual"]],
@@ -571,7 +570,6 @@ class FitSettings:
                 WeightingCurvesType[w] for w in d["weighting_curves"]
             ),
             weighting_points=WeightingPointsType[d["weighting_points"]],
-            variable_step_size=d["variable_step_size"],
             relative_tolerance=d["relative_tolerance"],
             absolute_tolerance=AbsoluteTolerance.from_dict(d["absolute_tolerance"]),
             initial_time_step=d["initial_time_step"],

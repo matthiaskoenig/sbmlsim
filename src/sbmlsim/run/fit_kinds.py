@@ -150,14 +150,14 @@ class JacobianSpec(Spec):
     """The jacobian of the Fisher information of a kind which computes one.
 
     Attributes:
-        engine_jacobian: require the forward sensitivities of sbmlsim-core as
+        require_sensitivities: require the forward sensitivities of sbmlsim-core as
             the jacobian (`sbmlsim.fit.fisher.fisher_information`), failing
             naming why the problem has none; without it the sensitivities are
             taken where the problem has them and the central differences of
             sbmlsim-core otherwise.
     """
 
-    engine_jacobian: bool = False
+    require_sensitivities: bool = False
 
 
 class ProfileSpec(Spec):
@@ -1122,7 +1122,7 @@ def _fit_identifiability(
                 parameter_set,
                 alpha=result.settings.alpha,
                 n_cores=ctx.workers or available_cpus(),
-                engine_jacobian=spec.engine_jacobian,
+                require_sensitivities=spec.require_sensitivities,
             )
         )
     return summary
@@ -1404,7 +1404,7 @@ def _merge_identifiability(
                 parameter_set,
                 alpha=spec.alpha,
                 n_cores=ctx.workers or available_cpus(),
-                engine_jacobian=spec.engine_jacobian,
+                require_sensitivities=spec.require_sensitivities,
             )
         )
     return summary
@@ -1436,7 +1436,7 @@ def _run_fisher(spec: FisherSpec, ctx: RunContext) -> dict[str, Any]:
         posterior=spec.posterior,
         step=spec.step,
         n_cores=ctx.workers or available_cpus(),
-        engine_jacobian=spec.engine_jacobian,
+        require_sensitivities=spec.require_sensitivities,
     )
     _copy_records(directory, ctx)
     return summary

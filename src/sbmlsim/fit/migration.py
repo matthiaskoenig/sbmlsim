@@ -3,7 +3,7 @@
 The readers of the records of a fit read the schema of this version only: a
 field which an older version did not write is refused naming the field
 (`FitSettings.from_dict`, `OptimizationResult.from_json`,
-`FisherInformation.from_dict`, `IdentifiabilityResult.from_dict`,
+`ParameterSet.from_dict`, `FisherInformation.from_dict`, `IdentifiabilityResult.from_dict`,
 `ParameterPosterior.from_dict`, `FitProvenance.from_dict`). `migrate` rewrites
 such records once, writing every field explicitly with the value the readers of
 sbmlsim 0.61 inferred for it, so a migrated record means what it meant: the
@@ -26,11 +26,12 @@ is recognized by its fields and rewritten in place when it changes:
   the rule of sbmlsim 0.59 and earlier, for settings without; a caller who
   knows the fit weighted otherwise gives `count_weighting`), `objective`
   (`least_squares`), `data_at_change` (`after`, the comparison of sbmlsim
-  0.8.5 and earlier), `variable_step_size` (true), `relative_tolerance`
+  0.8.5 and earlier), `relative_tolerance`
   (`1e-6`), `absolute_tolerance` (`1e-6`, a number of sbmlsim 0.8.4 and
   earlier as its tolerance of every kind, and the fields `ids`, `relative` and
   `scales` of `AbsoluteTolerance.to_dict`), `initial_time_step` (0) and
-  `weighting_curves` (none);
+  `weighting_curves` (none), and without `variable_step_size`, a setting of
+  roadrunner which set nothing in sbmlsim-core;
 - the profile likelihood (`identifiability.json`, the parts of
   `profiles/<pid>.json`): the settings of the fit as above, `profiles_of`
   (`python`), `incomplete` (none), `duration` (0), the setting `timeout` (no
@@ -42,7 +43,9 @@ is recognized by its fields and rewritten in place when it changes:
   `inverse` and `spectrum`, which `decomposition` computes of the matrix with
   the bits the readers of 0.61 computed it with;
 - the Laplace posterior (`posterior.json`): `method` (`laplace`), `n` (0),
-  `sigma2` (1), `step` (0) and `problems` (none).
+  `sigma2` (1), `step` (0) and `problems` (none);
+- the parameter sets (`parameters.json` and the parameter set of a profile
+  likelihood): `units` (none), `cost` and `provenance` (`None`).
 
 What cannot be migrated is refused with a `MigrationError` naming the file and
 the field, before anything is written: settings without `residual`,
@@ -108,13 +111,15 @@ class MigrationResult:
 #: argument of `migrate`
 _SETTING_DEFAULTS: Mapping[str, Any] = {
     "weighting_curves": [],
-    "variable_step_size": True,
     "relative_tolerance": 1e-6,
     "absolute_tolerance": 1e-6,
     "initial_time_step": 0.0,
     "data_at_change": "after",
     "objective": "least_squares",
 }
+
+#: the settings which the settings of a fit no longer have, left out
+_REMOVED_SETTINGS: frozenset[str] = frozenset({"variable_step_size"})
 
 #: the settings which the readers of sbmlsim 0.61 required, or read in two ways
 _SETTINGS_REQUIRED: tuple[str, ...] = (
@@ -165,6 +170,14 @@ _FISHER_DEFAULTS: Mapping[str, Any] = {
 }
 
 #: the fields of a Laplace posterior which an older record may lack
+#: the fields of a parameter set (`parameters.json`, the parameter set of a
+#: profile likelihood) which an older version may lack
+_PARAMETER_SET_DEFAULTS: Mapping[str, Any] = {
+    "units": {},
+    "cost": None,
+    "provenance": None,
+}
+
 _POSTERIOR_DEFAULTS: Mapping[str, Any] = {
     "method": "laplace",
     "n": 0,
@@ -185,8 +198,9 @@ def migrate(
     Every JSON file of a fit below `path` (or `path` itself) is read, the
     fields an older version did not write are written with the value its
     readers inferred, see the module, and the file is rewritten atomically
-    when it changed, in the layout it had (indentation of two spaces and its
-    final newline). A record of this version is left as it is, so a migration
+    when it changed, in the layout it had (its indentation, whether it
+    escapes the characters which are not ASCII, and its final newline, see
+    `_dumped`). A record of this version is left as it is, so a migration
     which runs twice changes nothing the second time. Every file is checked
     before the first one is written.
 
@@ -228,14 +242,33 @@ def migrate(
         if _same_json(migrated, data):
             unchanged.append(file)
             continue
-        newline = "\n" if text.endswith("\n") else ""
-        rewritten.append((file, json.dumps(migrated, indent=2) + newline))
+        rewritten.append((file, _dumped(migrated, text)))
     if not dry_run:
         for file, content in rewritten:
             write_text_atomic(file, content)
     return MigrationResult(
         changed=tuple(file for file, _ in rewritten), unchanged=tuple(unchanged)
     )
+
+
+def _dumped(data: Any, text: str) -> str:
+    """Get data as JSON in the layout of the text it was read from.
+
+    The indentation is the one of the second line of the text (none for a
+    text of one line), the characters which are not ASCII are escaped when
+    the text is ASCII only, and the final newline is kept.
+
+    Args:
+        data: the migrated data.
+        text: the text of the file it was read from.
+
+    Returns:
+        The text of the migrated file.
+    """
+    lines = text.strip().splitlines()
+    indent = len(lines[1]) - len(lines[1].lstrip(" ")) if len(lines) > 1 else None
+    newline = "\n" if text.endswith("\n") else ""
+    return json.dumps(data, indent=indent, ensure_ascii=text.isascii()) + newline
 
 
 def migrate_settings(
@@ -272,7 +305,10 @@ def migrate_settings(
             f"the settings name the count weighting '{stored}', not "
             f"'{count_weighting.value}'."
         )
-    values: dict[str, Any] = {**_SETTING_DEFAULTS, **settings}
+    values: dict[str, Any] = {
+        **_SETTING_DEFAULTS,
+        **{k: v for k, v in settings.items() if k not in _REMOVED_SETTINGS},
+    }
     if stored is None:
         values["count_weighting"] = (
             count_weighting or CountWeightingType.SMALLEST
@@ -314,7 +350,16 @@ def _migrated(data: Any, weighting: CountWeightingType | None) -> Any:
         return _fisher(data)
     if {"covariance", "pids", "lower_bounds", "upper_bounds"} <= set(data):
         return _with_defaults(data, _POSTERIOR_DEFAULTS)
+    if set(data) == {"sets"} and isinstance(data["sets"], list):
+        return {"sets": [_parameter_set(s) for s in data["sets"]]}
     return None
+
+
+def _parameter_set(data: Any) -> dict[str, Any]:
+    """Get a parameter set, `ParameterSet.to_dict`, in the current schema."""
+    if not isinstance(data, Mapping) or not {"sid", "values"} <= set(data):
+        raise MigrationError("a parameter set lacks its 'sid' or its 'values'.")
+    return _with_defaults(data, _PARAMETER_SET_DEFAULTS)
 
 
 def _result(data: dict[str, Any], weighting: CountWeightingType | None) -> dict:
@@ -391,6 +436,7 @@ def _identifiability(
     """Get a profile likelihood in the current schema."""
     out = dict(data)
     out["fit_settings"] = migrate_settings(out["fit_settings"], weighting)
+    out["parameter_set"] = _parameter_set(out["parameter_set"])
     settings = dict(out["settings"])
     scan_timeout = settings.pop("scan_timeout", None)
     if scan_timeout is not None:

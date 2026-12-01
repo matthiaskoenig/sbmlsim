@@ -25,7 +25,6 @@ def settings_tight() -> FitSettings:
     """
     return FitSettings(
         residual=ResidualType.ABSOLUTE,
-        variable_step_size=False,
         absolute_tolerance=1e-12,
         relative_tolerance=1e-10,
     )

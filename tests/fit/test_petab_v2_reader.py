@@ -24,7 +24,6 @@ MODEL_PATH = Path(__file__).parent.parent / "data" / "models" / "lotka_volterra.
 
 SETTINGS = FitSettings(
     parameter_scale=ParameterScaleType.LINEAR,
-    variable_step_size=False,
     absolute_tolerance=1e-12,
     relative_tolerance=1e-12,
 )

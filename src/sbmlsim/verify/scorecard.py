@@ -119,7 +119,10 @@ def scorecard_command(options: argparse.Namespace) -> int:
             report(line)
     if baseline is None:
         return 0
-    regressions = compare(baseline, table, options.tolerance, extensions)
+    try:
+        regressions = compare(baseline, table, options.tolerance, extensions)
+    except ValueError as err:
+        raise UsageError(f"{options.baseline}: {err}") from err
     report(f"{len(regressions)} regressions against {options.baseline}")
     for regression in regressions:
         report(f"  {regression}")

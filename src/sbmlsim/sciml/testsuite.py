@@ -739,7 +739,6 @@ class ProblemImportCase:
         """
         return FitSettings(
             parameter_scale=ParameterScaleType.LINEAR,
-            variable_step_size=False,
             absolute_tolerance=PROBLEM_IMPORT_TOLERANCE,
             relative_tolerance=PROBLEM_IMPORT_TOLERANCE,
             data_at_change=DataAtChangeType.AFTER,

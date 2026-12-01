@@ -46,8 +46,8 @@ PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 #: another version is refused (`extension_of`), it is exported again. 0.7.0
 #: carries the setting `count_weighting` in `settings` and the count of every
 #: measurement of a fit mapping weighted by the counts of its rows, `counts` of
-#: its observable.
-EXTENSION_VERSION = "0.7.0"
+#: its observable. 0.8.0 has no setting `variable_step_size` in `settings`.
+EXTENSION_VERSION = "0.8.0"
 
 
 class SbmlsimExtension(ExtensionConfig):

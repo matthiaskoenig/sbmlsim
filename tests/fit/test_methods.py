@@ -192,7 +192,6 @@ def test_only_what_the_fit_used(fitted: Fitted) -> None:
                 ),
                 weighting_points=WeightingPointsType.ERROR_WEIGHTING,
                 parameter_scale=ParameterScaleType.LOG,
-                variable_step_size=False,
                 absolute_tolerance=AbsoluteTolerance(amount=1e-8, ids={"x": 1e-12}),
                 data_at_change=DataAtChangeType.AFTER,
             ),

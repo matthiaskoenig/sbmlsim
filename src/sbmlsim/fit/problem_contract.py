@@ -390,6 +390,11 @@ def document_settings(settings: FitSettings) -> dict[str, Any]:
     carries the rule in the weights and not as a setting, which the reader of
     sbmlsim-core, which refuses an unknown field, does not know.
 
+    `variable_step_size` is a field of the contract which sbmlsim-core
+    requires and uses for nothing (the output of a simulation is the one of
+    its plan): `FitSettings` has no such setting, the document carries `true`,
+    in the place of the contract.
+
     Args:
         settings: the settings of the problem.
 
@@ -398,7 +403,11 @@ def document_settings(settings: FitSettings) -> dict[str, Any]:
     """
     values = settings.to_dict()
     values.pop("count_weighting")
-    return jsonable(values)
+    order = list(values)
+    values["variable_step_size"] = True
+    at = order.index("weighting_points") + 1
+    order.insert(at, "variable_step_size")
+    return jsonable({name: values[name] for name in order})
 
 
 def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]:

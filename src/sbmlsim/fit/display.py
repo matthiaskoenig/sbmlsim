@@ -219,7 +219,6 @@ def settings_table(settings: FitSettings) -> Table:
         ("count weighting", settings.count_weighting.value),
         ("relative tolerance", f"{settings.relative_tolerance:.1e}"),
         ("absolute tolerance", str(AbsoluteTolerance.of(settings.absolute_tolerance))),
-        ("variable step size", str(settings.variable_step_size)),
         ("initial time step", f"{settings.initial_time_step:g}"),
         ("data at a change", settings.data_at_change.value),
     ]:

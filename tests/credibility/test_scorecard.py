@@ -81,6 +81,17 @@ def test_the_scorecard() -> None:
     assert "arms_within" in plain.columns
 
 
+@pytest.mark.parametrize("column", ["failed_checks", "uncertainty_robust"])
+def test_compare_refuses_a_baseline_of_an_older_version(column: str) -> None:
+    """A scorecard without a column of the core is written again, not compared."""
+    current = scorecard({"a": _assessment("a")})
+    baseline = current.drop(columns=[column])
+    with pytest.raises(
+        ValueError, match=rf"baseline scorecard lacks the columns \['{column}'\]"
+    ):
+        compare(baseline, current)
+
+
 def test_compare_finds_the_regressions() -> None:
     baseline = scorecard({"a": _assessment("a"), "b": _assessment("b")})
     current = scorecard({"a": _assessment("a", 2.0)})

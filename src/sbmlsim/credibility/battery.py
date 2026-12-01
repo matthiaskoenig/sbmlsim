@@ -78,6 +78,7 @@ from sbmlsim.credibility.verification import (
     Check,
     check_of,
 )
+from sbmlsim.engine import COMPARE
 
 if TYPE_CHECKING:
     import libsbml
@@ -1130,8 +1131,15 @@ def _ordered(
         own = () if hook is None else hook.checks
         order = [*(c.id for c in BATTERY_CHECKS), *(c.id for c in own)]
     if sorted(order) != sorted(results):
+        retired = (
+            " `cross_simulator` left the battery, the comparison of simulators "
+            f"is {COMPARE}'s; leave it out of the order."
+            if "cross_simulator" in order
+            else ""
+        )
         raise ValueError(
-            f"The order of the battery {order} is not its checks {sorted(results)}."
+            f"The order of the battery {order} is not its checks "
+            f"{sorted(results)}.{retired}"
         )
     return tuple(results[check] for check in order)
 

@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple, cast, override
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import CORE
+from sbmlsim.engine import CORE, check_removed
 from sbmlsim.experiment import progress
 from sbmlsim.experiment.draws import UncertaintyRun
 from sbmlsim.experiment.experiment import (
@@ -229,7 +229,12 @@ class ExperimentRunner:
                 reports it as failed without running it. `"raise"` raises it,
                 which is what a fit uses.
             **kwargs: settings of the experiments, `SimulationExperiment.settings`.
+
+        Raises:
+            TypeError: for a removed setting, `engine` or `jit_optimization`,
+                naming it, see `sbmlsim.engine.REMOVED_ARGUMENTS`.
         """
+        check_removed(kwargs, "ExperimentRunner")
         # single UnitRegistry per runner
         if not ureg:
             ureg = package_ureg

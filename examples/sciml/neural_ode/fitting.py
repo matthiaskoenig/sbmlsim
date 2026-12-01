@@ -94,7 +94,6 @@ PARAMETERS, HYBRIDIZATION = HYBRIDIZATION.fit_parameters(
 #: cost needs a fixed grid
 FIT_SETTINGS = FitSettings(
     parameter_scale=ParameterScaleType.LINEAR,
-    variable_step_size=False,
     absolute_tolerance=1e-10,
     relative_tolerance=1e-10,
 )

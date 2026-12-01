@@ -194,15 +194,29 @@ class _OldHook(_Repressilator):
         return {"drawn": _chart()}
 
 
-def test_the_hook_of_an_earlier_name_is_refused() -> None:
+class _OldHookMixin:
+    """A mixin of the hook of sbmlsim 0.62, after `SimulationExperiment` in the MRO."""
+
+    def figures_mpl(self) -> dict[str, Any]:
+        return {"drawn": _chart()}
+
+
+class _OldHookOfAMixin(_Repressilator, _OldHookMixin):
+    """An experiment whose mixin defines the hook of the earlier name."""
+
+
+@pytest.mark.parametrize("cls", [_OldHook, _OldHookOfAMixin])
+def test_the_hook_of_an_earlier_name_is_refused(
+    cls: type[SimulationExperiment],
+) -> None:
     """`figures_mpl()` is `charts()` now: a class which defines it is not initialized."""
     runner = ExperimentRunner(
-        [_OldHook], simulator=Simulator(), base_path=Path("."), on_error="log"
+        [cls], simulator=Simulator(), base_path=Path("."), on_error="log"
     )
-    assert "_OldHook" not in runner.experiments
+    assert cls.__name__ not in runner.experiments
     with pytest.raises(TypeError, match=r"defines `figures_mpl\(\)`.*`charts\(\)`"):
         ExperimentRunner(
-            [_OldHook], simulator=Simulator(), base_path=Path("."), on_error="raise"
+            [cls], simulator=Simulator(), base_path=Path("."), on_error="raise"
         )
 
 

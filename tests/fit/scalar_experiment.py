@@ -58,7 +58,6 @@ def _truth() -> tuple[np.ndarray, np.ndarray, np.ndarray, str]:
     simulator = Simulator(
         absolute_tolerance=settings.absolute_tolerance,
         relative_tolerance=settings.relative_tolerance,
-        variable_step_size=settings.variable_step_size,
         initial_time_step=settings.initial_time_step,
     )
     res = simulator.run(

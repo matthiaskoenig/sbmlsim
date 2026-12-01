@@ -702,7 +702,7 @@ def fisher_information(
     step: float | None = None,
     rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
     n_cores: int | None = None,
-    engine_jacobian: bool = False,
+    require_sensitivities: bool = False,
 ) -> FisherInformation:
     """Calculate the Fisher information of a parameter set on a problem.
 
@@ -728,13 +728,13 @@ def fisher_information(
         step: relative step of the finite differences of the jacobian,
             `default_step` of the relative tolerance of the settings by
             default; a step which is given asks for the differences, unless
-            `engine_jacobian=True` asks for the sensitivities.
+            `require_sensitivities=True` asks for the sensitivities.
         rank_tolerance: eigenvalues below this fraction of the largest one are
             a direction the data does not constrain.
         n_cores: the threads of sbmlsim-core the jacobian is evaluated on,
             every CPU of the process without; the information does not
             depend on them.
-        engine_jacobian: require the forward sensitivities of sbmlsim-core as
+        require_sensitivities: require the forward sensitivities of sbmlsim-core as
             the jacobian, naming what keeps the problem from them; `False`
             takes them where the problem has them and the central differences
             of sbmlsim-core otherwise.
@@ -744,7 +744,7 @@ def fisher_information(
         directions the data does not constrain.
 
     Raises:
-        ValueError: if `engine_jacobian` requires the sensitivities and the
+        ValueError: if `require_sensitivities` requires the sensitivities and the
             problem has none, or the evaluation at the parameter set fails,
             naming it.
     """
@@ -757,7 +757,7 @@ def fisher_information(
                 alpha=alpha,
                 step=step,
                 rank_tolerance=rank_tolerance,
-                engine_jacobian=engine_jacobian,
+                require_sensitivities=require_sensitivities,
             ),
         },
         n_cores,
@@ -770,15 +770,15 @@ def fisher_options(
     alpha: float = 0.95,
     step: float | None = None,
     rank_tolerance: float = DEFAULT_RANK_TOLERANCE,
-    engine_jacobian: bool = False,
+    require_sensitivities: bool = False,
 ) -> dict[str, Any]:
     """Get the options of a Fisher information of a request of sbmlsim-core.
 
-    The jacobian is the sensitivities where `engine_jacobian` requires them,
+    The jacobian is the sensitivities where `require_sensitivities` requires them,
     the central differences where a step is given, and else the choice of
     the engine (`auto`).
     """
-    if engine_jacobian:
+    if require_sensitivities:
         jacobian = SENSITIVITIES
     elif step is None:
         jacobian = "auto"

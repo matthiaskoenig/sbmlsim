@@ -1244,7 +1244,7 @@ def identifiability_cli(
         help="skip the Fisher information, i.e., report the profiles alone",
     )
     parser.add_argument(
-        "--engine-jacobian",
+        "--require-sensitivities",
         action="store_true",
         help="require the forward sensitivities of the engine as the jacobian of "
         "the Fisher information, refused for a problem which has none",
@@ -1315,7 +1315,7 @@ def identifiability_cli(
             parameter_set=parameter_set,
             alpha=options.alpha,
             n_cores=options.cores,
-            engine_jacobian=options.engine_jacobian,
+            require_sensitivities=options.require_sensitivities,
         )
         display.section("Fisher information", icon=display.ICON_IDENTIFIABILITY)
         display.key_values(

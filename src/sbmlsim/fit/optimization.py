@@ -20,7 +20,7 @@ import numpy as np
 import scipy
 
 from sbmlsim.console import console
-from sbmlsim.engine import CORE, core_module, import_core
+from sbmlsim.engine import CORE, check_removed, core_module, import_core
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.fit.core_problem import DERIVE, core_call, document_problem
 from sbmlsim.fit.derived import (
@@ -1771,9 +1771,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         tolerances and its initial time step), serial: the experiments are run
         up to their tasks with it, which loads their models, and the settings
         of the integrator of every model are the settings of the requests of
-        the document, see `_apply_integrator_settings`. `variable_step_size`
-        is no setting of a request: the output of a simulation is the one of
-        its plan, the steps of the integrator or its times.
+        the document, see `_apply_integrator_settings`; the output of a
+        simulation is the one of its plan, the steps of the integrator or its
+        times.
         """
         integrator: dict[str, Any] = {
             "absolute_tolerance": settings.absolute_tolerance,
@@ -2994,9 +2994,12 @@ class OptimizationProblem(ObjectJSONEncoder):
             arguments: the arguments of the optimizer by their names.
 
         Raises:
+            TypeError: for a removed argument, e.g. `engine_fit`, naming it,
+                see `sbmlsim.engine.REMOVED_ARGUMENTS`.
             ValueError: if the algorithm is none of `OptimizationAlgorithmType`
                 or an argument is none sbmlsim-core runs, naming it.
         """
+        check_removed(arguments, "The optimizer of a fit")
         if not isinstance(algorithm, OptimizationAlgorithmType):
             raise ValueError(f"optimizer is not supported: {algorithm!r}")
         fitproblem = core_module("fitproblem")

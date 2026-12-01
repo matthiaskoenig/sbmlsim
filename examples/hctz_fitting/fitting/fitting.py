@@ -47,7 +47,6 @@ FIT_SETTINGS = FitSettings(
     ),
     # mappings without errors are weighted with CV=0.5
     weighting_points=WeightingPointsType.ERROR_WEIGHTING,
-    variable_step_size=True,
     relative_tolerance=1e-6,
     absolute_tolerance=1e-6,
 )

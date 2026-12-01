@@ -141,7 +141,6 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from sbmlsim.engine import UnsupportedModelError, import_core
-from sbmlsim.model.model_core import carries_root_guard
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
 from sbmlsim.simulator.formula import compile_formula
@@ -348,15 +347,7 @@ def execute_sensitivities(
         output = model.instance().simulate(request)
     except core.SimulationError as err:
         raise _failed(err, model, core) from err
-    # `None` for a request without them, and missing in the bindings before
-    # 0.14.0, which carried the sensitivities of a run only inside Rust
-    sensitivities = getattr(output, "sensitivities", None)
-    if sensitivities is None:
-        raise RuntimeError(
-            f"The engine answered the request of the sensitivities of {ids} without "
-            f"them; sbmlsim-core {core.__version__} carries them on the output of a "
-            f"simulation since 0.14.0."
-        )
+    sensitivities = output.sensitivities
     values = output_time(output.values, columns, plan, model.symbols)
     return TimecourseSensitivities(
         result=TimecourseResult(columns=tuple(columns), values=values),
@@ -627,11 +618,8 @@ class _Fold:
         self.rows: list[np.ndarray] = []
         #: whether a request of the fold carries the state of the guard of the
         #: engine against roots which chatter: a model with discontinuities of
-        #: its math and bindings which carry it (`carries_root_guard`)
-        self.guarded = (
-            bool(model.description.get("n_discontinuity_roots", 0))
-            and carries_root_guard()
-        )
+        #: its math
+        self.guarded = bool(model.description["n_discontinuity_roots"])
         #: the state of the guard which the next request of a chain starts
         #: with, the one the segment before it reported at its end; a segment
         #: from the start of the plan starts with the state at the start of
@@ -783,16 +771,7 @@ class _Fold:
         state = _state_of(output, self.columns, event.time, start)
         values = _change_values(event, state)
         if self.guard is not None:
-            self.guard = getattr(output, "root_guard", None)
-            if self.guard is None:
-                # an output without the state of the guard cannot continue it (bindings
-                # which do not carry it refuse the request instead, and
-                # `carries_root_guard` keeps such a model from a chain): the fold is no
-                # chain and resumes no segment, its later segments and its plan from
-                # the start
-                self.chain = False
-                self.resume = None
-                self.rows = []
+            self.guard = output.root_guard
         if self.chain:
             self._keep_rows(output, event.time, start)
         self.changes.append({"time": event.time, "values": values})

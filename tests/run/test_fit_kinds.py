@@ -354,16 +354,19 @@ def test_what_sbmlsim_core_does_not_walk_is_refused_by_the_plan(
 
 
 def test_the_switch_of_the_jacobian_is_a_bool(tmp_path: Path) -> None:
-    """`engine_jacobian` of a fit, an analysis and a Fisher information is a bool."""
+    """`require_sensitivities` of a fit, an analysis and a Fisher information is a bool."""
     for kind, spec in [
         ("fit", {**FIT, "repeats": 1, "fisher": True}),
         ("identifiability", IDENTIFIABILITY),
         ("fisher", {"project": PROJECT, "subset": "IV"}),
     ]:
-        planned = run.plan(kind, {**spec, "engine_jacobian": False})
-        assert getattr(planned, "engine_jacobian") is False  # noqa: B009
+        planned = run.plan(kind, {**spec, "require_sensitivities": False})
+        assert getattr(planned, "require_sensitivities") is False  # noqa: B009
+        with pytest.raises(ConfigurationError, match="require_sensitivities"):
+            run.plan(kind, {**spec, "require_sensitivities": "python"})
+        # the tri-state switch of sbmlsim 0.62 is no field
         with pytest.raises(ConfigurationError, match="engine_jacobian"):
-            run.plan(kind, {**spec, "engine_jacobian": "python"})
+            run.plan(kind, {**spec, "engine_jacobian": True})
 
 
 def test_identifiability_plan_profiles_every_parameter() -> None:

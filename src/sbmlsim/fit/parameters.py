@@ -59,6 +59,11 @@ def load_json(json_info: str | Path) -> Any:
     return json.loads(json_info)
 
 
+#: the fields every stored parameter set has, `ParameterSet.to_dict` (and
+#: `unapplied`, only when it is not empty)
+PARAMETER_SET_KEYS: tuple[str, ...] = ("sid", "values", "units", "cost", "provenance")
+
+
 @dataclass
 class ParameterSet:
     """A named set of parameter values.
@@ -268,13 +273,25 @@ class ParameterSet:
 
     @staticmethod
     def from_dict(d: dict[str, Any]) -> ParameterSet:
-        """Create a parameter set from a dictionary."""
+        """Create a parameter set from a dictionary, the inverse of `to_dict`.
+
+        Raises:
+            ValueError: for a dictionary which lacks a field `to_dict` writes,
+                e.g. a parameter set of an older version, which
+                `sbmlsim.fit.records.migrate` rewrites.
+        """
+        missing = [k for k in PARAMETER_SET_KEYS if k not in d]
+        if missing:
+            raise ValueError(
+                f"The parameter set lacks {missing}: a parameter set of an older "
+                f"version, rewrite it with sbmlsim.fit.records.migrate."
+            )
         return ParameterSet(
             sid=d["sid"],
             values=d["values"],
-            units=d.get("units", {}),
-            cost=d.get("cost"),
-            provenance=d.get("provenance"),
+            units=d["units"],
+            cost=d["cost"],
+            provenance=d["provenance"],
             unapplied=tuple(d.get("unapplied", ())),
         )
 

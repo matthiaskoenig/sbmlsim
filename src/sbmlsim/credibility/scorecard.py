@@ -291,7 +291,19 @@ def compare(
 
     Returns:
         The regressions, in the order of the baseline.
+
+    Raises:
+        ValueError: for a scorecard which lacks a column of the core
+            (`SCORECARD_COLUMNS`), e.g. one of sbmlsim 0.62 or earlier
+            without `failed_checks`, naming the columns.
     """
+    for name, card in (("baseline", baseline), ("current", current)):
+        missing = [c for c in SCORECARD_COLUMNS if c not in card.columns]
+        if missing:
+            raise ValueError(
+                f"The {name} scorecard lacks the columns {missing}: write it "
+                f"again with this version (`scorecard` of its records)."
+            )
     found: list[Regression] = []
     # a column of an extension of a baseline is no
     # rule; without its extension the current scorecard has no such column

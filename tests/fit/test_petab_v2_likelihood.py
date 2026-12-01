@@ -375,7 +375,6 @@ def settings_likelihood() -> FitSettings:
     return FitSettings(
         residual=ResidualType.ABSOLUTE,
         parameter_scale=ParameterScaleType.LINEAR,
-        variable_step_size=False,
         absolute_tolerance=1e-12,
         relative_tolerance=1e-10,
     )
@@ -713,17 +712,12 @@ def test_log_likelihood_requires_the_parameters_of_the_fit(
         log_likelihood(op_unit_noise, ParameterSet(sid="empty", values={}))
 
 
-def test_gradient_warns_about_a_variable_step_size(
+def test_gradient_of_a_problem_is_finite(
     op_hctz_iv: OptimizationProblem,
     fit_settings: FitSettings,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The differences of simulations on a variable grid are noise."""
-    assert fit_settings.variable_step_size
     op_hctz_iv.initialize(fit_settings)
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.fit.petab_v2.likelihood"):
-        grad = gradient(op_hctz_iv)
-    assert "variable_step_size" in caplog.text
+    grad = gradient(op_hctz_iv)
     assert np.all(np.isfinite(grad.to_numpy()))
 
 

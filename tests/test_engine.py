@@ -4,6 +4,7 @@ import importlib
 import logging
 import subprocess
 import sys
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -136,3 +137,33 @@ def test_the_variable_of_the_optimization_level_is_ignored(
     with caplog.at_level(logging.DEBUG, logger="sbmlsim"):
         load_model(REPRESSILATOR_SBML)
     assert not [r for r in caplog.records if "JIT_OPTIMIZATION" in r.getMessage()]
+
+
+@pytest.mark.parametrize("name", ["engine", "jit_optimization"])
+def test_the_settings_of_experiments_refuse_an_engine(name: str) -> None:
+    """The open settings of an experiment and of a runner name a removed one."""
+    from examples.hctz_fitting import DATA_PATH, HCTZ_PATH
+    from examples.hctz_fitting.experiments.studies import Beermann1976
+    from sbmlsim.experiment import ExperimentRunner
+
+    settings: dict[str, Any] = {name: "core"}
+    with pytest.raises(TypeError, match=rf"ExperimentRunner takes no '{name}'"):
+        ExperimentRunner(
+            [Beermann1976], base_path=HCTZ_PATH, data_path=DATA_PATH, **settings
+        )
+    with pytest.raises(TypeError, match=rf"Beermann1976 takes no '{name}'"):
+        Beermann1976(base_path=HCTZ_PATH, data_path=DATA_PATH, **settings)
+
+
+@pytest.mark.parametrize(
+    "name", ["engine", "jit_optimization", "engine_fit", "engine_profiles"]
+)
+def test_the_arguments_of_an_optimizer_refuse_a_removed_switch(name: str) -> None:
+    """A removed switch is no argument of scipy, it is named as removed."""
+    from sbmlsim.fit.optimization import OptimizationProblem
+    from sbmlsim.fit.options import OptimizationAlgorithmType
+
+    with pytest.raises(TypeError, match=rf"takes no '{name}'.*removed after"):
+        OptimizationProblem.check_optimizer_arguments(
+            OptimizationAlgorithmType.LEAST_SQUARE, {name: "core"}
+        )

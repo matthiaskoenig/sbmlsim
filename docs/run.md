@@ -124,7 +124,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
 | `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
-| `engine_jacobian` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
+| `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
 | `report` | `false`, with `adopt` `true` | write the report of the fit into `<opid>`, with the title of the project and the fixed adopted fits |
 | `mapping_figures` | `true` | draw the figure of every fit mapping in the report |
@@ -145,7 +145,7 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `optimizer` | `{}` | arguments of the least squares optimizer of the other parameters |
 | `timeout` | none | the seconds after which the scans which have not begun are given up, counted from the start of the scans; their parameters have no profile and are named in the result |
 | `fisher` | `true` | compute the Fisher information as well |
-| `engine_jacobian` | `false`, the sensitivities where the problem has them | whether its jacobian must be the forward sensitivities of sbmlsim-core, as for the kind `fit` |
+| `require_sensitivities` | `false`, the sensitivities where the problem has them | whether its jacobian must be the forward sensitivities of sbmlsim-core, as for the kind `fit` |
 
 The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood), which sbmlsim-core walks on the threads of the run (`--workers`), one thread for a unit. A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
@@ -154,7 +154,7 @@ The settings are the ones of the [profile likelihood](identifiability.md#profile
 | kind | field | default | meaning |
 | --- | --- | --- | --- |
 | `fisher` | `step` | of `fisher_information` | the relative step of the central differences of sbmlsim-core; a given step takes the differences and not the forward sensitivities |
-| `fisher` | `engine_jacobian` | `false`, the sensitivities where the problem has them | whether the jacobian must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none |
+| `fisher` | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none |
 | `fisher` | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) from the Fisher information as well, `posterior.json` |
 | `report` | `mapping_figures` | `true` | draw the figure of every fit mapping |
 | `report` | `group_by` | the groupings of the problem | the groupings of the report, the columns of one grouping per list |
@@ -379,8 +379,8 @@ python -m sbmlsim.run verify compare base.pkl new.pkl
 
 | subcommand | what it does |
 | --- | --- |
-| `dump --project REF --out FILE` | runs the experiments of the project (or the named ones, `--all` adds those defined below its package but not in its experiments) serially and stores the results, datasets, fit mappings, figures and the variant of every task in a pickle; it simulates with the engine and the settings of the integrator of the project, which it stores with the dump, `--atol`/`--rtol` take a number or `model` for the tolerance of the project, `--grid N` outputs every simulation at `N + 1` equidistant times and at its changes instead of the steps of the integrator, `--order FILE` runs in the order of another dump, `--skip A,B` leaves experiments out, `--reduced-selections` simulates only the selections the experiments need |
-| `compare OLD NEW` | compares two dumps: the simulations on the matched rows of their output times (a row at a time which only one dump has is compared with the other dump interpolated at its time, relative to the scale of the array, an array whose interpolation cannot resolve the `--threshold` is reported as unresolved, not as equal), everything else exactly; it names the engine of each dump and every setting of the integrator which differs between the two, so that a difference is read against the simulators it came from; `--renames FILE` applies the expected renames and differences of a change to the old dump first |
+| `dump --project REF --out FILE` | runs the experiments of the project (or the named ones, `--all` adds those defined below its package but not in its experiments) serially and stores the results, datasets, fit mappings, figures and the variant of every task in a pickle; it simulates on the engine core with the settings of the integrator of the project, which it stores with the dump, `--atol`/`--rtol` take a number or `model` for the tolerance of the project, `--grid N` outputs every simulation at `N + 1` equidistant times and at its changes instead of the steps of the integrator, `--order FILE` runs in the order of another dump, `--skip A,B` leaves experiments out, `--reduced-selections` simulates only the selections the experiments need |
+| `compare OLD NEW` | compares two dumps: the simulations on the matched rows of their output times (a row at a time which only one dump has is compared with the other dump interpolated at its time, relative to the scale of the array, an array whose interpolation cannot resolve the `--threshold` is reported as unresolved, not as equal), everything else exactly; it names the engine of each dump and every setting of the integrator which differs between the two, so that a difference is read against the settings it came from; `--renames FILE` applies the expected renames and differences of a change to the old dump first |
 | `ranges DUMP` | lists the fit mappings whose data lie outside of the simulated range |
 | `fits --project REF --out DIR` | starts a minimal fit of every fit definition |
 | `definitions --project REF --out FILE` | writes the fit definitions as JSON (settings, parameters, mappings), to compare two checkouts with `diff`; the checkout is `<root>` |

@@ -18,6 +18,7 @@ from pint.facets.plain import PlainUnit
 
 from sbmlsim import parallel
 from sbmlsim.data import Data, DataSet, check_sel
+from sbmlsim.engine import check_removed
 from sbmlsim.experiment import progress
 from sbmlsim.experiment.draws import UncertaintyRun, apply_uncertainty
 from sbmlsim.experiment.progress import Phase, PhaseClock
@@ -121,8 +122,11 @@ class SimulationExperiment:
         :param base_path:
         :param data_path:
         :param ureg:
-        :param kwargs:
+        :param kwargs: the settings of the experiment, `settings`; a removed
+            setting, `engine` or `jit_optimization`, raises a `TypeError`
+            naming it, see `sbmlsim.engine.REMOVED_ARGUMENTS`.
         """
+        check_removed(kwargs, type(self).__name__)
         self.sid: str = sid if sid else self.__class__.__name__
         # the simulator is set by the ExperimentRunner
         self.simulator: Simulator | None = None
@@ -465,9 +469,7 @@ class SimulationExperiment:
                 its figures would be dropped without a word.
         """
         for cls in type(self).__mro__:
-            if cls is SimulationExperiment:
-                break
-            if "figures_mpl" in vars(cls):
+            if cls is not SimulationExperiment and "figures_mpl" in vars(cls):
                 raise TypeError(
                     f"{cls.__name__} defines `figures_mpl()`, the hook of the charts "
                     f"of sbmlsim 0.62 and earlier, which is `charts()` now: rename "

@@ -13,6 +13,7 @@ import importlib
 import logging
 import sys
 import threading
+from collections.abc import Iterable
 from types import ModuleType
 from typing import Final
 
@@ -24,6 +25,41 @@ CORE: Final[str] = "core"
 COMPARE: Final[str] = (
     "sbmlsim-compare (https://github.com/matthiaskoenig/sbmlsim-compare)"
 )
+
+#: the arguments and settings removed after sbmlsim 0.62, which an open channel of
+#: keywords (the settings of an experiment, the arguments of an optimizer)
+#: refuses by name instead of passing them on, with what replaces them
+REMOVED_ARGUMENTS: Final[dict[str, str]] = {
+    "engine": (
+        "sbmlsim simulates with sbmlsim-core only, other simulators are "
+        f"compared with it in {COMPARE}"
+    ),
+    "jit_optimization": (
+        "sbmlsim-core compiles every model to WebAssembly, there is no "
+        "optimization of a JIT to choose"
+    ),
+    "engine_fit": "every fit runs in sbmlsim-core",
+    "engine_profiles": "sbmlsim-core walks every profile",
+}
+
+
+def check_removed(arguments: Iterable[str], where: str) -> None:
+    """Refuse the removed arguments among the given names.
+
+    Args:
+        arguments: the names of the keywords of a call.
+        where: what takes them, e.g. ``"ExperimentRunner"``, for the message.
+
+    Raises:
+        TypeError: naming every removed argument and what replaces it.
+    """
+    removed = sorted(set(arguments) & REMOVED_ARGUMENTS.keys())
+    if removed:
+        reasons = "; ".join(f"`{name}`: {REMOVED_ARGUMENTS[name]}" for name in removed)
+        raise TypeError(
+            f"{where} takes no {', '.join(repr(n) for n in removed)}, which "
+            f"were removed after sbmlsim 0.62 ({reasons})."
+        )
 
 
 logger = logging.getLogger(__name__)

@@ -39,7 +39,6 @@
         "ftol": 1e-06,
         "xtol": 1e-06,
         "gtol": 1e-06,
-        "engine": "sbmlsim-core",
         "jacobian": "difference_quotient"
       }
     },
@@ -67,7 +66,6 @@
         "ftol": 1e-06,
         "xtol": 1e-06,
         "gtol": 1e-06,
-        "engine": "sbmlsim-core",
         "jacobian": "difference_quotient"
       }
     }
@@ -85,7 +83,6 @@
     "loss_function": "LINEAR",
     "weighting_curves": [],
     "weighting_points": "NO_WEIGHTING",
-    "variable_step_size": true,
     "relative_tolerance": 1e-06,
     "absolute_tolerance": {
       "amount": 1e-10,
@@ -112,7 +109,6 @@
       "optimizer": {
         "sampling": "SamplingType.LOGUNIFORM_LHS"
       },
-      "engine_fit": null,
       "fixed_fits": []
     },
     "seed": 1,

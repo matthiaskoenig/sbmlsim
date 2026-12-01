@@ -166,7 +166,6 @@ posterior = unnorm_log_posterior(problem)
 problem.initialize(
     replace(
         settings,
-        variable_step_size=False,
         absolute_tolerance=1e-12,
         relative_tolerance=1e-10,
     )
@@ -203,7 +202,7 @@ The other functions:
 - `chi2` is the sum of the squared residuals in units of the noise scale, `(m - y) / σ`, or `(log m - log y) / σ` for the logarithmic distributions.
 - `log_prior` gives the log density of the prior of every parameter of the fit: the `Prior` of the `FitParameter`, truncated at its bounds, or a uniform prior over the bounds when there is none. The reader keeps `priorDistribution` and `priorParameters` as the prior, and the export writes them.
 - `unnorm_log_posterior` is the log-likelihood plus the log priors.
-- `gradient` is the central finite difference of the log-likelihood on the linear scale, with the step `step * max(|x|, 1)`, as a `pandas.Series` indexed by parameter id. It uses three points by default and five with `order=4`, whose error falls faster with the step. It never simulates outside the bounds: next to a bound the difference is one sided, and a warning names the parameters where it had to fall back to fewer points. Initialize the problem with `variable_step_size=False` first, as above: with a variable step size the simulations differ by about `1e-6` between runs and the gradient is noise, which is logged as a warning.
+- `gradient` is the central finite difference of the log-likelihood on the linear scale, with the step `step * max(|x|, 1)`, as a `pandas.Series` indexed by parameter id. It uses three points by default and five with `order=4`, whose error falls faster with the step. It never simulates outside the bounds: next to a bound the difference is one sided, and a warning names the parameters where it had to fall back to fewer points. Initialize the problem with tight tolerances first, as above: a group which keeps the output of its simulation reads its data on the steps of the integrator, which differ between two simulations, so the gradient is as noisy as the tolerances.
 
 ## A problem evaluated in sbmlsim-core
 

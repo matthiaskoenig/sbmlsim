@@ -50,7 +50,6 @@ PROBLEM_PATH = Path(__file__).parent / "lotka_volterra" / "problem.yaml"
 #: difference of the cost needs a fixed grid
 FIT_SETTINGS = FitSettings(
     parameter_scale=ParameterScaleType.LINEAR,
-    variable_step_size=False,
     absolute_tolerance=1e-10,
     relative_tolerance=1e-10,
 )

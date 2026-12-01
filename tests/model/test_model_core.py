@@ -6,7 +6,6 @@ roadrunner on the HCTZ model, recorded before the switch to the engine core
 """
 
 import json
-import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -341,7 +340,7 @@ def test_the_order_of_the_method_reaches_the_request_and_the_engine() -> None:
     assert {"maximum_bdf_order", "maximum_adams_order", "minimum_time_step"} <= (
         model_core.REQUEST_SETTINGS
     )
-    assert "variable_step_size" in model_core.IGNORED_SETTINGS
+    assert not hasattr(model_core, "IGNORED_SETTINGS")
     model.set_integrator_settings(relative_tolerance=1e-10, maximum_bdf_order=2)
     settings = model.request_settings()
     # a whole number, which the `u8` of the request takes and `2.0` would not
@@ -384,25 +383,26 @@ def test_an_order_which_is_no_whole_number_is_refused() -> None:
     assert model.request_settings()["maximum_bdf_order"] == 0
 
 
-def test_a_setting_the_request_has_no_field_for_is_reported_once(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A setting of roadrunner which the request has no field for is ignored.
-
-    The request has a field for `initial_time_step`, which COPASI and AMICI
-    ignore, and none for `variable_step_size`, which its output states.
-    """
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.model.model_core"):
-        model = SBMLModel(
-            source=REPRESSILATOR_SBML,
-            settings={"variable_step_size": True, "initial_time_step": 0.1},
-        )
-        model.set_integrator_settings(variable_step_size=False, relative_tolerance=1e-9)
-    assert caplog.text.count("variable_step_size") == 1
-    assert "initial_time_step" not in caplog.text
-    assert "variable_step_size" not in model.request_settings()
+@pytest.mark.parametrize(
+    "name",
+    [
+        "variable_step_size",
+        "jacobian",
+        "linear_solver",
+        "multiple_steps",
+        "max_output_rows",
+    ],
+)
+def test_a_setting_the_request_has_no_field_for_is_refused(name: str) -> None:
+    """A setting of roadrunner which the request has no field for is no setting."""
+    with pytest.raises(ValueError, match=rf"no settings \['{name}'\]"):
+        SBMLModel(source=REPRESSILATOR_SBML, settings={name: True})
+    model = SBMLModel(source=REPRESSILATOR_SBML, settings={"initial_time_step": 0.1})
+    with pytest.raises(ValueError, match=rf"no settings \['{name}'\]"):
+        model.set_integrator_settings(**{name: False, "relative_tolerance": 1e-9})
+    # the settings are as they were
     assert model.request_settings()["initial_time_step"] == 0.1
-    assert model.request_settings()["relative_tolerance"] == 1e-9
+    assert model.request_settings()["relative_tolerance"] == 1e-6
 
 
 @pytest.mark.parametrize(

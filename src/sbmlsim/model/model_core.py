@@ -16,9 +16,8 @@ changes, the output and the settings of the integrator, and a model holds
 nothing of the simulations which ran.
 
 The settings of the integrator have the names sbmlsim gives the settings of
-CVODE: the ones a request has a field for are taken (`REQUEST_SETTINGS`), the
-others are ignored with one report per model (`IGNORED_SETTINGS`), and
-`SBMLModel.request_settings` is the complete `settings` of a request, with the
+CVODE which a request has a field for (`REQUEST_SETTINGS`), every other name is
+refused, and `SBMLModel.request_settings` is the complete `settings` of a request, with the
 absolute tolerance of every state, see `sbmlsim.model.tolerances`.
 
 A model the compiler refuses, e.g. one with a fast reaction, a package it
@@ -91,20 +90,6 @@ REQUEST_SETTINGS: Final[frozenset[str]] = frozenset(
         "stiff",
         "maximum_bdf_order",
         "maximum_adams_order",
-    }
-)
-
-#: the settings of the integrator which a request has no field for, ignored
-#: with one report per model: the linear solver and the Jacobian, which the
-#: engine chooses (`ENGINE_SETTINGS`), the output, which a request states
-#: itself (`variable_step_size`, `max_output_rows`, `multiple_steps`)
-IGNORED_SETTINGS: Final[frozenset[str]] = frozenset(
-    {
-        "jacobian",
-        "linear_solver",
-        "max_output_rows",
-        "multiple_steps",
-        "variable_step_size",
     }
 )
 
@@ -278,25 +263,6 @@ def runtime() -> Any:
     """
     with _LOCK:
         return import_core().Runtime(timeout_ms=runtime_timeout_ms())
-
-
-@cache
-def carries_root_guard() -> bool:
-    """Whether the bindings carry the guard of the roots across requests.
-
-    The field `root_guard` of a request of `simulation/1` and of its output
-    (`SimulationOutput.root_guard`), which sbmlsim-core 0.53.0 adds: an older
-    engine refuses a request with the field, so the fold of a model with
-    discontinuities of its math is no chain with it, see
-    `sbmlsim.model.model_sbml.SBMLModel.resumes_exactly`.
-
-    Returns:
-        Whether the output of a simulation has the state of the guard.
-
-    Raises:
-        ImportError: if the bindings of sbmlsim-core are not installed.
-    """
-    return hasattr(import_core().SimulationOutput, "root_guard")
 
 
 def compiled_model(
