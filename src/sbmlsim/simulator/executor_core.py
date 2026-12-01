@@ -81,32 +81,35 @@ The edges of the integrator and the one refusal:
    probe model of `tests.simulator.models`, which is the size of that error
    on that model and no bound of it.
 
-   A segment resumes from the state of the segment before it where the
-   executor can set the whole state of the model with a change
-   (`_state_targets`, every model of the package): it starts at the time of
-   the change before it, sets the state there and runs neither the
-   pre-equilibration of the plan again nor the interval before it, so the
-   fold integrates the simulation once over all its changes. Where such a
-   request continues exactly as the request from the start does past the
-   change (`SBMLModel.resumes_exactly`: no event, delay, algebraic rule
-   or driven species, whose state no change carries; the state handed over
-   as the values the engine stores, the concentration `[S]` of a species
-   which stores it, so a resume is the state bit for bit, and the guard of
-   the engine against roots which chatter carried across the requests,
-   `fresh_root_guard`), the fold is a chain:
-   the request of the plan resumes from the state after the last formula as
-   well and its output follows the rows of the segments, so the plan is
-   integrated once and not once more from the start, with the rows of the
-   request from the start bitwise (`_Fold`). A model with a state the
-   executor cannot set, e.g. a species reference which is not constant,
-   folds every segment from the start of the simulation, which costs one pass
-   per change. Measured on the HCTZ model with a dose a day as a formula
-   (`PODOSE_hctz + 10`) and 200 output times (sbmlsim-core 0.51.1, one core
-   of an i7-12700), 3, 30 and 100 doses cost 2.7, 20 and 63 ms with the
-   chain, 3.6, 33 and 117 ms with the resume of the segments alone and 2.1,
-   16 and 57 ms with the doses as numbers; without the resume a hundred doses
-   cost about twenty times as much as with it (#548). A fold which is no
-   chain asks a segment of a single such change for the
+   The fold is a chain where the executor can set the whole state of the
+   model with a change (`_state_targets`) and a request which starts there
+   continues exactly as the request from the start does past the change
+   (`SBMLModel.resumes_exactly`: no event, delay, algebraic rule or driven
+   species, whose state no change carries; the state handed over as the
+   values the engine stores, the concentration `[S]` of a species which
+   stores it, so a resume is the state bit for bit, and the guard of the
+   engine against roots which chatter carried across the requests,
+   `fresh_root_guard`): every segment starts at the time of the change
+   before it, sets the state there and runs neither the pre-equilibration of
+   the plan again nor the interval before it, and the request of the plan
+   resumes from the state after the last formula as well and its output
+   follows the rows of the segments, so the plan is integrated once, with
+   the rows of the request from the start bitwise (`_Fold`). Every other
+   fold integrates every segment from the start of the plan, which costs one
+   pass per change and gives a formula the state of the plan's own
+   simulation: a model of events, delays, algebraic rules or driven species,
+   whose triggers, pending executions and events at the time of a change
+   (which fire after it), history, consistent initialization or paths no
+   change sets (a segment of a model of events which resumed lost an event
+   at the time of the change before it, sbmlsim-core#258), a model with a
+   state the executor cannot set, e.g. a species reference which is not
+   constant, and an output of times which a segment does not give as the
+   request from the start does (`_chains`). Measured on the HCTZ model with
+   a dose a day as a formula (`PODOSE_hctz + 10`) and 200 output times
+   (sbmlsim-core 0.51.1, one core of an i7-12700), 3, 30 and 100 doses cost
+   2.7, 20 and 63 ms with the chain and 2.1, 16 and 57 ms with the doses as
+   numbers; without the resume a hundred doses cost about twenty times as
+   much as with it (#548). A fold which is no chain asks a segment for the
    symbols of its formula alone, since nothing resumes from it.
 
    A formula before the initialization is folded where the executor
@@ -138,6 +141,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from sbmlsim.engine import UnsupportedModelError, import_core
+from sbmlsim.model.model_core import carries_root_guard
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
 from sbmlsim.simulator.formula import compile_formula
@@ -385,10 +389,10 @@ def request_of(
     A formula at a change reads the state of the model at the time of the
     change, so building the request simulates: the executor asks the engine
     for the symbols the formula reads over the segment which ends at the
-    change, one request per such change, each resuming from the state of the
-    segment before it, see `_Fold`: the segments of a plan resume from each
-    other, so they run one after the other, on an instance of the model, as
-    the simulation of the plan does. A plan whose changes are numbers and
+    change, one request per such change, each carrying the changes before it
+    already folded and, in a chain, resuming from the state of the segment
+    before it, see `_Fold`: the segments run one after the other, on an
+    instance of the model, as the simulation of the plan does. A plan whose changes are numbers and
     formulas of the time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
@@ -541,8 +545,7 @@ class _Fold:
     change, which a request carries no formula of: the executor reads that state as the
     outputs of the segment which ends at the change, with a request of its own, and
     sends the number. The changes are folded in their order, the one of their times, so
-    the request of a segment carries the changes before it, already folded, and resumes
-    from the state of the segment before it.
+    the request of a segment carries the changes before it, already folded.
 
     The fold is a step at a time (`request_of`): `step` gives the request of
     the next segment, which the caller simulates, `take` folds the change that
@@ -556,10 +559,11 @@ class _Fold:
 
     The fold is a chain where a request which resumes from the state after a
     change continues exactly as the request from the start does past it
-    (`SBMLModel.resumes_exactly`): every segment selects the columns of
-    the result as well, the request of the plan resumes from the state after
-    its last formula and runs only the rest of the simulation, and the result
-    is the rows of the segments followed by its own (`output`). The plan is
+    (`SBMLModel.resumes_exactly`): every segment resumes from the state after
+    the change before it and selects the columns of the result as well, the
+    request of the plan resumes from the state after its last formula and
+    runs only the rest of the simulation, and the result is the rows of the
+    segments followed by its own (`output`). The plan is
     then integrated once, not once to every formula and once more from the
     start, and its rows are the ones of the request from the start, bitwise:
     CVODE starts again at a change from the state after it whether the
@@ -567,9 +571,10 @@ class _Fold:
     segment are the ones of the plan inside it and the change. An output of
     times with a time within the resolution before a formula, which a segment
     leaves out, or with a formula after its last time, where the request from
-    the start ends early, keeps the request from the start (`_chains`). The
-    planner of sbmlsim-core folds the plans of a scan with the same chain
-    (`crate::fold` of `sbmlsim-scan`).
+    the start ends early, keeps the request from the start (`_chains`). Every
+    segment of a fold which is no chain starts at the start of the plan, see
+    `_resumed`. The planner of sbmlsim-core folds the plans of a scan with
+    the same chain (`crate::fold` of `sbmlsim-scan`).
     """
 
     def __init__(
@@ -620,13 +625,20 @@ class _Fold:
         #: the rows of the result the segments of a chain gave, the columns of
         #: the request of the plan
         self.rows: list[np.ndarray] = []
-        #: the state of the guard of the engine against roots which chatter
-        #: which the next request of a chain of a model with discontinuities of
-        #: its math starts with, see `fresh_root_guard`
+        #: whether a request of the fold carries the state of the guard of the
+        #: engine against roots which chatter: a model with discontinuities of
+        #: its math and bindings which carry it (`carries_root_guard`)
+        self.guarded = (
+            bool(model.description.get("n_discontinuity_roots", 0))
+            and carries_root_guard()
+        )
+        #: the state of the guard which the next request of a chain starts
+        #: with, the one the segment before it reported at its end; a segment
+        #: from the start of the plan starts with the state at the start of
+        #: the simulation, as the request of the plan from its start does, see
+        #: `fresh_root_guard`
         self.guard: dict[str, Any] | None = (
-            fresh_root_guard(plan.start, plan.end)
-            if self.chain and model.description.get("n_discontinuity_roots", 0)
-            else None
+            fresh_root_guard(plan.start, plan.end) if self.guarded else None
         )
 
     def step(self) -> dict[str, Any] | None:
@@ -745,8 +757,13 @@ class _Fold:
                     event.time,
                     self.columns,
                 )
-                if self.guard is not None:
-                    segment["root_guard"] = self.guard
+                if self.resume is not None:
+                    if self.guard is not None:
+                        segment["root_guard"] = self.guard
+                elif self.guarded:
+                    segment["root_guard"] = fresh_root_guard(
+                        self.plan.start, self.plan.end
+                    )
                 return segment
             self.changes.append(
                 {"time": event.time, "values": _change_values(event, {})}
@@ -771,8 +788,10 @@ class _Fold:
                 # an output without the state of the guard cannot continue it (bindings
                 # which do not carry it refuse the request instead, and
                 # `carries_root_guard` keeps such a model from a chain): the fold is no
-                # chain, its plan from the start, its later segments resume as before
+                # chain and resumes no segment, its later segments and its plan from
+                # the start
                 self.chain = False
+                self.resume = None
                 self.rows = []
         if self.chain:
             self._keep_rows(output, event.time, start)
@@ -788,13 +807,19 @@ class _Fold:
     def _resumed(self) -> list[str] | None:
         """Get the targets the next segment resumes from, or nothing.
 
-        The state is read only where a later change or the request of the plan
-        of a chain resumes from it, so a plan with one such change which is no
-        chain asks for the symbols of its formula alone.
+        A segment resumes only in a chain, where it continues as the request
+        of the plan from its start does; the segments of every other fold
+        start at the start of the plan, so a fold which is no chain reads the
+        symbols of its formulas alone. A segment of a model of events, delays,
+        algebraic rules or driven species which resumed lost what no change
+        sets: the triggers of the events, their pending executions and the
+        events which fire at the time of a change after it, the history of a
+        delay, so a later formula read the state of another simulation than
+        the plan's (sbmlsim-core#258); and a segment which resumed across an
+        output time within the resolution before a change, which the request
+        from the start stops at, ended in another state in the last bits.
         """
-        if self.chain or any(self.reads[self.index + 1 :]):
-            return self.targets
-        return None
+        return self.targets if self.chain else None
 
     def _keep_rows(self, output: Any, time: float, start: float) -> None:
         """Keep the rows of a segment of a chain which are rows of the result.
@@ -1237,16 +1262,15 @@ def _segment_request(
     its change, which is where the state it reads is, and the steady state of
     the plan is the work of the request of the plan alone.
 
-    A segment resumes from the state of the segment before it where the
-    executor can hand the whole state of the model to the engine
-    (`_state_targets`): its request starts at the time of that change, sets
-    the state there with a change of its own (`_resume_values`), carries the
-    changes between the two times and neither the pre-initialization nor the
+    A segment of a chain resumes from the state of the segment before it
+    (`_Fold`): its request starts at the time of that change, sets the state
+    there with a change of its own (`_resume_values`), carries the changes
+    between the two times and neither the pre-initialization nor the
     presimulation of the plan, which that state already holds. The fold then
     integrates the simulation once over all its changes instead of once from
-    the start per change; the first segment, and every segment of a model
-    whose state the executor cannot set, starts at the start of the plan with
-    its pre-initialization and its presimulation.
+    the start per change; the first segment, and every segment of a fold
+    which is no chain, starts at the start of the plan with its
+    pre-initialization and its presimulation.
 
     The outputs are the selections, `S` the amount of a species, `[S]` its concentration
     and the id of a parameter or a compartment. A symbol which is no output of the
@@ -1259,8 +1283,8 @@ def _segment_request(
             `steady_state`, `changes` and `selections` excluded.
         changes: the changes before the time, folded into numbers.
         resume: the time of the segment before this one and the state after
-            its change, `None` for the first segment and for a model whose
-            state the executor cannot set.
+            its change, `None` for the first segment and for a fold which is
+            no chain.
         time: the time of the change.
         selections: the values to read, the symbols the formulas of the change
             read and the state a later segment resumes from.

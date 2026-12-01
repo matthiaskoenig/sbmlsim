@@ -11,8 +11,9 @@ segments followed by its own, so the plan is integrated once instead of once
 to every formula and once more from the start.
 
 The result is the one of the simulation from the start bitwise: every case is
-simulated with the chain, with the fold which is no chain and from the start
-(no segment resumes, every one integrated from the start of the plan), and
+simulated with the chain, with the fold which is no chain (whose segments
+start at the start of the plan, sbmlsim-core#258) and from the start (no
+segment resumes, every one integrated from the start of the plan), and
 against `tests/data/fold_chain_record.json`, the results from the start
 (written by `scripts/fold_chain_record.py` with `record`, which simulates
 from the start and never with a chain, compared by the rule of
@@ -296,8 +297,10 @@ def _simulator(name: str) -> Simulator:
 
 
 #: how a case is simulated: with the chain where the fold is one, with the fold
-#: which is no chain (whose segments resume, its plan from the start), and from
-#: the start (no segment resumes, each integrated from the start of the plan)
+#: which is no chain (whose segments start at the start of the plan, as its
+#: plan does, sbmlsim-core#258), and from the start (the executor cannot hand
+#: over the state of the model, each segment integrated from the start of the
+#: plan)
 HOW: Final[tuple[str, ...]] = ("chain", "fold", "start")
 
 
@@ -521,8 +524,10 @@ def test_an_output_without_the_guard_ends_the_chain(
     start = _bits(simulate(name, "start").values)
     monkeypatch.setattr(executor_core, "_segment_simulator", dropping)
     plan, fold = _folded(name)
-    # the first segment carries the guard, the ones after the end of the chain none
-    assert guarded == [True, False]
+    # every segment carries the guard: the first and, after the end of the
+    # chain, the ones from the start the state of the guard at the start of the
+    # simulation, as the request of the plan from its start has it
+    assert guarded == [True, True]
     assert not fold.chain
     assert fold.planned()["start"] == plan.start
     assert np.array_equal(_bits(simulate(name).values), start)
