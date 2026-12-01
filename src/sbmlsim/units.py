@@ -1035,6 +1035,15 @@ class Units:
         604800.0: "week",
     }
 
+    @staticmethod
+    def _avogadro(u: libsbml.Unit) -> float:
+        """Get the Avogadro constant of the document of a unit of kind avogadro.
+
+        Level 3 Version 1 defines it as 6.02214179e23, Version 2 as the exact
+        value of the SI, 6.02214076e23.
+        """
+        return 6.02214076e23 if u.getVersion() >= 2 else 6.02214179e23
+
     @classmethod
     def _unit_to_str(cls, u: libsbml.Unit) -> str:
         """Format a unit of a unit definition without the sign of its exponent.
@@ -1050,6 +1059,11 @@ class Units:
         kind = libsbml.UnitKind_toString(u.getKind())
         symbol = cls._symbols.get(kind, kind)
         multiplier = u.getMultiplier()
+        if kind == "avogadro":
+            # the dimensionless count of the specification, the constant of
+            # the level and version of the document; it is no pint unit name
+            symbol = ""
+            multiplier *= cls._avogadro(u)
         scale = u.getScale()
         exponent = abs(u.getExponentAsDouble())
 
