@@ -313,8 +313,19 @@ MapPanel(
     title="Oxygen and ATP along the lobule",
     geometry=lobule_geometry(),
     readouts=(
-        MapReadout(id="o2", label="oxygen", unit="mM", targets=tuple(f"[O2_z{k}]" for k in range(1, 21))),
-        MapReadout(id="atp", label="ATP", unit="mM", targets=tuple(f"[ATP_z{k}]" for k in range(1, 21)), scale=ColorScaleSpec(name="magma", low=0.0, high=2.0)),
+        MapReadout(
+            id="o2",
+            label="oxygen",
+            unit="mM",
+            targets=tuple(f"[O2_z{k}]" for k in range(1, 21)),
+        ),
+        MapReadout(
+            id="atp",
+            label="ATP",
+            unit="mM",
+            targets=tuple(f"[ATP_z{k}]" for k in range(1, 21)),
+            scale=ColorScaleSpec(name="magma", low=0.0, high=2.0),
+        ),
     ),
     knobs=(FLOW, O2_IN),
     simulation=PanelSimulation(end=120.0, points=120),
