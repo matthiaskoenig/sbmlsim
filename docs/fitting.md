@@ -351,6 +351,7 @@ residual             NORMALIZED
 loss function        LINEAR
 weighting curves     POINTS
 weighting points     ERROR_WEIGHTING
+count weighting      row
 relative tolerance   1.0e-06
 absolute tolerance   amount 1.0e-10, concentration 1.0e-10, other 1.0e-10
 variable step size   True
