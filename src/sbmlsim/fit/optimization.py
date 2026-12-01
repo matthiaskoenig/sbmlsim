@@ -874,10 +874,11 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: weight of a point is `weights_curves * weights_points * weights_counts`,
         #: see `point_weights`
         self.weights_counts: list[np.ndarray | None] = []
-        #: whether the weight of every mapping under the weighting
-        #: `WeightingCurvesType.MAPPING` is a count which differs per row,
-        #: weighted as `FitSettings.count_weighting` says, see
-        #: `FitMapping.count_differs`
+        #: whether the weight of every mapping in the weighted least squares
+        #: under the weighting `WeightingCurvesType.MAPPING` is a count which
+        #: differs per row, weighted as `FitSettings.count_weighting` says:
+        #: in its points with a value for `row` (`weights_counts`), in all its
+        #: rows for `smallest`, see `FitMapping.count_differs`
         self.counts_differ: list[bool] = []
 
         self.models: list[Any] = []
@@ -1640,20 +1641,42 @@ class OptimizationProblem(ObjectJSONEncoder):
                             f"{sid}.{mapping_id}: weight of mapping is required."
                         )
                     # the weight of a mapping without one is its count, which
-                    # may differ per row
-                    count_differs = (
-                        mapping_collection.use_mapping_weights and mapping.count_differs
+                    # may differ per row; only the weighted least squares reads
+                    # the weights, a likelihood or a posterior is the one of
+                    # sbmlsim 0.59
+                    reads_count = (
+                        self.objective is ObjectiveType.LEAST_SQUARES
+                        and mapping_collection.use_mapping_weights
+                        and mapping.count_differs
                     )
-                    if count_differs and (
+                    if reads_count and (
                         self.settings_initialized.count_weighting
                         is CountWeightingType.ROW
                     ):
-                        weight_counts = _row_count_weights(
-                            y_counts, f"{sid}.{mapping_id}", mapping
+                        # the counts of the points with a value, after the
+                        # filter: counts which differ only in rows without a
+                        # value are the count of the curve, as a count of
+                        # every row is
+                        fitted = (
+                            np.unique(np.asarray(y_counts, dtype=float))
+                            if y_counts is not None
+                            else np.empty(0)
                         )
+                        if (
+                            len(fitted) == 1
+                            and np.isfinite(fitted[0])
+                            and fitted[0] > 0
+                        ):
+                            weight_curve = weight_curve * float(fitted[0])
+                        else:
+                            count_differs = True
+                            weight_counts = _row_count_weights(
+                                y_counts, f"{sid}.{mapping_id}", mapping
+                            )
                     else:
                         weight_curve = weight_curve * weight_curve_user
-                        if count_differs:
+                        if reads_count:
+                            count_differs = True
                             logger.warning(
                                 "%s: %s",
                                 f"{sid}.{mapping_id}",

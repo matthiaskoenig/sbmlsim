@@ -305,10 +305,14 @@ class CountWeightingType(StrEnum):
     count. A count column gives every row its own count, e.g. the number of
     subjects of every time point of a study which lost subjects or of every
     flow rate of a machine perfusion. A count which is the same in every row
-    is the weight of the curve whatever the setting.
+    is the weight of the curve whatever the setting. Only the weighted least
+    squares (`ObjectiveType.LEAST_SQUARES`) reads the weights; a likelihood or
+    a posterior is the same with either rule.
 
     `row` (default) : every data point is weighted with the count of its own
-    row, `w_{i,k} = n_{i,k}`, in place of one weight `n_k` of the curve. A
+    row, `w_{i,k} = n_{i,k}`, in place of one weight `n_k` of the curve; the
+    counts are the ones of the data points with a value, so counts which
+    differ only in rows without a value are one count of the curve. A
     data point which is the mean of `n` subjects has the variance `sigma^2 / n`
     of the variance `sigma^2` of a subject, so `n` is its weight in least
     squares, as for every point of a curve of one count. A row of the data

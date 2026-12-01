@@ -6,6 +6,7 @@ import re
 import uuid
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,7 +17,12 @@ from scipy.optimize import OptimizeResult
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.console import console
 from sbmlsim.fit.objects import FitParameter, describe_array
-from sbmlsim.fit.options import FitSettings, ParameterScaleType, run_place
+from sbmlsim.fit.options import (
+    CountWeightingType,
+    FitSettings,
+    ParameterScaleType,
+    run_place,
+)
 from sbmlsim.fit.parameters import ParameterSet, ParameterSets
 from sbmlsim.fit.provenance import FitProvenance
 from sbmlsim.serialization import ObjectJSONEncoder, from_json, to_json
@@ -182,6 +188,25 @@ def bound_warnings(
     return messages
 
 
+def _same_settings(
+    settings: FitSettings | None, reference: FitSettings | None, legacy: bool
+) -> bool:
+    """Whether the settings of runs of one fit agree, see `OptimizationResult.combine`.
+
+    Args:
+        settings: the settings of the runs.
+        reference: the settings of the combined result.
+        legacy: whether a run was stored without its count weighting (sbmlsim
+            0.59 or earlier), which is then not compared.
+
+    Returns:
+        Whether the runs can be combined.
+    """
+    if legacy and settings is not None and reference is not None:
+        settings = replace(settings, count_weighting=reference.count_weighting)
+    return settings == reference
+
+
 def _run_index(path: Path) -> int | None:
     """Get the index of a run from its file, the integer after the last `_`."""
     _, sep, index = path.stem.rpartition("_")
@@ -255,6 +280,12 @@ class OptimizationResult(ObjectJSONEncoder):
         """
         super().__init__()
         self.opid = opid
+        #: whether the settings name their count weighting; the stored settings
+        #: of sbmlsim 0.59 and earlier do not and read as `smallest`, see
+        #: `FitSettings.from_dict` and `combine`; not stored
+        self.count_weighting_recorded: bool = not (
+            isinstance(settings, dict) and "count_weighting" not in settings
+        )
         if isinstance(settings, dict):
             settings = FitSettings.from_dict(settings)
         self.settings: FitSettings | None = settings
@@ -542,6 +573,12 @@ class OptimizationResult(ObjectJSONEncoder):
         parameters = opt_results[0].parameters
         pids = [p.pid for p in parameters]
         reference = opt_results[0]
+        # the runs of a fit started with sbmlsim 0.59 or earlier have no count
+        # weighting (read as `smallest`), so they are resumed with the count
+        # weighting of the runs which name one
+        recorded = [r for r in opt_results if r.count_weighting_recorded]
+        settings = recorded[0].settings if recorded else reference.settings
+        legacy = len(recorded) < len(opt_results)
 
         fits = []
         trajectories = []
@@ -553,7 +590,7 @@ class OptimizationResult(ObjectJSONEncoder):
                     f"{pids} != {[p.pid for p in opt_res.parameters]}."
                 )
             if (
-                opt_res.settings != reference.settings
+                not _same_settings(opt_res.settings, settings, legacy)
                 or opt_res.units != reference.units
             ):
                 raise ValueError(
@@ -584,12 +621,26 @@ class OptimizationResult(ObjectJSONEncoder):
                         copied[key] = np.asarray(values, dtype=float)[order].copy()
                 fits.append(copied)
             trajectories.extend(opt_res.trajectories)
+        if (
+            legacy
+            and recorded
+            and settings is not None
+            and settings.count_weighting is not CountWeightingType.SMALLEST
+        ):
+            logger.warning(
+                "The runs of '%s' of sbmlsim 0.59 or earlier, which weighted a "
+                "fit mapping whose count differs per row with its smallest count, "
+                "are combined with runs of count_weighting='%s'; the runs differ "
+                "for such a mapping.",
+                reference.sid,
+                settings.count_weighting.value,
+            )
         return OptimizationResult(
             parameters=parameters,
             fits=fits,
             trajectories=trajectories,
             opid=opt_results[0].opid,
-            settings=opt_results[0].settings,
+            settings=settings,
             units=opt_results[0].units,
             provenance=opt_results[0].provenance,
             prior_correlation=opt_results[0].prior_correlation,

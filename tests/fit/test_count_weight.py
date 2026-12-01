@@ -17,26 +17,33 @@ stored settings of a fit without the setting are read with.
 """
 
 import logging
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from scipy.optimize import OptimizeResult
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit.cli import FitRecords, settings_of
 from sbmlsim.fit.methods import ReportContext, methods_section
 from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
     CountWeightingType,
     FitSettings,
+    ObjectiveType,
     ParameterScaleType,
     WeightingCurvesType,
     WeightingPointsType,
 )
-from sbmlsim.fit.petab_v2 import from_petab, to_petab
+from sbmlsim.fit.petab_v2 import PetabReader, from_petab, to_petab
+from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.model import AbstractModel
 from sbmlsim.report.document import Document
 from sbmlsim.report.render import HTMLRenderer
@@ -58,6 +65,9 @@ TIMES = np.array([0.0, 1.0, 2.0, 4.0])
 #: the number of subjects of every point, which differs per row
 COUNTS = [6, 8, 8, 10]
 
+#: the error of every row of the data
+ERRORS = np.array([0.5, 0.4, 0.5, 0.6])
+
 #: the file of the model in the base path of a problem which is exported
 MODEL_FILE = "decay.xml"
 
@@ -71,14 +81,18 @@ class CountExperiment(SimulationExperiment):
     WEIGHT: float | None = None
     #: the count of every row
     ROW_COUNTS: tuple[float, ...] = tuple(COUNTS)
+    #: the factor of the data of every row, a little off the model, so that
+    #: every point has a residual; `NaN` is a row without a value
+    FACTORS: tuple[float, ...] = (1.0, 1.05, 0.9, 1.1)
+    #: the error of the data, a standard deviation `sd` or a standard error `se`
+    ERROR = "sd"
 
     def datasets(self) -> dict[str, DataSet]:
-        # data a little off the model, so that every point has a residual
         data = {
             "time": TIMES,
             "time_unit": "s",
-            "A": 10.0 * np.exp(-0.2 * TIMES) * np.array([1.0, 1.05, 0.9, 1.1]),
-            "A_sd": 0.5 * np.ones_like(TIMES),
+            "A": 10.0 * np.exp(-0.2 * TIMES) * np.array(self.FACTORS),
+            f"A_{self.ERROR}": ERRORS,
             "A_unit": "dimensionless",
             "count": list(self.ROW_COUNTS),
         }
@@ -100,7 +114,13 @@ class CountExperiment(SimulationExperiment):
             "fm": FitMapping(
                 self,
                 reference=FitData(
-                    self, dataset="d", xid="time", yid="A", yid_sd="A_sd", count="count"
+                    self,
+                    dataset="d",
+                    xid="time",
+                    yid="A",
+                    yid_sd="A_sd" if self.ERROR == "sd" else None,
+                    yid_se="A_se" if self.ERROR == "se" else None,
+                    count="count",
                 ),
                 observable=FitData(self, task="t", xid="time", yid="A"),
                 weight=self.WEIGHT,
@@ -133,6 +153,7 @@ def _problem(
     count_weighting: CountWeightingType = CountWeightingType.ROW,
     weighting_points: WeightingPointsType = WeightingPointsType.NO_WEIGHTING,
     base_path: Path | None = None,
+    objective: ObjectiveType = ObjectiveType.LEAST_SQUARES,
 ) -> OptimizationProblem:
     """Get the initialized problem of the decay, its model a file in `base_path`."""
     require_core_fit()
@@ -165,6 +186,7 @@ def _problem(
             weighting_curves=weighting,
             weighting_points=weighting_points,
             count_weighting=count_weighting,
+            objective=objective,
         )
     )
     return problem
@@ -435,3 +457,221 @@ def _methods(problem: OptimizationProblem) -> str:
         context=ReportContext(),
     )
     return HTMLRenderer().render(Document("t", (section,)))
+
+
+@pytest.mark.parametrize(
+    "objective", [ObjectiveType.LIKELIHOOD, ObjectiveType.POSTERIOR]
+)
+def test_a_likelihood_is_the_one_of_0_59_whatever_the_counts(
+    caplog: pytest.LogCaptureFixture, objective: ObjectiveType
+) -> None:
+    """Only the weighted least squares reads the weights, a missing count included."""
+    weighting = (WeightingCurvesType.MAPPING,)
+    x = np.array([0.3])
+    for experiment in (CountExperiment, MissingCountExperiment):
+        with caplog.at_level(logging.WARNING):
+            row = _problem(experiment, True, weighting, objective=objective)
+        smallest = _problem(
+            experiment,
+            True,
+            weighting,
+            count_weighting=CountWeightingType.SMALLEST,
+            objective=objective,
+        )
+        assert _warned(caplog) == []
+        assert row.weights_counts == [None]
+        assert row.counts_differ == [False]
+        assert row.weights_curves == smallest.weights_curves == [6.0]
+        assert row.document == smallest.document
+        assert row.cost_least_square(x) == smallest.cost_least_square(x)
+
+
+class DroppedCountExperiment(CountExperiment):
+    """Counts which differ only in a row without a value."""
+
+    ROW_COUNTS = (8, 8, 6, 8)
+    FACTORS = (1.0, 1.05, float("nan"), 1.1)
+
+
+class DroppedConstantExperiment(CountExperiment):
+    """The same data with the same count in every row."""
+
+    ROW_COUNTS = (8, 8, 8, 8)
+    FACTORS = (1.0, 1.05, float("nan"), 1.1)
+
+
+def test_counts_which_differ_only_in_a_row_without_a_value_are_one_count() -> None:
+    weighting = (WeightingCurvesType.MAPPING, WeightingCurvesType.POINTS)
+    dropped = _problem(
+        DroppedCountExperiment,
+        True,
+        weighting,
+        weighting_points=WeightingPointsType.ERROR_WEIGHTING,
+    )
+    constant = _problem(
+        DroppedConstantExperiment,
+        True,
+        weighting,
+        weighting_points=WeightingPointsType.ERROR_WEIGHTING,
+    )
+    assert dropped.weights_counts == [None]
+    assert dropped.counts_differ == [False]
+    assert dropped.weights_curves == constant.weights_curves == [8.0 / 3]
+    assert dropped.weights[0].tobytes() == constant.weights[0].tobytes()
+    (rows_mapping,) = dropped.document["mappings"]
+    (curve_mapping,) = constant.document["mappings"]
+    assert rows_mapping["weights"] == curve_mapping["weights"]
+    assert rows_mapping["data"] == curve_mapping["data"]
+    x = np.array([0.3])
+    rows = np.asarray(dropped.residuals(x))
+    curve = np.asarray(constant.residuals(x))
+    assert rows.tobytes() == curve.tobytes()
+
+
+class StandardErrorExperiment(CountExperiment):
+    """The decay with standard errors and a count per row."""
+
+    ERROR = "se"
+
+
+def test_the_counts_of_the_rows_with_standard_errors() -> None:
+    """The SD of a row is its SE times the root of its count, its weight its count."""
+    problem = _problem(
+        StandardErrorExperiment,
+        True,
+        (WeightingCurvesType.MAPPING,),
+        weighting_points=WeightingPointsType.ERROR_WEIGHTING,
+    )
+    counts = np.array(COUNTS, dtype=float)
+    sd = ERRORS * np.sqrt(counts)
+    np.testing.assert_allclose(problem.y_errors[0], sd, rtol=1e-15)
+    y = problem.y_references[0]
+    np.testing.assert_allclose(problem.weights_points[0], np.abs(y / sd), rtol=1e-15)
+    np.testing.assert_allclose(problem.weights[0], np.abs(y / sd) * counts, rtol=1e-15)
+
+
+def test_old_records_do_not_warn_of_their_settings(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A record of 0.59 reads as `smallest`, the problem warns per affected mapping."""
+    stored = FitSettings(weighting_curves=(WeightingCurvesType.MAPPING,)).to_dict()
+    del stored["count_weighting"]
+    records = FitRecords(opt_result=_result(stored))
+    definition = SimpleNamespace(
+        settings=FitSettings(weighting_curves=(WeightingCurvesType.MAPPING,))
+    )
+    with caplog.at_level(logging.WARNING):
+        settings = settings_of(definition, records)  # ty: ignore[invalid-argument-type]
+    assert settings.count_weighting is CountWeightingType.SMALLEST
+    assert not [
+        r for r in caplog.records if "differ from the settings" in r.getMessage()
+    ]
+    # another difference is still warned of
+    other = SimpleNamespace(
+        settings=FitSettings(
+            weighting_curves=(WeightingCurvesType.MAPPING,), relative_tolerance=1e-8
+        )
+    )
+    with caplog.at_level(logging.WARNING):
+        settings_of(other, records)  # ty: ignore[invalid-argument-type]
+    (warning,) = [
+        r.getMessage()
+        for r in caplog.records
+        if "differ from the settings" in r.getMessage()
+    ]
+    assert "relative_tolerance" in warning
+    assert "count_weighting" not in warning
+    # the problem of the record warns of each mapping whose weight the rule changes
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        _problem(
+            ConstantCountExperiment,
+            True,
+            (WeightingCurvesType.MAPPING,),
+            settings.count_weighting,
+        )
+    assert _warned(caplog) == []
+    with caplog.at_level(logging.WARNING):
+        _problem(
+            CountExperiment,
+            True,
+            (WeightingCurvesType.MAPPING,),
+            settings.count_weighting,
+        )
+    assert len(_warned(caplog)) == 1
+
+
+def _result(settings: FitSettings | dict[str, Any]) -> OptimizationResult:
+    parameter = FitParameter(
+        pid="k",
+        lower_bound=0.01,
+        upper_bound=1.0,
+        start_value=0.5,
+        unit="dimensionless",
+    )
+    fit = OptimizeResult(
+        x=np.array([0.3]), x0=np.array([0.5]), cost=1.0, success=True, duration=0.1
+    )
+    return OptimizationResult(
+        parameters=[parameter],
+        fits=[fit],
+        trajectories=[[1.0]],
+        sid="f",
+        settings=settings,
+    )
+
+
+def test_a_fit_of_0_59_is_resumed(caplog: pytest.LogCaptureFixture) -> None:
+    """The runs of 0.59 have no count weighting and combine with runs of 0.60."""
+    current = FitSettings(weighting_curves=(WeightingCurvesType.MAPPING,))
+    stored = current.to_dict()
+    del stored["count_weighting"]
+    with caplog.at_level(logging.WARNING):
+        combined = OptimizationResult.combine([_result(stored), _result(current)])
+    assert combined.size == 2
+    assert combined.settings == current
+    assert any("of sbmlsim 0.59 or earlier" in r.getMessage() for r in caplog.records)
+    # the runs of one version must agree, the count weighting included
+    smallest = replace(current, count_weighting=CountWeightingType.SMALLEST)
+    with pytest.raises(ValueError, match="incompatible settings"):
+        OptimizationResult.combine([_result(smallest), _result(current)])
+    # and every other setting of a run of 0.59 is compared
+    other = replace(current, relative_tolerance=1e-8).to_dict()
+    del other["count_weighting"]
+    with pytest.raises(ValueError, match="incompatible settings"):
+        OptimizationResult.combine([_result(other), _result(current)])
+
+
+def test_an_extension_before_0_7_0_weights_the_smallest_count(tmp_path: Path) -> None:
+    problem = _problem(
+        CountExperiment, True, (WeightingCurvesType.MAPPING,), base_path=tmp_path
+    )
+    yaml_file = to_petab(
+        problem, tmp_path / "petab", settings=problem.settings_initialized
+    )
+    config = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+    block = config["extensions"]["sbmlsim"]
+    block["version"] = "0.6.0"
+    del block["settings"]["count_weighting"]
+    for observable in block["observables"].values():
+        observable.pop("counts", None)
+    yaml_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    assert PetabReader.from_yaml(yaml_file).settings.count_weighting is (
+        CountWeightingType.SMALLEST
+    )
+
+
+def test_the_reader_refuses_counts_of_other_measurements(tmp_path: Path) -> None:
+    problem = _problem(
+        CountExperiment, True, (WeightingCurvesType.MAPPING,), base_path=tmp_path
+    )
+    yaml_file = to_petab(
+        problem, tmp_path / "petab", settings=problem.settings_initialized
+    )
+    config = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+    (observable,) = config["extensions"]["sbmlsim"]["observables"].values()
+    observable["counts"] = observable["counts"][:-1]
+    yaml_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    read, settings = from_petab(yaml_file, opid="read")
+    with pytest.raises(ValueError, match="4 measurements and 3 counts"):
+        read.initialize(settings)
