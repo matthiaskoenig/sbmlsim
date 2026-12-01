@@ -1145,9 +1145,10 @@ def read_sbml_file(path: Path) -> str:
     """Read an SBML file in the encoding of its XML declaration, UTF-8 without one.
 
     A byte order mark of UTF-8 is dropped, a file with the byte order mark
-    of UTF-16 is read as UTF-16. The SBML is text, which libsbml and the
-    engine read as UTF-8, so the XML declaration of a file of another
-    encoding names UTF-8 in it (`_DECLARED`).
+    of UTF-16 is read as UTF-16, and every line end is LF, as XML reads it
+    (`_xml_line_ends`). The SBML is text, which libsbml and the engine read
+    as UTF-8, so the XML declaration of a file of another encoding names
+    UTF-8 in it (`_DECLARED`).
 
     Args:
         path: the SBML file.
@@ -1165,7 +1166,7 @@ def read_sbml_file(path: Path) -> str:
         match = _ENCODING.match(data)
         encoding = match.group(1).decode("ascii") if match else "utf-8"
     if encoding.lower().replace("_", "-") in ("utf-8", "utf8"):
-        return data.decode("utf-8-sig")
+        return _xml_line_ends(data.decode("utf-8-sig"))
     try:
         text = data.decode(encoding)
     except LookupError as err:
@@ -1173,7 +1174,17 @@ def read_sbml_file(path: Path) -> str:
             f"The SBML file '{path}' declares the encoding '{encoding}', which is "
             f"no encoding python knows."
         ) from err
-    return _DECLARED.sub(r"\1UTF-8\2", text, count=1)
+    return _xml_line_ends(_DECLARED.sub(r"\1UTF-8\2", text, count=1))
+
+
+def _xml_line_ends(text: str) -> str:
+    """Get a text with every line end of CR LF or CR as LF, as XML reads them.
+
+    A checkout of git on windows ends the lines of a text file with CR LF,
+    which a file read as text gave as LF as well, so the SBML of a model and
+    its hash are the ones of every platform.
+    """
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _flat_level3(
