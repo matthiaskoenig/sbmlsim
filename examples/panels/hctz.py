@@ -55,6 +55,7 @@ from sbmlsim.panel import (
     AppPage,
     Choice,
     Knob,
+    PageScan,
     Panel,
     PanelCurve,
     PanelData,
@@ -280,6 +281,9 @@ PATIENT_PAGE = AppPage(
     title="Patient",
     panels=("patient_plasma", "patient_urine"),
     scenarios=PATIENTS,
+    # the creatinine clearance over its stops, the categories of the renal
+    # function, and the dose over its choices, a curve per value in either
+    scan=(PageScan(knob="crcl"), PageScan(knob="dose")),
 )
 
 #: the app of the model of the tests: the two panels of the renal function on
@@ -295,8 +299,16 @@ HCTZ_APP = App(
             id="renal",
             title="Renal impairment",
             panels=("renal_plasma", "renal_urine"),
+            # the renal function over the stages of its choice knob
+            scan=(PageScan(knob="egfr"),),
         ),
-        AppPage(id="dose", title="Dose", panels=("dose_plasma", "dose_urine")),
+        AppPage(
+            id="dose",
+            title="Dose",
+            panels=("dose_plasma", "dose_urine"),
+            # the dose over four points of its range, from 12.5 to 50 mg
+            scan=(PageScan(knob="dose", points=4),),
+        ),
         PATIENT_PAGE,
         AppPage(
             id="dosing",

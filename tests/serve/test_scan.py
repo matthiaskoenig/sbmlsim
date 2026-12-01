@@ -1,0 +1,289 @@
+"""The scans of a page of an app: their checks, their payload and their runs.
+
+A scan of a page (`sbmlsim.panel.PageScan`) runs one knob of the page over its
+values in every panel which declares it, one request of a grid of these values
+per panel (`SimulateRequest.grid`); the service resolves the values a scan
+declares by its knob and checks them where it registers the model.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+import pytest
+
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient
+
+from examples.panels.hctz import CRCL, DOSE, EGFR_STAGES
+from sbmlsim.panel import AppPage, PageScan, Panel
+from sbmlsim.project import Project
+from sbmlsim.serve.app import create_app
+from sbmlsim.serve.export import build_bundle
+from sbmlsim.serve.payload import AppResponse
+from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner
+from tests.serve.conftest import APP, SIMULATE
+
+#: the simulation of the panels of the page of a patient
+PATIENT_SIMULATE = "/api/models/hctz/panels/patient_plasma/simulate"
+
+
+def _with_page(project: Project, page: AppPage) -> Project:
+    """Get the project whose app is the one page."""
+    app = project.app
+    assert app is not None
+    return project.replace(app=app.model_copy(update={"pages": (page,)}))
+
+
+def _registered(project: Project) -> ModelRegistry:
+    """Register a project with the checks of a service, see `ModelRegistry.of`."""
+    return ModelRegistry.of_projects({"hctz": project})
+
+
+def test_the_app_carries_the_values_every_scan_runs(client: TestClient) -> None:
+    """A shell reads the values of a scan and never the rule which gave them."""
+    pages = {page["id"]: page for page in client.get(APP).json()["pages"]}
+    # the stages of a choice knob
+    assert pages["renal"]["scan"] == [
+        {"knob": "egfr", "values": [choice.value for choice in EGFR_STAGES.choices]}
+    ]
+    # four points over the range of the dose, as a grid of 4 runs them
+    assert pages["dose"]["scan"] == [
+        {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0]}
+    ]
+    # the named stops of a range knob and the choices of the dose
+    assert pages["patient"]["scan"] == [
+        {"knob": "crcl", "values": [choice.value for choice in CRCL.choices]},
+        {"knob": "dose", "values": [choice.value for choice in DOSE.choices]},
+    ]
+    # a page without a scan carries none, as its payload did before scans
+    assert "scan" not in pages["dosing"]
+
+
+def test_a_knob_a_page_scans_is_a_knob_of_the_page(project: Project) -> None:
+    """The shell sets a scanned knob, so it owns it even when one panel declares it."""
+    app = project.app
+    assert app is not None
+    page = AppPage(
+        id="lone",
+        title="Lone",
+        panels=("dose_plasma",),
+        scan=(PageScan(knob="egfr"),),
+    )
+    entry = ModelEntry(id="hctz", project=_with_page(project, page), title="x")
+    assert [one.knob.id for one in entry.shared()["lone"]] == ["egfr"]
+    without = page.model_copy(update={"scan": ()})
+    lone = ModelEntry(id="hctz", project=_with_page(project, without), title="x")
+    assert lone.shared() == {"lone": ()}
+
+
+@pytest.mark.parametrize(
+    ("scan", "message"),
+    [
+        (PageScan(knob="interval"), "scans a knob which no part of the page declares"),
+        (PageScan(knob="dose", values=(5.0, 75.0)), "scans the value 75.0"),
+        (
+            PageScan(knob="dose", values=(12.5, 30.0)),
+            "none of the choices",
+        ),
+        (PageScan(knob="dose", points=3), "a scan of a choice knob"),
+    ],
+)
+def test_a_scan_the_parts_of_its_page_cannot_run_refuses_the_startup(
+    project: Project, scan: PageScan, message: str
+) -> None:
+    page = AppPage(
+        id="renal",
+        title="Renal",
+        panels=("renal_plasma", "renal_urine"),
+        scan=(scan,),
+    )
+    with pytest.raises(ValueError, match=message) as raised:
+        _registered(_with_page(project, page))
+    assert "the page 'renal'" in str(raised.value)
+    assert "the model 'hctz'" in str(raised.value)
+
+
+def test_a_scan_of_a_range_knob_without_stops_needs_its_values(
+    project: Project,
+) -> None:
+    page = AppPage(
+        id="dose",
+        title="Dose",
+        panels=("dose_plasma", "dose_urine"),
+        scan=(PageScan(knob="dose"),),
+    )
+    with pytest.raises(ValueError, match="the knob has 0 stops"):
+        _registered(_with_page(project, page))
+
+
+def test_a_scan_of_a_panel_of_the_steps_of_the_integrator_is_refused(
+    project: Project,
+) -> None:
+    """A panel of the steps runs no grid, which a scan is."""
+    plasma = project.panels_of()["dose_plasma"]
+    steps = Panel.model_validate(
+        {
+            **plasma.model_dump(),
+            "id": "steps",
+            "simulation": {**plasma.simulation.model_dump(), "output": "steps"},
+        }
+    )
+    page = AppPage(
+        id="dose",
+        title="Dose",
+        panels=("steps", "dose_urine"),
+        scan=(PageScan(knob="dose", points=3),),
+    )
+    with_steps = _with_page(project, page).replace(
+        panels={**project.panels, "steps": steps}
+    )
+    with pytest.raises(ValueError, match="'steps', which outputs the steps"):
+        _registered(with_steps)
+
+
+def test_a_grid_of_the_values_of_a_scan_draws_a_curve_per_value(
+    client: TestClient,
+) -> None:
+    """A panel runs a scan as one grid, its curves the ones of each value alone."""
+    values = [110.0, 45.0, 10.0]
+    body = client.post(
+        PATIENT_SIMULATE, json={"values": {"dose": 25.0}, "grid": {"crcl": values}}
+    ).json()
+    assert body["dims"] == [
+        {
+            "id": "crcl",
+            "label": "creatinine clearance",
+            "unit": "ml/min",
+            "values": values,
+        }
+    ]
+    assert body["status"] == {"ok": True, "points": 3, "failed": []}
+    plasma = body["curves"]["[Cve_hctz]"]
+    assert len(plasma) == len(values)
+    for value, curve in zip(values, plasma, strict=True):
+        alone = client.post(
+            PATIENT_SIMULATE,
+            json={"values": {"dose": 25.0, "crcl": value}, "grid": {}},
+        ).json()
+        assert curve == alone["curves"]["[Cve_hctz]"][0]
+    # the renal function falls with the clearance, so the curves differ
+    assert np.nanmax(plasma[0]) < np.nanmax(plasma[2])
+
+
+def test_a_grid_of_values_and_a_grid_of_a_count_are_answered_alike(
+    client: TestClient,
+) -> None:
+    """The stages of a choice knob given as values are its grid of a count."""
+    stages = [choice.value for choice in EGFR_STAGES.choices]
+    counted = client.post(
+        SIMULATE, json={"values": {"dose": 25.0}, "grid": {"egfr": len(stages)}}
+    ).json()
+    given = client.post(
+        SIMULATE, json={"values": {"dose": 25.0}, "grid": {"egfr": stages}}
+    ).json()
+    assert given["curves"] == counted["curves"]
+    assert given["dims"] == counted["dims"]
+    # another request, so another hash, while a count keeps the one it had
+    assert given["spec_hash"] != counted["spec_hash"]
+
+
+def test_a_grid_of_values_is_answered_from_the_cache(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    body = {"values": {"dose": 25.0}, "grid": {"egfr": [0.4, 1.0]}}
+    first = client.post(SIMULATE, json=body).json()
+    ran: list[Any] = []
+    original = PanelRunner.run
+
+    def counting(self: PanelRunner, *args: Any, **kwargs: Any) -> Any:
+        ran.append(args)
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(PanelRunner, "run", counting)
+    again = client.post(SIMULATE, json=body).json()
+    assert again == first
+    assert ran == []
+    # the values in another order are another request, its curves reordered
+    reversed_body = {"values": {"dose": 25.0}, "grid": {"egfr": [1.0, 0.4]}}
+    other = client.post(SIMULATE, json=reversed_body).json()
+    assert other["spec_hash"] != first["spec_hash"]
+    assert other["curves"]["[Cve_hctz]"] == first["curves"]["[Cve_hctz]"][::-1]
+
+
+@pytest.mark.parametrize(
+    ("grid", "message"),
+    [
+        ({"egfr": [0.4, 0.5]}, "The value 0.5 of the grid over the knob 'egfr'"),
+        ({"egfr": [0.4, 0.4]}, "gives the values [0.4] twice"),
+        ({"dose": [5.0, 75.0]}, "The value 75.0 of the grid over the knob 'dose'"),
+    ],
+)
+def test_a_grid_of_values_its_knob_does_not_take_is_refused(
+    client: TestClient, never_runs: None, grid: dict[str, list[float]], message: str
+) -> None:
+    response = client.post(SIMULATE, json={"values": {}, "grid": grid})
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "grid",
+    [{"egfr": []}, {"egfr": [0.4] * 65}, {"egfr": 0}, {"egfr": 65}],
+)
+def test_a_grid_of_no_points_or_too_many_is_refused_where_it_is_read(
+    client: TestClient, never_runs: None, grid: dict[str, Any]
+) -> None:
+    response = client.post(SIMULATE, json={"values": {}, "grid": grid})
+    assert response.status_code == 422
+    error = response.json()["detail"][0]
+    assert error["loc"] == ["body", "grid", "egfr"]
+
+
+def test_the_panels_of_a_page_which_share_a_simulation_share_the_run_of_a_scan(
+    registry: ModelRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two panels of the patient run the values of its scan once."""
+    import sbmlsim.serve.runner as runner_module
+
+    scans: list[Any] = []
+    original = runner_module._run
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        scans.append(args)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runner_module, "_run", counting)
+    with TestClient(create_app(registry)) as client:
+        for panel in ("patient_plasma", "patient_urine"):
+            response = client.post(
+                f"/api/models/hctz/panels/{panel}/simulate",
+                json={"values": {"dose": 12.5}, "grid": {"crcl": [110.0, 20.0]}},
+            )
+            assert response.status_code == 200
+    assert len(scans) == 1
+
+
+def test_the_bundle_carries_the_values_every_scan_runs(registry: ModelRegistry) -> None:
+    bundle = build_bundle(registry, "hctz")
+    pages = {page["id"]: page for page in bundle.content["answers"][""]["app"]["pages"]}
+    assert pages["dose"]["scan"] == [
+        {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0]}
+    ]
+    assert "scan" not in pages["dosing"]
+
+
+def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:
+    """The flow and the oxygen of the toy lobule, which its map and panel share."""
+    registry = ModelRegistry.of({"lobule": "examples.panels.lobule:PROJECT"})
+    entry = registry.entry("lobule")
+    assert entry.project.app is not None
+    payload = AppResponse.of(entry.project.app, entry.shared(), entry.pages(), "")
+    pages = {page.id: page for page in payload.pages}
+    assert [scan.model_dump(mode="json") for scan in pages["map"].scan] == [
+        {"knob": "flow", "values": [0.5, 1.0, 2.0]},
+        {"knob": "o2_in", "values": [0.05, 0.225, 0.4]},
+    ]
+    shared = {one.knob.id: one for one in entry.shared()["map"]}
+    assert [part.id for part in shared["flow"].panels] == ["lobule", "zones"]

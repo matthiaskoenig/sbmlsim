@@ -8,9 +8,10 @@ project reference or a path. A model whose project declares an app
 (`sbmlsim.panel.App`) is checked there as well (`_check_app`): a page which
 names a panel the model does not declare, a variant the project does not have,
 two panels of a page which declare one knob id differently
-(`ModelEntry.shared`) and a scenario of a page which sets a knob its panels do
-not declare or a value which is none of that knob (`_check_scenarios`) are
-refused at startup, since the panels of a model are read from its SBML, which a
+(`ModelEntry.shared`), a scenario of a page which sets a knob its panels do
+not declare or a value which is none of that knob (`_check_scenarios`) and a
+scan of a page over such a knob or value (`_check_scans`) are refused at
+startup, since the panels of a model are read from its SBML, which a
 project is imported without. The declaration of a panel in a variant is the one
 of the SBML of that variant (`sbmlsim.project.Project.panels_of`), so the app
 is checked in every variant it is served in (`ModelEntry.app_variants`), and
@@ -20,7 +21,8 @@ parse.
 
 `PanelRunner` runs a panel of such a model: the values of its knobs become the
 pre-initialization of one `Simulation`, the knobs of the grid become a
-`Dimension` of the product of the values of `Knob.values(n)`, a derived target
+`Dimension` of the product of their values (`grid_values`: `Knob.values(n)` of
+a count, or the values a request gives, e.g. the values of a scan of a page), a derived target
 is the value of its formula over the knobs, a value of that dimension when it
 reads a knob of the grid and of the pre-initialization otherwise, and the scan
 of the two runs on the warm model of the entry. The curves of the `PanelResult`
@@ -154,6 +156,7 @@ __all__ = [
     "DeliveredUnit",
     "DrawsError",
     "GridAxis",
+    "GridPoints",
     "KnobValueError",
     "ModelBusy",
     "ModelEntry",
@@ -177,6 +180,7 @@ __all__ = [
     "curve_factor",
     "curve_unit",
     "delivered_times",
+    "grid_values",
     "knob_conversion",
     "knob_factor",
     "knob_unit",
@@ -188,6 +192,11 @@ __all__ = [
 
 #: the key of the time of a result in `PanelResult.units`
 X: Final = "x"
+
+#: the points of a knob of the grid of a request: a count of points over the
+#: knob as `Knob.values` runs them, or the values themselves, e.g. the values
+#: of a scan of a page (`sbmlsim.panel.PageScan`), see `grid_values`
+type GridPoints = int | Sequence[float]
 
 #: the bytes of the runs a runner keeps for the panels which share them, 64 MiB,
 #: see the module: the panels of a page ask for one state at once, so a run is
@@ -337,7 +346,7 @@ def check_app_variant(entry: ModelEntry, variant: str | None) -> None:
 
 
 def check_knobs(
-    panel: Panel, values: Mapping[str, float], grid: Mapping[str, int]
+    panel: Panel, values: Mapping[str, float], grid: Mapping[str, GridPoints]
 ) -> None:
     """Check the ids of a request against the knobs a panel declares.
 
@@ -404,19 +413,21 @@ def check_draws(panel: Panel, draws: int) -> int:
 
 
 def check_values(
-    panel: Panel, values: Mapping[str, float], grid: Mapping[str, int]
+    panel: Panel, values: Mapping[str, float], grid: Mapping[str, GridPoints]
 ) -> None:
     """Check the values of a request against the knobs a panel declares.
 
     A value is a value its knob takes: within the bounds of a range knob,
     whether it is a named stop of it or not, or one of the choices of a choice
-    knob; and a grid over a choice knob runs its choices, so it has as many
-    points as the knob has choices. A request of another value runs a model
-    in a state the panel does not declare, e.g. a renal function a build of
-    the model has no class of, and is refused before it runs or is answered
-    from the cache. The ids are checked first (`check_knobs`), so every id
-    here is a knob of the panel; it is a check of a request and not of a run,
-    which `PanelRunner.run` runs as it is given.
+    knob; and a grid of a count of points over a choice knob runs its choices,
+    so it has as many points as the knob has choices. A grid of values, the
+    values of a scan of a page (`sbmlsim.panel.PageScan`), is of values the
+    knob takes, each once. A request of another value runs a model in a state
+    the panel does not declare, e.g. a renal function a build of the model has
+    no class of, and is refused before it runs or is answered from the cache.
+    The ids are checked first (`check_knobs`), so every id here is a knob of
+    the panel; it is a check of a request and not of a run, which
+    `PanelRunner.run` runs as it is given.
 
     Args:
         panel: the panel of the request, the declaration of the variant the
@@ -426,7 +437,8 @@ def check_values(
 
     Raises:
         KnobValueError: naming the knob, the value and what the knob takes,
-            for the first value of `values` or `grid` its knob does not take.
+            for the first value of `values` or `grid` its knob does not take,
+            and for a value a grid of values gives twice.
     """
     knobs = {knob.id: knob for knob in panel.knobs}
     for knob_id, value in values.items():
@@ -441,13 +453,49 @@ def check_values(
             )
     for knob_id, points in grid.items():
         knob = knobs.get(knob_id)
-        if knob is None or knob.kind != "choice" or points == len(knob.choices):
+        if knob is None:
+            continue
+        if not isinstance(points, int):
+            for value in points:
+                taken = _no_value_of(knob, value)
+                if taken:
+                    raise KnobValueError(
+                        f"The value {value!r} of the grid over the knob '{knob_id}' "
+                        f"of the panel '{panel.id}' is {taken}."
+                    )
+            twice = sorted({value for value in points if list(points).count(value) > 1})
+            if twice:
+                raise KnobValueError(
+                    f"The grid over the knob '{knob_id}' of the panel '{panel.id}' "
+                    f"gives the values {twice} twice; a grid runs a value once."
+                )
+            continue
+        if knob.kind != "choice" or points == len(knob.choices):
             continue
         raise KnobValueError(
             f"A grid of {points} points over the knob '{knob_id}' of the panel "
             f"'{panel.id}' is none it runs: a grid over it runs its "
             f"{len(knob.choices)} choices."
         )
+
+
+def grid_values(knob: Knob, points: GridPoints) -> tuple[float, ...]:
+    """Get the values of a knob a grid of a request runs.
+
+    Args:
+        knob: the knob of the grid.
+        points: the points of the grid over it: a count, whose values are
+            `Knob.values` of it, or the values themselves.
+
+    Returns:
+        The values, in the order they are run.
+
+    Raises:
+        ValueError: for a count of fewer than one point, see `Knob.values`.
+    """
+    if isinstance(points, int):
+        return knob.values(points)
+    return tuple(float(value) for value in points)
 
 
 @dataclass(frozen=True)
@@ -643,7 +691,8 @@ class ModelEntry:
         the app (`sbmlsim.panel.App`): the app names the panels of a page, the
         panels declare their knobs, and a knob id which more than one panel of
         a page declares is one knob of that page. A knob a scenario of the
-        page sets (`sbmlsim.panel.Scenario`), or a region of the figure of a
+        page sets (`sbmlsim.panel.Scenario`), a knob a reader may scan on the
+        page (`sbmlsim.panel.PageScan`), or a region of the figure of a
         page which shows it opens or prints (`sbmlsim.panel.AppFigure.knobs`),
         is a knob of the page as well,
         even when one panel declares it: the shell sets it when a reader picks
@@ -690,6 +739,7 @@ class ModelEntry:
                         for scenario in scenarios[page.id]
                         for knob in scenario.values
                     }
+                    | {scan.knob for scan in page.scan}
                     | (regions if page.figure else set()),
                 )
                 for page in app.pages
@@ -948,6 +998,7 @@ def _check_app(entry: ModelEntry) -> None:
         scenarios = app.scenarios_of(variant)
         for page in app.pages:
             _check_scenarios(model, page, scenarios[page.id], pages[page.id])
+            _check_scans(model, page, pages[page.id])
         if app.figure is not None:
             try:
                 app.check_figure_knobs(
@@ -1067,6 +1118,67 @@ def _check_scenarios(
                     raise ValueError(
                         f"{where} sets the knob '{knob_id}' to {value}, which is "
                         f"{problem} of the knob in the panel '{panel.id}'."
+                    )
+
+
+def _check_scans(model: str, page: AppPage, panels: Sequence[PagePart]) -> None:
+    """Check the scans of a page of an app against the knobs of its parts.
+
+    A scan (`sbmlsim.panel.PageScan`) runs its knob over its values in every
+    part of the page which declares it, which the declaration cannot check,
+    since the parts are read from the SBML: a knob which no part declares
+    scans nothing a reader sees, a value which is no value of its knob in a
+    part which declares it is a state that part cannot be in, and a panel of
+    the steps of the integrator, whose points have times of their own, runs
+    no grid (`check_knobs`), which a scan of it is. The values a scan resolves
+    to from its knob (`PageScan.resolved`) are checked, so a scan of the
+    stops of a knob without two of them is refused here as well.
+
+    Args:
+        model: the model and the variant of the parts, which a problem names,
+            e.g. `the model 'hctz' in its variant 'default'`.
+        page: the page of the app, which a problem names.
+        panels: the parts of the page, in the order it shows them.
+
+    Raises:
+        ValueError: naming the model, the variant, the page and the knob, for
+            a knob no part of the page declares and for values the knob does
+            not resolve, and naming the part as well, for a value which is no
+            value of the knob in that part and for a panel of the steps of the
+            integrator.
+    """
+    for scan in page.scan:
+        where = (
+            f"The scan of the knob '{scan.knob}' of the page '{page.id}' of the "
+            f"app of {model}"
+        )
+        declaring = [
+            (panel, knob)
+            for panel in panels
+            for knob in panel.knobs
+            if knob.id == scan.knob
+        ]
+        if not declaring:
+            raise ValueError(
+                f"{where} scans a knob which no part of the page declares; the "
+                f"parts are {[panel.id for panel in panels]}."
+            )
+        try:
+            values = scan.resolved(declaring[0][1]).values
+        except ValueError as err:
+            raise ValueError(f"{where}: {err}") from err
+        for panel, knob in declaring:
+            if isinstance(panel, Panel) and panel.simulation.output == "steps":
+                raise ValueError(
+                    f"{where} scans the panel '{panel.id}', which outputs the "
+                    "steps of the integrator and runs no grid, which a scan is."
+                )
+            for value in values:
+                problem = _no_value_of(knob, value)
+                if problem:
+                    raise ValueError(
+                        f"{where} scans the value {value}, which is {problem} of "
+                        f"the knob in the part '{panel.id}'."
                     )
 
 
@@ -1733,14 +1845,14 @@ class PanelRunner:
         model_id: str,
         panel: Panel,
         values: Mapping[str, float],
-        grid: Mapping[str, int],
+        grid: Mapping[str, GridPoints],
         variant: str | None = None,
         draws: int = 0,
     ) -> PanelResult:
         """Run a panel of a model at a point of its knobs or over a grid.
 
         A knob of `grid` is an axis of the result, of the points of
-        `Knob.values(n)`; every other knob is set to its value in `values` or
+        `Knob.values(n)` or of the values it is given (`grid_values`); every other knob is set to its value in `values` or
         else to its `default`, over the pre-initialization the panel declares.
         The axes are in the order of the knobs of the panel, so the result does
         not depend on the order of a request.
@@ -1753,8 +1865,8 @@ class PanelRunner:
             model_id: the id of the model, see `ModelRegistry`.
             panel: the panel, e.g. `ModelRegistry.panel(model_id, panel_id)`.
             values: the value of a knob by its id, in the unit of the knob.
-            grid: the points of a knob of the grid by its id, see
-                `Knob.values`.
+            grid: the points of a knob of the grid by its id, a count or
+                the values, see `grid_values`.
             variant: the variant of the model to simulate, the one the panel
                 declares without.
             draws: the draws of the uncertainty of the panel to run next to
@@ -1801,7 +1913,7 @@ class PanelRunner:
         entry: ModelEntry,
         panel: Panel,
         values: Mapping[str, float],
-        grid: Mapping[str, int],
+        grid: Mapping[str, GridPoints],
         name: str | None,
         draws: int = 0,
     ) -> PanelResult:
@@ -2175,7 +2287,7 @@ def _scan(
     model: SBMLModel,
     panel: Panel,
     values: Mapping[str, float],
-    grid: Mapping[str, int],
+    grid: Mapping[str, GridPoints],
     sample: Mapping[str, Any] | None = None,
 ) -> _Resolved:
     """Get the scan of a request and the axes of its grid.
@@ -2229,7 +2341,7 @@ def _scan(
             id=knob.id,
             label=knob.label,
             unit=knob_unit(model, knob),
-            values=knob.values(grid[knob.id]),
+            values=grid_values(knob, grid[knob.id]),
         )
         for knob in gridded
     )

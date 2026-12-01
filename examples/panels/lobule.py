@@ -52,6 +52,7 @@ from sbmlsim.panel import (
     MapMark,
     MapPanel,
     MapReadout,
+    PageScan,
     Panel,
     PanelCurve,
     PanelSimulation,
@@ -266,7 +267,17 @@ PROJECT: Final = Project(
         title="Toy lobule",
         subtitle="oxygen and ATP along 20 zones of a perfused lobule",
         pages=(
-            AppPage(id="map", title="Lobule", panels=("lobule", "zones")),
+            AppPage(
+                id="map",
+                title="Lobule",
+                panels=("lobule", "zones"),
+                # the flow over the three flows of the experiment and the
+                # oxygen of the inflow over three points of its range
+                scan=(
+                    PageScan(knob="flow", values=(0.5, 1.0, 2.0)),
+                    PageScan(knob="o2_in", points=3),
+                ),
+            ),
             AppPage(
                 id="setup", title="Perfusion", panels=("lobule", "zones"), figure=True
             ),

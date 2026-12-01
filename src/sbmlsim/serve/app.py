@@ -1284,8 +1284,14 @@ def _spec_hash(
                 for knob in panel.knobs
                 if knob.id not in request.grid
             },
+            # a count as the number it was, so the hash of a request of a
+            # count is the one it had before a grid could be of values
             "grid": {
-                knob.id: int(request.grid[knob.id])
+                knob.id: (
+                    points
+                    if isinstance(points := request.grid[knob.id], int)
+                    else [float(value) for value in points]
+                )
                 for knob in panel.knobs
                 if knob.id in request.grid
             },

@@ -187,13 +187,17 @@ def test_a_knob_one_panel_of_a_page_declares_is_no_shared_knob(
             update={
                 "pages": (
                     app.pages[0].model_copy(
-                        update={"panels": ("renal_only", "renal_urine")}
+                        update={"panels": ("renal_only", "renal_urine"), "scan": ()}
                     ),
-                    app.pages[1].model_copy(update={"panels": ("dose_plasma",)}),
+                    # a page of no scan, which would make its knob the page's
+                    app.pages[1].model_copy(
+                        update={"panels": ("dose_plasma",), "scan": ()}
+                    ),
                     app.pages[1].model_copy(
                         update={
                             "id": "order",
                             "panels": ("dose_plasma", "reordered", "dose_urine"),
+                            "scan": (),
                         }
                     ),
                 )
