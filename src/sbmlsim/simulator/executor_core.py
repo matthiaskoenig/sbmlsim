@@ -105,11 +105,12 @@ the engine documents, and the one refusal which is left:
    pre-equilibration of the plan again nor the interval before it, so the
    fold integrates the simulation once over all its changes. Where such a
    request continues exactly as the request from the start does past the
-   change (`CoreSBMLModel.resumes_exactly`: no event, discontinuity of the
-   math, delay, algebraic rule or driven species, whose state no change
-   carries; the state handed over as the values the engine stores, the
-   concentration `[S]` of a species which stores it, so a resume is the
-   state bit for bit), the fold is a chain:
+   change (`CoreSBMLModel.resumes_exactly`: no event, delay, algebraic rule
+   or driven species, whose state no change carries; the state handed over
+   as the values the engine stores, the concentration `[S]` of a species
+   which stores it, so a resume is the state bit for bit, and the guard of
+   the engine against roots which chatter carried across the requests,
+   `fresh_root_guard`), the fold is a chain:
    the request of the plan resumes from the state after the last formula as
    well and its output follows the rows of the segments, so the plan is
    integrated once and not once more from the start, with the rows of the
@@ -607,6 +608,14 @@ class _Fold:
         #: the rows of the result the segments of a chain gave, the columns of
         #: the request of the plan
         self.rows: list[np.ndarray] = []
+        #: the state of the guard of the engine against roots which chatter
+        #: which the next request of a chain of a model with discontinuities of
+        #: its math starts with, see `fresh_root_guard`
+        self.guard: dict[str, Any] | None = (
+            fresh_root_guard(plan.start, plan.end)
+            if self.chain and model.description.get("n_discontinuity_roots", 0)
+            else None
+        )
 
     def step(self) -> dict[str, Any] | None:
         """Get the request of the next segment of the fold, or nothing.
@@ -670,6 +679,8 @@ class _Fold:
                 ),
             }
             _resume_from(request, self.request, at, state, self.changes)
+            if self.guard is not None:
+                request["root_guard"] = self.guard
             return request
         self.request["changes"] = self.changes
         return self.request
@@ -714,7 +725,7 @@ class _Fold:
                     self.columns = [*given, *(s for s in read if s not in known)]
                 else:
                     self.columns = output_columns(read)
-                return _segment_request(
+                segment = _segment_request(
                     self.plan,
                     self.request,
                     self.changes,
@@ -722,6 +733,9 @@ class _Fold:
                     event.time,
                     self.columns,
                 )
+                if self.guard is not None:
+                    segment["root_guard"] = self.guard
+                return segment
             self.changes.append(
                 {"time": event.time, "values": _change_values(event, {})}
             )
@@ -739,6 +753,13 @@ class _Fold:
         start = self.plan.start if self.resume is None else self.resume[0]
         state = _state_of(output, self.columns, event.time, start)
         values = _change_values(event, state)
+        if self.guard is not None:
+            self.guard = getattr(output, "root_guard", None)
+            if self.guard is None:
+                # an engine which reports no state of the guard cannot continue it:
+                # the fold is no chain, its plan from the start
+                self.chain = False
+                self.rows = []
         if self.chain:
             self._keep_rows(output, event.time, start)
         self.changes.append({"time": event.time, "values": values})
@@ -1262,6 +1283,37 @@ def _segment_request(
     else:
         _resume_from(segment, request, start, resume[1], changes)
     return segment
+
+
+def fresh_root_guard(start: float, end: float) -> dict[str, Any]:
+    """Get the state of the guard against roots which chatter at the start of a simulation.
+
+    The guard of the engine counts the roots of a discontinuity close to the
+    last one it applied and the stops close to each other, and keeps both
+    across a change of a request (`root_guard` of `simulation/1`,
+    `RootGuardState::fresh` of sbmlsim-core): the first request of a chain
+    starts with this state of the whole simulation, every later one with the
+    state the request before it reported (`SimulationOutput.root_guard`), so
+    the guard continues across the requests as across the changes of the
+    request from the start.
+
+    Args:
+        start: the start of the simulation.
+        end: the end of the simulation, whose time scale the resolution of the
+            guard is.
+
+    Returns:
+        The fields of the state.
+    """
+    return {
+        "scale": [start, end],
+        "last": start,
+        "restarted_at": float("nan"),
+        "root_at": float("nan"),
+        "root_far": False,
+        "stop_at": start,
+        "close_stops": 0,
+    }
 
 
 def _resume_from(

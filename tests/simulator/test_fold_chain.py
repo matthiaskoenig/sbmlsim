@@ -34,7 +34,7 @@ pytest.importorskip("sbmlsim_core")
 
 from sbmlsim.engine import Engine
 from sbmlsim.model import AbstractModel, load_model
-from sbmlsim.model.model_core import CoreSBMLModel
+from sbmlsim.model.model_core import CoreSBMLModel, carries_root_guard
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulation import Change, Scan, Simulation, SteadyState
 from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
@@ -265,15 +265,19 @@ CASES: Final[dict[str, Callable[[], Simulation]]] = {
     "mp_q3_mc2": lambda: Simulation.from_dict(FLOW["simulations"]["q3_mc2"]),
 }
 
-#: the cases whose fold is no chain: a discontinuity of the math (a root of a
-#: `piecewise`), whose guard against roots which chatter no change carries;
-#: the machine perfusion model has 63 such roots, of `o2 <= 0` and `atp <= 0`
-NO_CHAIN: Final[set[str]] = {
+#: the cases of discontinuities of the math (a root of a `piecewise`), whose
+#: guard against roots which chatter the requests of a chain carry with
+#: sbmlsim-core 0.53.0 and which are no chain with older bindings; the machine
+#: perfusion model has 63 such roots, of `o2 <= 0` and `atp <= 0`
+DISCONTINUOUS: Final[set[str]] = {
     "piecewise_steps",
     "piecewise_times",
     "mp_q3_mc1",
     "mp_q3_mc2",
 }
+
+#: the cases whose fold is no chain
+NO_CHAIN: Final[set[str]] = set() if carries_root_guard() else DISCONTINUOUS
 
 #: the cases of the machine perfusion model, a second each
 SLOW: Final[set[str]] = {"mp_q3_mc1", "mp_q3_mc2"}

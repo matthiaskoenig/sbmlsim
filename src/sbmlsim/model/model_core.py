@@ -288,6 +288,25 @@ def runtime() -> Any:
         return import_core().Runtime(timeout_ms=runtime_timeout_ms())
 
 
+@cache
+def carries_root_guard() -> bool:
+    """Whether the bindings carry the guard of the roots across requests.
+
+    The field `root_guard` of a request of `simulation/1` and of its output
+    (`SimulationOutput.root_guard`), which sbmlsim-core 0.53.0 adds: an older
+    engine refuses a request with the field, so the fold of a model with
+    discontinuities of its math is no chain with it, see
+    `CoreSBMLModel.resumes_exactly`.
+
+    Returns:
+        Whether the output of a simulation has the state of the guard.
+
+    Raises:
+        ImportError: if the bindings of sbmlsim-core are not installed.
+    """
+    return hasattr(import_core().SimulationOutput, "root_guard")
+
+
 def compiled_model(
     sbml: str,
     *,
@@ -765,16 +784,20 @@ class CoreSBMLModel(SBMLModel):
         of the simulation does after that change, where the engine starts
         CVODE again from the state after it, for a model whose engine holds
         nothing across a change but the state and the parameters: a model of
-        no event, no discontinuity of the math, no delay, no algebraic rule
-        and no driven species, whose triggers and pending executions, guard
-        against roots which chatter (the time of the last root it applied,
-        which a root within the relative tolerance after a change counts
-        against), history, consistent initialization or reference time of a
-        path are no values a change sets. A model with an initial assignment
-        of a value the targets do not set (a species reference), which the
-        initialization of the resumed request evaluates again at its start,
-        does not resume either. The state is handed over as the values the
-        engine stores, see `stored_concentrations`.
+        no event, no delay, no algebraic rule and no driven species, whose
+        triggers and pending executions, history, consistent initialization
+        or reference time of a path are no values a change sets. A model with
+        an initial assignment of a value the targets do not set (a species
+        reference), which the initialization of the resumed request evaluates
+        again at its start, does not resume either. The state is handed over
+        as the values the engine stores, see `stored_concentrations`.
+
+        The guard of the engine against roots of discontinuities which chatter
+        (the time of the last root it applied, the stops close to each other)
+        persists across a change as well: the requests of a chain carry it
+        (`root_guard` of `simulation/1`, `carries_root_guard`), so a model with
+        discontinuities of its math resumes exactly with bindings which carry
+        it (sbmlsim-core 0.53.0) and not with older ones.
 
         The fold of the executor is then a chain, whose request of the plan
         resumes from the state after its last formula as well, see `_Fold` of
@@ -790,7 +813,9 @@ class CoreSBMLModel(SBMLModel):
         description = self.description
         return (
             not description["events"]
-            and not description.get("n_discontinuity_roots", 0)
+            and (
+                not description.get("n_discontinuity_roots", 0) or carries_root_guard()
+            )
             and not description.get("n_delays", 0)
             and not description.get("n_algebraic", 0)
             and not description.get("driven")
