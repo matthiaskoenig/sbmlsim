@@ -230,7 +230,6 @@ FLOW_FIGURE: Final = ExperimentFigure(
     experiment="LobuleFlow",
     figure="flow",
     knobs=(O2_IN,),
-    points=240,
 )
 
 #: the drawing of the perfusion, its pump and oxygenator regions of knobs and

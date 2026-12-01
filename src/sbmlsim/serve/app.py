@@ -736,13 +736,21 @@ def create_app(
             UnknownModel: for a model which is not served, a 404.
             UnknownPanel: for a live figure the variant does not declare.
             UnknownVariant: for a variant the project does not have.
-            HTTPException: a 500 for a figure which cannot be derived, which
-                is a problem of the service and not of the request.
+            HTTPException: a 503 of `OVERLOADED` for a model which has as many
+                requests in the runner as it may, and a 500 for a figure which
+                cannot be derived, which is a problem of the service and not of
+                the request.
         """
         try:
-            return registry.live(model, figure_id, variant)
+            entry = registry.entry(model)
+            # a live figure of a registry which did not derive it at its
+            # startup is derived in the admission of its model
+            with runner.admitted(entry.id):
+                return registry.live(model, figure_id, variant)
         except UnknownModel, UnknownPanel, UnknownVariant:
             raise
+        except ModelBusy:
+            raise _overloaded() from None
         except Exception:
             logger.exception(
                 "The live figure '%s' of the model '%s' cannot be derived.",

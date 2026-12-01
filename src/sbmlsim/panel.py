@@ -43,12 +43,21 @@ knobs may ask for. The declaration of a panel carries them, so a renderer
 knows the limits of the endpoint it talks to without a contract of its own.
 """
 
+import itertools
 import re
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 __all__ = [
     "APP_CONTRACT",
@@ -66,6 +75,7 @@ __all__ = [
     "MAX_KNOBS",
     "MAX_LIVE_SIMULATIONS",
     "MAX_MAP_CURVES",
+    "MAX_OUTPUT_TIMES",
     "MAX_POINTS",
     "MAX_POLYGONS",
     "MAX_READOUTS",
@@ -139,6 +149,9 @@ MAX_DOSES: Final = 1000
 MAX_DRAWS: Final = 256
 #: the most timed changes of the simulation of a panel, see `PanelChange`
 MAX_CHANGES: Final = 1000
+#: the most output times of a simulation of the output `times`, the times of
+#: a simulation of an experiment, see `PanelSimulation.times`
+MAX_OUTPUT_TIMES: Final = 20000
 #: the most polygons of the geometry of a map, see `MapGeometry`
 MAX_POLYGONS: Final = 1024
 #: the most readouts of a map panel, one map each, see `MapPanel`
@@ -641,6 +654,16 @@ class PanelUncertainty(BaseModel):
         return self
 
 
+#: the fields of a simulation which were added after `panel/1` was released
+#: and their default, which a dump leaves out, see `PanelSimulation`
+_ADDED_SIMULATION_FIELDS: Final[Mapping[str, Any]] = {
+    "start": 0.0,
+    "changes": [],
+    "output": "grid",
+    "times": [],
+}
+
+
 class PanelSimulation(BaseModel):
     """The simulation a panel runs, the same for every point of its grid.
 
@@ -684,7 +707,26 @@ class PanelSimulation(BaseModel):
             at most `MAX_CHANGES`, e.g. the changes of a simulation of an
             experiment, see `LiveFigure`; two changes of one target at one
             time are no declaration of one value and are refused, see
-            `_check_changes`.
+            `_check_changes`. The changes of one time are applied together,
+            and a simulation of changes has no dosing protocol.
+        output: what the simulation outputs, see the module of
+            `sbmlsim.serve.runner`: `grid`, the `points + 1` times from `start`
+            to `end`, `times`, the exact output times `times`, or `steps`, the
+            steps of the integrator. A simulation of the output `grid` without
+            changes delivers every time of the grid once, the state after a
+            dose at its time; every other simulation outputs its times exactly
+            as sbmlsim simulates them (the grid with the times of its changes
+            for `grid`), a time of a change after the start as two rows, the
+            state before the change and the state after it, and the steps of
+            the integrator an event of the model as two rows as well.
+        times: the output times of the output `times`, ascending, within the
+            simulation, in the time unit of the model, at most
+            `MAX_OUTPUT_TIMES`; none for another output.
+
+    A field of a default (`start` 0, no `changes`, the output `grid` and no
+    `times`) is left out of the dump of a simulation, so the payload of a
+    panel which declares none of them is the one of sbmlsim 0.59, which its
+    readers accept.
     """
 
     model_config = _CONFIG
@@ -699,6 +741,56 @@ class PanelSimulation(BaseModel):
     dosing: tuple[PanelDosing, ...] = ()
     uncertainty: PanelUncertainty | None = None
     changes: tuple[PanelChange, ...] = Field(default=(), max_length=MAX_CHANGES)
+    output: Literal["grid", "times", "steps"] = "grid"
+    times: tuple[_Number, ...] = Field(default=(), max_length=MAX_OUTPUT_TIMES)
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the simulation without the fields which are at their default.
+
+        The fields `start`, `changes`, `output` and `times` were added after
+        `panel/1` was first released, so a simulation which declares none of
+        them dumps as it did then, see the class.
+        """
+        dumped = handler(self)
+        for name, default in _ADDED_SIMULATION_FIELDS.items():
+            value = dumped.get(name)
+            if (list(value) if isinstance(value, tuple) else value) == default:
+                dumped.pop(name)
+        return dumped
+
+    @model_validator(mode="after")
+    def _check_output(self) -> Self:
+        """Check the output of the simulation and that its changes need no dosing.
+
+        Raises:
+            ValueError: for the output `times` without times, for times of
+                another output, for times which are not ascending or lie
+                outside of the simulation, and for a simulation of changes and
+                of a dosing protocol.
+        """
+        if self.output == "times" and not self.times:
+            raise ValueError("A simulation of the output 'times' needs its times.")
+        if self.output != "times" and self.times:
+            raise ValueError(
+                f"A simulation of the output '{self.output}' has no times; the "
+                f"output 'times' has."
+            )
+        if any(b < a for a, b in itertools.pairwise(self.times)):
+            raise ValueError("The output times of a simulation are ascending.")
+        if self.times and not (
+            self.start <= self.times[0] and self.times[-1] <= self.end
+        ):
+            raise ValueError(
+                f"The output times of a simulation lie within its start {self.start} "
+                f"and its end {self.end}."
+            )
+        if self.changes and self.dosing:
+            raise ValueError(
+                "A simulation of changes has no dosing protocol: a dose and a "
+                "change of one time would be no declaration of one value."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_changes(self) -> Self:
@@ -1934,8 +2026,11 @@ class ExperimentFigure(BaseModel):
         figure: the key of the figure among the figures of the experiment.
         knobs: the knobs of the live figure, at most `MAX_KNOBS`, see
             `LiveFigure`.
-        points: the intervals of the output times of every simulation of the
-            live figure, at most `MAX_POINTS`.
+        points: the intervals of a grid of output times of every simulation
+            of the live figure, at most `MAX_POINTS`, an opt-in; `None` runs
+            the output of the experiment, the steps of the integrator or its
+            times, so the live figure at the defaults of its knobs draws the
+            curves of the static figure.
     """
 
     model_config = _CONFIG
@@ -1946,7 +2041,7 @@ class ExperimentFigure(BaseModel):
     experiment: _Text
     figure: _Text
     knobs: tuple[Knob, ...] = Field(default=(), max_length=MAX_KNOBS)
-    points: int = Field(default=500, ge=2, le=MAX_POINTS)
+    points: int | None = Field(default=None, ge=2, le=MAX_POINTS)
 
     @model_validator(mode="after")
     def _check_knobs(self) -> Self:

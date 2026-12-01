@@ -33,6 +33,7 @@ from sbmlsim.panel import (
     App,
     AppFigure,
     AppPage,
+    ContractError,
     live_from_payload,
     map_from_payload,
     map_payload,
@@ -127,30 +128,61 @@ def test_the_service_answers_a_live_figure(client: TestClient) -> None:
     assert figure.id == "flow_figure"
     assert figure.title == "Flow and oxygen"
     assert {s.variant for s in figure.simulations.values()} == {"lobule"}
+    # the bound elements carry no curve of a run, which a page fills
+    bound = {binding.element for binding in figure.bindings}
+    elements = [e for plot in figure.spec["plots"] for e in plot["elements"]]
+    assert all(e["x"] == [] == e["y"] for e in elements if e["id"] in bound)
+    assert all(e["x"] for e in elements if e["id"] not in bound)
     response = client.post(f"{FIGURE}/simulate", json={"values": {}})
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == {"ok": True, "simulations": 3, "failed": []}
-    assert sorted(body["elements"]) == sorted(b.element for b in figure.bindings)
-    spec = {
-        element["id"]: element
-        for plot in figure.spec["plots"]
-        for element in plot["elements"]
-    }
-    for element_id, curve in body["elements"].items():
+    assert sorted(body["elements"]) == sorted(bound)
+    # at the defaults of its knobs the live figure draws the curves the
+    # experiment drew, the steps of the integrator in the units of the axes
+    result = _lobule_result()
+    for binding in figure.bindings:
+        curve = body["elements"][binding.element]
         assert curve["x_unit"] == "min"
         assert curve["unit"] == "μM"
-        assert len(curve["x"]) == len(curve["y"]) == 241
-        # at the knobs of the experiment, the end of the live curve is the end
-        # of the curve of the static figure, in the units of its axes
-        static = spec[element_id]
-        assert curve["x"][-1] == pytest.approx(static["x"][-1])
-        assert curve["y"][-1] == pytest.approx(static["y"][-1], rel=1e-6, abs=1e-9)
+        k = int(binding.simulation.split("[")[1].rstrip("]"))
+        times = result.q["time"].to("min").magnitude[k]
+        values = result.q[binding.y].to("µM").magnitude[k]
+        drawn = np.isfinite(times)
+        assert curve["x"] == times[drawn].tolist()
+        assert curve["y"] == values[drawn].tolist()
+        # the change of the uptake at 60 min is two rows, before and after
+        assert curve["x"].count(60.0) == 2
     raised = client.post(f"{FIGURE}/simulate", json={"values": {"o2_in": 0.4}})
     higher = raised.json()["elements"]
     assert all(higher[one]["y"][-1] > body["elements"][one]["y"][-1] for one in higher)
     assert client.post(f"{FIGURE}/simulate", json={"draws": 4}).status_code == 422
     assert client.get("/api/models/lobule/figures/nope").status_code == 404
+
+
+def _lobule_result() -> Any:
+    """The result of the scan of the experiment of the live figure of the lobule."""
+    from examples.panels.lobule import LobuleFlow
+
+    simulator = PROJECT.simulator.simulator(n_workers=1)
+    runner = PROJECT.experiment_runner([LobuleFlow], simulator=simulator)
+    experiment = runner.experiments["LobuleFlow"]
+    experiment.run(simulator, keep_results=True)
+    return experiment.results["task_flows"]
+
+
+def test_a_live_figure_which_cannot_be_derived_refuses_the_startup() -> None:
+    from examples.panels.lobule import FLOW, FLOW_FIGURE
+
+    broken = FLOW_FIGURE.model_copy(update={"knobs": (FLOW,)})
+    project = PROJECT.replace(live_figures={broken.id: broken})
+    with pytest.raises(ContractError, match=r"live figure 'flow_figure'.*knob 'flow'"):
+        ModelRegistry.of_projects({"lobule": project})
+
+
+def test_a_registry_of_its_own_derives_a_figure_on_its_first_request() -> None:
+    with TestClient(create_app(_registry())) as client:
+        assert client.get(FIGURE).status_code == 200
 
 
 def test_the_app_names_the_kinds_and_the_regions_of_knobs(client: TestClient) -> None:
@@ -217,6 +249,15 @@ def test_the_bundle_carries_maps_and_live_figures(bundle: dict[str, Any]) -> Non
     assert run["changes"] == []
     assert run["start"] == 0.0
     figure = answers["figures"]["flow_figure"]
+    # nothing a simulation computed: the bound elements carry no data
+    bound = {b["element"] for b in figure["declaration"]["bindings"]}
+    spec = figure["declaration"]["spec"]
+    for element in (e for plot in spec["plots"] for e in plot["elements"]):
+        if element["id"] in bound:
+            assert element["x"] == [] == element["y"]
+    # the output of the experiment, the steps of the integrator
+    assert {run["output"] for run in figure["runs"].values()} == {"steps"}
+    assert {run["x"] is None for run in figure["runs"].values()} == {True}
     # the change of the experiment, in the units of the model
     changes = [one for run_of in figure["runs"].values() for one in run_of["changes"]]
     assert changes == [[60.0, "vmax", pytest.approx(2.4e-5)]] * 3
@@ -236,9 +277,56 @@ def test_the_recipe_of_a_map_reproduces_the_service(
     run = bundle["answers"][""]["maps"]["lobule"]["run"]
     assert run["x"] == served["x"]
     assert run["units"] == served["units"]
-    curves = _recipe_curves(exported, bundle, run, values, (FLOW, O2_IN))
+    _, curves = _recipe_curves(exported, bundle, run, values, (FLOW, O2_IN))
     for curve_id, values_of in curves.items():
         _assert_close(values_of, served["curves"][curve_id][0])
+
+
+def test_a_grid_time_of_a_change_is_two_rows(tmp_path: Path) -> None:
+    """A map of a change at a time of its grid outputs the state before and after it."""
+    from sbmlsim.panel import PanelChange
+
+    changed = LOBULE_MAP.model_copy(
+        update={
+            "simulation": LOBULE_MAP.simulation.model_copy(
+                update={
+                    "changes": (
+                        PanelChange(time=60.0, target="O2_in", value=0.05),
+                        PanelChange(time=90.5, target="O2_in", value=0.3),
+                    )
+                }
+            )
+        }
+    )
+    project = PROJECT.replace(
+        maps={changed.id: changed},
+        simulator=PROJECT.simulator.model_copy(update={"engine": Engine.ROADRUNNER}),
+    )
+    registry = ModelRegistry(
+        {"lobule": ModelEntry(id="lobule", project=project, title=project.title)}
+    )
+    export_bundles(registry, tmp_path)
+    content = json.loads(
+        (tmp_path / "lobule" / BUNDLE_FILE).read_text(encoding="utf-8")
+    )
+    run = content["answers"][""]["maps"]["lobule"]["run"]
+    # 121 times of the grid, the change at 90.5 off the grid added, and the
+    # times of both changes twice, the rows before and after them
+    assert len(run["x"]) == 121 + 1 + 2
+    assert run["x"].count(60.0) == 2
+    assert run["x"].count(90.5) == 2
+    with TestClient(create_app(registry)) as client:
+        served = client.post(f"{MAP}/simulate", json={"values": {}}).json()
+    assert served["x"] == run["x"]
+    rows, curves = _recipe_curves(tmp_path / "lobule", content, run, {}, (FLOW, O2_IN))
+    assert rows.tolist() == run["x"]
+    for curve_id, values_of in curves.items():
+        _assert_close(values_of, served["curves"][curve_id][0])
+    before, after = (k for k, x in enumerate(run["x"]) if x == 60.0)
+    first = served["curves"]["[O2_z1]"][0]
+    # the inflow oxygen falls at the change, the oxygen of zone 1 with it
+    assert first[before] == pytest.approx(first[after], rel=1e-9)
+    assert served["curves"]["[O2_z1]"][0][after + 5] < first[before]
 
 
 def test_the_recipe_of_a_live_figure_reproduces_the_service(
@@ -251,10 +339,11 @@ def test_the_recipe_of_a_live_figure_reproduces_the_service(
     for binding in figure["declaration"]["bindings"]:
         run = figure["runs"][binding["simulation"]]
         element = served["elements"][binding["element"]]
-        assert run["x"] == element["x"]
         assert run["units"]["x"] == element["x_unit"]
         assert run["units"][binding["y"]] == element["unit"]
-        curves = _recipe_curves(exported, bundle, run, values, (O2_IN,))
+        rows, curves = _recipe_curves(exported, bundle, run, values, (O2_IN,))
+        # the steps of the integrator, the time unit of the model is the x
+        assert rows.tolist() == element["x"]
         _assert_close(curves[binding["y"]], element["y"])
 
 
@@ -272,13 +361,19 @@ def _recipe_curves(
     run: Mapping[str, Any],
     values: Mapping[str, float],
     knobs: tuple[Any, ...],
-) -> dict[str, np.ndarray]:
+) -> tuple[np.ndarray, dict[str, np.ndarray]]:
     """Simulate a run of a bundle with its recipe alone, at a point of its knobs.
 
     A knob sets its target to `v * factor` over the `preinit` of the run, the
     changes of the run set their targets at their times, the exported SBML
-    runs with the settings and the tolerances of its model on the output times
-    of the run, and a curve is its selection times its factor.
+    runs with the settings and the tolerances of its model, and a curve is its
+    selection times its factor. The output is the one the recipe states: the
+    grid of a run without changes interpolated, every other run its times
+    exactly (the grid with the times of the changes, the `times`, the steps of
+    the integrator), a time of a change after the start two rows.
+
+    Returns:
+        The times of the rows in the time unit of the model and the curves.
     """
     model_of = bundle["models"][run["model"]]
     settings = model_of["settings"]
@@ -309,28 +404,42 @@ def _recipe_curves(
     timed: dict[float, dict[str, float]] = {}
     for time, target, value in run["changes"]:
         timed.setdefault(time, {})[target] = value
-    times = np.linspace(run["start"], run["end"], run["points"] + 1)
+    grid = np.linspace(run["start"], run["end"], run["points"] + 1)
+    after = {time for time in timed if time > run["start"]}
+    times: list[float] | None
+    interpolated: np.ndarray | None = None
+    if run["output"] == "steps":
+        times = None
+    elif run["output"] == "times":
+        times = list(run["times"])
+    elif not timed:
+        times, interpolated = grid.tolist(), grid
+    else:
+        times = sorted({*grid.tolist(), *after})
     simulation = Simulation(
         start=run["start"],
         end=run["end"],
         preinit_changes=dict(sorted(preinit.items())),
         changes=[Change(times=t, values=v) for t, v in sorted(timed.items())],
-        times=times.tolist(),
+        times=times,
     )
     result = simulator.run(
         model,
         Scan(simulation),
-        time=times,
+        time=interpolated,
         keep=model_of["selections"],
         progress=False,
     )
-    return {
+    rows = np.asarray(result.ds["time"].values, dtype=float).reshape(-1)
+    curves = {
         curve_id: np.asarray(result.ds[curve["selection"]].values, dtype=float).reshape(
             -1
         )
         * curve["factor"]
         for curve_id, curve in run["curves"].items()
     }
+    drawn = np.isfinite(rows)
+    return rows[drawn], {key: one[drawn] for key, one in curves.items()}
 
 
 def test_the_map_of_a_project_overrides_the_annotation(tmp_path: Path) -> None:
@@ -374,3 +483,69 @@ def test_the_web_app_carries_the_map_and_the_live_figure() -> None:
     assert list(answers["maps"]) == ["lobule"]
     assert list(answers["figures"]) == ["flow_figure"]
     assert "created" not in bundle.content
+
+
+def test_the_web_app_does_not_carry_the_curves_of_a_run(tmp_path: Path) -> None:
+    """The page of a model is the same whatever its simulations compute."""
+    from sbmlsim.webapp.page import build_app
+
+    first = build_app(PROJECT).content
+    figure = first["answers"][""]["figures"]["flow_figure"]["declaration"]
+    bound = {binding["element"] for binding in figure["bindings"]}
+    spec = figure["spec"]
+    assert all(
+        e["x"] == [] == e["y"]
+        for plot in spec["plots"]
+        for e in plot["elements"]
+        if e["id"] in bound
+    )
+    # a run of other numbers, e.g. of another engine, gives the same bundle
+    other = PROJECT.replace(
+        simulator=PROJECT.simulator.model_copy(update={"relative_tolerance": 1e-4})
+    )
+    second = build_app(other).content
+    assert (
+        second["answers"][""]["figures"]["flow_figure"]["declaration"]["spec"] == spec
+    )
+
+
+def test_a_live_figure_of_doses_draws_the_curves_of_its_experiment() -> None:
+    """The figure of the eleven doses of Weir 1998 at its defaults is the static one.
+
+    The simulation outputs the 7501 times of the experiment from -120 h with
+    two rows at every dose after the start, and every bound curve of the live
+    figure is the curve of the experiment, bitwise.
+    """
+    from examples.panels.hctz import PROJECT as HCTZ
+    from sbmlsim.panel import ExperimentFigure
+
+    weir = ExperimentFigure(
+        id="weir", title="Weir 1998", experiment="Weir1998", figure="Fig2_Fig3_Tab4"
+    )
+    project = HCTZ.replace(live_figures={weir.id: weir}, app=None)
+    registry = ModelRegistry.of_projects({"hctz": project})
+    with TestClient(create_app(registry)) as client:
+        figure = live_from_payload(client.get("/api/models/hctz/figures/weir").json())
+        body = client.post("/api/models/hctz/figures/weir/simulate", json={}).json()
+    (simulation,) = figure.simulations.values()
+    assert (simulation.start, simulation.output, len(simulation.times)) == (
+        -7200.0,
+        "times",
+        7501,
+    )
+    simulator = project.simulator.simulator(n_workers=1)
+    runner = project.experiment_runner(
+        project.experiment_classes(["Weir1998"]), simulator=simulator
+    )
+    experiment = runner.experiments["Weir1998"]
+    experiment.run(simulator, keep_results=True)
+    result = experiment.results["task_hctz25"]
+    assert len(figure.bindings) == 3
+    for binding in figure.bindings:
+        curve = body["elements"][binding.element]
+        times = result.q["time"].to("hr").magnitude.reshape(-1)
+        values = result.q[binding.y].to(binding.unit).magnitude.reshape(-1)
+        assert curve["x"] == times.tolist()
+        assert curve["y"] == values.tolist()
+        # a dose after the start is two rows, before and after it
+        assert curve["x"].count(0.0) == 2

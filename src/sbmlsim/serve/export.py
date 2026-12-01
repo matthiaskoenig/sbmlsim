@@ -50,7 +50,17 @@ every map panel, under `figures` the declaration and the `runs` of every
 simulation of every live figure by its key, which runs on the variant its
 simulation names, as the service runs it. A run carries the `start` of its
 simulation and its timed `changes` as `[time, target, value]` in the units of
-the model, which set their target in the state before them at their time.
+the model, which set their target in the state before them at their time, the
+changes of one time together, and its `output`: `grid` with no changes is the
+`points + 1` times of the grid, each once, interpolated (the state after a
+dose at its time), as a panel has always run; every other run outputs exactly
+the times sbmlsim simulates, the grid with the times of the changes after the
+start for `grid`, its `times` for `times` and the steps of the integrator for
+`steps`, a time of a change after the start as two rows, the state before the
+change and the state after it, which the `x` of the run lists twice (`x` is
+`null` for the steps of the integrator, whose times the integration decides).
+A live figure carries no curve of a run: the `x` and the `y` of its bound
+elements are empty, which a page fills from its runs.
 
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
@@ -109,6 +119,7 @@ from sbmlsim.serve.runner import (
     delivered_times,
     knob_factor,
     knob_unit,
+    output_rows,
     output_times,
     time_factor,
     time_unit,
@@ -499,10 +510,15 @@ def _run(
             tolerances=reads.model_tolerances(entry, model, path),
         )
     models[key].selections.update(curve.id for curve in panel.curves)
+    rows = output_rows(panel)
+    # the unit of the x, which the steps of the integrator have as well
     x, x_unit = delivered_times(
         model,
         panel,
-        model.Q(output_times(panel), time_unit(model) or "dimensionless"),
+        model.Q(
+            output_times(panel) if rows is None else rows,
+            time_unit(model) or "dimensionless",
+        ),
     )
     # the checks of the units and the limits of the panel a run makes
     runner.units(entry, panel, query)
@@ -535,7 +551,7 @@ def _run(
         "start": float(panel.simulation.start),
         "end": float(panel.simulation.end),
         "points": panel.simulation.points,
-        "x": list(x),
+        "x": None if rows is None else list(x),
         "units": units,
         "curves": curves,
         "preinit": [
@@ -546,6 +562,8 @@ def _run(
             [float(change.time), change.target, float(change.value)]
             for change in panel.simulation.changes
         ],
+        "output": panel.simulation.output,
+        "times": [float(time) for time in panel.simulation.times],
         "knobs": knobs,
         "dosing": [
             {

@@ -780,6 +780,8 @@ def test_a_map_panel_with_changes_and_a_start_round_trips(tmp_path: Path) -> Non
                 start=-30.0,
                 end=120.0,
                 changes=(PanelChange(time=60.0, target="O2_in", value=0.1),),
+                output="times",
+                times=(-30.0, 0.1, 60.0, 120.0),
             )
         }
     )
@@ -789,6 +791,8 @@ def test_a_map_panel_with_changes_and_a_start_round_trips(tmp_path: Path) -> Non
     text = out.read_text(encoding="utf-8")
     assert '<change time="60.0" target="O2_in" value="0.1"/>' in text
     assert 'start="-30.0"' in text
+    assert 'output="times"' in text
+    assert 'times="-30.0 0.1 60.0 120.0"' in text
 
 
 def test_a_simulation_from_0_writes_no_start(tmp_path: Path, panel: Panel) -> None:

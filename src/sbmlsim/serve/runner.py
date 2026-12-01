@@ -123,6 +123,7 @@ from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
     AppFigure,
     AppPage,
+    ContractError,
     Knob,
     LiveFigure,
     MapPanel,
@@ -181,6 +182,7 @@ __all__ = [
     "delivered_times",
     "knob_factor",
     "knob_unit",
+    "output_rows",
     "output_times",
     "time_factor",
     "time_unit",
@@ -477,8 +479,8 @@ class ModelEntry:
     _pages: dict[str | None, dict[str, tuple[PagePart, ...]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
-    #: the live figures which were derived, by the variant and the id
-    _live: dict[tuple[str | None, str], LiveFigure] = field(
+    #: the live figures which were derived, by the variant and their id
+    _live: dict[str | None, dict[str, LiveFigure]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
     #: the lock of the derivation of the live figures
@@ -541,42 +543,53 @@ class ModelEntry:
             **self.project.live_figures_of(variant),
         }
 
-    def live(self, figure_id: str, variant: str | None = None) -> LiveFigure:
-        """Get a live figure of the model, derived on its first use and kept.
+    def lives(self, variant: str | None = None) -> dict[str, LiveFigure]:
+        """Get the live figures of a variant of the model, derived once and kept.
 
-        The live figure is derived from a run of its experiment
-        (`sbmlsim.live.live_figure_of`), which is seconds and not a request:
-        it is derived once per variant and kept, under a lock, so two requests
-        of a figure run its experiment once.
+        Every live figure the variant declares is derived from a run of its
+        experiment (`sbmlsim.live.derive_live_figures`, every experiment run
+        once), which is seconds and not a request: a service derives them when
+        its registry is built (`ModelRegistry.of`, `_check_live`), so a figure
+        which cannot be derived refuses the startup, and a request reads them.
+        A registry built otherwise derives them on the first use, under a
+        lock, which a route takes inside the admission of its model.
 
         Args:
-            figure_id: the id of the live figure.
             variant: the name of the variant, the default variant without.
 
         Returns:
-            The live figure.
+            The live figures by their id.
+
+        Raises:
+            sbmlsim.panel.ContractError: naming the live figure, for a figure
+                which cannot be derived.
+        """
+        from sbmlsim.live import derive_live_figures
+
+        name = self.variant_name(variant)
+        with self._live_lock:
+            figures = self._live.get(name)
+            if figures is None:
+                declared = self.project.live_figures_of(name)
+                figures = self._live[name] = derive_live_figures(
+                    self.project, list(declared.values()), name
+                )
+        return figures
+
+    def live(self, figure_id: str, variant: str | None = None) -> LiveFigure:
+        """Get a live figure of the model, see `lives`.
 
         Raises:
             UnknownPanel: naming the id, for a live figure the variant does
                 not declare.
             sbmlsim.panel.ContractError: for a figure which cannot be derived.
         """
-        from sbmlsim.live import live_figure_of
-
-        declaration = self.project.live_figures_of(variant).get(figure_id)
-        if declaration is None:
+        if figure_id not in self.project.live_figures_of(variant):
             within = "" if variant is None else f" in its variant '{variant}'"
             raise UnknownPanel(
                 f"'{figure_id}' is no live figure of the model '{self.id}'{within}."
             )
-        key = (self.variant_name(variant), figure_id)
-        with self._live_lock:
-            figure = self._live.get(key)
-            if figure is None:
-                figure = self._live[key] = live_figure_of(
-                    self.project, declaration, key[0]
-                )
-        return figure
+        return self.lives(variant)[figure_id]
 
     def pages(self, variant: str | None = None) -> dict[str, tuple[PagePart, ...]]:
         """Get the panels of each page of the app of the model in a variant.
@@ -742,6 +755,7 @@ class ModelRegistry:
             )
             _check_app(entry)
             _check_derived(entry)
+            _check_live(entry)
             entries[model_id] = entry
             logger.info("The model '%s' is the project '%s'.", model_id, project.name)
         return cls(entries)
@@ -1145,6 +1159,33 @@ def _check_derived(entry: ModelEntry) -> None:
                         f"dosing reads it; a knob without a target is an input of "
                         f"a formula or a time of a dosing."
                     )
+
+
+def _check_live(entry: ModelEntry) -> None:
+    """Derive the live figures of every variant of a model, when a service starts.
+
+    A live figure is derived from a run of its experiment
+    (`ModelEntry.lives`), so a figure which cannot be derived, e.g. a curve of
+    an observable or a knob which does not reproduce the experiment at its
+    default, refuses the startup of the service, with a message which names
+    the figure, and a request never runs an experiment.
+
+    Args:
+        entry: the model of the registry.
+
+    Raises:
+        sbmlsim.panel.ContractError: naming the model, the variant and the
+            live figure, for a figure which cannot be derived.
+    """
+    for variant in entry.project.variants:
+        if not entry.project.live_figures_of(variant):
+            continue
+        try:
+            entry.lives(variant)
+        except ContractError as err:
+            raise ContractError(
+                f"The model '{entry.id}' in its variant '{variant}': {err}"
+            ) from err
 
 
 def _dosing_knobs(panel: Panel) -> set[str]:
@@ -1947,7 +1988,7 @@ def _run(
     return warm.simulator.run(
         warm.model,
         scan,
-        time=output_times(panel),
+        time=_run_times(panel)[1],
         keep=list(selections),
         on_error="flag",
         progress=False,
@@ -2027,6 +2068,8 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
                 [_exact(change.time), change.target, _exact(change.value)]
                 for change in panel.simulation.changes
             ],
+            "output": panel.simulation.output,
+            "times": [_exact(time) for time in panel.simulation.times],
             "preinit": [[t, _exact(v)] for t, v in resolved.preinit.items()],
             "grid": [[t, _exact(v)] for t, v in resolved.grid.items()],
             "sample": [[t, _exact(v)] for t, v in sorted(resolved.sample.items())],
@@ -2170,7 +2213,7 @@ def _scan(
     draws = [Dimension(UNCERTAINTY_DIMENSION, values=drawn)] if drawn else []
     # the output times are integrated to, so a curve is the solution at its
     # times and not the line between the steps of the integrator around them
-    times = output_times(panel).tolist()
+    times = _run_times(panel)[0]
     doses = _doses(model, panel, numbers, points, size)
     if gridded and (not changed or len(set(doses)) > 1):
         # the doses differ by the point: a simulation per point, the values of
@@ -2816,6 +2859,64 @@ def output_times(panel: Panel) -> np.ndarray:
     return np.linspace(simulation.start, simulation.end, simulation.points + 1)
 
 
+def _run_times(panel: Panel) -> tuple[list[float] | None, np.ndarray | None]:
+    """Get the output times of the simulation of a panel and the grid of its result.
+
+    A simulation of the output `grid` without changes outputs the grid and its
+    result is interpolated onto it, every time once, the state after a dose
+    at its time, as a panel has always run. Every other simulation outputs its
+    times exactly, as the plan of sbmlsim gives them, and is not interpolated:
+    the grid with the times of its changes after the start for `grid`, its
+    times for `times` and the steps of the integrator for `steps`; a time of a
+    change after the start is two rows, the state before the change and the
+    state after it (`output_rows`).
+
+    Args:
+        panel: the panel.
+
+    Returns:
+        The output times of the simulation in the time unit of the model,
+        `None` for the steps of the integrator, and the grid its result is
+        interpolated onto, `None` for an exact output.
+    """
+    simulation = panel.simulation
+    if simulation.output == "steps":
+        return None, None
+    if simulation.output == "times":
+        return [float(time) for time in simulation.times], None
+    grid = output_times(panel)
+    if not simulation.changes:
+        return grid.tolist(), grid
+    changes = {c.time for c in simulation.changes if c.time > simulation.start}
+    return sorted({*(float(time) for time in grid), *changes}), None
+
+
+def output_rows(panel: Panel) -> np.ndarray | None:
+    """Get the times of the rows a run of a panel outputs, in the time unit of the model.
+
+    They are the output times of its simulation (`_run_times`), a time of a
+    change after the start of an exact output twice, the rows of the state
+    before and after the change, which is what a reader of a recipe of a
+    bundle outputs (`sbmlsim.serve.export`).
+
+    Args:
+        panel: the panel.
+
+    Returns:
+        The times of the rows, `None` for the steps of the integrator, whose
+        times the integration decides.
+    """
+    times, grid = _run_times(panel)
+    if times is None:
+        return None
+    if grid is not None:
+        return grid
+    simulation = panel.simulation
+    changes = {c.time for c in simulation.changes if c.time > simulation.start}
+    rows = [row for time in times for row in ([time] * (2 if time in changes else 1))]
+    return np.asarray(rows, dtype=float)
+
+
 def delivered_times(
     model: SBMLModel, panel: Panel, times: Quantity
 ) -> tuple[tuple[float, ...], str | None]:
@@ -2868,7 +2969,15 @@ def _times(
             for an `x_unit` which is no unit of pint or of the model, or no
             time of it, see `_x_unit`.
     """
-    return delivered_times(model, panel, result.quantity(TIME))
+    times = result.quantity(TIME)
+    magnitude = np.asarray(times.magnitude, dtype=float)
+    if magnitude.ndim > 1:
+        # the native times of an exact output, one row per point of the grid,
+        # which share their times; a point which did not integrate is `NaN`
+        rows = magnitude.reshape(-1, magnitude.shape[-1])
+        finite = [row for row in rows if np.all(np.isfinite(row))]
+        times = model.Q(finite[0] if finite else rows[0], str(times.units))
+    return delivered_times(model, panel, times)
 
 
 @dataclass(frozen=True)

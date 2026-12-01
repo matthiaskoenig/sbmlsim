@@ -1570,8 +1570,34 @@ def test_a_simulation_of_a_panel_has_changes_and_a_start() -> None:
         )
     with pytest.raises(ValidationError, match="start < end"):
         PanelSimulation(start=60.0, end=60.0)
-    # a panel of the defaults is the panel it was
-    assert "start" in PanelSimulation(end=1.0).model_dump()
+    with pytest.raises(ValidationError, match="needs its times"):
+        PanelSimulation(end=1.0, output="times")
+    with pytest.raises(ValidationError, match="ascending"):
+        PanelSimulation(end=2.0, output="times", times=(1.0, 0.5))
+    # a field at its default is left out, so a panel of before dumps as it did
+    dumped = PanelSimulation(end=1.0).model_dump(mode="json")
+    assert not {"start", "changes", "output", "times"} & set(dumped)
+    assert simulation.model_dump(mode="json")["start"] == -10.0
+
+
+#: the `panel/1` payloads of the panels of the HCTZ demo as sbmlsim 0.59
+#: (develop before the map panels) wrote them, frozen
+PAYLOADS_059 = Path(__file__).parent / "data" / "panel_payloads_0.59.json"
+
+
+def test_the_payload_of_a_panel_of_before_is_the_one_of_059() -> None:
+    from examples.panels.hctz import PROJECT as HCTZ_PROJECT
+
+    frozen = json.loads(PAYLOADS_059.read_text(encoding="utf-8"))
+    now = {pid: panel_payload(p) for pid, p in HCTZ_PROJECT.panels_of().items()}
+    # byte for byte, so a reader of 0.59, which refuses an unknown field,
+    # reads every payload of a panel which declares no field added since
+    assert json.dumps(now, indent=1, sort_keys=True) + "\n" == PAYLOADS_059.read_text(
+        encoding="utf-8"
+    )
+    assert {pid: panel_from_payload(one) for pid, one in frozen.items()} == (
+        HCTZ_PROJECT.panels_of()
+    )
 
 
 def test_a_knob_region_names_only_knobs_of_the_app() -> None:
@@ -1623,15 +1649,23 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
 
     experiment = _lobule_experiment()
     static = experiment.create_figures()["flow"].spec()
-    live = live_figures(experiment, knobs=[O2_IN], points=100)["flow"]
-    # the spec of the live figure is the spec of the static figure
-    assert live.spec == static
+    live = live_figures(experiment, knobs=[O2_IN])["flow"]
     elements = {
         element["id"]: element
         for plot in static["plots"]
         for element in plot["elements"]
     }
     bound = {binding.element: binding for binding in live.bindings}
+    # the spec of the live figure is the spec of the static figure, without
+    # the curves of the run of the experiment in its bound elements, which a
+    # page fills from its own runs: nothing of it is precomputed
+    blanked = json.loads(json.dumps(static))
+    for plot in blanked["plots"]:
+        for element in plot["elements"]:
+            if element["id"] in bound:
+                assert element["x"] and element["y"]
+                element["x"], element["y"] = [], []
+    assert live.spec == blanked
     # every curve of a simulation, one per point of the scan of the flow in
     # each of the two plots, and the study data stays as it is drawn
     assert len(bound) == 6
@@ -1650,9 +1684,15 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
     assert [simulation.preinit["Q"] for simulation in flows] == pytest.approx(
         [0.5e-3, 1e-3, 2e-3]
     )
-    assert {(s.start, s.end, s.points, s.x_unit) for s in flows} == {
-        (0.0, 120.0, 100, "minute")
+    # the output of the experiment, the steps of the integrator, so the live
+    # figure at the defaults of its knobs draws the curves of the static one
+    assert {(s.start, s.end, s.output, s.x_unit) for s in flows} == {
+        (0.0, 120.0, "steps", "minute")
     }
+    assert {(c.time, c.target) for s in flows for c in s.changes} == {(60.0, "vmax")}
+    # a grid of output times is an opt-in
+    grid = live_figures(experiment, knobs=[O2_IN], points=100)["flow"]
+    assert {(s.output, s.points) for s in grid.simulations.values()} == {("grid", 100)}
     assert live_from_payload(json.loads(json.dumps(live_payload(live)))) == live
     assert live_payload(live)["contract"] == LIVE_CONTRACT
     run = live.run_panel("task_flows[1]")
@@ -1661,6 +1701,24 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
         ("[O2_z20]", "micromolar"),
     ]
     assert run.knobs == (O2_IN,)
+
+
+def test_a_knob_which_does_not_reproduce_the_experiment_is_refused() -> None:
+    from examples.panels.lobule import FLOW, O2_IN
+    from sbmlsim.live import live_figures
+
+    experiment = _lobule_experiment()
+    # the flow is the dimension of the scan the figure draws one line each of
+    with pytest.raises(ContractError, match=r"knob 'flow' .*different values"):
+        live_figures(experiment, knobs=[FLOW])
+    # the default of a knob is the value the experiment ran with
+    other = O2_IN.model_copy(update={"default": 0.3})
+    with pytest.raises(ContractError, match=r"knob 'o2_in' .* to 0.3 at its default"):
+        live_figures(experiment, knobs=[other])
+    # a target the simulation sets at a change is set again after the knob
+    vmax = Knob(id="vmax", label="uptake", target="vmax", min=0, max=1, default=1)
+    with pytest.raises(ContractError, match=r"knob 'vmax' .*at a change"):
+        live_figures(experiment, knobs=[vmax])
 
 
 def test_an_underivable_figure_names_its_element() -> None:

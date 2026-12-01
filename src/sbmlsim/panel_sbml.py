@@ -67,7 +67,9 @@ of the curves of a zone; a `figure` names the experiment and the figure it
 refers to and carries its `knob` children. A simulation which starts elsewhere
 than at 0 carries `start`, and its timed changes are `change` children of a
 `time`, a `target` and a `value`; a simulation from 0 writes no `start`, so
-the annotation of a panel of before is the one it was.
+the annotation of a panel of before is the one it was, and an output other
+than the grid is its `output`, the times of the output `times` its `times`
+separated by spaces.
 
 A text which is empty is no attribute either, because libsbml does not write
 one, and is read back as the default of its field: the default of `subtitle`
@@ -201,6 +203,7 @@ _SIMULATION_ATTRIBUTES: Final = {
     "end": "end",
     "points": "points",
     "xUnit": "x_unit",
+    "output": "output",
 }
 #: the fields of the uncertainty of the simulation of a panel
 _UNCERTAINTY_ATTRIBUTES: Final = {
@@ -625,6 +628,8 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     if not simulations:
         return {}
     payload = _fields_of(simulations[0], _SIMULATION_ATTRIBUTES)
+    if simulations[0].hasAttr("times"):
+        payload["times"] = simulations[0].getAttrValue("times").split()
     preinit = {
         value.getAttrValue("target"): value.getAttrValue("value")
         for value in _children(simulations[0], PREINIT_ELEMENT)
@@ -994,13 +999,20 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
     names = {
         attribute: name
         for attribute, name in _SIMULATION_ATTRIBUTES.items()
-        if name != "start" or simulation.start != 0.0
+        if (name != "start" or simulation.start != 0.0)
+        and (name != "output" or simulation.output != "grid")
     }
+    times = (
+        {"times": " ".join(repr(float(time)) for time in simulation.times)}
+        if simulation.times
+        else None
+    )
     return _element_xml(
         SIMULATION_ELEMENT,
         simulation,
         names,
         preinit + derived + dosing + uncertainty + changes,
+        extra=times,
     )
 
 

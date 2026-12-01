@@ -33,7 +33,9 @@ project, which is where the service and the web app of a model resolve it.
 
 from __future__ import annotations
 
+import copy
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -58,13 +60,13 @@ if TYPE_CHECKING:
     from sbmlsim.simulator.plan import Plan
     from sbmlsim.simulator.plans import CompiledScan
 
-__all__ = ["LIVE_POINTS", "live_figure_of", "live_figures"]
+__all__ = ["KNOB_RTOL", "derive_live_figures", "live_figure_of", "live_figures"]
 
 logger = logging.getLogger(__name__)
 
-#: the intervals of the output times of a simulation of a live figure by
-#: default, the points of the curves of a band of a figure
-LIVE_POINTS: Final = 500
+#: the relative tolerance of the default of a knob in the units of the model
+#: against the value its target has in a simulation of the experiment
+KNOB_RTOL: Final = 1e-12
 #: the selection of the time
 _TIME: Final = "time"
 
@@ -74,7 +76,7 @@ def live_figures(
     *,
     knobs: Sequence[Knob] = (),
     figures: Sequence[str] | None = None,
-    points: int = LIVE_POINTS,
+    points: int | None = None,
     variants: Mapping[str, Path] | None = None,
     figure_settings: FigureSettings | Mapping[str, Any] | None = None,
 ) -> dict[str, LiveFigure]:
@@ -85,10 +87,15 @@ def live_figures(
             (`SimulationExperiment.run(keep_results=True)`, the default), since
             the spec of a figure is drawn from them.
         knobs: the knobs of every live figure, each of which sets its target in
-            every simulation of the figure.
+            every simulation of the figure; at its default it reproduces the
+            experiment, see `_Derivation.check_knobs`.
         figures: the keys of the figures to derive, every figure of the
             experiment without.
-        points: the intervals of the output times of every simulation.
+        points: the intervals of a grid of output times of every simulation,
+            the output `grid` of `PanelSimulation`; without, every simulation
+            outputs what the simulation of the experiment outputs, the steps of
+            the integrator or its times, so a live figure at the defaults of
+            its knobs draws the curves of the static figure.
         variants: the SBML file of every variant of the project of the model
             by its name: the simulation of a task runs on the variant whose
             file is the source of the model of the task, else the one variant
@@ -108,7 +115,9 @@ def live_figures(
         ContractError: naming the figure, the element and why, for an element
             of task data which cannot be derived, see the module; for a key
             which is no figure of the experiment and for a model which is no
-            variant of `variants`.
+            variant of `variants`; naming the figure, the element and the knob,
+            for a knob which does not reproduce the experiment at its default,
+            see `_Derivation.check_knobs`.
     """
     from sbmlsim.plot.resolve import figure_elements
 
@@ -131,10 +140,11 @@ def live_figures(
             binding = derivation.binding(key, origin, simulations)
             if binding is not None:
                 bindings.append(binding)
+        derivation.check_knobs(key, knobs, bindings, simulations)
         live[key] = LiveFigure(
             id=key,
             title=figure.name or key,
-            spec=chart.spec(),
+            spec=_unbound(chart.spec(), bindings),
             bindings=tuple(bindings),
             simulations=simulations,
             knobs=tuple(knobs),
@@ -142,67 +152,130 @@ def live_figures(
     return live
 
 
-def live_figure_of(
-    project: Project, declaration: ExperimentFigure, variant: str | None = None
-) -> LiveFigure:
-    """Derive the live figure a model declares from a run of its experiment.
+def derive_live_figures(
+    project: Project,
+    declarations: Sequence[ExperimentFigure],
+    variant: str | None = None,
+) -> dict[str, LiveFigure]:
+    """Derive the live figures a model declares from runs of their experiments.
 
-    The experiment is initialized with the paths of the project and run with
-    a serial simulator of the settings of the project, without writing a file,
-    and the live figure is the one of its figure, see `live_figures`, of the
-    id and the title of the declaration.
+    Every experiment is initialized with the paths of the project and run once
+    with a serial simulator of the settings of the project, without writing a
+    file, whatever number of figures it draws, and every live figure is the
+    one of its figure, see `live_figures`, of the id and the title of its
+    declaration.
 
     Args:
         project: the project of the model.
-        declaration: the declaration of the live figure.
-        variant: the variant of the model whose declaration it is, which names
-            the variant every simulation of a model which is no variant of the
-            project runs on; the default variant without.
+        declarations: the declarations of the live figures.
+        variant: the variant of the model whose declarations they are, which
+            names the variant every simulation of a model which is no variant
+            of the project runs on; the default variant without.
 
     Returns:
-        The live figure.
+        The live figures by the ids of their declarations, in their order.
 
     Raises:
-        ContractError: for a figure which cannot be derived, see
-            `live_figures`, and for an experiment which cannot be run.
-        KeyError: for an experiment which is no experiment of the project.
+        ContractError: naming the live figure, for a figure which cannot be
+            derived, see `live_figures`, and for an experiment which cannot be
+            run or is no experiment of the project.
     """
-    classes = project.experiment_classes([declaration.experiment])
-    simulator = project.simulator.simulator(n_workers=1)
-    runner = project.experiment_runner(classes, simulator=simulator, on_error="raise")
-    experiment = runner.experiments[classes[0].__name__]
-    experiment.run(
-        simulator,
-        output_path=None,
-        keep_results=True,
-        figure_settings=project.figure_settings,
-    )
     variants = {name: project.variant_path(name) for name in project.variants}
-    figure = live_figures(
-        experiment,
-        knobs=declaration.knobs,
-        figures=[declaration.figure],
-        points=declaration.points,
-        variants=variants,
-        figure_settings=project.figure_settings,
-    )[declaration.figure]
     named = variant if variant is not None else next(iter(project.variants), None)
-    simulations = {
-        key: (
-            simulation
-            if simulation.variant is not None or named is None
-            else simulation.model_copy(update={"variant": named})
-        )
-        for key, simulation in figure.simulations.items()
-    }
-    return LiveFigure(
-        id=declaration.id,
-        title=declaration.title,
-        spec=figure.spec,
-        bindings=figure.bindings,
-        simulations=simulations,
-        knobs=figure.knobs,
-    )
+    by_experiment: dict[str, list[ExperimentFigure]] = {}
+    for declaration in declarations:
+        by_experiment.setdefault(declaration.experiment, []).append(declaration)
+    derived: dict[str, LiveFigure] = {}
+    for name, declared in by_experiment.items():
+        ids = [one.id for one in declared]
+        try:
+            classes = project.experiment_classes([name])
+            simulator = project.simulator.simulator(n_workers=1)
+            runner = project.experiment_runner(
+                classes, simulator=simulator, on_error="raise"
+            )
+            experiment = runner.experiments[classes[0].__name__]
+            experiment.run(
+                simulator,
+                output_path=None,
+                keep_results=True,
+                figure_settings=project.figure_settings,
+            )
+        except ContractError:
+            raise
+        except Exception as err:
+            raise ContractError(
+                f"The live figures {ids} of the model '{project.name}' cannot be "
+                f"derived, their experiment '{name}' does not run: {err}"
+            ) from err
+        for declaration in declared:
+            try:
+                figure = live_figures(
+                    experiment,
+                    knobs=declaration.knobs,
+                    figures=[declaration.figure],
+                    points=declaration.points,
+                    variants=variants,
+                    figure_settings=project.figure_settings,
+                )[declaration.figure]
+            except ContractError as err:
+                raise ContractError(
+                    f"The live figure '{declaration.id}' of the model "
+                    f"'{project.name}' cannot be derived: {err}"
+                ) from err
+            simulations = {
+                key: (
+                    simulation
+                    if simulation.variant is not None or named is None
+                    else simulation.model_copy(update={"variant": named})
+                )
+                for key, simulation in figure.simulations.items()
+            }
+            derived[declaration.id] = LiveFigure(
+                id=declaration.id,
+                title=declaration.title,
+                spec=figure.spec,
+                bindings=figure.bindings,
+                simulations=simulations,
+                knobs=figure.knobs,
+            )
+    return {one.id: derived[one.id] for one in declarations}
+
+
+def live_figure_of(
+    project: Project, declaration: ExperimentFigure, variant: str | None = None
+) -> LiveFigure:
+    """Derive one live figure a model declares, see `derive_live_figures`.
+
+    Raises:
+        ContractError: see `derive_live_figures`.
+    """
+    return derive_live_figures(project, [declaration], variant)[declaration.id]
+
+
+def _unbound(spec: dict[str, Any], bindings: Sequence[LiveBinding]) -> dict[str, Any]:
+    """Get a spec with no data of its bound elements.
+
+    The `x` and the `y` of every bound element are empty arrays, which a page
+    fills with the curves of its own runs, so a live figure carries nothing a
+    simulation computed: its study data and every element which is not bound
+    are drawn as the static figure draws them.
+
+    Args:
+        spec: the spec of the static figure.
+        bindings: the bound elements.
+
+    Returns:
+        A copy of the spec.
+    """
+    bound = {binding.element for binding in bindings}
+    unbound = copy.deepcopy(spec)
+    for plot in unbound.get("plots") or ():
+        for element in plot.get("elements") or ():
+            if element.get("id") in bound:
+                element["x"] = []
+                element["y"] = []
+    return unbound
 
 
 class _Derivation:
@@ -215,14 +288,16 @@ class _Derivation:
     def __init__(
         self,
         experiment: SimulationExperiment,
-        points: int,
+        points: int | None,
         variants: Mapping[str, Path] | None,
     ) -> None:
         """Create the derivation of the figures of an experiment.
 
         Args:
             experiment: the experiment, run with its results kept.
-            points: the intervals of the output times of every simulation.
+            points: the intervals of a grid of output times of every
+                simulation, `None` for the output of the experiment, see
+                `live_figures`.
             variants: the SBML file of every variant by its name, see
                 `live_figures`.
         """
@@ -230,6 +305,8 @@ class _Derivation:
         self.points = points
         self.variants = variants
         self._compiled: dict[str, CompiledScan] = {}
+        #: the task of every simulation by its key
+        self._tasks: dict[str, str] = {}
 
     def binding(
         self,
@@ -307,6 +384,7 @@ class _Derivation:
             # the point drawn on an axis of another unit of the time
             key = f"{key}@{simulation.x_unit}"
         known = simulations.setdefault(key, simulation)
+        self._tasks[key] = task
         if known != simulation:
             raise ContractError(
                 f"{where} draws the simulation '{key}' otherwise than another "
@@ -440,13 +518,23 @@ class _Derivation:
                 f"{where} draws a model with the added parameters "
                 f"{sorted(model.parameters)}, which no variant of the model has."
             )
+        from sbmlsim.simulator.plan import OutputMode
+
+        output: dict[str, Any]
+        if self.points is not None:
+            output = {"output": "grid", "points": self.points}
+        elif plan.output is OutputMode.INTEGRATOR:
+            output = {"output": "steps"}
+        else:
+            output = {"output": "times", "times": tuple(plan.times)}
+        variant = self._variant(where, task)
         try:
             return PanelSimulation(
-                variant=self._variant(where, task),
+                variant=variant,
                 start=plan.start,
                 end=plan.end,
-                points=self.points,
                 x_unit=x_unit,
+                **output,
                 preinit={
                     assignment.target: float(assignment.value)
                     for assignment in plan.preinit
@@ -465,6 +553,99 @@ class _Derivation:
             )
         except ValueError as err:
             raise ContractError(f"{where}: {err}") from err
+
+    def check_knobs(
+        self,
+        figure: str,
+        knobs: Sequence[Knob],
+        bindings: Sequence[LiveBinding],
+        simulations: Mapping[str, PanelSimulation],
+    ) -> None:
+        """Check that the knobs of a figure reproduce the experiment at their defaults.
+
+        A knob sets its target in every simulation of the figure before its
+        initialization. It reproduces the experiment at its default only where
+        every simulation the figure binds has its target at that default: a
+        simulation which sets the target at a change would set it again after
+        the knob, simulations which set it to different values, e.g. the
+        points of a scan the figure draws one line each of or groups of the
+        experiment, would all be drawn at the one value of the knob, and a
+        default which is not the value of the experiment draws another figure.
+
+        Args:
+            figure: the key of the figure, for the messages.
+            knobs: the knobs of the figure.
+            bindings: the bound elements of the figure.
+            simulations: the simulations of the figure by their key.
+
+        Raises:
+            ContractError: naming the figure, an element and the knob, for a
+                target a simulation sets at a change, for a target the bound
+                simulations set to different values and for a default which is
+                not the value of the target in the simulations, within
+                `KNOB_RTOL`, in the units of the model.
+        """
+        from sbmlsim.serve.runner import knob_factor
+
+        experiment = self.experiment
+        element_of = {binding.simulation: binding.element for binding in bindings}
+        for knob in knobs:
+            if knob.target is None:
+                continue
+            target = knob.target
+
+            def where(key: str, knob: Knob = knob) -> str:
+                return (
+                    f"The knob '{knob.id}' of the figure '{figure}' of the experiment "
+                    f"'{experiment.sid}' (the element '{element_of[key]}')"
+                )
+
+            values: dict[str, float] = {}
+            for key, simulation in simulations.items():
+                if any(change.target == target for change in simulation.changes):
+                    raise ContractError(
+                        f"{where(key)} sets '{target}', which the simulation "
+                        f"'{key}' sets at a change after the knob; a knob sets what "
+                        f"the simulations of the figure set before they start only."
+                    )
+                if target in simulation.preinit:
+                    values[key] = simulation.preinit[target]
+                    continue
+                try:
+                    values[key] = float(self._model(key).loaded_value(target))
+                except KeyError as err:
+                    raise ContractError(
+                        f"{where(key)} sets '{target}', which is no parameter, "
+                        f"compartment or species of the model."
+                    ) from err
+            if not values:
+                continue
+            first, value = next(iter(values.items()))
+            for key, other in values.items():
+                if not math.isclose(other, value, rel_tol=KNOB_RTOL):
+                    raise ContractError(
+                        f"{where(key)} sets '{target}', which the simulations of "
+                        f"the figure set to different values ({value} in "
+                        f"'{first}', {other} in '{key}'): the knob would draw them "
+                        f"all at its one value, e.g. the lines of a scan of "
+                        f"'{target}'."
+                    )
+            try:
+                default = knob.default * knob_factor(self._model(first), knob)
+            except ValueError as err:
+                raise ContractError(f"{where(first)}: {err}") from err
+            if not math.isclose(default, value, rel_tol=KNOB_RTOL):
+                raise ContractError(
+                    f"{where(first)} sets '{target}' to {default} at its default, "
+                    f"where the simulations of the experiment have {value} in the "
+                    f"units of the model; at its default a knob reproduces the "
+                    f"figure of the experiment."
+                )
+
+    def _model(self, key: str) -> Any:
+        """Get the model of the task of a simulation of the figures."""
+        experiment = self.experiment
+        return experiment._models[experiment._tasks[self._tasks[key]].model_id]
 
     def _variant(self, where: str, task: str) -> str | None:
         """Get the variant the simulation of a task runs on, `None` for the default.
