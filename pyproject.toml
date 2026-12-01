@@ -148,7 +148,9 @@ dependencies = [
 	# 0.51.0 the median of a band above its area (`median_z`), 0.51.1 an event
 	# at the time of a change fires after it, short segments and the chain of
 	# events before the end of a segment (sbmlsim-core#216, #217, #218)
-	"sbmlsim-core>=0.51.1",
+	# 0.52.0 the polygons coloured by value of the maps of a panel
+	# (`ChartPlot.polygons`, recoloured in place and picked in a page)
+	"sbmlsim-core>=0.52.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

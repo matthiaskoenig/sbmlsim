@@ -745,3 +745,78 @@ def test_two_panels_of_one_id_are_refused_and_nothing_is_written(
     with pytest.raises(ValueError, match=r"repeat the ids \['oscillation'\]"):
         write_panels(SBML_IN, tmp_path / "m.xml", [panel, panel])
     assert not (tmp_path / "m.xml").exists()
+
+
+def test_the_annotation_holds_map_panels_and_live_figures(
+    tmp_path: Path, panel: Panel
+) -> None:
+    from examples.panels.lobule import FLOW_FIGURE, LOBULE_MAP
+    from examples.panels.lobule_model import MODEL_PATH
+
+    out = tmp_path / "lobule.xml"
+    write_panels(MODEL_PATH, out, [panel, LOBULE_MAP, FLOW_FIGURE])
+    read = read_panels(out)
+    assert read.problems == ()
+    assert read.panels == {panel.id: panel}
+    assert read.maps == {LOBULE_MAP.id: LOBULE_MAP}
+    assert read.figures == {FLOW_FIGURE.id: FLOW_FIGURE}
+    text = out.read_text(encoding="utf-8")
+    # the rings of the geometry are exact: every point as the repr of its double
+    corner = LOBULE_MAP.geometry.rings[0][0][1]
+    assert f" {corner[0]!r},{corner[1]!r} " in text
+    # the project reads the map and the figure of every variant from the SBML
+    project = Project(name="lobule", root=tmp_path, variants={"lobule": out})
+    assert project.maps_of() == {LOBULE_MAP.id: LOBULE_MAP}
+    assert project.live_figures_of() == {FLOW_FIGURE.id: FLOW_FIGURE}
+
+
+def test_a_map_panel_with_changes_and_a_start_round_trips(tmp_path: Path) -> None:
+    from examples.panels.lobule import LOBULE_MAP
+    from sbmlsim.panel import PanelChange
+
+    changed = LOBULE_MAP.model_copy(
+        update={
+            "simulation": PanelSimulation(
+                start=-30.0,
+                end=120.0,
+                changes=(PanelChange(time=60.0, target="O2_in", value=0.1),),
+                output="times",
+                times=(-30.0, 0.1, 60.0, 120.0),
+            )
+        }
+    )
+    out = tmp_path / "changed.xml"
+    write_panels(SBML_IN, out, [changed])
+    assert read_panels(out).maps == {changed.id: changed}
+    text = out.read_text(encoding="utf-8")
+    assert '<change time="60.0" target="O2_in" value="0.1"/>' in text
+    assert 'start="-30.0"' in text
+    assert 'output="times"' in text
+    assert 'times="-30.0 0.1 60.0 120.0"' in text
+
+
+def test_a_simulation_from_0_writes_no_start(tmp_path: Path, panel: Panel) -> None:
+    out = tmp_path / "panel.xml"
+    write_panels(SBML_IN, out, [panel])
+    assert "start=" not in out.read_text(encoding="utf-8")
+
+
+def test_a_map_and_a_panel_of_one_id_are_reported(tmp_path: Path, panel: Panel) -> None:
+    from examples.panels.lobule import LOBULE_MAP
+
+    twin = LOBULE_MAP.model_copy(update={"id": panel.id})
+    out = tmp_path / "twins.xml"
+    annotated = SBML_IN.read_text(encoding="utf-8").replace(
+        "</model>", f"{panels_to_annotation([panel])}</model>", 1
+    )
+    # the annotation of a map of the id of the panel, which no writer writes
+    first = annotated.index("</panel>") + len("</panel>")
+    map_xml = panels_to_annotation([twin])
+    map_element = map_xml[map_xml.index("<map ") : map_xml.index("</map>") + 6]
+    out.write_text(
+        annotated[:first] + map_element + annotated[first:], encoding="utf-8"
+    )
+    read = read_panels(out)
+    assert read.panels == {panel.id: panel}
+    assert read.maps == {}
+    assert [problem.panel_id for problem in read.problems] == [panel.id]

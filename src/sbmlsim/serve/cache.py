@@ -58,7 +58,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from sbmlsim.serve.payload import SimulateResponse
+    from sbmlsim.serve.payload import LiveSimulateResponse, SimulateResponse
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +194,7 @@ class BoundedCache[V]:
             self._bytes -= self._sizes.pop(key)
 
 
-def encode_response(response: SimulateResponse) -> bytes:
+def encode_response(response: SimulateResponse | LiveSimulateResponse) -> bytes:
     """Get the JSON body of a response, what a route answers with.
 
     The one encoding of an answer of the service, which the routes and the
@@ -203,7 +203,7 @@ def encode_response(response: SimulateResponse) -> bytes:
     the module.
 
     Args:
-        response: the response.
+        response: the response of a panel, of a map panel or of a live figure.
 
     Returns:
         The body, the JSON of the response encoded as UTF-8.

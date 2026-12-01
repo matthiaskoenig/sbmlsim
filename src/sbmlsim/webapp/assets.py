@@ -146,16 +146,21 @@ def _with_default_panels(project: Project, rooted: Project) -> Project:
 
 
 #: the fields of a project which its app reads: the panels and the app, the
-#: simulator of the runs and the data under the panels
+#: simulator of the runs, the data under the panels and the experiments of its
+#: live figures with their package, paths and figure settings
 _APP_FIELDS: Final = (
     "name",
     "title",
     "description",
+    "package",
     "panels",
     "variant_panels",
     "app",
     "simulator",
     "data_path",
+    "base_path",
+    "experiments",
+    "figure_settings",
 )
 
 

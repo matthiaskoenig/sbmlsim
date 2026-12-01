@@ -69,7 +69,7 @@ from sbmlsim import cgroup
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.engine import DEFAULT_ENGINE, Engine, JitOptimization
 from sbmlsim.figure_formats import figure_formats_of
-from sbmlsim.panel import App, Panel
+from sbmlsim.panel import App, ExperimentFigure, MapPanel, Panel
 from sbmlsim.reference import check_reference
 from sbmlsim.release.settings import ReleaseSettings
 from sbmlsim.simulation import Observable, Scan, Simulation
@@ -931,6 +931,14 @@ class Project(BaseModel):
             SBML of that variant, and this is the override of a checkout whose
             SBML of a variant carries no annotation, e.g. one which was not
             built again.
+        maps: the map panels of the model by their id, each key the `id` of
+            its map panel, see `sbmlsim.panel.MapPanel`: the override of every
+            variant for a model whose SBML carries none, laid over the
+            annotated ones as `panels` is (`maps_of`).
+        live_figures: the live figures of the model by their id, each key the
+            `id` of its declaration, see `sbmlsim.panel.ExperimentFigure`: the
+            override of every variant, laid over the annotated ones
+            (`live_figures_of`).
         app: the app of the model, the pages of its panels and the variants a
             reader switches between, see `sbmlsim.panel.App`; `None` for a
             model without one. The pages are the project's and no part of the
@@ -980,6 +988,8 @@ class Project(BaseModel):
     scans: Mapping[str, ScanAnalysis] = {}
     panels: dict[str, Panel] = {}
     variant_panels: dict[str, dict[str, Panel]] = {}
+    maps: dict[str, MapPanel] = {}
+    live_figures: dict[str, ExperimentFigure] = {}
     app: App | None = None
     web_app: bool = True
     uncertainties: Mapping[str, UncertaintyAnalysis] = {}
@@ -1227,15 +1237,19 @@ class Project(BaseModel):
             ValueError: naming the keys and the ids, for panels whose key is not
                 their id.
         """
+        overrides: list[tuple[str, Mapping[str, Panel | MapPanel | ExperimentFigure]]]
+        overrides = [
+            ("panels", self.panels),
+            ("maps", self.maps),
+            ("live_figures", self.live_figures),
+            *(
+                (f"variant_panels['{variant}']", panels)
+                for variant, panels in self.variant_panels.items()
+            ),
+        ]
         declared = [
             (where, key, panel.id)
-            for where, panels in (
-                ("panels", self.panels),
-                *(
-                    (f"variant_panels['{variant}']", panels)
-                    for variant, panels in self.variant_panels.items()
-                ),
-            )
+            for where, panels in overrides
             for key, panel in panels.items()
             if key != panel.id
         ]
@@ -1415,6 +1429,53 @@ class Project(BaseModel):
             **self.panels,
             **self.variant_panels.get(name or "", {}),
         }
+
+    def maps_of(self, variant: str | None = None) -> dict[str, MapPanel]:
+        """Get the map panels of a variant of the model.
+
+        They are declared in the annotation of the SBML of the variant
+        (`sbmlsim.panel_sbml`), read with its panels, once, and `maps` is the
+        declaration of the project over them.
+
+        Args:
+            variant: the name of the variant, the first variant without.
+
+        Returns:
+            The map panels by their id, in the order of the annotation.
+
+        Raises:
+            ValueError: if the project has no model variants, or if the SBML
+                of the variant is no model.
+            KeyError: for an unknown variant.
+            FileNotFoundError: if the SBML of the variant is no file.
+        """
+        return {**self._model_panels(variant).maps, **self.maps}
+
+    def live_figures_of(
+        self, variant: str | None = None
+    ) -> dict[str, ExperimentFigure]:
+        """Get the live figures a variant of the model declares.
+
+        They are declared in the annotation of the SBML of the variant by
+        reference to a figure of an experiment of the project
+        (`sbmlsim.panel.ExperimentFigure`), read with its panels, once, and
+        `live_figures` is the declaration of the project over them; the live figure
+        itself is derived from a run of the experiment, see
+        `sbmlsim.live.live_figure_of`.
+
+        Args:
+            variant: the name of the variant, the first variant without.
+
+        Returns:
+            The declarations by their id, in the order of the annotation.
+
+        Raises:
+            ValueError: if the project has no model variants, or if the SBML
+                of the variant is no model.
+            KeyError: for an unknown variant.
+            FileNotFoundError: if the SBML of the variant is no file.
+        """
+        return {**self._model_panels(variant).figures, **self.live_figures}
 
     def model_entities(self, variant: str | None = None) -> frozenset[str] | None:
         """Get the ids a pre-initialization of a variant of the model can set.

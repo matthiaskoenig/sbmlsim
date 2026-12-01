@@ -42,6 +42,26 @@ point is these together with the `preinit` of the panel, and the initial
 assignments compute the derived targets from the parameters, as the service
 computes them from the numbers of the knobs.
 
+A map panel (`sbmlsim.panel.MapPanel`) and a simulation of a live figure
+(`sbmlsim.panel.LiveFigure`) run as panels (`MapPanel.run_panel`,
+`LiveFigure.run_panel`), so the bundle carries the recipe of their runs as it
+carries the one of a panel: under `maps` the declaration and the `run` of
+every map panel, under `figures` the declaration and the `runs` of every
+simulation of every live figure by its key, which runs on the variant its
+simulation names, as the service runs it. A run carries the `start` of its
+simulation and its timed `changes` as `[time, target, value]` in the units of
+the model, which set their target in the state before them at their time, the
+changes of one time together, and its `output`: `grid` with no changes is the
+`points + 1` times of the grid, each once, interpolated (the state after a
+dose at its time), as a panel has always run; every other run outputs exactly
+the times sbmlsim simulates, the grid with the times of the changes after the
+start for `grid`, its `times` for `times` and the steps of the integrator for
+`steps`, a time of a change after the start as two rows, the state before the
+change and the state after it, which the `x` of the run lists twice (`x` is
+`null` for the steps of the integrator, whose times the integration decides).
+A live figure carries no curve of a run: the `x` and the `y` of its bound
+elements are empty, which a page fills from its runs.
+
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
 distribution and one vector of `max_draws` draws per parameter, drawn as the
@@ -86,7 +106,7 @@ from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_roadrunner import RoadrunnerSBMLModel
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.model.tolerances import AbsoluteTolerance
-from sbmlsim.panel import Panel, panel_payload
+from sbmlsim.panel import Panel, live_payload, map_payload, panel_payload
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -99,6 +119,7 @@ from sbmlsim.serve.runner import (
     delivered_times,
     knob_factor,
     knob_unit,
+    output_rows,
     output_times,
     time_factor,
     time_unit,
@@ -373,7 +394,31 @@ def build_bundle(
             }
             for panel in entry.project.panels_of(query).values()
         }
-        answers[query or ""] = {"app": app, "panels": panels}
+        maps = {
+            one.id: {
+                "declaration": map_payload(one),
+                "run": _run(runner, entry, one.run_panel(), query, models, reads),
+            }
+            for one in entry.project.maps_of(query).values()
+        }
+        figures: dict[str, Any] = {}
+        for figure_id in entry.project.live_figures_of(query):
+            figure = entry.live(figure_id, query)
+            # every simulation runs on the variant it names, which the
+            # derivation of the figure resolved, as the service runs it
+            figures[figure_id] = {
+                "declaration": live_payload(figure),
+                "runs": {
+                    key: _run(runner, entry, figure.run_panel(key), None, models, reads)
+                    for key in figure.simulations
+                },
+            }
+        answers[query or ""] = {
+            "app": app,
+            "panels": panels,
+            "maps": maps,
+            "figures": figures,
+        }
     settings = _settings(entry)
     content = {
         "contract": CONTRACT,
@@ -437,6 +482,9 @@ def _run(
 ) -> dict[str, Any]:
     """Get the recipe of the simulation of a panel, and add its model.
 
+    A map panel and a simulation of a live figure are run as their panels,
+    see the module.
+
     Args:
         runner: the runner, whose models resolve the units.
         entry: the model.
@@ -462,10 +510,15 @@ def _run(
             tolerances=reads.model_tolerances(entry, model, path),
         )
     models[key].selections.update(curve.id for curve in panel.curves)
+    rows = output_rows(panel)
+    # the unit of the x, which the steps of the integrator have as well
     x, x_unit = delivered_times(
         model,
         panel,
-        model.Q(output_times(panel), time_unit(model) or "dimensionless"),
+        model.Q(
+            output_times(panel) if rows is None else rows,
+            time_unit(model) or "dimensionless",
+        ),
     )
     # the checks of the units and the limits of the panel a run makes
     runner.units(entry, panel, query)
@@ -495,16 +548,22 @@ def _run(
         "variant": variant,
         "model": key,
         "model_sha256": runner.sha256(path),
-        "start": 0.0,
+        "start": float(panel.simulation.start),
         "end": float(panel.simulation.end),
         "points": panel.simulation.points,
-        "x": list(x),
+        "x": None if rows is None else list(x),
         "units": units,
         "curves": curves,
         "preinit": [
             [target, float(value)]
             for target, value in sorted(panel.simulation.preinit.items())
         ],
+        "changes": [
+            [float(change.time), change.target, float(change.value)]
+            for change in panel.simulation.changes
+        ],
+        "output": panel.simulation.output,
+        "times": [float(time) for time in panel.simulation.times],
         "knobs": knobs,
         "dosing": [
             {

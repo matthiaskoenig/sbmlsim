@@ -203,6 +203,32 @@ PROJECT = Project(
 
 The end to end tests of the renderer serve such a project of the HCTZ model, `examples.panels.hctz_variants:PROJECT_VARIANTS`, whose second variant is a copy of the one SBML file of the example, a device of the demo and of its tests, since a project gives every variant a file of its own.
 
+The `panels` element holds map panels (`<map>`) and live figures (`<figure>`) next to the panels, of one namespace of ids; a simulation from another start than 0 carries `start`, and its timed changes are `<change>` children:
+
+```xml
+<map id="lobule" title="Oxygen and ATP along the lobule" time="120.0">
+  <simulation end="120.0" points="120"/>
+  <knob id="flow" label="perfusate flow" target="Q" unit="ml/min" kind="range" min="0.25" max="2.0" steps="8" default="1.0"/>
+  <geometry>
+    <polygon id="z1">
+      <ring points="1.0,0.0 0.5,0.866 -0.5,0.866 -1.0,0.0 -0.5,-0.866 0.5,-0.866"/>
+      <ring points="0.956,0.0 0.478,0.828 -0.478,0.828 -0.956,0.0 -0.478,-0.828 0.478,-0.828"/>
+    </polygon>
+    <outline points="1.0,0.0 0.5,0.866 -0.5,0.866 -1.0,0.0 -0.5,-0.866 0.5,-0.866"/>
+    <mark x="0.0" y="0.0" label="central vein"/>
+  </geometry>
+  <readout id="atp" label="ATP" unit="mM" targets="[ATP_z1]">
+    <scale name="magma" low="0.0" high="2.0" start="0.0" end="1.0"/>
+  </readout>
+  <zoneCurve id="{target}" label="{readout}, {zone}" unit="mM" scale="linear"/>
+</map>
+<figure id="flow_figure" title="Flow and oxygen" experiment="LobuleFlow" figure="flow" points="240">
+  <knob id="o2_in" label="inflow oxygen" target="O2_in" unit="mM" kind="range" min="0.05" max="0.4" steps="8" default="0.2"/>
+</figure>
+```
+
+The points of a ring are `x,y` pairs separated by spaces and the targets of a readout are separated by spaces, the stops of a scale are `<stop position="0.0" color="#000000"/>` children, and a `<change time="60.0" target="vmax" value="2.4e-05"/>` of a `<simulation>` is a `PanelChange`. A `<figure>` is the reference to a figure of an experiment of the project, see [Live figures](#live-figures); the live figure itself is derived where it is served.
+
 ### Derived targets
 
 A knob sets one entity of the model, while an entity of a model is often a formula of the inputs a reader knows: the renal function of a model from a creatinine clearance, the activity of an enzyme from the activities of its two alleles. `<derived target="..." formula="..."/>` children of the `<simulation>` (`PanelSimulation.derived`) declare them: an entity of the model (an SBML `SId`) and a formula of the math of PEtab over the ids of the knobs of the panel and numbers, e.g. `min(crcl / 110, 1)` or `(a1 + a2) / 2 / 100`. A knob without a `target` is an input of such formulas alone.
@@ -270,6 +296,67 @@ A unit a panel declares is a promise its model has to keep, and this is the one 
 - **The limits of the value axis** (`yMin`, `yMax`) are in the unit the curves of the panel are delivered in, so the curves of a panel with such a limit are delivered in one unit, compared as a unit and not as a text (`uM` and `umol/l` are one); a panel whose curves are of different units and which declares one is refused where its units are resolved, alike on a run and on the study data, e.g. `The limits of the value axis of the panel 'renal_plasma' are in the unit its curves are delivered in, which they do not share: the curve '[Cve_hctz]' in 'μM', the curve '[Cki_plasma_hctz]' in 'nM'.`. **The end of the time axis** (`xMax`) is in the unit of the x and lies within the simulation, whose `end` is converted from the time unit of the model into it; one beyond it is refused there as well.
 - **A series of the study data** which declares a `unit` of its own is delivered in it as it is and is not checked against its curve, so a series may be drawn on a scale of its own; `conversion` is applied to the values and their error before. A series whose `id` is no curve of the panel is delivered in the unit of its own dataset.
 
+## Map panels
+
+A map panel (`sbmlsim.panel.MapPanel`, the contract `mappanel/1`) colours the polygons of a geometry by the readouts of a run over time, e.g. the 20 zones of a liver lobule from periportal to pericentral coloured by their oxygen and their ATP. It shows one map per readout side by side, all of one geometry, and one time slider which they share: at a time of the slider, the polygon `k` of a readout takes the colour of the value of its target `targets[k]` at that time. A reader sets the knobs, which run the simulation as the knobs of a panel do, and plays the time.
+
+- **the geometry** (`MapGeometry`): the rings of every polygon (a ring inside another one is a hole, the even-odd rule of the renderer), the id of every polygon, at most `MAX_POLYGONS`, the rings of an `outline` drawn as lines over the map and `marks`, points with a label, e.g. the portal triads and the central vein;
+- **the readouts** (`MapReadout`), at most `MAX_READOUTS`: an id, a label, the unit it is coloured in and one selection of the model per polygon, in the order of the ids of the geometry, which is checked when the map is declared; its `scale` (`ColorScaleSpec`) is the `ColorScale` of the spec `figure/1` of sbmlsim-core (a `name` of a colour map or `stops`, `low`, `high`, `center`, `log`, `gamma`, `start`, `end`), and a readout without one is coloured with `viridis` from the smallest to the largest value of the readout over the zones and the times of the run, which a renderer takes from the run it draws;
+- **the curves of a zone** (`curves_of_zone`): templates of curves whose id contains `{target}`, which a click on a polygon fills in for every readout with the target of that readout in the clicked zone (`MapPanel.zone_curves`, plain replacement, which a renderer does alike; `{readout}` and `{zone}` of a label are the label of the readout and the id of the zone), so a click shows the time courses of that zone out of the run the map holds already;
+- `time`, the time the maps show first in the unit of the x, the end of the simulation without.
+
+A map runs as the panel of every selection it reads (`MapPanel.run_panel`): the targets of its readouts and the curves of every zone, at most `MAX_MAP_CURVES`, with its knobs and its simulation. The service, its cache and the recipe of a bundle therefore run a map as the panel it is, and a map runs one state of its knobs, no grid and no draws. The static figures of the same geometry are drawn with the polygons of the renderer of sbmlsim-core in the scale of their readout, `plot.polygons(rings, values, ids=ids, **scale.arguments())` of `sbmlsim.plot`, so the figure of a report and the map of a page are one drawing.
+
+```py
+MapPanel(
+    id="lobule",
+    title="Oxygen and ATP along the lobule",
+    geometry=lobule_geometry(),
+    readouts=(
+        MapReadout(
+            id="o2",
+            label="oxygen",
+            unit="mM",
+            targets=tuple(f"[O2_z{k}]" for k in range(1, 21)),
+        ),
+        MapReadout(
+            id="atp",
+            label="ATP",
+            unit="mM",
+            targets=tuple(f"[ATP_z{k}]" for k in range(1, 21)),
+            scale=ColorScaleSpec(name="magma", low=0.0, high=2.0),
+        ),
+    ),
+    knobs=(FLOW, O2_IN),
+    simulation=PanelSimulation(end=120.0, points=120),
+    curves_of_zone=(PanelCurve(id="{target}", label="{readout}, {zone}", unit="mM"),),
+)
+```
+
+`examples.panels.lobule:PROJECT` is the demo: a toy lobule of 20 zones (`examples.panels.lobule_model`) with this map, a panel of three zones beside it, the drawing of a perfusion whose regions open knobs and a live figure.
+
+## Live figures
+
+A live figure (`sbmlsim.panel.LiveFigure`, the contract `livefigure/1`) is a figure of a simulation experiment whose curves a renderer simulates: the spec `figure/1` of its static figure, as the renderer of sbmlsim-core draws it, with every curve which a simulation draws bound to that simulation (`LiveBinding`: the element, the key of its simulation, its x, which is the time, its y, a selection of the model, and the unit of its axis). A renderer runs the simulations at the values of the knobs, writes the curves of the run into the `x` and the `y` of the bound elements and draws the very spec again, so the static figure and its live version are one drawing by one renderer. The study data and every element which is not bound stay as they are drawn.
+
+`sbmlsim.live.live_figures(experiment, knobs=...)` derives the live figures of an experiment which ran from its figures, through the figure model itself (`sbmlsim.plot.resolve.figure_elements`, which `figure_chart` is), so the spec of a live figure is the spec of its static figure element for element. A curve of task data whose x is the time and whose y is a selection of the model is bound to the simulation of its point: the simulation of its task at the point of the scan its line draws (a curve over the points of a scan draws one line per point, and `Data(sel=...)` selects the point of the other dimensions). A simulation is the plan of its point, compiled by sbmlsim-core against the model of the task, in the units of the model: its start and end, its pre-initialization (the changes of the model included) and its changes at their times (`PanelSimulation.start`, `PanelSimulation.changes`, `PanelChange`), on the variant whose SBML is the source of the model of the task. Every other element of task data cannot be derived and raises a `ContractError` which names the element and why: bars, a band or an area of task data, a curve of an observable, of a function, of errors or over another x than the time, a point of a dimension of models, a simulation with a steady state or with a value of a formula.
+
+A simulation of a live figure runs as a panel (`LiveFigure.run_panel`): its curves are the selections its bindings read, in the units of their axes, and it outputs what the simulation of the experiment outputs, the steps of the integrator (`output="steps"`) or its times (`output="times"`, `PanelSimulation.times`), with two rows at a change after the start, so the live figure at the defaults of its knobs draws the curves of the static figure, bitwise on one engine (`tests/serve/test_maps.py` checks it on the demo and on the eleven doses of Weir 1998 of the HCTZ model). A grid of output times is an opt-in (`ExperimentFigure.points`, `live_figures(points=...)`), whose output adds the times of the changes with their two rows. Every knob of the figure sets its target in every simulation before its initialization, so at its default it must reproduce the experiment, which the derivation checks: a knob whose target a simulation sets at a change, a knob whose target the bound simulations set to different values (e.g. the dimension of a scan the figure draws one line each of, which the knob would collapse into one) and a knob whose default, in the units of the model, is not the value of its target in the simulations are refused with a `ContractError` which names the figure, the element and the knob.
+
+The spec of a live figure carries no curve of a run: the `x` and the `y` of every bound element are empty arrays, which a page fills from its own runs, while the study data and every unbound element are drawn as the static figure draws them, so neither the service nor a bundle nor the web app ships a precomputed curve, and the web app of a model does not depend on what its simulations compute.
+
+A model declares a live figure by reference to its experiment, `ExperimentFigure`: the id a page names, a title and a subtitle, the name of the class of the experiment among the experiments of the project, the key of its figure, its knobs and the opt-in grid of its simulations. The live figure itself is derived from a run of that experiment in its project (`sbmlsim.live.derive_live_figures`, every experiment run once for all its figures), when the service registers the model, so a figure which cannot be derived refuses the startup with a message which names it, and a request never runs an experiment; a registry built otherwise derives them on the first request, inside the admission of its model.
+
+```py
+ExperimentFigure(
+    id="flow_figure",
+    title="Flow and oxygen",
+    experiment="LobuleFlow",
+    figure="flow",
+    knobs=(O2_IN,),
+)
+```
+
 ## The app of a model
 
 The pages above the panels are the declaration of the project of the model (`Project.app`, `sbmlsim.panel.App`) and no part of the SBML, because navigation is no model semantics: an app is a title, a subtitle, its pages, each a list of panel ids with the scenarios a reader picks from, the variants of the model a reader switches between and the citation, the DOI and the licenses of the provenance footer. A model app is therefore configuration and not code of its own.
@@ -306,6 +393,18 @@ AppPage(
 ```
 
 Scenarios are of the app and not of the SBML, so they have no annotation.
+
+A page names panels, map panels and live figures alike, by their ids, which they share; the heads of the app name the kind of each (`panel`, `map` or `figure`), so a shell asks for its declaration at its route. The figure of the app (`AppFigure`) may open knobs: a region of the drawing is a control panel when `AppFigure.knobs` names the knob ids a click on it opens, e.g. the flow of the pump of a drawing of a perfusion circuit, and `AppFigure.values` names the knob whose value is printed beside a region. A region is the key path of its part, the `data-k` attributes from the outside in joined by `/`, or the id of an element (`data-element`) of a drawing of the renderer of sbmlsim-core. Every knob of a region is a knob of every page which shows the figure, which the service checks when it registers the model (`App.check_figure_knobs`), and the shell of such a page owns it as it owns the knobs of a scenario: it is in `shared` even when one panel declares it.
+
+```py
+AppFigure(
+    svg=SETUP_SVG,
+    title="Perfusion circuit",
+    panels={"liver": ("lobule",)},
+    knobs={"pump": ("flow",), "oxygenator": ("o2_in",)},
+    values={"pump": "flow", "oxygenator": "o2_in"},
+)
+```
 
 ## The service
 
@@ -361,6 +460,10 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 | `GET /api/models/{model}/panels/{panel}?variant=` | the declaration of one panel in a variant, the contract `panel/1` |
 | `GET /api/models/{model}/panels/{panel}/data?variant=` | the study data behind its curves in a variant, the contract `paneldata/1` |
 | `POST /api/models/{model}/panels/{panel}/simulate` | the curves of a run of the panel at the values of its knobs or over a grid of them, with the band of the draws it asks for |
+| `GET /api/models/{model}/maps/{map}?variant=` | the declaration of a map panel in a variant, the contract `mappanel/1` |
+| `POST /api/models/{model}/maps/{map}/simulate` | the curves of a run of the map at the values of its knobs, the `SimulateResponse` of the panel of its targets and zones; a grid or draws are a 422 |
+| `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/1`, derived from a run of its experiment on its first request |
+| `POST /api/models/{model}/figures/{figure}/simulate` | the curve of every bound element of a live figure at the values of its knobs (`LiveSimulateResponse`: `elements` by the id of the element, each its `simulation`, `x`, `y`, `x_unit` and `unit`); a grid or draws are a 422 |
 | `GET /api/sim/{spec_hash}` | the stored answer of a simulation by its hash, as immutable |
 | `POST /api/models/{model}/experiments` | a 202 with the job of a run of the simulation experiments of the model; with `--experiments` only |
 | `GET /api/jobs/{job_id}` | that job as it is now, with the figures of a finished one; with `--experiments` only |
@@ -708,7 +811,7 @@ bundles/hctz/bundle.json
 bundles/hctz/models/<model key>/model.xml
 ```
 
-The bundle is built from what the service has, so it carries the very bodies the routes answer: the models are checked as the service checks them at startup, and `bundle.json` holds, for a request without a `variant` (the key `""`) and for every variant the app is served in, the body of `GET .../app` (`null` without an app) and for every panel the bodies of `GET .../panels/{panel}` and `GET .../panels/{panel}/data` and the recipe of its simulation (`run`). The export needs no extra `web`; the directory of every bundle is written on stdout, and a bundle replaces the directory of an earlier export as a whole.
+The bundle is built from what the service has, so it carries the very bodies the routes answer: the models are checked as the service checks them at startup, and `bundle.json` holds, for a request without a `variant` (the key `""`) and for every variant the app is served in, the body of `GET .../app` (`null` without an app), for every panel the bodies of `GET .../panels/{panel}` and `GET .../panels/{panel}/data` and the recipe of its simulation (`run`), for every map panel under `maps` the body of `GET .../maps/{map}` (`declaration`) and the recipe of the run of its panel of targets and zones (`run`), and for every live figure under `figures` the body of `GET .../figures/{figure}` (`declaration`) and the recipe of every one of its simulations by its key (`runs`). A page runs a map as a panel of one state, colours the polygon `k` of a readout with the value of the curve `targets[k]` at the time of its slider, and runs every simulation of a live figure and writes the curve of every binding, `curves[y]` of the run of its simulation over its `x`, into the `x` and the `y` of its element of the spec. The export needs no extra `web`; the directory of every bundle is written on stdout, and a bundle replaces the directory of an earlier export as a whole.
 
 The recipe leaves nothing of the semantics of a simulation to the page:
 
@@ -716,10 +819,12 @@ The recipe leaves nothing of the semantics of a simulation to the page:
 | --- | --- |
 | `variant`, `model_sha256` | the variant which runs and the sha256 of its SBML, as the provenance of the service names them |
 | `model` | the key of the model it runs on, in `models` |
-| `start`, `end`, `points` | the output times, `points + 1` equidistant times in the time unit of the model |
-| `x`, `units` | the `x` and the `units` of the answer of the service, the times converted as the service converts them |
+| `start`, `end`, `points` | the interval of the simulation in the time unit of the model and the intervals of its grid, `points + 1` equidistant times from `start` to `end` |
+| `output`, `times` | what the run outputs: `grid` without `changes` the times of the grid, each once, the curves interpolated onto them (the state after a dose at its time), as a panel has always run; every other run outputs its times exactly as sbmlsim simulates them, the grid with the times of the changes after the start for `grid`, the `times` (ascending, in the time unit of the model) for `times` and the steps of the integrator for `steps` (whose times differ by the point, so a panel of `steps` runs one point: a request of a grid is a 422 and a declaration of a band is refused); a time of a change after the start is two rows, the state before the change and the state after it, and the steps of the integrator an event of the model as two rows as well |
+| `x`, `units` | the `x` and the `units` of the answer of the service, the times of its rows converted as the service converts them, a time of a change twice; `x` is `null` for the steps of the integrator, whose times the integration decides |
 | `curves` | per curve the selection of the model and the factor from the unit of the model to the delivered unit |
 | `preinit` | the pre-initialization of the panel, in the units of the model |
+| `changes` | the changes of the simulation as `[time, target, value]`, in the units of the model, which set their target in the state before them at their time, the changes of one time together (the changes of a simulation of an experiment of a live figure); empty for a panel, and a run of changes has no `dosing` |
 | `knobs` | per knob its `target`, the `factor` from the unit of the knob into the unit of the target, the `parameter` the formulas of the derived targets read, and the `unit` of an axis of the grid over it |
 | `dosing` | per dosing protocol its `target`, the knobs of its `dose`, `interval` and `duration` (or `null`) and the factors from the units of the knobs of the times into the time unit of the model (`interval_factor`, `duration_factor`) |
 | `uncertainty` | the sample of the band of a panel which declares one, `null` without: the `fit` it comes from, the `level`, the `seed`, the `default_draws` a client asks for, the `max_draws` it may ask for, the `parameters` of the model and the `draws`, one vector per draw in the order of the parameters and in the units of the model |
@@ -734,7 +839,7 @@ The web app of a model ([Web app](webapp.md)) is this bundle embedded into one H
 
 ## The contracts
 
-`panel/1` (the declaration and the answer of a simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/1` (the static bundle) are the exchange point of this feature: the python side writes them and a renderer reads them, and neither knows anything else of the other.
+`panel/1` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/1` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/1` (the static bundle) are the exchange point of this feature: the python side writes them and a renderer reads them, and neither knows anything else of the other.
 
 What a renderer may rely on:
 
@@ -761,9 +866,10 @@ What a renderer must not rely on:
 | what | where |
 | --- | --- |
 | the declaration, the payloads and the limits | `sbmlsim.panel` |
+| the derivation of the live figures of an experiment | `sbmlsim.live`, `sbmlsim.plot.resolve.figure_elements` |
 | the annotation of the SBML, its reader and its writer | `sbmlsim.panel_sbml` |
-| the panels of a model, the overrides of a project and its app | `Project.panels_of`, `Project.panels`, `Project.variant_panels`, `Project.app`, see [Projects](project.md) |
-| the demo of every feature, which the end to end tests of the renderer serve | `examples.panels.hctz:PROJECT`; for the variants `examples.panels.hctz_variants:PROJECT_VARIANTS`, a device of the demo and no pattern to follow |
+| the panels of a model, the overrides of a project and its app | `Project.panels_of`, `Project.maps_of`, `Project.live_figures_of`, `Project.panels`, `Project.variant_panels`, `Project.maps`, `Project.live_figures`, `Project.app`, see [Projects](project.md) |
+| the demo of every feature, which the end to end tests of the renderer serve | `examples.panels.hctz:PROJECT`; for the map panels, the regions of knobs and the live figures `examples.panels.lobule:PROJECT`; for the variants `examples.panels.hctz_variants:PROJECT_VARIANTS`, a device of the demo and no pattern to follow |
 | the registry of the models and the runner of their panels | `sbmlsim.serve.runner` |
 | the HTTP API, its bodies and the cache of the answers | `sbmlsim.serve.app`, `sbmlsim.serve.payload`, `sbmlsim.serve.cache` |
 | the study data behind the curves | `sbmlsim.serve.data` |

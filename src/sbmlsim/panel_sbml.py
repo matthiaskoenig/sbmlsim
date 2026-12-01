@@ -55,6 +55,22 @@ above. The tables `_PANEL_ATTRIBUTES`, `_SIMULATION_ATTRIBUTES`,
 disagree: `panels_from_sbml` reads the annotation, `panels_to_annotation` and
 `write_panels` write it, each the inverse of the other for every field.
 
+The `panels` element holds the map panels (`<map>`, `sbmlsim.panel.MapPanel`)
+and the live figures (`<figure>`, `sbmlsim.panel.ExperimentFigure`) of a model
+next to its panels, all of one namespace of ids. A `map` carries its
+`simulation` and `knob` children as a panel does, its `geometry` with a
+`polygon` per id of its rings (`ring` children, whose `points` are `x,y` pairs
+separated by spaces), its `outline` rings and its `mark` children, a `readout`
+per readout (its `targets` separated by spaces and its `scale` a child with
+`stop` children of a `position` and a `color`) and a `zoneCurve` per template
+of the curves of a zone; a `figure` names the experiment and the figure it
+refers to and carries its `knob` children. A simulation which starts elsewhere
+than at 0 carries `start`, and its timed changes are `change` children of a
+`time`, a `target` and a `value`; a simulation from 0 writes no `start`, so
+the annotation of a panel of before is the one it was, and an output other
+than the grid is its `output`, the times of the output `times` its `times`
+separated by spaces.
+
 A text which is empty is no attribute either, because libsbml does not write
 one, and is read back as the default of its field: the default of `subtitle`
 and of `yLabel` is empty, and every other text of a declaration is refused
@@ -74,7 +90,7 @@ without loading a model.
 
 import logging
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 from xml.sax.saxutils import quoteattr
@@ -83,13 +99,20 @@ import libsbml
 
 from sbmlsim.panel import (
     CONTRACT,
+    MAP_CONTRACT,
     Choice,
+    ColorScaleSpec,
+    ExperimentFigure,
     Knob,
+    MapMark,
+    MapPanel,
+    MapReadout,
     Panel,
     PanelCurve,
     PanelData,
     PanelSimulation,
     PanelUncertainty,
+    map_from_payload,
     panel_from_payload,
 )
 
@@ -135,6 +158,30 @@ DATA_ELEMENT: Final = "data"
 SELECT_ELEMENT: Final = "select"
 #: the element of one knob of the state such a series was measured under
 AT_ELEMENT: Final = "at"
+#: the element of one timed change of the simulation
+CHANGE_ELEMENT: Final = "change"
+#: the element of one map panel
+MAP_ELEMENT: Final = "map"
+#: the element of the geometry of a map panel
+GEOMETRY_ELEMENT: Final = "geometry"
+#: the element of one polygon of a geometry, its rings the `ring` children
+POLYGON_ELEMENT: Final = "polygon"
+#: the element of one ring of a polygon, its `points` the `x,y` pairs
+RING_ELEMENT: Final = "ring"
+#: the element of one ring of the outline of a geometry
+OUTLINE_ELEMENT: Final = "outline"
+#: the element of one mark of a geometry
+MARK_ELEMENT: Final = "mark"
+#: the element of one readout of a map panel
+READOUT_ELEMENT: Final = "readout"
+#: the element of the colour scale of a readout
+SCALE_ELEMENT: Final = "scale"
+#: the element of one stop of a colour scale
+STOP_ELEMENT: Final = "stop"
+#: the element of one template of the curves of a zone of a map panel
+ZONE_CURVE_ELEMENT: Final = "zoneCurve"
+#: the element of one live figure, a figure of an experiment
+FIGURE_ELEMENT: Final = "figure"
 
 #: the fields of a panel by the attribute which carries them
 _PANEL_ATTRIBUTES: Final = {
@@ -152,9 +199,11 @@ _PANEL_ATTRIBUTES: Final = {
 #: are children
 _SIMULATION_ATTRIBUTES: Final = {
     "variant": "variant",
+    "start": "start",
     "end": "end",
     "points": "points",
     "xUnit": "x_unit",
+    "output": "output",
 }
 #: the fields of the uncertainty of the simulation of a panel
 _UNCERTAINTY_ATTRIBUTES: Final = {
@@ -182,6 +231,22 @@ _KNOB_ATTRIBUTES: Final = {
 _CHOICE_ATTRIBUTES: Final = {"label": "label", "value": "value"}
 #: the fields of a curve
 _CURVE_ATTRIBUTES: Final = {name: name for name in ("id", "label", "unit", "scale")}
+#: the fields of a map panel, its parts are children
+_MAP_ATTRIBUTES: Final = {name: name for name in ("id", "title", "subtitle", "time")}
+#: the fields of a readout of a map panel, its `targets` separated by spaces
+#: and its `scale` a child
+_READOUT_ATTRIBUTES: Final = {name: name for name in ("id", "label", "unit")}
+#: the fields of a colour scale, its `stops` are children
+_SCALE_ATTRIBUTES: Final = {
+    name: name
+    for name in ("name", "low", "high", "center", "log", "gamma", "start", "end")
+}
+#: the fields of a mark of a geometry
+_MARK_ATTRIBUTES: Final = {name: name for name in ("x", "y", "label")}
+#: the fields of a live figure, its `knobs` are children
+_FIGURE_ATTRIBUTES: Final = {
+    name: name for name in ("id", "title", "subtitle", "experiment", "figure", "points")
+}
 #: the fields of one series of the study data, its `sel` the `select` children
 #: and its `at` the `at` children
 _DATA_ATTRIBUTES: Final = {
@@ -199,9 +264,23 @@ _DATA_ATTRIBUTES: Final = {
     )
 }
 
+#: what the annotation declares: a panel, a map panel or a live figure
+type _Declared = Panel | MapPanel | ExperimentFigure
+
 #: a panel or one of its parts, which the writer reads the fields of
 type _Part = (
-    Panel | PanelSimulation | PanelUncertainty | Knob | Choice | PanelCurve | PanelData
+    Panel
+    | PanelSimulation
+    | PanelUncertainty
+    | Knob
+    | Choice
+    | PanelCurve
+    | PanelData
+    | MapPanel
+    | MapReadout
+    | MapMark
+    | ColorScaleSpec
+    | ExperimentFigure
 )
 
 
@@ -224,7 +303,11 @@ class ModelPanels:
 
     Attributes:
         panels: the panels by their id, in the order of the annotation.
-        problems: the panels which cannot be read, see `panels_from_sbml`.
+        problems: the panels, map panels and live figures which cannot be
+            read, see `panels_from_sbml`.
+        maps: the map panels by their id, in the order of the annotation.
+        figures: the live figures the model declares by their id, in the order
+            of the annotation, see `sbmlsim.panel.ExperimentFigure`.
         entities: the ids a pre-initialization of the model can set, the
             target of a knob, of a derived target or of `preinit`: its
             parameters, species, compartments and species references of an
@@ -237,6 +320,8 @@ class ModelPanels:
     panels: dict[str, Panel]
     problems: tuple[PanelProblem, ...]
     entities: frozenset[str] | None
+    maps: dict[str, MapPanel] = field(default_factory=dict)
+    figures: dict[str, ExperimentFigure] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------------------------
@@ -288,27 +373,57 @@ def read_panels(sbml: Path | str) -> ModelPanels:
     """
     model: libsbml.Model = _document_of(sbml).getModel()
     panels: dict[str, Panel] = {}
+    maps: dict[str, MapPanel] = {}
+    figures: dict[str, ExperimentFigure] = {}
     problems: list[PanelProblem] = []
-    for element in _panel_elements(model):
-        panel_id: str = element.getAttrValue("id")
+    for element in _part_elements(model):
+        part_id: str = element.getAttrValue("id")
         try:
-            panel = panel_from_payload(_panel_payload(element))
+            part = _read_part(element)
         except (TypeError, ValueError) as error:
-            problems.append(PanelProblem(panel_id, str(error)))
+            problems.append(PanelProblem(part_id, str(error)))
             continue
-        if panel.id in panels:
+        if part.id in panels or part.id in maps or part.id in figures:
             problems.append(
                 PanelProblem(
-                    panel.id,
-                    f"The model declares the panel '{panel.id}' twice; the first "
+                    part.id,
+                    f"The model declares the panel '{part.id}' twice; the first "
                     "one is read.",
                 )
             )
             continue
-        panels[panel.id] = panel
+        if isinstance(part, MapPanel):
+            maps[part.id] = part
+        elif isinstance(part, ExperimentFigure):
+            figures[part.id] = part
+        else:
+            panels[part.id] = part
     return ModelPanels(
-        panels=panels, problems=tuple(problems), entities=_entities_of(model)
+        panels=panels,
+        problems=tuple(problems),
+        entities=_entities_of(model),
+        maps=maps,
+        figures=figures,
     )
+
+
+def _read_part(element: libsbml.XMLNode) -> Panel | MapPanel | ExperimentFigure:
+    """Read a `panel`, a `map` or a `figure` element of the annotation.
+
+    Raises:
+        TypeError, ValueError: for an element which declares no valid part;
+            `read_panels` reports either as a problem.
+    """
+    name = element.getName()
+    if name == MAP_ELEMENT:
+        return map_from_payload(_map_payload(element))
+    if name == FIGURE_ELEMENT:
+        payload = _fields_of(element, _FIGURE_ATTRIBUTES)
+        payload["knobs"] = [
+            _knob_payload(knob) for knob in _children(element, KNOB_ELEMENT)
+        ]
+        return ExperimentFigure.model_validate(payload)
+    return panel_from_payload(_panel_payload(element))
 
 
 def _entities_of(model: libsbml.Model) -> frozenset[str] | None:
@@ -379,8 +494,8 @@ def _panels_index(model: libsbml.Model) -> int:
     return -1
 
 
-def _panel_elements(model: libsbml.Model) -> Iterator[libsbml.XMLNode]:
-    """Iterate the `panel` elements of the annotation of a model, in their order.
+def _part_elements(model: libsbml.Model) -> Iterator[libsbml.XMLNode]:
+    """Iterate the `panel`, `map` and `figure` elements of the annotation, in their order.
 
     Yields:
         The elements; none for a model without the annotation.
@@ -388,7 +503,11 @@ def _panel_elements(model: libsbml.Model) -> Iterator[libsbml.XMLNode]:
     k = _panels_index(model)
     if k < 0:
         return
-    yield from _children(model.getAnnotation().getChild(k), PANEL_ELEMENT)
+    parent: libsbml.XMLNode = model.getAnnotation().getChild(k)
+    for j in range(parent.getNumChildren()):
+        child: libsbml.XMLNode = parent.getChild(j)
+        if child.getName() in (PANEL_ELEMENT, MAP_ELEMENT, FIGURE_ELEMENT):
+            yield child
 
 
 def _children(element: libsbml.XMLNode, name: str) -> Iterator[libsbml.XMLNode]:
@@ -509,6 +628,8 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     if not simulations:
         return {}
     payload = _fields_of(simulations[0], _SIMULATION_ATTRIBUTES)
+    if simulations[0].hasAttr("times"):
+        payload["times"] = simulations[0].getAttrValue("times").split()
     preinit = {
         value.getAttrValue("target"): value.getAttrValue("value")
         for value in _children(simulations[0], PREINIT_ELEMENT)
@@ -534,13 +655,82 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     uncertainty = list(_children(simulations[0], UNCERTAINTY_ELEMENT))
     if uncertainty:
         payload["uncertainty"] = _fields_of(uncertainty[0], _UNCERTAINTY_ATTRIBUTES)
+    changes = [
+        _fields_of(value, {name: name for name in ("time", "target", "value")})
+        for value in _children(simulations[0], CHANGE_ELEMENT)
+    ]
+    if changes:
+        payload["changes"] = changes
     return payload
+
+
+def _points_of(text: str) -> list[list[str]]:
+    """Get the points of the `points` of a ring, `x,y` pairs separated by spaces.
+
+    Raises:
+        ValueError: for a pair which is no `x,y`.
+    """
+    points = []
+    for pair in text.split():
+        numbers = pair.split(",")
+        if len(numbers) != 2:
+            raise ValueError(f"The point '{pair}' of a ring is no 'x,y'.")
+        points.append(numbers)
+    return points
+
+
+def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+    """Get the `mappanel/1` payload of a `map` element, `map_from_payload` reads it."""
+    geometry: dict[str, Any] = {"rings": [], "ids": [], "outline": [], "marks": []}
+    for node in _children(element, GEOMETRY_ELEMENT):
+        for polygon in _children(node, POLYGON_ELEMENT):
+            geometry["ids"].append(polygon.getAttrValue("id"))
+            geometry["rings"].append(
+                [
+                    _points_of(ring.getAttrValue("points"))
+                    for ring in _children(polygon, RING_ELEMENT)
+                ]
+            )
+        geometry["outline"] = [
+            _points_of(ring.getAttrValue("points"))
+            for ring in _children(node, OUTLINE_ELEMENT)
+        ]
+        geometry["marks"] = [
+            _fields_of(mark, _MARK_ATTRIBUTES) for mark in _children(node, MARK_ELEMENT)
+        ]
+    readouts = []
+    for node in _children(element, READOUT_ELEMENT):
+        readout = _fields_of(node, _READOUT_ATTRIBUTES)
+        readout["targets"] = node.getAttrValue("targets").split()
+        scales = list(_children(node, SCALE_ELEMENT))
+        if scales:
+            scale = _fields_of(scales[0], _SCALE_ATTRIBUTES)
+            stops = [
+                [stop.getAttrValue("position"), stop.getAttrValue("color")]
+                for stop in _children(scales[0], STOP_ELEMENT)
+            ]
+            if stops:
+                scale["stops"] = stops
+            readout["scale"] = scale
+        readouts.append(readout)
+    return {
+        "contract": MAP_CONTRACT,
+        "map": _fields_of(element, _MAP_ATTRIBUTES),
+        "geometry": geometry,
+        "readouts": readouts,
+        "axes": [_knob_payload(knob) for knob in _children(element, KNOB_ELEMENT)],
+        "simulation": _simulation_payload(element),
+        "curves_of_zone": [
+            _fields_of(curve, _CURVE_ATTRIBUTES)
+            for curve in _children(element, ZONE_CURVE_ELEMENT)
+        ],
+    }
 
 
 # ----------------------------------------------------------------------------
 # writing
 # ----------------------------------------------------------------------------
-def panels_to_annotation(panels: Sequence[Panel]) -> str:
+def panels_to_annotation(panels: Sequence[_Declared]) -> str:
     """Get the XML of the annotation of the panels of a model.
 
     Args:
@@ -556,7 +746,7 @@ def panels_to_annotation(panels: Sequence[Panel]) -> str:
     return f"<annotation>{_panels_xml(panels)}</annotation>"
 
 
-def write_panels(sbml_in: Path, sbml_out: Path, panels: Sequence[Panel]) -> None:
+def write_panels(sbml_in: Path, sbml_out: Path, panels: Sequence[_Declared]) -> None:
     """Write an SBML with the annotation of the panels of its model.
 
     The `panels` element of an annotation the model carries is replaced and
@@ -596,7 +786,7 @@ def write_panels(sbml_in: Path, sbml_out: Path, panels: Sequence[Panel]) -> None
     )
 
 
-def _check_read_back(model: libsbml.Model, panels: Sequence[Panel]) -> None:
+def _check_read_back(model: libsbml.Model, panels: Sequence[_Declared]) -> None:
     """Check that the annotation of a model reads back as the panels it was written of.
 
     Args:
@@ -607,14 +797,14 @@ def _check_read_back(model: libsbml.Model, panels: Sequence[Panel]) -> None:
         ValueError: naming the panels and why, for every panel which does not
             read back as itself.
     """
-    elements = list(_panel_elements(model))
+    elements = list(_part_elements(model))
     lost: list[str] = []
     for k, panel in enumerate(panels):
         if k >= len(elements):
             lost.append(f"'{panel.id}': not written")
             continue
         try:
-            back = panel_from_payload(_panel_payload(elements[k]))
+            back = _read_part(elements[k])
         except (TypeError, ValueError) as error:
             lost.append(f"'{panel.id}': {error}")
             continue
@@ -638,7 +828,7 @@ def _remove_panels(model: libsbml.Model) -> None:
         model.unsetAnnotation()
 
 
-def _add_panels(model: libsbml.Model, panels: Sequence[Panel]) -> None:
+def _add_panels(model: libsbml.Model, panels: Sequence[_Declared]) -> None:
     """Add the `panels` element to the annotation of a model.
 
     The element is added to the annotation in place, as the record of a
@@ -672,7 +862,7 @@ def _add_panels(model: libsbml.Model, panels: Sequence[Panel]) -> None:
         )
 
 
-def _panels_xml(panels: Sequence[Panel]) -> str:
+def _panels_xml(panels: Sequence[_Declared]) -> str:
     """Get the XML of the `panels` element of the panels.
 
     Raises:
@@ -687,8 +877,71 @@ def _panels_xml(panels: Sequence[Panel]) -> str:
         raise ValueError(
             f"The panels repeat the ids {repeated}; an id names one panel."
         )
-    elements = "".join(_panel_xml(panel) for panel in panels)
+    elements = "".join(_part_xml(panel) for panel in panels)
     return f'<{PANELS_ELEMENT} xmlns="{PANEL_NS}">{elements}</{PANELS_ELEMENT}>'
+
+
+def _part_xml(part: _Declared) -> str:
+    """Get the XML of the element of a panel, a map panel or a live figure."""
+    if isinstance(part, MapPanel):
+        return _map_xml(part)
+    if isinstance(part, ExperimentFigure):
+        knobs = "".join(_knob_xml(knob) for knob in part.knobs)
+        return _element_xml(FIGURE_ELEMENT, part, _FIGURE_ATTRIBUTES, knobs)
+    return _panel_xml(part)
+
+
+def _points_xml(ring: Sequence[tuple[float, float]]) -> str:
+    """Get the `points` of a ring, the exact `x,y` pairs separated by spaces."""
+    return quoteattr(" ".join(f"{x!r},{y!r}" for x, y in ring))
+
+
+def _map_xml(panel: MapPanel) -> str:
+    """Get the XML of the `map` element of a map panel and of its parts."""
+    geometry = panel.geometry
+    polygons = "".join(
+        f"<{POLYGON_ELEMENT} id={quoteattr(polygon_id)}>"
+        + "".join(f"<{RING_ELEMENT} points={_points_xml(ring)}/>" for ring in rings)
+        + f"</{POLYGON_ELEMENT}>"
+        for polygon_id, rings in zip(geometry.ids, geometry.rings, strict=True)
+    )
+    outline = "".join(
+        f"<{OUTLINE_ELEMENT} points={_points_xml(ring)}/>" for ring in geometry.outline
+    )
+    marks = "".join(
+        _element_xml(MARK_ELEMENT, mark, _MARK_ATTRIBUTES) for mark in geometry.marks
+    )
+    readouts = "".join(_readout_xml(readout) for readout in panel.readouts)
+    children = "".join(
+        (
+            _simulation_xml(panel.simulation),
+            *(_knob_xml(knob) for knob in panel.knobs),
+            f"<{GEOMETRY_ELEMENT}>{polygons}{outline}{marks}</{GEOMETRY_ELEMENT}>",
+            readouts,
+            *(
+                _element_xml(ZONE_CURVE_ELEMENT, curve, _CURVE_ATTRIBUTES)
+                for curve in panel.curves_of_zone
+            ),
+        )
+    )
+    return _element_xml(MAP_ELEMENT, panel, _MAP_ATTRIBUTES, children)
+
+
+def _readout_xml(readout: MapReadout) -> str:
+    """Get the XML of a `readout` element, its targets an attribute, its scale a child."""
+    scale = ""
+    if readout.scale is not None:
+        stops = "".join(
+            f"<{STOP_ELEMENT} position={quoteattr(repr(position))} "
+            f"color={quoteattr(color)}/>"
+            for position, color in readout.scale.stops
+        )
+        scale = _element_xml(SCALE_ELEMENT, readout.scale, _SCALE_ATTRIBUTES, stops)
+    # the targets of a readout are selections, which have no white space
+    targets = {"targets": " ".join(readout.targets)}
+    return _element_xml(
+        READOUT_ELEMENT, readout, _READOUT_ATTRIBUTES, scale, extra=targets
+    )
 
 
 def _panel_xml(panel: Panel) -> str:
@@ -735,11 +988,31 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
             UNCERTAINTY_ELEMENT, simulation.uncertainty, _UNCERTAINTY_ATTRIBUTES
         )
     )
+    changes = "".join(
+        f"<{CHANGE_ELEMENT} time={quoteattr(repr(change.time))} "
+        f"target={quoteattr(change.target)} value={quoteattr(repr(change.value))}/>"
+        for change in simulation.changes
+    )
+    # a simulation from 0, every simulation of a panel before the start of a
+    # simulation was declared, carries no `start`, so its annotation is the
+    # one it was
+    names = {
+        attribute: name
+        for attribute, name in _SIMULATION_ATTRIBUTES.items()
+        if (name != "start" or simulation.start != 0.0)
+        and (name != "output" or simulation.output != "grid")
+    }
+    times = (
+        {"times": " ".join(repr(float(time)) for time in simulation.times)}
+        if simulation.times
+        else None
+    )
     return _element_xml(
         SIMULATION_ELEMENT,
         simulation,
-        _SIMULATION_ATTRIBUTES,
-        preinit + derived + dosing + uncertainty,
+        names,
+        preinit + derived + dosing + uncertainty + changes,
+        extra=times,
     )
 
 
@@ -766,7 +1039,11 @@ def _knob_xml(knob: Knob) -> str:
 
 
 def _element_xml(
-    name: str, part: _Part, names: Mapping[str, str], children: str = ""
+    name: str,
+    part: _Part,
+    names: Mapping[str, str],
+    children: str = "",
+    extra: Mapping[str, str] | None = None,
 ) -> str:
     """Get the XML of the element of a panel or of one of its parts.
 
@@ -775,6 +1052,8 @@ def _element_xml(
         part: the panel or the part of it the attributes are read from.
         names: the field of every attribute, by the attribute.
         children: the XML of the children of the element, none without.
+        extra: attributes which are no field of the part, by their name, after
+            the fields; none without.
 
     Returns:
         The element; a field which is `None`, empty or `False` is no
@@ -786,6 +1065,9 @@ def _element_xml(
         if (value := getattr(part, field)) is not None
         and value != ""
         and value is not False
+    )
+    attributes += "".join(
+        f" {attribute}={quoteattr(value)}" for attribute, value in (extra or {}).items()
     )
     if not children:
         return f"<{name}{attributes}/>"

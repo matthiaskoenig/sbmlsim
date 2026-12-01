@@ -5,7 +5,13 @@ the declaration of the panels of its models (`sbmlsim.panel.panel_payload`,
 the contract `panel/1`), the app of a model, the pages of these panels
 (`sbmlsim.panel.app_payload`, the contract `app/1`), the study data behind
 their curves (`sbmlsim.serve.data`, the contract `paneldata/1`) and runs their
-simulations on one `PanelRunner` with warm models.
+simulations on one `PanelRunner` with warm models. It serves the map panels
+(`sbmlsim.panel.map_payload`, `mappanel/1`, `GET/POST .../maps/{map}`) and
+the live figures (`sbmlsim.panel.live_payload`, `livefigure/1`,
+`GET/POST .../figures/{figure}`) of a model alike: a map runs as the panel of
+its targets and a simulation of a live figure as the panel of its bound
+curves, each one state of its knobs, through the run of a panel, its checks
+and its cache.
 
 A request names a model id of the registry and a panel id of that model and
 nothing else: no project reference, no module and no path reaches the service,
@@ -57,6 +63,7 @@ javascript component of the panels from the origin of the API, and
 from __future__ import annotations
 
 import logging
+import math
 import re
 import shutil
 import tempfile
@@ -64,7 +71,7 @@ import threading
 import time
 import uuid
 import weakref
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -79,7 +86,15 @@ from fastapi.staticfiles import StaticFiles
 
 import sbmlsim
 from sbmlsim.hashing import canonical_json_sha256
-from sbmlsim.panel import CONTRACT, Panel, panel_payload
+from sbmlsim.panel import (
+    CONTRACT,
+    LIVE_CONTRACT,
+    LiveFigure,
+    Panel,
+    live_payload,
+    map_payload,
+    panel_payload,
+)
 from sbmlsim.serve.cache import ResponseCache, encode_response
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.jobs import JobStore, TooManyJobs, UnknownExperiment
@@ -89,6 +104,9 @@ from sbmlsim.serve.payload import (
     ExperimentsRequest,
     HealthResponse,
     JobResponse,
+    LiveElementPayload,
+    LiveSimulateResponse,
+    LiveStatus,
     ModelPayload,
     ModelsResponse,
     PanelDataResponse,
@@ -109,6 +127,7 @@ from sbmlsim.serve.runner import (
     UnknownModel,
     UnknownPanel,
     UnknownVariant,
+    X,
     check_app_variant,
     check_draws,
     check_knobs,
@@ -126,6 +145,7 @@ __all__ = [
     "NO_APP",
     "NO_FIGURE",
     "NO_JOB",
+    "ONE_STATE",
     "OVERLOADED",
     "RETRY_AFTER",
     "create_app",
@@ -189,6 +209,13 @@ type _Variant = Annotated[str | None, Query(max_length=MAX_ID)]
 
 #: the title of the application, which its OpenAPI document carries
 TITLE: Final = "sbmlsim panels"
+
+#: the body of a request of a grid or of draws of a map panel or a live figure,
+#: which run one state of their knobs, a 422
+ONE_STATE: Final = (
+    "A map panel and a live figure run one state of their knobs, without a grid "
+    "and without draws."
+)
 
 #: the errors of an invalid body which are answered, see `create_app.invalid`;
 #: a body of many values has an error per value, which would answer a large
@@ -564,6 +591,19 @@ def create_app(
                 is the one of the service and not of the exception.
         """
         entry, declaration, sha = resolved(model, panel, request.variant)
+        return answered(entry, declaration, request, sha)
+
+    def answered(
+        entry: ModelEntry, declaration: Panel, request: SimulateRequest, sha: str
+    ) -> Response:
+        """Run a panel of a request, or read its answer out of the cache.
+
+        The work of `simulate`, which the run of a map panel shares, see
+        `simulate_map`.
+
+        Raises:
+            HTTPException: see `simulate`.
+        """
         # the name of the SBML which runs, so a request which leaves the
         # variant out and one which names the default are one simulation
         variant = (
@@ -585,7 +625,7 @@ def create_app(
             with runner.admitted(entry.id):
                 started = time.perf_counter()
                 result = runner.run(
-                    model,
+                    entry.id,
                     declaration,
                     request.values,
                     request.grid,
@@ -619,11 +659,242 @@ def create_app(
             raise _overloaded() from None
         except Exception:
             logger.exception(
-                "The panel '%s' of the model '%s' did not run.", panel, model
+                "The panel '%s' of the model '%s' did not run.",
+                declaration.id,
+                entry.id,
             )
             raise HTTPException(status_code=500, detail=FAILED) from None
         # after the try, so a run which failed stores nothing and the next
         # request of it is run again
+        cache.put(spec_hash, body)
+        return _body(body)
+
+    @app.get("/api/models/{model}/maps/{map_id}")
+    def map_of(model: str, map_id: str, variant: _Variant = None) -> dict[str, Any]:
+        """Get the declaration of a map panel, the payload `mappanel/1`.
+
+        Args:
+            model: the id of the model.
+            map_id: the id of the map panel.
+            variant: the variant whose declaration of the map it is; the
+                default variant without.
+
+        Returns:
+            The payload, see `sbmlsim.panel.map_payload`.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a map panel the variant does not declare, a 404.
+            UnknownVariant: a 422 for a variant the project does not have.
+        """
+        return map_payload(registry.map(model, map_id, variant))
+
+    @app.post(
+        "/api/models/{model}/maps/{map_id}/simulate",
+        response_model=SimulateResponse,
+    )
+    def simulate_map(model: str, map_id: str, request: SimulateRequest) -> Response:
+        """Run a map panel at the values of its knobs.
+
+        A map runs as the panel of every selection it reads
+        (`sbmlsim.panel.MapPanel.run_panel`), so its answer is the one of a
+        panel: the curve of every target of its readouts and of every curve of
+        its zones, which a renderer colours its polygons with at a time.
+
+        Args:
+            model: the id of the model.
+            map_id: the id of the map panel.
+            request: the values of the knobs, without a grid and without draws.
+
+        Returns:
+            The curves of the run, see `simulate`.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a map panel the variant does not declare, a 404.
+            UnknownVariant: a 422 for a variant the project does not have.
+            HTTPException: a 422 of `ONE_STATE` for a request of a grid or of
+                draws, and the errors of `simulate`.
+        """
+        if request.grid or request.draws:
+            raise HTTPException(status_code=422, detail=ONE_STATE)
+        entry = registry.entry(model)
+        declared = registry.map(model, map_id, request.variant)
+        sha = runner.sha256(
+            entry.project.variant_path(
+                declared.simulation.variant
+                if request.variant is None
+                else request.variant
+            ).resolve()
+        )
+        return answered(entry, declared.run_panel(), request, sha)
+
+    def live_of(model: str, figure_id: str, variant: str | None) -> LiveFigure:
+        """Get the live figure a request names, derived when the service started.
+
+        A service derives every live figure when it registers its model
+        (`sbmlsim.serve.runner.ModelRegistry.of`); a registry built otherwise
+        derives it on the first request of it, inside the admission of its
+        model.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a live figure the variant does not declare.
+            UnknownVariant: for a variant the project does not have.
+            HTTPException: a 503 of `OVERLOADED` for a model which has as many
+                requests in the runner as it may, and a 500 for a figure which
+                cannot be derived, which is a problem of the service and not of
+                the request.
+        """
+        try:
+            entry = registry.entry(model)
+            # a live figure of a registry which did not derive it at its
+            # startup is derived in the admission of its model
+            with runner.admitted(entry.id):
+                return registry.live(model, figure_id, variant)
+        except UnknownModel, UnknownPanel, UnknownVariant:
+            raise
+        except ModelBusy:
+            raise _overloaded() from None
+        except Exception:
+            logger.exception(
+                "The live figure '%s' of the model '%s' cannot be derived.",
+                figure_id,
+                model,
+            )
+            raise HTTPException(status_code=500, detail=FAILED) from None
+
+    @app.get("/api/models/{model}/figures/{figure_id}")
+    def figure_of_model(
+        model: str, figure_id: str, variant: _Variant = None
+    ) -> dict[str, Any]:
+        """Get a live figure, the payload `livefigure/1`.
+
+        The live figure is derived from a run of its experiment when the
+        service registers its model (`sbmlsim.serve.runner.ModelEntry.lives`),
+        and a registry built otherwise derives it on the first request of it,
+        which is seconds, so the route is a sync `def`.
+
+        Args:
+            model: the id of the model.
+            figure_id: the id of the live figure.
+            variant: the variant whose declaration of the figure it is; the
+                default variant without.
+
+        Returns:
+            The payload, see `sbmlsim.panel.live_payload`.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a live figure the variant does not declare, a
+                404.
+            UnknownVariant: a 422 for a variant the project does not have.
+            HTTPException: a 500 for a figure which cannot be derived.
+        """
+        return live_payload(live_of(model, figure_id, variant))
+
+    @app.post(
+        "/api/models/{model}/figures/{figure_id}/simulate",
+        response_model=LiveSimulateResponse,
+    )
+    def simulate_figure(
+        model: str, figure_id: str, request: SimulateRequest
+    ) -> Response:
+        """Run the simulations of a live figure at the values of its knobs.
+
+        Every simulation of the figure runs as the panel of the curves bound
+        to it (`sbmlsim.panel.LiveFigure.run_panel`) and the curve of every
+        bound element is read out of its run, in the units of its axes.
+
+        Args:
+            model: the id of the model.
+            figure_id: the id of the live figure.
+            request: the values of the knobs, without a grid and without draws.
+
+        Returns:
+            The curves of the bound elements, see `LiveSimulateResponse`.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a live figure the variant does not declare, a
+                404.
+            UnknownVariant: a 422 for a variant the project does not have.
+            HTTPException: a 422 of `ONE_STATE` for a request of a grid or of
+                draws, a 422 for a value of a knob the figure does not take,
+                a 503 of `OVERLOADED` and a 500 for every other failure.
+        """
+        if request.grid or request.draws:
+            raise HTTPException(status_code=422, detail=ONE_STATE)
+        entry = registry.entry(model)
+        figure = live_of(model, figure_id, request.variant)
+        try:
+            shas = {
+                name: runner.sha256(entry.project.variant_path(name).resolve())
+                for name in sorted(
+                    {
+                        simulation.variant or next(iter(entry.project.variants))
+                        for simulation in figure.simulations.values()
+                    }
+                )
+            }
+            panels = {key: figure.run_panel(key) for key in figure.simulations}
+            for one in panels.values():
+                check_knobs(one, request.values, {})
+                check_values(one, request.values, {})
+            spec_hash = _live_hash(entry, figure, request, shas)
+            cached = cache.get(spec_hash)
+            if cached is not None:
+                return _body(cached)
+            with runner.admitted(entry.id):
+                started = time.perf_counter()
+                results = {
+                    key: runner.run(entry.id, one, request.values, {})
+                    for key, one in panels.items()
+                }
+                seconds = time.perf_counter() - started
+                elements = {
+                    binding.element: LiveElementPayload(
+                        simulation=binding.simulation,
+                        x=list(results[binding.simulation].x),
+                        y=[
+                            None if not math.isfinite(value) else value
+                            for value in results[binding.simulation].curves[binding.y][
+                                0
+                            ]
+                        ],
+                        x_unit=results[binding.simulation].units[X],
+                        unit=results[binding.simulation].units[binding.y],
+                    )
+                    for binding in figure.bindings
+                }
+                failed = [key for key, result in results.items() if result.failed]
+                response = LiveSimulateResponse(
+                    spec_hash=spec_hash,
+                    elements=elements,
+                    provenance=Provenance(
+                        model=entry.id,
+                        panel=figure.id,
+                        model_sha256=next(iter(shas.values()), ""),
+                        variant=next(iter(shas), ""),
+                        engine=entry.project.simulator.engine.value,
+                        sbmlsim=sbmlsim.__version__,
+                        seconds=seconds,
+                        created=datetime.now(UTC).isoformat(),
+                    ),
+                    status=LiveStatus(
+                        ok=not failed, simulations=len(results), failed=failed
+                    ),
+                )
+                body = encode_response(response)
+        except UnknownKnob as error:
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        except ModelBusy:
+            raise _overloaded() from None
+        except Exception:
+            logger.exception(
+                "The live figure '%s' of the model '%s' did not run.", figure_id, model
+            )
+            raise HTTPException(status_code=500, detail=FAILED) from None
         cache.put(spec_hash, body)
         return _body(body)
 
@@ -913,6 +1184,50 @@ def _body(body: bytes, headers: dict[str, str] | None = None) -> Response:
         The response of the body as JSON.
     """
     return Response(content=body, media_type="application/json", headers=headers)
+
+
+def _live_hash(
+    entry: ModelEntry,
+    figure: LiveFigure,
+    request: SimulateRequest,
+    model_sha256: Mapping[str, str],
+) -> str:
+    """Get the hash which identifies what a request of a live figure simulated.
+
+    It is the hash of the resolved request as `_spec_hash` is: the bindings,
+    the simulations and the knobs of the figure, the value of every knob, the
+    sha256 of the SBML of every variant its simulations run on and the
+    settings of the simulator; the spec of the figure draws nothing of a run
+    and is no part of it.
+
+    Args:
+        entry: the model of the request.
+        figure: the live figure.
+        request: the values of the knobs.
+        model_sha256: the sha256 of the SBML of every variant which runs, by
+            its name.
+
+    Returns:
+        The sha256 of the canonical JSON.
+    """
+    payload = live_payload(figure)
+    return canonical_json_sha256(
+        {
+            "contract": LIVE_CONTRACT,
+            "model": entry.id,
+            "figure": figure.id,
+            "declaration": {
+                name: payload[name] for name in ("bindings", "simulations", "axes")
+            },
+            "model_sha256": dict(model_sha256),
+            "values": {
+                knob.id: float(request.values.get(knob.id, knob.default))
+                for knob in figure.knobs
+            },
+            "simulator": entry.project.simulator.model_dump(mode="json"),
+            "sbmlsim": sbmlsim.__version__,
+        }
+    )
 
 
 def _spec_hash(

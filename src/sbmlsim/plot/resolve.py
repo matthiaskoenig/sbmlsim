@@ -93,7 +93,14 @@ if TYPE_CHECKING:
 
     from sbmlsim.experiment import SimulationExperiment
 
-__all__ = ["AREA_Z", "MEDIAN_Z", "PX_PER_INCH", "figure_chart"]
+__all__ = [
+    "AREA_Z",
+    "MEDIAN_Z",
+    "PX_PER_INCH",
+    "ElementOrigin",
+    "figure_chart",
+    "figure_elements",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -187,12 +194,41 @@ def figure_chart(
     Args:
         experiment: the experiment which ran, its data and figure settings.
         figure: the figure.
+        settings: the settings of the run, see `figure_elements`.
+
+    Returns:
+        The chart.
+
+    Raises:
+        ValueError: see `figure_elements`.
+    """
+    chart, _ = figure_elements(experiment, figure, settings)
+    return chart
+
+
+def figure_elements(
+    experiment: SimulationExperiment,
+    figure: Figure,
+    settings: FigureSettings | Mapping[str, Any] | None = None,
+) -> tuple[Chart, list[ElementOrigin]]:
+    """Resolve a figure of the figure model into a chart and the origin of its elements.
+
+    The chart is the one of `figure_chart`, and the origin of every element
+    names the curve, band or area of the figure model it draws and the point
+    of a scan of a curve per point, so a live figure binds the elements of the
+    very spec of the static figure to the simulations which draw them
+    (`sbmlsim.live.live_figures`).
+
+    Args:
+        experiment: the experiment which ran, its data and figure settings.
+        figure: the figure.
         settings: the settings of the run, a `FigureSettings` or overrides of
             the defaults, which the settings of the experiment and of the
             figure override, see `Figure.resolved_settings`.
 
     Returns:
-        The chart.
+        The chart and the origin of every element, in the order they were
+        added.
 
     Raises:
         ValueError: for a stacked bar curve, a curve on the right y axis of a
@@ -236,6 +272,7 @@ def figure_chart(
     # the time points of the bands of a ragged result, which the bands of
     # the variables of one task share
     grids = Grids()
+    origins: list[ElementOrigin] = []
     for subplot in figure.subplots:
         plot = subplot.plot
         if subplot.row is None or subplot.col is None:
@@ -265,10 +302,21 @@ def figure_chart(
             legend_swatches=builder.swatches or None,
         )
         for mark in builder.marks:
-            getattr(chart_plot, mark.method)(**mark.arguments)
+            element_id = getattr(chart_plot, mark.method)(**mark.arguments)
+            origins.append(
+                ElementOrigin(
+                    id=element_id,
+                    kind=mark.method,
+                    source=mark.source,
+                    point=mark.point,
+                    index=mark.index,
+                    x_unit=builder.units["x"].convert,
+                    y_unit=builder.units[mark.arguments.get("axis", "y")].convert,
+                )
+            )
         for colorbar in builder.colorbars:
             chart_plot.colorbar(**colorbar)
-    return chart
+    return chart, origins
 
 
 def _weight(*weights: str | float) -> Literal["normal", "bold"]:
@@ -360,11 +408,43 @@ def _unit(experiment: SimulationExperiment, unit: str | None) -> _Unit:
 
 
 @dataclass(frozen=True)
+class ElementOrigin:
+    """Where an element of a chart comes from in the figure model.
+
+    Attributes:
+        id: the id of the element in the spec of the chart.
+        kind: the method of `ChartPlot` which added it, e.g. `curve`, `bar`,
+            `band` or `area`.
+        source: the curve, band or shaded area of the figure model it draws,
+            `None` for an element of the legend alone, e.g. the entry of the
+            line style of a second dimension, which draws no data.
+        point: the label of every `over` dimension of the point it draws, in
+            their order, empty for an element without `over`.
+        index: the position of that point along every `over` dimension.
+        x_unit: the unit the x of the element is converted to, the one of the
+            x axis of its plot, `None` for its own unit.
+        y_unit: the unit the y of the element is converted to, the one of its
+            y axis, `None` for its own unit.
+    """
+
+    id: str
+    kind: str
+    source: AbstractCurve | None
+    point: tuple[Any, ...] = ()
+    index: tuple[int, ...] = ()
+    x_unit: str | None = None
+    y_unit: str | None = None
+
+
+@dataclass(frozen=True)
 class _Mark:
-    """An element of a plot: the method of `ChartPlot` and its arguments."""
+    """An element of a plot: the method of `ChartPlot`, its arguments and its origin."""
 
     method: str
     arguments: dict[str, Any]
+    source: AbstractCurve | None = None
+    point: tuple[Any, ...] = ()
+    index: tuple[int, ...] = ()
 
 
 class _Groups:
@@ -703,11 +783,23 @@ class _PlotBuilder:
         arguments: dict[str, Any],
         label: str | None,
         legend: str | None = None,
+        source: AbstractCurve | None = None,
+        line: Line | BandLine | None = None,
     ) -> str | None:
         """Add an element, in the legend group of its label and look by default.
 
         An element without a colour gets its group when the plot is resolved,
         see `_cycled_groups`.
+
+        Args:
+            method: the method of `ChartPlot` which adds the element.
+            arguments: its arguments.
+            label: the label of its legend entry, `None` without one.
+            legend: its legend group, the one of its label and look without.
+            source: the curve, band or area of the figure model it draws,
+                `None` for an element of the legend alone.
+            line: the line of a point of the `over` dimensions it draws,
+                `None` for an element without `over`.
 
         Returns:
             The legend group of the element, `None` for an element without
@@ -721,7 +813,8 @@ class _PlotBuilder:
                 arguments["legend"] = self._group(label, arguments, method)
         elif legend is not None:
             arguments["legend"] = legend
-        self.marks.append(_Mark(method, arguments))
+        point, index = ((), ()) if line is None else (line.point, line.index)
+        self.marks.append(_Mark(method, arguments, source, point, index))
         return arguments.get("legend")
 
     def _set_colorbar(self, styles: PointStyle, color: str | None) -> None:
@@ -788,6 +881,7 @@ class _PlotBuilder:
                     **style,
                 },
                 curve.name or None,
+                source=curve,
             )
             return
         self._points(curve, lines, style, axis)
@@ -843,6 +937,7 @@ class _PlotBuilder:
                 **_fill_style(curve.style),
             },
             curve.name or None,
+            source=curve,
         )
 
     def _points(
@@ -888,13 +983,14 @@ class _PlotBuilder:
                 arguments["line"] = POINT_LINE_TYPES[styles.linestyles[line.index[1]]]
             if styles.colorbar:
                 label = curve.name if k == 0 and shared else None
-                self._add("curve", arguments, label, shared)
+                self._add("curve", arguments, label, shared, curve, line)
             elif two:
                 text = f"{prefix}{styles.labels[0][i]}"
                 colors[i] = self._group(text, {**arguments, "line": "solid"}, "point")
-                self._add("curve", arguments, None, colors[i])
+                self._add("curve", arguments, None, colors[i], curve, line)
             else:
-                self._add("curve", arguments, f"{prefix}{styles.labels[0][i]}")
+                text = f"{prefix}{styles.labels[0][i]}"
+                self._add("curve", arguments, text, source=curve, line=line)
         if two and styles.linestyles is not None:
             proxy = {k: v for k, v in style.items() if k != "line"}
             if not styles.colorbar:
@@ -988,14 +1084,15 @@ class _PlotBuilder:
                 label = (
                     band_label(band.name, band.quantiles) if k == 0 and shared else None
                 )
-                self._add("band", arguments, label, shared)
+                self._add("band", arguments, label, shared, band, b)
                 continue
             name = (
                 f"{band.name}, {styles.labels[0][b.index[0]]}"
                 if styles is not None
                 else band.name
             )
-            self._add("band", arguments, band_label(name, band.quantiles))
+            label = band_label(name, band.quantiles)
+            self._add("band", arguments, label, source=band, line=b)
         if shared is not None and styles is not None:
             self.swatches[shared] = {
                 "color": styles.middle,
@@ -1024,4 +1121,5 @@ class _PlotBuilder:
                 **_fill_style(area.style),
             },
             area.name or None,
+            source=area,
         )
