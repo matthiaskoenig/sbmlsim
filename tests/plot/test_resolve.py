@@ -1644,6 +1644,62 @@ def test_a_rule_is_drawn_between_the_areas_and_the_medians_of_bands(
     assert _legend(chart.svg())[-1] == "change"
 
 
+def test_a_rule_above_is_drawn_over_the_lines_and_markers(
+    experiment: SimulationExperiment,
+) -> None:
+    from sbmlsim.plot.resolve import RULE_ABOVE_Z, RULE_Z
+
+    def draw(plot: Plot) -> None:
+        _dose_bands(plot)
+        plot.rule(3, label="change", linestyle=":", above=True)
+        _dose_data(plot, label="data", marker="o")
+        plot.rule(2, label="beneath")
+
+    chart, spec = _chart_of(experiment, draw)
+    rules = {e["label"]: e for e in spec["elements"] if e["kind"] == "rule"}
+    assert rules["change"]["z"] == RULE_ABOVE_Z
+    assert rules["beneath"]["z"] == RULE_Z
+    # over every line, marker and median, which the elements of the plot draw
+    # at their default `z`, and the medians of the bands at `MEDIAN_Z`
+    others = [e for e in spec["elements"] if e["kind"] != "rule"]
+    assert all(e.get("z", 0.0) < RULE_ABOVE_Z for e in others)
+    assert all(e.get("median_z", 0.0) < RULE_ABOVE_Z for e in others)
+    # drawn last, after the curves of the data, whatever the order of the plot
+    root = ET.fromstring(chart.svg())
+    drawn = [
+        g.get("data-element")
+        for g in root.iter(f"{SVG}g")
+        if "sbmlsim-element" in g.get("class", "")
+    ]
+    above = rules["change"]["id"]
+    assert drawn[-1] == above and drawn.count(above) == 1
+    assert drawn.index(rules["beneath"]["id"]) < drawn.index(above)
+    # the legend keeps the order of the plot
+    assert _legend(chart.svg())[-2:] == ["change", "beneath"]
+
+
+def test_a_rule_above_of_a_figure_and_its_record(
+    experiment: SimulationExperiment,
+) -> None:
+    from sbmlsim.plot.resolve import RULE_ABOVE_Z, RULE_Z
+
+    figure = Figure(experiment=experiment, sid="ruled", num_cols=2)
+    for plot in figure.create_plots(xaxis=Axis("time", unit="hr"), yaxis=Axis("C")):
+        _dose_data(plot, label="data")
+    shared = figure.rule(3, unit="hr", label="Medium change", above=True)
+    assert shared.above and shared.to_dict()["above"] is True
+    assert "above=True" in repr(shared)
+    plots = figure_chart(experiment, figure).spec()["plots"]
+    rules = [e for p in plots for e in p["elements"] if e["kind"] == "rule"]
+    assert [r["z"] for r in rules] == [RULE_ABOVE_Z, RULE_ABOVE_Z]
+    # beneath the data by default, as before
+    assert not Rule(1.0).above and Rule(1.0).to_dict()["above"] is False
+    (rule,) = _plot(experiment, lambda p: p.rule(1))["elements"]
+    assert rule["z"] == RULE_Z
+    with pytest.raises(TypeError, match="`above` of the rule 'r'"):
+        Rule(1.0, name="r", above=1)  # ty: ignore[invalid-argument-type]
+
+
 def test_a_rule_over_the_lines_of_a_colour_bar(
     experiment: SimulationExperiment,
 ) -> None:
