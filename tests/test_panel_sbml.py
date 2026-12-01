@@ -15,6 +15,7 @@ from sbmlsim.panel import (
     PanelCurve,
     PanelData,
     PanelSimulation,
+    PanelSteadyState,
     PanelUncertainty,
 )
 from sbmlsim.panel_sbml import (
@@ -889,3 +890,56 @@ def test_the_annotation_holds_formulas_states_and_conversions(tmp_path: Path) ->
     assert 'formula="(1 - fraction)*[O2_z1] + fraction*O2_in"' in text
     assert '<at knob="medium" value="1.0"/>' in text
     assert '<conversion factor="-50.0" offset="100.0" unit="mmol/l"/>' in text
+
+
+def test_a_steady_state_and_a_shift_round_trip_through_the_annotation(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    simulation = minimal.simulation.model_copy(
+        update={
+            "steady_state": PanelSteadyState(
+                absolute_tolerance=1e-9, relative_tolerance=1e-5, max_time=1e6
+            ),
+            "time_shift": 24.0,
+        }
+    )
+    shifted = minimal.model_copy(update={"simulation": simulation})
+    xml = panels_to_annotation([shifted])
+    assert "<steadyState " in xml
+    assert 'timeShift="24.0"' in xml
+    write_panels(SBML_IN, tmp_path / "m.xml", [shifted])
+    panels, problems = panels_from_sbml(tmp_path / "m.xml")
+    assert problems == ()
+    assert panels == {shifted.id: shifted}
+    assert "timeShift" not in panels_to_annotation([minimal])
+    assert "steadyState" not in panels_to_annotation([minimal])
+
+
+def test_a_steady_state_of_defaults_writes_no_attributes(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    simulation = minimal.simulation.model_copy(
+        update={"steady_state": PanelSteadyState()}
+    )
+    declared = minimal.model_copy(update={"simulation": simulation})
+    assert "<steadyState/>" in panels_to_annotation([declared])
+    write_panels(SBML_IN, tmp_path / "m.xml", [declared])
+    panels, problems = panels_from_sbml(tmp_path / "m.xml")
+    assert problems == ()
+    assert panels[declared.id].simulation.steady_state == PanelSteadyState()
+
+
+def test_a_steady_state_which_is_no_number_is_a_problem(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    simulation = minimal.simulation.model_copy(
+        update={"steady_state": PanelSteadyState(max_time=5.0)}
+    )
+    declared = minimal.model_copy(update={"simulation": simulation})
+    write_panels(SBML_IN, tmp_path / "m.xml", [declared])
+    text = (tmp_path / "m.xml").read_text()
+    assert 'maxTime="5.0"' in text
+    (tmp_path / "bad.xml").write_text(text.replace('maxTime="5.0"', 'maxTime="x"'))
+    panels, problems = panels_from_sbml(tmp_path / "bad.xml")
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == [declared.id]

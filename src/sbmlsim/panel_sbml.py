@@ -41,7 +41,9 @@ named stops of one of the kind `range`, the `preinit` children of the
 simulation are its `preinit`, its `derived` children its `derived`, each of a
 `target` and its `formula`, its `dosing` children its `dosing`, each of a
 `target`, the knob of its `dose`, of its `interval` and of its `duration`
-(optional), its `uncertainty` child the band of the draws of the parameters of
+(optional), its `steadyState` child the steady state it starts from (`absoluteTolerance`,
+`relativeTolerance` and `maxTime`, an attribute not set the default; `timeShift`
+of the simulation is its `time_shift`, not written for 0), its `uncertainty` child the band of the draws of the parameters of
 the model (`maxDraws` for `max_draws`), the `select` children of a series of
 the data are its `sel`, the rows of its dataset, each of them of a `column` and
 a `value` or of a `column` and `missing="true"`, the rows whose column has no
@@ -118,6 +120,7 @@ from sbmlsim.panel import (
     PanelCurve,
     PanelData,
     PanelSimulation,
+    PanelSteadyState,
     PanelUncertainty,
     map_from_payload,
     panel_from_payload,
@@ -152,6 +155,9 @@ DERIVED_ELEMENT: Final = "derived"
 DOSING_ELEMENT: Final = "dosing"
 #: the element of the uncertainty of the simulation, the band of its draws
 UNCERTAINTY_ELEMENT: Final = "uncertainty"
+#: the element of the steady state the simulation starts from, its attributes
+#: the tolerances and the horizon of the search
+STEADY_STATE_ELEMENT: Final = "steadyState"
 #: the element of one knob of a panel
 KNOB_ELEMENT: Final = "knob"
 #: the element of one choice of a knob of the kind `choice` or one named stop
@@ -217,6 +223,13 @@ _SIMULATION_ATTRIBUTES: Final = {
     "points": "points",
     "xUnit": "x_unit",
     "output": "output",
+    "timeShift": "time_shift",
+}
+#: the fields of the steady state of the simulation of a panel
+_STEADY_STATE_ATTRIBUTES: Final = {
+    "absoluteTolerance": "absolute_tolerance",
+    "relativeTolerance": "relative_tolerance",
+    "maxTime": "max_time",
 }
 #: the fields of the uncertainty of the simulation of a panel
 _UNCERTAINTY_ATTRIBUTES: Final = {
@@ -291,6 +304,7 @@ type _Part = (
     Panel
     | PanelSimulation
     | PanelUncertainty
+    | PanelSteadyState
     | Knob
     | Choice
     | PanelCurve
@@ -738,6 +752,9 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     uncertainty = list(_children(simulations[0], UNCERTAINTY_ELEMENT))
     if uncertainty:
         payload["uncertainty"] = _fields_of(uncertainty[0], _UNCERTAINTY_ATTRIBUTES)
+    steady_state = list(_children(simulations[0], STEADY_STATE_ELEMENT))
+    if steady_state:
+        payload["steady_state"] = _fields_of(steady_state[0], _STEADY_STATE_ATTRIBUTES)
     changes = []
     for value in _children(simulations[0], CHANGE_ELEMENT):
         change = _fields_of(value, _CHANGE_ATTRIBUTES)
@@ -1100,6 +1117,20 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
             UNCERTAINTY_ELEMENT, simulation.uncertainty, _UNCERTAINTY_ATTRIBUTES
         )
     )
+    steady_state = (
+        ""
+        if simulation.steady_state is None
+        else _element_xml(
+            STEADY_STATE_ELEMENT,
+            simulation.steady_state,
+            {
+                attribute: name
+                for attribute, name in _STEADY_STATE_ATTRIBUTES.items()
+                if getattr(simulation.steady_state, name)
+                != PanelSteadyState.model_fields[name].default
+            },
+        )
+    )
     changes = "".join(_change_xml(change) for change in simulation.changes)
     # a simulation from 0, every simulation of a panel before the start of a
     # simulation was declared, carries no `start`, so its annotation is the
@@ -1109,6 +1140,7 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
         for attribute, name in _SIMULATION_ATTRIBUTES.items()
         if (name != "start" or simulation.start != 0.0)
         and (name != "output" or simulation.output != "grid")
+        and (name != "time_shift" or simulation.time_shift != 0.0)
     }
     times = (
         {"times": " ".join(repr(float(time)) for time in simulation.times)}
@@ -1119,7 +1151,7 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
         SIMULATION_ELEMENT,
         simulation,
         names,
-        preinit + derived + dosing + uncertainty + changes,
+        preinit + derived + dosing + uncertainty + steady_state + changes,
         extra=times,
     )
 
