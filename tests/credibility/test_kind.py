@@ -163,7 +163,7 @@ def test_the_uncertainty_and_the_cross_validations(
 def test_the_field_of_the_retired_second_simulator_is_ignored(tmp_path: Path) -> None:
     """`cross_simulator` of a spec is deprecated: accepted with a warning, ignored."""
     out = tmp_path / "out"
-    with pytest.warns(DeprecationWarning, match="'cross_simulator' of the kind"):
+    with pytest.warns(FutureWarning, match="'cross_simulator' of the kind"):
         run.execute("credibility", {"project": REF, "cross_simulator": False}, out)
     record = CredibilityAssessment.from_json(out / CREDIBILITY_DIR / "credibility.json")
     assert record.verification is not None

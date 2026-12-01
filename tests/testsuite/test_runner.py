@@ -259,13 +259,13 @@ def test_the_cases_run_on_the_engine_core(
 def test_the_engine_core_is_deprecated_as_an_argument(
     tmp_path: Path, engine: str
 ) -> None:
-    """Naming the engine core still runs the case, with a `DeprecationWarning`."""
+    """Naming the engine core still runs the case, with a `FutureWarning`."""
     _case(tmp_path, "00001")
     case = SemanticCase.from_directory(tmp_path / "00001")
     assert case is not None
-    with pytest.warns(DeprecationWarning, match="engine"):
+    with pytest.warns(FutureWarning, match="engine"):
         assert run_case(case, engine=engine).status is CaseStatus.PASS
-    with pytest.warns(DeprecationWarning, match="engine"):
+    with pytest.warns(FutureWarning, match="engine"):
         assert case_csv(case, engine=engine)[0] is not None
 
 

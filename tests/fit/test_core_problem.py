@@ -56,9 +56,9 @@ def test_a_problem_of_another_engine_is_refused(engine: str) -> None:
 
 def test_the_engine_of_a_problem_is_deprecated() -> None:
     """The engine core is accepted with a warning, so is an optimization level."""
-    with pytest.warns(DeprecationWarning, match="engine"):
+    with pytest.warns(FutureWarning, match="engine"):
         assert _toy(engine="core").engine == "core"
-    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+    with pytest.warns(FutureWarning, match="jit_optimization"):
         _toy(jit_optimization="O0")
 
 

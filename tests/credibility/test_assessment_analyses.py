@@ -297,9 +297,7 @@ def test_the_option_of_the_retired_check_is_ignored(
         return battery_of()
 
     monkeypatch.setattr(battery_module, "run_battery", run_battery)
-    with pytest.warns(
-        DeprecationWarning, match="'cross_simulator' of assess"
-    ) as caught:
+    with pytest.warns(FutureWarning, match="'cross_simulator' of assess") as caught:
         assessment = assess(credibility_project, cross_simulator=False)
     assert [Path(w.filename) for w in caught] == [Path(__file__)]
     # the battery ran as without the option
@@ -308,7 +306,7 @@ def test_the_option_of_the_retired_check_is_ignored(
     assert assessment.verification.battery is not None
     assert assessment.verification.battery.to_dict() == battery_of().to_dict()
     with (
-        pytest.warns(DeprecationWarning, match="'cross_simulator' of verify"),
+        pytest.warns(FutureWarning, match="'cross_simulator' of verify"),
         pytest.raises(ValueError, match="no reports to verify"),
     ):
         verify(credibility_project, fit_table(), cross_simulator=True)

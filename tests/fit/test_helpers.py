@@ -210,7 +210,7 @@ def test_filter_keys_takes_a_copy_of_the_ids() -> None:
 
 def test_the_level_of_the_fit_mappings_is_deprecated() -> None:
     """An optimization level is accepted with a warning and ignored."""
-    with pytest.warns(DeprecationWarning, match="jit_optimization"):
+    with pytest.warns(FutureWarning, match="jit_optimization"):
         fit_mappings = FitMappings(
             experiment_classes=[Beermann1976],
             base_path=HCTZ_PATH,

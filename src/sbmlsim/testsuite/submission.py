@@ -18,12 +18,12 @@ from pathlib import Path
 import pandas as pd
 
 from sbmlsim import __version__
-from sbmlsim.engine import CORE
+from sbmlsim.engine import CORE, check_engine
 from sbmlsim.testsuite.cases import SemanticCase, SemanticSuite
 from sbmlsim.testsuite.report import versions
 from sbmlsim.testsuite.runner import (
+    WHERE,
     case_simulator,
-    check_engine,
     load_case_model,
     map_cases,
     simulate_case,
@@ -42,13 +42,13 @@ def case_csv(case: SemanticCase, engine: object = None) -> tuple[str | None, str
     Args:
         case: the case to simulate.
         engine: deprecated, the engine core or nothing, see
-            `sbmlsim.testsuite.runner.check_engine`.
+            `sbmlsim.engine.check_engine`.
 
     Returns:
         The CSV of the results and an empty message, or `None` and why the case
         could not be read or integrated.
     """
-    check_engine(engine)
+    check_engine(engine, WHERE)
     simulator = case_simulator()
     try:
         model = load_case_model(case, simulator)
@@ -77,13 +77,13 @@ def write_submission(
         workers: number of processes the cases are simulated in, the cores
             available to this process by default.
         engine: deprecated, the engine core or nothing, see
-            `sbmlsim.testsuite.runner.check_engine`; the cases are simulated
+            `sbmlsim.engine.check_engine`; the cases are simulated
             on the engine core, which the manifest records.
 
     Returns:
         Path of the archive.
     """
-    check_engine(engine)
+    check_engine(engine, WHERE)
     cases = list(suite.cases())
     results = map_cases(case_csv, cases, workers=workers)
 

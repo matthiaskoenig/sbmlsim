@@ -41,7 +41,7 @@ import warnings
 from functools import cache
 from typing import Any, Final
 
-from sbmlsim.engine import UnsupportedModelError, import_core
+from sbmlsim.engine import DEPRECATION, UnsupportedModelError, import_core
 from sbmlsim.units import sbml_unit_kinds
 
 logger = logging.getLogger(__name__)
@@ -375,7 +375,7 @@ def __getattr__(name: str) -> Any:
             "`sbmlsim.model.model_core.CoreSBMLModel` is deprecated and goes in "
             "the next release: the model of the engine core is "
             "`sbmlsim.model.SBMLModel`.",
-            DeprecationWarning,
+            DEPRECATION,
             stacklevel=2,
         )
         from sbmlsim.model.model_sbml import SBMLModel

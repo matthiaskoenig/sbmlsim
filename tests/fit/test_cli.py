@@ -632,7 +632,7 @@ def test_the_definition_names_the_engine_of_its_problem(
     """A fit evaluates in the engine core: a definition of another one is refused."""
     assert definition_hctz_pk.engine is None
     assert definition_hctz_pk.problem(opid="default").engine == "core"
-    with pytest.warns(DeprecationWarning, match="engine"):
+    with pytest.warns(FutureWarning, match="engine"):
         assert dataclasses.replace(definition_hctz_pk, engine="core").engine is None
     for engine in ("roadrunner", "copasi", "nonexistent"):
         with pytest.raises(ValueError, match="sbmlsim-compare"):

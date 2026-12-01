@@ -12,14 +12,14 @@ on the one before it, see `repeat_check`.
 The cases run on the engine core only. The engine of the runner was an
 argument up to sbmlsim 0.60; it is deprecated and refused for any other
 engine than the engine core, whose comparison with other simulators is
-sbmlsim-compare's (`sbmlsim.engine.COMPARE`), see `check_engine`.
+sbmlsim-compare's (`sbmlsim.engine.COMPARE`), see
+`sbmlsim.engine.check_engine`.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-import warnings
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -27,7 +27,7 @@ from enum import StrEnum
 import numpy as np
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import COMPARE, CORE, engine_name
+from sbmlsim.engine import check_engine
 from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.result import TimecourseResult
 from sbmlsim.simulation import Simulation
@@ -36,6 +36,9 @@ from sbmlsim.testsuite.cases import SemanticCase, SemanticSuite
 from sbmlsim.testsuite.comparison import CaseComparison, compare_case
 
 logger = logging.getLogger(__name__)
+
+#: what takes the deprecated argument `engine`, which its warning names
+WHERE = "the runner of the SBML Test Suite"
 
 #: tolerances of the integration. They are not the tolerances of the case,
 #: which decide whether a result is correct: integrating no more accurately
@@ -132,36 +135,6 @@ class CaseResult:
         return f"{self.cid}: {self.status.value}{f' ({self.message})' if self.message else ''}"
 
 
-def check_engine(engine: object) -> None:
-    """Check the deprecated engine of the runner of the suite.
-
-    The cases run on the engine core only. The argument `engine` is
-    deprecated: the engine core is accepted with a `DeprecationWarning`, any
-    other engine is refused, since the comparison of engines is
-    sbmlsim-compare's (`sbmlsim.engine.COMPARE`).
-
-    Args:
-        engine: the engine an argument names, `None` for none.
-
-    Raises:
-        ValueError: for another engine than the engine core.
-    """
-    if engine is None:
-        return
-    if engine_name(engine) != CORE:
-        raise ValueError(
-            f"The SBML Test Suite runs on the engine core of sbmlsim, not on "
-            f"'{engine}'; the comparison of engines is {COMPARE}."
-        )
-    warnings.warn(
-        "The argument 'engine' of the runner of the SBML Test Suite is "
-        "deprecated and goes in the next release: the cases run on the engine "
-        "core.",
-        DeprecationWarning,
-        stacklevel=3,
-    )
-
-
 def case_simulation(case: SemanticCase, fraction: float = 1.0) -> Simulation:
     """Get the simulation of a case, as its settings ask.
 
@@ -193,7 +166,7 @@ def load_case_model(case: SemanticCase, simulator: Simulator) -> SBMLModel:
 
 
 def case_simulator() -> Simulator:
-    """Get the simulator of the cases: the engine core with the tolerances of the suite."""
+    """Get the simulator of the cases, with the tolerances of the suite."""
     return Simulator(
         n_workers=1,
         absolute_tolerance=INTEGRATOR_ABSOLUTE_TOLERANCE,
@@ -340,19 +313,20 @@ def run_suite(
         cids: identifiers to run, all timecourse cases by default.
         workers: number of processes the cases are run in, the cores available
             to this process by default; `1` runs them in this process.
-        engine: deprecated, the engine core or nothing, see `check_engine`.
+        engine: deprecated, the engine core or nothing, see
+            `sbmlsim.engine.check_engine`.
 
     Returns:
         The results, in the order of the case identifiers.
     """
-    check_engine(engine)
+    check_engine(engine, WHERE)
     selected = set(cids) if cids is not None else None
     cases = [case for case in suite.cases() if selected is None or case.cid in selected]
     return map_cases(run_case, cases, workers=workers)
 
 
 def run_case(case: SemanticCase, engine: object = None) -> CaseResult:
-    """Run a case of the suite on the engine core and compare it with the expected results.
+    """Run a case of the suite and compare it with the expected results.
 
     Every failure is a result: a model which cannot be read, an integration
     which fails and results outside the tolerances are the outcomes the report
@@ -360,12 +334,13 @@ def run_case(case: SemanticCase, engine: object = None) -> CaseResult:
 
     Args:
         case: the case to run.
-        engine: deprecated, the engine core or nothing, see `check_engine`.
+        engine: deprecated, the engine core or nothing, see
+            `sbmlsim.engine.check_engine`.
 
     Returns:
         The result of the case with its status and its comparison.
     """
-    check_engine(engine)
+    check_engine(engine, WHERE)
     start = time.time()
 
     def result(

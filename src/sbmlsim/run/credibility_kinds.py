@@ -5,26 +5,27 @@
 (`sbmlsim.credibility.assess`) and writes the record, the tables and the
 report into `out/credibility/` (`CREDIBILITY_DIR`,
 `sbmlsim.credibility.report.write_outputs`), with the evidence extensions and
-the battery hook of the project. The fields are the options of an
-assessment: `verification` (the decisive predictions with tightened
-tolerances and a second integration method), `battery` (the checks of the
-variants of the model; `cross_simulator`, the field of its retired check of
-the second engines, is deprecated and ignored), `uncertainty` (the propagation of the parameter
-uncertainty of the adopted fits, `draws` and `seed`), `variability` (the
-predictive check with the declared variability of the subjects, `subjects`
-and `studies`), `lock` (the lock of the evidence is written into the out,
-`out/credibility.lock.json`, instead of comparing the evidence with the lock
-of the project; the package is never written) and `source_commit` (the commit
-of the source repository of a release, recorded in the provenance). Two
-inputs: `cross_validation`, an out whose `fits/<fit id>/cross_validation.json`
-(`sbmlsim.credibility.write_cross_validation`) are the cross-validations of
-the adopted fits instead of the ones of the records of the project, and
-`record`, an earlier record (a `credibility.json` or an out with
-`credibility/credibility.json`), whose outputs are written again without an
-assessment, so a report of a record of pkpdsim 0.17 to 0.19 is written with
-the current template. An option of an assessment with a record is refused,
-also `verification` or `battery` switched off, which a record cannot undo; a `cross_validation` input with none of the adopted fits is
-refused as well.
+the battery hook of the project. The fields are the options of an assessment:
+`verification` (the decisive predictions with tightened tolerances and a
+second integration method), `battery` (the checks of the variants of the
+model; `cross_simulator`, the field of its retired check of the second
+engines, is deprecated and ignored), `uncertainty` (the propagation of the
+parameter uncertainty of the adopted fits, `draws` and `seed`), `variability`
+(the predictive check with the declared variability of the subjects,
+`subjects` and `studies`), `lock` (the lock of the evidence is written into
+the out, `out/credibility.lock.json`, instead of comparing the evidence with
+the lock of the project; the package is never written) and `source_commit`
+(the commit of the source repository of a release, recorded in the
+provenance). Two inputs: `cross_validation`, an out whose `fits/<fit
+id>/cross_validation.json` (`sbmlsim.credibility.write_cross_validation`) are
+the cross-validations of the adopted fits instead of the ones of the records
+of the project, and `record`, an earlier record (a `credibility.json` or an
+out with `credibility/credibility.json`), whose outputs are written again
+without an assessment, so a report of a record of pkpdsim 0.17 to 0.19 is
+written with the current template. An option of an assessment with a record is
+refused, also `verification` or `battery` switched off, which a record cannot
+undo; a `cross_validation` input with none of the adopted fits is refused as
+well.
 
 The analyses are imported when the kind plans or runs, not when this module is
 imported.
@@ -33,7 +34,6 @@ imported.
 from __future__ import annotations
 
 import json
-import logging
 import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, Final
 from pydantic import Field
 
 from sbmlsim.cgroup import available_cpus
+from sbmlsim.engine import DEPRECATION
 from sbmlsim.run.kinds import (
     ConfigurationError,
     Kind,
@@ -59,7 +60,6 @@ if TYPE_CHECKING:
 
 __all__ = ["CREDIBILITY", "CREDIBILITY_DIR", "CredibilitySpec"]
 
-logger = logging.getLogger(__name__)
 
 #: the directory of the outputs of an assessment in the out
 CREDIBILITY_DIR: Final = "credibility"
@@ -318,8 +318,7 @@ def _run(spec: CredibilitySpec, ctx: RunContext) -> dict[str, Any]:
             "ignored, it goes in the next release: the check cross_simulator of "
             "the battery is retired, the comparison of engines is sbmlsim-compare's."
         )
-        logger.warning(message)
-        warnings.warn(message, DeprecationWarning, stacklevel=2)
+        warnings.warn(message, DEPRECATION, stacklevel=2)
     _check_record_options(spec)
     project = _project(spec)
     extensions, hook = _declaration(project)
