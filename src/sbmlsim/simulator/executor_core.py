@@ -385,6 +385,13 @@ def request_of(
     formulas of the time, which every compiled plan without a formula of an
     entity is, simulates nothing here.
 
+    For a fold which is a chain (see `_Fold`) the request is the one of the
+    end of the plan: it resumes from the state after the last formula and its
+    output is only the rows after it, which `execute` puts behind the rows of
+    the segments (`_Fold.output`). A caller which needs the request of the
+    whole plan from its start, e.g. to send it elsewhere, builds the fold with
+    `_folded(..., chain=False)`.
+
     Args:
         plan: the plan, compiled against the model.
         model: the model, which gives the settings of the integrator, the
@@ -756,8 +763,10 @@ class _Fold:
         if self.guard is not None:
             self.guard = getattr(output, "root_guard", None)
             if self.guard is None:
-                # an engine which reports no state of the guard cannot continue it:
-                # the fold is no chain, its plan from the start
+                # an output without the state of the guard cannot continue it (bindings
+                # which do not carry it refuse the request instead, and
+                # `carries_root_guard` keeps such a model from a chain): the fold is no
+                # chain, its plan from the start, its later segments resume as before
                 self.chain = False
                 self.rows = []
         if self.chain:

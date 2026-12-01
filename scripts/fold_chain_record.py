@@ -2,11 +2,14 @@
 
 `tests/data/fold_chain_record.json` holds the results of the cases of
 `tests/simulator/test_fold_chain.py` (the columns and the values of every
-row), which the test compares the chain of the fold with: the record was
-written by sbmlsim 0.59.7, whose fold integrated the plan from its start
-after its segments, so a result of the chain which is not the one before it
-fails. Write it again only for a change of the cases, or of the engine which
-moves their numbers on purpose.
+row), which the test compares the chain of the fold with. `record` writes
+the result from the start: no chain and no segment which resumes, every
+segment of a fold integrated from the start of the plan, so the record never
+holds what a chain or a resume gives. Its first twelve cases are bitwise the
+results sbmlsim 0.59.7 wrote; the cases of a species which stores its
+concentration with two formulas are not, since 0.59.7 resumed their second
+segment one unit in the last place off. Write it again only for a change of
+the cases, or of the engine which moves their numbers on purpose.
 
 ```bash
 uv run --no-sync python scripts/fold_chain_record.py
