@@ -144,7 +144,7 @@ def test_the_service_answers_a_live_figure(client: TestClient) -> None:
     for binding in figure.bindings:
         curve = body["elements"][binding.element]
         assert curve["x_unit"] == "min"
-        assert curve["unit"] == "μM"
+        assert curve["unit"] == "μmol/l"
         k = int(binding.simulation.split("[")[1].rstrip("]"))
         times = result.q["time"].to("min").magnitude[k]
         values = result.q[binding.y].to("µM").magnitude[k]

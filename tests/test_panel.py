@@ -1677,7 +1677,7 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
         "task_flows[2]",
     ]
     assert {binding.y for binding in bound.values()} == {"[O2_z1]", "[O2_z20]"}
-    assert {binding.unit for binding in bound.values()} == {"micromolar"}
+    assert {binding.unit for binding in bound.values()} == {"micromole / liter"}
     # a point of the scan is its value of the flow in the unit of the model,
     # l/min, over the pre-initialization of the plan, from 0 to 2 h in min
     flows = [live.simulations[f"task_flows[{k}]"] for k in range(3)]
@@ -1697,8 +1697,8 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
     assert live_payload(live)["contract"] == LIVE_CONTRACT
     run = live.run_panel("task_flows[1]")
     assert [(curve.id, curve.unit) for curve in run.curves] == [
-        ("[O2_z1]", "micromolar"),
-        ("[O2_z20]", "micromolar"),
+        ("[O2_z1]", "micromole / liter"),
+        ("[O2_z20]", "micromole / liter"),
     ]
     assert run.knobs == (O2_IN,)
 

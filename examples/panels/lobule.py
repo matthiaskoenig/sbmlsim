@@ -180,7 +180,7 @@ class LobuleFlow(SimulationExperiment):
                 "time_unit": "min",
                 "O2": [0.03, 0.02, 0.02],
                 "O2_sd": [0.005, 0.004, 0.004],
-                "O2_unit": "mM",
+                "O2_unit": "mmol/l",
             }
         )
         return {"pericentral": DataSet.from_df(frame)}
@@ -208,7 +208,7 @@ class LobuleFlow(SimulationExperiment):
     def figures(self) -> dict[str, Figure]:
         figure = Figure(experiment=self, sid="flow", num_cols=2)
         first, last = figure.create_plots(
-            xaxis=Axis("time", unit="min"), yaxis=Axis("oxygen", unit="µM")
+            xaxis=Axis("time", unit="min"), yaxis=Axis("oxygen", unit="µmol/l")
         )
         first.set_title("zone 1")
         last.set_title(f"zone {ZONES}")
