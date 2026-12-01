@@ -1698,9 +1698,10 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
     assert live_from_payload(json.loads(json.dumps(live_payload(live)))) == live
     assert live_payload(live)["contract"] == LIVE_CONTRACT
     run = live.run_panel("task_flows[1]")
+    # the selections in the units of the model, which the bindings convert
     assert [(curve.id, curve.unit) for curve in run.curves] == [
-        ("[O2_z1]", "micromole / liter"),
-        ("[O2_z20]", "micromole / liter"),
+        ("[O2_z1]", None),
+        ("[O2_z20]", None),
     ]
     assert run.knobs == (O2_IN,)
 
@@ -1769,21 +1770,53 @@ def test_an_underivable_figure_names_its_element() -> None:
 
     experiment = _lobule_experiment()
     figure = Figure(experiment=experiment, sid="drawn")
-    plot = figure.create_plots(xaxis=Axis("oxygen"), yaxis=Axis("ATP"))[0]
-    # a curve of the oxygen of one zone over the one of another is no curve
-    # over the time
+    plot = figure.create_plots(xaxis=Axis("time"), yaxis=Axis("ATP"))[0]
+    # a curve of a function of a reduction over the time is no curve a page
+    # evaluates time by time
+    plot.curve(
+        x=Data("time", task="task_flows"),
+        y=Data(
+            index="normalized",
+            function="x / max(x)",
+            variables={"x": Data("[O2_z20]", task="task_flows")},
+        ),
+        over="flow",
+    )
+    experiment._figures["drawn"] = figure
+    with pytest.raises(
+        ContractError, match=r"'e0' of the figure 'drawn'.*of a reduction"
+    ):
+        live_figures(experiment, figures=["drawn"])
+    with pytest.raises(ContractError, match="no figures of the experiment"):
+        live_figures(experiment, figures=["missing"])
+
+
+def test_a_live_figure_draws_a_selection_over_another() -> None:
+    """A curve over another selection than the time is a binding of a formula x."""
+    from sbmlsim.data import Data
+    from sbmlsim.live import live_figures
+    from sbmlsim.plot import Axis, Figure
+
+    experiment = _lobule_experiment()
+    figure = Figure(experiment=experiment, sid="phase")
+    plot = figure.create_plots(
+        xaxis=Axis("oxygen", unit="µmol/l"), yaxis=Axis("oxygen", unit="mmol/l")
+    )[0]
     plot.curve(
         x=Data("[O2_z1]", task="task_flows"),
         y=Data("[O2_z20]", task="task_flows"),
         over="flow",
     )
-    experiment._figures["drawn"] = figure
-    with pytest.raises(
-        ContractError, match=r"'e0' of the figure 'drawn'.*over '\[O2_z1\]'"
-    ):
-        live_figures(experiment, figures=["drawn"])
-    with pytest.raises(ContractError, match="no figures of the experiment"):
-        live_figures(experiment, figures=["missing"])
+    experiment._figures["phase"] = figure
+    live = live_figures(experiment, figures=["phase"])["phase"]
+    binding = live.bindings[0]
+    assert (binding.x, binding.y, binding.reads) == (
+        "[O2_z1]",
+        "[O2_z20]",
+        ("[O2_z1]", "[O2_z20]"),
+    )
+    assert binding.x_unit == "micromole / liter"
+    assert all(s.x_unit is None for s in live.simulations.values())
 
 
 def test_a_panel_of_the_steps_of_the_integrator_draws_no_band() -> None:

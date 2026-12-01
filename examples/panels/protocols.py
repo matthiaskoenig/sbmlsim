@@ -21,7 +21,11 @@ in whose unit its colour bar and the curves of a clicked zone are.
 
 The page `figure` is the live figure of the experiment `MediumChanges`, the
 oxygen of the last zone under the three protocols with the medium changes as
-formulas of its simulations, which a page simulates as the experiment does.
+formulas of its simulations, which a page simulates as the experiment does,
+and two functions of its task data, the oxygen deficit of the last zone to the
+first in percent, `1 - last / first`, and the gradient along the lobule,
+`log10(last / first)`, which a live figure evaluates as the formulas of its
+bindings (`LiveBinding`).
 """
 
 from pathlib import Path
@@ -197,14 +201,37 @@ class MediumChanges(SimulationExperiment):
 
     @override
     def figures(self) -> dict[str, Figure]:
-        figure = Figure(experiment=self, sid="medium", num_cols=1)
-        (plot,) = figure.create_plots(
-            xaxis=Axis("time", unit="min"), yaxis=Axis("oxygen", unit="µmol/l")
+        figure = Figure(experiment=self, sid="medium", num_cols=3)
+        oxygen, deficit, gradient = figure.create_plots(
+            xaxis=Axis("time", unit="min"), legend=True
         )
-        plot.set_title(f"zone {ZONES}")
-        plot.curve(
-            x=Data("time", task="task_protocols"),
-            y=Data(f"[O2_z{ZONES}]", task="task_protocols"),
+        oxygen.set_title(f"zone {ZONES}")
+        oxygen.set_yaxis("oxygen", unit="µmol/l")
+        deficit.set_title(f"oxygen deficit of zone {ZONES} to zone 1")
+        deficit.set_yaxis("deficit", unit="%")
+        gradient.set_title("gradient along the lobule")
+        gradient.set_yaxis("log10 of the ratio of the last to the first zone")
+        time = Data("time", task="task_protocols")
+        last = Data(f"[O2_z{ZONES}]", task="task_protocols")
+        first = Data("[O2_z1]", task="task_protocols")
+        oxygen.curve(x=time, y=last, over="protocol")
+        # functions of task data, which a live figure evaluates as formulas
+        deficit.curve(
+            x=time,
+            y=Data(
+                index="o2_deficit",
+                function="1 - last / first",
+                variables={"last": last, "first": first},
+            ),
+            over="protocol",
+        )
+        gradient.curve(
+            x=time,
+            y=Data(
+                index="o2_gradient",
+                function="log10(last / first)",
+                variables={"last": last, "first": first},
+            ),
             over="protocol",
         )
         return {"medium": figure}

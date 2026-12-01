@@ -183,6 +183,7 @@ __all__ = [
     "curve_factor",
     "curve_unit",
     "delivered_times",
+    "delivered_unit",
     "grid_values",
     "knob_conversion",
     "knob_factor",
@@ -192,6 +193,7 @@ __all__ = [
     "point_changes",
     "time_factor",
     "time_unit",
+    "unit_factor",
     "value_unit",
 ]
 
@@ -3529,6 +3531,35 @@ def _unit_factor(
             f"offset, which is no factor."
         )
     return factor
+
+
+def delivered_unit(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
+    """Resolve a unit in the registry of a model, see `DeliveredUnit`.
+
+    Args:
+        model: the model, whose unit ids the unit may name.
+        text: the unit, empty for values which carry none.
+        what: the declaration of the unit, which a problem names.
+
+    Raises:
+        ValueError: naming the unit, for a text which is no unit of pint and
+            no unit of the model.
+    """
+    return _resolved(model, text, what)
+
+
+def unit_factor(
+    model: SBMLModel, source: str, target: DeliveredUnit, what: str
+) -> float:
+    """Get the factor from a unit of the model into a delivered unit, 1 for none.
+
+    Raises:
+        ValueError: naming `what` and both units, for units which do not
+            convert by a factor, see `_unit_factor`.
+    """
+    if target.unit is None:
+        return 1.0
+    return _unit_factor(model.uinfo, source, target.unit, what)
 
 
 def output_times(panel: Panel) -> np.ndarray:

@@ -44,6 +44,7 @@ from sbmlsim.serve.export import BUNDLE_FILE, export_bundles
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry
 from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.simulator import Simulator
+from tests.serve.recipes import binding_values
 
 pytest.importorskip("fastapi")
 
@@ -343,11 +344,15 @@ def test_the_recipe_of_a_live_figure_reproduces_the_service(
         run = figure["runs"][binding["simulation"]]
         element = served["elements"][binding["element"]]
         assert run["units"]["x"] == element["x_unit"]
-        assert run["units"][binding["y"]] == element["unit"]
+        # the run keeps the selections in the units of the model, the binding
+        # converts them into the unit of its axis
+        assert run["units"][binding["y"]] == "mmol/l"
+        assert element["unit"] == "μmol/l"
         rows, curves = _recipe_curves(exported, bundle, run, values, (O2_IN,))
         # the steps of the integrator, the time unit of the model is the x
         assert rows.tolist() == element["x"]
-        _assert_close(curves[binding["y"]], element["y"])
+        recipe = figure["bindings"][binding["element"]]["y"]
+        _assert_close(binding_values(recipe, curves, values, len(rows)), element["y"])
 
 
 class LobuleFlowHours(LobuleFlow):
@@ -413,7 +418,8 @@ def test_the_recipe_of_the_steps_in_another_time_unit_reproduces_the_service(
         )
         # the times of the integration in minutes, times the factor, are the hours served
         np.testing.assert_allclose(rows * run["x_factor"], element["x"], rtol=1e-12)
-        _assert_close(curves[binding["y"]], element["y"])
+        recipe = figure["bindings"][binding["element"]]["y"]
+        _assert_close(binding_values(recipe, curves, values, len(rows)), element["y"])
 
 
 def _assert_close(recipe: np.ndarray, served: list[float | None]) -> None:

@@ -33,6 +33,7 @@ from examples.panels.protocols import (
     PROTOCOL_MAP,
     ZONES_PANEL,
 )
+from sbmlsim.data import to_quantity
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.panel import (
     LinearConversion,
@@ -47,6 +48,7 @@ from sbmlsim.serve.app import create_app
 from sbmlsim.serve.export import BUNDLE_FILE, export_bundles
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, point_changes
 from sbmlsim.simulation import Change, Scan, Simulation
+from tests.serve.recipes import binding_values
 
 #: the routes of the demo
 BASE = "/api/models/protocols"
@@ -243,19 +245,35 @@ def test_a_live_figure_of_formulas_draws_the_curves_of_its_experiment(
     experiment = runner.experiments["MediumChanges"]
     experiment.run(simulator, keep_results=True)
     result = experiment.results["task_protocols"]
-    assert len(figure.bindings) == 3
+    # a line per protocol of each plot: the oxygen, and the two functions of
+    # task data, `1 - last / first` in % and `log10(last / first)`
+    assert len(figure.bindings) == 9
+    assert [binding.y for binding in figure.bindings[3::3]] == [
+        "1 - ([O2_z20]) / ([O2_z1])",
+        "log10(([O2_z20]) / ([O2_z1]))",
+    ]
+    assert figure.bindings[3].reads == ("[O2_z20]", "[O2_z1]")
+    assert figure.bindings[3].unit == "percent"
     changes = {
         key: sum(change.formula is not None for change in simulation.changes)
         for key, simulation in figure.simulations.items()
     }
     assert sorted(changes.values()) == [0, 20, 40]
-    for k, binding in enumerate(figure.bindings):
+    plots = experiment._figures["medium"].plots
+    for i, binding in enumerate(figure.bindings):
+        k = int(binding.simulation.split("[")[1].rstrip("]"))
         curve = body["elements"][binding.element]
         times = result.q["time"].to("min").magnitude[k]
-        values = result.q[binding.y].to(binding.unit).magnitude[k]
         drawn = np.isfinite(times)
+        # the curve of the static figure: the function on quantities, in the
+        # unit of its axis
+        data = plots[i // 3].curves[0].y.get_data(experiment=experiment)
+        static = to_quantity(data)
+        if binding.unit is not None:
+            static = static.to(binding.unit)
+        values = np.asarray(static.magnitude, dtype=float)[k]
         assert curve["x"] == times[drawn].tolist()
-        assert curve["y"] == values[drawn].tolist()
+        assert curve["y"] == values[drawn].tolist(), binding.y
 
 
 def test_a_formula_of_a_symbol_which_is_no_knob_and_no_entity_is_refused() -> None:
@@ -386,8 +404,11 @@ def test_the_recipe_of_the_live_figure_runs_its_formulas_as_the_service(
         model = _bundle_model(exported, bundle, run)
         curves = _engine_curves(model, run, {"flow": 1.0})
         element = served["elements"][binding["element"]]
+        recipe = figure["bindings"][binding["element"]]["y"]
+        rows = len(next(iter(curves.values())))
         assert np.array_equal(
-            curves[binding["y"]], np.asarray(element["y"], dtype=float)
+            binding_values(recipe, curves, {"flow": 1.0}, rows),
+            np.asarray(element["y"], dtype=float),
         )
 
 
@@ -520,3 +541,119 @@ def test_the_demo_knobs_are_choices_and_ranges() -> None:
     assert MEDIUM.kind == "choice"
     assert FRACTION.target is None
     assert math.isclose(FRACTION.default, 0.5)
+
+
+def test_a_knob_of_the_id_of_an_entity_a_formula_of_a_live_figure_reads_is_refused() -> (
+    None
+):
+    """A live figure reads the formulas of its experiment as entities, never as knobs."""
+    from sbmlsim.live import live_figures
+    from sbmlsim.panel import ContractError, Knob
+
+    simulator = PROJECT.simulator.simulator(n_workers=1)
+    runner = PROJECT.experiment_runner(
+        PROJECT.experiment_classes(["MediumChanges"]), simulator=simulator
+    )
+    experiment = runner.experiments["MediumChanges"]
+    experiment.run(simulator, keep_results=True)
+    knob = Knob(
+        id="O2_in", label="inflow oxygen", target="O2_in", min=0.1, max=0.4, default=0.2
+    )
+    with pytest.raises(ContractError, match=r"reads \['O2_in'\] of the model"):
+        live_figures(experiment, knobs=[knob])
+
+
+def test_a_change_of_an_empty_state_is_a_change_of_every_state() -> None:
+    change = PanelChange(time=1.0, target="k", value=2.0, at={})
+    assert change.at is None
+    assert change.model_dump(mode="json") == {"time": 1.0, "target": "k", "value": 2.0}
+
+
+def test_a_zone_curve_of_another_selection_of_a_converted_readout_declares_its_unit() -> (
+    None
+):
+    """The `%` of a converted readout is no unit of another selection of its zone."""
+    template = PanelCurve(id="J_{target}", label="{readout} flux, {zone}")
+    with pytest.raises(ValueError, match=r"converted readout 'atp_loss'"):
+        PROTOCOL_MAP.model_copy(update={"curves_of_zone": (template,)}).model_validate(
+            {
+                **PROTOCOL_MAP.model_dump(),
+                "curves_of_zone": [template.model_dump()],
+            }
+        )
+
+
+def test_a_form_of_a_number_which_is_not_finite_is_refused() -> None:
+    from sbmlsim.simulator.formula import formula_tree, linear_form
+
+    for formula in ("inf", "x + inf", "x + 1e400", "2*x - nan"):
+        with pytest.raises(ValueError, match=r"not finite|not valid math"):
+            linear_form(formula, [], 0.0)
+        with pytest.raises(ValueError, match=r"not finite|not valid math"):
+            formula_tree(formula, [])
+
+
+def test_a_readout_of_two_conversions_is_no_panel(tmp_path: Path) -> None:
+    from examples.panels.lobule_model import MODEL_PATH
+    from sbmlsim.panel_sbml import read_panels, write_panels
+
+    out = tmp_path / "lobule.xml"
+    write_panels(MODEL_PATH, out, [PROTOCOL_MAP])
+    text = out.read_text(encoding="utf-8")
+    conversion = '<conversion factor="-50.0" offset="100.0" unit="mmol/l"/>'
+    out.write_text(text.replace(conversion, conversion * 2), encoding="utf-8")
+    read = read_panels(out)
+    assert PROTOCOL_MAP.id not in read.maps
+    assert "2 'conversion' children" in str(read.problems)
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [
+        0.0,
+        1.0,
+        2.0,
+        3.0,
+        4.0,
+        pytest.param(
+            5.0,
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason=(
+                    "sbmlsim-core#258: the fold of a formula change after a change "
+                    "at the time of an event reads a state which lost the event"
+                ),
+            ),
+        ),
+    ],
+)
+def test_formula_changes_at_events_of_the_model_run_as_the_service(
+    choice: float,
+) -> None:
+    """A formula change at the time of an event and right after one, through the forms.
+
+    The service folds the formula with the state of a segment which a model of
+    events stops before its end; the page evaluates the form in its one
+    request. Both answer the same curves, to the bit: a change right after an
+    event, at the time of one, at the time of the other and after the one and
+    at the other. A change at the time of an event followed by another formula
+    change is folded by the planner with a state which lost the event
+    (sbmlsim-core#258), where the page computes the formula with the state of
+    the rows both answer.
+    """
+    from tests.serve.events_toy import PROJECT as EVENTS
+
+    registry = ModelRegistry.of_projects({"events": EVENTS})
+    route = "/api/models/events/panels/events/simulate"
+    with TestClient(create_app(registry)) as client:
+        served = client.post(route, json={"values": {"protocol": choice}}).json()
+    from sbmlsim.serve.export import build_bundle
+
+    answer = build_bundle(registry, "events").content["answers"][""]["panels"]["events"]
+    run = answer["run"]
+    assert run["x"] == served["x"]
+    entry = ModelEntry(id="events", project=EVENTS, title=EVENTS.title)
+    model = PanelRunner(_registry(EVENTS)).model(entry, run["variant"])
+    curves = _engine_curves(model, run, {"protocol": choice})
+    for curve, rows in curves.items():
+        assert np.array_equal(rows, np.asarray(served["curves"][curve][0], dtype=float))

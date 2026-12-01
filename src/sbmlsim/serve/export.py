@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/1`.
+"""The static bundle of the panels of a model, `panelbundle/2`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -77,7 +77,15 @@ A curve of a linear conversion (`sbmlsim.panel.LinearConversion`) carries its
 `conversion`, `{factor, offset}`: its value is the selection times its factor,
 then times the factor of the conversion plus its offset.
 A live figure carries no curve of a run: the `x` and the `y` of its bound
-elements are empty, which a page fills from its runs.
+elements are empty, which a page fills from its runs. The runs of a live
+figure keep the selections its bindings read in the units of the model, and
+its `bindings` carry per bound element the formulas of its `x` (`null` for the
+time of the run), `y` and `yerr` (`null` for none) as `{tree, factor, unit}`:
+the tree of the formula (`sbmlsim.simulator.formula.formula_tree`), which a
+page evaluates row by row on the curves of its run, the factor into the unit
+of its axis and that unit (`sbmlsim.live.binding_formula`). The forms, the
+conversions and the formulas of the bindings make the contract
+`panelbundle/2`, which an endpoint of `panelbundle/1` refuses.
 
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
@@ -121,7 +129,7 @@ from sbmlsim.atomic import atomic_directory
 from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
-from sbmlsim.panel import Panel, live_payload, map_payload, panel_payload
+from sbmlsim.panel import LiveFigure, Panel, live_payload, map_payload, panel_payload
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -159,7 +167,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/1"
+CONTRACT: Final = "panelbundle/2"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per model key
@@ -426,6 +434,7 @@ def build_bundle(
                     key: _run(runner, entry, figure.run_panel(key), None, models, reads)
                     for key in figure.simulations
                 },
+                "bindings": _bindings(runner, entry, figure),
             }
         answers[query or ""] = {
             "app": app,
@@ -617,6 +626,56 @@ def _run(
         ],
         "uncertainty": _uncertainty(panel, path, reads),
     }
+
+
+def _bindings(
+    runner: PanelRunner, entry: ModelEntry, figure: LiveFigure
+) -> dict[str, dict[str, Any]]:
+    """Get the formulas of the bindings of a live figure, which a page evaluates.
+
+    Every formula is its tree (`sbmlsim.simulator.formula.formula_tree`) and the
+    factor from its unit in the units of the model into the unit of its axis
+    (`sbmlsim.live.binding_formula`): a page evaluates the tree on the curves of
+    its run, the selections in the units of the model, row by row, and
+    multiplies the result by the factor where it is not 1, as the service
+    does. The `x` of the time is `null`, the x of the run.
+
+    Args:
+        runner: the runner, whose warm models resolve the units.
+        entry: the model.
+        figure: the live figure.
+
+    Returns:
+        By the id of every bound element its `x`, `y` and `yerr`, each
+        `{tree, factor, unit}` (the unit it is delivered in) or `null`.
+
+    Raises:
+        ValueError: naming the figure, for a formula which no page evaluates.
+    """
+    from sbmlsim.live import binding_formula
+
+    knobs = [knob.id for knob in figure.knobs]
+    out: dict[str, dict[str, Any]] = {}
+    for binding in figure.bindings:
+        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        recipes: dict[str, Any] = {}
+        for name, formula, unit in (
+            ("x", binding.x, binding.x_unit),
+            ("y", binding.y, binding.unit),
+            ("yerr", binding.yerr, binding.unit),
+        ):
+            if formula is None or formula == "time":
+                recipes[name] = None
+                continue
+            try:
+                one = binding_formula(model, formula, knobs, unit)
+            except ValueError as err:
+                raise ValueError(
+                    f"The live figure '{figure.id}' is no bundle: {err}"
+                ) from err
+            recipes[name] = {"tree": one.tree, "factor": one.factor, "unit": one.unit}
+        out[binding.element] = recipes
+    return out
 
 
 def _forms(panel: Panel) -> list[dict[str, Any]]:

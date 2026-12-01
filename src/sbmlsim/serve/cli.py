@@ -26,7 +26,7 @@ as jobs (`sbmlsim.serve.jobs`), which are off by default: one request of them
 costs minutes of a core, so a public deployment leaves them off and a local
 one which runs the experiments of its models turns them on.
 
-`--export DIR` serves nothing: it writes the static bundle `panelbundle/1` of
+`--export DIR` serves nothing: it writes the static bundle `panelbundle/2` of
 every model into `DIR/<model id>/` (`sbmlsim.serve.export`), the answers of the
 routes and the recipes of the simulations of its panels which a page answers
 without a server, writes the directory of every bundle on stdout and exits;

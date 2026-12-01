@@ -78,6 +78,7 @@ from pathlib import Path
 from typing import Annotated, Any, Final
 
 import anyio.to_thread
+import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -123,6 +124,7 @@ from sbmlsim.serve.runner import (
     ModelBusy,
     ModelEntry,
     ModelRegistry,
+    PanelResult,
     PanelRunner,
     UnknownKnob,
     UnknownModel,
@@ -860,21 +862,9 @@ def create_app(
                     for key, one in panels.items()
                 }
                 seconds = time.perf_counter() - started
-                elements = {
-                    binding.element: LiveElementPayload(
-                        simulation=binding.simulation,
-                        x=list(results[binding.simulation].x),
-                        y=[
-                            None if not math.isfinite(value) else value
-                            for value in results[binding.simulation].curves[binding.y][
-                                0
-                            ]
-                        ],
-                        x_unit=results[binding.simulation].units[X],
-                        unit=results[binding.simulation].units[binding.y],
-                    )
-                    for binding in figure.bindings
-                }
+                elements = _live_elements(
+                    entry, figure, results, request.values, runner
+                )
                 failed = [key for key, result in results.items() if result.failed]
                 response = LiveSimulateResponse(
                     spec_hash=spec_hash,
@@ -1192,6 +1182,81 @@ def _body(body: bytes, headers: dict[str, str] | None = None) -> Response:
         The response of the body as JSON.
     """
     return Response(content=body, media_type="application/json", headers=headers)
+
+
+def _live_elements(
+    entry: ModelEntry,
+    figure: LiveFigure,
+    results: Mapping[str, PanelResult],
+    values: Mapping[str, float],
+    runner: PanelRunner,
+) -> dict[str, LiveElementPayload]:
+    """Evaluate the formulas of the bindings of a live figure on its runs.
+
+    The curves of a run are the selections the bindings read, in the units of
+    the model (`sbmlsim.panel.LiveFigure.run_panel`), and the x, the y and the
+    error of a binding are its formulas evaluated on them time by time, times
+    the factor into the unit of their axes (`sbmlsim.live.evaluate_binding`);
+    the x of the time is the output of the run in the `x_unit` of its
+    simulation.
+
+    Args:
+        entry: the model.
+        figure: the live figure.
+        results: the result of every simulation by its key.
+        values: the values of the knobs of the request.
+        runner: the runner, whose warm models resolve the units.
+
+    Returns:
+        The curve of every bound element.
+    """
+    from sbmlsim.live import binding_formula, evaluate_binding
+
+    knobs = {knob.id: float(values.get(knob.id, knob.default)) for knob in figure.knobs}
+    ids = list(knobs)
+    elements: dict[str, LiveElementPayload] = {}
+    for binding in figure.bindings:
+        result = results[binding.simulation]
+        simulation = figure.simulations[binding.simulation]
+        model = runner.model(entry, simulation.variant)
+        columns = {
+            selection: np.asarray(result.curves[selection][0], dtype=float)
+            for selection in binding.selections
+        }
+        rows = len(result.x)
+        evaluated = {
+            name: binding_formula(model, formula, ids, unit)
+            for name, formula, unit in (
+                ("x", binding.x, binding.x_unit),
+                ("y", binding.y, binding.unit),
+                ("yerr", binding.yerr, binding.unit),
+            )
+            if formula is not None and formula != "time"
+        }
+        curves = {
+            name: evaluate_binding(one, columns, knobs, rows)
+            for name, one in evaluated.items()
+        }
+        if binding.x == "time":
+            x, x_unit = list(result.x), result.units[X]
+        else:
+            x, x_unit = [float(value) for value in curves["x"]], evaluated["x"].unit
+        y, unit = curves["y"], evaluated["y"].unit
+        yerr = curves.get("yerr")
+        elements[binding.element] = LiveElementPayload(
+            simulation=binding.simulation,
+            x=x,
+            y=_finite_or_none(y),
+            x_unit=x_unit,
+            unit=unit,
+            yerr=None if yerr is None else _finite_or_none(yerr),
+        )
+    return elements
+
+
+def _finite_or_none(values: np.ndarray) -> list[float | None]:
+    """Get the values of a curve, a value which is not finite `None`."""
+    return [float(value) if math.isfinite(value) else None for value in values]
 
 
 def _live_hash(

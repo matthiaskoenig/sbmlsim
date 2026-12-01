@@ -583,6 +583,12 @@ def _conversion_payload(element: libsbml.XMLNode) -> dict[str, Any] | None:
     conversions = list(_children(element, CONVERSION_ELEMENT))
     if not conversions:
         return None
+    if len(conversions) > 1:
+        raise ValueError(
+            f"The '{element.getName()}' '{element.getAttrValue('id')}' has "
+            f"{len(conversions)} '{CONVERSION_ELEMENT}' children; it converts its "
+            f"values by one."
+        )
     return _fields_of(conversions[0], _CONVERSION_ATTRIBUTES)
 
 

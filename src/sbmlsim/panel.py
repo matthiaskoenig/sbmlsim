@@ -63,6 +63,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -668,7 +669,7 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     They are `k * interval` for `k = 1, 2, ...` while they are before the end
     of the dosing (`duration`) and before the `end` of the simulation, at most
     `MAX_DOSES`, all in the time unit of the model: the arithmetic of the
-    request of a renderer which simulates a panel itself (`panelbundle/1`),
+    request of a renderer which simulates a panel itself (`panelbundle/2`),
     so both give the same times.
 
     Args:
@@ -762,6 +763,14 @@ class PanelChange(BaseModel):
     def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         """Dump the change without the fields it does not declare."""
         return _without_unset(handler(self), _ADDED_CHANGE_FIELDS)
+
+    @field_validator("at")
+    @classmethod
+    def _no_empty_state(
+        cls, value: Mapping[str, float] | None
+    ) -> Mapping[str, float] | None:
+        """Read an empty state of the knobs as none, a change of every state."""
+        return value or None
 
     @model_validator(mode="after")
     def _check_value(self) -> Self:
@@ -1950,6 +1959,10 @@ class MapPanel(BaseModel):
 
         Raises:
             KeyError: naming the zone, for an id which is no polygon.
+            ValueError: naming the template and the readout, for a template
+                without a unit which fills in another selection than the target
+                of a converted readout, whose unit is the one of its converted
+                values.
         """
         if zone not in self.geometry.ids:
             raise KeyError(f"'{zone}' is no polygon of the map panel '{self.id}'.")
@@ -1965,6 +1978,16 @@ class MapPanel(BaseModel):
                     ZONE_ID, zone
                 )
                 inherits = template.unit is None and template.conversion is None
+                if inherits and readout.conversion is not None and curve_id != target:
+                    # the unit of a converted readout is the one of its converted
+                    # values, which another selection is not in
+                    raise ValueError(
+                        f"The curve of a zone '{template.id}' of the map panel "
+                        f"'{self.id}' fills in '{curve_id}' of the converted readout "
+                        f"'{readout.id}' without a unit of its own; the unit "
+                        f"'{readout.unit}' is the one of the converted values of the "
+                        f"readout, so a curve of another selection declares its unit."
+                    )
                 curves[curve_id] = PanelCurve(
                     id=curve_id,
                     label=label,
@@ -2086,20 +2109,42 @@ def map_from_payload(payload: Mapping[str, Any]) -> MapPanel:
     )
 
 
+#: the fields of a binding which were added after `livefigure/1` was first
+#: released and their default, which a dump leaves out, see `_without_unset`
+_ADDED_BINDING_FIELDS: Final[Mapping[str, Any]] = {"x_unit": None, "reads": []}
+
+
 class LiveBinding(BaseModel):
     """An element of a live figure which a simulation draws, see `LiveFigure`.
+
+    Its `x`, `y` and `yerr` are formulas of the math of PEtab over the
+    selections of the model in its simulation and the knobs of the figure (as
+    the numbers they carry in their declared units), evaluated on the result
+    of the run, time by time, e.g. `BILE_RATE / M_liver` or `1 - alive`; a
+    selection alone is the formula of its values. The values of a formula are
+    in the units the model gives its selections, and its result is converted
+    into the unit of its axis. The `x` is the time of the simulation, `time`,
+    or a formula of no time. The formulas are compiled where a figure is
+    served (`sbmlsim.live.binding_formula`): the service evaluates them with
+    numpy as `compile_formula` does and a page their tree
+    (`sbmlsim.simulator.formula.formula_tree`), the arithmetic to the bit and a
+    function of numpy within its math library.
 
     Attributes:
         element: the id of a `curve` element of the spec of the figure.
         simulation: the key of the simulation of the figure which draws it.
-        x: the selection of its x, `time`, delivered in the `x_unit` of its
-            simulation.
-        y: the selection of its y, e.g. `"[Cve_hctz]"`.
+        x: the formula of its x, `time` (the time of the simulation, delivered
+            in its `x_unit`) by default.
+        y: the formula of its y, e.g. `"[Cve_hctz]"` or `"1 - alive"`.
         unit: the unit its y is delivered in, the unit of the axis of the
-            element in the spec; the unit the model gives the selection
-            without.
-        yerr: the selection of its error, none without; the curves of a
-            simulation have none.
+            element in the spec; the unit of its formula in the units of the
+            model without.
+        yerr: the formula of its error, none without.
+        x_unit: the unit of an `x` which is no time, the unit of its formula
+            without; the time is delivered in the `x_unit` of its simulation.
+        reads: the selections of the model its formulas read, in their order;
+            empty for a binding whose formulas are selections alone, which
+            read themselves (`selections`).
     """
 
     model_config = _CONFIG
@@ -2110,6 +2155,28 @@ class LiveBinding(BaseModel):
     y: _Text
     unit: _Text | None = None
     yerr: _Text | None = None
+    x_unit: _Text | None = None
+    reads: tuple[_Text, ...] = ()
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Dump the binding without the fields it does not declare."""
+        return _without_unset(handler(self), _ADDED_BINDING_FIELDS)
+
+    @property
+    def selections(self) -> tuple[str, ...]:
+        """The selections of the model a run of the binding keeps.
+
+        They are its `reads`, and for a binding without them its formulas,
+        which are selections alone, but the time.
+        """
+        if self.reads:
+            return self.reads
+        return tuple(
+            one
+            for one in (self.x, self.y, self.yerr)
+            if one is not None and one != "time"
+        )
 
 
 class LiveFigure(BaseModel):
@@ -2163,9 +2230,8 @@ class LiveFigure(BaseModel):
                 naming the ids, for knobs of one id and for an element bound
                 twice; naming the element, for an element which is no curve
                 of the spec and for a binding of a simulation the figure has
-                not; naming the simulation, the selection and both units, for
-                a selection of a simulation bound in two units; and the errors
-                of the knobs and a simulation a `Panel` of them raises.
+                not; and the errors of the knobs and a simulation a `Panel` of
+                them raises.
         """
         if len(self.simulations) > MAX_LIVE_SIMULATIONS:
             raise ValueError(
@@ -2189,7 +2255,6 @@ class LiveFigure(BaseModel):
             raise ValueError(
                 f"The live figure '{self.id}' binds the elements {twice} twice."
             )
-        units: dict[tuple[str, str], str | None] = {}
         for binding in self.bindings:
             if kinds.get(binding.element) != "curve":
                 raise ValueError(
@@ -2204,15 +2269,6 @@ class LiveFigure(BaseModel):
                     f"which the figure has not; its simulations are "
                     f"{sorted(self.simulations)}."
                 )
-            key = (binding.simulation, binding.y)
-            known = units.setdefault(key, binding.unit)
-            if known != binding.unit:
-                raise ValueError(
-                    f"The live figure '{self.id}' reads '{binding.y}' of the "
-                    f"simulation '{binding.simulation}' in the units {known!r} and "
-                    f"{binding.unit!r}; a selection of a simulation is delivered in "
-                    f"one unit."
-                )
         for key in self.simulations:
             # the knobs over a simulation are those of a panel, whose checks
             # of the targets, the derived targets and the dosing apply alike
@@ -2222,8 +2278,9 @@ class LiveFigure(BaseModel):
     def run_panel(self, simulation: str, *, validate: bool = False) -> Panel:
         """Get the panel whose run is the run of a simulation of the figure.
 
-        Its curves are the selections the bindings of the simulation read, in
-        the units of their elements, its knobs are the knobs of the figure and
+        Its curves are the selections the bindings of the simulation read
+        (`LiveBinding.selections`), in the units of the model, from which the
+        formulas of the bindings are evaluated, its knobs are the knobs of the figure and
         its simulation is the simulation, so the service, its cache and the
         recipe of a bundle run a simulation of a live figure as the panel it
         is. A simulation may draw more curves than `MAX_CURVES`, which bounds
@@ -2245,10 +2302,10 @@ class LiveFigure(BaseModel):
         declared = self.simulations[simulation]
         curves: dict[str, PanelCurve] = {}
         for binding in self.bindings:
-            if binding.simulation == simulation and binding.y not in curves:
-                curves[binding.y] = PanelCurve(
-                    id=binding.y, label=binding.y, unit=binding.unit
-                )
+            if binding.simulation != simulation:
+                continue
+            for selection in binding.selections:
+                curves.setdefault(selection, PanelCurve(id=selection, label=selection))
         panel_id = f"{self.id}/{simulation}"
         if validate:
             Panel(
