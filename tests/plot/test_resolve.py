@@ -26,6 +26,7 @@ from sbmlsim.plot import (
 )
 from sbmlsim.plot.plotting import (
     BAND_ALPHA,
+    LEGEND_ENTRY_COLOR,
     CurveType,
     ShadedArea,
     Style,
@@ -1525,3 +1526,136 @@ def test_the_figure_model_keeps_its_rules_and_entries() -> None:
     assert figure.to_dict()["rules"] == [shared]
     with pytest.raises(ValueError, match="has a name"):
         LegendEntry("")
+
+
+def test_a_rule_with_a_unit_needs_an_axis_with_a_unit(
+    experiment: SimulationExperiment,
+) -> None:
+    """A rule is never drawn at an unconverted value, which would stretch its axis."""
+    with pytest.raises(ValueError, match=r"rule 'r' .* 180.0 min, but its axis x has"):
+        _plot(
+            experiment,
+            lambda p: p.add_rule(Rule(180, unit="min", sid="r")),
+            xaxis=Axis("time"),
+        )
+    # without a unit the value is one of the axis as it is drawn
+    (rule,) = _plot(experiment, lambda p: p.rule(3), xaxis=Axis("time"))["elements"]
+    assert rule["value"] == 3.0
+
+
+@pytest.mark.parametrize("orientation", ["vertical", "horizontal"])
+def test_a_rule_a_logarithmic_axis_cannot_show_is_refused(
+    experiment: SimulationExperiment, orientation: str
+) -> None:
+    def axes(scale: str) -> dict[str, Axis]:
+        return {
+            "xaxis": Axis("time", unit="hr", scale=scale),
+            "yaxis": Axis("C", unit="mg/l", scale=scale),
+        }
+
+    for value in (0.0, -1.0):
+        with pytest.raises(ValueError, match=r"its logarithmic axis .* cannot show"):
+            _plot(
+                experiment,
+                lambda p, v=value: p.rule(v, orientation=orientation),
+                **axes("log"),
+            )
+    # a positive value is drawn, and any value on a linear axis
+    (rule,) = _plot(
+        experiment, lambda p: p.rule(2, orientation=orientation), **axes("log")
+    )["elements"]
+    assert rule["value"] == 2.0
+    (rule,) = _plot(
+        experiment, lambda p: p.rule(0, orientation=orientation), **axes("linear")
+    )["elements"]
+    assert rule["value"] == 0.0
+
+
+def test_a_legend_entry_in_one_plot_keeps_the_row_legend(
+    experiment: SimulationExperiment,
+) -> None:
+    """The acceptance layout: the key of the data in one plot of a row.
+
+    The curves of the colour cycle of both plots share their entries in the
+    legend of the row, the rule of the figure is listed once and the key of
+    the data last; the key without a colour is the neutral grey, no colour of
+    the cycle, so the curves of its plot keep their colours.
+    """
+    figure = Figure(experiment=experiment, sid="keyed", num_cols=2)
+    plots = figure.create_plots(xaxis=Axis("time", unit="hr"), yaxis=Axis("C"))
+    for plot in plots:
+        plot.curve(
+            x=Data("time", task="task_doses", sel={"dose": 0}),
+            y=Data("[C]", task="task_doses", sel={"dose": 0}),
+            label="sim",
+        )
+    plain = figure_chart(experiment, figure, {"legend_scope": "row"}).spec()
+    figure.rule(3, unit="hr", label="Medium change", linestyle=":")
+    entry = plots[0].legend_entry("Data, mean ± SD", yerr=True)
+    chart = figure_chart(experiment, figure, {"legend_scope": "row"})
+    spec = chart.spec()
+    assert _legend(chart.svg()) == ["sim", "Medium change", "Data, mean ± SD"]
+
+    def curves_of(chart_spec: dict) -> list[dict]:
+        return [
+            {k: v for k, v in p["elements"][0].items() if k != "id"}
+            for p in chart_spec["plots"]
+        ]
+
+    curves = curves_of(spec)
+    # the curves, but their ids, are the ones of the figure without the
+    # rule and the key
+    assert curves == curves_of(plain)
+    assert curves[0]["legend"] == curves[1]["legend"] == "sim"
+    key = spec["plots"][0]["elements"][-1]
+    assert key["label"] == entry.name
+    assert key["style"]["color"] == LEGEND_ENTRY_COLOR
+    # the renderer draws the curves of both plots in one colour
+    root = ET.fromstring(chart.svg())
+    strokes = {
+        path.get("stroke")
+        for g in root.iter(f"{SVG}g")
+        if "sbmlsim-curve" in g.get("class", "") and g.get("data-legend") == "sim"
+        for path in g.iter(f"{SVG}path")
+    }
+    assert len(strokes) == 1
+
+
+def test_a_rule_is_drawn_between_the_areas_and_the_medians_of_bands(
+    experiment: SimulationExperiment,
+) -> None:
+    def draw(plot: Plot) -> None:
+        _dose_bands(plot)
+        plot.rule(3, label="change")
+
+    chart, _ = _chart_of(experiment, draw)
+    root = ET.fromstring(chart.svg())
+    drawn = [
+        g.get("class", "").split()[-1]
+        for g in root.iter(f"{SVG}g")
+        if "sbmlsim-element" in g.get("class", "")
+    ]
+    assert drawn == (
+        ["sbmlsim-band"] * 3
+        + ["sbmlsim-rule"]
+        + ["sbmlsim-median"] * 3
+        + ["sbmlsim-curve"]
+    )
+    assert _legend(chart.svg())[-1] == "change"
+
+
+def test_a_rule_over_the_lines_of_a_colour_bar(
+    experiment: SimulationExperiment,
+) -> None:
+    def draw(plot: Plot) -> None:
+        _doses(plot, task="task_many", label="C")
+        plot.rule(3, label="change")
+
+    chart = figure_chart(experiment, _figure(experiment, draw))
+    spec = chart.spec()["plots"][0]
+    *lines, rule = spec["elements"]
+    assert len(lines) == 12 and rule["kind"] == "rule"
+    # the lines share their entry and keep their colour bar
+    assert len({e["legend"] for e in lines}) == 1
+    assert spec["colorbar"]["label"] == "PODOSE [mg]"
+    assert _legend(chart.svg()) == ["C", "change"]

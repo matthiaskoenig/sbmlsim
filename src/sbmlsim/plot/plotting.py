@@ -1181,6 +1181,17 @@ class Band(AbstractCurve):
         }
 
 
+#: the size of the caps of error bars in points, a cap reaching it to each side
+#: of a bar (matplotlib's `capsize`): the house style of every error bar of
+#: sbmlsim, the default of `FigureSettings.errorbar_capsize` and the caps of
+#: the error bars of the fit report, as the figures of matplotlib had them up
+#: to sbmlsim 0.41
+ERROR_CAPSIZE: float = 3.0
+
+#: the colour of a `LegendEntry` without one of its own: a neutral grey, which
+#: reads on a light and a dark page and takes no colour of the colour cycle
+LEGEND_ENTRY_COLOR: str = "#4d4d4d"
+
 #: the orientations of a `Rule`
 RULE_ORIENTATIONS: tuple[str, ...] = ("vertical", "horizontal")
 
@@ -1322,8 +1333,10 @@ class LegendEntry(BasePlotObject):
     the data of every group. It is the swatch a curve of its style and its
     error bars would have, with the caps of the error bars of the figure, and
     is drawn in the legend of its plot only. `Plot.legend_entry` adds one.
-    An entry without a colour takes the next colour of the colour cycle, as
-    a curve does.
+    An entry without a colour is drawn in `LEGEND_ENTRY_COLOR`, a neutral
+    grey, and takes no colour of the colour cycle, so the curves of its plot
+    keep their colours and their legend entries, also in the legend of a row
+    whose other plots have no such entry.
     """
 
     def __init__(
@@ -1747,6 +1760,8 @@ class Plot(BasePlotObject):
 
     def add_rule(self, rule: Rule) -> Rule:
         """Add a rule to the plot, drawn after its curves, bands and areas.
+
+        A rule is part of the extent of its axis, see `Figure.add_rule`.
 
         Args:
             rule: the rule.
@@ -2265,7 +2280,7 @@ class FigureSettings:
     legend_loc: str = "best"
     legend_scope: str = "plot"
     band_alpha: float = BAND_ALPHA
-    errorbar_capsize: float = 3.0
+    errorbar_capsize: float = ERROR_CAPSIZE
 
     def __post_init__(self) -> None:
         """Check the settings which take one of some values.
@@ -2491,8 +2506,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         self.width: float | None = width
         self._settings: dict[str, Any] = {}
         self.settings = settings
-        #: the rules drawn in every plot of the figure, after its own rules
-        self.rules: list[Rule] = []
+        self._rules: list[Rule] = []
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Refuse a setting of `FigureSettings` in the body of a subclass.
@@ -2628,7 +2642,9 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         of the x axis of the plot and a horizontal one at its value of the y
         axis of the plot, each in the unit of that axis. A plot whose legend
         is shown lists its entry, so a legend of a row (`legend_scope="row"`)
-        lists it once.
+        lists it once. A rule is part of the extent of its axis, as
+        matplotlib's `axvline`: a plot whose data ends before it is stretched
+        to it.
 
         Args:
             rule: the rule.
@@ -2637,9 +2653,14 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             The rule.
         """
         if rule.sid is None:
-            rule.sid = f"{self.sid}_rule{len(self.rules)}"
-        self.rules.append(rule)
+            rule.sid = f"{self.sid}_rule{len(self._rules)}"
+        self._rules.append(rule)
         return rule
+
+    @property
+    def rules(self) -> list[Rule]:
+        """Get the rules drawn in every plot of the figure, after its own."""
+        return self._rules
 
     def rule(
         self,
@@ -2647,6 +2668,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         orientation: str = "vertical",
         unit: str | None = None,
         style: Style | None = None,
+        yaxis_position: YAxisPosition | None = None,
         **kwargs: Any,
     ) -> Rule:
         """Create a rule which is drawn in every plot of the figure.
@@ -2659,6 +2681,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             orientation: `"vertical"` or `"horizontal"`.
             unit: the unit of a number, `None` for the one of the axes.
             style: style of the line.
+            yaxis_position: the y axis of a horizontal rule.
             **kwargs: matplotlib styling arguments of a line, `label` the
                 label of its legend entry.
 
@@ -2666,7 +2689,14 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             The rule.
         """
         return self.add_rule(
-            Rule(value, orientation=orientation, unit=unit, style=style, **kwargs)
+            Rule(
+                value,
+                orientation=orientation,
+                unit=unit,
+                style=style,
+                yaxis_position=yaxis_position,
+                **kwargs,
+            )
         )
 
     def create_plots(
@@ -2810,5 +2840,5 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             "height": self.height,
             "settings": self._settings,
             "subplots": self.subplots,
-            "rules": self.rules,
+            "rules": self._rules,
         }

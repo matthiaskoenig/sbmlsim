@@ -345,6 +345,7 @@ plot.curve(
     time,
     cp,
     yerr=sd,
+    error_cap=3,
     line="none",
     marker="circle",
     color="#000000",

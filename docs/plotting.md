@@ -38,6 +38,7 @@ plasma.curve(
     data_time,
     data,
     yerr=sd,
+    error_cap=3,
     line="none",
     marker="circle",
     color="black",
@@ -65,7 +66,7 @@ chart.save("hctz.json")
 
 The chart builder is the module `sbmlsim_core.chart` of sbmlsim-core, which `sbmlsim.plot` re-exports (`sbmlsim.plot.chart`, `sbmlsim.plot.colors`), so packages below sbmlsim, such as pkpdutils, draw the same charts without it. Its reference is the page [Charts](https://matthiaskoenig.github.io/sbmlsim-core/chart/) of sbmlsim-core: every element and its options with examples (colour bars and colour maps, heat maps over edges, contours, arrows, insets, stacked bars, markers and legends), how quantities and data arrays are read and their units shown, the colour names of matplotlib and the thinning of the lines of a chart to the points which can be seen. A quantity of the registry of sbmlsim is converted by that registry, so the units sbmlsim and a model define are known on every axis.
 
-A chart shows itself in a notebook, where its SVG is the last expression of a cell. The SVG is the default format of the package, the PNG takes a `dpi` (the resolution is stored in the PNG), and the JSON is the spec of the contract `figure/1`, `chart.spec()` as a dictionary, which the renderer of sbmlsim-core, in Python or in the browser, draws again. A value which is not finite is a gap in a curve, `null` in the JSON.
+`error_cap=3` gives the error bars the caps every error bar of sbmlsim has, 3 points to each side of a bar, as the figures of an experiment and the fit report draw them (`ERROR_CAPSIZE` of `sbmlsim.plot.plotting`); the chart builder draws none by default. A chart shows itself in a notebook, where its SVG is the last expression of a cell. The SVG is the default format of the package, the PNG takes a `dpi` (the resolution is stored in the PNG), and the JSON is the spec of the contract `figure/1`, `chart.spec()` as a dictionary, which the renderer of sbmlsim-core, in Python or in the browser, draws again. A value which is not finite is a gap in a curve, `null` in the JSON.
 
 ## An experiment to plot
 
@@ -401,11 +402,13 @@ Colours are `ColorType` objects, made from matplotlib colour names or hex string
 
 ## Rules, legend entries and error bars
 
-A `Rule` is a line across a plot at a value of an axis, e.g. the time of a change: `plot.rule(3, unit="hr", label="change")` draws a vertical line at 3 h, a value which is converted to the unit of the x axis, and `orientation="horizontal"` a line at a value of a y axis, e.g. a threshold. `figure.rule(...)` draws it in every plot of a figure. A rule with a label has a legend entry of its own. Without a colour it is drawn in the colour of the text, which a page in a dark scheme draws light, and it takes no colour of the colour cycle, so the curves keep theirs. It is drawn beneath the lines and markers and over the bands.
+A `Rule` is a line across a plot at a value of an axis, e.g. the time of a change: `plot.rule(3, unit="hr", label="change")` draws a vertical line at 3 h, a value which is converted to the unit of the x axis, and `orientation="horizontal"` a line at a value of a y axis, e.g. a threshold. `figure.rule(...)` draws it in every plot of a figure. A rule with a label has a legend entry of its own. Without a colour it is drawn in the colour of the text, which a page in a dark scheme draws light, and it takes no colour of the colour cycle, so the curves keep theirs. It is drawn beneath the lines and markers and over the bands. A rule is part of the extent of its axis, as `axvline` of matplotlib, so a plot whose data ends before it is stretched to it. A rule with a unit needs an axis with a unit, and a rule on a logarithmic axis a positive value; a rule its axis cannot place is refused with an error.
 
-A `LegendEntry` is an entry of a legend which draws no data, the key of the look of data whose curves carry no labels of their own: `plot.legend_entry("Data, mean ± SD", yerr=True)` is the swatch of a curve of data with its error bar. Without a style it is a square marker with a black edge and no line, as the data of `add_data`. The rules of a plot, then the rules of its figure and then its legend entries come after its curves, so the legend lists the data first.
+A `LegendEntry` is an entry of a legend which draws no data, the key of the look of data whose curves carry no labels of their own: `plot.legend_entry("Data, mean ± SD", yerr=True)` is the swatch of a curve of data with its error bar. Without a style it is a square marker with a black edge and no line, as the data of `add_data`, and without a colour it is a neutral grey, which takes no colour of the colour cycle, so the curves keep their colours and their entries, also in the legend of a row whose other plots have no such entry. The rules of a plot, then the rules of its figure and then its legend entries come after its curves, so the legend lists the data first.
 
 Error bars have caps of 3 points to each side of a bar, the caps of the figures of matplotlib: `FigureSettings.errorbar_capsize` sets them for a figure, an experiment or a run, and `capsize=` of a curve (or of `add_data` and of a legend entry) for one curve, 0 for none.
+
+The figure has the key of the data in its left plot only and one legend of its row, `legend_scope="row"`, which lists the simulation and the rule once:
 
 ```python
 fig = Figure(experiment=experiment, sid="fig_keyed", num_cols=2)
@@ -426,11 +429,10 @@ for plot in [plasma, log]:
         marker="o",
         linestyle="",
     )
-fig.rule(3, unit="hr", label="tmax of the data", color="gray", linestyle=":")
+fig.rule(3, unit="hr", label="tmax of the data", linestyle=":")
 plasma.legend_entry("Patel 1984, mean ± SD", yerr=True, color="black", marker="o")
-log.legend = False
 
-fig_keyed = figure_chart(experiment, fig)
+fig_keyed = figure_chart(experiment, fig, settings={"legend_scope": "row"})
 ```
 
 ![Output figure](images/outputs/plotting-08.svg)

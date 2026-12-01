@@ -69,6 +69,7 @@ from sbmlsim.plot.colors import color_alpha, normalize_color
 from sbmlsim.plot.padding import line_values, without_padding
 from sbmlsim.plot.plotting import (
     BAND_ALPHA,
+    LEGEND_ENTRY_COLOR,
     AbstractCurve,
     Axis,
     AxisScale,
@@ -633,6 +634,8 @@ class _PlotBuilder:
             `FigureSettings.band_alpha`.
         capsize: the size of the caps of the error bars of a curve without
             its own, `FigureSettings.errorbar_capsize`.
+        axes: the axis of the figure model of every axis of the chart, `None`
+            for an axis the plot has not.
     """
 
     experiment: SimulationExperiment
@@ -649,6 +652,7 @@ class _PlotBuilder:
     swatches: dict[str, dict[str, Any]] = field(default_factory=dict)
     band_alpha: float = BAND_ALPHA
     capsize: float = 0.0
+    axes: dict[str, Axis | None] = field(default_factory=dict)
 
     def resolve(
         self,
@@ -695,6 +699,7 @@ class _PlotBuilder:
             right = None
         for key, axis in (("x", xaxis), ("y", yaxis), ("y2", right)):
             self.units[key] = _unit(self.experiment, axis.unit if axis else None)
+            self.axes[key] = axis
         for curve in curves:
             axis: AxisKey = "y2" if curve.yaxis_position == YAxisPosition.RIGHT else "y"
             if isinstance(curve, Curve):
@@ -1202,8 +1207,15 @@ class _PlotBuilder:
     def _rule(self, rule: Rule) -> None:
         """Add a rule at its value in the unit of its axis, at `RULE_Z`.
 
+        A rule is part of the extent of its axis, so a rule the axis cannot
+        place is refused rather than drawn at a wrong value or stretching it:
+        a value with a unit needs an axis with a unit, which its data is
+        converted to, and a logarithmic axis a positive value.
+
         Raises:
-            ValueError: for a unit of the rule which is not the one of its axis.
+            ValueError: for a rule with a unit on an axis without one, a unit
+                of the rule which is not the one of its axis, or a value which
+                is not positive on a logarithmic axis.
         """
         vertical = rule.orientation == "vertical"
         axis: AxisKey = (
@@ -1215,15 +1227,27 @@ class _PlotBuilder:
         )
         value = rule.value
         target = self.units[axis].convert
-        if rule.unit is not None and target is not None:
+        where = f"The rule '{rule.sid or rule.name}' of the plot '{self.sid}'"
+        if rule.unit is not None and target is None:
+            raise ValueError(
+                f"{where} is at {rule.value} {rule.unit}, but its axis {axis} has "
+                f"no unit, so its data is drawn in the units of its data: give "
+                f"the axis a unit, e.g. `Axis(..., unit='{rule.unit}')`, or the "
+                f"rule none."
+            )
+        if rule.unit is not None:
             try:
                 value = float(self.experiment.Q(value, rule.unit).m_as(target))
             except _UNIT_ERRORS as err:
                 raise ValueError(
-                    f"The rule '{rule.sid or rule.name}' of the plot '{self.sid}' "
-                    f"is at {rule.value} {rule.unit}, which is no value of its "
-                    f"axis {axis} in '{target}'."
+                    f"{where} is at {rule.value} {rule.unit}, which is no value "
+                    f"of its axis {axis} in '{target}'."
                 ) from err
+        scale = self.axes.get(axis)
+        if scale is not None and scale.scale == AxisScale.LOG10 and not value > 0.0:
+            raise ValueError(
+                f"{where} is at {value}, which its logarithmic axis {axis} cannot show."
+            )
         self._add(
             "rule",
             {
@@ -1237,10 +1261,18 @@ class _PlotBuilder:
         )
 
     def _legend_entry(self, entry: LegendEntry) -> None:
-        """Add a legend entry alone: a curve without points in its style."""
+        """Add a legend entry alone: a curve without points in its style.
+
+        An entry without a colour is drawn in `LEGEND_ENTRY_COLOR`: a curve
+        of the colour cycle would change the colours of the curves of the
+        cycle of its plot, which the renderer picks by their number, and so
+        their legend groups, which the plots of a row would no longer share.
+        """
         empty: list[float] = []
         xerr = empty if entry.xerr else None
         yerr = empty if entry.yerr else None
+        style = _curve_style(entry.style)
+        style.setdefault("color", LEGEND_ENTRY_COLOR)
         self._add(
             "curve",
             {
@@ -1249,7 +1281,7 @@ class _PlotBuilder:
                 "xerr": xerr,
                 "yerr": yerr,
                 "axis": "y",
-                **_curve_style(entry.style),
+                **style,
                 **self._caps(entry.capsize, xerr, yerr),
             },
             entry.name,

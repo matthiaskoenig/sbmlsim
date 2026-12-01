@@ -149,7 +149,9 @@ for dose, kind, marker, color in [
         time = Q(data.x.to_numpy(), data.x_unit.iloc[0])
         dv = Q(data.DV.to_numpy(), data.unit.iloc[0])
         sd = Q(data.DV_SD.to_numpy(), data.unit.iloc[0])
-        ax.curve(time, dv, yerr=sd, line="none", marker=marker, color=color)
+        ax.curve(
+            time, dv, yerr=sd, error_cap=3, line="none", marker=marker, color=color
+        )
 ```
 
 ![Output figure](images/outputs/fitting-04.svg)
