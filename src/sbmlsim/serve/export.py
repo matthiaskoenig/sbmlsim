@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/2`.
+"""The static bundle of the panels of a model, `panelbundle/3`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -63,6 +63,18 @@ change and the state after it, which the `x` of the run lists twice (`x` is
 `null` for the steps of the integrator, whose times the integration decides,
 and which a reader multiplies by the `x_factor` of the run, the factor from
 the time unit of the model to the unit of the x).
+A run carries the `steady_state` its simulation starts from
+(`sbmlsim.panel.PanelSimulation.steady_state`), `null` for none, else
+`{absolute_tolerance, relative_tolerance, max_time}`: the model is
+pre-initialized with the pre-initialization of the point and integrated to
+the steady state of that condition, which a reader sends as the
+`steady_state` of the request of every point (`{preinit: [], ...}`), so a
+knob of the condition equilibrates again and a condition without a steady
+state is a failed point. It carries the `x_shift`, the `time_shift` of its
+simulation in the time unit of the model, which is added to the time of the
+result: the `x` of an exact output carries it, and a reader of the steps of
+the integrator delivers `(t + x_shift) * x_factor`, the sum first and then the
+conversion, as the service shifts the time of a result and converts it.
 The changes of a formula and the changes of a state of the knobs
 (`sbmlsim.panel.PanelChange.formula`, `PanelChange.at`) are the `forms` of a
 run, `{time, target, constant, terms, at}`, which only a run of them carries:
@@ -83,9 +95,14 @@ its `bindings` carry per bound element the formulas of its `x` (`null` for the
 time of the run), `y` and `yerr` (`null` for none) as `{tree, factor, unit}`:
 the tree of the formula (`sbmlsim.simulator.formula.formula_tree`), which a
 page evaluates row by row on the curves of its run, the factor into the unit
-of its axis and that unit (`sbmlsim.live.binding_formula`). The forms, the
-conversions and the formulas of the bindings make the contract
-`panelbundle/2`, which an endpoint of `panelbundle/1` refuses.
+of its axis and that unit (`sbmlsim.live.binding_formula`). A binding of
+points (`sbmlsim.panel.LiveBinding.points`, its time `at` in the declaration)
+is evaluated on one row of the run of every point, the last row whose time
+with the shift is `at`, and its formulas are compiled against the model of
+its first point, every point of one variant. The steady states, the shifts
+and the curves of points make the contract `panelbundle/3`, which an endpoint
+of `panelbundle/2` refuses, since it would run a recipe without its steady
+state and its shift.
 
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
@@ -167,7 +184,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/2"
+CONTRACT: Final = "panelbundle/3"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per model key
@@ -595,6 +612,16 @@ def _run(
         "points": panel.simulation.points,
         "x": None if rows is None else list(x),
         "x_factor": x_factor,
+        "x_shift": float(panel.simulation.time_shift),
+        "steady_state": (
+            None
+            if (steady := panel.simulation.steady_state) is None
+            else {
+                "absolute_tolerance": float(steady.absolute_tolerance),
+                "relative_tolerance": float(steady.relative_tolerance),
+                "max_time": float(steady.max_time),
+            }
+        ),
         "units": units,
         "curves": curves,
         "preinit": [
@@ -639,7 +666,9 @@ def _bindings(
     (`sbmlsim.live.binding_formula`): a page evaluates the tree on the curves of
     its run, the selections in the units of the model, row by row, and
     multiplies the result by the factor where it is not 1, as the service
-    does. The `x` of the time is `null`, the x of the run.
+    does. The `x` of the time is `null`, the x of the run. A binding of points
+    is compiled against the model of its first point, the model of every
+    point.
 
     Args:
         runner: the runner, whose warm models resolve the units.
@@ -651,13 +680,27 @@ def _bindings(
         `{tree, factor, unit}` (the unit it is delivered in) or `null`.
 
     Raises:
-        ValueError: naming the figure, for a formula which no page evaluates.
+        ValueError: naming the figure, for a formula which no page evaluates
+            and for a binding of simulations of different variants.
     """
     from sbmlsim.live import binding_formula
 
     out: dict[str, dict[str, Any]] = {}
     for binding in figure.bindings:
-        model = runner.model(entry, figure.simulations[binding.simulations[0]].variant)
+        variants = sorted(
+            {
+                _variant_of(entry, figure.simulations[key].variant)
+                for key in binding.simulations
+            }
+        )
+        if len(variants) > 1:
+            raise ValueError(
+                f"The live figure '{figure.id}' is no bundle: the element "
+                f"'{binding.element}' is drawn by simulations of the variants "
+                f"{variants}; the formulas of a binding read the selections of "
+                f"one model."
+            )
+        model = runner.model(entry, variants[0])
         recipes: dict[str, Any] = {}
         for name, formula, unit in (
             ("x", binding.x, binding.x_unit),
@@ -676,6 +719,19 @@ def _bindings(
             recipes[name] = {"tree": one.tree, "factor": one.factor, "unit": one.unit}
         out[binding.element] = recipes
     return out
+
+
+def _variant_of(entry: ModelEntry, variant: str | None) -> str:
+    """Get the variant a simulation runs on, the default variant for none.
+
+    Args:
+        entry: the model.
+        variant: the variant a simulation names, `None` for the default.
+
+    Returns:
+        The name of the variant.
+    """
+    return variant or next(iter(entry.project.variants))
 
 
 def _forms(panel: Panel) -> list[dict[str, Any]]:

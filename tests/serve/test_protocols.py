@@ -8,7 +8,7 @@ of a protocol a reader picks: changes of a formula over the state and a knob
 simulations change the medium by formulas.
 
 The recipe of the bundle is run here as a page runs it, with the requests of
-the contract `simulation/1` of the engine core (`_engine_curves`), the forms of
+the contract `simulation/1` of the engine core (`tests.serve.recipes.engine_curves`), the forms of
 the changes of formulas evaluated by the engine from its state, so the tests
 show that the browser path answers the service to the bit.
 """
@@ -48,7 +48,7 @@ from sbmlsim.serve.app import create_app
 from sbmlsim.serve.export import BUNDLE_FILE, export_bundles
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, point_changes
 from sbmlsim.simulation import Change, Scan, Simulation
-from tests.serve.recipes import binding_values
+from tests.serve.recipes import binding_values, engine_curves
 
 #: the routes of the demo
 BASE = "/api/models/protocols"
@@ -392,7 +392,7 @@ def test_the_recipe_runs_the_forms_as_the_service(
             k: float(point.get(k, values.get(k, knob["default"])))
             for k, knob in knobs.items()
         }
-        curves = _engine_curves(model, run, state)
+        curves = engine_curves(model, run, state)
         for curve, rows in curves.items():
             assert np.array_equal(
                 rows, np.asarray(served["curves"][curve][p], dtype=float)
@@ -409,7 +409,7 @@ def test_the_recipe_of_the_live_figure_runs_its_formulas_as_the_service(
         assert run["output"] == "steps"
         assert len(run.get("forms", [])) in (0, 20, 40)
         model = _bundle_model(exported, bundle, run)
-        curves = _engine_curves(model, run, {"flow": 1.0})
+        curves = engine_curves(model, run, {"flow": 1.0})
         element = served["elements"][binding["element"]]
         recipe = figure["bindings"][binding["element"]]["y"]
         rows = len(next(iter(curves.values())))
@@ -436,112 +436,6 @@ def _bundle_model(
     runner = PanelRunner(_registry())
     entry = ModelEntry(id="protocols", project=PROJECT, title=PROJECT.title)
     return runner.model(entry, run["variant"])
-
-
-def _constant(value: Any, state: Mapping[str, float]) -> float:
-    """Compute a constant of a form at the numbers of the knobs, as a page does."""
-    if isinstance(value, (int, float)):
-        return float(value)
-    operator, *operands = value
-    if operator == "knob":
-        return float(state[operands[0]])
-    if operator == "neg":
-        return -_constant(operands[0], state)
-    a, b = (_constant(one, state) for one in operands)
-    return {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator]
-
-
-def _engine_curves(
-    model: SBMLModel, run: Mapping[str, Any], state: Mapping[str, float]
-) -> dict[str, np.ndarray]:
-    """Run a recipe at a state of its knobs with one request of the engine core.
-
-    The request is the one a page sends: the pre-initialization of the run and
-    of the knobs, the changes of the run and the forms of the state, the
-    output of the run; the rows of a time of a change of another state are the
-    one row of that time twice, and a curve is its selection times its factor,
-    then its conversion.
-    """
-    preinit = dict(run["preinit"])
-    for knob_id, spec in run["knobs"].items():
-        if spec["target"] is not None:
-            value = state[knob_id] * spec["factor"]
-            preinit[spec["target"]] = (
-                value if not spec["offset"] else value + spec["offset"]
-            )
-        if spec["parameter"] is not None:
-            preinit[spec["parameter"]] = state[knob_id]
-    timed: dict[float, dict[str, Any]] = {}
-
-    def at(time: float) -> dict[str, Any]:
-        return timed.setdefault(time, {"time": time, "values": [], "forms": []})
-
-    for time, target, value in run["changes"]:
-        at(time)["values"].append([target, value])
-    every = {time for time, _, _ in run["changes"]}
-    active: set[float] = set(every)
-    for form in run.get("forms", []):
-        every.add(form["time"])
-        if all(state[k] == v for k, v in form["at"].items()):
-            active.add(form["time"])
-            at(form["time"])["forms"].append(
-                {
-                    "target": form["target"],
-                    "constant": _constant(form["constant"], state),
-                    "terms": [[s, _constant(f, state)] for s, f in form["terms"]],
-                }
-            )
-    start = run["start"]
-    if run["output"] == "steps":
-        output: Any = "integrator_steps"
-        times = None
-    elif run["output"] == "times":
-        times = list(run["times"])
-        output = {"times": times}
-    else:
-        grid = np.linspace(start, run["end"], run["points"] + 1).tolist()
-        times = sorted({*grid, *(t for t in every if t > start)})
-        output = {"times": times}
-    selections = ["time", *sorted({c["selection"] for c in run["curves"].values()})]
-    request = {
-        "contract": "simulation/1",
-        "start": start,
-        "end": run["end"],
-        "output": output,
-        "preinit": sorted(preinit.items()),
-        "changes": [timed[t] for t in sorted(timed)],
-        "steady_state": None,
-        "selections": selections,
-        "settings": model.request_settings(),
-    }
-    out = model.instance().simulate(request)
-    values = np.asarray(out.values, dtype=float)
-    columns = list(out.columns)
-    rows = list(range(values.shape[0]))
-    if times is not None:
-        doubled = {t for t in every if t > start and t in times}
-        rows, r = [], 0
-        for time in times:
-            if time in doubled and time not in active:
-                rows += [r, r]
-                r += 1
-            elif time in doubled:
-                rows += [r, r + 1]
-                r += 2
-            else:
-                rows.append(r)
-                r += 1
-        assert r == values.shape[0]
-    curves = {}
-    for curve_id, spec in run["curves"].items():
-        column = values[rows, columns.index(spec["selection"])] * spec["factor"]
-        conversion = spec.get("conversion")
-        if conversion is not None:
-            column = column * conversion["factor"]
-            if conversion["offset"] != 0.0:
-                column = column + conversion["offset"]
-        curves[curve_id] = column
-    return curves
 
 
 def test_the_demo_knobs_are_choices_and_ranges() -> None:
@@ -650,6 +544,6 @@ def test_formula_changes_at_events_of_the_model_run_as_the_service(
     assert run["x"] == served["x"]
     entry = ModelEntry(id="events", project=EVENTS, title=EVENTS.title)
     model = PanelRunner(_registry(EVENTS)).model(entry, run["variant"])
-    curves = _engine_curves(model, run, {"protocol": choice})
+    curves = engine_curves(model, run, {"protocol": choice})
     for curve, rows in curves.items():
         assert np.array_equal(rows, np.asarray(served["curves"][curve][0], dtype=float))

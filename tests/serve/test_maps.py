@@ -49,9 +49,9 @@ from sbmlsim.plot import Axis, Figure
 from sbmlsim.project import Project
 from sbmlsim.serve.export import BUNDLE_FILE, export_bundles
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry
-from sbmlsim.simulation import Change, Scan, Simulation
+from sbmlsim.simulation import Change, Scan, Simulation, SteadyState
 from sbmlsim.simulator import Simulator
-from tests.serve.recipes import binding_values
+from tests.serve.recipes import binding_values, constant_value
 
 pytest.importorskip("fastapi")
 
@@ -483,6 +483,45 @@ def test_the_recipe_of_the_steps_in_another_time_unit_reproduces_the_service(
         _assert_close(binding_values(recipe, curves, values, len(rows)), element["y"])
 
 
+def test_the_recipe_of_a_steady_state_and_a_shift_reproduces_the_service(
+    tmp_path: Path,
+) -> None:
+    """A simulation of sbmlsim of the recipe of an equilibrated and shifted run.
+
+    The run starts from the steady state of the condition of its knob and its
+    time is shifted, which a `Simulation` of the recipe declares as a
+    presimulation and a time shift.
+    """
+    from examples.panels.equilibrium import F_RENAL
+    from examples.panels.equilibrium import PROJECT as EQUILIBRIUM
+
+    registry = ModelRegistry.of_projects({"equilibrium": EQUILIBRIUM})
+    export_bundles(registry, tmp_path)
+    content = json.loads(
+        (tmp_path / "equilibrium" / BUNDLE_FILE).read_text(encoding="utf-8")
+    )
+    figure = content["answers"][""]["figures"]["timecourse"]
+    values = {"f_renal": 0.5}
+    with TestClient(create_app(registry)) as client:
+        served = client.post(
+            "/api/models/equilibrium/figures/timecourse/simulate",
+            json={"values": values},
+        ).json()
+    for binding in figure["declaration"]["bindings"]:
+        run = figure["runs"][binding["simulation"]]
+        assert run["steady_state"] is not None
+        assert run["x_shift"] == -120.0
+        element = served["elements"][binding["element"]]
+        rows, curves = _recipe_curves(
+            tmp_path / "equilibrium", content, run, values, (F_RENAL,)
+        )
+        assert rows.tolist() == element["x"]
+        recipe = figure["bindings"][binding["element"]]["y"]
+        assert (
+            binding_values(recipe, curves, values, len(rows)).tolist() == (element["y"])
+        )
+
+
 def _assert_close(recipe: np.ndarray, served: list[float | None]) -> None:
     """Assert a curve of a recipe and of the service agree, see `RTOL`."""
     expected = np.asarray([np.nan if v is None else v for v in served], dtype=float)
@@ -501,15 +540,19 @@ def _recipe_curves(
     """Simulate a run of a bundle with its recipe alone, at a point of its knobs.
 
     A knob sets its target to `v * factor` over the `preinit` of the run, the
-    changes of the run set their targets at their times, the exported SBML
+    changes of the run and the forms of the state of the knobs set their
+    targets at their times, the exported SBML
     runs with the settings and the tolerances of its model, and a curve is its
     selection times its factor. The output is the one the recipe states: the
     grid of a run without changes interpolated, every other run its times
     exactly (the grid with the times of the changes, the `times`, the steps of
-    the integrator), a time of a change after the start two rows.
+    the integrator), a time of a change after the start two rows. A run
+    starts from the steady state of its condition where it carries one, and
+    the time of its result is shifted by its `x_shift`.
 
     Returns:
-        The times of the rows in the time unit of the model and the curves.
+        The times of the rows in the time unit of the model, with the shift,
+        and the curves.
     """
     model_of = bundle["models"][run["model"]]
     settings = model_of["settings"]
@@ -536,9 +579,22 @@ def _recipe_curves(
             preinit[recipe["target"]] = (
                 float(values.get(knob.id, knob.default)) * recipe["factor"]
             )
-    timed: dict[float, dict[str, float]] = {}
+    timed: dict[float, dict[str, float | str]] = {}
     for time, target, value in run["changes"]:
         timed.setdefault(time, {})[target] = value
+    state = {knob.id: float(values.get(knob.id, knob.default)) for knob in knobs}
+    for form in run.get("forms", []):
+        if all(state[k] == v for k, v in form["at"].items()):
+            # the form as the formula of its operations, which sbmlsim folds
+            # into the same form
+            terms = [
+                f"{constant_value(factor, state)!r} * {selection}"
+                for selection, factor in form["terms"]
+            ]
+            constant = constant_value(form["constant"], state)
+            timed.setdefault(form["time"], {})[form["target"]] = " + ".join(
+                [repr(constant), *terms]
+            )
     grid = np.linspace(run["start"], run["end"], run["points"] + 1)
     after = {time for time in timed if time > run["start"]}
     times: list[float] | None
@@ -548,15 +604,20 @@ def _recipe_curves(
     elif run["output"] == "times":
         times = list(run["times"])
     elif not timed:
-        times, interpolated = grid.tolist(), grid
+        # the result is interpolated onto the grid in its shifted time
+        shift = run["x_shift"]
+        times, interpolated = grid.tolist(), grid + shift if shift != 0.0 else grid
     else:
         times = sorted({*grid.tolist(), *after})
+    steady = run["steady_state"]
     simulation = Simulation(
         start=run["start"],
         end=run["end"],
         preinit_changes=dict(sorted(preinit.items())),
         changes=[Change(times=t, values=v) for t, v in sorted(timed.items())],
         times=times,
+        presimulation=None if steady is None else SteadyState(**steady),
+        time_shift=run["x_shift"],
     )
     result = simulator.run(
         model,
