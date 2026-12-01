@@ -575,7 +575,8 @@ def test_a_text_which_does_not_read_back_is_refused(
     from sbmlsim.fit import migration
 
     before = {f.name: f.read_bytes() for f in record.glob("*.json")}
-    monkeypatch.setattr(migration, "_spliced", lambda *args: '{"sid": "wrong"}')
-    with pytest.raises(MigrationError, match=r"fisher\.json'.*does not read back"):
-        migrate(record)
-    assert {f.name: f.read_bytes() for f in record.glob("*.json")} == before
+    for wrong in ('{"sid": "wrong"}', '{"sid": '):
+        monkeypatch.setattr(migration, "_spliced", lambda *args, text=wrong: text)
+        with pytest.raises(MigrationError, match=r"fisher\.json'.*does not read back"):
+            migrate(record)
+        assert {f.name: f.read_bytes() for f in record.glob("*.json")} == before

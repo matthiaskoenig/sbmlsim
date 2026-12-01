@@ -204,9 +204,10 @@ def migrate(
     the added ones follow them, and the values it changes are written with
     the indentation of the file, escaping the characters which are not ASCII
     when the file does, with its final newline, see `_dumped`. A rewritten
-    text which does not read back as the migrated record is refused. A record of this version is left as it is, so a migration
-    which runs twice changes nothing the second time. Every file is checked
-    before the first one is written.
+    text which does not read back as the migrated record is refused. A record
+    of this version is left as it is, so a migration which runs twice changes
+    nothing the second time. Every file is checked before the first one is
+    written.
 
     Args:
         path: a record directory, e.g. `fits/<fit id>/` of a model, the out of
@@ -248,7 +249,11 @@ def migrate(
             unchanged.append(file)
             continue
         content = _dumped(migrated, text)
-        if not _same_json(json.loads(content), migrated):
+        try:
+            reads_back = _same_json(json.loads(content), migrated)
+        except ValueError:
+            reads_back = False
+        if not reads_back:
             # a fault of `_dumped`, which must not write a record which
             # differs from the migrated one
             raise MigrationError(
