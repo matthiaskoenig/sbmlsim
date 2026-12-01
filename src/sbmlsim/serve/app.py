@@ -92,6 +92,7 @@ from sbmlsim.live import BindingFormula
 from sbmlsim.panel import (
     CONTRACT,
     LIVE_CONTRACT,
+    LiveBinding,
     LiveFigure,
     Panel,
     live_payload,
@@ -1243,7 +1244,8 @@ def _live_elements(
     error of a binding are its formulas evaluated on them time by time, times
     the factor into the unit of their axes (`sbmlsim.live.evaluate_binding`);
     the x of the time is the output of the run in the `x_unit` of its
-    simulation.
+    simulation. A binding of points is its formulas evaluated on one row of
+    the run of every point, see `_point_values`.
 
     Args:
         figure: the live figure.
@@ -1257,18 +1259,25 @@ def _live_elements(
 
     elements: dict[str, LiveElementPayload] = {}
     for binding in figure.bindings:
+        evaluated = compiled[binding.element]
         if binding.simulation is None:
-            raise ValueError(
-                f"The element '{binding.element}' of the live figure '{figure.id}' "
-                f"is a curve of points, which the service does not draw."
+            x_points, y_points = _point_values(binding, results, evaluated)
+            elements[binding.element] = LiveElementPayload(
+                simulation=None,
+                points=list(binding.points),
+                x=x_points,
+                y=y_points,
+                x_unit=evaluated["x"].unit,
+                unit=evaluated["y"].unit,
+                yerr=None,
             )
+            continue
         result = results[binding.simulation]
         columns = {
             selection: np.asarray(result.curves[selection][0], dtype=float)
             for selection in binding.selections
         }
         rows = len(result.x)
-        evaluated = compiled[binding.element]
         curves = {
             name: evaluate_binding(one, columns, {}, rows)
             for name, one in evaluated.items()
@@ -1280,6 +1289,7 @@ def _live_elements(
         yerr = curves.get("yerr")
         elements[binding.element] = LiveElementPayload(
             simulation=binding.simulation,
+            points=None,
             x=x,
             y=_finite_or_none(curves["y"]),
             x_unit=x_unit,
@@ -1287,6 +1297,55 @@ def _live_elements(
             yerr=None if yerr is None else _finite_or_none(yerr),
         )
     return elements
+
+
+def _point_values(
+    binding: LiveBinding,
+    results: Mapping[str, PanelResult],
+    evaluated: Mapping[str, BindingFormula],
+) -> tuple[list[float | None], list[float | None]]:
+    """Evaluate a binding of points on the row of its time of the run of every point.
+
+    The row of a point is the last row of its run whose time is the `at` of
+    the binding (`sbmlsim.panel.LiveBinding`): a simulation of a point
+    delivers its time in the time unit of the model, with its shift, so the
+    row is found by the equality of the doubles, and of the two rows of a
+    change it is the state after it, as the reduction `at(x, t)` of an
+    observable reads it. The x and the y of the point are the formulas of the
+    binding evaluated on that row alone.
+
+    Args:
+        binding: the binding of points.
+        results: the result of every simulation by its key.
+        evaluated: the compiled `x` and `y` of the binding, see
+            `binding_formulas`.
+
+    Returns:
+        The x and the y of every point, in the order of the points; `None` for
+        a point whose run failed or has no row of the time, and for a value
+        which is not finite.
+    """
+    from sbmlsim.live import evaluate_binding
+
+    xs: list[float | None] = []
+    ys: list[float | None] = []
+    for key in binding.points:
+        result = results[key]
+        rows = [k for k, time in enumerate(result.x) if time == binding.at]
+        if result.failed or not rows:
+            xs.append(None)
+            ys.append(None)
+            continue
+        row = rows[-1]
+        columns = {
+            selection: np.asarray([result.curves[selection][0][row]], dtype=float)
+            for selection in binding.selections
+        }
+        for values, name in ((xs, "x"), (ys, "y")):
+            values.extend(
+                _finite_or_none(evaluate_binding(evaluated[name], columns, {}, 1))
+            )
+    return xs, ys
 
 
 def _finite_or_none(values: np.ndarray) -> list[float | None]:

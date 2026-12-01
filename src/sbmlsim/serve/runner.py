@@ -145,7 +145,7 @@ from sbmlsim.panel import (
 from sbmlsim.project import Project, load_project
 from sbmlsim.result.scan import STATUS, TIME
 from sbmlsim.serve.cache import BoundedCache
-from sbmlsim.simulation import Change, Dimension, Scan, Simulation
+from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
 from sbmlsim.simulator.formula import CompiledFormula, compile_formula
 from sbmlsim.units import Quantity, UnitsInformation
 from sbmlsim.units import ureg as package_ureg
@@ -240,6 +240,11 @@ MAX_RUN_BYTES: Final = 64 * 2**20
 #: other models and routes as long as fewer than 40 / `MAX_WAITING`, five,
 #: models are saturated at once
 MAX_WAITING: Final = 8
+
+#: the id of the dimension of the grid of a run, which is no SId and so no
+#: target, selection or observable of a model: a knob of the id of its target,
+#: e.g. `f_renal`, names no dimension, whose id a scan refuses as a target
+_GRID_DIMENSION: Final = "panel-grid"
 
 #: the samples of the uncertainties of the models which are kept, one per
 #: model, number of draws and seed; a sample is drawn by reading the SBML and
@@ -2260,9 +2265,9 @@ def _run(
         selections: the selections the result keeps.
 
     Returns:
-        The result, on the grid of `points + 1` times from the `start` to the
-        `end` of the simulation of the panel; a point which did not integrate is `NaN`
-        and flagged.
+        The result, on its output times (`_run_times`) in the time of the
+        result, shifted by the `time_shift` of the panel; a point which did
+        not integrate is `NaN` and flagged.
     """
     return warm.simulator.run(
         warm.model,
@@ -2311,7 +2316,8 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
 
     It is the warm model, which a stored run is read on under its lock, the
     sha256 of its SBML, the engine, the settings of the simulator of the
-    project, the times and the resolved scan: the values of the
+    project, the times, the steady state and the time shift and the resolved
+    scan: the values of the
     pre-initialization and of the dimension of the grid by their target, in
     the canonical order of the targets in which `_scan` gives them to the
     simulator, whatever order the panel declares its knobs in, and the draws
@@ -2356,6 +2362,16 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
             ],
             "output": panel.simulation.output,
             "times": [_exact(time) for time in panel.simulation.times],
+            "steady_state": (
+                None
+                if (steady := panel.simulation.steady_state) is None
+                else {
+                    "absolute_tolerance": _exact(steady.absolute_tolerance),
+                    "relative_tolerance": _exact(steady.relative_tolerance),
+                    "max_time": _exact(steady.max_time),
+                }
+            ),
+            "time_shift": _exact(panel.simulation.time_shift),
             "preinit": [[t, _exact(v)] for t, v in resolved.preinit.items()],
             "grid": [[t, _exact(v)] for t, v in resolved.grid.items()],
             "sample": [[t, _exact(v)] for t, v in sorted(resolved.sample.items())],
@@ -2422,6 +2438,11 @@ def _scan(
     parameters of the model it was drawn for, over the pre-initialization of
     its point and over a value of the grid which sets one of them, since a
     draw is of the fit of that parameter and not of a knob of the panel.
+
+    Every simulation starts from the steady state of the panel
+    (`sbmlsim.panel.PanelSimulation.steady_state`), a `SteadyState` of the
+    condition of its point, so a knob of the condition equilibrates again,
+    and shifts the time of its result by the `time_shift` of the panel.
 
     Args:
         model: the model, which resolves the units of the knobs.
@@ -2505,15 +2526,16 @@ def _scan(
     preinit = dict(sorted(preinit.items()))
     changed = dict(sorted(changed.items()))
     dimensions = (
-        [Dimension("__".join(axis.id for axis in axes), values=changed)]
-        if gridded and changed
-        else []
+        [Dimension(_GRID_DIMENSION, values=changed)] if gridded and changed else []
     )
     drawn = dict(sample or {})
     draws = [Dimension(UNCERTAINTY_DIMENSION, values=drawn)] if drawn else []
     # the output times are integrated to, so a curve is the solution at its
     # times and not the line between the steps of the integrator around them
     times = _run_times(panel)[0]
+    # the steady state every point starts from, of the condition of its point
+    steady = panel.simulation.steady_state
+    presimulation = None if steady is None else SteadyState(**steady.model_dump())
     doses = _doses(model, panel, numbers, points, size)
     if gridded and (not changed or len(set(doses)) > 1 or len(set(changes)) > 1):
         # the doses or the changes differ by the point: a simulation per point,
@@ -2531,13 +2553,13 @@ def _scan(
                     *(_dose_changes(doses[i]) if doses else []),
                     *_panel_changes(changes[i]),
                 ],
+                presimulation=presimulation,
                 times=times,
+                time_shift=panel.simulation.time_shift,
             )
             for i in range(size)
         }
-        dimension = Dimension(
-            "__".join(axis.id for axis in axes), simulations=simulations
-        )
+        dimension = Dimension(_GRID_DIMENSION, simulations=simulations)
         simulation = next(iter(simulations.values()))
         return _Resolved(
             scan=Scan(simulation, [dimension, *draws]),
@@ -2556,7 +2578,9 @@ def _scan(
             *(_dose_changes(doses[0]) if doses else []),
             *_panel_changes(changes[0]),
         ],
+        presimulation=presimulation,
         times=times,
+        time_shift=panel.simulation.time_shift,
     )
     return _Resolved(
         scan=Scan(simulation, [*dimensions, *draws]),
@@ -2827,9 +2851,10 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
     is therefore one unit: curves of different units share no axis a number
     could be a limit of. The `x_max` is a number in the unit the x is
     delivered in (`_x_unit`) and lies within the simulation, whose `end` is in
-    the time unit of the model. Both are checked where the units of a panel
-    are resolved, for a run of the panel and for its study data alike, see
-    `_panel_units`.
+    the time unit of the model and whose time the x delivers shifted by its
+    `time_shift`, so the axis ends at `end + time_shift`. Both are checked
+    where the units of a panel are resolved, for a run of the panel and for
+    its study data alike, see `_panel_units`.
 
     Args:
         model: the model of the panel, whose unit ids the units may name.
@@ -2859,7 +2884,7 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
             )
     if panel.x_max is not None:
         x_unit = _x_unit(model, panel)
-        end = panel.simulation.end
+        end = panel.simulation.end + panel.simulation.time_shift
         if x_unit.unit is not None:
             end = float(
                 model.Q(end, time_unit(model) or "dimensionless").to(x_unit.unit).m
@@ -2868,7 +2893,8 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
             unit = f" '{x_unit.text}'" if x_unit.text else " no unit"
             raise ValueError(
                 f"The x_max={panel.x_max} of the panel '{panel.id}' lies beyond the "
-                f"end of its simulation, which is {end} in{unit}, the unit of its x."
+                f"end of its simulation, which is {end} in{unit}, the unit of its "
+                f"x, with the shift of its time."
             )
 
 
@@ -3695,6 +3721,11 @@ def _run_times(panel: Panel) -> tuple[list[float] | None, np.ndarray | None]:
     change after the start is two rows, the state before the change and the
     state after it (`output_rows`).
 
+    The output times are in the time of the simulation and the grid is in the
+    time of its result, shifted by the `time_shift` of the panel as the
+    executor shifts the time of a result (`_shifted`), so the grid is the
+    native times of the run.
+
     Args:
         panel: the panel.
 
@@ -3710,7 +3741,7 @@ def _run_times(panel: Panel) -> tuple[list[float] | None, np.ndarray | None]:
         return [float(time) for time in simulation.times], None
     grid = output_times(panel)
     if not simulation.changes:
-        return grid.tolist(), grid
+        return grid.tolist(), _shifted(panel, grid)
     changes = {c.time for c in simulation.changes if c.time > simulation.start}
     return sorted({*(float(time) for time in grid), *changes}), None
 
@@ -3721,7 +3752,8 @@ def output_rows(panel: Panel) -> np.ndarray | None:
     They are the output times of its simulation (`_run_times`), a time of a
     change after the start of an exact output twice, the rows of the state
     before and after the change, which is what a reader of a recipe of a
-    bundle outputs (`sbmlsim.serve.export`).
+    bundle outputs (`sbmlsim.serve.export`), in the time of the result: with
+    the `time_shift` of the simulation added (`_shifted`).
 
     Args:
         panel: the panel.
@@ -3738,7 +3770,27 @@ def output_rows(panel: Panel) -> np.ndarray | None:
     simulation = panel.simulation
     changes = {c.time for c in simulation.changes if c.time > simulation.start}
     rows = [row for time in times for row in ([time] * (2 if time in changes else 1))]
-    return np.asarray(rows, dtype=float)
+    return _shifted(panel, np.asarray(rows, dtype=float))
+
+
+def _shifted(panel: Panel, times: np.ndarray) -> np.ndarray:
+    """Get times of a simulation of a panel in the time of its result.
+
+    The `time_shift` of the simulation is added to them as the executor of
+    the engine core adds it to the time of a result
+    (`sbmlsim.simulator.executor_core`), one addition of doubles and none for
+    no shift, so the times are the native times of a run by their bits.
+
+    Args:
+        panel: the panel.
+        times: times in the time of its simulation, in the time unit of the
+            model.
+
+    Returns:
+        The times with the shift.
+    """
+    shift = panel.simulation.time_shift
+    return times + shift if shift != 0.0 else times
 
 
 def delivered_times(
@@ -3962,8 +4014,11 @@ def _result(
     units: dict[str, str | None] = {X: x_unit}
     index = _row_index(panel, result)
     delivered, _ = panel_curve_units(model, panel)
+    # a row per point of the grid; a point which did not integrate before its
+    # first step, e.g. towards a steady state, has no time and no values
+    rows = math.prod(len(axis.values) for axis in axes)
     for curve in panel.curves:
-        values = _curve_values(model, curve, result, index).reshape(-1, len(x))
+        values = _curve_values(model, curve, result, index).reshape(rows, len(x))
         curves[curve.id] = values.tolist()
         units[curve.id] = delivered[curve.id].text or None
     status = result.ds.get(STATUS)
