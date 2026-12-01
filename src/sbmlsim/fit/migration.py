@@ -16,8 +16,12 @@ is recognized by its fields and rewritten in place when it changes:
 - the result of a fit and the file of every run (`optimization_result.json`,
   `<opid>_run_<k>.json`): the settings (see below), `optimizer_of` (`python`
   for a record without, which ran the optimizer of SciPy in python), `units`
-  (the units of the parameters for a record without) and the provenance (the
-  fields of `FitProvenance` with their defaults, e.g. no `fixed_values`);
+  (the units of the parameters for a record without), the provenance (the
+  fields of `FitProvenance` with their defaults, e.g. no `fixed_values`), and
+  without the names of the engines which left, `engine` of the optimizer
+  arguments of a run (the engine core, `core` or `sbmlsim-core`, which
+  `optimizer_of` states) and the arguments `engine`, `engine_fit`,
+  `engine_profiles` and `jit_optimization` of the provenance;
 - the settings of a fit, `FitSettings.to_dict`: `count_weighting` (`smallest`,
   the rule of sbmlsim 0.59 and earlier, for settings without; a caller who
   knows the fit weighted otherwise gives `count_weighting`), `objective`
@@ -45,7 +49,10 @@ the field, before anything is written: settings without `residual`,
 `loss_function`, `weighting_points` or `parameter_scale` (which the readers
 of 0.61 read differently, `LOG10` for the problem and `LINEAR` for the record
 of an adopted fit), a record which names a count weighting other than the one
-the caller gives, a `scan_timeout` of a limit, and a file which is no JSON.
+the caller gives, a `scan_timeout` of a limit, a run or a provenance of
+another engine than the engine core (`roadrunner`, `copasi`, `amici`, which
+fitted nothing a record of this version describes) or of the optimizer of
+python asked by `engine_fit: false`, and a file which is no JSON.
 """
 
 from __future__ import annotations
@@ -129,6 +136,19 @@ _PROVENANCE_DEFAULTS: Mapping[str, Any] = {
     "start_values": {},
     "fixed_values": {},
     "sources": None,
+}
+
+#: the names of the engine core of the records of a run of sbmlsim 0.58 to
+#: 0.62 (`engine` of its optimizer arguments) and of a provenance (`engine`)
+_CORE_NAMES: frozenset[str] = frozenset({"core", "sbmlsim-core"})
+
+#: the arguments of a provenance which name a switch of the engines that left
+#: sbmlsim, by the values the migration drops; another value is refused
+_REMOVED_ARGUMENTS: Mapping[str, frozenset[object] | None] = {
+    "engine": frozenset({None, *_CORE_NAMES}),
+    "engine_fit": frozenset({None, True}),
+    "engine_profiles": frozenset({None, True}),
+    "jit_optimization": None,
 }
 
 #: the fields of a Fisher information which an older record may lack, with the
@@ -306,8 +326,11 @@ def _result(data: dict[str, Any], weighting: CountWeightingType | None) -> dict:
         out["units"] = {p["pid"]: p.get("unit") for p in out["parameters"]}
     if "settings" not in out:
         out["settings"] = None
+    out["fits"] = [_run(fit) for fit in out["fits"]]
     if out.get("provenance") is not None:
-        out["provenance"] = _with_defaults(out["provenance"], _PROVENANCE_DEFAULTS)
+        provenance = _with_defaults(out["provenance"], _PROVENANCE_DEFAULTS)
+        provenance["arguments"] = _arguments(provenance["arguments"])
+        out["provenance"] = provenance
     else:
         out["provenance"] = None
     if "optimizer_of" not in out:
@@ -318,6 +341,48 @@ def _result(data: dict[str, Any], weighting: CountWeightingType | None) -> dict:
     order = ["sid", "opid", "parameters", "fits", "trajectories", "units"]
     order += ["settings", "provenance", "prior_correlation", "optimizer_of"]
     return _ordered(out, order)
+
+
+def _run(fit: Any) -> Any:
+    """Get a run of a fit without the engine of its optimizer arguments.
+
+    Raises:
+        MigrationError: for a run of another engine than the engine core.
+    """
+    if not isinstance(fit, dict):
+        return fit
+    kwargs = fit.get("optimizer_kwargs")
+    if not isinstance(kwargs, dict) or "engine" not in kwargs:
+        return fit
+    engine = kwargs["engine"]
+    if engine not in _CORE_NAMES:
+        raise MigrationError(
+            f"a run of the fit ran on the engine '{engine}', not on the engine core."
+        )
+    return {
+        **fit,
+        "optimizer_kwargs": {k: v for k, v in kwargs.items() if k != "engine"},
+    }
+
+
+def _arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """Get the arguments of a provenance without the switches of removed engines.
+
+    Raises:
+        MigrationError: for an argument which names another engine or the
+            optimizer of python.
+    """
+    out = dict(arguments)
+    for name, dropped in _REMOVED_ARGUMENTS.items():
+        if name not in out:
+            continue
+        value = out.pop(name)
+        if dropped is not None and value not in dropped:
+            raise MigrationError(
+                f"the provenance names the argument {name}={value!r}, which no fit "
+                f"of the engine core ran with."
+            )
+    return out
 
 
 def _identifiability(

@@ -7,8 +7,10 @@ it once, keeping its numbers, and the readers read the copy.
 
 import dataclasses
 import json
+import re
 import shutil
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -177,3 +179,79 @@ def test_the_command_migrates_and_refuses(
     assert "rewrote" in out and "3 rewritten" in out
     assert main(["migrate", str(record), "--count-weighting", "smallest"]) == 4
     assert "name the count weighting 'row'" in capsys.readouterr().err
+
+
+#: the record of a fit of the engine core whose runs name their engine, see the README
+ENGINE_RECORD = STORED.parent / "PK_20261125_173251__e3e47"
+
+
+@pytest.fixture
+def engine_record(tmp_path: Path) -> Path:
+    """Get a copy of the stored record of a fit of the engine core."""
+    copied = tmp_path / ENGINE_RECORD.name
+    shutil.copytree(ENGINE_RECORD, copied)
+    return copied
+
+
+def test_the_engine_of_a_record_is_dropped(engine_record: Path) -> None:
+    """The record has no field naming an engine after the migration, the rest is kept."""
+    before = _read(engine_record / "optimization_result.json")
+    assert {fit["optimizer_kwargs"]["engine"] for fit in before["fits"]} == {"core"}
+    assert "engine_fit" in before["provenance"]["arguments"]
+    assert "scan_timeout" in _read(engine_record / "identifiability.json")["settings"]
+
+    migrate(engine_record)
+
+    result = _read(engine_record / "optimization_result.json")
+    for old, new in zip(before["fits"], result["fits"], strict=True):
+        assert "engine" not in new["optimizer_kwargs"]
+        kept = {k: v for k, v in old["optimizer_kwargs"].items() if k != "engine"}
+        assert new["optimizer_kwargs"] == kept
+        assert new["x"] == old["x"]
+    arguments = result["provenance"]["arguments"]
+    assert not {"engine", "engine_fit", "engine_profiles", "jit_optimization"} & set(
+        arguments
+    )
+    assert result["settings"]["count_weighting"] == "smallest"
+    assert result["optimizer_of"] == "engine"
+    assert (
+        "scan_timeout" not in _read(engine_record / "identifiability.json")["settings"]
+    )
+    assert OptimizationResult.from_json(engine_record / "optimization_result.json")
+    assert AdoptedRecord.load(engine_record).parameters
+    assert migrate(engine_record).changed == ()
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ({"fits": "roadrunner"}, "engine 'roadrunner', not on the engine core"),
+        ({"engine": "copasi"}, "engine='copasi'"),
+        ({"engine_fit": False}, "engine_fit=False"),
+    ],
+)
+def test_a_record_of_another_engine_is_refused(
+    engine_record: Path, change: dict[str, Any], refusal: str
+) -> None:
+    """An engine other than the engine core never fitted a record of this version."""
+    path = engine_record / "optimization_result.json"
+    data = _read(path)
+    for name, value in change.items():
+        if name == "fits":
+            data["fits"][0]["optimizer_kwargs"]["engine"] = value
+        else:
+            data["provenance"]["arguments"][name] = value
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    with pytest.raises(MigrationError, match=re.escape(refusal)):
+        migrate(engine_record)
+    assert path.read_text(encoding="utf-8") == text
+
+
+def test_the_level_of_roadrunner_of_a_provenance_is_dropped(record: Path) -> None:
+    path = record / "optimization_result.json"
+    data = _read(path)
+    data["provenance"]["arguments"]["jit_optimization"] = "O2"
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    migrate(record)
+    assert "jit_optimization" not in _read(path)["provenance"]["arguments"]

@@ -139,7 +139,7 @@ def test_a_fit_of_many_starts_is_a_run_per_start(
     starts = problem.start_values(3, seed=1234)
     for fit, start in zip(result.fits, starts, strict=True):
         np.testing.assert_allclose(fit.x0, np.asarray(start, dtype=float), rtol=1e-12)
-        assert fit.optimizer_kwargs["engine"] == "sbmlsim-core"
+        assert "engine" not in fit.optimizer_kwargs
         assert fit.optimizer_kwargs["max_nfev"] == 4
         assert fit.algorithm == "LEAST_SQUARE"
         assert fit.success == (fit.status in import_core().FIT_CONVERGED)

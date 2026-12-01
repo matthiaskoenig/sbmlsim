@@ -304,9 +304,7 @@ class OptimizationResult(ObjectJSONEncoder):
         #: priors
         self.prior_correlation: Covariance | None = prior_correlation
 
-        #: where the optimizer of the fit ran, see `RUN_IN_THE_ENGINE`; the
-        #: runs of the engine also carry `engine` among their optimizer
-        #: arguments, which the engine reports per run
+        #: where the optimizer of the fit ran, see `RUN_IN_THE_ENGINE`
         self.optimizer_of: str | None = optimizer_of
 
         self.fits: list[OptimizeResult] = []

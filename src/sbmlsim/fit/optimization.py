@@ -2881,11 +2881,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             duration=float(run["seconds"]),
             nfev=int(run["evaluations"]),
             algorithm=algorithm.name,
-            optimizer_kwargs={
-                **recorded,
-                "engine": "sbmlsim-core",
-                "jacobian": str(run["jacobian"]),
-            },
+            optimizer_kwargs={**recorded, "jacobian": str(run["jacobian"])},
         )
         if run.get("polish_status") is not None:
             fit.polish_status = str(run["polish_status"])

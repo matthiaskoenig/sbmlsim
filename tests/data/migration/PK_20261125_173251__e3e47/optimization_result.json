@@ -1,0 +1,2072 @@
+{
+  "sid": "PK_20261125_173251__e3e47",
+  "opid": "PK_20261125_173251__e3e47",
+  "parameters": [
+    {
+      "pid": "ftissue_hctz",
+      "start_value": 0.15064145712398289,
+      "lower_bound": 0.0024,
+      "upper_bound": 24,
+      "unit": "l/min",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "MU__kps_hctz",
+      "start_value": 0.0007665324432167749,
+      "lower_bound": 3.362249e-06,
+      "upper_bound": 0.336224867,
+      "unit": "1/min",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "Kp_hctz",
+      "start_value": 2.364260595086214,
+      "lower_bound": 0.25,
+      "upper_bound": 10.0,
+      "unit": "dimensionless",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "KI__HCTZUP_k",
+      "start_value": 0.6846452231454097,
+      "lower_bound": 0.0211459,
+      "upper_bound": 2.11459,
+      "unit": "1/min",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "Ka_dis_hctz",
+      "start_value": 1.301410953539714,
+      "lower_bound": 0.0001,
+      "upper_bound": 10,
+      "unit": "1/hr",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    },
+    {
+      "pid": "ka_hctz",
+      "start_value": 0.30429987791310353,
+      "lower_bound": 0.006,
+      "upper_bound": 600,
+      "unit": "1/hr",
+      "target": null,
+      "scale": null,
+      "prior": null,
+      "description": null
+    }
+  ],
+  "fits": [
+    {
+      "x": [
+        0.6465058854577856,
+        0.0008136727359984671,
+        1.1518576649511862,
+        0.3502089287270993,
+        1.5231832479100051,
+        0.3001789756146376
+      ],
+      "x0": [
+        21.681987208553604,
+        7.186434631008086e-05,
+        0.32066803896101703,
+        0.4558346471968157,
+        0.016876445369713937,
+        0.7927607984508516
+      ],
+      "cost": 56.85622809329589,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.336225814,
+      "nfev": 21,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6464716378436395,
+        0.0008153619156477043,
+        1.1516115754395186,
+        0.35020718297906644,
+        1.522777383708918,
+        0.3002043488242853
+      ],
+      "x0": [
+        0.019349306690543633,
+        4.542571569176973e-06,
+        1.2304225607584496,
+        0.03690298440427316,
+        0.01273381787843481,
+        0.6012016694891723
+      ],
+      "cost": 56.85621956389523,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.271421352,
+      "nfev": 25,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.5339874583310861,
+        0.0018894284727717472,
+        9.99999844319565,
+        0.37893071382749427,
+        0.24327734086528285,
+        590.4171928197857
+      ],
+      "x0": [
+        0.13012329524962882,
+        0.0002857555405695233,
+        0.820504823720609,
+        0.08668361194416871,
+        0.04701582641443356,
+        115.015683337207
+      ],
+      "cost": 235.89456208258267,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 7.144681649,
+      "nfev": 32,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6466209232933009,
+        0.0008224357674718274,
+        1.1499108059680292,
+        0.3501677982845279,
+        1.5237887763735896,
+        0.30013972688943724
+      ],
+      "x0": [
+        3.407279028054566,
+        0.04941717408635525,
+        8.677233563453091,
+        0.557755360842835,
+        0.09579490455782046,
+        0.00699656188991204
+      ],
+      "cost": 56.85623845975554,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.350920419,
+      "nfev": 14,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6463595829501694,
+        0.0008183114243997195,
+        1.150825181860872,
+        0.3501636279429585,
+        1.5233639107444241,
+        0.30015317047517154
+      ],
+      "x0": [
+        0.6223843697738053,
+        0.0011683889770657742,
+        0.7470370870418713,
+        0.1180875302238866,
+        0.0011762605430086018,
+        0.31824506176521794
+      ],
+      "cost": 56.856221451132406,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.466854531,
+      "nfev": 16,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.02927164382281338,
+        0.021767406364914452,
+        1.377763903430327,
+        0.36224275432911407,
+        1.5211802525828138,
+        0.30485063948291796
+      ],
+      "x0": [
+        0.031102156904286422,
+        0.12506362800311246,
+        2.6072543399389083,
+        0.17604523009302195,
+        0.24876993056075444,
+        14.289805627146555
+      ],
+      "cost": 56.58695778750727,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 2.949357739,
+      "nfev": 11,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        17.431468936199636,
+        0.0023971003431088964,
+        6.233055024608948,
+        0.03962791409566235,
+        0.9425245711058655,
+        209.72868139690624
+      ],
+      "x0": [
+        4.248718237176317,
+        1.5250308569748388e-05,
+        0.4665701312378349,
+        0.37468703084422494,
+        1.7581449031665408,
+        425.35007420566546
+      ],
+      "cost": 177.44147782592944,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 9.157640378,
+      "nfev": 39,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6468513448700891,
+        0.0008209661371265942,
+        1.1503054183677648,
+        0.3501720271203808,
+        1.5243717318404524,
+        0.3001268961388759
+      ],
+      "x0": [
+        19.476892919485344,
+        0.0013658088508579048,
+        0.26600602927467226,
+        0.14213178537964832,
+        0.02413702239404087,
+        8.690082785187599
+      ],
+      "cost": 56.856225396064474,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.32768434,
+      "nfev": 21,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6462692767319279,
+        0.00081767936150915,
+        1.1511120953499363,
+        0.3501501899920327,
+        1.5238180381339856,
+        0.3001346367773674
+      ],
+      "x0": [
+        4.892720697371265,
+        0.0001606182198855479,
+        3.166681285645386,
+        0.5324606993780483,
+        0.0004234371954909745,
+        1.0255452654184354
+      ],
+      "cost": 56.85622153106443,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.306761991,
+      "nfev": 18,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029602480919544993,
+        0.0217875300952978,
+        1.3747055720858428,
+        0.3623076355298603,
+        1.5225687587022028,
+        0.3048062706826436
+      ],
+      "x0": [
+        0.0035691541862988424,
+        0.07913331862372795,
+        7.624621834079125,
+        0.02905155192606269,
+        6.624834654822862,
+        0.03895007795420641
+      ],
+      "cost": 56.58681353737765,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.401276831,
+      "nfev": 19,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6454615420090092,
+        0.00081750348098798,
+        1.1506996331506614,
+        0.35016084883221,
+        1.5219749765625958,
+        0.3001654159354165
+      ],
+      "x0": [
+        1.6986754821007688,
+        0.004244620957742007,
+        2.1801217823329107,
+        0.07041424366967194,
+        9.861452651864369,
+        0.1501875850335234
+      ],
+      "cost": 56.85622429802496,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 2.909596084,
+      "nfev": 13,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.11194646596014472,
+        0.334421585427689,
+        5.1001142223797284,
+        0.36754551061391805,
+        0.6077208531539734,
+        599.9633742188425
+      ],
+      "x0": [
+        0.0034947431416291344,
+        0.008798471342155369,
+        0.6357318844010019,
+        1.9331901320569622,
+        0.011189401449378541,
+        224.40384732670796
+      ],
+      "cost": 205.4589210132788,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 8.163528187,
+      "nfev": 40,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6451993667687554,
+        0.0008155396542589354,
+        1.1511223878546673,
+        0.35019083373181115,
+        1.519334189676945,
+        0.30029261531718476
+      ],
+      "x0": [
+        0.6894479279494997,
+        0.08064947617530584,
+        1.824042727086669,
+        1.4136796519482566,
+        0.35700246856109275,
+        11.402728307350213
+      ],
+      "cost": 56.85620570748839,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.7047265940000003,
+      "nfev": 17,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029804786792474662,
+        0.02181093286811003,
+        1.373343832525807,
+        0.36231460757080003,
+        1.5242758843074193,
+        0.304766724102951
+      ],
+      "x0": [
+        0.011912488490966128,
+        0.0005115142971705304,
+        1.1200558651318544,
+        0.27802424753885707,
+        4.985339843281304,
+        2.0795023252452522
+      ],
+      "cost": 56.58682957617339,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.329191646,
+      "nfev": 11,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.11223276991741665,
+        0.33407895276180233,
+        5.08876923854708,
+        0.36725222797669377,
+        0.6059499141012872,
+        399.09641938259597
+      ],
+      "x0": [
+        0.07373625853614096,
+        0.03155525143187911,
+        0.29646000152713303,
+        0.19639684389114337,
+        0.07418157543894084,
+        57.850371599625156
+      ],
+      "cost": 205.61751649347195,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 8.621975836,
+      "nfev": 45,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        17.075831598219768,
+        0.002393096111762188,
+        6.229013855402253,
+        0.04869776008457838,
+        0.9345538115102386,
+        475.6695113997669
+      ],
+      "x0": [
+        0.26069801678005705,
+        4.192771865501571e-05,
+        9.729323874106719,
+        0.10539706074335498,
+        0.03353488556297381,
+        91.8623113716607
+      ],
+      "cost": 177.58783531229363,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 8.845329088,
+      "nfev": 41,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6461017338136292,
+        0.000828550634340542,
+        1.1484172996169948,
+        0.3502054964628471,
+        1.521258472459997,
+        0.30023222075229977
+      ],
+      "x0": [
+        8.095936990795503,
+        2.4994835549849976e-05,
+        0.2896478757043471,
+        1.2520511874039233,
+        0.00014737078064673605,
+        0.047408895211215475
+      ],
+      "cost": 56.85637319734701,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.12258568,
+      "nfev": 22,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.02961732656759478,
+        0.021790232300118974,
+        1.3747766726017823,
+        0.3623073773320968,
+        1.5225755854745529,
+        0.30482053565064127
+      ],
+      "x0": [
+        0.20477356397278482,
+        0.32256024751613716,
+        3.9001938964059186,
+        0.02246857371618814,
+        0.03136955983445985,
+        0.13149793568909787
+      ],
+      "cost": 56.5867949366563,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.567400509,
+      "nfev": 14,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029400590717166164,
+        0.02177623307149884,
+        1.3764998416778558,
+        0.3622510891579008,
+        1.5221814666840032,
+        0.3048036588551633
+      ],
+      "x0": [
+        0.006596561644643477,
+        0.01023952927523429,
+        0.38863974450496275,
+        0.09772958791816917,
+        0.0016134318475607375,
+        6.773305861186989
+      ],
+      "cost": 56.5868773546599,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.816116034,
+      "nfev": 13,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029501843460328383,
+        0.02176947612400237,
+        1.3752917577986954,
+        0.36231084189006346,
+        1.52079647395549,
+        0.30485878819291357
+      ],
+      "x0": [
+        0.44608742742498714,
+        0.0033609417047219393,
+        0.4028259125584482,
+        0.9929778746764147,
+        1.4333814159479124,
+        0.5258930905000485
+      ],
+      "cost": 56.58681648148502,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 7.611368093,
+      "nfev": 27,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6453610474912513,
+        0.0008137317880002881,
+        1.1513756454813608,
+        0.3502200860759266,
+        1.520035780358381,
+        0.3002604850089122
+      ],
+      "x0": [
+        0.004303329839097511,
+        9.576048585526094e-05,
+        1.6695608267100748,
+        1.7498585254739258,
+        0.007251466453239667,
+        0.07773209334422296
+      ],
+      "cost": 56.85620838543096,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.873467637,
+      "nfev": 25,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.02982912095302486,
+        0.021801016962261856,
+        1.372969806072416,
+        0.36227720321457774,
+        1.5237466191766997,
+        0.3047636435717125
+      ],
+      "x0": [
+        0.05010378139664992,
+        0.16862131896581786,
+        1.013787006068703,
+        0.21194861830285738,
+        0.007996033695146657,
+        2.4508355010324605
+      ],
+      "cost": 56.58685401676196,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.883641192,
+      "nfev": 14,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        17.37436054353749,
+        0.0023986615413120944,
+        6.19540422568212,
+        0.04233799048740962,
+        0.9300356741640162,
+        431.1214614370559
+      ],
+      "x0": [
+        5.209749593091499,
+        3.362832296705271e-05,
+        1.431307900876606,
+        0.15777604227071082,
+        0.06046804557525882,
+        40.57978652705261
+      ],
+      "cost": 177.4304268810924,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 10.087669303,
+      "nfev": 48,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        16.285348941096146,
+        0.002290211976800184,
+        6.251661293150335,
+        0.06509153168605784,
+        0.9298461560440756,
+        427.9719953725708
+      ],
+      "x0": [
+        0.8761848215826565,
+        0.0001543387459138971,
+        2.406097265704507,
+        1.108559567406135,
+        2.210474110835152,
+        33.01672137697793
+      ],
+      "cost": 178.0809534639084,
+      "success": true,
+      "message": "RelativeParamTolerance",
+      "duration": 7.421248463,
+      "nfev": 42,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029667405450362224,
+        0.02179832148089749,
+        1.3743080393687341,
+        0.3623098562331647,
+        1.5236230174833165,
+        0.3047742891678407
+      ],
+      "x0": [
+        0.05206880302362681,
+        0.011726673138387763,
+        0.7171792865982837,
+        0.3343729453009027,
+        0.00023704352104378243,
+        0.26777818657338975
+      ],
+      "cost": 56.58681569980109,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.339520317,
+      "nfev": 11,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        17.272156891916772,
+        0.0024889235814467177,
+        6.196508518310294,
+        0.04666951385540369,
+        0.9383108451544775,
+        393.1816498015131
+      ],
+      "x0": [
+        2.408744754161194,
+        0.0006599931898184001,
+        5.616180549828108,
+        0.30300851422442776,
+        0.005448986602043183,
+        16.75693221553635
+      ],
+      "cost": 177.56323562064807,
+      "success": true,
+      "message": "RelativeParamTolerance",
+      "duration": 9.408908457999999,
+      "nfev": 54,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029678442244899274,
+        0.02180682812203329,
+        1.3744375281394299,
+        0.36226846715209765,
+        1.5244207411149786,
+        0.30474974024261947
+      ],
+      "x0": [
+        0.15705943919860152,
+        0.015162507774478534,
+        5.157601456721565,
+        0.03206725098396571,
+        0.00012109479436468642,
+        4.681036844253649
+      ],
+      "cost": 56.58681800731749,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.20184985,
+      "nfev": 14,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        17.12189863091452,
+        0.0023811351234089427,
+        6.23857569875911,
+        0.04757552577567596,
+        0.9426704483694509,
+        166.89227315439948
+      ],
+      "x0": [
+        1.5766627618736542,
+        0.028158661469634517,
+        0.6133109140446484,
+        0.025514701662209094,
+        0.17188147390901565,
+        247.50034867362157
+      ],
+      "cost": 177.69051197673937,
+      "success": true,
+      "message": "RelativeParamTolerance",
+      "duration": 6.742291369,
+      "nfev": 37,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6467497784569454,
+        0.0008319289423249658,
+        1.1478722839897708,
+        0.35019751510464125,
+        1.5237239850562454,
+        0.30014313297801676
+      ],
+      "x0": [
+        0.10957859084991527,
+        2.0959277614811944e-05,
+        3.540407431549474,
+        0.407036558484765,
+        0.00016496531288927028,
+        0.0206679717579736
+      ],
+      "cost": 56.856460505757035,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.250656694,
+      "nfev": 21,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.02984233725583113,
+        0.0218041830619042,
+        1.372939514940271,
+        0.36227088207092273,
+        1.5239403968497296,
+        0.30476014653374794
+      ],
+      "x0": [
+        1.004721584414101,
+        0.005784869764297061,
+        0.4399411115719392,
+        1.5819091020879774,
+        1.1465054927399383,
+        54.001729763616424
+      ],
+      "cost": 56.58684179083133,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.000980504,
+      "nfev": 12,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6451276073622806,
+        0.000810842304362567,
+        1.1519512887541132,
+        0.3502265069415101,
+        1.5189491342117247,
+        0.30030203692270785
+      ],
+      "x0": [
+        0.42411136519253156,
+        9.46627642584458e-06,
+        8.499988143563105,
+        0.05190467667284927,
+        0.33323215338522577,
+        0.06288159450284
+      ],
+      "cost": 56.856232121858085,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.054486489,
+      "nfev": 15,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6457744723346551,
+        0.0008176572164844113,
+        1.1509821318589264,
+        0.35016896829672656,
+        1.5204062971017456,
+        0.3002792667250822
+      ],
+      "x0": [
+        0.016075677541630796,
+        3.6711822318298214e-06,
+        3.0947025062420286,
+        0.16858730256377005,
+        4.195254803085141,
+        1.273783723312552
+      ],
+      "cost": 56.85621560142693,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.545345262,
+      "nfev": 20,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6465497393643007,
+        0.0008134665239554353,
+        1.1519942590814296,
+        0.350212644471654,
+        1.5232375369059352,
+        0.30018464261257505
+      ],
+      "x0": [
+        0.03804320021775652,
+        0.023760053457366235,
+        0.5417346047658024,
+        0.42980966103280804,
+        0.00033405721362750936,
+        346.4619965502076
+      ],
+      "cost": 56.85623134604316,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.659196952,
+      "nfev": 18,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6463629455614055,
+        0.0008205814788798082,
+        1.150277391275521,
+        0.3501710352433042,
+        1.5229035547847858,
+        0.30017239301416043
+      ],
+      "x0": [
+        13.035483877016537,
+        8.513430047958325e-06,
+        4.604809703784143,
+        0.04423534169639537,
+        0.10589307294842944,
+        0.007644454657717058
+      ],
+      "cost": 56.85621843833322,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 3.690138288,
+      "nfev": 16,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029687251634507666,
+        0.021798322727596166,
+        1.3741395624276926,
+        0.362275135299011,
+        1.5233628737063858,
+        0.30477812822763967
+      ],
+      "x0": [
+        0.025196056178407335,
+        0.002142869955805459,
+        4.653931145490091,
+        0.05775372479253817,
+        0.5396113637686373,
+        0.38374159831847693
+      ],
+      "cost": 56.58681642088466,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.617318952,
+      "nfev": 15,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6469117727675859,
+        0.0008219438387309778,
+        1.150193594541849,
+        0.3501762633037756,
+        1.52465478730731,
+        0.3001221233000413
+      ],
+      "x0": [
+        6.811869705367098,
+        0.00024291348957064242,
+        0.9435520818614933,
+        0.06570799599708504,
+        0.0045961793952681825,
+        0.18039421600238317
+      ],
+      "cost": 56.856237069700924,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.439350457,
+      "nfev": 19,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        17.300656704978593,
+        0.0024129927572401496,
+        6.19733275446705,
+        0.04341574918327955,
+        0.9297579407604682,
+        422.2386967093683
+      ],
+      "x0": [
+        9.269539941375385,
+        0.0008530551821213806,
+        1.4959894781024536,
+        0.049598516258465425,
+        0.0028650204630710045,
+        162.74365709384574
+      ],
+      "cost": 177.4615580920999,
+      "success": true,
+      "message": "RelativeParamTolerance",
+      "duration": 7.810069478,
+      "nfev": 35,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029837425945246118,
+        0.021819610906523713,
+        1.373684581886506,
+        0.36225309685717444,
+        1.525158304169298,
+        0.30475811013774134
+      ],
+      "x0": [
+        0.00879916913000062,
+        0.004720119180045545,
+        4.025434615212506,
+        0.1244263918322792,
+        0.0002785175522511526,
+        0.011229054983440177
+      ],
+      "cost": 56.5868214810004,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.831130851,
+      "nfev": 20,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6464016578312872,
+        0.0008139371622816041,
+        1.1518563438855232,
+        0.35019690626213545,
+        1.522772593628234,
+        0.30019625946464845
+      ],
+      "x0": [
+        0.019863629640958627,
+        0.00012046025333877213,
+        0.5328209880231531,
+        0.02720874381170224,
+        2.4961348903703664,
+        0.014900745360671609
+      ],
+      "cost": 56.85622458979697,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.246603554,
+      "nfev": 14,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        16.876604025863497,
+        0.0023094113116589364,
+        6.28181548694565,
+        0.05433017595359978,
+        0.9519349908753799,
+        102.17447250113908
+      ],
+      "x0": [
+        0.009541508075778415,
+        5.19540439834823e-05,
+        0.9208384625522,
+        0.6479352961121085,
+        3.8164397136173704,
+        529.4414631924234
+      ],
+      "cost": 178.03590654295627,
+      "success": true,
+      "message": "RelativeParamTolerance",
+      "duration": 8.160015726,
+      "nfev": 39,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.646083850272989,
+        0.0008135846314129694,
+        1.1519565218202548,
+        0.3501721030981135,
+        1.5216920216403773,
+        0.30023474478018874
+      ],
+      "x0": [
+        0.005588507420225931,
+        0.04118891035520324,
+        1.3558156359457783,
+        0.9813676101410551,
+        0.0035523137489529883,
+        3.229285774408886
+      ],
+      "cost": 56.85622524283577,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 6.772011028,
+      "nfev": 17,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6461966293485798,
+        0.0008142244464911922,
+        1.1516991783118053,
+        0.3501707266551439,
+        1.5222988688177006,
+        0.30020124293764366
+      ],
+      "x0": [
+        0.29434240708737464,
+        0.00038166218256465963,
+        6.103314472278581,
+        0.7061445536711873,
+        0.0022434632403097654,
+        0.09506743577825753
+      ],
+      "cost": 56.85621920497347,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 5.206610593,
+      "nfev": 21,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6465370834067203,
+        0.0008142353437402861,
+        1.1517560340604167,
+        0.350203257480585,
+        1.5233057065000026,
+        0.30017434385420116
+      ],
+      "x0": [
+        2.3276522239063593,
+        6.798719127405978e-06,
+        2.880845235334107,
+        0.7591052513215814,
+        0.0005394499766660161,
+        5.4650438811284
+      ],
+      "cost": 56.8562260384425,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.44919771,
+      "nfev": 19,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6461830201416846,
+        0.0008176190911881827,
+        1.1511040250224143,
+        0.3501360200548865,
+        1.5236660825623323,
+        0.30013516758759845
+      ],
+      "x0": [
+        0.0896763266881202,
+        1.1516698923278271e-05,
+        6.967251522922099,
+        0.2370990798731772,
+        0.001007797605698574,
+        74.86243721109693
+      ],
+      "cost": 56.85621985709508,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.435927951,
+      "nfev": 19,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.029557177372422316,
+        0.02177398676873626,
+        1.374871890091208,
+        0.3623091358310337,
+        1.5212467076934775,
+        0.3048446588365048
+      ],
+      "x0": [
+        1.2445104302545265,
+        0.2159303727503676,
+        6.713153097110254,
+        1.6916866256792855,
+        0.000683487880079406,
+        0.029326812473937446
+      ],
+      "cost": 56.5868058684302,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.119588333,
+      "nfev": 15,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6457776956853113,
+        0.0008173262807390717,
+        1.1510478215801438,
+        0.3501809441349722,
+        1.5202607207626502,
+        0.30028806904020977
+      ],
+      "x0": [
+        0.0024580877859263473,
+        0.137413741838924,
+        2.0672097633595516,
+        0.07784928235353784,
+        0.15566005454375442,
+        21.952773676569553
+      ],
+      "cost": 56.85621541760445,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 6.083461564,
+      "nfev": 15,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.6453067697961863,
+        0.0008133793072994074,
+        1.151400447209716,
+        0.3502271783441377,
+        1.5197391802136708,
+        0.30027102933121125
+      ],
+      "x0": [
+        0.18712753214223868,
+        0.0006088371844201268,
+        0.3475431348902513,
+        0.8797205265760183,
+        0.5975432512124654,
+        1.730667961096162
+      ],
+      "cost": 56.85621042519334,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 4.629354038,
+      "nfev": 19,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    },
+    {
+      "x": [
+        0.645340304441939,
+        0.0008137375837980906,
+        1.1513675816667577,
+        0.3502208711970933,
+        1.5199728444247047,
+        0.3002624527575293
+      ],
+      "x0": [
+        14.900267654187195,
+        0.002310781490027609,
+        1.9148586151952094,
+        0.039498639422547784,
+        0.7255450897142179,
+        0.015951193238481886
+      ],
+      "cost": 56.85620847822682,
+      "success": true,
+      "message": "RelativeCostTolerance",
+      "duration": 6.820602658,
+      "nfev": 29,
+      "algorithm": "LEAST_SQUARE",
+      "optimizer_kwargs": {
+        "algorithm": "trust_region",
+        "max_iterations": 100,
+        "gradient_tolerance": 1e-06,
+        "step_tolerance": 1e-06,
+        "cost_tolerance": 1e-06,
+        "jacobian": "difference_quotient",
+        "engine": "core"
+      }
+    }
+  ],
+  "trajectories": [
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    [],
+    []
+  ],
+  "units": {
+    "ftissue_hctz": "l/min",
+    "MU__kps_hctz": "1/min",
+    "Kp_hctz": "dimensionless",
+    "KI__HCTZUP_k": "1/min",
+    "Ka_dis_hctz": "1/hr",
+    "ka_hctz": "1/hr"
+  },
+  "settings": {
+    "residual": "NORMALIZED",
+    "parameter_scale": "LOG10",
+    "loss_function": "LINEAR",
+    "weighting_curves": [
+      "MAPPING",
+      "POINTS"
+    ],
+    "weighting_points": "ERROR_WEIGHTING",
+    "variable_step_size": true,
+    "relative_tolerance": 1e-06,
+    "absolute_tolerance": {
+      "amount": 1e-06,
+      "concentration": 1e-06,
+      "other": 1e-06,
+      "ids": {},
+      "relative": null,
+      "scales": {}
+    },
+    "initial_time_step": 0.0,
+    "data_at_change": "before",
+    "objective": "least_squares"
+  },
+  "provenance": {
+    "created": "2026-11-25T16:32:58+00:00",
+    "arguments": {
+      "size": 48,
+      "algorithm": "LEAST_SQUARE",
+      "strategy": "ALL",
+      "seed": 1234,
+      "study_ids": null,
+      "timeout": null,
+      "optimizer": {
+        "sampling": "SamplingType.LOGUNIFORM_LHS"
+      },
+      "engine_fit": null,
+      "fixed_fits": [
+        "PD_20261124_145338__51375"
+      ]
+    },
+    "seed": 1234,
+    "run_seeds": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "versions": {
+      "python": "3.14.10",
+      "sbmlsim": "0.41.0",
+      "libroadrunner": "2.12.0.dev724",
+      "scipy": "1.18.1",
+      "numpy": "2.5.5",
+      "sbmlsim-core": "0.26.0"
+    },
+    "git": {
+      "root": "/home/mkoenig/git/pkdb_models",
+      "sha": "b6bc75e288c7b05d7154e150b1eabea1f6cbcdac",
+      "dirty": false
+    },
+    "files": {
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_Fig2.tsv": "f6496db677f5ae23070be0fabe1edf1284b04d6322fcd6605f56a0ca0a0995c2",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_Fig3.tsv": "73d5491c34c2e9ff4894c6855b5bf67228c8f0aa790e16c5a4aac3c61f5d8d95",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_Fig4.tsv": "dc69d691796ba6807d8b37bb36b3e75f71ea1e10d688b599842a3fe7bb0908e2",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_Tab2.tsv": "4e1d9da3419f97b871285ca1c80b44579349c3dce109e3b97afe8f64df7b7ea2",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_Tab3.tsv": "6a21af2c7d728f07fb1ca99309119e86cad89590ee94746a988dbeb866e5cdc9",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_TabGroups.tsv": "5e35d36ba30a18e1ac42e2c9cdf2a03ba354c9da1e8dd7dfa9e22c3b897f958b",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_TabInterventions.tsv": "94eca45855b1270e634bd30f78d868812d2c1d04257b44e626b7507a4ee03098",
+      "pkdb_models/models/hctz/data/aliskiren/Vaidyanathan2006/.Vaidyanathan2006_study.json": "0c93dd268b87e635d4a975c05972ecc16c03f24f6206747aa2bcb10b8e2438d4",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_Fig2.tsv": "948e53e104a9103ce4bf262dbb858ee17821621fae8b4c63e28eb7cb46b4703f",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_Fig3.tsv": "bd0f075b7cf23734c57507c5dddb0636989087116d7fc5a3e31d3b149d835d91",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_Tab1.tsv": "d097ace0deff9c2c992da97870b5f59204c92d0a4772eb6a3d91b78bd9d29a21",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_Tab2.tsv": "b1f7e7e36b19bbe2cb3f95abe38dbc0ae7321d5b1d12f22aeabd4a5323620cd9",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_Tab2A.tsv": "c1c3a4f58124429ea2725bd1a699f525ec4fee214162c7232c231b6290fa4e6c",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_TabGroups.tsv": "76290c64b6ea650801a46e1308b2128ead8bd1599b958de8a7cf869a61074f57",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_TabInterventions.tsv": "aeb078a5b7ef7e21350cabc94d3e6368bf875514d0e0c01df3c1c392fc241325",
+      "pkdb_models/models/hctz/data/canagliflozin/Devineni2014/.Devineni2014_study.json": "0e1b77b4b3731ca973885f7e4ff44a7882899271b154847bce4a061f5d82329e",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_Fig1.tsv": "9e927b52648f5ed39afc2fdc78332afd15edb7f6b4d706f076dbbd1da97701b7",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_Fig2.tsv": "be0a484b991061883bc5f179d23b18f19116a468df0d1b849cb4de2b85d4e674",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_Tab2.tsv": "b8d561183b1ada43a89b0675377a5ca918312e069f79b2ac2501186c2ba2cdf8",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_Tab3.tsv": "dcd83940d8ba5e39ed4a24a0f92f8c57e40e317aeb8d20f852acb62e172d44ad",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_TabGroups.tsv": "1aaa8f460476aeb9bf15f867d5108a334b6a02049829f351e51401b5ddbbd884",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_TabInterventions.tsv": "ca878052d722ce259baa4ed658909cf08954e76a0016a58ecc759e9e706f9c2f",
+      "pkdb_models/models/hctz/data/enalapril/Niopas2004/.Niopas2004_study.json": "23fc9ddfec9a1bf129cb0351d12994681f7f138f89160d65833bfb5520322724",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_Tab1.tsv": "8d697a599a8f84f943571d7050f84fdc0cf891e27ab2c18df6338cc29708d509",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_Tab1A.tsv": "4f6d51a78a84d017c37d90c988299d018c95d57914cc8db8320fad6d64ac83dd",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_Tab1B.tsv": "b2aadb37199be1584caf52ef933cd68b3906b495fbb36539be6ab1915b203ed1",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_TabGroups.tsv": "da315ef9cacbb72961623af21779805d870f7252e97eb9b33b1f5e4330d537c7",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_TabIndividuals.tsv": "e38ec9259443452c73de707c9b9c09d298faf8cba30004d0d164556e98b728bc",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_TabInterventions.tsv": "fee208f860ca7472da56d6a052c7581a937492d0363637d8d06e74de724cd478",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Anderson1961/.Anderson1961_study.json": "bd5b8c88ab94ff1dee770c535ffe6580ad065ebc1554cfe2836468509176e5dc",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Azumaya1990/.Azumaya1990_Fig3.tsv": "5991bcb9ae97e5aff23739233bdeb2d13d44483bbb3482726f6969e168c04290",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Azumaya1990/.Azumaya1990_TabGroups.tsv": "e059f21160f35bff2a60f5d01f7cd76e0bb8a5062d126a27f78e6cc7645c9c4c",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Azumaya1990/.Azumaya1990_TabIndividuals.tsv": "64c2ade6d9c27a8d7ac64a8c25a50d4f61e9dc7ae5dc634dea5f257a666db3c6",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Azumaya1990/.Azumaya1990_TabInterventions.tsv": "1ab6cf1d5ac49d67d27808a326fbccc4136b4fb07b2d73e9f39b41f52506413b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Azumaya1990/.Azumaya1990_study.json": "0cbce0bcb10475dea89b6d9cc76a976035bcc1718087c35092bb09dadba7d811",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_Fig1.tsv": "78bfd756933f54785746cad90f5af9de0b2b9d20954f0f841679785ca9bb645a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_Fig2.tsv": "7acbc2d20dd4a835a687b52adedd54e216804e680690a160a9cbfb2f27bd524e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_Fig3.tsv": "dab2a69adf77cbc2eec9d5af327913cdc7eaf0f838c76f6c53eb8d3124cd62f1",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_Fig5.tsv": "5ce00918ddc992303a019e8be74d2a19ddf669e1f2f810d25e3bc5e71b8674ca",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_Tab1.tsv": "7b9634ff666dfd8a44209eb3c9675bc61eabdf19705d70e8e51d364767b02227",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_TabGroups.tsv": "a68cc2a27da9c8d539c075ea796c75e3994c7264a5c4b49a5669ae7bddd0a079",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_TabInterventions.tsv": "c451ad9d97aaa7c6eef922cb460ba9572a394c17f25e16338a28947473051daf",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982/.Barbhaiya1982_study.json": "2b8a7e11d14893455d8dbd2c36006b4dfa2ba444b81c003688c611a33b177f4d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_Tab1.tsv": "9e8e3997c76217e9f3c88d3477523e673512c847da18a4e7e9d659f86682b498",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_Tab2.tsv": "d8d4190131c2f5c52d9b69cccc488bfc3f278f163ffcde509ed947c7dd76fda8",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_Tab3.tsv": "04853ba65581dc9c11be5b3fe786171e20f0a8c94e950a1c2b9d911f7c153801",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_TabGroups.tsv": "2972ceb407b08a9ff06b2f3ee1c16540fac1ad77b17cf9754f3b997ffdc41ef6",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_TabInterventions.tsv": "f22d592fb77a94a1ca222e48d1b0728327df58791a2ee00540777d0cf8071cc4",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Barbhaiya1982a/.Barbhaiya1982a_study.json": "7592a2ae28185e09dca6df0b169c8daac13b9e9d43e3d935872afff0a20d793e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_Fig2.tsv": "0a87fd4cb76f30c1d3a81879b42857fb5afe7dc3199660b110b79a61cc550889",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_Fig3.tsv": "c745e2fb44f7e69745411b1054767421bd6052dd6a402715eb5b09fc602b69c7",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_Tab1.tsv": "13100474609da1df2d042049b578a4480657e622eb46a0c504d97542de0e7193",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_TabGroups.tsv": "4d7c64558193e6115912eb0fcf1e0532b291405cea129eb991664d51458f6f42",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_TabIndividuals.tsv": "b66a791ee01f372cac245e1c4f26dc452589528a2a46c4df650583b9a2782354",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_TabInterventions.tsv": "c0be4c84506bf214a679aab6abc9cf6472b88ec3decf9df823cb94d3317957d0",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1976/.Beermann1976_study.json": "6a07cc0a401be120c418826f13221a8e41343797dce4aaed213914b3fc4713fc",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Fig1_2.tsv": "cff78ed602cec80732f0c918b40fff24c18daedc3cb5622e8af107790330ef4a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Fig3.tsv": "bc5c0b7ce16f7649b26e478e294c52fb24194a14e5edc2c5ad40655fdaf8c810",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Fig4.tsv": "9e3da9974e1046a14b6b0d2574c21dd561a96745877d1c98fc1d4603145da6e0",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Fig5.tsv": "5c0e5131d150b5282ff3cf164e850c0320a89c749b7e79ef171c547d21d9e72d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Fig5tc.tsv": "a5c92ab8c3d3e9d413b1e05a5772354c87fff9c3d5a94abc44af14d8ceb70cd5",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Tab2.tsv": "680e726bae741fb077b7b3d78afbccab9cbf0b3bccb18c642abb5c7383891291",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Tab3.tsv": "88808cd441c7e25fa96ad08d69f247db18c316c8b89b39138ae7cf50f9aec187",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_Tab4.tsv": "1304321bb4ae1a2b0dd1256e16eb409f3e31970eb26f42381af02ec439c09be3",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_TabGroups.tsv": "f3b043cc47f4134b0358c15d7ef223e40f7fcffcd63a3f4197a203d79e4c8a97",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_TabIndividuals.tsv": "144f2083cb15e5c17988045c78fdaeaaeda4859162c083c4e70dc4b4066d8667",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_TabInterventions.tsv": "baf53a99d026afbea24fcad57cd5891b6789560a62d8674b9b4cffb23349d967",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1977a/.Beermann1977a_study.json": "8fa445fe6e017d6c7302036d94dbb368a7c7641d6a9cd7f8899703ec5c61c01b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_Fig1.tsv": "260633529b50beeb862574d4b7c2199d8a1207c23b6241269bb219076c0543d7",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_Tab2.tsv": "feb06194ceec98755b5dd0697e33d17b784fe24a2e5fd53c4c872dc035d8f9c4",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_Tab3.tsv": "00eea577a965eaecf4b4863968f9d3c74a4d2069f7a117194c5c87d4e9e7c402",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_TabGroups.tsv": "32eedb7980d9685256b39272f6d70e275fa98b67bc609f3610312cf500485b3f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_TabIndividuals.tsv": "ed21de18ce630568fb9cdc987c75e9915592234a9bc863b2422a62a153260a39",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_TabInterventions.tsv": "e839a489319290e816ae0328a86cec0597a3f951b65801372736fed7bcd54f12",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Beermann1979/.Beermann1979_study.json": "c831e508847648aa4357b144342331c7e563ea237305df2a1f2f0baa024b0729",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Dussol2005/.Dussol2005_Tab2.tsv": "806f8e84e42217cbcb555f544e979e40cb159d1c327e84865c4bd2b57957f271",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Dussol2005/.Dussol2005_Tab3.tsv": "dcde4f46c36ee145f35925e4a452ec27da4c5aa7176bfe644d0978e2f6a34074",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Dussol2005/.Dussol2005_TabGroups.tsv": "d74655be6e9ab90bf1c847ae08a65eafea9d3127506168b0132b58a972e3ce3d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Dussol2005/.Dussol2005_TabIndividuals.tsv": "12a72ef3a242cd549e8fc7648ce23bd2c31bb08e7d25aad7c600590556b5845b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Dussol2005/.Dussol2005_TabInterventions.tsv": "44a8d580a94191054580331ad49cc1eebe7addf0604a9ab5dd72749c6e059250",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Dussol2005/.Dussol2005_study.json": "a8c385d935be044b64f5dabc2d8606f2f9c7e0589331a735657f787fbb84ef4a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_Fig1.tsv": "d4ac699f67491c6a85c18d05bbe1a5527ba34753612371baf5aa31cd46651f49",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_Fig2.tsv": "9cf52babefad00d78f172fd9d3b41b258234de51e96d43a558f12cecb390e04f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_Fig3.tsv": "a3ec1f1da96b5fc64c8cab95ba43ee365fe551502f993d86e37fc463ba9807ab",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_Fig4.tsv": "034cf7b53f7aff7e5cdaac5160d35875c0debf3bb0b330b6ac335768c156c0e8",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_TabGroups.tsv": "7bb4f2227f792a73043f2f1c0529bc09b4cf69e7c465f39ac925e11e3e963200",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_TabInterventions.tsv": "5213b855f17c66c63b4ad4612fa313880568abef379654c344410c9cafad669b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_Text.tsv": "0842ef5240ea8923b55aa435ee3f8832ef6bce1db521707f74e397cea7ea034c",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ernst2006/.Ernst2006_study.json": "33d63e17fa141f761c179edaaa90c5e1706d4c12b136dbebea690ae32d5eb641",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Fig1.tsv": "00a33c094d0ff58f0bf82419a85a8c730dea8f80b67739fdf23b3f3b75c451aa",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Fig2.tsv": "0fcee22b1b71a6cb9cbcc90d4bc6afdacb4a9f81784439a6622d43ca2b9b9ffe",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Fig3.tsv": "9801bef025412a256d6a73dba84727fdf98565c67ca1fbc53607bb2cafbcb21a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Fig4.tsv": "6115e05542ee90e833fbc13b72562cb3999613a1490c09c8b0f67e4e4246f05b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Fig5.tsv": "431aac7969d89fedc648f33f4ff2103abb4e1d430c012f6bc5afb3011ca52e05",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Tab2.tsv": "b7b3777986bdc6bd294d3036814a0daa02232010270dd4302f8d1c04b88a4a60",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Tab4.tsv": "a3a76cfe3b4734347593d21e95754849c6770e26d0ce7c2242e582f36ae29225",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_Tab5.tsv": "71aebbf91c1aa564c2c6d491654dc8559b484b3982b3611ef837a8ed063130eb",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_TabGroups.tsv": "9fd3018fbe668373eef12d38003b21687e7867dba8b7d2480ef572b3313e069e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_TabIndividuals.tsv": "1dd5aa882121b526751f91dce21278b4f8d18e8a997aaeefef5576e0219a84f6",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_TabInterventions.tsv": "e85edac56812ea3d30b1d4e7aa6d347a05a0ca3f5d28a2d6da06cf84bdfc7a46",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Giudicelli1987/.Giudicelli1987_study.json": "5afc43b7fe113e246ce568f12d42f42c256428dd59f7ed08ac33e5311e973e4f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_Fig2.tsv": "3c6979dcaac49324a2d6f38c7f94ad3d8e07461af0f76e2b942330843c98a59f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_Fig3.tsv": "e59798d1913c3e63ebaca1f7cb8f43986d7354d9d0bb0c058d1b6bcf6e68db7a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_Fig4.tsv": "a20d1752d3b182fb861014a3af6e2c15de2ac8761804e88f7f329450d058de92",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_Tab1.tsv": "ebb3730b43ff8f3c0785bff917d452dde13b65ffab4b5089f373b81e6e1b83af",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_Tab3.tsv": "0934a0b290b7dadfa0f215a48a69aca0f707c4fe482ddeaa83976feaafa185cd",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_Tab4.tsv": "fd53076e322998575178e1bdc699f15767e36bb25f0f3801d8a54749729d8d01",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_TabGroups.tsv": "4a065fd222033c3214e7a31dc33545a6e8f385bea2a6e211233cf04b0cbcec02",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_TabInterventions.tsv": "06566c6f0fb087f95f0f8b4a8ecdec7e9931c6eb8a1c63849e4545765d2d6266",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Heise2015/.Heise2015_study.json": "5feb3ea1466b68ab4fa87ee91a26c5c2d1dec2255930b1ebb19ce30a498babe7",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_Fig1.tsv": "79e7639e7a065fc828c4f088febb26f9336d76535a995c40a007b4840d5b80bf",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_Tab1.tsv": "266f582730f6c0a335f7a8172a135e7a48801cd3fe04a1ddd66b6e52f6d72a6c",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_Tab2.tsv": "4916225b209448edbb99dcc15867310e9219fd5787ac13f786f2a25c0ad845eb",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_Tab3.tsv": "a6a1304d9b2029df1202c3185deba26c0a2d061fe5cd448b72fe5dd7aeec75fc",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_TabGroups.tsv": "87e4c53f16c0e152c5323a30ded0fc4b40aef1fc0f2f76d228bf78e347d9e6ce",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_TabInterventions.tsv": "a9a7401e1e798e205b16824b6bee1fcd725fe4859d2dc41f5417153056db193e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Howes1991/.Howes1991_study.json": "88ad38e1baa6c3dfdf042a6944b1ae70d134c7a391a83dbabd50d14e3dcf3285",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hsiao2015/.Hsiao2015_Fig1.tsv": "fdb1b63b4b05433fad77c4b4f1bd10d56d782f95e61a25b5bd8f5f1921f1c9ba",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hsiao2015/.Hsiao2015_Tab1.tsv": "95371bbc3a7baed7079285384625894072f42b79418d9690c4f541c2ab64ac40",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hsiao2015/.Hsiao2015_TabGroups.tsv": "f7ba26753a13162dc1b135e1e80b72ce08ec53d0e4684f81a926779aabd0d79d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hsiao2015/.Hsiao2015_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hsiao2015/.Hsiao2015_TabInterventions.tsv": "93e00f8484ce50264544cbdebb6deaeb1290d1f13640f7cfbe5d6f5c57d2fc56",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hsiao2015/.Hsiao2015_study.json": "1a727e9f9a60af6cd9b489c02e0b92777304c923449d5099366d0de3730ee1da",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_Fig1.tsv": "f4ee1713fa86b2a209ff8ace7e426f2da62803e791958346e51e12b24edb1167",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_Fig2.tsv": "933b42804d0eca8579beda66529d6f6ecda14cf63d8bbc2224ba4b2e4eefb185",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_Fig3.tsv": "0d241bab58a3f81b258ee07c0b30288f047a2e80c2c5f6273d831a0ccb6ffc34",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_Tab2.tsv": "5730712f71cc3ceb70d2f4005cdbf4daaa5cc20fabd314038fa9bdcea67898ea",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_TabGroups.tsv": "e4d16cb6ae9d058ad5f0f217658e34b795837558bf8015ee2d6e76e9ec21a60d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_TabInterventions.tsv": "3004c58f9e8516be9b17ef0e85c0334d0b85de204702d8dc74cf94177c0a4f51",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Hunninghake1986/.Hunninghake1986_study.json": "b786ef244f56ee1d9919d773c878906f8daf9932fd4062b72525475f98c8fb98",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Januszewicz1959/.Januszewicz1959_Fig2tc.tsv": "ceba50ca7aa230b5af862467be0edab9c62d678763a6d11caa7541eba2b7056e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Januszewicz1959/.Januszewicz1959_Tab1.tsv": "a240dd7a9efd5a03c611660ff1185bc7a499ee568edd4e8862bed1e3b69efaba",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Januszewicz1959/.Januszewicz1959_TabGroups.tsv": "b974e9ae09d5d646d44b285b03ceb013fb2bb14a93b61b07dde86ebddbafc804",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Januszewicz1959/.Januszewicz1959_TabIndividuals.tsv": "c141099c25678500407bfac7d31c4001e937c8a65aad3fbd9468aef5162b257d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Januszewicz1959/.Januszewicz1959_TabInterventions.tsv": "44bb20b311b05e7b2471afd75d4b94d71bdc0025d531a078fd1bd01b743d8c61",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Januszewicz1959/.Januszewicz1959_study.json": "f035dd514d4df0017b4526505963e349f967f6d745e39766d419429db9fd61cd",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_Fig3.tsv": "a8650ff344051892be3af0971beb7dcfcc2a6b5c86ddfbf531bf3233a8fdb022",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_Fig4.tsv": "c2642b1daafd4bb47d80a663a2b02ce0717aab46a5c6c1eefbab798dca29178e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_Fig5.tsv": "49bb8eff6bfcfaeede148b0e9dd728ecd702d8ec352c2c307feb5764807df035",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_Fig6.tsv": "19cca4b92f757f7e0461dbf2ba530d64aacf983bb509df0d0cd068521344e5a2",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_Tab2.tsv": "865b365ff0e893e1589318b5960d912d19bfaea0a08d60848a0babc194688a88",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_TabGroups.tsv": "7bb53b3ed79b3d84b6deb08382887f33969439c38d16b63bcd6539a1abc4c264",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_TabInterventions.tsv": "e60b32f02b576064c12393929e578bbe78b937bd27a45cccc9d9984125aea1e8",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jeon2012/.Jeon2012_study.json": "52c09a70b72965d2dc90d08c5391b747e665ff3b6665a150944e25dede2ce8b8",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_Fig1.tsv": "91c4ef7f07dcdff83816d7450393750a82c801c67aa13f99f5dbc593ae2fb097",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_Fig2.tsv": "3b8f829a8707e4c31f29f8ac41d4a4f020d75a8882922319f067b601d7aca44d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_Tab1.tsv": "c497fcc98a941b51898308280d066edfb3651a43e7b684662d537979fbe457e4",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_Tab2.tsv": "150d48441bae4c5150672f0375cb168cd0c159bc0990f26e74e4e09b7b4d4288",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_TabGroups.tsv": "1086f6ca74cee4c55f0b078025425dd54ba22a02109bb308d2dec86e54617f7f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_TabIndividuals.tsv": "221df8fb1d939600f64722be41ce0cab9cf7bf76f8d668c798ee3997f8ae5a1e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_TabInterventions.tsv": "c576b10fbbf6244050ce20162d28343d81679908ae52ad249cd12c14d68c4b1d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Jordo1979/.Jordo1979_study.json": "2962cd69a306bfe5eeccd3cf8a948944dd2ebc4da980a096ff2dddde389cbb80",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_Fig1.tsv": "9ae32c7ec2a77b014aa55c5a155993c5230a50f402ee22afc084ca2ce5f00004",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_Fig2.tsv": "d86d6f647d0b6bd2f9648675c6e9052c415be2cbce97cf5dbc316d80d8f3b2ed",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_Fig3.tsv": "8435e07150bd904dded700dc5b6cc688df9d60ce31e282b5022308752e909a96",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_Fig4.tsv": "a58b0fa054ebdc9320a2fff3c42383c66d285a1b1a342b167bdc238e5ffe9a32",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_Fig5.tsv": "12be7dfae24cdb8096909360a1b8949b4eb5ec0cbec5943e5ba93182c41f2b58",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_Tab2.tsv": "fb39e1ef335eb172d8710ac1be2931da7e9f006c5f9650dc28e4b6c87fafc27f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_TabGroups.tsv": "8c5239c2b08852a9c7e5ac8a01aa18b1f0157343f028646c3b86a2d217c3e078",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_TabIndividuals.tsv": "6cd4f5e365a5ef86e2f649b71be184e8256490ff31efbebcf73f6e03f1ea0f26",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_TabInterventions.tsv": "b3eaeef5a553a5117eccea69216fa6c05c06fddb7f1eb9e17ce643f942bba7b3",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Knauf1995/.Knauf1995_study.json": "a1442b83b74ddd420e7e94d81abe9aaca56ca3a91325bfccaeba2964bbfd4636",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_Fig1.tsv": "65a3461adbbf928ca3e42c523d820e71875dd05c16badfc41ef8343ea3233a62",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_Fig2.tsv": "0b2c8743006d42e32441573b6f1fba9973a3e59284f89e617e481e39945d621b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_Fig3.tsv": "f069402fc22fc2f1769b4272a1d91a7f2c4b286c48d337d08875b09c5b2684dd",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_Tab3.tsv": "3171e4e9bdc8ebb5633e5626aecae9aa09633802c9bcd65125ba40a6bff1fc12",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_TabGroups.tsv": "badf9f0e7fb30648f79b5459163cbf6bf6e7ff6313cab0957ab1e0523e80c930",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_TabIndividuals.tsv": "93f2c40d597f8fe4b998026b20584f088555f0c12682628310545e4e002af784",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_TabInterventions.tsv": "b43379fde6906a816deaadf9c57699f284d3210a3324c0dcd4f1c9cf1d92ed4a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Niemeyer1983/.Niemeyer1983_study.json": "f53823ddaa33957de877165f4e344889886299dc55c77a6f883420e005ad1658",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_Fig1.tsv": "58346d5ad1069f6805179697e18ddf139dd6e6906333e3786607da1f5143f6f5",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_Fig2.tsv": "055e96f23c8e45fd0fc0aa44a67502db1da2e5551f703721aecbb86324935416",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_Fig4.tsv": "3ba2514192fe05d4925b23e304736970dacc75b0a580b8da1197f4afe5b7f973",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_Fig5.tsv": "3ee4dceeeffbefc9f1ab84e816bc1f413b6ecf482c272861736a7e33976624ed",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_Tab1.tsv": "384e53279ef66eb9846662ca85ed80842c0f74b73e7b28072083d9a1e659ed06",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_TabGroups.tsv": "25249e54b7ff582511fffb98f8a0db4ee0ee4f9bc6c03cd1701cbc3028c06b72",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_TabInterventions.tsv": "c9d219a853d24ae77e1e9d5f1015297ea81e7af2bcd9191ee1b4e0f19c87fb93",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Nilsen1989/.Nilsen1989_study.json": "5e1c413f72b575b15c7108eb2486e8e9d3a4a9c552870a54d39c655573ef5cda",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_Fig1.tsv": "228fffbd252b4ec23eff9076282ba3dee9c518784a13e1cc788d34557f087e40",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_Fig2.tsv": "b14f2bc297c52d1276a7e564ee4d62d0dde4939a8fd22960d0bb589f5c828501",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_Tab2.tsv": "e4f53d74910ea17d9f7e8f2c4c7168a98962d215bd9f009dfbdb4096695b48e5",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_Tab3.tsv": "ca53a225d10f59575927465926117b8e7b352d9ccfc12f6f4e55748bcc15a6e2",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_Tab4.tsv": "bbc596fc11618280889a471dd86e3a84de1a6c8f010e43030c3800a84e5e70b8",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_TabGroups.tsv": "0ba0dabead9f6689362c35297a4b2a02a5fc0b3ac3ae4509242156554feb4f9b",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_TabInterventions.tsv": "6a387f1f710c8165da8430386edf74742bc2eac537c4e18f877088a4845dd3ab",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Patel1984/.Patel1984_study.json": "56ba1363c60be6d4e61115f286ef7a3ce5b8d9afe38d2d014b5db5382f74a354",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_Fig1_2.tsv": "17439a9d6313cca081719a297a321fc99d5d54524d8fa5ec8b5a0dbada05541f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_Fig2.tsv": "75df5750c48800fce55d3f792ad54c1c04587688b27bcbfdf00a23734fc5a3c5",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_Fig3.tsv": "15efd034c23ae70b234e631110307cfa42bdd6e31824082ecd935ec0f359766c",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_Tab2.tsv": "999e83be985d4b6948da3be6545790719e0dcf75c6157cf8b0cdb1788373650a",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_Tab3.tsv": "924ced6fbeee205e8a8f0f9d8a4ab9a29ea4af3828c61e53dc42dd7befa79a47",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_TabGroups.tsv": "76e5923b05b0863834b21560db9db6ff8f15556b8a1545ffa829850557068958",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_TabInterventions.tsv": "6cc18f446cbf053824645d2ccf8d7d3c0c83416250ed7e8b20e6c9b403e85686",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Ripley2000/.Ripley2000_study.json": "ee59671b03d0f474a3c018c75378740dd359cd5a6bbfbf9e935ea57e448746d9",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_Fig2.tsv": "6c37ca3e520510129447151fe72a9323ae5622c70c872b2920ca36d3b8c9302c",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_Fig3.tsv": "22921df4716b4a1542f1b5d0a0c9ad4b780b83149085dc5d4f68ce98ded04988",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_Tab3.tsv": "a19462517e3746bff0550d8eac7efb64c11edd7db53f0489e26bcddfab5f3615",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_Tab4.tsv": "2966be85283466020f4905f27d1e5945c8ad8ffab99299780ab57167d883681f",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_TabGroups.tsv": "d614b5c22df23b87544eb25c4916d341e06805cc5a2987b845d6e013960f2cf6",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_TabInterventions.tsv": "e46a20946780c29dc5c8a5bf1dd8d98b9228f72bc96b1d9e7d8e5ed01b35be7d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Weir1998/.Weir1998_study.json": "32a5215f5d758abad6a24a1599e7ed2bd41213146773749c0b91477f3e10dc88",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_Fig2.tsv": "917ee75c6535d229e6df9a1c820dae0b27e87f6603ea665552db86caf0caa46e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_Fig3.tsv": "3b7239348e478da6e8b1c5c0835579035c9a118244f8c2616de5ddccb143a62d",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_Tab1.tsv": "158909fa822e6b86213ec6d932a828db89d635f061112a5c24a55c4c1f29539e",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_Tab2.tsv": "0824434f03200e58a707bcc52f5daf634d8e443dbbfb339c3157375465652edd",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_TabGroups.tsv": "fa67151cbdfed31dc1379f3479a6a80b229ef33918d151dd28be62f1fe967b97",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_TabInterventions.tsv": "6c391b15e08a0b0db7d6896f2186dc65deba6ceae1426f1a5881a037137353b8",
+      "pkdb_models/models/hctz/data/hydrochlorothiazide/Williams1982/.Williams1982_study.json": "efd1c5cf3de1383f0aa40675bc71306e86bedcd658a9e7ba9c04eb8ed76ffe2d",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_Fig1.tsv": "6cc0a2d0599d0c7b3ea4293ed0ffa9dc6d021983a2a573876f8f45bfcffd29c1",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_Fig2.tsv": "55b1b400771a57650a7b578541d41e235a03656ce551ec16d2c13b32160d6afd",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_Tab1.tsv": "5d884379606130707c5e0396651472979de5fed9666cbfd0eb9711a132bf2018",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_Tab3.tsv": "83d9ac8d4b64a37a61c63efb7b3b8c074c3fe5f484ec2f64061f730ff2a19550",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_TabGroups.tsv": "9e4a0fbdbc038eb25160e9304c9d844a18f3bef8dddd17596c70dcd5512f860e",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_TabIndividuals.tsv": "e62f45cd320da48382e541161effbfca7ebd3ef14feaa26a70b3d46f7c938360",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_TabInterventions.tsv": "1741056b55cbdbce0e959f2639d4675d10eaac3e61e23003c0a65c266c8f860a",
+      "pkdb_models/models/hctz/data/lisinopril/Koytchev2004/.Koytchev2004_study.json": "8a2f7b1efa71b020428e731eb86da038264dc7d3ecc5cdba9c8d23c477e35620",
+      "pkdb_models/models/hctz/models/output/models/hctz_body_flat.xml": "732f75bf727408fcb7bbdfff3ebd71fcf7be0be24b8f39c28c3c6e6d63f7603c"
+    },
+    "start_values": {
+      "ftissue_hctz": 0.15064145712398289,
+      "MU__kps_hctz": 0.0007665324432167749,
+      "Kp_hctz": 2.364260595086214,
+      "KI__HCTZUP_k": 0.6846452231454097,
+      "Ka_dis_hctz": 1.301410953539714,
+      "ka_hctz": 0.30429987791310353
+    },
+    "fixed_values": {
+      "FLUID__E50_hctz_nacl": 7.451288097547505e-05,
+      "FLUID__Emax_hctz_na": 1.8191376635896783,
+      "FLUID__Emax_hctz_cl": 0.5101567691911336,
+      "FLUID__k_na": 0.0006580323306923969,
+      "FLUID__k_cl": 0.0037656104801225615
+    },
+    "sources": null
+  },
+  "optimizer_of": "engine"
+}
