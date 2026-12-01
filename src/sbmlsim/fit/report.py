@@ -2721,8 +2721,8 @@ class FitReport:
         sides; a point without a finite error has no bar. The bars have the
         caps of every error bar of sbmlsim, `ERROR_CAPSIZE`; an end the axis
         cannot show, below 0 on a logarithmic axis, is the end of the axis
-        and has no cap, and so has a bar whose upper end is no end of the
-        error (`open_upper`).
+        and has no cap, and so has the upper end of a bar which is no end of
+        the error (`open_upper`), while its lower end keeps its cap.
 
         Args:
             plot: the plot.
@@ -2737,7 +2737,7 @@ class FitReport:
             opacity: the opacity of the bars.
             open_upper: whether the upper end of the bar of every point only
                 points on, e.g. a log ratio of data whose SD is not smaller
-                than its value; such bars have no caps.
+                than its value; such an end has no cap.
         """
         finite = np.isfinite(lower) & np.isfinite(upper) & np.isfinite(x)
         finite &= np.isfinite(y)
@@ -2748,11 +2748,19 @@ class FitReport:
             if open_upper is None
             else np.asarray(open_upper, dtype=bool)
         )
-        for capped in (True, False):
-            keep = finite & (uncapped != capped)
+        nan = np.full(x.size, np.nan)
+        # the closed bars with their caps; a bar with an open upper end its
+        # lower half with the cap of its genuine lower end and its upper half
+        # without one, two sides of which the other is not drawn
+        parts = (
+            (finite & ~uncapped, lower, upper, ERROR_CAPSIZE),
+            (finite & uncapped, lower, nan, ERROR_CAPSIZE),
+            (finite & uncapped, nan, upper, 0.0),
+        )
+        for keep, below, above, cap in parts:
             if not keep.any():
                 continue
-            low, high = lower[keep], upper[keep]
+            low, high = below[keep], above[keep]
             symmetric = np.allclose(low, high, rtol=1e-12, atol=0.0)
             errors: Any = low if symmetric else (low, high)
             plot.curve(
@@ -2760,7 +2768,7 @@ class FitReport:
                 y[keep],
                 xerr=errors if along == "x" else None,
                 yerr=errors if along == "y" else None,
-                error_cap=ERROR_CAPSIZE if capped else 0.0,
+                error_cap=cap,
                 line="none",
                 color=color,
                 opacity=opacity,

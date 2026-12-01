@@ -2140,3 +2140,36 @@ print("matplotlib" in sys.modules)
     )
     assert done.returncode == 0, done.stderr[-3000:]
     assert done.stdout.strip().splitlines()[-1] == "False", done.stdout[-2000:]
+
+
+def test_an_open_upper_end_has_no_cap_and_its_lower_end_keeps_its_cap() -> None:
+    """The error of a log ratio whose upper end only points on (`_log_ratio_open`).
+
+    A closed bar has the caps of every error bar; a bar with an open upper end
+    is its lower half with the cap of its genuine lower end and its upper
+    half without a cap.
+    """
+    pytest.importorskip("sbmlsim_core")
+    chart = Chart(400, 300)
+    plot = chart.plot(0, 0)
+    FitReport._draw_errors(
+        plot,
+        np.array([1.0, 2.0]),
+        np.array([0.0, 0.5]),
+        np.array([0.2, 0.3]),
+        np.array([0.4, 1.0]),
+        along="y",
+        color="#000000",
+        legend="data",
+        open_upper=np.array([False, True]),
+    )
+    closed, lower, upper = chart.spec()["plots"][0]["elements"]
+    assert (closed["x"], closed["yerr"]) == ([1.0], {"low": [0.2], "high": [0.4]})
+    assert closed["error_cap"] == ERROR_CAPSIZE
+    assert (lower["x"], lower["yerr"]) == ([2.0], {"low": [0.3], "high": [None]})
+    assert lower["error_cap"] == ERROR_CAPSIZE
+    assert (upper["x"], upper["yerr"]) == ([2.0], {"low": [None], "high": [1.0]})
+    assert "error_cap" not in upper
+    # every bar is one legend group with its points
+    assert {e["legend"] for e in (closed, lower, upper)} == {"data"}
+    chart.svg()
