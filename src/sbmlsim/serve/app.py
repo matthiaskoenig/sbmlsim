@@ -213,10 +213,9 @@ type _Variant = Annotated[str | None, Query(max_length=MAX_ID)]
 TITLE: Final = "sbmlsim panels"
 
 #: the body of a request of a grid or of draws of a live figure, which runs one
-#: state of its knobs, a 422
+#: state of its knobs, a 422; a map panel runs a grid since sbmlsim 0.62
 ONE_STATE: Final = (
-    "A map panel and a live figure run one state of their knobs, without a grid "
-    "and without draws."
+    "A live figure runs one state of its knobs, without a grid and without draws."
 )
 
 #: the body of a request of draws of a map panel, which draws no band, a 422; a
