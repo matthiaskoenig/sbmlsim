@@ -167,6 +167,7 @@ __all__ = [
     "PanelRunner",
     "PanelUnits",
     "SharedKnob",
+    "StepsGridError",
     "UnknownKnob",
     "UnknownModel",
     "UnknownPanel",
@@ -261,6 +262,16 @@ class KnobValueError(UnknownKnob):
     """
 
 
+class StepsGridError(UnknownKnob):
+    """A grid of a panel whose simulation outputs the steps of the integrator.
+
+    The steps of the integrator are times of their own for every point of a
+    grid, which share no x a result delivers its rows on, so such a panel runs
+    one point, see `check_knobs`; a request of a grid is answered with a 422,
+    as `UnknownKnob` is.
+    """
+
+
 class DrawsError(ValueError):
     """More draws of its uncertainty than the panel of a run declares.
 
@@ -350,12 +361,21 @@ def check_knobs(
     Raises:
         UnknownKnob: naming the ids, if `values` or `grid` name something
             which is no knob of the panel.
+        StepsGridError: naming the panel, for a grid of a panel whose
+            simulation outputs the steps of the integrator, whose points have
+            times of their own and share no x.
     """
     knobs = sorted(knob.id for knob in panel.knobs)
     unknown = sorted((set(values) | set(grid)).difference(knobs))
     if unknown:
         raise UnknownKnob(
             f"{unknown} are no knobs of the panel '{panel.id}', which has {knobs}."
+        )
+    if grid and panel.simulation.output == "steps":
+        raise StepsGridError(
+            f"The panel '{panel.id}' outputs the steps of the integrator, whose "
+            f"times differ by the point, so it runs one point and no grid over "
+            f"{sorted(grid)}."
         )
 
 

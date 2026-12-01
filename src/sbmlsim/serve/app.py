@@ -730,7 +730,12 @@ def create_app(
         return answered(entry, declared.run_panel(), request, sha)
 
     def live_of(model: str, figure_id: str, variant: str | None) -> LiveFigure:
-        """Get the live figure a request names, derived on its first request.
+        """Get the live figure a request names, derived when the service started.
+
+        A service derives every live figure when it registers its model
+        (`sbmlsim.serve.runner.ModelRegistry.of`); a registry built otherwise
+        derives it on the first request of it, inside the admission of its
+        model.
 
         Raises:
             UnknownModel: for a model which is not served, a 404.
@@ -765,9 +770,10 @@ def create_app(
     ) -> dict[str, Any]:
         """Get a live figure, the payload `livefigure/1`.
 
-        The live figure is derived from a run of its experiment on its first
-        request (`sbmlsim.serve.runner.ModelEntry.live`), which is seconds, so
-        the route is a sync `def`.
+        The live figure is derived from a run of its experiment when the
+        service registers its model (`sbmlsim.serve.runner.ModelEntry.lives`),
+        and a registry built otherwise derives it on the first request of it,
+        which is seconds, so the route is a sync `def`.
 
         Args:
             model: the id of the model.

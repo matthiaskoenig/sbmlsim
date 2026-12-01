@@ -944,6 +944,28 @@ class Panel(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _check_steps(self) -> Self:
+        """Check that a panel of the steps of the integrator draws no band.
+
+        The steps of the integrator are times of their own for every run, so
+        the draws of a band, runs of other parameters, share no times a band
+        is the percentiles at; a request of a grid over such a panel is
+        refused where it is read (`sbmlsim.serve.runner.check_knobs`).
+
+        Raises:
+            ValueError: naming the panel, for a simulation of the output
+                `steps` with an uncertainty.
+        """
+        simulation = self.simulation
+        if simulation.output == "steps" and simulation.uncertainty is not None:
+            raise ValueError(
+                f"The panel '{self.id}' outputs the steps of the integrator and "
+                f"draws the band of an uncertainty, whose draws share no times; "
+                f"a band is drawn over the output 'grid' or 'times'."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_targets(self) -> Self:
         """Check that no derived target is the target of a knob.
 

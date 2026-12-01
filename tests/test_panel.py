@@ -1743,3 +1743,11 @@ def test_an_underivable_figure_names_its_element() -> None:
         live_figures(experiment, figures=["drawn"])
     with pytest.raises(ContractError, match="no figures of the experiment"):
         live_figures(experiment, figures=["missing"])
+
+
+def test_a_panel_of_the_steps_of_the_integrator_draws_no_band() -> None:
+    steps = PanelSimulation(end=10.0, output="steps")
+    Panel(id="p", title="p", knobs=(EGFR,), curves=(), simulation=steps)
+    banded = steps.model_copy(update={"uncertainty": PanelUncertainty()})
+    with pytest.raises(ValidationError, match=r"'p' outputs the steps .* band"):
+        Panel(id="p", title="p", curves=(), simulation=banded)

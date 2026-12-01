@@ -549,3 +549,30 @@ def test_a_live_figure_of_doses_draws_the_curves_of_its_experiment() -> None:
         assert curve["y"] == values.tolist()
         # a dose after the start is two rows, before and after it
         assert curve["x"].count(0.0) == 2
+
+
+def test_a_panel_of_the_steps_of_the_integrator_runs_no_grid() -> None:
+    """The steps of every point have times of their own, so the panel runs one."""
+    from examples.panels.lobule import ZONES_PANEL
+    from sbmlsim.serve.runner import PanelRunner, StepsGridError
+
+    steps = ZONES_PANEL.model_copy(
+        update={
+            "id": "steps",
+            "simulation": ZONES_PANEL.simulation.model_copy(update={"output": "steps"}),
+        }
+    )
+    project = PROJECT.replace(panels={**PROJECT.panels, steps.id: steps})
+    registry = ModelRegistry.of_projects({"lobule": project})
+    route = "/api/models/lobule/panels/steps/simulate"
+    with TestClient(create_app(registry)) as client:
+        refused = client.post(route, json={"grid": {"flow": 3}})
+        assert refused.status_code == 422
+        assert "'steps' outputs the steps of the integrator" in refused.json()["detail"]
+        single = client.post(route, json={"values": {"flow": 0.5}})
+    assert single.status_code == 200
+    body = single.json()
+    assert len(body["curves"]["[O2_z1]"]) == 1
+    assert len(body["curves"]["[O2_z1]"][0]) == len(body["x"])
+    with pytest.raises(StepsGridError, match="no grid over \\['flow'\\]"):
+        PanelRunner(registry).run("lobule", steps, {}, {"flow": 2})
