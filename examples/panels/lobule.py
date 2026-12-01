@@ -81,7 +81,7 @@ O2_IN: Final = Knob(
     id="o2_in",
     label="inflow oxygen",
     target="O2_in",
-    unit="mM",
+    unit="mmol/l",
     min=0.05,
     max=0.4,
     steps=8,
@@ -136,20 +136,22 @@ LOBULE_MAP: Final = MapPanel(
         MapReadout(
             id="o2",
             label="oxygen",
-            unit="mM",
+            unit="mmol/l",
             targets=tuple(f"[O2_z{k}]" for k in range(1, ZONES + 1)),
         ),
         MapReadout(
             id="atp",
             label="ATP",
-            unit="mM",
+            unit="mmol/l",
             targets=tuple(f"[ATP_z{k}]" for k in range(1, ZONES + 1)),
             scale=ColorScaleSpec(name="magma", low=0.0, high=2.0),
         ),
     ),
     knobs=(FLOW, O2_IN),
     simulation=PanelSimulation(end=120.0, points=120),
-    curves_of_zone=(PanelCurve(id="{target}", label="{readout}, {zone}", unit="mM"),),
+    curves_of_zone=(
+        PanelCurve(id="{target}", label="{readout}, {zone}", unit="mmol/l"),
+    ),
 )
 
 #: the panel of the oxygen of three zones
@@ -160,7 +162,8 @@ ZONES_PANEL: Final = Panel(
     y_label="oxygen",
     knobs=(FLOW, O2_IN),
     curves=tuple(
-        PanelCurve(id=f"[O2_z{k}]", label=f"zone {k}", unit="mM") for k in (1, 10, 20)
+        PanelCurve(id=f"[O2_z{k}]", label=f"zone {k}", unit="mmol/l")
+        for k in (1, 10, 20)
     ),
     simulation=PanelSimulation(end=120.0, points=120),
 )
@@ -233,18 +236,19 @@ FLOW_FIGURE: Final = ExperimentFigure(
 )
 
 #: the drawing of the perfusion, its pump and oxygenator regions of knobs and
-#: its liver a part which picks the map
+#: its liver a part which picks the map; its lines and texts are `currentColor`, the
+#: colour of the text of the app, so it reads in a light and a dark scheme
 SETUP_SVG: Final = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120">'
-    '<g data-k="pump"><circle cx="40" cy="60" r="22" fill="none" stroke="#333"/>'
-    '<text x="40" y="100" text-anchor="middle" font-size="11">pump</text></g>'
+    '<g data-k="pump"><circle cx="40" cy="60" r="22" fill="none" stroke="currentColor"/>'
+    '<text x="40" y="100" text-anchor="middle" font-size="11" fill="currentColor">pump</text></g>'
     '<g data-k="oxygenator"><rect x="110" y="38" width="50" height="44" '
-    'fill="none" stroke="#333"/>'
-    '<text x="135" y="100" text-anchor="middle" font-size="11">oxygenator</text></g>'
+    'fill="none" stroke="currentColor"/>'
+    '<text x="135" y="100" text-anchor="middle" font-size="11" fill="currentColor">oxygenator</text></g>'
     '<g data-k="liver"><path d="M220 40 h60 l10 20 l-10 20 h-60 l-10 -20 z" '
-    'fill="none" stroke="#333"/>'
-    '<text x="250" y="100" text-anchor="middle" font-size="11">liver</text></g>'
-    '<path d="M62 60 H110 M160 60 H210" stroke="#333"/>'
+    'fill="none" stroke="currentColor"/>'
+    '<text x="250" y="100" text-anchor="middle" font-size="11" fill="currentColor">liver</text></g>'
+    '<path d="M62 60 H110 M160 60 H210" stroke="currentColor"/>'
     "</svg>"
 )
 
