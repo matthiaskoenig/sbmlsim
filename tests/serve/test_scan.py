@@ -17,6 +17,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from examples.panels.hctz import CRCL, DOSE, EGFR_STAGES
+from examples.panels.lobule import O2_IN
 from sbmlsim.panel import AppPage, PageScan, Panel
 from sbmlsim.project import Project
 from sbmlsim.serve.app import create_app
@@ -229,16 +230,82 @@ def test_a_grid_of_values_its_knob_does_not_take_is_refused(
 
 
 @pytest.mark.parametrize(
-    "grid",
-    [{"egfr": []}, {"egfr": [0.4] * 65}, {"egfr": 0}, {"egfr": 65}],
+    ("points", "kind", "message"),
+    [
+        # a count which is no count: the bodies of a grid of a count alone, as
+        # sbmlsim 0.61 answered them, one error at the knob
+        (
+            2.5,
+            "int_from_float",
+            "Input should be a valid integer, got a number with a fractional part",
+        ),
+        (
+            "a",
+            "int_parsing",
+            "Input should be a valid integer, unable to parse string as an integer",
+        ),
+        (None, "int_type", "Input should be a valid integer"),
+        (0, "greater_than_equal", "Input should be greater than or equal to 1"),
+        (65, "less_than_equal", "Input should be less than or equal to 64"),
+        # values which are no values, which 0.61 refused as no count (`int_type`):
+        # a list is a grid of values now, so its error is the first of them
+        (
+            [0.4, "x"],
+            "float_parsing",
+            "Input should be a valid number, unable to parse string as a number",
+        ),
+        ([], "too_short", "List should have at least 1 item after validation, not 0"),
+        (
+            [0.4] * 65,
+            "too_long",
+            "List should have at most 64 items after validation, not 65",
+        ),
+    ],
 )
-def test_a_grid_of_no_points_or_too_many_is_refused_where_it_is_read(
-    client: TestClient, never_runs: None, grid: dict[str, Any]
+def test_a_grid_of_no_points_is_one_error_at_its_knob(
+    client: TestClient, never_runs: None, points: Any, kind: str, message: str
 ) -> None:
-    response = client.post(SIMULATE, json={"values": {}, "grid": grid})
+    """A bad entry of a grid is the one error it was before a grid took values."""
+    response = client.post(SIMULATE, json={"values": {}, "grid": {"egfr": points}})
     assert response.status_code == 422
-    error = response.json()["detail"][0]
-    assert error["loc"] == ["body", "grid", "egfr"]
+    assert response.json()["detail"] == [
+        {"type": kind, "loc": ["body", "grid", "egfr"], "msg": message}
+    ]
+
+
+def test_the_hash_of_a_grid_of_a_count_is_the_one_it_had(
+    registry: ModelRegistry, project: Project
+) -> None:
+    """A count is hashed as `int(...)` of it, as before a grid took values."""
+    import sbmlsim
+    from sbmlsim.hashing import canonical_json_sha256
+    from sbmlsim.panel import CONTRACT, panel_payload
+    from sbmlsim.serve.app import _spec_hash
+    from sbmlsim.serve.payload import SimulateRequest
+    from sbmlsim.serve.runner import check_draws
+
+    entry = registry.entry("hctz")
+    panel = project.panels_of()["renal_plasma"]
+    # a count given as a float is the int it was hashed as
+    request = SimulateRequest.model_validate(
+        {"values": {"dose": 12.5}, "grid": {"egfr": 3.0}}
+    )
+    before = canonical_json_sha256(
+        {
+            "contract": CONTRACT,
+            "model": "hctz",
+            "panel": panel.id,
+            "declaration": panel_payload(panel),
+            "variant": "hctz",
+            "model_sha256": "a" * 64,
+            "values": {"dose": 12.5},
+            "grid": {"egfr": 3},
+            "draws": check_draws(panel, 0),
+            "simulator": entry.project.simulator.model_dump(mode="json"),
+            "sbmlsim": sbmlsim.__version__,
+        }
+    )
+    assert _spec_hash(entry, panel, request, "a" * 64, "hctz") == before
 
 
 def test_the_panels_of_a_page_which_share_a_simulation_share_the_run_of_a_scan(
@@ -283,7 +350,7 @@ def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:
     pages = {page.id: page for page in payload.pages}
     assert [scan.model_dump(mode="json") for scan in pages["map"].scan] == [
         {"knob": "flow", "values": [0.5, 1.0, 2.0]},
-        {"knob": "o2_in", "values": [0.05, 0.225, 0.4]},
+        {"knob": "o2_in", "values": list(O2_IN.values(12))},
     ]
     shared = {one.knob.id: one for one in entry.shared()["map"]}
     assert [part.id for part in shared["flow"].panels] == ["lobule", "zones"]

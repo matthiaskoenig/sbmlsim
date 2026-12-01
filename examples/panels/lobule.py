@@ -271,11 +271,12 @@ PROJECT: Final = Project(
                 id="map",
                 title="Lobule",
                 panels=("lobule", "zones"),
-                # the flow over the three flows of the experiment and the
-                # oxygen of the inflow over three points of its range
+                # the flow over the three flows of the experiment, a legend
+                # of three values, and the oxygen of the inflow over twelve
+                # points of its range, a colour bar from eleven values
                 scan=(
                     PageScan(knob="flow", values=(0.5, 1.0, 2.0)),
-                    PageScan(knob="o2_in", points=3),
+                    PageScan(knob="o2_in", points=12),
                 ),
             ),
             AppPage(

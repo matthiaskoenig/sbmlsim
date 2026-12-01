@@ -103,6 +103,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -463,7 +464,7 @@ def check_values(
                         f"The value {value!r} of the grid over the knob '{knob_id}' "
                         f"of the panel '{panel.id}' is {taken}."
                     )
-            twice = sorted({value for value in points if list(points).count(value) > 1})
+            twice = sorted(value for value, n in Counter(points).items() if n > 1)
             if twice:
                 raise KnobValueError(
                     f"The grid over the knob '{knob_id}' of the panel '{panel.id}' "

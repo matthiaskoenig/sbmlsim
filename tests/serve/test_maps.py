@@ -49,7 +49,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from sbmlsim.serve.app import ONE_STATE, create_app
+from sbmlsim.serve.app import MAP_NO_DRAWS, create_app
 
 #: the routes of the map and of the live figure of the lobule
 MAP = "/api/models/lobule/maps/lobule"
@@ -102,10 +102,20 @@ def test_the_service_answers_a_map_panel(client: TestClient) -> None:
     assert again.json()["spec_hash"] == body["spec_hash"]
 
 
-def test_a_map_runs_one_state_of_its_knobs(client: TestClient) -> None:
-    grid = client.post(f"{MAP}/simulate", json={"grid": {"flow": 3}})
-    assert grid.status_code == 422
-    assert grid.json()["detail"] == ONE_STATE
+def test_a_map_runs_a_grid_and_no_draws(client: TestClient) -> None:
+    """A map runs the states of a scan of its page as one grid, a row per point."""
+    grid = client.post(f"{MAP}/simulate", json={"grid": {"flow": [0.5, 2.0]}})
+    assert grid.status_code == 200
+    body = grid.json()
+    assert body["dims"][0]["values"] == [0.5, 2.0]
+    assert body["status"]["points"] == 2
+    for index, flow in enumerate((0.5, 2.0)):
+        alone = client.post(f"{MAP}/simulate", json={"values": {"flow": flow}}).json()
+        for target in ("[O2_z1]", "[O2_z20]"):
+            assert body["curves"][target][index] == alone["curves"][target][0]
+    draws = client.post(f"{MAP}/simulate", json={"draws": 2})
+    assert draws.status_code == 422
+    assert draws.json()["detail"] == MAP_NO_DRAWS
     unknown = client.post(f"{MAP}/simulate", json={"values": {"nope": 1.0}})
     assert unknown.status_code == 422
     assert "nope" in unknown.json()["detail"]

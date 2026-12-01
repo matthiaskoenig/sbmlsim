@@ -45,6 +45,7 @@ knows the limits of the endpoint it talks to without a contract of its own.
 
 import itertools
 import re
+from collections import Counter
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from typing import Annotated, Any, Final, Literal, Self
@@ -2233,8 +2234,9 @@ class PageScan(BaseModel):
     of one runs the scan again. A panel runs the values of the scan as one
     request, a grid of these values over the knob
     (`sbmlsim.serve.payload.SimulateRequest.grid`), so the panels of a page
-    which run one simulation share one run of them; a map panel and a live
-    figure, which show one state at a time, show one value of the scan.
+    which run one simulation share one run of them. A map panel runs them as
+    one grid as well and shows one value at a time, the curves of its zones
+    every value; a live figure, which runs one state, shows one value.
 
     The values are declared as they are or worked out of the knob: its stops,
     the choices of a choice knob or the named stops of a range knob, or a
@@ -2303,7 +2305,7 @@ class PageScan(BaseModel):
                 f"The scan of the knob '{self.knob}' declares the one value "
                 f"{self.values[0]}; a scan draws a curve per value, of two or more."
             )
-        twice = sorted({value for value in self.values if self.values.count(value) > 1})
+        twice = sorted(value for value, n in Counter(self.values).items() if n > 1)
         if twice:
             raise ValueError(
                 f"The scan of the knob '{self.knob}' declares the values {twice} "

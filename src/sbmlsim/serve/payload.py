@@ -50,11 +50,13 @@ import math
 from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self
 
 from pydantic import (
-    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    TypeAdapter,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
     model_serializer,
     model_validator,
 )
@@ -128,43 +130,54 @@ MAX_ID: Final = 128
 type _Id = Annotated[str, Field(max_length=MAX_ID)]
 
 
-def _check_points(points: int | list[float]) -> int | list[float]:
-    """Check the points of one axis of a grid, see `SimulateRequest`.
-
-    The points are checked here and not by a constraint of each member of
-    their union, so an error of either names the knob of the grid alone as its
-    place (`loc`), as it did when the points were a count only, and its message
-    repeats nothing of the request.
-
-    Args:
-        points: a count of points, or the values of the knob.
-
-    Returns:
-        The points as they are.
-
-    Raises:
-        ValueError: for a count outside of 1 to `MAX_GRID`, and for values of
-            none, of more than `MAX_GRID` or of one which is no finite number.
-    """
-    if isinstance(points, int):
-        if not 1 <= points <= MAX_GRID:
-            raise ValueError(f"The points of an axis of a grid are 1 to {MAX_GRID}.")
-        return points
-    if not 1 <= len(points) <= MAX_GRID:
-        raise ValueError(f"The values of an axis of a grid are 1 to {MAX_GRID}.")
-    if not all(math.isfinite(value) for value in points):
-        raise ValueError("The values of an axis of a grid are finite numbers.")
-    return points
-
-
 #: the value of one knob, see `SimulateRequest`; `json.loads` reads `NaN` and
 #: `Infinity`, which are no value of a knob and are refused at the edge
 type _Value = Annotated[float, Field(allow_inf_nan=False)]
 
+#: a count of points of an axis of a grid, as a grid was before it took values
+_COUNT: Final = TypeAdapter(Annotated[int, Field(ge=1, le=MAX_GRID)])
+#: the values of an axis of a grid, e.g. the values of a scan of a page, as a
+#: list of their number, which `_VALUE` reads one by one
+_VALUES: Final = TypeAdapter(
+    Annotated[list[Any], Field(min_length=1, max_length=MAX_GRID)]
+)
+#: one value of an axis of a grid
+_VALUE: Final = TypeAdapter(Annotated[float, Field(allow_inf_nan=False)])
+
+
+def _points(value: Any, _handler: ValidatorFunctionWrapHandler) -> int | list[float]:
+    """Read the points of one axis of a grid, see `SimulateRequest`.
+
+    A list is the values of the knob and anything else a count, each read by
+    validators of its own whose errors are raised as they are, so a body which
+    is neither is one error at the knob of the grid (`loc` `["body", "grid",
+    "<knob>"]`) and not one per member of the union with the member in its
+    place: a count which is no count is the error a grid of a count answered
+    before it took values (`int_parsing`, `int_from_float`, `int_type`,
+    `greater_than_equal`, `less_than_equal`), and values which are no values
+    the error of their list (`too_short`, `too_long`) or of the first value
+    which is no number (`float_parsing`, `finite_number`), at the knob as well.
+
+    Args:
+        value: the points as the body gives them.
+        _handler: the validator of the union, which is not called.
+
+    Returns:
+        The count, or the values.
+
+    Raises:
+        ValidationError: the error of the count or of the values, which
+            pydantic answers at the knob.
+    """
+    if not isinstance(value, list):
+        return _COUNT.validate_python(value)
+    return [_VALUE.validate_python(one) for one in _VALUES.validate_python(value)]
+
+
 #: the points of one axis of a grid, see `SimulateRequest`: a count of points
 #: over the knob, or the values of the knob themselves, e.g. the values of a
-#: scan of a page (`sbmlsim.panel.PageScan`)
-type _Points = Annotated[int | list[float], AfterValidator(_check_points)]
+#: scan of a page (`sbmlsim.panel.PageScan`), read by `_points`
+type _Points = Annotated[int | list[float], WrapValidator(_points)]
 
 #: the draws of the uncertainty a request asks for, see `SimulateRequest`
 type _Draws = Annotated[int, Field(ge=0, le=MAX_DRAWS)]
