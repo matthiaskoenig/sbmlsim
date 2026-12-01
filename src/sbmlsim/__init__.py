@@ -3,7 +3,7 @@
 from pathlib import Path
 
 __author__ = "Matthias Koenig"
-__version__ = "0.59.8"
+__version__ = "0.60.0"
 
 
 BASE_PATH = Path(__file__).parent
