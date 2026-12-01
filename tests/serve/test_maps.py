@@ -357,7 +357,7 @@ class LobuleFlowHours(LobuleFlow):
     def figures(self) -> dict[str, Figure]:
         figure = Figure(experiment=self, sid="flow", num_cols=1)
         (plot,) = figure.create_plots(
-            xaxis=Axis("time", unit="hr"), yaxis=Axis("oxygen", unit="µmol/l")
+            xaxis=Axis("time", unit="hr"), yaxis=Axis("oxygen", unit="µM")
         )
         plot.curve(
             x=Data("time", task="task_flows"),
