@@ -55,10 +55,10 @@ from sbmlsim.population.symbols import KNOWN_SYMBOL, SCORE_SYMBOL
 from sbmlsim.serve.augment import (
     KEY_DIGITS,
     KNOB_PREFIX,
-    child,
+    check_target,
     children,
     elements,
-    list_of,
+    model_dom,
 )
 from sbmlsim.simulator.formula import MATHML_NS, compile_formula, formula_mathml
 
@@ -130,7 +130,9 @@ def population_sbml(
             of the model or which an assignment or an algebraic rule gives
             the value of (`sbmlsim.panel_sbml.rule_variables`); the variable
             of a rate rule is a target, whose initial assignment is the start
-            of its integration.
+            of its integration; and naming the panel, the target and the
+            cycle, for a target which reads itself through the initial
+            assignments and the assignment rules of the model.
     """
     compiled = panel.compiled()
     derived = panel.simulation.derived
@@ -155,20 +157,12 @@ def population_sbml(
     targets = {**compiled.targets, **derived}
     ruled = rule_variables(sbml_model)
     for target in targets:
-        element = sbml_model.getElementBySId(target)
-        if not isinstance(element, (libsbml.Parameter, libsbml.Compartment)):
-            raise ValueError(
-                f"The target '{target}' of the population panel '{panel.id}' is no "
-                f"parameter and no compartment of the model, so no population "
-                f"sets it."
-            )
-        kind = ruled.get(target)
-        if kind is not None:
-            raise ValueError(
-                f"The target '{target}' of the population panel '{panel.id}' is "
-                f"set by an {kind} of the model, so its initial assignment is not "
-                f"its value."
-            )
+        check_target(
+            sbml_model,
+            ruled,
+            target,
+            f"The target '{target}' of the population panel '{panel.id}'",
+        )
 
     names = {
         **knobs,
@@ -187,6 +181,20 @@ def population_sbml(
         *((draws[name], formula) for name, formula in compiled.draws.items()),
         *targets.items(),
     ]
+    reads = {
+        sid: {names.get(s, s) for s in compile_formula(formula).symbols}
+        for sid, formula in assignments
+    }
+    initial = _initial_reads(sbml_model, reads)
+    for target in targets:
+        cycle = _cycle(initial, target)
+        if cycle is not None:
+            raise ValueError(
+                f"The target '{target}' of the population panel '{panel.id}' reads "
+                f"itself through the initial assignments and assignment rules of "
+                f"the model ({' -> '.join(cycle)}), so its initial assignment has "
+                f"no value."
+            )
     sbml = _augmented(
         variant_sbml,
         parameters,
@@ -225,28 +233,10 @@ def _augmented(
     Raises:
         ValueError: for SBML without a model.
     """
-    dom = minidom.parseString(sbml)
-    root_element = dom.documentElement
-    model = None if root_element is None else child(root_element, "model")
-    if model is None:
-        raise ValueError("The SBML of the model has no model.")
-    namespace = model.namespaceURI
-
-    def sbml_element(name: str) -> minidom.Element:
-        tag = f"{model.prefix}:{name}" if model.prefix else name
-        return dom.createElementNS(namespace, tag)
-
-    listed = list_of(dom, model, "listOfParameters", sbml_element)
-    for sid, value in parameters:
-        parameter = sbml_element("parameter")
-        parameter.setAttribute("id", sid)
-        if value is not None:
-            parameter.setAttribute("value", repr(value))
-        parameter.setAttribute("units", "dimensionless")
-        parameter.setAttribute("constant", "true")
-        listed.appendChild(parameter)
-
-    listed = list_of(dom, model, "listOfInitialAssignments", sbml_element)
+    written = model_dom(sbml)
+    written.add_parameters(parameters)
+    dom = written.dom
+    listed = written.list_of("listOfInitialAssignments")
     existing = {
         one.getAttribute("symbol"): one for one in children(listed, "initialAssignment")
     }
@@ -257,7 +247,7 @@ def _augmented(
         math = dom.importNode(parsed, True)
         assignment = existing.get(symbol)
         if assignment is None:
-            assignment = sbml_element("initialAssignment")
+            assignment = written.element("initialAssignment")
             assignment.setAttribute("symbol", symbol)
             listed.appendChild(assignment)
         else:
@@ -267,6 +257,70 @@ def _augmented(
         assignment.appendChild(math)
     # with the encoding of the text in its declaration, which SBML requires
     return dom.toxml(encoding="UTF-8").decode("utf-8")
+
+
+def _names(ast: libsbml.ASTNode) -> set[str]:
+    """Get the identifiers a math of libsbml reads."""
+    found: set[str] = set()
+    stack = [ast]
+    while stack:
+        node = stack.pop()
+        if node.isName():
+            found.add(node.getName())
+        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
+    return found
+
+
+def _initial_reads(
+    sbml_model: libsbml.Model, added: Mapping[str, set[str]]
+) -> dict[str, set[str]]:
+    """Get the identifiers every initial value of a model reads.
+
+    Args:
+        sbml_model: the model of the variant.
+        added: the identifiers every initial assignment the population adds
+            reads, by its symbol; it replaces an initial assignment of the
+            model of the same symbol.
+
+    Returns:
+        The identifiers the initial assignment or the assignment rule of an
+        entity reads, by the entity, with the ones of `added`.
+    """
+    reads: dict[str, set[str]] = {}
+    for k in range(sbml_model.getNumInitialAssignments()):
+        assignment: libsbml.InitialAssignment = sbml_model.getInitialAssignment(k)
+        if assignment.isSetMath():
+            reads[assignment.getSymbol()] = _names(assignment.getMath())
+    for k in range(sbml_model.getNumRules()):
+        rule: libsbml.Rule = sbml_model.getRule(k)
+        if rule.isAssignment() and rule.isSetMath():
+            reads[rule.getVariable()] = _names(rule.getMath())
+    reads.update(added)
+    return reads
+
+
+def _cycle(reads: Mapping[str, set[str]], target: str) -> list[str] | None:
+    """Find a cycle of the initial values of a model through a target.
+
+    Args:
+        reads: the identifiers every initial value reads, `_initial_reads`.
+        target: the target.
+
+    Returns:
+        The identifiers of the cycle from the target back to it, `None` for
+        a target whose initial value does not read itself.
+    """
+    seen: set[str] = set()
+    stack = [(target, [target])]
+    while stack:
+        node, path = stack.pop()
+        for read in sorted(reads.get(node, ())):
+            if read == target:
+                return [*path, target]
+            if read not in seen:
+                seen.add(read)
+                stack.append((read, [*path, read]))
+    return None
 
 
 def population_scores(panel: PopulationPanel) -> np.ndarray:

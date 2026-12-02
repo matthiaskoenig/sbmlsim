@@ -175,11 +175,11 @@ from sbmlsim.panel_sbml import rule_variables
 from sbmlsim.serve.augment import (
     KEY_DIGITS,
     KNOB_PREFIX,
-    child,
+    check_target,
     children,
     elements,
-    list_of,
     math_body,
+    model_dom,
     model_value,
     number,
 )
@@ -216,7 +216,6 @@ __all__ = [
     "BUNDLE_FILE",
     "CONTRACT",
     "DEFAULT_SETTINGS",
-    "KNOB_PREFIX",
     "MODELS_DIR",
     "SBML_FILE",
     "SELECTOR",
@@ -1010,22 +1009,14 @@ def _derived_set(
         ruled = rule_variables(sbml_model)
         formulas: dict[str, str] = {}
         for target, formula in derived.items():
-            element = sbml_model.getElementBySId(target)
-            if not isinstance(element, (libsbml.Parameter, libsbml.Compartment)):
-                raise ValueError(
-                    f"The derived target '{target}' of the panel '{panel.id}' is no "
-                    f"parameter and no compartment of the model, so no bundle "
-                    f"carries it."
-                )
-            kind = ruled.get(target)
-            if kind is not None:
-                # the variable of a rate rule is derived: its initial
-                # assignment is the start of its integration
-                raise ValueError(
-                    f"The derived target '{target}' of the panel '{panel.id}' is set "
-                    f"by an {kind} of the model, so its initial assignment is not "
-                    f"its value."
-                )
+            # the variable of a rate rule is derived: its initial assignment
+            # is the start of its integration
+            element = check_target(
+                sbml_model,
+                ruled,
+                target,
+                f"The derived target '{target}' of the panel '{panel.id}'",
+            )
             unset = (
                 not element.isSetValue()
                 if isinstance(element, libsbml.Parameter)
@@ -1077,32 +1068,14 @@ def _variant_sbml(held: _VariantModel) -> str:
     if not held.sets:
         return held.sbml
     selector = str(held.selector)
-    dom = minidom.parseString(held.sbml)
-    root_element = dom.documentElement
-    model = None if root_element is None else child(root_element, "model")
-    if model is None:
-        raise ValueError("The SBML of the model has no model.")
-    namespace = model.namespaceURI
-
-    def sbml_element(name: str) -> minidom.Element:
-        tag = f"{model.prefix}:{name}" if model.prefix else name
-        return dom.createElementNS(namespace, tag)
+    written = model_dom(held.sbml)
+    dom, model, sbml_element = written.dom, written.model, written.element
 
     def math_element(name: str) -> minidom.Element:
         return dom.createElementNS(MATHML_NS, name)
 
-    parameters = list_of(dom, model, "listOfParameters", sbml_element)
-    for name, value in [*held.defaults.items(), (selector, 0.0)]:
-        parameter = sbml_element("parameter")
-        for attribute, text in (
-            ("id", name),
-            ("value", repr(value)),
-            ("units", "dimensionless"),
-            ("constant", "true"),
-        ):
-            parameter.setAttribute(attribute, text)
-        parameters.appendChild(parameter)
-    assignments = list_of(dom, model, "listOfInitialAssignments", sbml_element)
+    written.add_parameters([*held.defaults.items(), (selector, 0.0)])
+    assignments = written.list_of("listOfInitialAssignments")
     branches: dict[str, list[tuple[int, str]]] = {}
     for one in held.sets.values():
         for target, formula in one.formulas.items():

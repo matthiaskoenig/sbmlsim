@@ -254,6 +254,45 @@ def test_two_measured_coordinates_load_as_acyclic_sbml(tmp_path: Path) -> None:
         np.testing.assert_array_equal(engine[model.draws[name]], reference[name])
 
 
+def test_a_derived_target_is_an_initial_assignment_of_its_knobs(
+    tmp_path: Path,
+) -> None:
+    """A derived target of the simulation is computed from the knobs it reads."""
+    uptake = Knob(id="uptake", label="uptake", min=0.1, max=1.0, default=0.3)
+    panel = PopulationPanel.model_validate(
+        {
+            **RISK.model_dump(),
+            "knobs": (*RISK.knobs, uptake),
+            "simulation": RISK.simulation.model_copy(
+                update={"derived": {"kup": "uptake*bw/75"}}
+            ),
+        }
+    )
+    population = _population(panel)
+    # the knob which only the derived target reads has its parameter
+    assert population.knobs["uptake"] == f"{KNOB_PREFIX}uptake"
+    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(population.sbml)
+    assignment = doc.getModel().getInitialAssignmentBySymbol("kup")
+    assert libsbml.formulaToL3String(assignment.getMath()) == (
+        f"{KNOB_PREFIX}uptake * {KNOB_PREFIX}bw / 75"
+    )
+    knobs = {"bw": 80.0, "age": 60.0, "liver_volume": None, "uptake": 0.45}
+    engine = _engine_values(
+        population,
+        panel,
+        tmp_path / "population.xml",
+        population_scores(panel)[:4],
+        knobs,
+        ["kup", "DOSE"],
+    )
+    formula = compile_formula("uptake*bw/75")
+    expected = formula.evaluate_array(
+        [np.asarray(knobs[s], dtype=np.float64) for s in formula.symbols], 4
+    )
+    np.testing.assert_array_equal(engine["kup"], expected)
+    np.testing.assert_array_equal(engine["DOSE"], np.full(4, 0.5 * 80.0))
+
+
 def test_the_retention_of_the_toy_spans_the_risk(tmp_path: Path) -> None:
     """The retention of the patients over the scan spans the range of the risk."""
     population = _population()
@@ -356,6 +395,12 @@ def test_the_variable_of_a_rate_rule_starts_at_its_target() -> None:
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(population.sbml)
     assignment = doc.getModel().getInitialAssignmentBySymbol("C")
     assert libsbml.formulaToL3String(assignment.getMath()) == f"{DRAW_PREFIX}FUPTAKE"
+
+
+def test_a_target_which_reads_itself_is_refused() -> None:
+    """A target whose formula reads a model value assigned from it is a cycle."""
+    with pytest.raises(ValueError, match=r"'plasma'.*\(plasma -> C -> plasma\)"):
+        _population(_with_targets({"plasma": "C*0.04*BW/12.5"}))
 
 
 @pytest.mark.parametrize(

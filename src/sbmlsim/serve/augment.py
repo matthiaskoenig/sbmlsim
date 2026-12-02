@@ -6,14 +6,18 @@ initial assignments to the SBML of a variant. They write into the text of the
 SBML with the DOM of the standard library, which keeps every number of it as
 its text: libsbml writes a double with 15 significant digits, which is not
 the double of a number of 17 digits. The helpers here find the elements of a
-model, add a list at its place in the schema and write MathML and numbers;
-they read and write no file and load no model.
+model, add a list at its place in the schema, add constant parameters
+(`ModelDom`), write MathML and numbers and check the target of an initial
+assignment (`check_target`); they read and write no file and load no model.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import Final
 from xml.dom import minidom
+
+import libsbml
 
 from sbmlsim.simulator.formula import MATHML_NS
 
@@ -21,11 +25,14 @@ __all__ = [
     "KEY_DIGITS",
     "KNOB_PREFIX",
     "MODEL_LISTS",
+    "ModelDom",
+    "check_target",
     "child",
     "children",
     "elements",
     "list_of",
     "math_body",
+    "model_dom",
     "model_value",
     "number",
 ]
@@ -144,3 +151,107 @@ def model_value(model: minidom.Element, target: str) -> float:
                 text = element.getAttribute(attribute)
                 return float(text) if text else math.nan
     raise ValueError(f"'{target}' is no parameter and no compartment of the model.")
+
+
+@dataclass(frozen=True)
+class ModelDom:
+    """The DOM of an SBML and the element of its model, see `model_dom`.
+
+    Attributes:
+        dom: the document.
+        model: the element of the model.
+    """
+
+    dom: minidom.Document
+    model: minidom.Element
+
+    def element(self, name: str) -> minidom.Element:
+        """Create an element of SBML in the namespace and the prefix of the model."""
+        model = self.model
+        tag = f"{model.prefix}:{name}" if model.prefix else name
+        return self.dom.createElementNS(model.namespaceURI, tag)
+
+    def list_of(self, name: str) -> minidom.Element:
+        """Get a list of the model, added at its place if it has none, see `list_of`."""
+        return list_of(self.dom, self.model, name, self.element)
+
+    def add_parameters(self, parameters: Iterable[tuple[str, float | None]]) -> None:
+        """Add constant dimensionless parameters to the model.
+
+        Args:
+            parameters: the id and the value of every parameter, in their
+                order; the value is written as the `repr` of its double, and
+                not at all for `None`, a parameter whose initial assignment
+                gives its value.
+        """
+        listed = self.list_of("listOfParameters")
+        for sid, value in parameters:
+            parameter = self.element("parameter")
+            parameter.setAttribute("id", sid)
+            if value is not None:
+                parameter.setAttribute("value", repr(value))
+            parameter.setAttribute("units", "dimensionless")
+            parameter.setAttribute("constant", "true")
+            listed.appendChild(parameter)
+
+
+def model_dom(sbml: str) -> ModelDom:
+    """Parse the text of an SBML into its DOM and find its model.
+
+    Args:
+        sbml: the SBML.
+
+    Returns:
+        The DOM and the element of its model.
+
+    Raises:
+        ValueError: for SBML without a model.
+    """
+    dom = minidom.parseString(sbml)
+    root = dom.documentElement
+    model = None if root is None else child(root, "model")
+    if model is None:
+        raise ValueError("The SBML of the model has no model.")
+    return ModelDom(dom=dom, model=model)
+
+
+def check_target(
+    sbml_model: libsbml.Model, ruled: Mapping[str, str], target: str, subject: str
+) -> libsbml.Parameter | libsbml.Compartment:
+    """Check that an initial assignment of a panel gives the value of a target.
+
+    A target of an initial assignment a panel adds (a derived target of a
+    bundle, a target of a population) is a parameter or a compartment of the
+    model which no assignment or algebraic rule gives the value of; the
+    variable of a rate rule is a target, whose initial assignment is the start
+    of its integration.
+
+    Args:
+        sbml_model: the model.
+        ruled: the variables of the rules of the model,
+            `sbmlsim.panel_sbml.rule_variables`.
+        target: the id of the target.
+        subject: the target in the message of a refusal, e.g. "The derived
+            target 'x' of the panel 'p'".
+
+    Returns:
+        The parameter or the compartment.
+
+    Raises:
+        ValueError: starting with `subject`, for a target which is no
+            parameter and no compartment of the model or which a rule of
+            `ruled` gives the value of.
+    """
+    element = sbml_model.getElementBySId(target)
+    if not isinstance(element, (libsbml.Parameter, libsbml.Compartment)):
+        raise ValueError(
+            f"{subject} is no parameter and no compartment of the model, so no "
+            f"initial assignment sets it."
+        )
+    kind = ruled.get(target)
+    if kind is not None:
+        raise ValueError(
+            f"{subject} is set by an {kind} of the model, so its initial assignment "
+            f"is not its value."
+        )
+    return element

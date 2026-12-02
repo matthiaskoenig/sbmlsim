@@ -35,7 +35,7 @@ MODEL_PATH: Final = Path(__file__).parent / "population.xml"
 #: the constant parameters as (id, value, unit, name)
 _PARAMETERS: Final = (
     ("BW", 75.0, "kg", "body weight"),
-    ("FVli", 0.0021, "l_per_kg", "liver volume per kg body weight"),
+    ("FVli", 0.021, "l_per_kg", "liver volume per kg body weight"),
     ("f_bloodflow", 1.0, "dimensionless", "factor of the hepatic blood flow"),
     ("f_uptake", 1.0, "dimensionless", "factor of the uptake of the dye"),
     ("COBW", 1.5, "ml_per_s_kg", "cardiac output per kg body weight"),

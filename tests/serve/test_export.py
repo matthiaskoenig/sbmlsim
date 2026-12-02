@@ -39,10 +39,10 @@ from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import Knob, Panel, PanelSimulation, dose_times, panel_from_payload
 from sbmlsim.plot import Figure
 from sbmlsim.serve import cli
+from sbmlsim.serve.augment import KNOB_PREFIX
 from sbmlsim.serve.export import (
     BUNDLE_FILE,
     CONTRACT,
-    KNOB_PREFIX,
     MODELS_DIR,
     SBML_FILE,
     SELECTOR,
