@@ -1,5 +1,7 @@
 """The plots of a sensitivity result, charts of the renderer of sbmlsim-core."""
 
+import itertools
+import math
 from pathlib import Path
 from typing import Any
 
@@ -704,6 +706,48 @@ def test_histogram_takes_the_default_bins() -> None:
     assert constant is not None
     assert constant["edges"] == [1.5, 1.75, 2.0, 2.25, 2.5]
     assert constant["counts"] == [0.0, 0.0, 3.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("values", "bins"),
+    [
+        ([1.0, 1.0 + 2.2e-16], 20),
+        ([0.0, 5e-324], 2),
+        ([0.0, 1e-322], 100),
+        ([-1e308, 1e308], 1),
+        ([-1e308, 1e308], 20),
+        ([-1e308, 0.0, 3.0, 1e308], 3),
+    ],
+)
+def test_too_many_bins_widen_the_range(values: list[float], bins: int) -> None:
+    """A range numpy cannot cut into the bins takes the rule of a range of 0."""
+    with pytest.raises((ValueError, IndexError)), np.errstate(all="ignore"):
+        np.histogram(values, bins=bins)
+    result = histogram(values, bins)
+    assert result is not None
+    edges, counts = result["edges"], result["counts"]
+    assert len(edges) == bins + 1 and len(counts) == bins
+    assert np.isfinite(edges).all()
+    assert all(a < b for a, b in itertools.pairwise(edges))
+    assert sum(counts) == len(values)
+    lo, hi = min(values) - 0.5, max(values) + 0.5
+    assert (edges[0], edges[-1]) == (lo, hi)
+    if math.isfinite(hi - lo):
+        assert edges == np.linspace(lo, hi, bins + 1).tolist()
+    # every value in the bin of the last edge it reaches, the last bin closed
+    expected = np.zeros(bins)
+    for v in values:
+        expected[min(int(np.sum(np.asarray(edges[1:-1]) <= v)), bins - 1)] += 1
+    assert counts == expected.tolist()
+
+
+def test_a_range_numpy_cuts_is_numpys() -> None:
+    """A denormal range which holds enough doubles is cut by numpy."""
+    counts, edges = np.histogram([0.0, 5e-324], bins=1)
+    assert histogram([0.0, 5e-324], 1) == {
+        "edges": edges.tolist(),
+        "counts": counts.astype(float).tolist(),
+    }
 
 
 def test_box_stats_of_a_constant_sample() -> None:

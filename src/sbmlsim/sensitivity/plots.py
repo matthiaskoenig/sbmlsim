@@ -175,6 +175,11 @@ def histogram(values: Any, bins: int = DEFAULT_BINS) -> dict[str, list[float]] |
     edges of `numpy.linspace`, a range of 0 widened by 0.5 on both sides),
     every bin closed on the left and the last one on both sides.
 
+    A range which holds too few doubles for the bins (numpy refuses its
+    edges, which do not increase; a scalar of floating point noise) or whose
+    width overflows takes the rule of a range of 0, the range widened by 0.5
+    on both sides (`_widened`), instead of an error.
+
     Args:
         values: the sample; values which are not finite are left out and a
             negative zero is a zero.
@@ -188,11 +193,46 @@ def histogram(values: Any, bins: int = DEFAULT_BINS) -> dict[str, list[float]] |
     x = x[np.isfinite(x)] + 0.0
     if x.size == 0:
         return None
-    counts, edges = np.histogram(x, bins=bins)
+    first, last = float(x.min()), float(x.max())
+    if first == last:
+        first, last = first - 0.5, last + 0.5
+    with np.errstate(all="ignore"):
+        edges = np.linspace(first, last, bins + 1)
+    if np.isfinite(edges).all() and (edges[:-1] < edges[1:]).all():
+        counts, edges = np.histogram(x, bins=bins)
+    else:
+        edges, counts = _widened(x, bins)
     return {
         "edges": [float(edge) for edge in edges],
         "counts": [float(count) for count in counts],
     }
+
+
+def _widened(x: np.ndarray, bins: int) -> tuple[np.ndarray, np.ndarray]:
+    """Get the histogram of a sample whose range numpy cannot cut into the bins.
+
+    The range is widened by 0.5 on both sides, as numpy widens a range of 0,
+    and cut by the edges of `numpy.linspace`; a width which still overflows
+    is cut by `lo * ((bins - i) / bins) + hi * (i / bins)`, which does not.
+    A value is counted in the bin of the last edge it reaches
+    (`numpy.searchsorted` of the inner edges), the last bin closed.
+
+    Args:
+        x: the finite values, at least one.
+        bins: the number of bins.
+
+    Returns:
+        The edges and the counts.
+    """
+    lo, hi = float(x.min()) - 0.5, float(x.max()) + 0.5
+    if math.isfinite(hi - lo):
+        edges = np.linspace(lo, hi, bins + 1)
+    else:
+        i = np.arange(bins + 1, dtype=float)
+        edges = lo * ((bins - i) / bins) + hi * (i / bins)
+        edges[-1] = hi
+    index = np.searchsorted(edges[1:-1], x, side="right")
+    return edges, np.bincount(index, minlength=bins)
 
 
 def draw_boxes(
