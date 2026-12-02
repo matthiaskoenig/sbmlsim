@@ -675,7 +675,11 @@ class PopulationResult:
     Attributes:
         scan: the value of the knob of the scan.
         scalars: the values of every scalar by its id, `(patients,)`, in its
-            delivered unit (`units`), `NaN` for a patient in `failed`.
+            delivered unit (`units`), `NaN` for a patient in `failed`; a
+            scalar may be `NaN` (`null` on the wire) for a patient which is
+            not in `failed` as well, where its reduction is undefined, e.g.
+            no positive value in the window of a loglinear fit, so a reader
+            never takes a `NaN` alone for a failed patient.
         draws: the drawn value of every patient by the name of the draw,
             `(patients,)`, `NaN` for a patient in `failed`.
         failed: the indices of the patients which did not integrate.

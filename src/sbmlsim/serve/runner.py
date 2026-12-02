@@ -2715,6 +2715,10 @@ class PanelRunner:
         Returns:
             The result; a patient which did not integrate is `NaN` in every
             scalar and draw and its index is in `failed`, never an exception.
+            A scalar of a patient which integrated may be `NaN` as well
+            (`null` on the wire) where its reduction is undefined, e.g. no
+            positive value in the window of a loglinear fit; such a patient is
+            not in `failed`.
 
         Raises:
             UnknownKnob: naming the ids, for an id of no knob of the panel,
@@ -3037,10 +3041,10 @@ def _load[K](entry: ModelEntry, key: K, source: Path | str, sha256: str) -> _War
 
     The model is loaded in the engine core and the simulator is the serial one
     of the settings of the project, so a project which pins the tolerances of
-    its integrator is honoured. The
-    SBML was hashed before it is loaded (`PanelRunner.sha256`), so a file which
-    is rewritten during the load gives a hash of another model and never the
-    hash of this one to a model of another file.
+    its integrator is honoured. The SBML was hashed before it is loaded
+    (`PanelRunner.sha256`), so a file which is rewritten during the load gives
+    a hash of another model and never the hash of this one to a model of
+    another file.
 
     Args:
         entry: the entry of the model.
