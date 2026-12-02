@@ -52,7 +52,11 @@ of a knob sets its target to `v * factor + offset` and its parameter to `v`,
 the pre-initialization of a point is these together with the `preinit` of the
 run, and the initial assignments compute the derived targets from the
 parameters, as the service computes them from the numbers of the knobs; a
-target which a knob sets before the initialization keeps that value.
+target which a knob sets before the initialization keeps that value. A
+derived target which a rate rule changes starts its integration at its
+initial assignment, as it starts at the value the service sets before the
+initialization; the variable of an assignment rule and an entity an algebraic
+rule determines are no derived targets (`sbmlsim.panel_sbml.rule_variables`).
 
 A map panel (`sbmlsim.panel.MapPanel`) and a simulation of a live figure
 (`sbmlsim.panel.LiveFigure`) run as panels (`MapPanel.run_panel`,
@@ -159,6 +163,7 @@ from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import LiveFigure, Panel, live_payload, map_payload, panel_payload
+from sbmlsim.panel_sbml import rule_variables
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -480,8 +485,8 @@ def build_bundle(
         UnknownModel: for a model which is not in the registry.
         ValueError: naming the panel, for a unit which is no factor of the
             unit of the model; naming the target, for a derived target which
-            is no parameter or compartment of the model or which a rule
-            sets.
+            is no parameter or compartment of the model or which an
+            assignment or an algebraic rule gives the value of.
     """
     runner = PanelRunner(registry) if runner is None else runner
     entry = registry.entry(model_id)
@@ -951,7 +956,10 @@ def _derived_set(
     Raises:
         ValueError: naming the panel and the target, for a derived target
             which is no parameter or compartment of the model or which an
-            assignment or rate rule sets.
+            assignment or an algebraic rule gives the value of
+            (`sbmlsim.panel_sbml.rule_variables`, which the service checks
+            alike); the variable of a rate rule is a derived target, whose
+            initial assignment is the start of its integration.
     """
     derived = panel.simulation.derived
     if not derived:
@@ -983,6 +991,7 @@ def _derived_set(
             held.defaults[name] = float(defaults[knob])
     parameters = {knob: held.parameters[knob] for knob in read}
     if key not in held.sets:
+        ruled = rule_variables(sbml_model)
         formulas: dict[str, str] = {}
         for target, formula in derived.items():
             element = sbml_model.getElementBySId(target)
@@ -992,11 +1001,14 @@ def _derived_set(
                     f"parameter and no compartment of the model, so no bundle "
                     f"carries it."
                 )
-            if sbml_model.getRuleByVariable(target) is not None:
+            kind = ruled.get(target)
+            if kind is not None:
+                # the variable of a rate rule is derived: its initial
+                # assignment is the start of its integration
                 raise ValueError(
                     f"The derived target '{target}' of the panel '{panel.id}' is set "
-                    f"by a rule of the model, so its initial assignment is not its "
-                    f"value."
+                    f"by an {kind} of the model, so its initial assignment is not "
+                    f"its value."
                 )
             unset = (
                 not element.isSetValue()

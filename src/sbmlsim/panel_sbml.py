@@ -439,11 +439,15 @@ class ModelPanels:
             for a hierarchical model, whose entities are the ones of its
             flattened model, which libsbml does not read without flattening
             it.
+        ruled: the entities whose value a rule of the model gives at every
+            time, by their id to the kind of the rule, see `rule_variables`;
+            `None` for a hierarchical model, as `entities`.
     """
 
     panels: dict[str, Panel]
     problems: tuple[PanelProblem, ...]
     entities: frozenset[str] | None
+    ruled: Mapping[str, str] | None = None
     maps: dict[str, MapPanel] = field(default_factory=dict)
     figures: dict[str, ExperimentFigure] = field(default_factory=dict)
 
@@ -530,10 +534,12 @@ def read_panels(sbml: Path | str) -> ModelPanels:
             figures[part.id] = part
         else:
             panels[part.id] = part
+    entities = _entities_of(model)
     return ModelPanels(
         panels=panels,
         problems=tuple(problems),
-        entities=_entities_of(model),
+        entities=entities,
+        ruled=None if entities is None else rule_variables(model),
         maps=maps,
         figures=figures,
     )
@@ -662,6 +668,93 @@ def _entities_of(model: libsbml.Model) -> frozenset[str] | None:
         ]
         ids.update(one.getId() for one in references if one.isSetId())
     return frozenset(ids)
+
+
+#: the kind of an assignment rule, see `rule_variables`
+ASSIGNMENT_RULE: Final = "assignment rule"
+#: the kind of an algebraic rule, see `rule_variables`
+ALGEBRAIC_RULE: Final = "algebraic rule"
+
+
+def rule_variables(model: libsbml.Model) -> dict[str, str]:
+    """Get the entities of a model whose value a rule gives at every time.
+
+    An initial value of such an entity, a value of the pre-initialization or
+    an initial assignment, is not its value, so it is no derived target of a
+    panel (`sbmlsim.panel.PanelSimulation.derived`), which the service sets
+    before the initialization and the bundle of the panels as an initial
+    assignment (`sbmlsim.serve.export`): the variable of an assignment rule,
+    and an entity an algebraic rule determines, which is every entity of no
+    constant value its math reads and nothing else determines (no assignment
+    or rate rule, and no reaction for a species which is no boundary
+    species). The variable of a rate rule is none of them: its initial value
+    is the start of its integration, which an initial assignment sets.
+
+    Args:
+        model: the model, which has no submodels.
+
+    Returns:
+        The kind of the rule, `ASSIGNMENT_RULE` or `ALGEBRAIC_RULE`, by the id
+        of every such entity.
+    """
+    ruled: dict[str, str] = {}
+    rated: set[str] = set()
+    algebraic: list[libsbml.Rule] = []
+    for k in range(model.getNumRules()):
+        rule: libsbml.Rule = model.getRule(k)
+        if rule.isAlgebraic():
+            algebraic.append(rule)
+        elif rule.isAssignment():
+            ruled[rule.getVariable()] = ASSIGNMENT_RULE
+        else:
+            rated.add(rule.getVariable())
+    if not algebraic:
+        return ruled
+    reacting: set[str] = set()
+    for k in range(model.getNumReactions()):
+        reaction: libsbml.Reaction = model.getReaction(k)
+        for j in range(reaction.getNumReactants()):
+            reacting.add(reaction.getReactant(j).getSpecies())
+        for j in range(reaction.getNumProducts()):
+            reacting.add(reaction.getProduct(j).getSpecies())
+    for rule in algebraic:
+        for name in _names_of(rule.getMath()):
+            element = model.getElementBySId(name)
+            if name in ruled or name in rated:
+                continue
+            # whether its value is constant or given by a reaction
+            if isinstance(element, libsbml.Species):
+                otherwise = element.getConstant() or (
+                    name in reacting and not element.getBoundaryCondition()
+                )
+            elif isinstance(
+                element,
+                (libsbml.Parameter, libsbml.Compartment, libsbml.SpeciesReference),
+            ):
+                otherwise = element.getConstant()
+            else:
+                # a reaction, its rate, or an id which is no entity
+                otherwise = True
+            if not otherwise:
+                ruled[name] = ALGEBRAIC_RULE
+    return ruled
+
+
+def _names_of(node: libsbml.ASTNode | None) -> Iterator[str]:
+    """Get the identifiers a math reads, each where it is read.
+
+    Args:
+        node: the math, `None` for a rule without one.
+
+    Yields:
+        The name of every node of an identifier, which is no csymbol.
+    """
+    if node is None:
+        return
+    if node.getType() == libsbml.AST_NAME:
+        yield node.getName()
+    for k in range(node.getNumChildren()):
+        yield from _names_of(node.getChild(k))
 
 
 def _document_of(sbml: Path | str) -> libsbml.SBMLDocument:

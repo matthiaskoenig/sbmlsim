@@ -1344,7 +1344,8 @@ def _check_derived(entry: ModelEntry) -> None:
 
     The targets of the knobs, the derived targets and the keys of `preinit`
     are checked here as well, against the entities of the model of the
-    variant, which are read with its panels (`_check_entities`); a
+    variant, which are read with its panels (`_check_entities`), and so are
+    the derived targets against the rules of the model (`_check_ruled`); a
     hierarchical model, whose entities are the ones of its flattened model, is
     not checked.
 
@@ -1361,6 +1362,9 @@ def _check_derived(entry: ModelEntry) -> None:
             the knob, for a knob without a target which no formula reads; and
             naming the model, the variant, the panel and the id, for a target
             which is no entity of the model, see `_check_entities`; naming the
+            target, the panel, the model, the variant and the rule, for a
+            derived target an assignment or an algebraic rule gives the value
+            of, see `_check_ruled`; naming the
             panel, the model and the variant, for a knob of a temperature
             whose conversion into its target is ambiguous, see
             `_check_temperatures`.
@@ -1368,6 +1372,7 @@ def _check_derived(entry: ModelEntry) -> None:
     """
     for variant in entry.project.variants:
         entities = entry.project.model_entities(variant)
+        ruled = entry.project.model_rules(variant)
         # a page names a panel, a map panel and a live figure by one id
         ids = [
             *entry.project.panels_of(variant),
@@ -1402,6 +1407,8 @@ def _check_derived(entry: ModelEntry) -> None:
             where = f" of the model '{entry.id}' in its variant '{variant}'"
             if entities is not None:
                 _check_entities(panel, entities, where)
+            if ruled is not None:
+                _check_ruled(panel, ruled, where)
                 if units is None and any(_temperature_target(k) for k in panel.knobs):
                     units = UnitsInformation.from_sbml(
                         entry.project.variant_path(variant)
@@ -1589,6 +1596,42 @@ def _check_temperatures(
                 )
         except ValueError as err:
             raise ValueError(f"The panel '{panel.id}'{where}: {err}") from err
+
+
+def _check_ruled(panel: Panel, ruled: Mapping[str, str], where: str) -> None:
+    """Check that no derived target of a panel is an entity a rule gives the value of.
+
+    A derived target is a value of the pre-initialization, which the engine
+    refuses for the variable of an assignment rule and an entity an algebraic
+    rule determines on every request of the panel, and which the bundle of
+    the panels carries as an initial assignment, which is not the value of
+    such an entity either (`sbmlsim.serve.export`); it is refused once, when
+    the service starts, with the entities of the rules read from the SBML of
+    the variant (`sbmlsim.panel_sbml.rule_variables`), which the export reads
+    alike. The variable of a rate rule is a derived target: its initial value
+    is the start of its integration.
+
+    Args:
+        panel: the panel.
+        ruled: the kind of the rule by the id of every such entity, see
+            `sbmlsim.project.Project.model_rules`.
+        where: the model and the variant of the panel, see `_check_entities`.
+
+    Raises:
+        ValueError: naming the target, the panel, the model, the variant and
+            the kind of the rule, for a derived target a rule gives the value
+            of.
+    """
+    for target in panel.simulation.derived:
+        kind = ruled.get(target)
+        if kind is not None:
+            raise ValueError(
+                f"The derived target '{target}' of the panel '{panel.id}'{where} "
+                f"is set by an {kind} of the model, so a value before the "
+                f"initialization is not its value; a derived target is an "
+                f"entity which a rate rule, a reaction, an event or nothing "
+                f"changes."
+            )
 
 
 def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:

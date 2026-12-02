@@ -358,7 +358,11 @@ def test_a_derived_target_which_a_rule_sets_is_refused() -> None:
             )
         }
     )
-    _refused(panel.id, panel, "'GFR' of the panel 'patient_plasma' is set by a rule")
+    _refused(
+        panel.id,
+        panel,
+        "'GFR' of the panel 'patient_plasma' is set by an assignment rule",
+    )
 
 
 def test_a_preinit_of_a_concentration_which_changes_its_volume_is_exported(

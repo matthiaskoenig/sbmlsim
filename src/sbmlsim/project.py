@@ -1612,6 +1612,29 @@ class Project(BaseModel):
         """
         return self._model_panels(variant).entities
 
+    def model_rules(self, variant: str | None = None) -> Mapping[str, str] | None:
+        """Get the entities of a variant of the model whose value a rule gives.
+
+        They are read from the SBML of the variant together with its panels
+        and its entities (`model_entities`), once, so a check of the derived
+        targets of the panels reads nothing more and loads no model.
+
+        Args:
+            variant: the name of the variant, the first variant without.
+
+        Returns:
+            The kind of the rule by the id of the entity, see
+            `sbmlsim.panel_sbml.rule_variables`; `None` for a hierarchical
+            model.
+
+        Raises:
+            ValueError: if the project has no model variants, or if the SBML
+                of the variant is no model.
+            KeyError: for an unknown variant.
+            FileNotFoundError: if the SBML of the variant is no file.
+        """
+        return self._model_panels(variant).ruled
+
     def _model_panels(self, variant: str | None) -> ModelPanels:
         """Get what the SBML of a variant declares, read once and kept.
 
