@@ -368,3 +368,52 @@ def test_functions_and_powers_follow_form_constant_value() -> None:
             for u in draws["u"]
         ]
         np.testing.assert_array_max_ulp(values, np.array(expected), maxulp=4)
+
+
+#: the edges of the power, the values of IEEE `pow` (C99 Annex F): base,
+#: exponent, power
+POWER_EDGES = (
+    (-np.inf, 0.5, np.inf),
+    (-0.0, 0.5, 0.0),
+    (0.0, -1.0, np.inf),
+    (-0.0, -1.0, -np.inf),
+    (-2.0, 0.5, np.nan),
+    (-8.0, 1.0 / 3.0, np.nan),
+    (np.nan, 0.0, 1.0),
+    (np.inf, 0.0, 1.0),
+    (-3.0, -0.0, 1.0),
+    (1.0, np.nan, 1.0),
+    (1.0, np.inf, 1.0),
+    (-1.0, np.inf, 1.0),
+    (4.0, 0.5, 2.0),
+)
+
+
+def test_the_power_follows_ieee_pow_on_numbers_and_arrays() -> None:
+    """The power of a number, of the patients and of the rows is IEEE `pow`.
+
+    The power of an array to 0.5 is the square root of numpy, whose `-inf`
+    and `-0.0` are not the ones of `pow`; a scalar tree gives the values of
+    `pow` alike for a constant, a draw per patient and a curve in a reduction.
+    """
+    bases = np.array([base for base, _, _ in POWER_EDGES])
+    exponents = np.array([exponent for _, exponent, _ in POWER_EDGES])
+    expected = np.array([power for _, _, power in POWER_EDGES])
+    n = bases.size
+    for k, (base, exponent, power) in enumerate(POWER_EDGES):
+        value = form_constant_value(["^", ["knob", "a"], exponent], {"a": base})
+        assert bits(value) == bits(power), (base, exponent)
+        s = scope(
+            [0.0],
+            {"C": np.full((n, 1), base)},
+            knobs={"b": exponent},
+            draws={"u": bases, "e": exponents},
+        )
+        # the bases of every patient to one exponent, the path of the root
+        row = scalar_values(["^", ["draw", "u"], ["knob", "b"]], s)
+        assert bits(row[k]) == bits(power), (base, exponent)
+        reduced = scalar_values(["max", ["^", ["sel", "C"], ["knob", "b"]]], s)
+        assert bits(reduced) == bits(np.full(n, power) + 0.0), (base, exponent)
+    s = scope([0.0], {"C": np.zeros((n, 1))}, draws={"u": bases, "e": exponents})
+    values = scalar_values(["^", ["draw", "u"], ["draw", "e"]], s)
+    assert bits(values) == bits(expected)

@@ -1558,6 +1558,31 @@ def _compared(comparison: Callable[[Any, Any], Any], a: Any, b: Any) -> Any:
     return _truth(comparison(a, b))
 
 
+def _ieee_power(a: Any, b: Any) -> Any:
+    """Get the power `a ** b` of numpy with the values of IEEE `pow` on arrays.
+
+    The power of two doubles of numpy is the `pow` of C (C99 Annex F), e.g.
+    `(-inf) ** 0.5` is `inf`, `(-0.0) ** 0.5` is `0.0`, `x ** 0` is 1 for every
+    `x`, `NaN` included, and `1 ** NaN` is 1. The power of an array to a
+    number of 0.5 is the square root of numpy instead, whose `sqrt(-inf)` is
+    `NaN` and `sqrt(-0.0)` is `-0.0`, so these two are set to the values of
+    `pow`; every other value is the one of numpy, to the bit.
+
+    Args:
+        a: the base, a double of numpy or an array.
+        b: the exponent, a double of numpy or an array.
+
+    Returns:
+        The power, a double of numpy or an array.
+    """
+    value = ops.pow(a, b)
+    if np.ndim(value) == 0:
+        return value
+    root = np.asarray(b) == 0.5
+    value = np.where(root & (np.asarray(a) == 0.0), 0.0, value)
+    return np.where(root & np.isneginf(a), np.inf, value)
+
+
 #: the operations of a tree (`FormConstant`, `FormulaTree` and the tree of a
 #: scalar) on doubles of numpy or arrays of them, which numpy broadcasts, so
 #: one operation serves a number and the values of every patient: the
@@ -1569,7 +1594,7 @@ _TREE_OPERATIONS: Final[dict[str, Callable[..., Any]]] = {
     "-": ops.sub,
     "*": ops.mul,
     "/": ops.truediv,
-    "^": ops.pow,
+    "^": _ieee_power,
     **{
         symbol: functools.partial(_compared, getattr(np, name))
         for symbol, name in _COMPARISONS.items()
