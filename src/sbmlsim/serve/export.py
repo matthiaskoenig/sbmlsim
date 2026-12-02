@@ -997,6 +997,18 @@ def _derived_set(
                     f"by a rule of the model, so its initial assignment is not its "
                     f"value."
                 )
+            unset = (
+                not element.isSetValue()
+                if isinstance(element, libsbml.Parameter)
+                else not element.isSetSize()
+            )
+            if unset and sbml_model.getInitialAssignmentBySymbol(target) is None:
+                # every other run of the variant runs on its value in the model
+                raise ValueError(
+                    f"The derived target '{target}' of the panel '{panel.id}' has no "
+                    f"value and no initial assignment in the model, so the runs "
+                    f"of its variant which do not derive it have no value of it."
+                )
             formulas[target] = formula_mathml(formula, parameters)
         if held.selector is None:
             held.selector = free(SELECTOR)
@@ -1107,11 +1119,21 @@ def _variant_sbml(held: _VariantModel) -> str:
                 ),
                 None,
             )
-            if old is None:
+            body = None if old is None else next(iter(_elements(old)), None)
+            if old is None or body is None:
                 raise ValueError(
                     f"The initial assignment of '{target}' of the model has no math."
                 )
-            otherwise.appendChild(_elements(old)[0])
+            if body.localName == "semantics" and body.namespaceURI == MATHML_NS:
+                # the content of an annotated math, its first element
+                content = next(iter(_elements(body)), None)
+                if content is None:
+                    raise ValueError(
+                        f"The initial assignment of '{target}' of the model has no "
+                        f"math in its semantics."
+                    )
+                body = content
+            otherwise.appendChild(body)
             # the declarations of namespaces of its math, e.g. of a prefix
             for index in range(old.attributes.length if old.attributes else 0):
                 declared = old.attributes.item(index)

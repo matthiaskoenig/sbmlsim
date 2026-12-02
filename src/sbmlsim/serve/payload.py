@@ -918,7 +918,9 @@ class AppResponse(BaseModel):
             `sbmlsim.serve.runner.ModelEntry.information_figure`). An image
             runs no script and loads nothing, so the drawing of a file needs
             no sanitizer; an inline SVG of a page would run its scripts and
-            handlers. A reader of `app/1` before sbmlsim 0.64 ignores it.
+            handlers. sbmlsim-web, which validates the fields it reads, ignores it
+            before it shows it; `sbmlsim.panel.app_from_payload` of an older
+            sbmlsim refuses a payload with it (`extra="forbid"`).
     """
 
     model_config = _CONFIG

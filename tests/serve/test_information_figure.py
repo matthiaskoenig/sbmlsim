@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from examples.hctz_fitting import MODEL_PATH as HCTZ_SBML
 from examples.panels.hctz import PROJECT
 from sbmlsim.panel import (
     MAX_INFORMATION_FIGURE_BYTES,
@@ -134,3 +135,55 @@ def test_a_link_which_leaves_the_root_is_refused(tmp_path: Path) -> None:
     (root / PATH).symlink_to(outside)
     with pytest.raises(ValueError, match="leaves the root of the project"):
         ModelRegistry.of_projects({"hctz": _project(root, svg=None)})
+
+
+def _embedded_figure(app: Path) -> str:
+    page = app.read_text(encoding="utf-8")
+    start = page.index('id="sbmlsim-bundle">') + len('id="sbmlsim-bundle">')
+    embedded = json.loads(page[start : page.index("</script>", start)])
+    (answer,) = embedded["answers"].values()
+    figure: str = answer["app"]["information_figure"]
+    return figure
+
+
+#: the drawing a factory writes, which differs from the one of the package
+WRITTEN = SVG.replace("#336699", "#993366")
+
+
+@pytest.mark.parametrize(
+    ("path", "written", "expected"),
+    [
+        # a drawing the package tracks and the factory does not write
+        ("figures/overview.svg", False, SVG),
+        # a drawing the factory writes into its directory, read from the rebuild
+        (PATH, True, WRITTEN),
+    ],
+)
+def test_the_web_app_of_a_rebuild_reads_the_figure_as_the_variants(
+    tmp_path: Path, path: str, written: bool, expected: str
+) -> None:
+    """A figure in the directory of the factory is the one of the rebuild.
+
+    Any other figure is the one of the package, the rule of the variants of a
+    rebuild (`sbmlsim.webapp.assets._rebuilt`).
+    """
+    pytest.importorskip("sbmlsim_core")
+    package = tmp_path / "package"
+    models = package / "models"
+    models.mkdir(parents=True)
+    sbml = models / "hctz.xml"
+    sbml.write_bytes(HCTZ_SBML.read_bytes())
+
+    def factory(directory: Path) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "hctz.xml").write_bytes(HCTZ_SBML.read_bytes())
+        if written:
+            (directory / "overview.svg").write_text(WRITTEN, encoding="utf-8")
+
+    project = _project(package, path=path).replace(
+        variants={"default": sbml}, factory=factory, factory_dir=models
+    )
+    out = tmp_path / "rebuild"
+    directory = project.create_models(out)
+    assert directory == out / "models"
+    assert _embedded_figure(directory / "hctz_app.html") == _url(expected)

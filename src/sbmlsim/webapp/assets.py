@@ -167,6 +167,28 @@ _APP_FIELDS: Final = (
 )
 
 
+def _rebuilt(path: Path, factory_dir: Path, directory: Path) -> Path:
+    """Get the file of the package an app of a rebuild reads.
+
+    A rebuild writes the directory of the factory only, so a file which lies
+    in the directory of the factory is the one the factory wrote into the
+    rebuild, and any other file is the one of the package. The rule of the
+    variants and of the information figure of a rebuild (`_rooted`).
+
+    Args:
+        path: the file in the package.
+        factory_dir: the directory of the factory in the package, resolved.
+        directory: the directory the factory wrote into, resolved.
+
+    Returns:
+        The file in the rebuild, else the path as it is.
+    """
+    resolved = path.resolve()
+    if resolved.is_relative_to(factory_dir):
+        return directory / resolved.relative_to(factory_dir)
+    return path
+
+
 def _rooted(project: Project, directory: Path) -> Project:
     """Get the project of the models the factory wrote into a directory.
 
@@ -174,12 +196,17 @@ def _rooted(project: Project, directory: Path) -> Project:
     project as it is. A rebuild writes the layout of the package into another
     root (`Project.create_models`), so the app is written of a project of the
     rebuild: a `Project` of the fields the app reads (`_APP_FIELDS`, the data
-    under the panels stays in the package), its root the ancestor of
-    `directory` at the depth of the directory of the factory in the package
-    and a variant in the directory of the factory the file the factory wrote
-    into `directory`. A subclass of `Project` (e.g. the model of pkpdsim) may
-    bind more of its paths to its root, which a rebuild does not move, so the
-    project of the rebuild is a plain `Project`.
+    under the panels stays in the package) whose variants and information
+    figure are the files of `_rebuilt`, a file in the directory of the factory
+    the one the factory wrote into `directory` and any other the one of the
+    package. The information figure is a path relative to the root of the
+    project, so the root is the ancestor of `directory` at the depth of the
+    directory of the factory in the package, the root of the rebuild, for an
+    information figure the factory writes (or none), and the root of the
+    package for one it does not write, e.g. a drawing the package tracks; the
+    app reads the root for nothing else. A subclass of `Project` (e.g. the
+    model of pkpdsim) may bind more of its paths to its root, which a rebuild
+    does not move, so the project of the rebuild is a plain `Project`.
     """
     if project.factory_dir is None:
         return project
@@ -187,18 +214,29 @@ def _rooted(project: Project, directory: Path) -> Project:
     directory = directory.resolve()
     if directory == factory_dir:
         return project
+    variants = {
+        name: _rebuilt(path, factory_dir, directory)
+        for name, path in project.variants.items()
+    }
+    fields = {field: getattr(project, field) for field in _APP_FIELDS}
+    app = project.load_app()
+    figure = None if app is None else app.information_figure
+    if (
+        figure is not None
+        and _rebuilt(project.root / figure, factory_dir, directory)
+        == project.root / figure
+    ):
+        # a figure of the package: the root of the package, whose directory
+        # of the factory the app does not read
+        return Project(
+            **fields,
+            root=project.root,
+            factory_dir=project.factory_dir,
+            variants=variants,
+        )
     root = directory
     for _ in factory_dir.relative_to(project.root.resolve()).parts:
         root = root.parent
-    variants = {}
-    for name, path in project.variants.items():
-        resolved = path.resolve()
-        variants[name] = (
-            directory / resolved.relative_to(factory_dir)
-            if resolved.is_relative_to(factory_dir)
-            else path
-        )
-    fields = {field: getattr(project, field) for field in _APP_FIELDS}
     return Project(**fields, root=root, factory_dir=directory, variants=variants)
 
 

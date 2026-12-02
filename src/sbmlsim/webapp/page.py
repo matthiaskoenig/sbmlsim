@@ -89,7 +89,11 @@ def web_components() -> dict[str, Any]:
 
 
 def compile_bundle(bundle: Bundle) -> dict[str, CompiledModel]:
-    """Compile every model of a bundle with sbmlsim-core, by its key."""
+    """Compile every model of a bundle with sbmlsim-core, by its directory.
+
+    The directory of a distinct SBML of the bundle (`Bundle.sbml`), which the
+    model keys of its variants name as their `compiled`.
+    """
     return {key: compile_sbml(sbml) for key, sbml in sorted(bundle.sbml.items())}
 
 
@@ -173,7 +177,8 @@ def render_app(
 
     Args:
         bundle: the bundle, see `build_app`.
-        compiled: every model of the bundle compiled, by its key.
+        compiled: every model of the bundle compiled, by its directory, see
+            `compile_bundle`.
         title: the title of the page.
 
     Returns:

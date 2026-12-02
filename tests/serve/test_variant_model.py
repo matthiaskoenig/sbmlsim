@@ -11,6 +11,7 @@ target which the model assigns itself.
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import libsbml
@@ -32,10 +33,16 @@ from sbmlsim.serve.export import (
     MODELS_DIR,
     SBML_FILE,
     SELECTOR,
+    _derived_set,
+    _DerivedSet,
+    _Reads,
+    _variant_sbml,
+    _VariantModel,
     build_bundle,
     export_bundles,
 )
 from sbmlsim.serve.runner import ModelRegistry
+from sbmlsim.simulator.formula import formula_mathml
 from tests.serve.test_export import _recipe_curves
 
 #: a number of 17 significant digits, which libsbml writes as 0.3
@@ -226,3 +233,58 @@ def test_variants_of_one_sbml_share_its_directory(tmp_path: Path) -> None:
     assert {model["compiled"] for model in bundle.content["models"].values()} == {
         f"{MODELS_DIR}/male"
     }
+
+
+def test_a_derived_target_without_a_value_in_the_model_is_refused() -> None:
+    """The runs which do not derive it would have no value of it.
+
+    The engine core refuses a parameter without a value, so the service never
+    gets that far; the bundle refuses it on its own, naming the panel.
+    """
+    sbml = SBML.replace(
+        f'<parameter id="g" value="{EXACT!r}" constant="true"/>',
+        '<parameter id="g" constant="true"/>',
+    )
+    assert sbml != SBML
+    model = SimpleNamespace(sbml=sbml)
+    with pytest.raises(ValueError, match="'g' of the panel 'both' has no value"):
+        _derived_set(_VariantModel(sbml=sbml), model, PANELS[0], "default", _Reads())  # ty: ignore[invalid-argument-type]
+
+
+def _held(sbml: str) -> _VariantModel:
+    """The model of a variant of one set which derives `f` of a model."""
+    return _VariantModel(
+        sbml=sbml,
+        parameters={"x": "panel_knob__x"},
+        defaults={"panel_knob__x": 1.0},
+        selector=SELECTOR,
+        sets={
+            "default-0": _DerivedSet(
+                number=1,
+                formulas={"f": formula_mathml("x * 2", {"x": "panel_knob__x"})},
+            )
+        },
+    )
+
+
+def test_the_annotated_initial_assignment_of_a_model_is_its_content() -> None:
+    math = '<apply><times/><cn type="integer"> 2 </cn><ci> k </ci></apply>'
+    annotated = SBML.replace(
+        math,
+        f"<semantics>{math}<annotation encoding='text'>twice k</annotation></semantics>",
+    )
+    assert annotated != SBML
+    text = _variant_sbml(_held(annotated))
+    model = libsbml.readSBMLFromString(text).getModel()
+    f = libsbml.formulaToL3String(model.getInitialAssignmentBySymbol("f").getMath())
+    assert f == f"piecewise(panel_knob__x * 2, {SELECTOR} == 1, 2 * k)"
+
+
+def test_an_initial_assignment_without_math_is_named() -> None:
+    math = '<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><times/><cn type="integer"> 2 </cn><ci> k </ci></apply></math>'
+    empty = SBML.replace(math, '<math xmlns="http://www.w3.org/1998/Math/MathML"/>')
+    assert empty != SBML
+    with pytest.raises(
+        ValueError, match="initial assignment of 'f' of the model has no math"
+    ):
+        _variant_sbml(_held(empty))
