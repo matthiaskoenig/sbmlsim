@@ -13,7 +13,14 @@ import pytest
 from examples.panels.population import PROJECT, RISK
 from examples.panels.population_model import MODEL_PATH
 from sbmlsim.model.model_sbml import SBMLModel
-from sbmlsim.panel import DRAW_PREFIX, App, Knob, PanelScalar, PopulationPanel
+from sbmlsim.panel import (
+    DRAW_PREFIX,
+    App,
+    Knob,
+    PanelChange,
+    PanelScalar,
+    PopulationPanel,
+)
 from sbmlsim.population import Measured
 from sbmlsim.population.compiler import evaluate_population
 from sbmlsim.population.symbols import KNOWN_SYMBOL
@@ -27,6 +34,7 @@ from sbmlsim.serve.population import (
     PopulationResult,
     population_sbml,
     population_scores,
+    scalar_times,
     scalar_units,
 )
 from sbmlsim.serve.runner import (
@@ -91,7 +99,7 @@ def test_the_population_sbml_is_valid() -> None:
     assert _errors(doc) == []
     model: libsbml.Model = doc.getModel()
 
-    assert population.scores == tuple(f"{SCORE_PREFIX}{k}" for k in range(4))
+    assert population.scores == tuple(f"{SCORE_PREFIX}{k}" for k in range(5))
     # the knobs a formula reads, in the order of the knobs; the resection is
     # read by no formula, it sets its target alone
     assert dict(population.knobs) == {
@@ -101,7 +109,8 @@ def test_the_population_sbml_is_valid() -> None:
         KNOWN_SYMBOL.format("liver_volume"): f"{KNOWN_PREFIX}liver_volume"
     }
     assert dict(population.draws) == {
-        name: f"{DRAW_PREFIX}{name}" for name in ("FUPTAKE", "LIVVOLKG", "LIVBFKG")
+        name: f"{DRAW_PREFIX}{name}"
+        for name in ("FUPTAKE", "PVKG", "LIVVOLKG", "LIVBFKG")
     }
     values = {
         **dict.fromkeys(population.scores, 0.0),
@@ -118,7 +127,7 @@ def test_the_population_sbml_is_valid() -> None:
         assert parameter.getValue() == value
     for sid in (*population.draws.values(), *RISK.population.targets):
         assert model.getInitialAssignmentBySymbol(sid) is not None, sid
-        assert model.getParameter(sid) is not None
+        assert model.getElementBySId(sid) is not None
     # the target which had an initial assignment has one, the population's
     assert model.getNumInitialAssignments() == len(
         {*population.draws.values(), *RISK.population.targets, "plasma", "C"}
@@ -201,9 +210,10 @@ def test_the_engine_computes_the_draws_of_the_reference(
     reference = evaluate_population(compiled, knobs, scores)
     for name in ("LIVVOLKG", "LIVBFKG"):
         np.testing.assert_array_equal(engine[population.draws[name]], reference[name])
-    # FUPTAKE reads `exp`, an elementary function of the engine and of numpy
-    fuptake = engine[population.draws["FUPTAKE"]]
-    assert (_ulps(fuptake, reference["FUPTAKE"]) <= FUNCTION_ULPS).all()
+    # a log-normal reads `exp`, an elementary function of the engine and of numpy
+    for name in ("FUPTAKE", "PVKG"):
+        drawn = engine[population.draws[name]]
+        assert (_ulps(drawn, reference[name]) <= FUNCTION_ULPS).all(), name
 
     # the targets from the draws of the engine, the knobs and the constants
     sbml_model = SBMLModel(_sbml())
@@ -297,14 +307,18 @@ def test_a_derived_target_is_an_initial_assignment_of_its_knobs(
         tmp_path / "population.xml",
         population_scores(panel)[:4],
         knobs,
-        ["kup", "DOSE"],
+        ["kup", "DOSE", "plasma", population.draws["PVKG"]],
     )
     formula = compile_formula("uptake*bw/75")
     expected = formula.evaluate_array(
         [np.asarray(knobs[s], dtype=np.float64) for s in formula.symbols], 4
     )
     np.testing.assert_array_equal(engine["kup"], expected)
-    np.testing.assert_array_equal(engine["DOSE"], np.full(4, 0.5 * 80.0))
+    # the fixed dose of the model, into the drawn plasma volume of the weight
+    np.testing.assert_array_equal(engine["DOSE"], np.full(4, 37.5))
+    np.testing.assert_array_equal(
+        engine["plasma"], engine[population.draws["PVKG"]] * 80.0 / 1000
+    )
 
 
 def test_the_retention_of_the_toy_spans_the_risk(tmp_path: Path) -> None:
@@ -351,17 +365,17 @@ def test_the_retention_of_the_toy_spans_the_risk(tmp_path: Path) -> None:
 def test_the_scores_are_the_design_of_the_seed() -> None:
     """The scores are the random design of the seed, the same in every call."""
     scores = population_scores(RISK)
-    assert scores.shape == (16, 4)
+    assert scores.shape == (16, 5)
     np.testing.assert_array_equal(population_scores(RISK), scores)
     dimension = designs.random(
-        {f"{SCORE_PREFIX}{k}": SamplingNormal(mean=0.0, sd=1.0) for k in range(4)},
+        {f"{SCORE_PREFIX}{k}": SamplingNormal(mean=0.0, sd=1.0) for k in range(5)},
         16,
-        seed=1,
+        seed=36,
         id="population",
     )
     np.testing.assert_array_equal(
         scores,
-        np.column_stack([dimension.values[f"{SCORE_PREFIX}{k}"] for k in range(4)]),
+        np.column_stack([dimension.values[f"{SCORE_PREFIX}{k}"] for k in range(5)]),
     )
     reseeded = RISK.model_copy(
         update={"population": RISK.population.model_copy(update={"seed": 2})}
@@ -470,14 +484,15 @@ def _with_scalars(*scalars: PanelScalar) -> PopulationPanel:
 def test_a_run_answers_a_scalar_per_patient(tmp_path: Path) -> None:
     """Every scalar and draw is one value per patient, `cmax` in its declared unit."""
     runner, entry = _runner()
-    result = runner.population(entry, RISK, {}, 0.5)
+    # a value of the scan which is not the default of its knob, 0.5
+    result = runner.population(entry, RISK, {}, 0.9)
     assert isinstance(result, PopulationResult)
-    assert result.scan == 0.5
+    assert result.scan == 0.9
     assert result.variant == "population"
     assert result.failed == ()
     assert result.seconds > 0.0
     assert list(result.scalars) == ["R15", "pdr", "p", "cmax"]
-    assert list(result.draws) == ["FUPTAKE", "LIVVOLKG", "LIVBFKG"]
+    assert list(result.draws) == ["FUPTAKE", "PVKG", "LIVVOLKG", "LIVBFKG"]
     for values in (*result.scalars.values(), *result.draws.values()):
         assert values.shape == (16,)
         assert np.isfinite(values).all()
@@ -494,10 +509,12 @@ def test_a_run_answers_a_scalar_per_patient(tmp_path: Path) -> None:
         population_scores(RISK),
         {},
         ["C", *population.draws.values()],
-        resection=0.5,
+        resection=0.9,
         times=RISK.simulation.times,
     )
     cmax = curves["C"].max(axis=1)
+    # the peak of the fixed dose varies by the patient
+    assert np.unique(cmax).size == 16
     np.testing.assert_allclose(result.scalars["cmax"], 1000.0 * cmax, rtol=1e-14)
     for name, sid in population.draws.items():
         np.testing.assert_array_equal(result.draws[name], curves[sid][:, 0])
@@ -518,6 +535,22 @@ def test_a_run_answers_a_scalar_per_patient(tmp_path: Path) -> None:
         times=RISK.simulation.times,
     )
     np.testing.assert_array_equal(result.scalars["R15"], scalar_values(tree, scope))
+
+
+def test_every_value_of_the_scan_runs_the_same_patients() -> None:
+    """The value of the scan reaches the simulation, the patients are the same."""
+    runner, entry = _runner()
+    low = runner.population(entry, RISK, {}, 0.1)
+    high = runner.population(entry, RISK, {}, 0.9)
+    assert (low.scan, high.scan) == (0.1, 0.9)
+    # more resection, more retention, and a peak which does not read it
+    assert (low.scalars["R15"] < high.scalars["R15"]).all()
+    assert (low.scalars["pdr"] > high.scalars["pdr"]).all()
+    np.testing.assert_array_equal(low.scalars["cmax"], high.scalars["cmax"])
+    # the same patients in every box, by their bits
+    for name, values in low.draws.items():
+        np.testing.assert_array_equal(high.draws[name], values)
+        assert values.tobytes() == high.draws[name].tobytes()
 
 
 def test_a_later_scalar_reads_an_earlier_one_before_its_factor() -> None:
@@ -543,8 +576,13 @@ def test_the_population_is_fixed_by_its_seed() -> None:
     runner, entry = _runner()
     light = runner.population(entry, RISK, {"bw": 60.0}, 0.5)
     heavy = runner.population(entry, RISK, {"bw": 100.0}, 0.5)
-    for name in ("FUPTAKE", "LIVVOLKG", "LIVBFKG"):
+    for name in ("FUPTAKE", "PVKG", "LIVVOLKG", "LIVBFKG"):
         np.testing.assert_array_equal(light.draws[name], heavy.draws[name])
+    # the fixed dose into the plasma of a heavier patient is a lower peak
+    assert (heavy.scalars["cmax"] < light.scalars["cmax"]).all()
+    np.testing.assert_allclose(
+        heavy.scalars["cmax"] * 100.0, light.scalars["cmax"] * 60.0, rtol=1e-12
+    )
     # the age looks up the other table of the liver
     older = runner.population(entry, RISK, {"age": 70.0}, 0.5)
     np.testing.assert_array_equal(older.draws["FUPTAKE"], light.draws["FUPTAKE"])
@@ -619,8 +657,9 @@ def test_the_values_of_a_run_are_checked(
 def test_failed_patients_are_null_and_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     """A patient which does not integrate is `NaN` and listed, never an exception."""
     scores = population_scores(RISK).copy()
-    # an uptake of exp(0.5 * 1000) per minute, which the integrator cannot take
-    scores[3, 0] = 1e3
+    # an uptake of exp(0.25 * 4000) per minute, an infinite one, which the
+    # integrator cannot take
+    scores[3, 0] = 4e3
 
     def forced(panel: PopulationPanel) -> np.ndarray:
         return scores
@@ -633,6 +672,13 @@ def test_failed_patients_are_null_and_listed(monkeypatch: pytest.MonkeyPatch) ->
     for values in (*result.scalars.values(), *result.draws.values()):
         assert np.isnan(values[3])
         assert np.isfinite(values[others]).all()
+
+
+def _with_knob(knob: Knob) -> PopulationPanel:
+    """Get the panel of the toy with one more knob."""
+    dumped = RISK.model_dump(mode="json")
+    dumped["knobs"].append(knob.model_dump(mode="json"))
+    return PopulationPanel.model_validate(dumped)
 
 
 def _startup_project(panel: PopulationPanel) -> Project:
@@ -668,22 +714,20 @@ def _knob_named_fqh() -> PopulationPanel:
     ("panel", "match"),
     [
         (
-            # copies without the validation of a declaration, which the
-            # service checks again
-            RISK.model_copy(
-                update={
-                    "population": RISK.population.model_copy(
-                        update={"targets": {**RISK.population.targets, "DOSE": "NOPE"}}
-                    )
-                }
-            ),
+            _with_targets({**RISK.population.targets, "DOSE": "NOPE"}),
             "'NOPE'.*no constant parameter",
+        ),
+        (
+            _with_targets({**RISK.population.targets, "DOSE": "C*0.04*bw"}),
+            "'C'.*no constant parameter and no constant compartment",
         ),
         (
             _with_scalars(PanelScalar(id="cnope", formula="max(NOPE)")),
             "'NOPE'.*no selection",
         ),
         (
+            # a defensive check of a state the declaration refuses: a copy
+            # without its validation, which the service reads again
             RISK.model_copy(
                 update={"scalars": (PanelScalar(id="c7", formula="at(C, 7.5)"),)}
             ),
@@ -692,6 +736,25 @@ def _knob_named_fqh() -> PopulationPanel:
         (
             _with_scalars(PanelScalar(id="cvol", formula="max(C)", unit="ml")),
             "'cvol'.*does not convert",
+        ),
+        (
+            _with_scalars(
+                PanelScalar(id="lvr", formula="liver_volume*(1 - resection)", unit="mg")
+            ),
+            "'lvr'.*does not convert",
+        ),
+        (
+            _with_knob(
+                Knob(
+                    id="extra",
+                    label="extra",
+                    target="NOPE_T",
+                    min=0.0,
+                    max=1.0,
+                    default=0.5,
+                )
+            ),
+            "it sets 'NOPE_T', the target of the knob 'extra'",
         ),
         (_draw_named_kup(), "'kup'.*id of the model"),
         (
@@ -702,9 +765,12 @@ def _knob_named_fqh() -> PopulationPanel:
     ],
     ids=[
         "unknown-symbol",
+        "non-constant-symbol",
         "unknown-selection",
         "no-output-time",
         "unit",
+        "knob-unit",
+        "entity",
         "draw-id",
         "scalar-id",
         "knob-id",
@@ -718,6 +784,69 @@ def test_the_startup_refuses(panel: PopulationPanel, match: str) -> None:
         rf"'population'.*{match}",
     ):
         ModelRegistry.of_projects({"toy": _startup_project(panel)})
+
+
+def test_a_scalar_reads_a_knob_in_its_unit() -> None:
+    """A knob is a number in the unit it declares, so a scalar of it has a unit."""
+    panel = _with_scalars(
+        PanelScalar(id="lvr", formula="liver_volume*(1 - resection)", unit="ml"),
+        PanelScalar(id="lvkg", formula="liver_volume / bw"),
+    )
+    runner, entry = _runner(_startup_project(panel))
+    units = scalar_units(runner.population_model(entry, panel)[1], panel)
+    assert units["lvr"][0].text == "ml"
+    assert units["lvr"][1] == 1.0
+    assert units["lvkg"][0].text == "ml/kg"
+    result = runner.population(entry, panel, {"liver_volume": 1800.0}, 0.9)
+    np.testing.assert_array_equal(
+        result.scalars["lvr"], np.full(16, 1800.0 * (1 - 0.9))
+    )
+    np.testing.assert_array_equal(result.scalars["lvkg"], np.full(16, 1800.0 / 75.0))
+
+
+def test_a_target_reads_a_constant_compartment() -> None:
+    """A constant compartment of the model is read by a target, as a parameter is."""
+    panel = _with_targets({**RISK.population.targets, "DOSE": "plasma*15"})
+    runner, entry = _runner(_startup_project(panel))
+    result = runner.population(entry, panel, {}, 0.5)
+    # the dose of 15 mg per litre of the drawn plasma, a peak of 15 mg/l
+    np.testing.assert_allclose(result.scalars["cmax"], 15000.0, rtol=1e-12)
+
+
+def test_a_flag_named_as_a_model_id_is_refused(tmp_path: Path) -> None:
+    """The flag `known_<id>` of an optional knob takes no id of the model either."""
+    sbml = (
+        _sbml()
+        .replace('id="kup"', 'id="known_liver_volume"')
+        .replace("<ci> kup </ci>", "<ci> known_liver_volume </ci>")
+    )
+    path = tmp_path / "population.xml"
+    path.write_text(sbml, encoding="utf-8")
+    project = PROJECT.replace(variants={"population": path})
+    with pytest.raises(ValueError, match="the flag 'known_liver_volume' takes an id"):
+        ModelRegistry.of_projects({"toy": project})
+
+
+def test_a_change_after_the_start_is_two_rows() -> None:
+    """A scalar reads the state after a change at its time, `at` its last row."""
+    change = PanelChange(time=5.0, target="C", value=20.0)
+    panel = PopulationPanel.model_validate(
+        {
+            **_with_scalars(
+                PanelScalar(id="at5", formula="at(C, 5)"),
+                PanelScalar(id="at4", formula="at(C, 4)"),
+            ).model_dump(),
+            "simulation": RISK.simulation.model_copy(update={"changes": (change,)}),
+        }
+    )
+    np.testing.assert_array_equal(scalar_times(panel)[22:26], [4.0, 5.0, 5.0, 6.0])
+    runner, entry = _runner(_startup_project(panel))
+    result = runner.population(entry, panel, {}, 0.5)
+    assert result.failed == ()
+    np.testing.assert_array_equal(result.scalars["at5"], np.full(16, 20.0))
+    assert (result.scalars["at4"] < 20.0).all()
+    # the peak is the state after the change
+    np.testing.assert_allclose(result.scalars["cmax"], 20000.0, rtol=1e-12)
 
 
 def test_the_registry_serves_the_population() -> None:

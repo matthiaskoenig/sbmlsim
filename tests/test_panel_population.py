@@ -331,8 +331,8 @@ def test_the_ids_of_knobs_scalars_and_draws_are_distinct() -> None:
 def test_a_target_is_set_once() -> None:
     with pytest.raises(ValidationError, match=r"'BW'.*knob 'bw'"):
         _with(population=_population(targets={**RISK.population.targets, "BW": "70"}))
-    preinit = RISK.simulation.model_copy(update={"preinit": {"DOSE": 1.0}})
-    with pytest.raises(ValidationError, match=r"'DOSE'.*preinit"):
+    preinit = RISK.simulation.model_copy(update={"preinit": {"plasma": 1.0}})
+    with pytest.raises(ValidationError, match=r"'plasma'.*preinit"):
         _with(simulation=preinit)
     derived = RISK.simulation.model_copy(update={"derived": {"FVli": "bw / 1000"}})
     with pytest.raises(ValidationError, match=r"'FVli'.*derived"):
@@ -368,6 +368,7 @@ def test_the_run_panel_reads_the_selections_of_the_scalars() -> None:
     assert [c.id for c in run.curves] == [
         "C",
         "panel_draw__FUPTAKE",
+        "panel_draw__PVKG",
         "panel_draw__LIVVOLKG",
         "panel_draw__LIVBFKG",
     ]
@@ -381,7 +382,7 @@ def test_the_compiled_population_is_kept_on_the_panel() -> None:
     compiled = RISK.compiled()
 
     assert compiled is RISK.compiled()
-    assert list(compiled.draws) == ["FUPTAKE", "LIVVOLKG", "LIVBFKG"]
+    assert list(compiled.draws) == ["FUPTAKE", "PVKG", "LIVVOLKG", "LIVBFKG"]
     assert compiled.optional == ("liver_volume",)
     assert compiled.model_symbols == frozenset({"COBW", "FQh"})
     # a copy of other targets compiles them, the cache is no part of the value

@@ -81,7 +81,7 @@ from sbmlsim.simulator.formula import (
 
 if TYPE_CHECKING:
     from sbmlsim.model.model_sbml import SBMLModel
-    from sbmlsim.panel import PopulationPanel
+    from sbmlsim.panel import Knob, PopulationPanel
     from sbmlsim.serve.runner import DeliveredUnit
 
 __all__ = [
@@ -470,7 +470,8 @@ def scalar_times(panel: PopulationPanel) -> np.ndarray:
     trees are read against (`PopulationPanel.scalar_trees`), a time of a
     change after the start twice, the rows of the state before and after the
     change, in the time of the simulation, so an `at` of a scalar reads the
-    row of its time.
+    row of its time: the rows of `sbmlsim.serve.runner.simulation_rows` of
+    the run of the panel.
 
     Args:
         panel: the population panel.
@@ -478,16 +479,12 @@ def scalar_times(panel: PopulationPanel) -> np.ndarray:
     Returns:
         The times, `(rows,)`.
     """
-    simulation = panel.simulation
-    changes = {float(c.time) for c in simulation.changes if c.time > simulation.start}
-    return np.asarray(
-        [
-            float(time)
-            for time in simulation.times
-            for _ in range(2 if float(time) in changes else 1)
-        ],
-        dtype=float,
-    )
+    from sbmlsim.serve.runner import simulation_rows
+
+    rows = simulation_rows(panel.run_panel())
+    # a population outputs its explicit times, never the steps
+    assert rows is not None
+    return rows
 
 
 def scalar_units(
@@ -496,8 +493,9 @@ def scalar_units(
     """Get the unit every scalar of a population panel is delivered in and its factor.
 
     The derived unit of a scalar is the one `derive_unit` derives for its
-    formula: a selection in its unit in the model, a knob, a flag and a draw
-    dimensionless (the formulas read the numbers of the knobs), an earlier
+    formula: a selection in its unit in the model, a knob in the unit it
+    declares, since a formula reads the number of a knob in that unit, and
+    dimensionless without one, a flag and a draw dimensionless, an earlier
     scalar in its derived unit, and a reduction in the unit of its argument,
     `loglinear_slope` per time of the model. A scalar which declares a unit
     is delivered in it, its values times the factor from its derived unit;
@@ -515,8 +513,9 @@ def scalar_units(
         unit.
 
     Raises:
-        ValueError: naming the scalar and the panel, for a declared unit which
-            is no unit (`sbmlsim.serve.runner.delivered_unit`), which the
+        ValueError: naming the knob and the panel, for a unit of a knob which
+            is no unit; naming the scalar and the panel, for a declared unit
+            which is no unit (`sbmlsim.serve.runner.delivered_unit`), which the
             derived unit does not convert to
             (`sbmlsim.serve.runner.unit_factor`), and for a declared unit of a
             scalar whose unit cannot be derived.
@@ -524,7 +523,7 @@ def scalar_units(
     from sbmlsim.serve.runner import UNITLESS, delivered_unit, unit_factor
 
     units: dict[str, str | None] = {
-        **{knob.id: "" for knob in panel.knobs},
+        **{knob.id: _knob_unit(model, panel, knob) for knob in panel.knobs},
         **{KNOWN_SYMBOL.format(knob.id): "" for knob in panel.knobs if knob.optional},
         **dict.fromkeys(panel.population.names, ""),
     }
@@ -550,6 +549,33 @@ def scalar_units(
             )
         delivered[scalar.id] = (unit, unit_factor(model, derived, unit, what))
     return delivered
+
+
+def _knob_unit(model: SBMLModel, panel: PopulationPanel, knob: Knob) -> str:
+    """Get the unit a scalar reads a knob in, see `scalar_units`.
+
+    Args:
+        model: the model of the population, whose unit ids the unit of the
+            knob may name.
+        panel: the population panel of the knob.
+        knob: the knob.
+
+    Returns:
+        The unit the knob declares as pint writes it, empty for a knob which
+        declares none, whose number is dimensionless.
+
+    Raises:
+        ValueError: naming the knob and the panel, for a unit which is no unit
+            of pint and no unit of the model.
+    """
+    from sbmlsim.serve.runner import delivered_unit
+
+    if knob.unit is None:
+        return ""
+    unit = delivered_unit(
+        model, knob.unit, f"the knob '{knob.id}' of the population panel '{panel.id}'"
+    ).unit
+    return "" if unit is None else str(unit)
 
 
 def _scalar_unit(

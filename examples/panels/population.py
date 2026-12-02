@@ -2,15 +2,17 @@
 
 The demo of a population panel: virtual patients whose liver volume and
 blood flow are drawn from tables by the age of the patient, the volume known
-from a measurement when a reader gives it, each simulated over a scan of the
-resected fraction of the liver, and summarized by the retention of the dye
-after 15 minutes (`R15`), its disappearance rate (`pdr`), a probability of
-an outcome which reads the retention (`p`) and the peak (`cmax`).
+from a measurement when a reader gives it, and whose plasma volume per kg
+body weight is drawn as well, each given the fixed dose of the model and
+simulated over a scan of the resected fraction of the liver, and summarized
+by the retention of the dye after 15 minutes (`R15`), its disappearance rate
+(`pdr`), a probability of an outcome which reads the retention (`p`) and the
+peak (`cmax`), which varies with the body weight and the drawn plasma volume.
 
 - `RISK`: the declaration of the population panel (`PopulationPanel`), on the
   toy model of `examples.panels.population_model`, whose ids are `BW`,
-  `FVli`, `f_bloodflow`, `f_uptake`, `COBW`, `FQh`, `DOSE`, `resection_rate`
-  and the concentration `C`.
+  `FVli`, `f_bloodflow`, `f_uptake`, `COBW`, `FQh`, `DOSE`, `resection_rate`,
+  the compartment `plasma` and the concentration `C`.
 - `PROJECT`: the project of the toy, of the one variant `population`, with
   the population panel `risk` on the page `population` of its app.
 """
@@ -85,9 +87,10 @@ RISK: Final = PopulationPanel(
     simulation=PanelSimulation(end=15.0, output="times", times=TIMES),
     population=PanelPopulation(
         n=16,
-        seed=1,
+        seed=36,
         draws=(
-            LogNormal(name="FUPTAKE", s=0.5, scale=1.0),
+            LogNormal(name="FUPTAKE", s=0.25, scale=1.0),
+            LogNormal(name="PVKG", s=0.1, scale=40.0),
             MultivariateNormal(
                 names=("LIVVOLKG", "LIVBFKG"),
                 by=Lookup(knob="age", edges=(50.0,), tables=LIVER_TABLES),
@@ -98,7 +101,7 @@ RISK: Final = PopulationPanel(
             "f_uptake": "FUPTAKE",
             "FVli": "LIVVOLKG/1000",
             "f_bloodflow": "LIVBFKG/(COBW*60*FQh)",
-            "DOSE": "0.5*bw",
+            "plasma": "PVKG*bw/1000",
         },
     ),
     scan=PanelScanAxis(knob="resection", values=(0.1, 0.5, 0.9)),
