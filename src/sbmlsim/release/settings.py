@@ -10,10 +10,13 @@ import datetime
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from sbmlsim.licenses import License
 from sbmlsim.reference import check_reference
+
+if TYPE_CHECKING:
+    from sbmlsim.panel import App
 
 __all__ = [
     "DATA_LICENSES",
@@ -21,6 +24,7 @@ __all__ = [
     "Author",
     "LicensedPart",
     "ReleaseSettings",
+    "app_license_problem",
 ]
 
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -211,6 +215,18 @@ class ReleaseSettings:
         return (*PART_LICENSES, LicensedPart("Data", self.data_license, "Data"))
 
     @property
+    def app_licenses(self) -> tuple[str, ...]:
+        """The licenses of the parts as the footer of an app shows them.
+
+        `"<part>: <license>"` of every part of `licenses`, e.g.
+        `("Source Code: MIT", "Documentation: CC BY-SA 4.0",
+        "Models: CC BY-SA 4.0", "Data: CC BY 4.0")`, the `licenses` of an
+        `sbmlsim.panel.App` of the model which names the license of its data
+        (`app_license_problem`).
+        """
+        return tuple(f"{part.part}: {part.license.label}" for part in self.licenses)
+
+    @property
     def owner(self) -> str:
         """The owner of the repository."""
         return self.repository.split("/")[0]
@@ -294,3 +310,40 @@ class ReleaseSettings:
         if isinstance(year, bool) or not isinstance(year, int) or year < 1:
             names.append("first_year")
         return sorted(names)
+
+
+def app_license_problem(app: App, settings: ReleaseSettings) -> str | None:
+    """Get what keeps an app from naming the license of the data of a release.
+
+    The provenance footer of an app shows its `licenses`, the licenses of the
+    model and its data, as free text. A release with a data license names it
+    in its README, its docs and its Zenodo record, so one entry of the
+    `licenses` of its app has to contain the label of the data license, e.g.
+    `"Data: CC BY 4.0"` for `License.CC_BY_4_0` (`ReleaseSettings.app_licenses`
+    are such entries). The release checks the app a project declares before
+    its build (`sbmlsim.release.workflow`) and the factory every app it writes,
+    also the one of `sbmlsim.project.Project.default_app`
+    (`sbmlsim.webapp.assets.write_assets`).
+
+    Args:
+        app: the app of the model.
+        settings: the release settings of the model.
+
+    Returns:
+        The problem, a text which follows the name of the app, e.g. `the app
+        of 'model'`, and names the missing entry and where to add it; `None`
+        if the app names the data license or the release has none.
+    """
+    data_license = settings.data_license
+    if data_license is None or any(
+        data_license.label in entry for entry in app.licenses
+    ):
+        return None
+    return (
+        f"does not name the license of the data of the release, "
+        f"{data_license.label}: its licenses are {list(app.licenses)}; add an "
+        f"entry such as 'Data: {data_license.label}' to `licenses` of the "
+        "`App` of the project (`Project.app`, or of the app of "
+        "`Project.default_app` for an app the factory builds, e.g. "
+        "`licenses=project.default_app_licenses()`)."
+    )

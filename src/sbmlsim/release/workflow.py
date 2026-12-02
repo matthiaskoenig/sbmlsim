@@ -52,7 +52,7 @@ from sbmlsim.release.project import (
 )
 from sbmlsim.release.publish import check_lock, check_tools, head_is_release, tag_commit
 from sbmlsim.release.publish import publish as publish_steps
-from sbmlsim.release.settings import ReleaseSettings
+from sbmlsim.release.settings import ReleaseSettings, app_license_problem
 from sbmlsim.release.source import (
     ReleaseError,
     ReleaseRepo,
@@ -201,17 +201,13 @@ def _check_app_citation(project: Project, settings: ReleaseSettings) -> None:
 
 
 def _check_app_licenses(project: Project, settings: ReleaseSettings) -> None:
-    """Check that the app of a model names the license of the data of its release.
+    """Check that the app a model declares names the license of its data.
 
-    The provenance footer of an `App` shows its `licenses`, the licenses of
-    the model and its data, as free text. A release with a data license
-    (`ReleaseSettings.data_license`) names it in its README, its docs and its
-    Zenodo record, so it refuses an app whose footer does not: one entry of
-    `App.licenses` has to contain the label of the data license, e.g.
-    `"Data: CC BY 4.0"` for `License.CC_BY_4_0`.
-
-    A release without a data license and a project without an app are not
-    checked.
+    See `sbmlsim.release.settings.app_license_problem`. The check runs before
+    the build, so a declared app fails before the analyses run; the app of
+    `Project.default_app`, which needs the SBML the factory writes, is checked
+    when the factory writes it (`sbmlsim.webapp.assets.write_assets`). A
+    project without a declared app is not checked here.
 
     Args:
         project: the project which is released.
@@ -221,19 +217,10 @@ def _check_app_licenses(project: Project, settings: ReleaseSettings) -> None:
         ReleaseError: if no license of the app names the data license; the
             message names the missing entry and where to add it.
     """
-    data_license = settings.data_license
-    if data_license is None:
-        return
     app = project.load_app()
-    if app is None or any(data_license.label in entry for entry in app.licenses):
-        return
-    raise ReleaseError(
-        f"the app of '{project.name}' does not name the license of the data of "
-        f"the release, {data_license.label}: its licenses are "
-        f"{list(app.licenses)}; add an entry such as "
-        f"'Data: {data_license.label}' to `licenses` of the `App` of the "
-        f"project (`Project.app`)."
-    )
+    problem = None if app is None else app_license_problem(app, settings)
+    if problem is not None:
+        raise ReleaseError(f"the app of '{project.name}' {problem}")
 
 
 def _resumable(path: Path, version: str, runner: Runner) -> bool:

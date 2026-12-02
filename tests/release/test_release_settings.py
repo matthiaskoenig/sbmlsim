@@ -207,3 +207,13 @@ def test_a_data_license_is_a_license(value: object) -> None:
     allowed = "None or one of License.CC_BY_4_0, License.CC_BY_SA_4_0"
     with pytest.raises(ValueError, match=re.escape(allowed)):
         make_settings(data_license=value)
+
+
+def test_the_licenses_of_an_app() -> None:
+    assert make_settings(data_license=None).app_licenses == (
+        "Source Code: MIT",
+        "Documentation: CC BY-SA 4.0",
+        "Models: CC BY-SA 4.0",
+    )
+    data = make_settings(data_license=License.CC_BY_4_0).app_licenses
+    assert data[-1] == "Data: CC BY 4.0"

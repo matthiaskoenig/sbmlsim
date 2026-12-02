@@ -27,6 +27,7 @@ import libsbml
 
 from sbmlsim.panel import MAX_CURVES, Panel, PanelCurve, PanelSimulation
 from sbmlsim.project import Project
+from sbmlsim.release.settings import app_license_problem
 from sbmlsim.webapp import WASM_DIR
 from sbmlsim.webapp.compile import compile_sbml, prepare_sbml, write_compiled
 from sbmlsim.webapp.page import write_app
@@ -287,6 +288,24 @@ def is_web_asset(path: Path) -> bool:
     return "wasm" in path.parts or path.name.endswith("_app.html")
 
 
+def _check_app_licenses(project: Project, shown: Project) -> None:
+    """Check that the app the factory writes names the license of the data.
+
+    Args:
+        project: the project, whose release states the data license.
+        shown: the project of the app, see `_with_default_panels`.
+
+    Raises:
+        ValueError: if the app does not name the data license of the release.
+    """
+    app = shown.load_app()
+    if project.release is None or app is None:
+        return
+    problem = app_license_problem(app, project.release)
+    if problem is not None:
+        raise ValueError(f"The app of '{project.name}' {problem}")
+
+
 def write_assets(project: Project, directory: Path) -> list[Path]:
     """Write the compiled variants and the app of a project, see the module.
 
@@ -299,7 +318,10 @@ def write_assets(project: Project, directory: Path) -> list[Path]:
         for a project without model variants.
 
     Raises:
-        ValueError: for an app or a panel the service refuses.
+        ValueError: for an app or a panel the service refuses, and for an app
+            which does not name the license of the data of the release of the
+            project (`sbmlsim.release.settings.app_license_problem`), also the
+            app of `Project.default_app`.
         WebAppError: for a model sbmlsim-core cannot compile.
     """
     if not project.variants:
@@ -309,6 +331,7 @@ def write_assets(project: Project, directory: Path) -> list[Path]:
         )
         return []
     shown = _with_default_panels(project, _rooted(project, directory))
+    _check_app_licenses(project, shown)
     written = write_wasm(shown, directory)
     written.append(write_app(shown, directory))
     return written
