@@ -2,7 +2,7 @@
 
 `create_app(registry)` is the ASGI application of a `ModelRegistry`: it serves
 the declaration of the panels of its models (`sbmlsim.panel.panel_payload`,
-the contract `panel/1`), the app of a model, the pages of these panels
+the contract `panel/2`), the app of a model, the pages of these panels
 (`sbmlsim.panel.app_payload`, the contract `app/1`), the study data behind
 their curves (`sbmlsim.serve.data`, the contract `paneldata/1`) and runs their
 simulations on one `PanelRunner` with warm models. It serves the map panels

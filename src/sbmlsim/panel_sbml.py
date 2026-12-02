@@ -24,6 +24,7 @@ a release:
             <select column="label" value="hctz25"/>
             <at knob="crcl" value="110"/>
           </data>
+          <band low="0.5" high="1.5" label="reference range"/>
         </panel>
       </panels>
     </annotation>
@@ -49,13 +50,14 @@ the data are its `sel`, the rows of its dataset, each of them of a `column` and
 a `value` or of a `column` and `missing="true"`, the rows whose column has no
 value (a `None` of `sel`, `SELECT_MISSING`), and its `at` children are its
 `at`, the state of the knobs it was measured under, each of them of a `knob`
-and a `value`. The `dataset` of a series is the
+and a `value`. The `band` children of a panel are its `bands`, each of a
+`low`, a `high` and a `label`. The `dataset` of a series is the
 id of a figure or a table of a study and no path, its `curve` is the curve of
 the panel it belongs under, whose unit it is delivered in, and its `conversion`
 is a quantity its values are multiplied by, the molecular weight of a substance
 above. The tables `_PANEL_ATTRIBUTES`, `_SIMULATION_ATTRIBUTES`,
-`_KNOB_ATTRIBUTES`, `_CHOICE_ATTRIBUTES`, `_CURVE_ATTRIBUTES` and
-`_DATA_ATTRIBUTES` own these names, so the reader and the writer cannot
+`_KNOB_ATTRIBUTES`, `_CHOICE_ATTRIBUTES`, `_CURVE_ATTRIBUTES`,
+`_DATA_ATTRIBUTES` and `_BAND_ATTRIBUTES` own these names, so the reader and the writer cannot
 disagree: `panels_from_sbml` reads the annotation, `panels_to_annotation` and
 `write_panels` write it, each the inverse of the other for every field.
 
@@ -91,7 +93,8 @@ problem of its panel which names it and not a field left at its default, so a
 typo never gives a panel another simulation and the next field of the
 annotation is not read by a reader which does not know it. The namespace is
 versioned with what an element means: `panel/2` added `steadyState`,
-`timeShift` and `missing="true"`, and an annotation of `panel/1`
+`timeShift` and `missing="true"` (and later the `band` children of a panel,
+which an older reader of `panel/2` reports as a problem of their panel), and an annotation of `panel/1`
 (`OLD_PANEL_NS`) is refused as a problem of every part it declares, which says
 to run the factory of the model again; a reader of `panel/1` does not find the
 annotation of `panel/2` and reads no panels instead of other curves.
@@ -127,6 +130,7 @@ from sbmlsim.panel import (
     MapPanel,
     MapReadout,
     Panel,
+    PanelBand,
     PanelChange,
     PanelCurve,
     PanelData,
@@ -191,6 +195,8 @@ SELECT_ELEMENT: Final = "select"
 SELECT_MISSING: Final = "missing"
 #: the element of one knob of the state such a series was measured under
 AT_ELEMENT: Final = "at"
+#: the element of one reference band of the value axis of a panel
+BAND_ELEMENT: Final = "band"
 #: the element of one timed change of the simulation
 CHANGE_ELEMENT: Final = "change"
 #: the element of the linear conversion of a curve, a template of the curves
@@ -274,6 +280,8 @@ _KNOB_ATTRIBUTES: Final = {
 _CHOICE_ATTRIBUTES: Final = {"label": "label", "value": "value"}
 #: the fields of a curve
 _CURVE_ATTRIBUTES: Final = {name: name for name in ("id", "label", "unit", "scale")}
+#: the fields of a reference band of a panel
+_BAND_ATTRIBUTES: Final = {name: name for name in ("low", "high", "label")}
 #: the fields of a linear conversion
 _CONVERSION_ATTRIBUTES: Final = {name: name for name in ("factor", "offset", "unit")}
 #: the fields of a timed change, its `at` the `at` children
@@ -320,7 +328,15 @@ _DATA_ATTRIBUTES: Final = {
 _SCHEMA: Final[dict[str, tuple[frozenset[str], frozenset[str]]]] = {
     PANEL_ELEMENT: (
         frozenset(_PANEL_ATTRIBUTES),
-        frozenset({KNOB_ELEMENT, CURVE_ELEMENT, DATA_ELEMENT, SIMULATION_ELEMENT}),
+        frozenset(
+            {
+                KNOB_ELEMENT,
+                CURVE_ELEMENT,
+                DATA_ELEMENT,
+                BAND_ELEMENT,
+                SIMULATION_ELEMENT,
+            }
+        ),
     ),
     SIMULATION_ELEMENT: (
         frozenset({*_SIMULATION_ATTRIBUTES, "times"}),
@@ -353,6 +369,7 @@ _SCHEMA: Final[dict[str, tuple[frozenset[str], frozenset[str]]]] = {
         frozenset({CONVERSION_ELEMENT}),
     ),
     CONVERSION_ELEMENT: (frozenset(_CONVERSION_ATTRIBUTES), frozenset()),
+    BAND_ELEMENT: (frozenset(_BAND_ATTRIBUTES), frozenset()),
     DATA_ELEMENT: (
         frozenset(_DATA_ATTRIBUTES),
         frozenset({SELECT_ELEMENT, AT_ELEMENT}),
@@ -400,6 +417,7 @@ type _Part = (
     | Choice
     | PanelCurve
     | PanelData
+    | PanelBand
     | MapPanel
     | MapReadout
     | MapMark
@@ -846,7 +864,7 @@ def _fields_of(element: libsbml.XMLNode, names: Mapping[str, str]) -> dict[str, 
 
 
 def _panel_payload(element: libsbml.XMLNode) -> dict[str, Any]:
-    """Get the `panel/1` payload of a `panel` element, `panel_from_payload` reads it."""
+    """Get the `panel/2` payload of a `panel` element, `panel_from_payload` reads it."""
     return {
         "contract": CONTRACT,
         "panel": _fields_of(element, _PANEL_ATTRIBUTES),
@@ -855,6 +873,10 @@ def _panel_payload(element: libsbml.XMLNode) -> dict[str, Any]:
             _curve_payload(curve) for curve in _children(element, CURVE_ELEMENT)
         ],
         "data": [_data_payload(data) for data in _children(element, DATA_ELEMENT)],
+        "bands": [
+            _fields_of(band, _BAND_ATTRIBUTES)
+            for band in _children(element, BAND_ELEMENT)
+        ],
         "simulation": _simulation_payload(element),
     }
 
@@ -1365,6 +1387,10 @@ def _panel_xml(panel: Panel) -> str:
             *(_knob_xml(knob) for knob in panel.knobs),
             *(_curve_xml(CURVE_ELEMENT, curve) for curve in panel.curves),
             *(_data_xml(data) for data in panel.data),
+            *(
+                _element_xml(BAND_ELEMENT, band, _BAND_ATTRIBUTES)
+                for band in panel.bands
+            ),
         )
     )
     return _element_xml(PANEL_ELEMENT, panel, _PANEL_ATTRIBUTES, children)

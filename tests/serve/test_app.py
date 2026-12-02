@@ -65,7 +65,7 @@ def test_the_panels_of_a_model_are_listed(client: TestClient) -> None:
 
 def test_a_panel_is_served_as_the_contract(client: TestClient) -> None:
     body = client.get(PANEL).json()
-    assert body["contract"] == "panel/1"
+    assert body["contract"] == "panel/2"
     assert [axis["id"] for axis in body["axes"]] == ["egfr", "dose"]
     assert body["limits"]["grid"] == 64
 

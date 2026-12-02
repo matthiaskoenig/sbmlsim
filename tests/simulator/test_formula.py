@@ -494,37 +494,96 @@ def test_the_mathml_of_a_formula_refuses_what_sbml_does_not_read(formula: str) -
 )
 def test_a_linear_form_computes_its_formula_to_the_bit(formula: str) -> None:
     """A form summed from its constant computes the formula with the same operations."""
-    from sbmlsim.simulator.formula import linear_form
+    _assert_forms_compute_the_formula(formula, {"f": [0.3]})
+
+
+def _assert_forms_compute_the_formula(
+    formula: str, knob_values: dict[str, list[float]]
+) -> None:
+    """Check that the form of every state of the knobs computes the formula to the bit.
+
+    At every state, exactly one form applies (its `when` is not 0), and it
+    computes the value of the compiled formula, summed from its constant in
+    the order of its terms.
+    """
+    import itertools
+
+    from sbmlsim.simulator.formula import form_constant_value, linear_forms
 
     rng = np.random.default_rng(7)
-    form = linear_form(formula, ["f"], 42.0)
+    forms = linear_forms(formula, list(knob_values), 42.0)
     compiled = compile_formula(formula)
+    for knobs_tuple in itertools.product(*knob_values.values()):
+        knobs = dict(zip(knob_values, knobs_tuple, strict=True))
+        applying = [
+            form
+            for form in forms
+            if form.when is None or form_constant_value(form.when, knobs) != 0.0
+        ]
+        assert len(applying) == 1, (knobs, forms)
+        (form,) = applying
+        for _ in range(200):
+            values = {
+                symbol: float(rng.normal() * 10.0 ** rng.integers(-3, 4))
+                for symbol in compiled.symbols
+            }
+            values.update(knobs)
+            values["time"] = 42.0
+            total = form_constant_value(form.constant, knobs)
+            for selection, factor in form.terms:
+                total = total + form_constant_value(factor, knobs) * values[selection]
+            expected = compiled.evaluate([values[s] for s in compiled.symbols])
+            assert np.float64(total).tobytes() == np.float64(expected).tobytes() or (
+                total == expected == 0.0
+            ), (formula, knobs)
 
-    def constant(value: Any, knobs: dict[str, float]) -> float:
-        if isinstance(value, float):
-            return value
-        operator, *operands = value
-        if operator == "knob":
-            return knobs[operands[0]]
-        if operator == "neg":
-            return -constant(operands[0], knobs)
-        a, b = (constant(one, knobs) for one in operands)
-        return {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator]
 
-    for _ in range(200):
-        values = {
-            symbol: float(rng.normal() * 10.0 ** rng.integers(-3, 4))
-            for symbol in compiled.symbols
-        }
-        values["time"] = 42.0
-        knobs = {"f": values.get("f", 0.3)}
-        total = constant(form.constant, knobs)
-        for selection, factor in form.terms:
-            total = total + constant(factor, knobs) * values[selection]
-        expected = compiled.evaluate([values[s] for s in compiled.symbols])
-        assert np.float64(total).tobytes() == np.float64(expected).tobytes() or (
-            total == expected == 0.0
-        )
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "piecewise(loading, loading > 0, x)",
+        "piecewise(loading, loading > 0 && f < 1, x + f*y)",
+        "piecewise(2*x, f < 0.5, piecewise(x, f <= 0.7, 3 - y))",
+        "piecewise(x, !(f == 0.3) || loading != 0, -y)",
+        "x + piecewise(loading, loading > 0, 0)",
+        "piecewise(1, f > 0.5, 0)*x + (1 - f)*time*y",
+        "piecewise(1, true, 2)*x + 3",
+        "f/(loading + 1)*x - y",
+    ],
+)
+def test_a_constant_of_knobs_and_a_piecewise_of_knobs_are_forms(formula: str) -> None:
+    """Any operation of the knobs is a constant, a piecewise of the knobs a form per value.
+
+    The comparisons, the logic and `piecewise` of the knobs compute to the
+    bit, so the form which applies at a state of the knobs computes the
+    formula, e.g. the loading dose `piecewise(loading, loading > 0, x)`.
+    """
+    _assert_forms_compute_the_formula(
+        formula, {"f": [0.3, 0.6, 0.9], "loading": [0.0, 25.0]}
+    )
+
+
+def test_a_piecewise_of_the_knobs_is_one_form_per_value() -> None:
+    from sbmlsim.simulator.formula import LinearForm, linear_forms
+
+    assert linear_forms("piecewise(loading, loading > 0, x)", ["loading"], 0.0) == (
+        LinearForm(
+            constant=["knob", "loading"], terms=(), when=[">", ["knob", "loading"], 0.0]
+        ),
+        LinearForm(
+            constant=0.0,
+            terms=(("x", 1.0),),
+            when=["!", [">", ["knob", "loading"], 0.0]],
+        ),
+    )
+    # a condition of numbers alone is decided: the one form of every state
+    assert linear_forms("piecewise(x, 1 > 2, 2*x)", [], 0.0) == (
+        LinearForm(constant=0.0, terms=(("x", 2.0),)),
+    )
+    # a part of numbers alone is computed as numpy computes it
+    (form,) = linear_forms("exp(2)*x + f*sin(1)", ["f"], 0.0)
+    assert form.terms == (("x", float(np.exp(2.0))),)
+    assert form.constant == ["*", ["knob", "f"], float(np.sin(1.0))]
 
 
 @pytest.mark.parametrize(
@@ -539,10 +598,15 @@ def test_a_linear_form_computes_its_formula_to_the_bit(formula: str) -> None:
         ("2*(x + y)", "no constant times one selection"),
         ("x + (y + z)", "sum"),
         ("-(x + y)", "negates the sum"),
+        ("x > 1", "no sum or product"),
+        ("piecewise(x, x > 0, 1)", "condition 'x>0' of its piecewise reads"),
+        ("2*piecewise(1, f > 0, x)", "is part of an operation"),
+        ("piecewise(1, f > 0)", "not valid math|no piecewise of a value otherwise"),
+        ("x + piecewise(exp(1000), f > 0, 1)", "not finite"),
     ],
 )
 def test_a_formula_of_another_shape_is_no_linear_form(formula: str, why: str) -> None:
-    from sbmlsim.simulator.formula import linear_form
+    from sbmlsim.simulator.formula import linear_forms
 
     with pytest.raises(ValueError, match=why):
-        linear_form(formula, [], 0.0)
+        linear_forms(formula, ["f"], 0.0)

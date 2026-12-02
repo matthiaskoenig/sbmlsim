@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/3`.
+"""The static bundle of the panels of a model, `panelbundle/4`.
 
 The bundle carries the bodies the routes of the service answer and the recipe
 of the simulation of every panel (`sbmlsim.serve.export`). The tests export
@@ -117,7 +117,7 @@ def bundle_variants(exported_variants: Path) -> dict[str, Any]:
 
 
 def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> None:
-    assert bundle["contract"] == CONTRACT == "panelbundle/3"
+    assert bundle["contract"] == CONTRACT == "panelbundle/4"
     assert bundle["model"] == "hctz"
     assert bundle["title"] == (PROJECT.title or PROJECT.name)
     assert bundle["sbmlsim"] == sbmlsim.__version__

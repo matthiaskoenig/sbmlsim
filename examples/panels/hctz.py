@@ -32,7 +32,8 @@ That series was measured in a healthy volunteer after 5 mg orally and says so
 the knobs which condition it, the renal function and the dose, are therefore
 the choices of `EGFR_STAGES` and of `DOSE`, which is what a panel with study
 data looks like. The dose of the two panels of the page `dose` is a range
-(`DOSE_RANGE`), since they draw no study data.
+(`DOSE_RANGE`), since they draw no study data, and its plasma panel declares a
+reference band of its value axis (`PanelBand`), an illustration of one.
 
 The plasma curves are the concentrations `[Cve_hctz]` at the sampling site and
 `[Cki_plasma_hctz]` in the plasma of the kidney, both `mmol/litre` in the model
@@ -57,6 +58,7 @@ from sbmlsim.panel import (
     Knob,
     PageScan,
     Panel,
+    PanelBand,
     PanelCurve,
     PanelData,
     PanelDosing,
@@ -355,6 +357,9 @@ HCTZ_DOSE_PLASMA = Panel(
     y_label="plasma concentration",
     knobs=(DOSE_RANGE, EGFR_STAGES),
     curves=(PanelCurve(id="[Cve_hctz]", label="plasma", unit="uM"),),
+    # a reference band of the value axis in the unit of its curve, the demo of
+    # one; it is an illustration and no range of a guideline
+    bands=(PanelBand(low=0.2, high=0.4, label="illustrative range"),),
     simulation=SIMULATION,
 )
 

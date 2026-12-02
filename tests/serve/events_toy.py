@@ -8,6 +8,14 @@ at 60 adds 1 to `B`. The protocols of the knob `protocol` change `[A]` by the
 formula `(1 - 0.5)*[A] + 0.5*A_fresh` right after the first event (30), at the
 time of an event (29.9, 60) or twice, so a formula change meets an event of
 the model at its time and right before it.
+
+The panel `loading` changes `[A]` by formulas of a `piecewise` of the knobs
+(`LOADING_PANEL`): the start value of `[A]` is the knob `loading` where it is
+above 0 and else the value of the model, the loading dose of a regimen
+(pkdb_models #627), `dose` is added at 45 with a constant of a comparison and
+the logic of the knobs, and at 70 a `piecewise` of two forms of the state
+chooses by the knobs, so the static bundle carries forms under conditions of
+the knobs (`when`, `panelbundle/4`).
 """
 
 import atexit
@@ -128,11 +136,50 @@ PANEL: Final = Panel(
     ),
 )
 
+LOADING_PANEL: Final = Panel(
+    id="loading",
+    title="A loading dose and the changes of a piecewise of the knobs",
+    knobs=(
+        Knob(
+            id="loading",
+            label="loading",
+            kind="choice",
+            choices=(
+                Choice(label="none", value=0.0),
+                Choice(label="20", value=20.0),
+                Choice(label="50", value=50.0),
+            ),
+            default=0.0,
+        ),
+        Knob(id="dose", label="dose", min=1.0, max=10.0, steps=4, default=5.0),
+    ),
+    curves=(PanelCurve(id="[A]", label="A"), PanelCurve(id="[B]", label="B")),
+    simulation=PanelSimulation(
+        end=100.0,
+        points=100,
+        changes=(
+            PanelChange(
+                time=0.0, target="[A]", formula="piecewise(loading, loading > 0, [A])"
+            ),
+            PanelChange(
+                time=45.0,
+                target="[A]",
+                formula="[A] + piecewise(2*dose, dose >= 5 && loading == 0, dose)",
+            ),
+            PanelChange(
+                time=70.0,
+                target="[A]",
+                formula="piecewise(0.5*[A] + dose, !(loading < 30), [A] - 0.1*[B])",
+            ),
+        ),
+    ),
+)
+
 #: the project of the model
 PROJECT: Final = Project(
     name="events_toy",
     title="Formula changes at events",
     root=MODEL_PATH.parent,
     variants={"events_toy": MODEL_PATH},
-    panels={PANEL.id: PANEL},
+    panels={PANEL.id: PANEL, LOADING_PANEL.id: LOADING_PANEL},
 )

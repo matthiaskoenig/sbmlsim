@@ -350,6 +350,7 @@ def test_the_bundle_carries_the_forms_and_the_conversion(
             ["O2_in", ["knob", "fraction"]],
         ],
         "at": {"medium": 1.0},
+        "when": None,
     }
     curves = bundle["answers"][""]["maps"]["medium_map"]["run"]["curves"]
     assert curves["[ATP_z1]"]["conversion"] == {"factor": -50.0, "offset": 100.0}
@@ -474,11 +475,11 @@ def test_a_zone_curve_of_another_selection_of_a_converted_readout_declares_its_u
 
 
 def test_a_form_of_a_number_which_is_not_finite_is_refused() -> None:
-    from sbmlsim.simulator.formula import formula_tree, linear_form
+    from sbmlsim.simulator.formula import formula_tree, linear_forms
 
     for formula in ("inf", "x + inf", "x + 1e400", "2*x - nan"):
         with pytest.raises(ValueError, match=r"not finite|not valid math"):
-            linear_form(formula, [], 0.0)
+            linear_forms(formula, [], 0.0)
         with pytest.raises(ValueError, match=r"not finite|not valid math"):
             formula_tree(formula, [])
 

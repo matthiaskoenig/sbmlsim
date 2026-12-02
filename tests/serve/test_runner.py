@@ -23,6 +23,7 @@ from sbmlsim.panel import (
     Knob,
     LinearConversion,
     Panel,
+    PanelBand,
     PanelCurve,
     PanelSimulation,
     Scenario,
@@ -268,7 +269,12 @@ def test_y_limits_of_curves_of_different_units_are_refused(
     )
     assert runner.units(registry.entry("hctz"), mixed).x.text == "min"
     bogus = [
-        mixed.model_copy(update=limits) for limits in ({"y_max": 2.0}, {"y_min": 0.1})
+        mixed.model_copy(update=limits)
+        for limits in (
+            {"y_max": 2.0},
+            {"y_min": 0.1},
+            {"bands": (PanelBand(low=0.1, high=0.5, label="range"),)},
+        )
     ]
     refusals = [
         *(lambda one=one: runner.run("hctz", one, {"egfr": 1.0}, {}) for one in bogus),
