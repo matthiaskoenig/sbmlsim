@@ -918,6 +918,20 @@ def test_the_bands_of_a_panel_are_bounded_and_need_curves_and_a_positive_log_axi
         Panel.model_validate(
             {**minimal.model_dump(), "curves": [], "bands": [band.model_dump()]}
         )
+    # a band lies within a declared limit of the value axis
+    for limits in ({"y_max": 1.5}, {"y_min": 1.5}):
+        with pytest.raises(ValidationError, match="lies outside its value axis"):
+            Panel.model_validate(
+                {**minimal.model_dump(), **limits, "bands": [band.model_dump()]}
+            )
+    Panel.model_validate(
+        {
+            **minimal.model_dump(),
+            "y_min": 1.0,
+            "y_max": 2.0,
+            "bands": [band.model_dump()],
+        }
+    )
     # the curves of the panel declare the log scale
     with pytest.raises(ValidationError, match="not positive"):
         Panel.model_validate(

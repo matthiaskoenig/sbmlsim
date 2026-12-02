@@ -549,6 +549,10 @@ def _assert_forms_compute_the_formula(
         "piecewise(1, f > 0.5, 0)*x + (1 - f)*time*y",
         "piecewise(1, true, 2)*x + 3",
         "f/(loading + 1)*x - y",
+        # a condition which is NaN at loading 0 is true, as numpy reads it
+        "piecewise(x, loading/loading, y)",
+        "piecewise(x, !(loading/loading), y)",
+        "x + piecewise(1, loading/loading, 2)",
     ],
 )
 def test_a_constant_of_knobs_and_a_piecewise_of_knobs_are_forms(formula: str) -> None:
@@ -580,6 +584,25 @@ def test_a_piecewise_of_the_knobs_is_one_form_per_value() -> None:
     assert linear_forms("piecewise(x, 1 > 2, 2*x)", [], 0.0) == (
         LinearForm(constant=0.0, terms=(("x", 2.0),)),
     )
+    # a value which is not finite is refused only where the knobs may choose
+    # it, and a condition which is not finite is true
+    assert linear_forms("x + piecewise(exp(1000), 1 < 0, f)", ["f"], 0.0) == (
+        LinearForm(constant=["knob", "f"], terms=(("x", 1.0),)),
+    )
+    assert linear_forms("piecewise(x, exp(1000), 0)", [], 0.0) == (
+        LinearForm(constant=0.0, terms=(("x", 1.0),)),
+    )
+    assert linear_forms("x + piecewise(f, exp(1000) && f > 1, 2)", ["f"], 0.0)[
+        0
+    ].constant == [
+        "piecewise",
+        ["knob", "f"],
+        ["&&", 1.0, [">", ["knob", "f"], 1.0]],
+        2.0,
+    ]
+    # a sum of many terms is read in the depth of one
+    many = " + ".join(f"{k}*x{k}" for k in range(150))
+    assert len(linear_forms(many, [], 0.0)[0].terms) == 150
     # a part of numbers alone is computed as numpy computes it
     (form,) = linear_forms("exp(2)*x + f*sin(1)", ["f"], 0.0)
     assert form.terms == (("x", float(np.exp(2.0))),)
@@ -603,6 +626,7 @@ def test_a_piecewise_of_the_knobs_is_one_form_per_value() -> None:
         ("2*piecewise(1, f > 0, x)", "is part of an operation"),
         ("piecewise(1, f > 0)", "not valid math|no piecewise of a value otherwise"),
         ("x + piecewise(exp(1000), f > 0, 1)", "not finite"),
+        ("piecewise(exp(1000), f > 0, x)", "not finite"),
     ],
 )
 def test_a_formula_of_another_shape_is_no_linear_form(formula: str, why: str) -> None:

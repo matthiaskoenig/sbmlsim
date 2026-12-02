@@ -293,3 +293,28 @@ def test_the_forms_of_a_piecewise_of_the_knobs_run_as_the_service(
             assert np.array_equal(
                 rows, np.asarray(served["curves"][curve][p], dtype=float)
             ), (curve, state)
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        "piecewise(loadng, loadng > 0, PODOSE_hctz)",
+        "2*piecewise(1, loadng > 0, PODOSE_hctz)",
+    ],
+)
+def test_a_misspelled_knob_is_refused_as_an_unknown_symbol(formula: str) -> None:
+    """A symbol which is neither a knob nor an entity is named as such, not as a selection."""
+    bad = PANEL.model_copy(
+        update={
+            "simulation": PANEL.simulation.model_copy(
+                update={
+                    "changes": (
+                        PanelChange(time=0.0, target="PODOSE_hctz", formula=formula),
+                    )
+                }
+            )
+        }
+    )
+    project = LOADING_PROJECT.replace(panels={bad.id: bad})
+    with pytest.raises(ValueError, match=r"reads \['loadng'\], which are no knobs"):
+        ModelRegistry.of_projects({"hctz": project})

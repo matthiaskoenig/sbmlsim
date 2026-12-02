@@ -57,9 +57,10 @@ the panel it belongs under, whose unit it is delivered in, and its `conversion`
 is a quantity its values are multiplied by, the molecular weight of a substance
 above. The tables `_PANEL_ATTRIBUTES`, `_SIMULATION_ATTRIBUTES`,
 `_KNOB_ATTRIBUTES`, `_CHOICE_ATTRIBUTES`, `_CURVE_ATTRIBUTES`,
-`_DATA_ATTRIBUTES` and `_BAND_ATTRIBUTES` own these names, so the reader and the writer cannot
-disagree: `panels_from_sbml` reads the annotation, `panels_to_annotation` and
-`write_panels` write it, each the inverse of the other for every field.
+`_DATA_ATTRIBUTES` and `_BAND_ATTRIBUTES` own these names, so the reader and
+the writer cannot disagree: `panels_from_sbml` reads the annotation,
+`panels_to_annotation` and `write_panels` write it, each the inverse of the
+other for every field.
 
 The `panels` element holds the map panels (`<map>`, `sbmlsim.panel.MapPanel`)
 and the live figures (`<figure>`, `sbmlsim.panel.ExperimentFigure`) of a model
@@ -92,12 +93,15 @@ annotation does not have (`_SCHEMA`), e.g. `timeshift` for `timeShift`, is a
 problem of its panel which names it and not a field left at its default, so a
 typo never gives a panel another simulation and the next field of the
 annotation is not read by a reader which does not know it. The namespace is
-versioned with what an element means: `panel/2` added `steadyState`,
-`timeShift` and `missing="true"` (and later the `band` children of a panel,
-which an older reader of `panel/2` reports as a problem of their panel), and an annotation of `panel/1`
-(`OLD_PANEL_NS`) is refused as a problem of every part it declares, which says
-to run the factory of the model again; a reader of `panel/1` does not find the
-annotation of `panel/2` and reads no panels instead of other curves.
+versioned with what an element means, a version line of its own beside the
+wire contract of a panel (`sbmlsim.panel.CONTRACT`, `panel/2` as well): the
+namespace `ns/panel/2` added `steadyState`, `timeShift` and `missing="true"`
+(and later the `band` children of a panel, which an older reader of
+`ns/panel/2` reports as a problem of their panel), and an annotation of
+`ns/panel/1` (`OLD_PANEL_NS`) is refused as a problem of every part it
+declares, which says to run the factory of the model again; a reader of
+`ns/panel/1` does not find the annotation of `ns/panel/2` and reads no panels
+instead of other curves.
 
 `panels_from_sbml` never raises for a panel it cannot read: it reports every
 such panel as a `PanelProblem` and reads the others, so one malformed panel

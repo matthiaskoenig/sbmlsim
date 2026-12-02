@@ -145,7 +145,7 @@ def panel() -> Panel:
             PanelCurve(id="[PX]", label="protein X", unit="dimensionless", scale="log"),
         ),
         bands=(
-            PanelBand(low=0.5, high=1.0, label="low"),
+            PanelBand(low=1.5, high=2.0, label="low"),
             PanelBand(low=1.0, high=20.0, label="Therapeutic range"),
         ),
         data=(

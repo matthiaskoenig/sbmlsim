@@ -22,6 +22,7 @@ import numpy as np
 from sbmlsim.engine import import_core
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
+from sbmlsim.serve.export import CONTRACT
 from sbmlsim.simulator import Simulator
 
 #: the functions of a tree, as numpy computes them
@@ -158,6 +159,8 @@ def bundle_model(
     Returns:
         The loaded model.
     """
+    # a reader of another contract would run every form of a piecewise at once
+    assert bundle["contract"] == CONTRACT
     model_of = bundle["models"][run["model"]]
     settings = model_of["settings"]
     scalar = settings["absolute_tolerance"]["scalar"]

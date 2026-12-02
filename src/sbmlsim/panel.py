@@ -146,7 +146,8 @@ __all__ = [
 
 #: the version of the wire contract of a panel, in every payload; `panel/2`
 #: added the reference bands of a panel (`Panel.bands`) to `panel/1`, which a
-#: renderer of `panel/1` would not draw
+#: renderer of `panel/1` would not draw. It is a version line of its own,
+#: beside the annotation namespace `ns/panel/2` of `sbmlsim.panel_sbml`
 CONTRACT: Final = "panel/2"
 
 #: the version of the wire contract of the app of a model, in every payload of
@@ -1135,8 +1136,8 @@ class Panel(BaseModel):
             at most the end of the simulation; `None` is the end.
         bands: the reference bands of the value axis (`PanelBand`), at most
             `MAX_BANDS`, in the unit the curves of the panel are delivered in,
-            as `y_min` and `y_max`; a renderer keeps every band within the
-            frame of the value axis.
+            as `y_min` and `y_max` and within them where they are declared; a
+            renderer keeps every band within the frame of the value axis.
         pk: whether the panel states the pharmacokinetic parameters of its
             curves in a table under the figure: the peak and its time, the
             area under the curve over the window and the half-life of the
@@ -1353,8 +1354,8 @@ class Panel(BaseModel):
                 is not below `y_max`, for a y limit or an end of a band which
                 is not positive on a value axis of the `log` scale, for a y
                 limit or a band of a panel without curves, whose value axis has
-                no unit a limit could be in, and for an `x_max` which is not
-                positive.
+                no unit a limit could be in, for a band outside a declared y
+                limit, and for an `x_max` which is not positive.
         """
         if not self.curves and (self.y_min is not None or self.y_max is not None):
             raise ValueError(
@@ -1391,6 +1392,16 @@ class Panel(BaseModel):
                         f"at low={band.low}, which is not positive, which a value "
                         f"axis of the 'log' scale needs."
                     )
+        for band in self.bands:
+            if (self.y_min is not None and band.low < self.y_min) or (
+                self.y_max is not None and band.high > self.y_max
+            ):
+                raise ValueError(
+                    f"The band '{band.label}' of the panel '{self.id}' from "
+                    f"{band.low} to {band.high} lies outside its value axis from "
+                    f"y_min={self.y_min} to y_max={self.y_max}; a renderer keeps "
+                    f"a band within the frame, which the limits fix."
+                )
         if self.x_max is not None and self.x_max <= 0.0:
             raise ValueError(
                 f"The x_max={self.x_max} of the panel '{self.id}' is not "
@@ -1535,8 +1546,8 @@ def panel_payload(panel: Panel) -> dict[str, Any]:
         The payload: its `contract`, the texts and the limits of the axes of
         the `panel`, its knobs as the `axes` of the grid, its `curves`, its
         `data`, its reference `bands`, its `simulation` and the `limits` of a
-        request. Plain JSON
-        values only, no object of this package, see `panel_from_payload`.
+        request. Plain JSON values only, no object of this package, see
+        `panel_from_payload`.
     """
     return {
         "contract": CONTRACT,

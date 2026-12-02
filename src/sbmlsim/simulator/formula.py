@@ -1429,6 +1429,15 @@ def linear_forms(
     whatever the knobs is no form, and a condition true whatever the knobs is
     a form of every state.
 
+    A part of numbers alone whose value is not finite, e.g. `exp(1000)`, is
+    no number a bundle holds (JSON has none), so it is refused, but only
+    where it can be used: a condition is read by its truth, so a condition
+    which is not finite is true, and a value of a `piecewise` whose
+    condition of numbers alone is false, or which follows a true one, is
+    never chosen and dropped. Whether a condition of the knobs is ever true
+    depends on the values a reader may give the knobs, which are not decided
+    here, so a value which is not finite under such a condition is refused.
+
     Args:
         formula: the formula, with `[S]` the concentration of a species.
         knobs: the ids of the knobs a formula may read.
@@ -1453,7 +1462,7 @@ def linear_forms(
         tree = _parse_tree(escaped)
     except Exception as err:
         raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
-    visitor = _FormCode(frozenset(knobs), time, names)
+    visitor = _FormCode(frozenset(knobs), time, names, tree)
     try:
         forms = []
         for when, ctx in visitor.branches(tree, None):
@@ -1469,6 +1478,12 @@ def linear_forms(
         raise ValueError(
             f"The formula '{formula}' is no linear form of the state which the "
             f"engine evaluates as it is written: {err}"
+        ) from err
+    except RecursionError as err:
+        raise ValueError(
+            f"The formula '{formula}' nests its constants or its piecewise too "
+            f"deeply to be read as a linear form; a sum of many terms is read "
+            f"without nesting, a constant of many operations is not."
         ) from err
     return tuple(forms)
 
@@ -1581,7 +1596,7 @@ def _combined(operator: str, a: FormConstant, b: FormConstant) -> FormConstant:
 
 
 def _unwrapped(ctx: Any) -> Any:
-    """Get the node a node of the tree stands for, without its wrappers and parentheses."""
+    """Get the node a node of the tree stands for, without wrappers and parentheses."""
     while True:
         kind = type(ctx).__name__
         if kind == "ParenExprContext":
@@ -1623,7 +1638,41 @@ def _folded(tree: FormConstant) -> FormConstant:
         return tree
     if operator == "fn":
         return ["fn", operands[0], *(_folded(one) for one in operands[1:])]
+    if operator in ("&&", "||", "!"):
+        return [operator, *(_folded_truth(one) for one in operands)]
+    if operator == "piecewise":
+        return _folded_piecewise(operands)
     return [operator, *(_folded(one) for one in operands)]
+
+
+def _folded_truth(tree: FormConstant) -> FormConstant:
+    """Get an operand read as a truth value, 1 or 0 where it is of numbers alone.
+
+    Its value is read by its truth only, so a value which is not finite is
+    true and no number a bundle has to hold.
+    """
+    if isinstance(tree, list) and not _reads_knobs(tree):
+        return 1.0 if form_constant_value(tree, {}) != 0.0 else 0.0
+    return _folded(tree)
+
+
+def _folded_piecewise(operands: list[FormConstant]) -> FormConstant:
+    """Get a `piecewise` of the knobs without the values which are never chosen.
+
+    A condition of numbers alone is decided: a false one drops its value and a
+    true one is the last value, so a value which is not finite is refused only
+    where the knobs may choose it.
+    """
+    kept: list[FormConstant] = []
+    for value, condition in zip(operands[:-1:2], operands[1::2], strict=True):
+        truth = _folded_truth(condition)
+        if truth == 0.0:
+            continue
+        if not isinstance(truth, list):
+            return _folded(value) if not kept else ["piecewise", *kept, _folded(value)]
+        kept += [_folded(value), truth]
+    otherwise = _folded(operands[-1])
+    return ["piecewise", *kept, otherwise] if kept else otherwise
 
 
 def _negated_truth(condition: FormConstant) -> FormConstant:
@@ -1651,32 +1700,69 @@ def _conjoined(a: FormConstant | None, b: FormConstant) -> FormConstant | None:
 class _FormCode:
     """Read the parse tree of a formula as linear forms, see `linear_forms`."""
 
-    def __init__(self, knobs: frozenset[str], time: float, names: Mapping[str, str]):
-        """Create the reader of one formula."""
+    def __init__(
+        self,
+        knobs: frozenset[str],
+        time: float,
+        names: Mapping[str, str],
+        tree: Any,
+    ):
+        """Create the reader of one formula of the parse tree `tree`."""
         self.knobs = knobs
         self.time = time
         self.names = names
+        self._state = self._reading(tree)
+
+    def _reading(self, tree: Any) -> set[int]:
+        """Get the ids of the nodes of the tree which read a selection.
+
+        The tree is walked once without recursion, a node after its children,
+        so a sum of many terms, whose tree nests one level per term, is read
+        in the depth of one and every node is visited once.
+        """
+        reading: set[int] = set()
+        stack: list[tuple[Any, bool]] = [(tree, False)]
+        while stack:
+            node, done = stack.pop()
+            if type(node).__name__ == "VarContext":
+                name = node.getText()
+                if name not in self.knobs and name != "time":
+                    reading.add(id(node))
+                continue
+            children = [
+                node.getChild(i)
+                for i in range(node.getChildCount())
+                if hasattr(node.getChild(i), "getChildCount")
+            ]
+            if not done:
+                stack.append((node, True))
+                stack.extend((child, False) for child in children)
+            elif any(id(child) in reading for child in children):
+                reading.add(id(node))
+        return reading
 
     def reads_state(self, ctx: Any) -> bool:
-        """Tell whether a node reads a selection of the model: no knob and not `time`."""
-        if type(ctx).__name__ == "VarContext":
-            name = ctx.getText()
-            return name not in self.knobs and name != "time"
-        return any(
-            self.reads_state(ctx.getChild(i))
-            for i in range(ctx.getChildCount())
-            if hasattr(ctx.getChild(i), "getChildCount")
-        )
+        """Tell whether a node reads a selection: no knob and not `time`."""
+        return id(ctx) in self._state
 
     def constant(self, ctx: Any) -> FormConstant:
         """Read a node which reads no selection as a constant, see `linear_forms`."""
         tree = _TreeCode(self.knobs, self.names, time=self.time).visit(ctx)
         return _folded(tree)
 
+    def condition(self, ctx: Any) -> FormConstant:
+        """Read a condition which reads no selection, decided where it is a number.
+
+        A condition of numbers alone is 1 or 0 by its truth, so one whose value
+        is not finite, e.g. `1/0`, is a condition and no number of a bundle.
+        """
+        tree = _TreeCode(self.knobs, self.names, time=self.time).visit(ctx)
+        return _folded_truth(tree)
+
     def branches(
         self, ctx: Any, when: FormConstant | None
     ) -> list[tuple[FormConstant | None, Any]]:
-        """Get the values of a `piecewise` of the state under the conditions which choose them.
+        """Get the values of a `piecewise` of the state under their conditions.
 
         Args:
             ctx: a node of the tree.
@@ -1706,7 +1792,7 @@ class _FormCode:
                     f"the condition '{condition.getText()}' of its piecewise reads a "
                     f"selection; a page chooses the form of a change by its knobs"
                 )
-            chosen = self.constant(condition)
+            chosen = self.condition(condition)
             clause = _conjoined(before, chosen)
             if clause != 0.0:
                 out += self.branches(value, clause)
@@ -1753,7 +1839,7 @@ class _FormCode:
         raise _NoForm(f"'{ctx.getText()}' is no sum or product of a form")
 
     def _symbol(self, name: str) -> _FormPart:
-        """Read an identifier of a selection of the model; a knob and `time` are constants."""
+        """Read an identifier of a selection; a knob and `time` are constants."""
         return _FormPart(None, [(_selection(name, self.names), 1.0)])
 
     def _spine(self, ctx: Any) -> list[Any]:
@@ -1946,7 +2032,7 @@ class _TreeCode:
         raise _NoForm(f"'{ctx.getText()}' is no arithmetic or function of numpy")
 
     def _logic(self, ctx: Any) -> FormulaTree | None:
-        """Read a truth value, a comparison or the logic of a constant, `None` for another node."""
+        """Read a truth value, a comparison or the logic, `None` for another node."""
         kind = type(ctx).__name__
         if kind == "BooleanLiteralContext":
             return 1.0 if ctx.TRUE() is not None else 0.0
