@@ -1361,7 +1361,7 @@ class _Derivation:
                 not the value of the target in the simulations, within
                 `KNOB_RTOL`, in the units of the model.
         """
-        from sbmlsim.serve.runner import knob_factor
+        from sbmlsim.serve.runner import knob_conversion
 
         experiment = self.experiment
         element_of = {
@@ -1425,10 +1425,14 @@ class _Derivation:
                         f"all at its one value, e.g. the lines of a scan of "
                         f"'{target}'."
                     )
+            # the number the service and a page set, `value * factor + offset`,
+            # e.g. 37 °C the 310.15 of a target in kelvin and the 37 of a
+            # reading on the Celsius scale (`knob_conversion`, #792)
             try:
-                default = knob.default * knob_factor(self._model(first), knob)
+                factor, offset = knob_conversion(self._model(first), knob)
             except ValueError as err:
                 raise ContractError(f"{where(first)}: {err}") from err
+            default = knob.default * factor + offset
             if not math.isclose(default, value, rel_tol=KNOB_RTOL):
                 raise ContractError(
                     f"{where(first)} sets '{target}' to {default} at its default, "

@@ -11,18 +11,32 @@ static bundle alike (#792).
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import libsbml
 import numpy as np
 import pytest
 
+from sbmlsim.data import Data
+from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.model import AbstractModel
 from sbmlsim.model.model_sbml import load_model
-from sbmlsim.panel import Knob, Panel, PanelCurve, PanelDosing, PanelSimulation
+from sbmlsim.panel import (
+    ExperimentFigure,
+    Knob,
+    Panel,
+    PanelCurve,
+    PanelDosing,
+    PanelSimulation,
+)
+from sbmlsim.plot import Axis, Figure
 from sbmlsim.project import Project
 from sbmlsim.serve.export import BUNDLE_FILE, build_bundle, export_bundles
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, knob_conversion
+from sbmlsim.simulation import Scan, Simulation
+from sbmlsim.task import Task
 from sbmlsim.units import UnitsInformation
+from tests.serve.recipes import binding_values, bundle_model, engine_run
 from tests.serve.test_export import _recipe_curves
 
 
@@ -382,3 +396,134 @@ def test_a_knob_without_an_offset_keeps_no_offset(tmp_path: Path) -> None:
     ]
     assert run["knobs"]["temperature"]["offset"] == 0.0
     assert run["knobs"]["plain"]["offset"] == 0.0
+
+
+def thermo_experiment(sbml: Path) -> type[SimulationExperiment]:
+    """An experiment of the decay of the model of `thermo_sbml` at its temperature.
+
+    Its figure `decay` draws `S` and the absolute temperature `T_abs` over the
+    steps of the integrator, which a live figure with a knob of `T` in °C
+    draws again.
+    """
+
+    class ThermoDecay(SimulationExperiment):
+        """The decay of `S` at the temperature of the model."""
+
+        @override
+        def models(self) -> dict[str, AbstractModel | Path]:
+            return {"thermo": AbstractModel(source=sbml)}
+
+        @override
+        def simulations(self) -> dict[str, Simulation | Scan]:
+            return {"sim_decay": Simulation(start=0.0, end=10.0)}
+
+        @override
+        def tasks(self) -> dict[str, Task]:
+            return {"task_decay": Task(model="thermo", simulation="sim_decay")}
+
+        @override
+        def figures(self) -> dict[str, Figure]:
+            figure = Figure(experiment=self, sid="decay", num_cols=2)
+            amount, temperature = figure.create_plots(xaxis=Axis("time", unit="min"))
+            time = Data("time", task="task_decay")
+            amount.set_yaxis("S", unit="mmol")
+            amount.curve(x=time, y=Data("S", task="task_decay"), label="S")
+            temperature.set_yaxis("temperature", unit="K")
+            temperature.curve(
+                x=time, y=Data("T_abs", task="task_decay"), label="absolute"
+            )
+            return {"decay": figure}
+
+    return ThermoDecay
+
+
+def live_project(sbml: Path, *knobs: Knob) -> Project:
+    """A project of the model and the live figure of its decay."""
+    experiment = thermo_experiment(sbml)
+    figure = ExperimentFigure(
+        id="decay", title="decay", experiment="ThermoDecay", figure="decay", knobs=knobs
+    )
+    return Project(
+        name="thermo",
+        root=sbml.parent,
+        variants={"default": sbml},
+        experiments=[experiment],
+        live_figures={figure.id: figure},
+    )
+
+
+@pytest.mark.parametrize(
+    ("uid", "absolute"),
+    [
+        # a reading on the Celsius scale, a step of a kelvin as its unit id says
+        ("delta_degC", 310.15),
+        ("degC", 310.15),
+        # a model in kelvin
+        ("kelvin", 310.15),
+    ],
+)
+def test_a_live_figure_takes_a_knob_of_a_temperature(
+    tmp_path: Path, uid: str, absolute: float
+) -> None:
+    """A knob in °C of a live figure converts as the target holds it (#792)."""
+    sbml = thermo_sbml(tmp_path / "m.xml", uid)
+    project = live_project(sbml, knob("°C"))
+    registry = ModelRegistry.of_projects({"thermo": project})
+    route = "/api/models/thermo/figures/decay/simulate"
+    with _client(registry) as client:
+        default = client.post(route, json={"values": {}})
+        cold = client.post(route, json={"values": {"temperature": 4.0}})
+    assert default.status_code == 200, default.text
+    assert cold.status_code == 200, cold.text
+    (temperature,) = [
+        e for e in default.json()["elements"].values() if e["unit"] == "K"
+    ]
+    np.testing.assert_allclose(temperature["y"], absolute, rtol=1e-15)
+    (colder,) = [e for e in cold.json()["elements"].values() if e["unit"] == "K"]
+    np.testing.assert_allclose(colder["y"], 277.15, rtol=1e-15)
+
+
+@pytest.mark.parametrize(
+    ("uid", "unit", "offset"),
+    [
+        ("delta_degC", "°C", 0.0),
+        ("kelvin", "°C", 273.15),
+        ("kelvin", "degF", 459.67 * 5 / 9),
+    ],
+)
+def test_the_recipe_of_a_live_figure_reproduces_the_temperature_of_the_service(
+    tmp_path: Path, uid: str, unit: str, offset: float
+) -> None:
+    """The run of a live figure carries the offset of its knob, to the bit."""
+    sbml = thermo_sbml(tmp_path / "m.xml", uid)
+    changes = {"min": 40.0, "max": 104.0, "default": 98.6} if unit == "degF" else {}
+    temperature = knob(unit, **changes)
+    registry = ModelRegistry.of_projects({"thermo": live_project(sbml, temperature)})
+    export_bundles(registry, tmp_path / "export")
+    exported = tmp_path / "export" / "thermo"
+    content = json.loads((exported / BUNDLE_FILE).read_text(encoding="utf-8"))
+    figure = content["answers"][""]["figures"]["decay"]
+    value = 50.0 if unit == "degF" else 12.0
+    with _client(registry) as client:
+        served = client.post(
+            "/api/models/thermo/figures/decay/simulate",
+            json={"values": {"temperature": value}},
+        ).json()
+    for binding in figure["declaration"]["bindings"]:
+        run = figure["runs"][binding["simulation"]]
+        recipe = run["knobs"]["temperature"]
+        assert recipe["offset"] == pytest.approx(offset, rel=1e-15)
+        assert (recipe["factor"], recipe["offset"]) == conversion(sbml, temperature)
+        result = engine_run(
+            bundle_model(exported, content, run), run, {"temperature": value}
+        )
+        assert result is not None
+        element = served["elements"][binding["element"]]
+        assert result.x.tolist() == element["x"]
+        y = figure["bindings"][binding["element"]]["y"]
+        assert (
+            binding_values(
+                y, result.curves, {"temperature": value}, len(result.x)
+            ).tolist()
+            == element["y"]
+        )
