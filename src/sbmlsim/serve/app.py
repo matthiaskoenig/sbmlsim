@@ -1003,16 +1003,13 @@ def create_app(
         """
         entry = registry.entry(model)
         declaration = registry.population(model, population, request.variant)
-        # the name of the SBML which runs, so a request which leaves the
-        # variant out and one which names the default are one run
-        variant = (
-            request.variant
-            or declaration.simulation.variant
-            or next(iter(entry.project.variants))
-        )
         try:
             population_state(declaration, request.values, request.scan)
-            sha = runner.population_sha256(entry, declaration, request.variant)
+            # the name of the SBML which runs, resolved once, so a request
+            # which leaves the variant out and one which names the default
+            # are one run, and the hash names the variant which runs
+            variant = runner.population_variant(entry, declaration, request.variant)
+            sha = runner.population_sha256(entry, declaration, variant)
             spec_hash = _population_hash(entry, declaration, request, sha, variant)
             cached = cache.get(spec_hash)
             if cached is not None:
@@ -1021,11 +1018,7 @@ def create_app(
             # of its answer, as for a panel (#521)
             with runner.admitted(entry.id):
                 result = runner.population(
-                    entry,
-                    declaration,
-                    request.values,
-                    request.scan,
-                    request.variant,
+                    entry, declaration, request.values, request.scan, variant
                 )
                 response = PopulationResponse.of(
                     result,

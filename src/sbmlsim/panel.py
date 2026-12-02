@@ -4247,8 +4247,31 @@ class App(BaseModel):
                 for a knob of a region which a page that shows the figure does
                 not declare.
         """
+        for page_id, key, knob in self.figure_regions():
+            known = page_knobs.get(page_id, set())
+            if knob not in known:
+                raise ValueError(
+                    f"The region '{key}' of the figure of the app '{self.title}' "
+                    f"names the knob '{knob}', which no part of the page "
+                    f"'{page_id}' declares; its knobs are {sorted(known)}."
+                )
+
+    def figure_regions(self) -> list[tuple[str, str, str]]:
+        """Get the knobs the regions of the figure open or print on every page.
+
+        A region opens knobs and prints the value of one (`AppFigure.knobs`,
+        `AppFigure.values`) on every page which shows the figure
+        (`AppPage.figure`): the one walk of these pairs, which
+        `check_figure_knobs` and the checks of the service
+        (`sbmlsim.serve.runner`) read.
+
+        Returns:
+            The id of the page, the key of the region and the id of the knob,
+            the pages in their order and on each the knobs the regions open,
+            then the knobs they print; none for an app without a figure.
+        """
         if self.figure is None:
-            return
+            return []
         regions = [
             *(
                 (key, knob)
@@ -4257,17 +4280,12 @@ class App(BaseModel):
             ),
             *self.figure.values.items(),
         ]
-        for page in self.pages:
-            if not page.figure:
-                continue
-            known = page_knobs.get(page.id, set())
-            for key, knob in regions:
-                if knob not in known:
-                    raise ValueError(
-                        f"The region '{key}' of the figure of the app '{self.title}' "
-                        f"names the knob '{knob}', which no part of the page "
-                        f"'{page.id}' declares; its knobs are {sorted(known)}."
-                    )
+        return [
+            (page.id, key, knob)
+            for page in self.pages
+            if page.figure
+            for key, knob in regions
+        ]
 
     def scenarios_of(
         self, variant: str | None = None

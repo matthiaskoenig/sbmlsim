@@ -683,6 +683,7 @@ class PopulationResult:
         draws: the drawn value of every patient by the name of the draw,
             `(patients,)`, `NaN` for a patient in `failed`.
         failed: the indices of the patients which did not integrate.
+        patients: the patients of the run, the `n` of the population.
         units: the unit every scalar is delivered in, by its id, see
             `scalar_units`.
         model_sha256: the sha256 of the population SBML which ran.
@@ -697,6 +698,7 @@ class PopulationResult:
     scalars: dict[str, np.ndarray]
     draws: dict[str, np.ndarray]
     failed: tuple[int, ...]
+    patients: int
     units: dict[str, DeliveredUnit]
     model_sha256: str
     variant: str

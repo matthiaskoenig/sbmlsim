@@ -660,8 +660,6 @@ class PopulationResponse(BaseModel):
         Returns:
             The response, the values which are not finite as `null`.
         """
-        # a population draws at least one value per patient
-        patients = len(next(iter(result.draws.values())))
         return cls(
             spec_hash=spec_hash,
             scan=result.scan,
@@ -677,7 +675,7 @@ class PopulationResponse(BaseModel):
             provenance=provenance,
             status=PopulationStatus(
                 ok=not result.failed,
-                patients=patients,
+                patients=result.patients,
                 failed=list(result.failed),
             ),
         )

@@ -1182,7 +1182,7 @@ def _check_app(entry: ModelEntry) -> None:
             _check_scenarios(model, page, scenarios[page.id], pages[page.id])
             _check_scans(model, page, pages[page.id])
         if app.figure is not None:
-            _check_figure_population(model, app, app.figure, pages)
+            _check_figure_population(model, app, pages)
             try:
                 app.check_figure_knobs(
                     {
@@ -1411,47 +1411,38 @@ def _refuse_population_knob(what: str, knob_id: str, parts: Sequence[PagePart]) 
 
 
 def _check_figure_population(
-    model: str, app: App, figure: AppFigure, pages: Mapping[str, Sequence[PagePart]]
+    model: str, app: App, pages: Mapping[str, Sequence[PagePart]]
 ) -> None:
     """Refuse a region of the figure which names a knob of a population panel alone.
 
     A region opens and prints knobs of every page which shows the figure
-    (`sbmlsim.panel.App.check_figure_knobs`), which the shell of the page
-    sets, so a knob which only a population panel of such a page declares is
-    refused, see `_refuse_population_knob`.
+    (`sbmlsim.panel.App.figure_regions`), which the shell of the page sets, so
+    a knob which only a population panel of such a page declares is refused,
+    see `_refuse_population_knob`.
 
     Args:
         model: the model and the variant of the parts, which a problem names.
         app: the app.
-        figure: the figure of the app.
         pages: the parts of every page by its id.
 
     Raises:
         ValueError: naming the region, the page, the knob and the population
             panels.
     """
-    regions = [
-        *((key, knob) for key, opened in figure.knobs.items() for knob in opened),
-        *figure.values.items(),
-    ]
-    for page in app.pages:
-        if not page.figure:
-            continue
-        parts = pages.get(page.id, ())
-        others = {
-            knob.id
+    for page_id, key, knob_id in app.figure_regions():
+        parts = pages.get(page_id, ())
+        if not any(
+            knob.id == knob_id
             for part in parts
             if not isinstance(part, PopulationPanel)
             for knob in part.knobs
-        }
-        for key, knob_id in regions:
-            if knob_id not in others:
-                _refuse_population_knob(
-                    f"The region '{key}' of the figure of the app of {model} "
-                    f"opens on the page '{page.id}'",
-                    knob_id,
-                    parts,
-                )
+        ):
+            _refuse_population_knob(
+                f"The region '{key}' of the figure of the app of {model} "
+                f"opens on the page '{page_id}'",
+                knob_id,
+                parts,
+            )
 
 
 def _no_value_of(knob: Knob, value: float) -> str:
@@ -2739,9 +2730,7 @@ class PanelRunner:
         check_variant(entry, variant)
         with self.admitted(entry.id):
             start = perf_counter()
-            name = entry.variant_name(
-                panel.simulation.variant if variant is None else variant
-            )
+            name = self.population_variant(entry, panel, variant)
             population, units, warm = self._population_warm(entry, panel, name)
             run_panel = panel.run_panel()
             preinit: dict[str, Any] = dict(panel.simulation.preinit)
@@ -2806,12 +2795,12 @@ class PanelRunner:
                 scalars[scalar_id] = numbers * factor if factor != 1.0 else numbers
             for values_of in (*scalars.values(), *draws.values()):
                 values_of[list(failed)] = np.nan
-            assert name is not None  # a project of panels has variants
             return populations.PopulationResult(
                 scan=float(scan),
                 scalars=scalars,
                 draws=draws,
                 failed=failed,
+                patients=n,
                 units={scalar_id: unit for scalar_id, (unit, _) in units.items()},
                 model_sha256=population.sha256,
                 variant=name,
@@ -2851,9 +2840,40 @@ class PanelRunner:
                 as it may, see the module, since a cold model is loaded here.
         """
         with self.admitted(entry.id):
-            name = panel.simulation.variant if variant is None else variant
+            name = self.population_variant(entry, panel, variant)
             population, _, warm = self._population_warm(entry, panel, name)
             return population, warm.model
+
+    def population_variant(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None = None
+    ) -> str:
+        """Get the variant a run of a population panel simulates, the one place it is resolved.
+
+        A route resolves it once per request and passes the name on, so the
+        variant of the hash of the request (`sbmlsim.serve.app`), of the
+        population SBML and of the run are one; a resolved name resolves to
+        itself.
+
+        Args:
+            entry: the entry of the model.
+            panel: the population panel.
+            variant: the variant a request names; without, the one the panel
+                declares, else the default variant of the project.
+
+        Returns:
+            The name of the variant.
+
+        Raises:
+            ValueError: if the project of the entry has no model variants.
+        """
+        name = entry.variant_name(
+            panel.simulation.variant if variant is None else variant
+        )
+        if name is None:
+            raise ValueError(
+                f"The project of the model '{entry.id}' has no model variants."
+            )
+        return name
 
     def population_sha256(
         self, entry: ModelEntry, panel: PopulationPanel, variant: str | None = None
@@ -2884,7 +2904,7 @@ class PanelRunner:
             ValueError: see `population_model`.
             KeyError: for a variant the project does not have.
         """
-        name = panel.simulation.variant if variant is None else variant
+        name = self.population_variant(entry, panel, variant)
         built = self._population_models.get(self._population_key(entry, panel, name))
         if built is not None:
             return built[0].sha256
@@ -3041,10 +3061,10 @@ def _load[K](entry: ModelEntry, key: K, source: Path | str, sha256: str) -> _War
 
     The model is loaded in the engine core and the simulator is the serial one
     of the settings of the project, so a project which pins the tolerances of
-    its integrator is honoured. The SBML was hashed before it is loaded
-    (`PanelRunner.sha256`), so a file which is rewritten during the load gives
-    a hash of another model and never the hash of this one to a model of
-    another file.
+    its integrator is honoured. The
+    SBML was hashed before it is loaded (`PanelRunner.sha256`), so a file which
+    is rewritten during the load gives a hash of another model and never the
+    hash of this one to a model of another file.
 
     Args:
         entry: the entry of the model.

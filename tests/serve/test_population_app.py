@@ -10,6 +10,7 @@ import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
 from examples.panels.population import PROJECT, RISK
+from examples.panels.population_model import MODEL_PATH
 from sbmlsim.panel import (
     MAX_KNOBS,
     POPULATION_CONTRACT,
@@ -25,7 +27,11 @@ from sbmlsim.panel import (
     App,
     AppFigure,
     AppPage,
+    Knob,
     PageScan,
+    Panel,
+    PanelCurve,
+    PanelSimulation,
     Scenario,
 )
 from sbmlsim.serve import app as app_module
@@ -285,9 +291,13 @@ def test_a_page_of_every_scan_value_of_a_cold_model_is_never_refused(
     A request is one value of the scan, so a page asks for at most
     `MAX_SCAN_VALUES` of them, of which a well behaved client keeps at most
     four in flight, below `MAX_WAITING`; each of them waits for the load of
-    the cold model and none is refused.
+    the cold model and none is refused. The runner admits exactly four
+    requests, so a request which held two slots at once would refuse another
+    one with a 503.
     """
     assert MAX_WAITING >= 4
+    runner = PanelRunner(registry, max_waiting=4)
+    monkeypatch.setattr(app_module, "PanelRunner", lambda _registry: runner)
     release = threading.Event()
     load = runner_module._load
 
@@ -307,13 +317,19 @@ def test_a_page_of_every_scan_value_of_a_cold_model_is_never_refused(
     ):
         try:
             futures = [pool.submit(client.post, SIMULATE, json=one) for one in bodies]
-            # a refusal would answer at once, while the load is held
-            time.sleep(1.0)
+            # every request is in the runner, one slot each, waiting for the
+            # load of the model, and none was refused
+            deadline = time.monotonic() + TIMEOUT
+            while runner._in_runner.get("population", 0) < 4:
+                assert time.monotonic() < deadline, runner._in_runner
+                assert not any(future.done() for future in futures)
+                time.sleep(0.01)
             assert not any(future.done() for future in futures)
         finally:
             release.set()
         statuses = [future.result(timeout=TIMEOUT).status_code for future in futures]
     assert statuses == [200] * 4
+    assert runner._in_runner == {"population": 0}
 
 
 def test_the_slot_of_a_request_is_held_while_its_body_is_built(
@@ -385,3 +401,88 @@ def test_a_region_cannot_open_a_population_knob() -> None:
         ModelRegistry.of_projects(
             {"population": PROJECT.replace(app=_app(page, figure))}
         )
+
+
+def test_a_panel_and_a_population_panel_of_one_knob_id_are_independent() -> None:
+    """A knob id of a population panel is its own: a panel of the page shares nothing.
+
+    The panel declares `bw` with other bounds than the population panel, which
+    two panels of one page could not; the knob of the page is the one of the
+    panel alone, which a scenario sets to a value only the panel takes.
+    """
+    plain = Panel(
+        id="plain",
+        title="Plain",
+        knobs=(
+            Knob(
+                id="bw",
+                label="body weight",
+                target="BW",
+                unit="kg",
+                min=30.0,
+                max=200.0,
+                default=75.0,
+            ),
+        ),
+        curves=(PanelCurve(id="C", label="dye"),),
+        simulation=PanelSimulation(end=15.0),
+    )
+    page = AppPage(
+        id="population",
+        title="Population",
+        panels=("plain", "risk"),
+        scenarios=(Scenario(id="heavy", label="heavy", values={"bw": 180.0}),),
+    )
+    project = PROJECT.replace(panels={"plain": plain}, app=_app(page))
+    registry = ModelRegistry.of_projects({"population": project})
+    with TestClient(create_app(registry)) as client:
+        body = client.get("/api/models/population/app").json()
+    (shared,) = body["shared"]["population"]
+    assert shared["knob"]["max"] == 200.0
+    assert [one["id"] for one in shared["panels"]] == ["plain"]
+    assert [head["kind"] for head in body["heads"]["population"]] == [
+        "panel",
+        "population",
+    ]
+
+
+def test_a_variant_of_the_request_is_the_one_of_the_hash_and_the_run(
+    tmp_path: Path,
+) -> None:
+    """The variant is resolved once, so the hash names the variant which runs."""
+    from sbmlsim.serve.app import _population_hash
+
+    text = MODEL_PATH.read_text(encoding="utf-8")
+    assert '<parameter id="DOSE" name="dose of the dye" value="37.5"' in text
+    other = tmp_path / "other.xml"
+    other.write_text(
+        text.replace(
+            '<parameter id="DOSE" name="dose of the dye" value="37.5"',
+            '<parameter id="DOSE" name="dose of the dye" value="50.0"',
+        ),
+        encoding="utf-8",
+    )
+    project = PROJECT.replace(variants={"population": MODEL_PATH, "other": other})
+    registry = ModelRegistry.of_projects({"population": project})
+    runner = PanelRunner(registry)
+    entry = registry.entry("population")
+    with TestClient(create_app(registry)) as client:
+        answers = {
+            name: client.post(
+                SIMULATE,
+                json={"scan": 0.5, **({} if name is None else {"variant": name})},
+            ).json()
+            for name in (None, "population", "other")
+        }
+    # leaving the variant out and naming the default are one run
+    assert answers[None] == answers["population"]
+    body = answers["other"]
+    assert body["provenance"]["variant"] == "other"
+    assert body["spec_hash"] != answers[None]["spec_hash"]
+    assert body["scalars"]["cmax"] != answers[None]["scalars"]["cmax"]
+    panel = registry.population("population", "risk", "other")
+    sha = runner.population_sha256(entry, panel, "other")
+    assert body["provenance"]["model_sha256"] == sha
+    assert sha != runner.population_sha256(entry, panel, None)
+    request = PopulationRequest(scan=0.5, variant="other")
+    assert body["spec_hash"] == _population_hash(entry, panel, request, sha, "other")
