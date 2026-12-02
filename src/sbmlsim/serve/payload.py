@@ -910,6 +910,15 @@ class AppResponse(BaseModel):
             of the project, which a request without one is answered with. A
             shell which reads the app knows by it which variant it holds, and
             refuses an answer of another one than it asked for.
+        information_figure: the static figure of the information view as a
+            data URL of its SVG (`data:image/svg+xml;base64,...`), which a
+            shell shows as an image, `None` for an app without one
+            (`sbmlsim.panel.App.information_figure`, whose declaration is the
+            path of the file, read by
+            `sbmlsim.serve.runner.ModelEntry.information_figure`). An image
+            runs no script and loads nothing, so the drawing of a file needs
+            no sanitizer; an inline SVG of a page would run its scripts and
+            handlers. A reader of `app/1` before sbmlsim 0.64 ignores it.
     """
 
     model_config = _CONFIG
@@ -923,6 +932,7 @@ class AppResponse(BaseModel):
     doi: str
     licenses: list[str]
     figure: AppFigurePayload | None = None
+    information_figure: str | None
     shared: dict[str, list[SharedKnobPayload]]
     heads: dict[str, list[PanelSummary]]
     variant: str
@@ -934,6 +944,7 @@ class AppResponse(BaseModel):
         shared: Mapping[str, Sequence[SharedKnob]],
         pages: Mapping[str, Sequence[PagePart]],
         variant: str,
+        information_figure: str | None,
     ) -> AppResponse:
         """Get the payload of the app of a model.
 
@@ -956,10 +967,23 @@ class AppResponse(BaseModel):
                 `sbmlsim.serve.runner.ModelEntry.pages`.
             variant: the id of the variant the app answers, the default one
                 of the project for a request without one.
+            information_figure: the data URL of the information figure of the
+                app, `None` for an app without one, see
+                `sbmlsim.serve.runner.ModelEntry.information_figure`.
 
         Returns:
             The response.
+
+        Raises:
+            ValueError: for an app which declares an information figure
+                without its data URL, or a data URL without the declaration.
         """
+        if (app.information_figure is None) != (information_figure is None):
+            raise ValueError(
+                f"The app '{app.title}' declares the information figure "
+                f"{app.information_figure!r}, which its response carries "
+                f"{'not' if information_figure is None else 'without it'}."
+            )
         # the scenarios of the variant the app answers, which the pages of
         # the body carry in place of their own (#524)
         scenarios = app.scenarios_of(variant)
@@ -994,7 +1018,13 @@ class AppResponse(BaseModel):
             for page in app.pages
         }
         return cls.model_validate(
-            {**body, "shared": knobs, "heads": heads, "variant": variant}
+            {
+                **body,
+                "information_figure": information_figure,
+                "shared": knobs,
+                "heads": heads,
+                "variant": variant,
+            }
         )
 
 

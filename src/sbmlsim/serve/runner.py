@@ -105,10 +105,12 @@ alone.
 
 from __future__ import annotations
 
+import base64
 import logging
 import math
 import re
 import threading
+import xml.etree.ElementTree as ElementTree
 from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence, Set
 from contextlib import contextmanager
@@ -127,6 +129,7 @@ from sbmlsim.engine import CORE
 from sbmlsim.hashing import canonical_json_sha256, file_sha256
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
+    MAX_INFORMATION_FIGURE_BYTES,
     AppFigure,
     AppPage,
     ContractError,
@@ -192,6 +195,7 @@ __all__ = [
     "delivered_times",
     "delivered_unit",
     "grid_values",
+    "information_figure_url",
     "knob_conversion",
     "knob_factor",
     "knob_unit",
@@ -573,6 +577,34 @@ class ModelEntry:
     _shared: dict[str | None, dict[str, tuple[SharedKnob, ...]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    #: the data URL of the information figure of the app, by its path
+    _information: dict[str, str] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def information_figure(self) -> str | None:
+        """Get the information figure of the app of the model as a data URL.
+
+        The file is read once (`information_figure_url`), which the
+        registry of a service does at startup (`_check_app`).
+
+        Returns:
+            The data URL of the SVG, `None` for a model without an app or an
+            app without an information figure.
+
+        Raises:
+            ValueError: see `information_figure_url`.
+        """
+        app = self.project.app
+        if app is None or app.information_figure is None:
+            return None
+        path = app.information_figure
+        url = self._information.get(path)
+        if url is None:
+            url = self._information[path] = information_figure_url(
+                self.project.root, path, f"the app of the model '{self.id}'"
+            )
+        return url
 
     def variant_name(self, variant: str | None) -> str | None:
         """Get the name of a variant of the model, the default one for `None`.
@@ -944,6 +976,54 @@ class ModelRegistry:
             ) from None
 
 
+#: the namespace of SVG
+SVG_NS: Final = "http://www.w3.org/2000/svg"
+
+
+def information_figure_url(root: Path, path: str, of: str) -> str:
+    """Read the information figure of an app into a data URL of its SVG.
+
+    Args:
+        root: the root of the project, which the path is relative to.
+        path: the path of the SVG file, see `sbmlsim.panel.App.information_figure`.
+        of: what declares it, e.g. `the app of the model 'hctz'`, for a problem.
+
+    Returns:
+        `data:image/svg+xml;base64,` and the bytes of the file.
+
+    Raises:
+        ValueError: naming the path and the model, for a file which leaves the
+            root of the project (a link), which is no file, which is larger
+            than `MAX_INFORMATION_FIGURE_BYTES` and which is no SVG, an XML
+            document whose root is no `svg` of the namespace of SVG.
+    """
+    what = f"The information figure '{path}' of {of}"
+    file = (root / path).resolve()
+    if not file.is_relative_to(root.resolve()):
+        raise ValueError(f"{what} leaves the root of the project '{root}'.")
+    if not file.is_file():
+        raise ValueError(
+            f"{what} is no file below the root of the project '{root}'; the "
+            f"factory of the model writes it, so run the factory first."
+        )
+    data = file.read_bytes()
+    if len(data) > MAX_INFORMATION_FIGURE_BYTES:
+        raise ValueError(
+            f"{what} is {len(data)} bytes; an app carries at most "
+            f"{MAX_INFORMATION_FIGURE_BYTES} bytes of it, so draw a simpler figure."
+        )
+    try:
+        tag = ElementTree.fromstring(data).tag
+    except ElementTree.ParseError as err:
+        raise ValueError(f"{what} is no SVG: {err}") from err
+    if tag != f"{{{SVG_NS}}}svg":
+        raise ValueError(
+            f"{what} is no SVG: its root is '{tag}' and not an 'svg' of the "
+            f"namespace '{SVG_NS}'."
+        )
+    return "data:image/svg+xml;base64," + base64.b64encode(data).decode("ascii")
+
+
 def _check_app(entry: ModelEntry) -> None:
     """Check the app of a model against the panels and variants of its project.
 
@@ -993,6 +1073,7 @@ def _check_app(entry: ModelEntry) -> None:
     app = entry.project.app
     if app is None:
         return
+    entry.information_figure()
     variants = sorted(entry.project.variants)
     unknown = sorted({variant.id for variant in app.variants}.difference(variants))
     if unknown:

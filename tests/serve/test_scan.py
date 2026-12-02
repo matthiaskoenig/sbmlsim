@@ -358,7 +358,7 @@ def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:
     registry = ModelRegistry.of({"lobule": "examples.panels.lobule:PROJECT"})
     entry = registry.entry("lobule")
     assert entry.project.app is not None
-    payload = AppResponse.of(entry.project.app, entry.shared(), entry.pages(), "")
+    payload = AppResponse.of(entry.project.app, entry.shared(), entry.pages(), "", None)
     pages = {page.id: page for page in payload.pages}
     assert [scan.model_dump(mode="json") for scan in pages["map"].scan] == [
         {"knob": "flow", "values": [0.5, 1.0, 2.0], "on": False},

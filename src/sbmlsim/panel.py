@@ -66,6 +66,7 @@ import re
 from collections import Counter
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import (
@@ -90,6 +91,7 @@ __all__ = [
     "MAX_END",
     "MAX_FIGURE_BYTES",
     "MAX_GRID",
+    "MAX_INFORMATION_FIGURE_BYTES",
     "MAX_KNOBS",
     "MAX_LIVE_SIMULATIONS",
     "MAX_MAP_CURVES",
@@ -157,6 +159,9 @@ LIVE_CONTRACT: Final = "livefigure/2"
 MAX_END: Final = 1e6
 #: the most bytes of the inline svg of the figure of an app, see `AppFigure`
 MAX_FIGURE_BYTES: Final = 512 * 1024
+#: the most bytes of the svg file of the information figure of an app, see
+#: `App.information_figure`
+MAX_INFORMATION_FIGURE_BYTES: Final = 1024 * 1024
 #: the most output points of the simulation of a panel
 MAX_POINTS: Final = 2000
 #: the most knobs of a panel, which are the most a request may set or grid
@@ -2991,6 +2996,14 @@ class App(BaseModel):
             footer; free text, e.g. `("CC BY-SA 4.0",)`.
         figure: the figure of the model a page shows (`AppPage.figure`); none
             without.
+        information_figure: a static figure of the model the information
+            view of the app shows, e.g. the overview of the model its factory
+            writes: the path of an SVG file relative to the root of the
+            project (`sbmlsim.project.Project.root`), POSIX and below it, at
+            most `MAX_INFORMATION_FIGURE_BYTES`; none without. The declaration
+            carries the path; the service reads the file where it registers
+            the model and answers the app with the drawing as a data URL
+            (`sbmlsim.serve.payload.AppResponse.information_figure`).
     """
 
     model_config = _CONFIG
@@ -3003,6 +3016,33 @@ class App(BaseModel):
     doi: _Doi = None
     licenses: tuple[str, ...] = ()
     figure: AppFigure | None = None
+    information_figure: str | None = None
+
+    @field_validator("information_figure")
+    @classmethod
+    def _check_information_figure(cls, path: str | None) -> str | None:
+        """Check that the information figure is an SVG file below the root.
+
+        Raises:
+            ValueError: for a path which is empty, absolute, which leaves the
+                root with `..` or which names no `.svg` file.
+        """
+        if path is None:
+            return None
+        posix = PurePosixPath(path)
+        if (
+            not path.strip()
+            or posix.is_absolute()
+            or PureWindowsPath(path).is_absolute()
+            or ".." in posix.parts
+            or posix.suffix.lower() != ".svg"
+        ):
+            raise ValueError(
+                f"The information figure '{path}' of an app is no path of an SVG "
+                f"file relative to the root of the project and below it, e.g. "
+                f"'models/overview.svg'."
+            )
+        return path
 
     @model_validator(mode="after")
     def _check_app(self) -> Self:
@@ -3142,7 +3182,8 @@ def app_payload(app: App) -> dict[str, Any]:
     Returns:
         The payload: its `contract`, the texts of the app, its `pages` with
         their scenarios, its `variants` and the `citation`, the `doi` and the
-        `licenses` of the provenance footer and its `figure`, `None` without.
+        `licenses` of the provenance footer, its `figure`, `None` without, and
+        the path of its `information_figure`, `None` without.
         Plain JSON values only, no object of this package, see
         `app_from_payload`.
     """
@@ -3156,6 +3197,7 @@ def app_payload(app: App) -> dict[str, Any]:
         "doi": app.doi or "",
         "licenses": list(app.licenses),
         "figure": None if app.figure is None else app.figure.model_dump(mode="json"),
+        "information_figure": app.information_figure,
     }
 
 

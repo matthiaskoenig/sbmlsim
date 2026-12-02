@@ -430,6 +430,7 @@ def create_app(
             entry.shared(variant),
             entry.pages(variant),
             entry.variant_name(variant) or "",
+            entry.information_figure(),
         )
 
     @app.get("/api/models/{model}/panels")

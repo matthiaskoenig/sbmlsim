@@ -442,7 +442,7 @@ AppPage(
 
 Scenarios are of the app and not of the SBML, so they have no annotation.
 
-A page names panels, map panels and live figures alike, by their ids, which they share; the heads of the app name the kind of each (`panel`, `map` or `figure`), so a shell asks for its declaration at its route. The figure of the app (`AppFigure`) may open knobs: a region of the drawing is a control panel when `AppFigure.knobs` names the knob ids a click on it opens, e.g. the flow of the pump of a drawing of a perfusion circuit, and `AppFigure.values` names the knob whose value is printed beside a region. A region is the key path of its part, the `data-k` attributes from the outside in joined by `/`, or the id of an element (`data-element`) of a drawing of the renderer of sbmlsim-core. Every knob of a region is a knob of every page which shows the figure, which the service checks when it registers the model (`App.check_figure_knobs`), and the shell of such a page owns it as it owns the knobs of a scenario: it is in `shared` even when one panel declares it.
+A page names panels, map panels and live figures alike, by their ids, which they share; the heads of the app name the kind of each (`panel`, `map` or `figure`), so a shell asks for its declaration at its route. An app may name a static figure of its information view (`App.information_figure`), e.g. the overview of the model its factory draws: the path of an SVG file relative to the root of the project and below it, at most `MAX_INFORMATION_FIGURE_BYTES` (1 MiB). The declaration carries the path; the service reads the file when it registers the model, refusing a file which is missing, no SVG, too large or a link out of the root with a message which names the path and the model, and the app answers it as a data URL of the SVG, `information_figure` (`data:image/svg+xml;base64,...`, `null` without, sbmlsim 0.64), which a shell shows as an image: an image runs no script and loads nothing, so the drawing of a file needs no sanitizer, which an inline SVG would. The bundle and the web app carry it in the answer of the app. The field is new to `app/1`, which keeps its version: a reader which does not know it ignores it, and no other field changes its meaning. The figure of the app (`AppFigure`) may open knobs: a region of the drawing is a control panel when `AppFigure.knobs` names the knob ids a click on it opens, e.g. the flow of the pump of a drawing of a perfusion circuit, and `AppFigure.values` names the knob whose value is printed beside a region. A region is the key path of its part, the `data-k` attributes from the outside in joined by `/`, or the id of an element (`data-element`) of a drawing of the renderer of sbmlsim-core. Every knob of a region is a knob of every page which shows the figure, which the service checks when it registers the model (`App.check_figure_knobs`), and the shell of such a page owns it as it owns the knobs of a scenario: it is in `shared` even when one panel declares it.
 
 ### Scans of a page
 
@@ -742,6 +742,8 @@ The app of the model is `app/1`:
   "citation": "Koenig et al. (2026)",
   "doi": "10.5281/zenodo.0000000",
   "licenses": ["CC BY-SA 4.0"],
+  "figure": null,
+  "information_figure": null,
   "shared": {
     "renal": [
       {
