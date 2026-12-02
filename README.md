@@ -28,7 +28,7 @@ If you have any questions or issues please [open an issue](https://github.com/ma
 
 If you use `sbmlsim` please cite the archived software on [Zenodo](https://doi.org/10.5281/zenodo.3597770):
 
-> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.64.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24740405
+> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.65.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24743863
 
 ```bibtex
 @software{konig_sbmlsim,
@@ -36,10 +36,10 @@ If you use `sbmlsim` please cite the archived software on [Zenodo](https://doi.o
   title     = {sbmlsim: SBML simulation made easy},
   year      = {2026},
   month     = dec,
-  version   = {0.64.0},
+  version   = {0.65.0},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.24740405},
-  url       = {https://doi.org/10.5281/zenodo.24740405},
+  doi       = {10.5281/zenodo.24743863},
+  url       = {https://doi.org/10.5281/zenodo.24743863},
 }
 ```
 
