@@ -105,10 +105,12 @@ alone.
 
 from __future__ import annotations
 
+import base64
 import logging
 import math
 import re
 import threading
+import xml.etree.ElementTree as ElementTree
 from collections import Counter
 from collections.abc import Generator, Iterable, Mapping, Sequence, Set
 from contextlib import contextmanager
@@ -125,8 +127,10 @@ from pint.facets.plain import PlainUnit
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
 from sbmlsim.engine import CORE
 from sbmlsim.hashing import canonical_json_sha256, file_sha256
+from sbmlsim.model import model_core
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
+    MAX_INFORMATION_FIGURE_BYTES,
     AppFigure,
     AppPage,
     ContractError,
@@ -145,7 +149,7 @@ from sbmlsim.panel import (
 from sbmlsim.project import Project, load_project
 from sbmlsim.result.scan import STATUS, TIME
 from sbmlsim.serve.cache import BoundedCache
-from sbmlsim.simulation import Change, Dimension, Scan, Simulation
+from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
 from sbmlsim.simulator.formula import CompiledFormula, compile_formula
 from sbmlsim.units import Quantity, UnitsInformation
 from sbmlsim.units import ureg as package_ureg
@@ -192,6 +196,7 @@ __all__ = [
     "delivered_times",
     "delivered_unit",
     "grid_values",
+    "information_figure_url",
     "knob_conversion",
     "knob_factor",
     "knob_unit",
@@ -240,6 +245,11 @@ MAX_RUN_BYTES: Final = 64 * 2**20
 #: other models and routes as long as fewer than 40 / `MAX_WAITING`, five,
 #: models are saturated at once
 MAX_WAITING: Final = 8
+
+#: the id of the dimension of the grid of a run, which is no SId and so no
+#: target, selection or observable of a model: a knob of the id of its target,
+#: e.g. `f_renal`, names no dimension, whose id a scan refuses as a target
+_GRID_DIMENSION: Final = "panel-grid"
 
 #: the samples of the uncertainties of the models which are kept, one per
 #: model, number of draws and seed; a sample is drawn by reading the SBML and
@@ -568,6 +578,34 @@ class ModelEntry:
     _shared: dict[str | None, dict[str, tuple[SharedKnob, ...]]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    #: the data URL of the information figure of the app, by its path
+    _information: dict[str, str] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    def information_figure(self) -> str | None:
+        """Get the information figure of the app of the model as a data URL.
+
+        The file is read once (`information_figure_url`), which the
+        registry of a service does at startup (`_check_app`).
+
+        Returns:
+            The data URL of the SVG, `None` for a model without an app or an
+            app without an information figure.
+
+        Raises:
+            ValueError: see `information_figure_url`.
+        """
+        app = self.project.load_app()
+        if app is None or app.information_figure is None:
+            return None
+        path = app.information_figure
+        url = self._information.get(path)
+        if url is None:
+            url = self._information[path] = information_figure_url(
+                self.project.root, path, f"the app of the model '{self.id}'"
+            )
+        return url
 
     def variant_name(self, variant: str | None) -> str | None:
         """Get the name of a variant of the model, the default one for `None`.
@@ -599,7 +637,7 @@ class ModelEntry:
             an app.
         """
         default = self.variant_name(None)
-        app = self.project.app
+        app = self.project.load_app()
         named = [] if app is None else [variant.id for variant in app.variants]
         return (default, *(name for name in named if name != default))
 
@@ -653,6 +691,28 @@ class ModelEntry:
                 )
         return figures
 
+    def columns(self, variant: str | None = None) -> dict[str, int]:
+        """Get the columns of plots of every live figure of a variant.
+
+        They are the columns of the spec of the derived figure
+        (`sbmlsim.panel.LiveFigure.columns`), which the head of the figure in
+        the app carries (`sbmlsim.serve.payload.PanelSummary.columns`). A
+        variant which declares no live figure derives nothing.
+
+        Args:
+            variant: the name of the variant, the default variant without.
+
+        Returns:
+            The columns by the id of the live figure.
+
+        Raises:
+            sbmlsim.panel.ContractError: naming the live figure, for a figure
+                which cannot be derived.
+        """
+        if not self.project.live_figures_of(variant):
+            return {}
+        return {key: figure.columns for key, figure in self.lives(variant).items()}
+
     def live(self, figure_id: str, variant: str | None = None) -> LiveFigure:
         """Get a live figure of the model, see `lives`.
 
@@ -691,7 +751,7 @@ class ModelEntry:
         """
         name = self.variant_name(variant)
         if name not in self._pages:
-            app = self.project.app
+            app = self.project.load_app()
             if app is None:
                 return {}
             panels = self.parts(name)
@@ -736,7 +796,7 @@ class ModelEntry:
         """
         name = self.variant_name(variant)
         if name not in self._shared:
-            app = self.project.app
+            app = self.project.load_app()
             if app is None:
                 return {}
             pages = self.pages(name)
@@ -939,6 +999,54 @@ class ModelRegistry:
             ) from None
 
 
+#: the namespace of SVG
+SVG_NS: Final = "http://www.w3.org/2000/svg"
+
+
+def information_figure_url(root: Path, path: str, of: str) -> str:
+    """Read the information figure of an app into a data URL of its SVG.
+
+    Args:
+        root: the root of the project, which the path is relative to.
+        path: the path of the SVG file, see `sbmlsim.panel.App.information_figure`.
+        of: what declares it, e.g. `the app of the model 'hctz'`, for a problem.
+
+    Returns:
+        `data:image/svg+xml;base64,` and the bytes of the file.
+
+    Raises:
+        ValueError: naming the path and the model, for a file which leaves the
+            root of the project (a link), which is no file, which is larger
+            than `MAX_INFORMATION_FIGURE_BYTES` and which is no SVG, an XML
+            document whose root is no `svg` of the namespace of SVG.
+    """
+    what = f"The information figure '{path}' of {of}"
+    file = (root / path).resolve()
+    if not file.is_relative_to(root.resolve()):
+        raise ValueError(f"{what} leaves the root of the project '{root}'.")
+    if not file.is_file():
+        raise ValueError(
+            f"{what} is no file below the root of the project '{root}'; the "
+            f"factory of the model writes it, so run the factory first."
+        )
+    data = file.read_bytes()
+    if len(data) > MAX_INFORMATION_FIGURE_BYTES:
+        raise ValueError(
+            f"{what} is {len(data)} bytes; an app carries at most "
+            f"{MAX_INFORMATION_FIGURE_BYTES} bytes of it, so draw a simpler figure."
+        )
+    try:
+        tag = ElementTree.fromstring(data).tag
+    except ElementTree.ParseError as err:
+        raise ValueError(f"{what} is no SVG: {err}") from err
+    if tag != f"{{{SVG_NS}}}svg":
+        raise ValueError(
+            f"{what} is no SVG: its root is '{tag}' and not an 'svg' of the "
+            f"namespace '{SVG_NS}'."
+        )
+    return "data:image/svg+xml;base64," + base64.b64encode(data).decode("ascii")
+
+
 def _check_app(entry: ModelEntry) -> None:
     """Check the app of a model against the panels and variants of its project.
 
@@ -985,9 +1093,10 @@ def _check_app(entry: ModelEntry) -> None:
         FileNotFoundError: if the SBML the panels are read from is no file,
             which is a problem of the service and not of a request.
     """
-    app = entry.project.app
+    app = entry.project.load_app()
     if app is None:
         return
+    entry.information_figure()
     variants = sorted(entry.project.variants)
     unknown = sorted({variant.id for variant in app.variants}.difference(variants))
     if unknown:
@@ -1727,6 +1836,10 @@ class PanelResult:
             integrate, whose rows are `NaN`.
         uncertainty: the band of the draws a request asked for, `None` for a
             run of the curves alone, see `PanelBand`.
+        interrupted: whether a point of the curves or a draw of the band may
+            have failed by the wall clock deadline of the runtime, see
+            `interrupted`: a failure of the load of the machine and not of the
+            model, so the service keeps the answer in no cache.
     """
 
     x: tuple[float, ...]
@@ -1735,6 +1848,7 @@ class PanelResult:
     units: Mapping[str, str | None]
     failed: tuple[int, ...]
     uncertainty: PanelBand | None = None
+    interrupted: bool = False
 
 
 #: the key of a warm model: the id of its entry and the SBML file it is loaded
@@ -2070,9 +2184,12 @@ class PanelRunner:
                 if stored is not None:
                     selections += sorted(stored.selections.difference(selections))
                 ran_result = _run(warm, panel, resolved.scan, selections)
-                runs.store(
-                    key, _Run(result=ran_result, selections=frozenset(selections))
-                )
+                if not interrupted(ran_result):
+                    # a run a deadline interrupted is run again by the next
+                    # request of its state, see `interrupted`
+                    runs.store(
+                        key, _Run(result=ran_result, selections=frozenset(selections))
+                    )
                 return ran_result
 
             resolved = _scan(warm.model, panel, values, grid)
@@ -2092,13 +2209,15 @@ class PanelRunner:
                 },
             )
             points = math.prod(len(axis.values) for axis in resolved.axes)
+            drawn_result = ran(drawn)
             return replace(
                 result,
+                interrupted=result.interrupted or interrupted(drawn_result),
                 uncertainty=_band(
                     warm.model,
                     panel,
                     declared,
-                    ran(drawn),
+                    drawn_result,
                     points=points,
                     draws=draws,
                     times=len(result.x),
@@ -2260,9 +2379,9 @@ def _run(
         selections: the selections the result keeps.
 
     Returns:
-        The result, on the grid of `points + 1` times from the `start` to the
-        `end` of the simulation of the panel; a point which did not integrate is `NaN`
-        and flagged.
+        The result, on its output times (`_run_times`) in the time of the
+        result, shifted by the `time_shift` of the panel; a point which did
+        not integrate is `NaN` and flagged.
     """
     return warm.simulator.run(
         warm.model,
@@ -2311,7 +2430,8 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
 
     It is the warm model, which a stored run is read on under its lock, the
     sha256 of its SBML, the engine, the settings of the simulator of the
-    project, the times and the resolved scan: the values of the
+    project, the times, the steady state and the time shift and the resolved
+    scan: the values of the
     pre-initialization and of the dimension of the grid by their target, in
     the canonical order of the targets in which `_scan` gives them to the
     simulator, whatever order the panel declares its knobs in, and the draws
@@ -2356,6 +2476,16 @@ def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) 
             ],
             "output": panel.simulation.output,
             "times": [_exact(time) for time in panel.simulation.times],
+            "steady_state": (
+                None
+                if (steady := panel.simulation.steady_state) is None
+                else {
+                    "absolute_tolerance": _exact(steady.absolute_tolerance),
+                    "relative_tolerance": _exact(steady.relative_tolerance),
+                    "max_time": _exact(steady.max_time),
+                }
+            ),
+            "time_shift": _exact(panel.simulation.time_shift),
             "preinit": [[t, _exact(v)] for t, v in resolved.preinit.items()],
             "grid": [[t, _exact(v)] for t, v in resolved.grid.items()],
             "sample": [[t, _exact(v)] for t, v in sorted(resolved.sample.items())],
@@ -2422,6 +2552,11 @@ def _scan(
     parameters of the model it was drawn for, over the pre-initialization of
     its point and over a value of the grid which sets one of them, since a
     draw is of the fit of that parameter and not of a knob of the panel.
+
+    Every simulation starts from the steady state of the panel
+    (`sbmlsim.panel.PanelSimulation.steady_state`), a `SteadyState` of the
+    condition of its point, so a knob of the condition equilibrates again,
+    and shifts the time of its result by the `time_shift` of the panel.
 
     Args:
         model: the model, which resolves the units of the knobs.
@@ -2505,15 +2640,16 @@ def _scan(
     preinit = dict(sorted(preinit.items()))
     changed = dict(sorted(changed.items()))
     dimensions = (
-        [Dimension("__".join(axis.id for axis in axes), values=changed)]
-        if gridded and changed
-        else []
+        [Dimension(_GRID_DIMENSION, values=changed)] if gridded and changed else []
     )
     drawn = dict(sample or {})
     draws = [Dimension(UNCERTAINTY_DIMENSION, values=drawn)] if drawn else []
     # the output times are integrated to, so a curve is the solution at its
     # times and not the line between the steps of the integrator around them
     times = _run_times(panel)[0]
+    # the steady state every point starts from, of the condition of its point
+    steady = panel.simulation.steady_state
+    presimulation = None if steady is None else SteadyState(**steady.model_dump())
     doses = _doses(model, panel, numbers, points, size)
     if gridded and (not changed or len(set(doses)) > 1 or len(set(changes)) > 1):
         # the doses or the changes differ by the point: a simulation per point,
@@ -2531,13 +2667,13 @@ def _scan(
                     *(_dose_changes(doses[i]) if doses else []),
                     *_panel_changes(changes[i]),
                 ],
+                presimulation=presimulation,
                 times=times,
+                time_shift=panel.simulation.time_shift,
             )
             for i in range(size)
         }
-        dimension = Dimension(
-            "__".join(axis.id for axis in axes), simulations=simulations
-        )
+        dimension = Dimension(_GRID_DIMENSION, simulations=simulations)
         simulation = next(iter(simulations.values()))
         return _Resolved(
             scan=Scan(simulation, [dimension, *draws]),
@@ -2556,7 +2692,9 @@ def _scan(
             *(_dose_changes(doses[0]) if doses else []),
             *_panel_changes(changes[0]),
         ],
+        presimulation=presimulation,
         times=times,
+        time_shift=panel.simulation.time_shift,
     )
     return _Resolved(
         scan=Scan(simulation, [*dimensions, *draws]),
@@ -2827,9 +2965,10 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
     is therefore one unit: curves of different units share no axis a number
     could be a limit of. The `x_max` is a number in the unit the x is
     delivered in (`_x_unit`) and lies within the simulation, whose `end` is in
-    the time unit of the model. Both are checked where the units of a panel
-    are resolved, for a run of the panel and for its study data alike, see
-    `_panel_units`.
+    the time unit of the model and whose time the x delivers shifted by its
+    `time_shift`, so the axis ends at `end + time_shift`. Both are checked
+    where the units of a panel are resolved, for a run of the panel and for
+    its study data alike, see `_panel_units`.
 
     Args:
         model: the model of the panel, whose unit ids the units may name.
@@ -2859,7 +2998,7 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
             )
     if panel.x_max is not None:
         x_unit = _x_unit(model, panel)
-        end = panel.simulation.end
+        end = panel.simulation.end + panel.simulation.time_shift
         if x_unit.unit is not None:
             end = float(
                 model.Q(end, time_unit(model) or "dimensionless").to(x_unit.unit).m
@@ -2868,7 +3007,8 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
             unit = f" '{x_unit.text}'" if x_unit.text else " no unit"
             raise ValueError(
                 f"The x_max={panel.x_max} of the panel '{panel.id}' lies beyond the "
-                f"end of its simulation, which is {end} in{unit}, the unit of its x."
+                f"end of its simulation, which is {end} in{unit}, the unit of its "
+                f"x, with the shift of its time."
             )
 
 
@@ -3695,6 +3835,11 @@ def _run_times(panel: Panel) -> tuple[list[float] | None, np.ndarray | None]:
     change after the start is two rows, the state before the change and the
     state after it (`output_rows`).
 
+    The output times are in the time of the simulation and the grid is in the
+    time of its result, shifted by the `time_shift` of the panel as the
+    executor shifts the time of a result (`_shifted`), so the grid is the
+    native times of the run.
+
     Args:
         panel: the panel.
 
@@ -3710,7 +3855,7 @@ def _run_times(panel: Panel) -> tuple[list[float] | None, np.ndarray | None]:
         return [float(time) for time in simulation.times], None
     grid = output_times(panel)
     if not simulation.changes:
-        return grid.tolist(), grid
+        return grid.tolist(), _shifted(panel, grid)
     changes = {c.time for c in simulation.changes if c.time > simulation.start}
     return sorted({*(float(time) for time in grid), *changes}), None
 
@@ -3721,7 +3866,8 @@ def output_rows(panel: Panel) -> np.ndarray | None:
     They are the output times of its simulation (`_run_times`), a time of a
     change after the start of an exact output twice, the rows of the state
     before and after the change, which is what a reader of a recipe of a
-    bundle outputs (`sbmlsim.serve.export`).
+    bundle outputs (`sbmlsim.serve.export`), in the time of the result: with
+    the `time_shift` of the simulation added (`_shifted`).
 
     Args:
         panel: the panel.
@@ -3738,7 +3884,27 @@ def output_rows(panel: Panel) -> np.ndarray | None:
     simulation = panel.simulation
     changes = {c.time for c in simulation.changes if c.time > simulation.start}
     rows = [row for time in times for row in ([time] * (2 if time in changes else 1))]
-    return np.asarray(rows, dtype=float)
+    return _shifted(panel, np.asarray(rows, dtype=float))
+
+
+def _shifted(panel: Panel, times: np.ndarray) -> np.ndarray:
+    """Get times of a simulation of a panel in the time of its result.
+
+    The `time_shift` of the simulation is added to them as the executor of
+    the engine core adds it to the time of a result
+    (`sbmlsim.simulator.executor_core`), one addition of doubles and none for
+    no shift, so the times are the native times of a run by their bits.
+
+    Args:
+        panel: the panel.
+        times: times in the time of its simulation, in the time unit of the
+            model.
+
+    Returns:
+        The times with the shift.
+    """
+    shift = panel.simulation.time_shift
+    return times + shift if shift != 0.0 else times
 
 
 def delivered_times(
@@ -3962,8 +4128,11 @@ def _result(
     units: dict[str, str | None] = {X: x_unit}
     index = _row_index(panel, result)
     delivered, _ = panel_curve_units(model, panel)
+    # a row per point of the grid; a point which did not integrate before its
+    # first step, e.g. towards a steady state, has no time and no values
+    rows = math.prod(len(axis.values) for axis in axes)
     for curve in panel.curves:
-        values = _curve_values(model, curve, result, index).reshape(-1, len(x))
+        values = _curve_values(model, curve, result, index).reshape(rows, len(x))
         curves[curve.id] = values.tolist()
         units[curve.id] = delivered[curve.id].text or None
     status = result.ds.get(STATUS)
@@ -3971,7 +4140,47 @@ def _result(
     if status is not None:
         flags = np.asarray(status.values).reshape(-1)
         failed = tuple(int(index) for index in np.flatnonzero(flags))
-    return PanelResult(x=x, dims=axes, curves=curves, units=units, failed=failed)
+    return PanelResult(
+        x=x,
+        dims=axes,
+        curves=curves,
+        units=units,
+        failed=failed,
+        interrupted=interrupted(result),
+    )
+
+
+def interrupted(result: ScanResult) -> bool:
+    """Whether a point of a run may have failed by the wall clock deadline.
+
+    A deadline (`python -m sbmlsim.serve --timeout`) makes whether a point
+    completes depend on the load of the machine, so the run and its answer are
+    kept in no cache of the service: neither in the runs a panel shares nor in
+    the answers `GET /api/sim/{spec_hash}` serves as immutable, and the next
+    request of the state runs it again. A failure of the model, e.g. an
+    integration which fails, is a fact of the model and stays cached.
+
+    A run keeps the messages of its first `MAX_ERRORS` failed points; a failed
+    point beyond them is taken as interrupted under a deadline, since its
+    message is not known.
+
+    Args:
+        result: the result of a run of `on_error="flag"`.
+
+    Returns:
+        Whether a failed point names the deadline, or a failed point has no
+        message while the runtime has a deadline.
+    """
+    status = result.ds.get(STATUS)
+    if status is None:
+        return False
+    failed = int(np.count_nonzero(np.asarray(status.values)))
+    if failed == 0:
+        return False
+    messages = [str(one) for one in result.ds.attrs.get("errors", ())]
+    if any(model_core.is_deadline_message(one) for one in messages):
+        return True
+    return failed > len(messages) and model_core.runtime_timeout_ms() > 0
 
 
 def _curve_values(

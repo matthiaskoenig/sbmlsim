@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/2`.
+"""The static bundle of the panels of a model, `panelbundle/3`.
 
 The bundle carries the bodies the routes of the service answer and the recipe
 of the simulation of every panel (`sbmlsim.serve.export`). The tests export
@@ -9,16 +9,23 @@ curves in other units than the model, and the device of two variants of
 
 The key test simulates the exported SBML with the recipe of the bundle alone,
 as a reader of the bundle without the service does, and compares the curves
-with the answer of `POST .../simulate`, see `_recipe_curves`.
+with the answer of `POST .../simulate`, see `_recipe_curves`. The demo
+`examples.panels.equilibrium` is run as a page runs it, one request of the
+engine core per point (`tests.serve.recipes.engine_run`): its steady state,
+its shifted steps of the integrator in minutes and in hours and its curve of
+points answer the service by their bits.
 """
 
+import atexit
 import itertools
 import json
 import re
+import shutil
+import tempfile
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import libsbml
 import numpy as np
@@ -26,9 +33,11 @@ import pytest
 
 import sbmlsim
 from examples.panels.hctz import CRCL, HCTZ_PATIENT_PLASMA, PROJECT
+from sbmlsim.model import AbstractModel
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import Knob, Panel, PanelSimulation, dose_times, panel_from_payload
+from sbmlsim.plot import Figure
 from sbmlsim.serve import cli
 from sbmlsim.serve.export import (
     BUNDLE_FILE,
@@ -36,12 +45,14 @@ from sbmlsim.serve.export import (
     KNOB_PREFIX,
     MODELS_DIR,
     SBML_FILE,
+    SELECTOR,
     build_bundle,
     export_bundles,
 )
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, grid_values
 from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.simulator import Simulator
+from tests.serve.recipes import binding_values, bundle_model, engine_run, point_values
 
 #: the reference of the HCTZ demo
 HCTZ = "examples.panels.hctz:PROJECT"
@@ -106,7 +117,7 @@ def bundle_variants(exported_variants: Path) -> dict[str, Any]:
 
 
 def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> None:
-    assert bundle["contract"] == CONTRACT
+    assert bundle["contract"] == CONTRACT == "panelbundle/3"
     assert bundle["model"] == "hctz"
     assert bundle["title"] == (PROJECT.title or PROJECT.name)
     assert bundle["sbmlsim"] == sbmlsim.__version__
@@ -117,14 +128,14 @@ def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> 
     for answer in bundle["answers"].values():
         assert answer["app"]["contract"] == "app/1"
         assert list(answer["panels"]) == list(PROJECT.panels_of())
-    for key, model in bundle["models"].items():
-        assert model["sbml"] == f"{MODELS_DIR}/{key}/{SBML_FILE}"
-        assert model["compiled"] == f"{MODELS_DIR}/{key}"
-        assert (exported / model["sbml"]).is_file()
+    # every model key of the variant runs on the one SBML of the variant
+    assert len(bundle["models"]) > 1
+    for model in bundle["models"].values():
+        assert model["sbml"] == f"{MODELS_DIR}/default/{SBML_FILE}"
+        assert model["compiled"] == f"{MODELS_DIR}/default"
         assert model["variant"] == "default"
-    assert sorted(path.name for path in (exported / MODELS_DIR).iterdir()) == sorted(
-        bundle["models"]
-    )
+    assert [path.name for path in (exported / MODELS_DIR).iterdir()] == ["default"]
+    assert (exported / MODELS_DIR / "default" / SBML_FILE).is_file()
 
 
 def test_a_panel_without_derived_targets_runs_on_its_variant(
@@ -133,8 +144,16 @@ def test_a_panel_without_derived_targets_runs_on_its_variant(
     run = bundle["answers"][""]["panels"]["renal_plasma"]["run"]
     assert run["model"] == "default"
     assert run["variant"] == "default"
-    sbml = (exported / MODELS_DIR / "default" / SBML_FILE).read_text(encoding="utf-8")
-    assert sbml == hctz_model.sbml
+    # the SBML of the variant with the derived targets of the page `patient`,
+    # which the selector leaves at the values of the model in this run
+    doc = libsbml.readSBMLFromFile(str(exported / bundle["models"]["default"]["sbml"]))
+    model = doc.getModel()
+    assert model.getParameter(SELECTOR).getValue() == 0.0
+    assert SELECTOR not in dict(run["preinit"])
+    original = libsbml.readSBMLFromString(hctz_model.sbml).getModel()
+    assert model.getNumParameters() == original.getNumParameters() + 2
+    assert model.getNumSpecies() == original.getNumSpecies()
+    assert model.getNumReactions() == original.getNumReactions()
     assert run["knobs"] == {
         "egfr": {
             "target": "f_renal_function",
@@ -186,14 +205,18 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
     assert bundle["models"][key]["selections"] == sorted(
         {"[Cve_hctz]", "[Cki_plasma_hctz]", "Aurine_hctz"}
     )
-    doc = libsbml.readSBMLFromFile(str(exported / MODELS_DIR / key / SBML_FILE))
+    assert dict(plasma["preinit"])[SELECTOR] == 1.0
+    doc = libsbml.readSBMLFromFile(str(exported / bundle["models"][key]["sbml"]))
     model = doc.getModel()
     knob = model.getParameter(parameter)
     assert knob.getConstant()
     assert knob.getValue() == CRCL.default
+    # the formula where the selector selects the set of the page, else the
+    # value of the model
     assignment = model.getInitialAssignmentBySymbol("f_renal_function")
     assert libsbml.formulaToL3String(assignment.getMath()) == (
-        f"piecewise({parameter} / 110, ({parameter} / 110) <= 1, 1)"
+        f"piecewise(piecewise({parameter} / 110, ({parameter} / 110) <= 1, 1), "
+        f"{SELECTOR} == 1, 1)"
     )
 
 
@@ -267,10 +290,10 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
     """The panels of a variant share the parse of its SBML and its tolerances.
 
     The knob parameters of every panel with derived targets read the ids of
-    the SBML of its variant and every model of derived targets copies that
-    SBML, so a bundle parses an SBML once and once more per such model, and
-    loads a file in the engine core for its tolerances once, however many panels
-    and models of derived targets its variant has.
+    the SBML of its variant, which a bundle parses once, writes the SBML of a
+    variant once, with every set of its derived targets, and loads a file in
+    the engine core for its tolerances once, however many panels and model
+    keys of derived targets its variant has.
     """
     from sbmlsim.serve import export
 
@@ -288,8 +311,16 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
         loaded.append(id(model))
         return tolerances(model)
 
+    written: list[str] = []
+    variant_sbml = export._variant_sbml
+
+    def counted_variant_sbml(held: Any) -> str:
+        written.append(held.sbml)
+        return variant_sbml(held)
+
     monkeypatch.setattr(export, "_document", counted_document)
     monkeypatch.setattr(export, "_tolerances", counted_tolerances)
+    monkeypatch.setattr(export, "_variant_sbml", counted_variant_sbml)
     content = build_bundle(ModelRegistry.of({"hctz": VARIANTS}), "hctz").content
     derived = [key for key in content["models"] if "-" in key]
     variants = {content["models"][key]["variant"] for key in content["models"]}
@@ -303,8 +334,8 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
     # more panels of derived targets than models of them
     assert sum(run["model"] in derived for run in runs) > len(derived)
     # the files of the variants have the same SBML, which is parsed once
-    assert len(set(parsed)) == 1
-    assert len(parsed) == len(set(parsed)) + len(derived)
+    assert len(parsed) == len(set(parsed)) == 1
+    assert len(written) == len(variants)
     assert len(loaded) == len(set(loaded)) == len(variants)
 
 
@@ -352,6 +383,8 @@ def test_a_preinit_of_a_concentration_which_changes_its_volume_is_exported(
         ["PODOSE_hctz", 0.0],
         ["Vfeces", 2.0],
         ["[Afeces_hctz]", 1.0],
+        # the selector of the derived targets of the panel
+        [SELECTOR, 1.0],
     ]
 
 
@@ -379,7 +412,12 @@ def test_a_knob_which_sets_a_concentration_of_a_changed_volume_is_exported() -> 
     run = build_bundle(_registry(panel.id, panel), "hctz").content["answers"][""][
         "panels"
     ][panel.id]["run"]
-    assert run["preinit"] == [["BW", 75.0], ["PODOSE_hctz", 0.0], ["Vfeces", 2.0]]
+    assert run["preinit"] == [
+        ["BW", 75.0],
+        ["PODOSE_hctz", 0.0],
+        ["Vfeces", 2.0],
+        [SELECTOR, 1.0],
+    ]
     assert run["knobs"]["feces"] == {
         "target": "[Afeces_hctz]",
         "factor": 1.0,
@@ -407,6 +445,7 @@ def test_a_derived_volume_of_a_preinitialized_concentration_is_exported() -> Non
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
         ["[Afeces_hctz]", 1.0],
+        [SELECTOR, 1.0],
     ]
     assert run["model"].startswith("default-")
 
@@ -426,6 +465,7 @@ def test_a_preinit_of_a_concentration_alone_is_exported() -> None:
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
         ["[Afeces_hctz]", 1.0],
+        [SELECTOR, 1.0],
     ]
 
 
@@ -706,3 +746,327 @@ def test_a_model_id_which_is_no_directory_is_refused(tmp_path: Path) -> None:
     registry = ModelRegistry({"a/b": ModelEntry(id="a/b", project=PROJECT, title="t")})
     with pytest.raises(ValueError, match=re.escape("'a/b' is no name of a directory")):
         export_bundles(registry, tmp_path)
+
+
+#: the reference of the demo of a steady state, a shift and a curve of points
+EQUILIBRIUM = "examples.panels.equilibrium:PROJECT"
+#: the routes of the demo
+EQUILIBRIUM_ROUTE = "/api/models/equilibrium"
+
+
+def _equilibrium_registry(project: Any = None) -> ModelRegistry:
+    """Get the registry of the demo of a steady state, or of a project of it."""
+    if project is None:
+        return ModelRegistry.of({"equilibrium": EQUILIBRIUM})
+    return ModelRegistry.of_projects({"equilibrium": project})
+
+
+def _export(registry: ModelRegistry, out: Path) -> tuple[Path, dict[str, Any]]:
+    """Export the bundle of the model `equilibrium` and read it back."""
+    export_bundles(registry, out)
+    directory = out / "equilibrium"
+    return directory, json.loads((directory / BUNDLE_FILE).read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def equilibrium_exported(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[Path, dict[str, Any]]:
+    """The bundle of the demo of a steady state, a shift and a curve of points."""
+    return _export(_equilibrium_registry(), tmp_path_factory.mktemp("equilibrium"))
+
+
+@pytest.fixture(scope="module")
+def equilibrium_dir(equilibrium_exported: tuple[Path, dict[str, Any]]) -> Path:
+    """The directory of the bundle of the demo."""
+    return equilibrium_exported[0]
+
+
+@pytest.fixture(scope="module")
+def equilibrium(equilibrium_exported: tuple[Path, dict[str, Any]]) -> dict[str, Any]:
+    """The content of the bundle of the demo."""
+    return equilibrium_exported[1]
+
+
+def _equilibrium_client(registry: ModelRegistry) -> Any:
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from sbmlsim.serve.app import create_app
+
+    return TestClient(create_app(registry))
+
+
+def test_the_recipe_carries_the_steady_state_and_the_shift(
+    equilibrium: dict[str, Any], bundle: dict[str, Any]
+) -> None:
+    from examples.panels.equilibrium import STEADY_STATE, TIME_SHIFT
+
+    steady = {
+        "absolute_tolerance": STEADY_STATE.absolute_tolerance,
+        "relative_tolerance": STEADY_STATE.relative_tolerance,
+        "max_time": STEADY_STATE.max_time,
+    }
+    answer = equilibrium["answers"][""]
+    run = answer["panels"]["equilibrium"]["run"]
+    assert run["steady_state"] == steady
+    assert run["x_shift"] == TIME_SHIFT
+    # the steps of the integrator, whose x a reader shifts and converts
+    assert run["output"] == "steps"
+    assert run["x"] is None
+    for figure_id, figure in answer["figures"].items():
+        for key, one in figure["runs"].items():
+            assert one["steady_state"] == steady, (figure_id, key)
+            # the scan of the renal function is not shifted
+            shift = 0.0 if figure_id == "renal" else TIME_SHIFT
+            assert one["x_shift"] == shift, (figure_id, key)
+    # a panel without either carries neither
+    for panel in bundle["answers"][""]["panels"].values():
+        assert panel["run"]["steady_state"] is None
+        assert panel["run"]["x_shift"] == 0.0
+
+
+@pytest.mark.parametrize("f_renal", [1.0, 0.5, 0.0])
+def test_the_recipe_reproduces_the_service_with_a_steady_state(
+    f_renal: float, equilibrium: dict[str, Any], equilibrium_dir: Path
+) -> None:
+    """Every point equilibrates in its condition, in the service and in the recipe.
+
+    Without a renal function the marker has no steady state: a failed point in
+    both.
+    """
+    registry = _equilibrium_registry()
+    with _equilibrium_client(registry) as client:
+        served = client.post(
+            f"{EQUILIBRIUM_ROUTE}/panels/equilibrium/simulate",
+            json={"values": {"f_renal": f_renal}},
+        ).json()
+    run = equilibrium["answers"][""]["panels"]["equilibrium"]["run"]
+    model = bundle_model(equilibrium_dir, equilibrium, run)
+    recipe = engine_run(model, run, {"f_renal": f_renal})
+    if f_renal == 0.0:
+        assert served["status"]["failed"] == [0]
+        assert recipe is None
+        return
+    assert served["status"]["failed"] == []
+    assert recipe is not None
+    assert _bits(recipe.x) == _bits(served["x"])
+    for curve, rows in recipe.curves.items():
+        assert _bits(rows) == _bits(served["curves"][curve][0]), curve
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_the_recipe_of_a_shifted_grid_reproduces_the_service(
+    changed: bool, tmp_path: Path
+) -> None:
+    """The x of a grid of a bundle carries the shift, as the service delivers it.
+
+    A grid with the change of the dose is an exact output, the grid with the
+    time of the change twice; a grid without changes is interpolated onto the
+    grid in the shifted time of its result.
+    """
+    from examples.panels.equilibrium import EQUILIBRIUM_PANEL, PROJECT, TIME_SHIFT
+
+    simulation = EQUILIBRIUM_PANEL.simulation.model_copy(
+        update={"output": "grid", "points": 72, "x_unit": "hr"}
+    )
+    if not changed:
+        simulation = simulation.model_copy(update={"changes": ()})
+    grid = EQUILIBRIUM_PANEL.model_copy(update={"simulation": simulation})
+    registry = _equilibrium_registry(PROJECT.replace(panels={grid.id: grid}, app=None))
+    directory, content = _export(registry, tmp_path)
+    run = content["answers"][""]["panels"]["equilibrium"]["run"]
+    assert run["x"][0] == TIME_SHIFT / 60.0
+    assert len(run["x"]) == 73 + (1 if changed else 0)
+    with _equilibrium_client(registry) as client:
+        served = client.post(
+            f"{EQUILIBRIUM_ROUTE}/panels/equilibrium/simulate",
+            json={"values": {"f_renal": 0.5}},
+        ).json()
+    assert _bits(run["x"]) == _bits(served["x"])
+    recipe = engine_run(bundle_model(directory, content, run), run, {"f_renal": 0.5})
+    assert recipe is not None
+    for curve, rows in recipe.curves.items():
+        assert _bits(rows) == _bits(served["curves"][curve][0]), curve
+
+
+def _live(registry: ModelRegistry, figure_id: str, values: Mapping[str, float]) -> Any:
+    """Get the answer of the service to a simulation of a live figure of the demo."""
+    with _equilibrium_client(registry) as client:
+        response = client.post(
+            f"{EQUILIBRIUM_ROUTE}/figures/{figure_id}/simulate",
+            json={"values": dict(values)},
+        )
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.parametrize("f_renal", [1.0, 0.5])
+def test_the_recipe_of_shifted_steps_in_hours_reproduces_the_service(
+    f_renal: float, equilibrium: dict[str, Any], equilibrium_dir: Path
+) -> None:
+    """The steps of the integrator of a model of minutes over shifted hours.
+
+    A reader adds the shift to the time of the engine in minutes and then
+    multiplies by the factor into hours, as the service shifts the result and
+    converts its x, so the x is the one served by its bits.
+    """
+    registry = _equilibrium_registry()
+    served = _live(registry, "timecourse_hours", {"f_renal": f_renal})
+    figure = equilibrium["answers"][""]["figures"]["timecourse_hours"]
+    for binding in figure["declaration"]["bindings"]:
+        run = figure["runs"][binding["simulation"]]
+        assert run["x"] is None
+        assert run["x_factor"] == 1 / 60
+        element = served["elements"][binding["element"]]
+        model = bundle_model(equilibrium_dir, equilibrium, run)
+        recipe = engine_run(model, run, {"f_renal": f_renal})
+        assert recipe is not None
+        assert _bits(recipe.x) == _bits(element["x"])
+        assert recipe.x[0] == run["x_shift"] / 60
+        formula = figure["bindings"][binding["element"]]["y"]
+        values = binding_values(formula, recipe.curves, {}, len(recipe.x))
+        assert _bits(values) == _bits(element["y"])
+
+
+def test_the_recipe_of_a_curve_of_points_reproduces_the_service(
+    equilibrium: dict[str, Any], equilibrium_dir: Path
+) -> None:
+    """A point per simulation of the scan, read at the row of its time."""
+    registry = _equilibrium_registry()
+    served = _live(registry, "renal", {})
+    figure = equilibrium["answers"][""]["figures"]["renal"]
+    bindings = figure["declaration"]["bindings"]
+    assert bindings
+    for binding in bindings:
+        assert binding["simulation"] is None
+        assert binding["at"] is not None
+        runs = {
+            key: engine_run(
+                bundle_model(equilibrium_dir, equilibrium, figure["runs"][key]),
+                figure["runs"][key],
+                {},
+            )
+            for key in binding["points"]
+        }
+        x, y = point_values(binding, runs, figure["bindings"][binding["element"]], {})
+        element = served["elements"][binding["element"]]
+        assert element["points"] == binding["points"]
+        assert None not in x and None not in y
+        assert _bits(x) == _bits(element["x"])
+        assert _bits(y) == _bits(element["y"])
+
+
+def test_a_curve_of_points_of_two_variants_is_no_bundle(tmp_path: Path) -> None:
+    """The formulas of a binding of points read the selections of one model."""
+    from examples.panels.equilibrium import MODEL_PATH, PROJECT
+
+    other = tmp_path / "other.xml"
+    other.write_bytes(MODEL_PATH.read_bytes())
+    registry = _equilibrium_registry(
+        PROJECT.replace(variants={"toy": MODEL_PATH, "other": other}, app=None)
+    )
+    entry = registry.entry("equilibrium")
+    figure = entry.live("renal", None)
+    (binding, *_) = figure.bindings
+    first, second, *_ = binding.points
+    simulations = dict(figure.simulations)
+    simulations[second] = simulations[second].model_copy(update={"variant": "other"})
+    simulations[first] = simulations[first].model_copy(update={"variant": "toy"})
+    mixed = figure.model_copy(update={"simulations": simulations})
+    from sbmlsim.serve.export import _bindings
+
+    with pytest.raises(ValueError, match="live figure 'renal' is no bundle"):
+        _bindings(PanelRunner(registry), entry, mixed)
+
+
+#: a directory of the models of the demo with its time in hours, removed with the process
+_HOURS = Path(tempfile.mkdtemp(prefix="sbmlsim-hours-"))
+atexit.register(shutil.rmtree, _HOURS, ignore_errors=True)
+
+
+def _hours_model(unit_id: str) -> Path:
+    """Write the model of the demo with its time in hours, the unit of the id `unit_id`."""
+    from examples.panels.equilibrium import SBML
+
+    hours = (
+        f'<unitDefinition id="{unit_id}"><listOfUnits><unit kind="second" '
+        f'exponent="1" scale="0" multiplier="3600"/></listOfUnits></unitDefinition>'
+    )
+    text = SBML.replace('timeUnits="min"', f'timeUnits="{unit_id}"').replace(
+        '<unitDefinition id="min">', f'{hours}<unitDefinition id="min">'
+    )
+    path = _HOURS / f"{unit_id}.xml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _spelled_experiment(path: Path, axis: str) -> type:
+    """Get the experiment of the demo on a model of hours with its time axis in `axis`."""
+    from examples.panels.equilibrium import Equilibrium
+
+    class Spelled(Equilibrium):
+        """The experiment of the demo on a model of hours, its time axis in a spelling."""
+
+        @override
+        def models(self) -> dict[str, AbstractModel | Path]:
+            return {"toy": AbstractModel(source=path)}
+
+        @override
+        def figures(self) -> dict[str, Figure]:
+            return {"timecourse": self._timecourse("timecourse", axis)}
+
+    return Spelled
+
+
+@pytest.mark.parametrize(
+    ("unit_id", "axis"), [("hr", "h"), ("h", "hour"), ("hour", "hr")]
+)
+def test_the_x_unit_of_a_live_figure_is_one_text_whatever_its_spelling(
+    unit_id: str, axis: str
+) -> None:
+    """The x of a live figure over the time of the model names its unit in one text.
+
+    The time unit of the model and the unit of the time axis of the figure are
+    the same unit spelled otherwise. Every text of a unit passes through
+    `sbmlsim.serve.runner.shown_unit`, the short form of pint, as the axes of
+    the figures name it (`sbmlsim.plot.resolve`), so the unit of the x of the
+    run of the bundle, the unit of the x of the element the service answers
+    and the unit of the axis of the spec are one text, which a page compares.
+    """
+    from examples.panels.equilibrium import FIGURES, PROJECT
+
+    path = _hours_model(unit_id)
+    experiment = _spelled_experiment(path, axis)
+    figure = FIGURES["timecourse"].model_copy(update={"experiment": "Spelled"})
+    project = PROJECT.replace(
+        variants={"toy": path},
+        experiments=[experiment],
+        panels={},
+        live_figures={figure.id: figure},
+        app=None,
+    )
+    registry = _equilibrium_registry(project)
+    answer = build_bundle(registry, "equilibrium").content["answers"][""]
+    bundled = answer["figures"]["timecourse"]
+    served = _live(registry, "timecourse", {"f_renal": 1.0})
+    spec = bundled["declaration"]["spec"]
+    for binding in bundled["declaration"]["bindings"]:
+        run = bundled["runs"][binding["simulation"]]
+        element = served["elements"][binding["element"]]
+        (plot,) = (
+            one
+            for one in spec["plots"]
+            if binding["element"] in {e["id"] for e in one["elements"]}
+        )
+        assert run["units"]["x"] == element["x_unit"] == plot["x"]["unit"] == "h"
+        # the time of the model is delivered as it is
+        assert run["x_factor"] == 1.0
+
+
+def _bits(values: Any) -> list[str]:
+    """Get the bits of the doubles of a curve, `None` for a point of none."""
+    return [
+        "None" if value is None else np.float64(value).tobytes().hex()
+        for value in values
+    ]

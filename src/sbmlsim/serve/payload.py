@@ -476,9 +476,16 @@ class LiveElementPayload(BaseModel):
     """The curve of a bound element of a live figure, see `LiveSimulateResponse`.
 
     Attributes:
-        simulation: the key of the simulation which drew it.
+        simulation: the key of the simulation which drew it, `null` for a
+            curve of points (`sbmlsim.panel.LiveBinding.points`).
+        points: the keys of the simulations which drew the points of a curve
+            of points, in the order of its points; `null` for a curve over the
+            rows of one simulation.
         x: the x of the curve, the output times of its simulation in the
-            unit `x_unit`, which replace the `x` of the element.
+            unit `x_unit`, or its formula evaluated on the rows of the run,
+            which replace the `x` of the element; of a curve of points one
+            value per point, `null` for a point whose run failed or has no row
+            of its time.
         y: the y of the curve, which replace the `y` of the element; a value
             which is not finite is `null`.
         x_unit: the unit of the x, the one of the x axis of the element,
@@ -492,8 +499,9 @@ class LiveElementPayload(BaseModel):
 
     model_config = _CONFIG
 
-    simulation: str
-    x: list[float]
+    simulation: str | None
+    points: list[str] | None = None
+    x: list[float | None]
     y: list[float | None]
     x_unit: str | None
     unit: str | None
@@ -655,6 +663,11 @@ class PanelSummary(BaseModel):
             with `GET /api/models/{model}/panels/{id}`, `map`, a map panel of
             `GET .../maps/{id}`, or `figure`, a live figure of
             `GET .../figures/{id}`.
+        columns: the columns of plots of a live figure
+            (`sbmlsim.panel.LiveFigure.columns`), so a shell gives a figure of
+            several columns a row of its own at its first paint, before it
+            reads the declaration; `None` for the head of a panel and a map
+            panel.
     """
 
     model_config = _CONFIG
@@ -663,18 +676,34 @@ class PanelSummary(BaseModel):
     title: str
     subtitle: str
     kind: Literal["panel", "map", "figure"] = "panel"
+    columns: int | None = Field(default=None, ge=1)
 
     @classmethod
-    def of(cls, part: PagePart) -> PanelSummary:
-        """Get the summary of a panel, a map panel or a live figure."""
-        kind: Literal["panel", "map", "figure"] = (
-            "panel"
-            if isinstance(part, Panel)
-            else "map"
-            if isinstance(part, MapPanel)
-            else "figure"
+    def of(cls, part: PagePart, columns: int | None = None) -> PanelSummary:
+        """Get the summary of a panel, a map panel or a live figure.
+
+        Args:
+            part: the declaration of the panel, the map panel or the live
+                figure (`sbmlsim.panel.ExperimentFigure`).
+            columns: the columns of plots of the derived live figure
+                (`sbmlsim.panel.LiveFigure.columns`), which the head of a live
+                figure carries; ignored for a panel and a map panel.
+
+        Returns:
+            The summary.
+        """
+        if isinstance(part, Panel | MapPanel):
+            kind: Literal["panel", "map"] = (
+                "panel" if isinstance(part, Panel) else "map"
+            )
+            return cls(id=part.id, title=part.title, subtitle=part.subtitle, kind=kind)
+        return cls(
+            id=part.id,
+            title=part.title,
+            subtitle=part.subtitle,
+            kind="figure",
+            columns=columns,
         )
-        return cls(id=part.id, title=part.title, subtitle=part.subtitle, kind=kind)
 
 
 class PanelsResponse(BaseModel):
@@ -893,7 +922,9 @@ class AppResponse(BaseModel):
             entry. They are the heads of the declarations of the panels, which
             a shell lays the head of each card out with before the panel has
             read its declaration, and are no part of the declaration of the
-            app either.
+            app either; the head of a live figure carries the columns of its
+            plots (`PanelSummary.columns`), so a card is as wide as its figure
+            at the first paint.
         figure: the figure a reader clicks to pick panels, none for an app
             without.
         variant: the id of the variant of the model the app answers, whose
@@ -902,6 +933,20 @@ class AppResponse(BaseModel):
             of the project, which a request without one is answered with. A
             shell which reads the app knows by it which variant it holds, and
             refuses an answer of another one than it asked for.
+        information_figure: the static figure of the information view as a
+            data URL of its SVG (`data:image/svg+xml;base64,...`), which a
+            shell shows as an image, `None` for an app without one
+            (`sbmlsim.panel.App.information_figure`, whose declaration is the
+            path of the file, read by
+            `sbmlsim.serve.runner.ModelEntry.information_figure`). An image
+            runs no script and loads nothing, so the drawing of a file needs
+            no sanitizer; an inline SVG of a page would run its scripts and
+            handlers. sbmlsim-web shows it from 0.11.0 on and a shell of
+            before, which validates the fields it reads, ignores it;
+            `sbmlsim.panel.app_from_payload` of an older sbmlsim refuses a
+            payload with it (`extra="forbid"`). The key is the one of the
+            declaration, whose value is the path of the file, see "The
+            contracts" of `docs/serve.md`.
     """
 
     model_config = _CONFIG
@@ -915,6 +960,7 @@ class AppResponse(BaseModel):
     doi: str
     licenses: list[str]
     figure: AppFigurePayload | None = None
+    information_figure: str | None
     shared: dict[str, list[SharedKnobPayload]]
     heads: dict[str, list[PanelSummary]]
     variant: str
@@ -926,6 +972,8 @@ class AppResponse(BaseModel):
         shared: Mapping[str, Sequence[SharedKnob]],
         pages: Mapping[str, Sequence[PagePart]],
         variant: str,
+        information_figure: str | None,
+        columns: Mapping[str, int],
     ) -> AppResponse:
         """Get the payload of the app of a model.
 
@@ -948,10 +996,26 @@ class AppResponse(BaseModel):
                 `sbmlsim.serve.runner.ModelEntry.pages`.
             variant: the id of the variant the app answers, the default one
                 of the project for a request without one.
+            information_figure: the data URL of the information figure of the
+                app, `None` for an app without one, see
+                `sbmlsim.serve.runner.ModelEntry.information_figure`.
+            columns: the columns of plots of every live figure of the pages
+                by its id, see `sbmlsim.serve.runner.ModelEntry.columns`,
+                which the head of the figure carries.
 
         Returns:
             The response.
+
+        Raises:
+            ValueError: for an app which declares an information figure
+                without its data URL, or a data URL without the declaration.
         """
+        if (app.information_figure is None) != (information_figure is None):
+            raise ValueError(
+                f"The app '{app.title}' declares the information figure "
+                f"{app.information_figure!r}, which its response carries "
+                f"{'not' if information_figure is None else 'without it'}."
+            )
         # the scenarios of the variant the app answers, which the pages of
         # the body carry in place of their own (#524)
         scenarios = app.scenarios_of(variant)
@@ -982,11 +1046,20 @@ class AppResponse(BaseModel):
             for page in app.pages
         }
         heads = {
-            page.id: [PanelSummary.of(part) for part in pages.get(page.id, ())]
+            page.id: [
+                PanelSummary.of(part, columns.get(part.id))
+                for part in pages.get(page.id, ())
+            ]
             for page in app.pages
         }
         return cls.model_validate(
-            {**body, "shared": knobs, "heads": heads, "variant": variant}
+            {
+                **body,
+                "information_figure": information_figure,
+                "shared": knobs,
+                "heads": heads,
+                "variant": variant,
+            }
         )
 
 

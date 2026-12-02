@@ -1758,9 +1758,11 @@ def test_a_live_figure_binds_every_curve_of_an_experiment_figure() -> None:
         [0.5e-3, 1e-3, 2e-3]
     )
     # the output of the experiment, the steps of the integrator, so the live
-    # figure at the defaults of its knobs draws the curves of the static one
+    # figure at the defaults of its knobs draws the curves of the static one;
+    # its axis is in the time unit of the model, minutes, which is delivered
+    # as it is (`x_unit=None`)
     assert {(s.start, s.end, s.output, s.x_unit) for s in flows} == {
-        (0.0, 120.0, "steps", "minute")
+        (0.0, 120.0, "steps", None)
     }
     assert {(c.time, c.target) for s in flows for c in s.changes} == {(60.0, "vmax")}
     # a grid of output times is an opt-in
@@ -2118,3 +2120,203 @@ def test_a_selection_of_the_id_of_a_knob_is_the_selection_of_a_binding() -> None
     knob = O2_IN.model_copy(update={"id": "[O2_z20]"})
     live = live_figures(experiment, knobs=[knob])["flow"]
     assert "[O2_z20]" in {binding.y for binding in live.bindings}
+
+
+def test_a_steady_state_round_trips_through_the_payload() -> None:
+    """A simulation which starts from a steady state and shifts its time."""
+    from sbmlsim.panel import PanelSteadyState
+
+    panel = Panel(
+        id="p",
+        title="p",
+        curves=(PanelCurve(id="[S1]", label="S1"),),
+        simulation=PanelSimulation(
+            end=2880.0,
+            steady_state=PanelSteadyState(
+                absolute_tolerance=1e-12, relative_tolerance=1e-10, max_time=1e14
+            ),
+            time_shift=-1440.0,
+        ),
+    )
+    payload = json.loads(json.dumps(panel_payload(panel)))
+    assert payload["simulation"]["steady_state"] == {
+        "absolute_tolerance": 1e-12,
+        "relative_tolerance": 1e-10,
+        "max_time": 1e14,
+    }
+    assert payload["simulation"]["time_shift"] == -1440.0
+    assert panel_from_payload(payload) == panel
+    # a simulation without them dumps both, the steady state as null
+    plain = PanelSimulation(end=1.0).model_dump(mode="json")
+    assert (plain["steady_state"], plain["time_shift"]) == (None, 0.0)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"absolute_tolerance": 0.0},
+        {"max_time": math.inf},
+        {"relative_tolerance": -1.0},
+        {"absolute_tolerance": math.nan},
+        {"max_time": 0.0},
+    ],
+)
+def test_a_steady_state_needs_positive_finite_tolerances(
+    fields: dict[str, float],
+) -> None:
+    from sbmlsim.panel import PanelSteadyState
+
+    with pytest.raises(ValidationError):
+        PanelSteadyState(**fields)
+
+
+def test_a_time_shift_is_finite() -> None:
+    with pytest.raises(ValidationError):
+        PanelSimulation(end=1.0, time_shift=math.inf)
+
+
+def test_the_end_is_bounded_by_max_end() -> None:
+    assert MAX_END == 1e6
+    assert PanelSimulation(end=65760.0).end == 65760.0
+    assert PanelSimulation(start=-MAX_END, end=MAX_END).start == -MAX_END
+    with pytest.raises(ValidationError):
+        PanelSimulation(end=1e6 + 1)
+    with pytest.raises(ValidationError):
+        PanelSimulation(start=-1e6 - 1, end=1.0)
+
+
+#: a spec of one plot of two curves, `e0` and `e1`
+_LIVE_SPEC: dict[str, Any] = {
+    "plots": [
+        {
+            "elements": [
+                {"id": "e0", "kind": "curve", "x": [], "y": []},
+                {"id": "e1", "kind": "curve", "x": [], "y": []},
+            ]
+        }
+    ]
+}
+
+
+def _live_figure(**bindings: dict[str, Any]) -> Any:
+    """A live figure of three simulations whose bindings are given by element."""
+    from sbmlsim.panel import LiveBinding, LiveFigure
+
+    return LiveFigure(
+        id="f",
+        title="f",
+        spec=_LIVE_SPEC,
+        bindings=tuple(
+            LiveBinding(element=element, **fields)
+            for element, fields in bindings.items()
+        ),
+        simulations={
+            f"task[{k}]": PanelSimulation(end=720.0, output="steps") for k in range(3)
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    ("fields", "match"),
+    [
+        ({"y": "U"}, "neither"),
+        (
+            {"simulation": "task[0]", "points": ("task[1]",), "at": 720.0, "y": "U"},
+            "both",
+        ),
+        ({"points": ("task[0]", "task[1]"), "x": "f", "y": "U"}, "'at'"),
+        ({"simulation": "task[0]", "at": 720.0, "y": "U"}, "'at'"),
+        ({"points": ("task[0]",), "at": 720.0, "y": "U"}, "'time'"),
+        (
+            {"points": ("task[0]",), "at": 720.0, "x": "f", "y": "U", "yerr": "s"},
+            "error",
+        ),
+    ],
+)
+def test_a_binding_draws_one_simulation_or_points(
+    fields: dict[str, Any], match: str
+) -> None:
+    from sbmlsim.panel import LiveBinding
+
+    with pytest.raises(ValidationError, match=rf"'e0'.*{match}|{match}.*'e0'"):
+        LiveBinding(element="e0", **fields)
+
+
+def test_a_binding_of_points_names_simulations_of_the_figure() -> None:
+    with pytest.raises(ValidationError, match=r"'e1'.*'task\[7\]'"):
+        _live_figure(
+            e0={"simulation": "task[0]", "y": "U"},
+            e1={"points": ("task[0]", "task[7]"), "at": 720.0, "x": "f", "y": "U"},
+        )
+
+
+def test_a_live_figure_of_livefigure_1_is_refused() -> None:
+    from sbmlsim.panel import LIVE_CONTRACT, live_from_payload, live_payload
+
+    assert LIVE_CONTRACT == "livefigure/2"
+    figure = _live_figure(e0={"simulation": "task[0]", "y": "U"})
+    payload = {**live_payload(figure), "contract": "livefigure/1"}
+    with pytest.raises(ContractError, match=r"livefigure/1.*livefigure/2"):
+        live_from_payload(payload)
+
+
+def test_a_live_figure_of_points_round_trips_through_its_payload() -> None:
+    from sbmlsim.panel import live_from_payload, live_payload
+
+    figure = _live_figure(
+        e0={"simulation": "task[0]", "y": "U"},
+        e1={
+            "points": ("task[0]", "task[1]", "task[2]"),
+            "at": 720.0,
+            "x": "f",
+            "y": "U",
+        },
+    )
+    payload = json.loads(json.dumps(live_payload(figure)))
+    bindings = {binding["element"]: binding for binding in payload["bindings"]}
+    # every field of a binding is written, also the ones it leaves unset
+    assert (bindings["e0"]["points"], bindings["e0"]["at"]) == ([], None)
+    assert bindings["e1"]["simulation"] is None
+    assert bindings["e1"]["points"] == ["task[0]", "task[1]", "task[2]"]
+    assert bindings["e1"]["at"] == 720.0
+    assert live_from_payload(payload) == figure
+    assert figure.bindings[0].simulations == ("task[0]",)
+    assert figure.bindings[1].simulations == ("task[0]", "task[1]", "task[2]")
+    # the run of a simulation keeps the selections of every binding it draws
+    assert [curve.id for curve in figure.run_panel("task[0]").curves] == ["U", "f"]
+    assert [curve.id for curve in figure.run_panel("task[2]").curves] == ["f", "U"]
+
+
+def test_the_element_of_a_live_figure_may_carry_points() -> None:
+    from sbmlsim.serve.payload import LiveElementPayload
+
+    element = LiveElementPayload(
+        simulation=None,
+        points=["task[0]", "task[1]"],
+        x=[0.5, 1.0],
+        y=[1.0, None],
+        x_unit=None,
+        unit="mmol",
+    )
+    assert element.model_dump(mode="json")["points"] == ["task[0]", "task[1]"]
+    one = LiveElementPayload(simulation="task[0]", x=[], y=[], x_unit=None, unit=None)
+    assert one.model_dump(mode="json")["points"] is None
+
+
+def test_a_curve_of_points_reads_simulations_of_one_variant() -> None:
+    """The formulas of a binding are compiled against the model of one variant."""
+    from sbmlsim.panel import LiveBinding, LiveFigure
+
+    with pytest.raises(ValidationError, match=r"'e0'.*\['None', 'female'\]"):
+        LiveFigure(
+            id="f",
+            title="f",
+            spec=_LIVE_SPEC,
+            bindings=(
+                LiveBinding(element="e0", points=("a", "b"), at=1.0, x="f", y="U"),
+            ),
+            simulations={
+                "a": PanelSimulation(end=1.0),
+                "b": PanelSimulation(end=1.0, variant="female"),
+            },
+        )

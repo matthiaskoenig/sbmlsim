@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/2`.
+"""The static bundle of the panels of a model, `panelbundle/3`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -10,7 +10,7 @@ for every panel the recipe of its simulation, which an engine in the browser
 export of `export_bundles` into `DIR/<model id>/`:
 
     DIR/<model id>/bundle.json
-    DIR/<model id>/models/<model key>/model.xml
+    DIR/<model id>/models/<variant>/model.xml
 
 and is built from what the service has (`build_bundle`), so it carries the very
 bodies the routes answer: the registry of the service and its checks
@@ -23,7 +23,10 @@ units, the factors and the x of a run as the runner resolves them
 The answers are keyed by the query `variant` of a request: the empty key for
 a request without one and every variant the app is served in
 (`ModelEntry.app_variants`), the default variant alone for a model without an
-app, so a reader of the bundle never resolves a variant itself.
+app, so a reader of the bundle never resolves a variant itself. The web app
+of a model embeds the answers of the empty key once, under the default
+variant, and sets the key before it hands the bundle to its reader
+(`sbmlsim.webapp.page`).
 
 Nothing of the semantics of a simulation is left to the reader of the bundle:
 the run of a panel names the model it runs on, its times, its curves with the
@@ -31,18 +34,25 @@ factor from the unit of the model to the delivered one and its knobs with the
 target each sets, the factor and the offset into the unit of the target and
 the parameter of the model the formulas of the derived targets read; the
 offset is 0 but for a knob in a unit with an offset, e.g. a temperature in
-°C, whose target holds a temperature (`knob_conversion`). A panel without derived
-targets runs on the SBML of its variant, as sbmlsim loads it (`SBMLModel.sbml`,
-flattened); a panel with derived targets runs on a model of its own per set of
-derived targets and knob parameters (`model_key`), the SBML of the variant
-with a constant parameter `panel_knob__<knob id>` per knob a formula reads and
-an initial assignment of every derived target to its formula over them, as
-MathML written from the parse tree of the formula
-(`sbmlsim.simulator.formula.formula_mathml`). A value `v` of a knob sets its
-target to `v * factor + offset` and its parameter to `v`, the pre-initialization of a
-point is these together with the `preinit` of the panel, and the initial
-assignments compute the derived targets from the parameters, as the service
-computes them from the numbers of the knobs.
+°C, whose target holds a temperature (`knob_conversion`). Every run of a
+variant runs on one SBML (`_variant_sbml`): the SBML of the variant as sbmlsim
+loads it (`SBMLModel.sbml`, flattened), and for a variant whose panels derive
+targets that SBML with a constant parameter `panel_knob__<knob id>` per knob a
+formula reads, the selector `panel_derived` (0) and an initial assignment of
+every derived target to the piecewise of the formula of every set of derived
+targets which derives it, where the selector is the number of the set, else
+its value in the model, as MathML written from the parse tree of the formula
+(`sbmlsim.simulator.formula.formula_mathml`) into the text of the SBML, every
+number the double of its text. A model key names the runs of one set of
+derived targets, the variant without one and `<variant>-<12 hex digits>` with
+one, and carries their selections; the keys of a variant name its one SBML
+and compiled model (`sbml`, `compiled`), and variants of one SBML share it. A
+run of a set carries the selector at its number in its `preinit`. A value `v`
+of a knob sets its target to `v * factor + offset` and its parameter to `v`,
+the pre-initialization of a point is these together with the `preinit` of the
+run, and the initial assignments compute the derived targets from the
+parameters, as the service computes them from the numbers of the knobs; a
+target which a knob sets before the initialization keeps that value.
 
 A map panel (`sbmlsim.panel.MapPanel`) and a simulation of a live figure
 (`sbmlsim.panel.LiveFigure`) run as panels (`MapPanel.run_panel`,
@@ -63,6 +73,18 @@ change and the state after it, which the `x` of the run lists twice (`x` is
 `null` for the steps of the integrator, whose times the integration decides,
 and which a reader multiplies by the `x_factor` of the run, the factor from
 the time unit of the model to the unit of the x).
+A run carries the `steady_state` its simulation starts from
+(`sbmlsim.panel.PanelSimulation.steady_state`), `null` for none, else
+`{absolute_tolerance, relative_tolerance, max_time}`: the model is
+pre-initialized with the pre-initialization of the point and integrated to
+the steady state of that condition, which a reader sends as the
+`steady_state` of the request of every point (`{preinit: [], ...}`), so a
+knob of the condition equilibrates again and a condition without a steady
+state is a failed point. It carries the `x_shift`, the `time_shift` of its
+simulation in the time unit of the model, which is added to the time of the
+result: the `x` of an exact output carries it, and a reader of the steps of
+the integrator delivers `(t + x_shift) * x_factor`, the sum first and then the
+conversion, as the service shifts the time of a result and converts it.
 The changes of a formula and the changes of a state of the knobs
 (`sbmlsim.panel.PanelChange.formula`, `PanelChange.at`) are the `forms` of a
 run, `{time, target, constant, terms, at}`, which only a run of them carries:
@@ -83,9 +105,14 @@ its `bindings` carry per bound element the formulas of its `x` (`null` for the
 time of the run), `y` and `yerr` (`null` for none) as `{tree, factor, unit}`:
 the tree of the formula (`sbmlsim.simulator.formula.formula_tree`), which a
 page evaluates row by row on the curves of its run, the factor into the unit
-of its axis and that unit (`sbmlsim.live.binding_formula`). The forms, the
-conversions and the formulas of the bindings make the contract
-`panelbundle/2`, which an endpoint of `panelbundle/1` refuses.
+of its axis and that unit (`sbmlsim.live.binding_formula`). A binding of
+points (`sbmlsim.panel.LiveBinding.points`, its time `at` in the declaration)
+is evaluated on one row of the run of every point, the last row whose time
+with the shift is `at`, and its formulas are compiled against the model of
+its first point, every point of one variant. The steady states, the shifts
+and the curves of points make the contract `panelbundle/3`, which an endpoint
+of `panelbundle/2` refuses, since it would run a recipe without its steady
+state and its shift.
 
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
@@ -115,11 +142,13 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+import math
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
+from xml.dom import minidom
 
 import libsbml
 import numpy as np
@@ -149,7 +178,12 @@ from sbmlsim.serve.runner import (
     time_unit,
 )
 from sbmlsim.simulation.sampling.model_distributions import ModelDistributions
-from sbmlsim.simulator.formula import compile_formula, formula_mathml, linear_form
+from sbmlsim.simulator.formula import (
+    MATHML_NS,
+    compile_formula,
+    formula_mathml,
+    linear_form,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +194,7 @@ __all__ = [
     "KNOB_PREFIX",
     "MODELS_DIR",
     "SBML_FILE",
+    "SELECTOR",
     "Bundle",
     "build_bundle",
     "export_bundles",
@@ -167,16 +202,19 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/2"
+CONTRACT: Final = "panelbundle/3"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
-#: the directory of the models of a bundle, one directory per model key
+#: the directory of the models of a bundle, one directory per SBML
 MODELS_DIR: Final = "models"
 #: the SBML of a model of a bundle, in the directory of its key
 SBML_FILE: Final = "model.xml"
 #: the prefix of the parameter of a knob which a formula of a derived target
-#: reads, see `_with_derived`
+#: reads, see `_variant_sbml`
 KNOB_PREFIX: Final = "panel_knob__"
+#: the parameter which selects the derived targets of a run in the model of a
+#: variant, 0 for none, see `_variant_sbml`
+SELECTOR: Final = "panel_derived"
 #: the length of the hash in the key of a model of derived targets
 KEY_DIGITS: Final = 12
 
@@ -207,7 +245,10 @@ class Bundle:
     Attributes:
         model: the id of the model, the directory of the bundle.
         content: the content of `bundle.json`.
-        sbml: the SBML of every model of the bundle, by its key.
+        sbml: the SBML of every model of the bundle, by its directory in
+            `MODELS_DIR`: one per distinct SBML of the variants, which the
+            `sbml` and `compiled` of every model key of a variant name (the
+            name of the first variant of that SBML).
     """
 
     model: str
@@ -217,19 +258,72 @@ class Bundle:
 
 @dataclass
 class _BundleModel:
-    """A model of a bundle while it is built.
+    """A model key of a bundle while it is built.
 
     Attributes:
-        variant: the variant whose SBML it is.
-        sbml: the SBML.
+        variant: the variant whose SBML it runs on, see `_VariantModel`.
         tolerances: the absolute tolerance of every state by its id.
         selections: the selections of the curves of the panels run on it.
     """
 
     variant: str
-    sbml: str
     tolerances: Mapping[str, float]
     selections: set[str] = field(default_factory=set)
+
+
+@dataclass
+class _DerivedSet:
+    """A set of derived targets of the panels of a variant, see `_variant_sbml`.
+
+    Attributes:
+        number: the value of the selector which selects it, from 1 on.
+        formulas: the MathML of the formula of every derived target, by the
+            target, over the parameters of the knobs.
+    """
+
+    number: int
+    formulas: Mapping[str, str]
+
+
+@dataclass
+class _VariantModel:
+    """The SBML of a variant while a bundle is built, see `_variant_sbml`.
+
+    Every model key of a variant runs on one SBML: the SBML of the variant with
+    the parameters of the knobs and the derived targets of every set of
+    derived targets of its panels, which a selector chooses.
+
+    Attributes:
+        sbml: the SBML of the variant, as sbmlsim loads it.
+        parameters: the parameter of every knob a formula reads, by the id of
+            the knob.
+        defaults: the value of every parameter of a knob, by its id, the
+            default of the first knob of its id; a run of a set which reads
+            the knob sets it.
+        selector: the id of the selector, `None` for a variant without
+            derived targets.
+        sets: the sets of derived targets by their model key, in the order of
+            their numbers.
+    """
+
+    sbml: str
+    parameters: dict[str, str] = field(default_factory=dict)
+    defaults: dict[str, float] = field(default_factory=dict)
+    selector: str | None = None
+    sets: dict[str, _DerivedSet] = field(default_factory=dict)
+
+
+@dataclass
+class _Models:
+    """The models of a bundle while it is built.
+
+    Attributes:
+        keys: the model keys of the runs, by the key.
+        variants: the SBML every key of a variant runs on, by the variant.
+    """
+
+    keys: dict[str, _BundleModel] = field(default_factory=dict)
+    variants: dict[str, _VariantModel] = field(default_factory=dict)
 
 
 @dataclass
@@ -392,12 +486,12 @@ def build_bundle(
     runner = PanelRunner(registry) if runner is None else runner
     entry = registry.entry(model_id)
     reads = _Reads()
-    models: dict[str, _BundleModel] = {}
+    models = _Models()
     answers: dict[str, Any] = {}
     queries: list[str | None] = [None]
     queries += [name for name in entry.app_variants() if name is not None]
     for query in queries:
-        declared = entry.project.app
+        declared = entry.project.load_app()
         app = (
             None
             if declared is None
@@ -406,6 +500,8 @@ def build_bundle(
                 entry.shared(query),
                 entry.pages(query),
                 entry.variant_name(query) or "",
+                entry.information_figure(),
+                entry.columns(query),
             ).model_dump(mode="json")
         )
         panels = {
@@ -443,6 +539,15 @@ def build_bundle(
             "figures": figures,
         }
     settings = _settings(entry)
+    # one SBML per variant, which every model key of the variant runs on, and
+    # one directory per SBML: variants of the same SBML share it
+    folders: dict[str, str] = {}
+    sbml: dict[str, str] = {}
+    for variant, held in models.variants.items():
+        text = _variant_sbml(held)
+        folder = next((name for name, one in sbml.items() if one == text), variant)
+        sbml.setdefault(folder, text)
+        folders[variant] = folder
     content = {
         "contract": CONTRACT,
         "model": entry.id,
@@ -451,14 +556,14 @@ def build_bundle(
         "answers": answers,
         "models": {
             key: {
-                "sbml": f"{MODELS_DIR}/{key}/{SBML_FILE}",
-                "compiled": f"{MODELS_DIR}/{key}",
+                "sbml": f"{MODELS_DIR}/{folders[model.variant]}/{SBML_FILE}",
+                "compiled": f"{MODELS_DIR}/{folders[model.variant]}",
                 "variant": model.variant,
                 "selections": sorted(model.selections),
                 "settings": settings,
                 "absolute_tolerances": dict(model.tolerances),
             }
-            for key, model in models.items()
+            for key, model in models.keys.items()
         },
     }
     if stamped:
@@ -468,7 +573,7 @@ def build_bundle(
     return Bundle(
         model=entry.id,
         content=content,
-        sbml={key: model.sbml for key, model in models.items()},
+        sbml=sbml,
     )
 
 
@@ -500,7 +605,7 @@ def _run(
     entry: ModelEntry,
     panel: Panel,
     query: str | None,
-    models: dict[str, _BundleModel],
+    models: _Models,
     reads: _Reads,
 ) -> dict[str, Any]:
     """Get the recipe of the simulation of a panel, and add its model.
@@ -513,8 +618,8 @@ def _run(
         entry: the model.
         panel: the declaration of the panel in the variant of the query.
         query: the variant of the query, `None` for none.
-        models: the models of the bundle by their key, which the model of the
-            run is added to.
+        models: the models of the bundle, which the model key of the run and
+            its set of derived targets are added to.
         reads: what the bundle has read of its models.
 
     Returns:
@@ -525,14 +630,22 @@ def _run(
     variant = query or panel.simulation.variant or next(iter(project.variants))
     path = project.variant_path(variant).resolve()
     model = runner.model(entry, variant)
-    parameters, key = _knob_parameters(model, panel, variant, reads)
-    if key not in models:
-        models[key] = _BundleModel(
-            variant=variant,
-            sbml=_with_derived(model, panel, parameters),
-            tolerances=reads.model_tolerances(model, path),
+    held = models.variants.get(variant)
+    if held is None:
+        held = models.variants[variant] = _VariantModel(sbml=model.sbml)
+    parameters, key, selected = _derived_set(held, model, panel, variant, reads)
+    if key not in models.keys:
+        models.keys[key] = _BundleModel(
+            variant=variant, tolerances=reads.model_tolerances(model, path)
         )
-    models[key].selections.update(curve.id for curve in panel.curves)
+    models.keys[key].selections.update(curve.id for curve in panel.curves)
+    preinit = {
+        target: float(value) for target, value in panel.simulation.preinit.items()
+    }
+    if selected is not None:
+        # the selector of the derived targets of the panel in the model of its
+        # variant, which every run of another set leaves at 0
+        preinit[str(held.selector)] = float(selected)
     rows = output_rows(panel)
     # the unit of the x, which the steps of the integrator have as well
     x, x_unit = delivered_times(
@@ -595,12 +708,19 @@ def _run(
         "points": panel.simulation.points,
         "x": None if rows is None else list(x),
         "x_factor": x_factor,
+        "x_shift": float(panel.simulation.time_shift),
+        "steady_state": (
+            None
+            if (steady := panel.simulation.steady_state) is None
+            else {
+                "absolute_tolerance": float(steady.absolute_tolerance),
+                "relative_tolerance": float(steady.relative_tolerance),
+                "max_time": float(steady.max_time),
+            }
+        ),
         "units": units,
         "curves": curves,
-        "preinit": [
-            [target, float(value)]
-            for target, value in sorted(panel.simulation.preinit.items())
-        ],
+        "preinit": [[target, value] for target, value in sorted(preinit.items())],
         "changes": [
             [float(change.time), change.target, float(change.value)]
             for change in panel.simulation.changes
@@ -639,7 +759,9 @@ def _bindings(
     (`sbmlsim.live.binding_formula`): a page evaluates the tree on the curves of
     its run, the selections in the units of the model, row by row, and
     multiplies the result by the factor where it is not 1, as the service
-    does. The `x` of the time is `null`, the x of the run.
+    does. The `x` of the time is `null`, the x of the run. A binding of points
+    is compiled against the model of its first point, the model of every
+    point.
 
     Args:
         runner: the runner, whose warm models resolve the units.
@@ -651,13 +773,28 @@ def _bindings(
         `{tree, factor, unit}` (the unit it is delivered in) or `null`.
 
     Raises:
-        ValueError: naming the figure, for a formula which no page evaluates.
+        ValueError: naming the figure, for a formula which no page evaluates
+            and for a binding of simulations of different variants.
     """
     from sbmlsim.live import binding_formula
 
     out: dict[str, dict[str, Any]] = {}
     for binding in figure.bindings:
-        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        # the declaration refuses simulations of different variants by their
+        # names; the bundle refuses them as the variants they resolve to, the
+        # models it compiles the formulas against
+        variants = {
+            entry.variant_name(figure.simulations[key].variant)
+            for key in binding.simulations
+        }
+        if len(variants) > 1:
+            raise ValueError(
+                f"The live figure '{figure.id}' is no bundle: the element "
+                f"'{binding.element}' is drawn by simulations of the variants "
+                f"{sorted(map(str, variants))}; the formulas of a binding read the "
+                f"selections of one model."
+            )
+        model = runner.model(entry, next(iter(variants)))
         recipes: dict[str, Any] = {}
         for name, formula, unit in (
             ("x", binding.x, binding.x_unit),
@@ -789,13 +926,15 @@ def _uncertainty(panel: Panel, path: Path, reads: _Reads) -> dict[str, Any] | No
     }
 
 
-def _knob_parameters(
-    model: SBMLModel, panel: Panel, variant: str, reads: _Reads
-) -> tuple[dict[str, str], str]:
-    """Get the parameters of the knobs a panel's formulas read, and its model key.
+def _derived_set(
+    held: _VariantModel, model: SBMLModel, panel: Panel, variant: str, reads: _Reads
+) -> tuple[dict[str, str], str, int | None]:
+    """Add the derived targets of a panel to the model of its variant.
 
     Args:
-        model: the model of the variant.
+        held: the model of the variant, which the parameters of the knobs the
+            formulas read and the set of the derived targets are added to.
+        model: the warm model of the variant.
         panel: the panel.
         variant: the name of the variant.
         reads: what the bundle has read of its models, whose document of the
@@ -803,14 +942,20 @@ def _knob_parameters(
 
     Returns:
         The parameter of every knob a formula of a derived target reads, by
-        the id of the knob, and the key of the model of the panel: the name of
-        the variant for a panel without derived targets, else the name with
-        the first `KEY_DIGITS` of the sha256 of its derived targets and the
-        knobs they read with their defaults.
+        the id of the knob; the model key of the panel, the name of the
+        variant for a panel without derived targets, else the name with the
+        first `KEY_DIGITS` of the sha256 of its derived targets and the knobs
+        they read with their defaults; and the number of the set of derived
+        targets which the selector selects, `None` without.
+
+    Raises:
+        ValueError: naming the panel and the target, for a derived target
+            which is no parameter or compartment of the model or which an
+            assignment or rate rule sets.
     """
     derived = panel.simulation.derived
     if not derived:
-        return {}, variant
+        return {}, variant, None
     read = sorted({s for f in derived.values() for s in compile_formula(f).symbols})
     defaults = {knob.id: knob.default for knob in panel.knobs}
     digest = canonical_json_sha256(
@@ -819,18 +964,295 @@ def _knob_parameters(
             "knobs": {knob: float(defaults[knob]) for knob in read},
         }
     )
-    doc = reads.document(model.sbml)
-    taken: set[str] = set()
-    parameters: dict[str, str] = {}
-    for knob in read:
-        name = f"{KNOB_PREFIX}{knob}"
-        suffix = 1
-        while doc.getModel().getElementBySId(name) is not None or name in taken:
+    key = f"{variant}-{digest[:KEY_DIGITS]}"
+    sbml_model: libsbml.Model = reads.document(model.sbml).getModel()
+    taken = {*held.parameters.values(), *([held.selector] if held.selector else [])}
+
+    def free(name: str) -> str:
+        """Get a free id of the prefix `name`, no id of the model or of the bundle."""
+        candidate, suffix = name, 1
+        while sbml_model.getElementBySId(candidate) is not None or candidate in taken:
             suffix += 1
-            name = f"{KNOB_PREFIX}{knob}_{suffix}"
-        taken.add(name)
-        parameters[knob] = name
-    return parameters, f"{variant}-{digest[:KEY_DIGITS]}"
+            candidate = f"{name}_{suffix}"
+        taken.add(candidate)
+        return candidate
+
+    for knob in read:
+        if knob not in held.parameters:
+            name = held.parameters[knob] = free(f"{KNOB_PREFIX}{knob}")
+            held.defaults[name] = float(defaults[knob])
+    parameters = {knob: held.parameters[knob] for knob in read}
+    if key not in held.sets:
+        formulas: dict[str, str] = {}
+        for target, formula in derived.items():
+            element = sbml_model.getElementBySId(target)
+            if not isinstance(element, (libsbml.Parameter, libsbml.Compartment)):
+                raise ValueError(
+                    f"The derived target '{target}' of the panel '{panel.id}' is no "
+                    f"parameter and no compartment of the model, so no bundle "
+                    f"carries it."
+                )
+            if sbml_model.getRuleByVariable(target) is not None:
+                raise ValueError(
+                    f"The derived target '{target}' of the panel '{panel.id}' is set "
+                    f"by a rule of the model, so its initial assignment is not its "
+                    f"value."
+                )
+            unset = (
+                not element.isSetValue()
+                if isinstance(element, libsbml.Parameter)
+                else not element.isSetSize()
+            )
+            if unset and sbml_model.getInitialAssignmentBySymbol(target) is None:
+                # every other run of the variant runs on its value in the model
+                raise ValueError(
+                    f"The derived target '{target}' of the panel '{panel.id}' has no "
+                    f"value and no initial assignment in the model, so the runs "
+                    f"of its variant which do not derive it have no value of it."
+                )
+            formulas[target] = formula_mathml(formula, parameters)
+        if held.selector is None:
+            held.selector = free(SELECTOR)
+        held.sets[key] = _DerivedSet(number=len(held.sets) + 1, formulas=formulas)
+    return parameters, key, held.sets[key].number
+
+
+def _variant_sbml(held: _VariantModel) -> str:
+    """Get the SBML every model key of a variant runs on.
+
+    The SBML of a variant without derived targets is the one sbmlsim loads.
+    The SBML of a variant with derived targets adds a constant parameter
+    `panel_knob__<knob id>` per knob a formula reads, the selector `SELECTOR`,
+    0, and the initial assignment of every derived target to the piecewise of
+    the formula of every set of derived targets which derives it, where the
+    selector is the number of the set, and else to its value in the model (its
+    initial assignment, or its value as a number): a run of a set sets the
+    selector to its number and the parameters of its knobs, every other run
+    leaves the selector at 0 and computes the model, so the panels, maps and
+    live figures of a variant share one compiled model whatever they derive.
+    A knob which sets a derived target sets it before the initialization,
+    which no initial assignment of it overrides.
+
+    The SBML is written into the text of the variant with the DOM of the
+    standard library, which keeps every number of it as its text: libsbml
+    writes a double with 15 significant digits, which is not the double of a
+    number of 17 digits. A formula is the MathML of
+    `sbmlsim.simulator.formula.formula_mathml`, its numbers the doubles of
+    their texts.
+
+    Args:
+        held: the model of the variant.
+
+    Returns:
+        The SBML.
+    """
+    if not held.sets:
+        return held.sbml
+    selector = str(held.selector)
+    dom = minidom.parseString(held.sbml)
+    root_element = dom.documentElement
+    model = None if root_element is None else _child(root_element, "model")
+    if model is None:
+        raise ValueError("The SBML of the model has no model.")
+    namespace = model.namespaceURI
+
+    def sbml_element(name: str) -> minidom.Element:
+        tag = f"{model.prefix}:{name}" if model.prefix else name
+        return dom.createElementNS(namespace, tag)
+
+    def math_element(name: str) -> minidom.Element:
+        return dom.createElementNS(MATHML_NS, name)
+
+    parameters = _list_of(dom, model, "listOfParameters", sbml_element)
+    for name, value in [*held.defaults.items(), (selector, 0.0)]:
+        parameter = sbml_element("parameter")
+        for attribute, text in (
+            ("id", name),
+            ("value", repr(value)),
+            ("units", "dimensionless"),
+            ("constant", "true"),
+        ):
+            parameter.setAttribute(attribute, text)
+        parameters.appendChild(parameter)
+    assignments = _list_of(dom, model, "listOfInitialAssignments", sbml_element)
+    branches: dict[str, list[tuple[int, str]]] = {}
+    for one in held.sets.values():
+        for target, formula in one.formulas.items():
+            branches.setdefault(target, []).append((one.number, formula))
+    for target, pieces in branches.items():
+        piecewise = math_element("piecewise")
+        for number, formula in pieces:
+            piece = math_element("piece")
+            piece.appendChild(_math_body(dom, formula))
+            piece.appendChild(
+                _math_body(
+                    dom,
+                    f'<math xmlns="{MATHML_NS}"><apply><eq/><ci> {selector} </ci>'
+                    f'<cn type="integer"> {number} </cn></apply></math>',
+                )
+            )
+            piecewise.appendChild(piece)
+        otherwise = math_element("otherwise")
+        piecewise.appendChild(otherwise)
+        root = math_element("math")
+        root.setAttribute("xmlns", MATHML_NS)
+        root.appendChild(piecewise)
+        assignment = next(
+            (
+                one
+                for one in _children(assignments, "initialAssignment")
+                if one.getAttribute("symbol") == target
+            ),
+            None,
+        )
+        if assignment is None:
+            otherwise.appendChild(_number(dom, _model_value(model, target)))
+            assignment = sbml_element("initialAssignment")
+            assignment.setAttribute("symbol", target)
+            assignments.appendChild(assignment)
+        else:
+            # the initial assignment of the model, its MathML as written
+            old = next(
+                (
+                    n
+                    for n in _elements(assignment)
+                    if n.localName == "math" and n.namespaceURI == MATHML_NS
+                ),
+                None,
+            )
+            body = None if old is None else next(iter(_elements(old)), None)
+            if old is None or body is None:
+                raise ValueError(
+                    f"The initial assignment of '{target}' of the model has no math."
+                )
+            if body.localName == "semantics" and body.namespaceURI == MATHML_NS:
+                # the content of an annotated math, its first element
+                content = next(iter(_elements(body)), None)
+                if content is None:
+                    raise ValueError(
+                        f"The initial assignment of '{target}' of the model has no "
+                        f"math in its semantics."
+                    )
+                body = content
+            otherwise.appendChild(body)
+            # the declarations of namespaces of its math, e.g. of a prefix
+            for index in range(old.attributes.length if old.attributes else 0):
+                declared = old.attributes.item(index)
+                if isinstance(declared, minidom.Attr) and declared.name.startswith(
+                    "xmlns:"
+                ):
+                    root.setAttribute(declared.name, declared.value)
+            assignment.removeChild(old)
+        assignment.appendChild(root)
+    return dom.toxml()
+
+
+#: the lists of a model of SBML Level 3 in the order its schema gives them
+_MODEL_LISTS: Final = (
+    "notes",
+    "annotation",
+    "listOfFunctionDefinitions",
+    "listOfUnitDefinitions",
+    "listOfCompartments",
+    "listOfSpecies",
+    "listOfParameters",
+    "listOfInitialAssignments",
+    "listOfRules",
+    "listOfConstraints",
+    "listOfReactions",
+    "listOfEvents",
+)
+
+
+def _elements(parent: minidom.Element) -> list[minidom.Element]:
+    """Get the child elements of an element."""
+    return [node for node in parent.childNodes if isinstance(node, minidom.Element)]
+
+
+def _children(parent: minidom.Element, name: str) -> list[minidom.Element]:
+    """Get the child elements of a local name in the namespace of their parent."""
+    return [
+        node
+        for node in _elements(parent)
+        if node.localName == name and node.namespaceURI == parent.namespaceURI
+    ]
+
+
+def _child(parent: minidom.Element, name: str) -> minidom.Element | None:
+    """Get the first child element of a local name in the namespace of its parent."""
+    return next(iter(_children(parent, name)), None)
+
+
+def _list_of(
+    dom: minidom.Document,
+    model: minidom.Element,
+    name: str,
+    element: Callable[[str], minidom.Element],
+) -> minidom.Element:
+    """Get a list of a model, which is added at its place in the model if it has none."""
+    found = _child(model, name)
+    if found is not None:
+        return found
+    created = element(name)
+    before = _MODEL_LISTS[: _MODEL_LISTS.index(name)]
+    previous = [
+        node
+        for node in _elements(model)
+        if node.namespaceURI == model.namespaceURI and node.localName in before
+    ]
+    elements = _elements(model)
+    if previous:
+        after = elements.index(previous[-1]) + 1
+        following = elements[after] if after < len(elements) else None
+    else:
+        following = elements[0] if elements else None
+    model.insertBefore(created, following)
+    return created
+
+
+def _math_body(dom: minidom.Document, mathml: str) -> minidom.Element:
+    """Get the body of a `math` element of MathML as an element of a document."""
+    root = minidom.parseString(mathml).documentElement
+    if root is None:
+        raise ValueError(f"The MathML '{mathml}' has no element.")
+    body = dom.importNode(_elements(root)[0], True)
+    if not isinstance(body, minidom.Element):
+        raise TypeError(f"The body of the MathML '{mathml}' is no element.")
+    return body
+
+
+def _number(dom: minidom.Document, value: float) -> minidom.Element:
+    """Get a number of MathML which is the double of a value."""
+    if math.isnan(value):
+        text = "<notanumber/>"
+    elif math.isinf(value):
+        text = "<infinity/>" if value > 0 else "<apply><minus/><infinity/></apply>"
+    else:
+        text = f'<cn type="real"> {value!r} </cn>'
+    return _math_body(dom, f'<math xmlns="{MATHML_NS}">{text}</math>')
+
+
+def _model_value(model: minidom.Element, target: str) -> float:
+    """Get the value of a parameter or the size of a compartment as its text gives it.
+
+    Args:
+        model: the element of the model.
+        target: the id of the parameter or the compartment.
+
+    Returns:
+        The double of the text of its `value` or `size`, `NaN` for none, the
+        value of an entity whose value is not set.
+    """
+    for lists, kind, attribute in (
+        ("listOfParameters", "parameter", "value"),
+        ("listOfCompartments", "compartment", "size"),
+    ):
+        found = _child(model, lists)
+        for element in [] if found is None else _children(found, kind):
+            if element.getAttribute("id") == target:
+                text = element.getAttribute(attribute)
+                return float(text) if text else math.nan
+    raise ValueError(f"'{target}' is no parameter and no compartment of the model.")
 
 
 def _document(sbml: str) -> libsbml.SBMLDocument:
@@ -849,81 +1271,6 @@ def _document(sbml: str) -> libsbml.SBMLDocument:
     if doc.getModel() is None:
         raise ValueError("The SBML of the model has no model.")
     return doc
-
-
-def _with_derived(model: SBMLModel, panel: Panel, parameters: Mapping[str, str]) -> str:
-    """Get the SBML of the model of a panel, see the module.
-
-    Args:
-        model: the model of the variant.
-        panel: the panel.
-        parameters: the parameter of every knob its formulas read, see
-            `_knob_parameters`.
-
-    Returns:
-        The SBML of the variant for a panel without derived targets, else that
-        SBML with the parameters of the knobs and an initial assignment of
-        every derived target to its formula.
-
-    Raises:
-        ValueError: naming the panel and the target, for a derived target
-            which is no parameter or compartment of the model or which an
-            assignment or rate rule sets.
-    """
-    derived = panel.simulation.derived
-    if not derived:
-        return model.sbml
-    doc = _document(model.sbml)
-    sbml_model: libsbml.Model = doc.getModel()
-    defaults = {knob.id: knob.default for knob in panel.knobs}
-    for knob, name in parameters.items():
-        parameter: libsbml.Parameter = sbml_model.createParameter()
-        _checked(parameter.setId(name), name)
-        _checked(parameter.setValue(float(defaults[knob])), name)
-        _checked(parameter.setConstant(True), name)
-        if doc.getLevel() > 2:
-            _checked(parameter.setUnits("dimensionless"), name)
-    for target, formula in derived.items():
-        element = sbml_model.getElementBySId(target)
-        if not isinstance(element, (libsbml.Parameter, libsbml.Compartment)):
-            raise ValueError(
-                f"The derived target '{target}' of the panel '{panel.id}' is no "
-                f"parameter and no compartment of the model, so no bundle carries it."
-            )
-        rule = sbml_model.getRuleByVariable(target)
-        if rule is not None:
-            raise ValueError(
-                f"The derived target '{target}' of the panel '{panel.id}' is set by "
-                f"a rule of the model, so its initial assignment is not its value."
-            )
-        math = libsbml.readMathMLFromString(formula_mathml(formula, parameters))
-        if math is None:
-            raise ValueError(
-                f"The formula '{formula}' of the derived target '{target}' of the "
-                f"panel '{panel.id}' is no MathML libsbml reads."
-            )
-        assignment = sbml_model.getInitialAssignmentBySymbol(target)
-        if assignment is None:
-            assignment = sbml_model.createInitialAssignment()
-            _checked(assignment.setSymbol(target), target)
-        _checked(assignment.setMath(math), target)
-    return libsbml.writeSBMLToString(doc)
-
-
-def _checked(code: int, what: str) -> None:
-    """Check the return code of a setter of libsbml.
-
-    Args:
-        code: the return code.
-        what: the element the setter sets, which a problem names.
-
-    Raises:
-        ValueError: for a code which is no success.
-    """
-    if code != libsbml.LIBSBML_OPERATION_SUCCESS:
-        raise ValueError(
-            f"libsbml does not set '{what}': {libsbml.OperationReturnValue_toString(code)}"
-        )
 
 
 def _tolerances(model: SBMLModel) -> dict[str, float]:

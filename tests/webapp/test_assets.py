@@ -23,7 +23,10 @@ def _bundle_panels(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     start = text.index('id="sbmlsim-bundle">') + len('id="sbmlsim-bundle">')
     bundle = json.loads(text[start : text.index("</script>", start)])
-    return list(bundle["answers"][""]["panels"])
+    # the answers of the empty key, which a page embeds under the default
+    # variant alone
+    answers = bundle["answers"]
+    return list(answers.get("", next(iter(answers.values())))["panels"])
 
 
 def test_the_default_panel_shows_the_species_of_a_model() -> None:
@@ -40,7 +43,7 @@ def test_the_default_panel_shows_the_species_of_a_model() -> None:
 
 def test_a_model_without_panels_gets_an_app_of_its_species(tmp_path: Path) -> None:
     project = app_project(REPRESSILATOR_SBML)
-    assert list(project.panels) == [DEFAULT_PANEL]
+    assert list(project.load_panels()) == [DEFAULT_PANEL]
     assert list(build_app(project).sbml) == ["model"]
 
 
@@ -188,8 +191,8 @@ def test_a_framework_gives_the_default_panels_of_its_models(tmp_path: Path) -> N
     shutil.copy(REPRESSILATOR_SBML, sbml)
     project = Framework(name="model", root=tmp_path, variants={"model": sbml})
     shown = _with_default_panels(project, project)
-    assert list(shown.panels) == ["framework"]
-    assert shown.panels["framework"].title == "model"
+    assert list(shown.load_panels()) == ["framework"]
+    assert shown.load_panels()["framework"].title == "model"
 
 
 def test_a_framework_gives_the_default_app_of_its_models(tmp_path: Path) -> None:
@@ -212,9 +215,10 @@ def test_a_framework_gives_the_default_app_of_its_models(tmp_path: Path) -> None
     shutil.copy(REPRESSILATOR_SBML, sbml)
     project = Framework(name="model", root=tmp_path, variants={"model": sbml})
     shown = _with_default_panels(project, project)
-    assert shown.app is not None
-    assert shown.app.pages[0].size == "small"
-    assert list(shown.panels) == ["readout"]
+    app = shown.load_app()
+    assert app is not None
+    assert app.pages[0].size == "small"
+    assert list(shown.load_panels()) == ["readout"]
 
 
 def test_a_framework_gives_the_panels_of_a_variant(tmp_path: Path) -> None:
@@ -248,6 +252,6 @@ def test_a_framework_gives_the_panels_of_a_variant(tmp_path: Path) -> None:
         name="model", root=tmp_path, variants={"male": male, "female": female}
     )
     shown = _with_default_panels(project, project)
-    assert shown.panels["readout"].title == "male"
-    assert shown.variant_panels["female"]["readout"].title == "female"
+    assert shown.load_panels()["readout"].title == "male"
+    assert shown.load_variant_panels()["female"]["readout"].title == "female"
     assert shown.panels_of("female")["readout"].title == "female"

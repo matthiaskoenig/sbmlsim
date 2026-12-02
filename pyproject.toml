@@ -143,7 +143,14 @@ dependencies = [
 	# and the offset of a knob in the panel endpoint (sbmlsim-core#242)
 	# 0.55.0 the drawings of the renderer: `currentColor`, a figure without
 	# paper cropped to its panels and the groups of elements
-	"sbmlsim-core>=0.58.0",
+	# 0.59.0 the panel endpoint of `panelbundle/3` and `livefigure/2` (a
+	# steady state, a time shift and the curves of the points of a scan) and
+	# `fitproblem/1` without `variable_step_size` (sbmlsim-core#264), 0.60.0
+	# the error bars of a curve below its markers (sbmlsim-core#268), 0.61.0
+	# titles and legends wrapped into their width (sbmlsim-core#272), 0.62.0
+	# the secant of the root finding kept in its bracket at subnormal root
+	# functions, which stalled a grid with a change (sbmlsim-core#277)
+	"sbmlsim-core>=0.62.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

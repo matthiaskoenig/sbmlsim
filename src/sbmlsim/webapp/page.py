@@ -1,7 +1,7 @@
 """The web app of a model as one HTML file.
 
 `write_app` writes `<name>_app.html` of a project: the panels and the app of
-the model (`sbmlsim.panel`) as the bundle `panelbundle/2` of the service
+the model (`sbmlsim.panel`) as the bundle `panelbundle/3` of the service
 (`sbmlsim.serve.export.build_bundle`, without the time of its export, so the
 same model gives the same file), every model of the bundle compiled by
 sbmlsim-core (`sbmlsim.webapp.compile`), the runtime of the engine
@@ -89,7 +89,11 @@ def web_components() -> dict[str, Any]:
 
 
 def compile_bundle(bundle: Bundle) -> dict[str, CompiledModel]:
-    """Compile every model of a bundle with sbmlsim-core, by its key."""
+    """Compile every model of a bundle with sbmlsim-core, by its directory.
+
+    The directory of a distinct SBML of the bundle (`Bundle.sbml`), which the
+    model keys of its variants name as their `compiled`.
+    """
     return {key: compile_sbml(sbml) for key, sbml in sorted(bundle.sbml.items())}
 
 
@@ -110,6 +114,34 @@ def build_app(project: Project, model_id: str | None = None) -> Bundle:
     model_id = model_id or project.name
     registry = ModelRegistry.of_projects({model_id: project})
     return build_bundle(registry, model_id, stamped=False)
+
+
+def _embedded(content: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Get the content of a bundle as a page embeds it, its answers once.
+
+    The answers of a request without a variant are the ones of the default
+    variant, which the bundle carries under both keys, so that its reader
+    resolves no variant (`sbmlsim.serve.export`). The page embeds them once,
+    under the variant, and sets the empty key to them before it hands the
+    bundle to the endpoint, which reads the bundle it always read.
+
+    Args:
+        content: the content of the bundle.
+
+    Returns:
+        The content without the answers of the empty key, and the variant whose
+        answers they are; the content as it is and `None` where no variant has
+        the answers of the empty key.
+    """
+    answers = content["answers"]
+    alias = next(
+        (key for key, one in answers.items() if key != "" and one == answers[""]),
+        None,
+    )
+    if alias is None:
+        return dict(content), None
+    once = {key: one for key, one in answers.items() if key != ""}
+    return {**content, "answers": once}, alias
 
 
 def _script(text: str) -> str:
@@ -145,7 +177,8 @@ def render_app(
 
     Args:
         bundle: the bundle, see `build_app`.
-        compiled: every model of the bundle compiled, by its key.
+        compiled: every model of the bundle compiled, by its directory, see
+            `compile_bundle`.
         title: the title of the page.
 
     Returns:
@@ -169,6 +202,7 @@ def render_app(
     runtime = sbmlsim_core.runtime_wasm()
     components = web_components()
     answers = bundle.content["answers"][""]
+    content, alias = _embedded(bundle.content)
     # the renderer of the figures of sbmlsim-core, which only an app of map panels or live
     # figures draws with: an app of panels alone is the page it was, without its bytes
     figured = any(
@@ -190,7 +224,8 @@ def render_app(
             },
             web_script=_script(components["script"]),
             core_script=_script(web.script()),
-            bundle=_json(bundle.content),
+            bundle=_json(content),
+            alias=alias,
             files=_json(files),
             engine=_base64(runtime["engine"]),
             mathlib=_base64(runtime["mathlib"]),
@@ -218,7 +253,8 @@ def write_app(project: Project, directory: Path, model_id: str | None = None) ->
         WebAppError: for a model sbmlsim-core cannot compile.
     """
     bundle = build_app(project, model_id)
-    title = project.app.title if project.app is not None else None
+    app = project.load_app()
+    title = app.title if app is not None else None
     page = render_app(
         bundle, compile_bundle(bundle), title=title or project.title or project.name
     )

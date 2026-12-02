@@ -1,0 +1,31 @@
+{
+ "reference": "lobule=examples.panels.lobule:PROJECT",
+ "requests": [
+  {
+   "route": "panels/zones/simulate",
+   "body": {
+    "values": {
+     "o2_in": 0.2
+    },
+    "grid": {
+     "flow": [
+      0.5,
+      1.0,
+      2.0
+     ]
+    }
+   }
+  },
+  {
+   "route": "maps/lobule/simulate",
+   "body": {
+    "grid": {
+     "flow": [
+      0.5,
+      2.0
+     ]
+    }
+   }
+  }
+ ]
+}

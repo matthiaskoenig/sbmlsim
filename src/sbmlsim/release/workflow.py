@@ -187,7 +187,7 @@ def _check_app_citation(project: Project, settings: ReleaseSettings) -> None:
     Raises:
         ReleaseError: if the app cites something else; the message names both.
     """
-    app = project.app
+    app = project.load_app()
     if app is None or not app.citation:
         return
     expected = settings.citation(markdown=False)

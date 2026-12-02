@@ -99,7 +99,7 @@ def project(sbml: Path, panel: Panel) -> Project:
     """The project of the panel, on the model which carries the distribution."""
     return PROJECT.replace(
         variants={"default": sbml},
-        panels={**dict(PROJECT.panels), panel.id: panel},
+        panels={**dict(PROJECT.load_panels()), panel.id: panel},
     )
 
 
@@ -126,6 +126,38 @@ def test_the_model_of_the_tests_carries_the_distribution_of_its_fit(
     value = 0.351832524244915
     assert np.all((draws > value / 2) & (draws < value * 2))
     assert float(np.median(draws)) == pytest.approx(value, rel=0.1)
+
+
+def test_the_domains_of_a_model_are_no_uncertainties_of_its_fit(
+    sbml: Path, tmp_path: Path
+) -> None:
+    """A domain is a distrib uncertainty named `domain`, no draw and no name.
+
+    The factory of a model writes the domains of `sbmlsim.domains` next to the
+    uncertainties of the adopted fits, many more of them, e.g. on the fitted
+    parameter itself: the name of the fit and the distributions are the ones
+    of the uncertainties of the fit alone.
+    """
+    from sbmlsim.domains import Domain, domains
+    from tests.simulator.models import with_domains
+
+    document: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(sbml))
+    model: libsbml.Model = document.getModel()
+    constants = [p.getId() for p in model.getListOfParameters() if p.getConstant()]
+    # the fitted parameter has a domain next to its distribution
+    ids = list(dict.fromkeys([PARAMETER, *constants[:20]]))
+    text = with_domains(
+        sbml.read_text(encoding="utf-8"),
+        {sid: Domain(0.0, math.inf) for sid in ids},
+    )
+    domained = tmp_path / "with_domains.xml"
+    domained.write_text(text, encoding="utf-8")
+    assert len(domains(text)) == len(ids)
+    assert uncertainty_name(domained) == FIT
+    assert parameter_distributions(domained) == parameter_distributions(sbml)
+    read = ModelDistributions.read(domained)
+    assert read.name == FIT
+    assert dict(read.distributions) == parameter_distributions(sbml)
 
 
 def test_one_read_of_the_distributions_gives_what_the_functions_give(
@@ -342,7 +374,7 @@ def test_a_bundle_reads_the_distributions_of_a_model_once(
     from sbmlsim.serve import export
 
     twin = panel.model_copy(update={"id": f"{panel.id}_twin"})
-    shared = project.replace(panels={**dict(project.panels), twin.id: twin})
+    shared = project.replace(panels={**dict(project.load_panels()), twin.id: twin})
     registry = ModelRegistry(
         {"hctz": ModelEntry(id="hctz", project=shared, title="Hydrochlorothiazide")}
     )

@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import libsbml
 
@@ -138,14 +138,15 @@ def _with_default_panels(project: Project, rooted: Project) -> Project:
         project: the project, whose `Project.default_app` gives them.
         rooted: the project of the models the factory wrote, see `_rooted`.
     """
-    if not rooted.variants or rooted.app is not None or rooted.panels_of(None):
+    if not rooted.variants or rooted.load_app() is not None or rooted.panels_of(None):
         return rooted
     panels, app = project.default_app(rooted.variant_path(None))
     variant_panels = project.default_variant_panels(panels, rooted.variants)
     return rooted.replace(panels=panels, app=app, variant_panels=variant_panels)
 
 
-#: the fields of a project which its app reads: the panels and the app, the
+#: the fields of a project which its app reads: the panels, the map panels,
+#: the live figures and the app, the
 #: simulator of the runs, the data under the panels and the experiments of its
 #: live figures with their package, paths and figure settings
 _APP_FIELDS: Final = (
@@ -155,6 +156,8 @@ _APP_FIELDS: Final = (
     "package",
     "panels",
     "variant_panels",
+    "maps",
+    "live_figures",
     "app",
     "simulator",
     "data_path",
@@ -164,39 +167,95 @@ _APP_FIELDS: Final = (
 )
 
 
+def _rebuilt(path: Path, factory_dir: Path, directory: Path) -> Path:
+    """Get the file of the package an app of a rebuild reads.
+
+    A rebuild writes the directory of the factory only, so a file which lies
+    in the directory of the factory is the one the factory wrote into the
+    rebuild, and any other file is the one of the package. The rule of the
+    variants and of the information figure of a rebuild (`_rooted`).
+
+    Args:
+        path: the file in the package.
+        factory_dir: the directory of the factory in the package, resolved.
+        directory: the directory the factory wrote into, resolved.
+
+    Returns:
+        The file in the rebuild, else the path as it is.
+    """
+    resolved = path.resolve()
+    if resolved.is_relative_to(factory_dir):
+        return directory / resolved.relative_to(factory_dir)
+    return path
+
+
 def _rooted(project: Project, directory: Path) -> Project:
     """Get the project of the models the factory wrote into a directory.
 
-    A build in place (`directory` is the directory of the factory) is the
-    project as it is. A rebuild writes the layout of the package into another
+    A build in place (`directory` is the directory of the factory) is a copy
+    of the project, which loads its declarations again (`Project.replace`),
+    so a reference to a callable reads the files the factory just wrote; the
+    copy resolves its other references again as well (the experiments, the
+    fits), which costs little, since their modules stay imported. A rebuild writes the layout of the package into another
     root (`Project.create_models`), so the app is written of a project of the
     rebuild: a `Project` of the fields the app reads (`_APP_FIELDS`, the data
-    under the panels stays in the package), its root the ancestor of
-    `directory` at the depth of the directory of the factory in the package
-    and a variant in the directory of the factory the file the factory wrote
-    into `directory`. A subclass of `Project` (e.g. the model of pkpdsim) may
-    bind more of its paths to its root, which a rebuild does not move, so the
-    project of the rebuild is a plain `Project`.
+    under the panels stays in the package) whose variants and information
+    figure are the files of `_rebuilt`, a file in the directory of the factory
+    the one the factory wrote into `directory` and any other the one of the
+    package. The information figure is a path relative to the root of the
+    project, so the root is the ancestor of `directory` at the depth of the
+    directory of the factory in the package, the root of the rebuild, for an
+    information figure the factory writes (or none), and the root of the
+    package for one it does not write, e.g. a drawing the package tracks; the
+    app reads the root for nothing else. The declarations of the app and the
+    panels are loaded for the project of the rebuild root in either case, so a
+    reference to a callable (`Project.load_app`) reads the files the factory
+    wrote into the rebuild. A subclass of `Project` (e.g. the
+    model of pkpdsim) may bind more of its paths to its root, which a rebuild
+    does not move, so the project of the rebuild is a plain `Project`.
     """
     if project.factory_dir is None:
-        return project
+        return project.replace()
     factory_dir = project.factory_dir.resolve()
     directory = directory.resolve()
     if directory == factory_dir:
-        return project
+        # the declarations are loaded again, of the files the factory just
+        # wrote, and not the ones the project loaded before it ran
+        return project.replace()
+    variants = {
+        name: _rebuilt(path, factory_dir, directory)
+        for name, path in project.variants.items()
+    }
+    fields = {field: getattr(project, field) for field in _APP_FIELDS}
     root = directory
     for _ in factory_dir.relative_to(project.root.resolve()).parts:
         root = root.parent
-    variants = {}
-    for name, path in project.variants.items():
-        resolved = path.resolve()
-        variants[name] = (
-            directory / resolved.relative_to(factory_dir)
-            if resolved.is_relative_to(factory_dir)
-            else path
+    rebuild = Project(**fields, root=root, factory_dir=directory, variants=variants)
+    app = rebuild.load_app()
+    figure = None if app is None else app.information_figure
+    if (
+        figure is not None
+        and _rebuilt(project.root / figure, factory_dir, directory)
+        == project.root / figure
+    ):
+        # a figure of the package: the root of the package, whose directory
+        # of the factory the app does not read, with the declarations loaded
+        # for the rebuild, so a reference to a callable read the files of the
+        # rebuild
+        declared: dict[str, Any] = {
+            "app": app,
+            "panels": rebuild.load_panels(),
+            "variant_panels": rebuild.load_variant_panels(),
+            "maps": rebuild.load_maps(),
+            "live_figures": rebuild.load_live_figures(),
+        }
+        return Project(
+            **{**fields, **declared},
+            root=project.root,
+            factory_dir=project.factory_dir,
+            variants=variants,
         )
-    fields = {field: getattr(project, field) for field in _APP_FIELDS}
-    return Project(**fields, root=root, factory_dir=directory, variants=variants)
+    return rebuild
 
 
 def write_wasm(project: Project, directory: Path) -> list[Path]:

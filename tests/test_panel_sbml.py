@@ -15,10 +15,12 @@ from sbmlsim.panel import (
     PanelCurve,
     PanelData,
     PanelSimulation,
+    PanelSteadyState,
     PanelUncertainty,
 )
 from sbmlsim.panel_sbml import (
     AT_ELEMENT,
+    OLD_PANEL_NS,
     PANEL_NS,
     PanelProblem,
     panels_from_sbml,
@@ -889,3 +891,128 @@ def test_the_annotation_holds_formulas_states_and_conversions(tmp_path: Path) ->
     assert 'formula="(1 - fraction)*[O2_z1] + fraction*O2_in"' in text
     assert '<at knob="medium" value="1.0"/>' in text
     assert '<conversion factor="-50.0" offset="100.0" unit="mmol/l"/>' in text
+
+
+def test_a_steady_state_and_a_shift_round_trip_through_the_annotation(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    simulation = minimal.simulation.model_copy(
+        update={
+            "steady_state": PanelSteadyState(
+                absolute_tolerance=1e-9, relative_tolerance=1e-5, max_time=1e6
+            ),
+            "time_shift": 24.0,
+        }
+    )
+    shifted = minimal.model_copy(update={"simulation": simulation})
+    xml = panels_to_annotation([shifted])
+    assert "<steadyState " in xml
+    assert 'timeShift="24.0"' in xml
+    write_panels(SBML_IN, tmp_path / "m.xml", [shifted])
+    panels, problems = panels_from_sbml(tmp_path / "m.xml")
+    assert problems == ()
+    assert panels == {shifted.id: shifted}
+    assert "timeShift" not in panels_to_annotation([minimal])
+    assert "steadyState" not in panels_to_annotation([minimal])
+
+
+def test_a_steady_state_of_defaults_writes_no_attributes(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    simulation = minimal.simulation.model_copy(
+        update={"steady_state": PanelSteadyState()}
+    )
+    declared = minimal.model_copy(update={"simulation": simulation})
+    assert "<steadyState/>" in panels_to_annotation([declared])
+    write_panels(SBML_IN, tmp_path / "m.xml", [declared])
+    panels, problems = panels_from_sbml(tmp_path / "m.xml")
+    assert problems == ()
+    assert panels[declared.id].simulation.steady_state == PanelSteadyState()
+
+
+def test_a_steady_state_which_is_no_number_is_a_problem(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    simulation = minimal.simulation.model_copy(
+        update={"steady_state": PanelSteadyState(max_time=5.0)}
+    )
+    declared = minimal.model_copy(update={"simulation": simulation})
+    write_panels(SBML_IN, tmp_path / "m.xml", [declared])
+    text = (tmp_path / "m.xml").read_text(encoding="utf-8")
+    assert 'maxTime="5.0"' in text
+    (tmp_path / "bad.xml").write_text(
+        text.replace('maxTime="5.0"', 'maxTime="x"'), encoding="utf-8"
+    )
+    panels, problems = panels_from_sbml(tmp_path / "bad.xml")
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == [declared.id]
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [
+        # a typo of `timeShift` is no shift of 0
+        (("<simulation ", '<simulation timeshift="-1440" '), "'timeshift'"),
+        (('<knob id="crcl" ', '<knob id="crcl" colour="red" '), "'colour'"),
+        (("</simulation>", '<steadystate maxTime="1"/></simulation>'), "'steadystate'"),
+        (("</panel>", "<legend/></panel>"), "'legend'"),
+    ],
+)
+def test_an_element_or_attribute_the_annotation_has_not_is_a_problem(
+    tmp_path: Path, change: tuple[str, str], named: str
+) -> None:
+    """The reader is strict: a field it does not know is never left at its default."""
+    out = tmp_path / "m.xml"
+    write_panels(SBML_IN, out, [DOCUMENTED])
+    written = out.read_text(encoding="utf-8")
+    assert change[0] in written
+    panels, problems = panels_from_sbml(written.replace(change[0], change[1], 1))
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == [DOCUMENTED.id]
+    assert named in problems[0].reason
+    assert PANEL_NS in problems[0].reason
+
+
+def test_an_element_of_the_panels_which_is_no_part_is_a_problem(tmp_path: Path) -> None:
+    out = tmp_path / "m.xml"
+    write_panels(SBML_IN, out, [DOCUMENTED])
+    written = out.read_text(encoding="utf-8")
+    panels, problems = panels_from_sbml(
+        written.replace("</panels>", '<chart id="x"/></panels>')
+    )
+    assert set(panels) == {DOCUMENTED.id}
+    assert [problem.panel_id for problem in problems] == ["x"]
+    assert "'chart'" in problems[0].reason
+
+
+def test_an_element_of_another_namespace_inside_a_panel_is_left_alone(
+    tmp_path: Path,
+) -> None:
+    out = tmp_path / "m.xml"
+    write_panels(SBML_IN, out, [DOCUMENTED])
+    written = out.read_text(encoding="utf-8")
+    panels, problems = panels_from_sbml(
+        written.replace("</panel>", '<note xmlns="https://example.org/x"/></panel>', 1)
+    )
+    assert problems == ()
+    assert panels == {DOCUMENTED.id: DOCUMENTED}
+
+
+def test_an_annotation_of_panel_1_is_refused_and_says_to_run_the_factory(
+    tmp_path: Path,
+) -> None:
+    """`panel/1` had no steady state and no shift: it is never read as `panel/2`."""
+    old = BROKEN_SBML.read_text(encoding="utf-8").replace(PANEL_NS, OLD_PANEL_NS[0])
+    panels, problems = panels_from_sbml(old)
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == ["ok", "broken"]
+    assert all("run the factory of the model again" in p.reason for p in problems)
+    assert all(OLD_PANEL_NS[0] in p.reason for p in problems)
+    # writing the annotation again replaces the one of the earlier sbmlsim
+    source = tmp_path / "old.xml"
+    source.write_text(old, encoding="utf-8")
+    out = tmp_path / "m.xml"
+    write_panels(source, out, [DOCUMENTED])
+    text = out.read_text(encoding="utf-8")
+    assert OLD_PANEL_NS[0] not in text
+    assert panels_from_sbml(out) == ({DOCUMENTED.id: DOCUMENTED}, ())

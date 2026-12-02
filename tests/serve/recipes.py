@@ -1,9 +1,28 @@
-"""The formulas of the bindings of a live figure of a bundle, evaluated as a page does."""
+"""The recipes of a bundle, run and evaluated as a page runs them.
+
+A page compiles the models of a bundle (`sbmlsim.serve.export`) from the
+bundle alone (`bundle_model`: the exported SBML with the settings and the
+tolerances of the bundle) and runs the recipe of a run with one request of the
+contract `simulation/1` of the engine core per point (`engine_run`): the pre-initialization of the run and of the knobs, the
+changes of the run and the forms of the state of the knobs, the steady state
+of the run, the output of the run; it delivers the x of an exact output as the
+`x` of the run and the x of the steps of the integrator as
+`(t + x_shift) * x_factor`. The formulas of the bindings of a live figure are
+evaluated on the curves of the runs (`binding_values`), a binding of points
+on the row of its time of the run of every point (`point_values`).
+"""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from sbmlsim.engine import import_core
+from sbmlsim.model.model_sbml import SBMLModel
+from sbmlsim.model.tolerances import AbsoluteTolerance
+from sbmlsim.simulator import Simulator
 
 #: the functions of a tree, as numpy computes them
 _FUNCTIONS = {
@@ -48,3 +67,245 @@ def binding_values(
     values = np.broadcast_to(tree_values(recipe["tree"], columns, knobs), (rows,))
     values = np.asarray(values, dtype=float)
     return values if recipe["factor"] == 1.0 else values * recipe["factor"]
+
+
+@dataclass(frozen=True)
+class RecipeRun:
+    """The run of a recipe at a state of its knobs.
+
+    Attributes:
+        times: the time of every row in the time unit of the model, with the
+            shift of the run.
+        x: the delivered x of every row, in the unit of the x of the run.
+        curves: every curve of the run, its selection times its factor, then
+            its conversion.
+    """
+
+    times: np.ndarray
+    x: np.ndarray
+    curves: dict[str, np.ndarray]
+
+
+def constant_value(value: Any, state: Mapping[str, float]) -> float:
+    """Compute a constant of a form at the numbers of the knobs, as a page does."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    operator, *operands = value
+    if operator == "knob":
+        return float(state[operands[0]])
+    if operator == "neg":
+        return -constant_value(operands[0], state)
+    a, b = (constant_value(one, state) for one in operands)
+    return {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator]
+
+
+def bundle_model(
+    directory: Path, bundle: Mapping[str, Any], run: Mapping[str, Any]
+) -> SBMLModel:
+    """Load the model of a run of a bundle as a page compiles it: from the bundle alone.
+
+    The exported SBML of the model of the run is loaded in the engine core with
+    the settings of the integrator of the model of the bundle and the absolute
+    tolerance of every state it carries, whose tolerances are checked against
+    them, so the request of a point carries the settings of the bundle.
+
+    Args:
+        directory: the directory of the bundle.
+        bundle: the content of its `bundle.json`.
+        run: the recipe of the run.
+
+    Returns:
+        The loaded model.
+    """
+    model_of = bundle["models"][run["model"]]
+    settings = model_of["settings"]
+    scalar = settings["absolute_tolerance"]["scalar"]
+    simulator = Simulator(
+        n_workers=1,
+        relative_tolerance=settings["relative_tolerance"],
+        absolute_tolerance=AbsoluteTolerance(
+            amount=scalar,
+            concentration=scalar,
+            other=scalar,
+            ids=model_of["absolute_tolerances"],
+        ),
+        maximum_num_steps=settings["maximum_num_steps"],
+        maximum_time_step=settings["maximum_time_step"],
+        initial_time_step=settings["initial_time_step"],
+        stiff=settings["stiff"],
+    )
+    model = simulator.load(directory / model_of["sbml"])
+    assert isinstance(model, SBMLModel)
+    frame = model.tolerances()
+    tolerances = dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
+    assert tolerances == model_of["absolute_tolerances"]
+    return model
+
+
+def engine_run(
+    model: SBMLModel, run: Mapping[str, Any], state: Mapping[str, float]
+) -> RecipeRun | None:
+    """Run a recipe at a state of its knobs with one request of the engine core.
+
+    The request is the one a page sends: the pre-initialization of the run and
+    of the knobs, the changes of the run and the forms of the state, the
+    steady state of the run (`{preinit: [], ...steady_state}`, `null` for
+    none) and the output of the run; the rows of a time of a change of another
+    state are the one row of that time twice, and a curve is its selection
+    times its factor, then its conversion. The time of a row is the time of
+    the engine plus the `x_shift` of the run, and its x that time times the
+    `x_factor` of the run for the steps of the integrator, else the `x` of
+    the run.
+
+    Args:
+        model: the loaded model of the run, see `bundle_model`.
+        run: the recipe of the run.
+        state: the number of every knob.
+
+    Returns:
+        The run, `None` for a request whose integration fails, e.g. a
+        condition without a steady state, which a page answers as a failed
+        point.
+    """
+    preinit = dict(run["preinit"])
+    for knob_id, spec in run["knobs"].items():
+        if spec["target"] is not None:
+            value = state[knob_id] * spec["factor"]
+            preinit[spec["target"]] = (
+                value if not spec["offset"] else value + spec["offset"]
+            )
+        if spec["parameter"] is not None:
+            preinit[spec["parameter"]] = state[knob_id]
+    timed: dict[float, dict[str, Any]] = {}
+
+    def at(time: float) -> dict[str, Any]:
+        return timed.setdefault(time, {"time": time, "values": [], "forms": []})
+
+    for time, target, value in run["changes"]:
+        at(time)["values"].append([target, value])
+    every = {time for time, _, _ in run["changes"]}
+    active: set[float] = set(every)
+    for form in run.get("forms", []):
+        every.add(form["time"])
+        if all(state[k] == v for k, v in form["at"].items()):
+            active.add(form["time"])
+            at(form["time"])["forms"].append(
+                {
+                    "target": form["target"],
+                    "constant": constant_value(form["constant"], state),
+                    "terms": [[s, constant_value(f, state)] for s, f in form["terms"]],
+                }
+            )
+    start = run["start"]
+    if run["output"] == "steps":
+        output: Any = "integrator_steps"
+        times = None
+    elif run["output"] == "times":
+        times = list(run["times"])
+        output = {"times": times}
+    else:
+        grid = np.linspace(start, run["end"], run["points"] + 1).tolist()
+        times = sorted({*grid, *(t for t in every if t > start)})
+        output = {"times": times}
+    steady = run["steady_state"]
+    selections = ["time", *sorted({c["selection"] for c in run["curves"].values()})]
+    request = {
+        "contract": "simulation/1",
+        "start": start,
+        "end": run["end"],
+        "output": output,
+        "preinit": sorted(preinit.items()),
+        "changes": [timed[t] for t in sorted(timed)],
+        "steady_state": None if steady is None else {"preinit": [], **steady},
+        "selections": selections,
+        "settings": model.request_settings(),
+    }
+    try:
+        out = model.instance().simulate(request)
+    except import_core().IntegrationError:
+        # the failure of a point, as a page answers it
+        return None
+    values = np.asarray(out.values, dtype=float)
+    columns = list(out.columns)
+    rows = list(range(values.shape[0]))
+    if times is not None:
+        doubled = {t for t in every if t > start and t in times}
+        rows, r = [], 0
+        for time in times:
+            if time in doubled and time not in active:
+                rows += [r, r]
+                r += 1
+            elif time in doubled:
+                rows += [r, r + 1]
+                r += 2
+            else:
+                rows.append(r)
+                r += 1
+        assert r == values.shape[0]
+    shift = run["x_shift"]
+    engine_times = values[rows, columns.index("time")]
+    shifted = engine_times + shift if shift != 0.0 else engine_times
+    if run["x"] is None:
+        factor = run["x_factor"]
+        x = shifted * factor if factor != 1.0 else shifted
+    else:
+        x = np.asarray(run["x"], dtype=float)
+    curves = {}
+    for curve_id, spec in run["curves"].items():
+        column = values[rows, columns.index(spec["selection"])] * spec["factor"]
+        conversion = spec.get("conversion")
+        if conversion is not None:
+            column = column * conversion["factor"]
+            if conversion["offset"] != 0.0:
+                column = column + conversion["offset"]
+        curves[curve_id] = column
+    return RecipeRun(times=shifted, x=x, curves=curves)
+
+
+def engine_curves(
+    model: SBMLModel, run: Mapping[str, Any], state: Mapping[str, float]
+) -> dict[str, np.ndarray]:
+    """Get the curves of a recipe at a state of its knobs, see `engine_run`."""
+    result = engine_run(model, run, state)
+    assert result is not None
+    return result.curves
+
+
+def point_values(
+    binding: Mapping[str, Any],
+    runs: Mapping[str, RecipeRun | None],
+    recipes: Mapping[str, Any],
+    state: Mapping[str, float],
+) -> tuple[list[float | None], list[float | None]]:
+    """Evaluate a binding of points on the row of its time of the run of every point.
+
+    The row of a point is the last row of its run whose time, in the time unit
+    of the model with the shift of the run, is the `at` of the binding; the x
+    and the y of the point are the formulas of the binding evaluated on that
+    row alone, `None` for a point whose run failed or has no such row and for
+    a value which is not finite.
+
+    Args:
+        binding: the binding of the declaration of the live figure.
+        runs: the run of every point by its key, `None` for a failed one.
+        recipes: the formulas of the binding of the bundle, `x` and `y`.
+        state: the number of every knob.
+
+    Returns:
+        The x and the y of every point, in the order of the points.
+    """
+    xs: list[float | None] = []
+    ys: list[float | None] = []
+    for key in binding["points"]:
+        run = runs[key]
+        rows = [] if run is None else np.flatnonzero(run.times == binding["at"])
+        if run is None or not len(rows):
+            xs.append(None)
+            ys.append(None)
+            continue
+        row = int(rows[-1])
+        columns = {name: values[row : row + 1] for name, values in run.curves.items()}
+        for out, name in ((xs, "x"), (ys, "y")):
+            value = float(binding_values(recipes[name], columns, state, 1)[0])
+            out.append(value if np.isfinite(value) else None)
+    return xs, ys

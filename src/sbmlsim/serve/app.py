@@ -7,7 +7,7 @@ the contract `panel/1`), the app of a model, the pages of these panels
 their curves (`sbmlsim.serve.data`, the contract `paneldata/1`) and runs their
 simulations on one `PanelRunner` with warm models. It serves the map panels
 (`sbmlsim.panel.map_payload`, `mappanel/1`, `GET/POST .../maps/{map}`) and
-the live figures (`sbmlsim.panel.live_payload`, `livefigure/1`,
+the live figures (`sbmlsim.panel.live_payload`, `livefigure/2`,
 `GET/POST .../figures/{figure}`) of a model alike: a map runs as the panel of
 its targets and a simulation of a live figure as the panel of its bound
 curves, each one state of its knobs, through the run of a panel, its checks
@@ -37,7 +37,8 @@ saturated.
 
 Every answer of a simulation is kept in the `ResponseCache` of the application
 (`sbmlsim.serve.cache`) under its `spec_hash`, which identifies what was
-simulated: the same request is answered with the stored body instead of being
+simulated, the versions of sbmlsim and sbmlsim-core which simulate it among it
+(`VERSIONS`): the same request is answered with the stored body instead of being
 simulated again, so a presentation of many viewers costs one simulation, and
 `GET /api/sim/{spec_hash}` serves that body by its hash alone, as immutable
 (`CACHE_CONTROL`). A hash which is not stored, whatever its shape, is a 404 of
@@ -62,6 +63,7 @@ javascript component of the panels from the origin of the API, and
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import math
 import re
@@ -92,6 +94,7 @@ from sbmlsim.live import BindingFormula
 from sbmlsim.panel import (
     CONTRACT,
     LIVE_CONTRACT,
+    LiveBinding,
     LiveFigure,
     Panel,
     live_payload,
@@ -201,6 +204,16 @@ BUSY: Final = "The service runs as many experiments as it can at once."
 #: was given no store of its own, which it removes when it shuts down, see
 #: `create_app` and `_temporary_root`
 JOBS_PREFIX: Final = "sbmlsim-jobs-"
+
+#: the versions of the packages whose code decides the numbers of an answer,
+#: sbmlsim and the engine of sbmlsim-core, which every `spec_hash` carries:
+#: `GET /api/sim/{spec_hash}` serves a body as immutable, so a body of another
+#: version, e.g. of a fix of the engine, must have another hash and is never
+#: served from a cache of a browser under the hash of the one before it
+VERSIONS: Final = {
+    "sbmlsim": sbmlsim.__version__,
+    "sbmlsim-core": importlib.metadata.version("sbmlsim-core"),
+}
 
 #: the shape of a hash of the API, the sha256 of
 #: `sbmlsim.hashing.canonical_json_sha256`, checked before anything is looked
@@ -420,7 +433,7 @@ def create_app(
                 app, which is a model whose panels are served on their own.
         """
         entry = registry.entry(model)
-        declared = entry.project.app
+        declared = entry.project.load_app()
         if declared is None:
             raise HTTPException(status_code=404, detail=NO_APP)
         check_app_variant(entry, variant)
@@ -429,6 +442,8 @@ def create_app(
             entry.shared(variant),
             entry.pages(variant),
             entry.variant_name(variant) or "",
+            entry.information_figure(),
+            entry.columns(variant),
         )
 
     @app.get("/api/models/{model}/panels")
@@ -673,8 +688,11 @@ def create_app(
             )
             raise HTTPException(status_code=500, detail=FAILED) from None
         # after the try, so a run which failed stores nothing and the next
-        # request of it is run again
-        cache.put(spec_hash, body)
+        # request of it is run again, as is a run of a point which may have
+        # failed by the deadline, a failure of the load of the machine
+        # (`sbmlsim.serve.runner.interrupted`)
+        if not result.interrupted:
+            cache.put(spec_hash, body)
         return _body(body)
 
     @app.get("/api/models/{model}/maps/{map_id}")
@@ -779,7 +797,7 @@ def create_app(
     def figure_of_model(
         model: str, figure_id: str, variant: _Variant = None
     ) -> dict[str, Any]:
-        """Get a live figure, the payload `livefigure/1`.
+        """Get a live figure, the payload `livefigure/2`.
 
         The live figure is derived from a run of its experiment when the
         service registers its model (`sbmlsim.serve.runner.ModelEntry.lives`),
@@ -904,7 +922,8 @@ def create_app(
                 "The live figure '%s' of the model '%s' did not run.", figure_id, model
             )
             raise HTTPException(status_code=500, detail=FAILED) from None
-        cache.put(spec_hash, body)
+        if not any(result.interrupted for result in results.values()):
+            cache.put(spec_hash, body)
         return _body(body)
 
     @app.get("/api/sim/{spec_hash}", response_model=SimulateResponse)
@@ -1201,8 +1220,9 @@ def binding_formulas(
     """Compile the formulas of the bindings of a live figure, once per figure.
 
     Every formula of a binding is compiled against the warm model of the
-    variant of its simulation (`sbmlsim.live.binding_formula`), its factor and
-    its unit with it; a binding reads selections and no knob.
+    variant of its simulations, which is one (`sbmlsim.panel.LiveFigure`), with
+    `sbmlsim.live.binding_formula`, its factor and its unit with it; a binding
+    reads selections and no knob.
 
     Args:
         entry: the model.
@@ -1217,7 +1237,7 @@ def binding_formulas(
 
     compiled: dict[str, dict[str, BindingFormula]] = {}
     for binding in figure.bindings:
-        model = runner.model(entry, figure.simulations[binding.simulation].variant)
+        model = runner.model(entry, figure.simulations[binding.simulations[0]].variant)
         compiled[binding.element] = {
             name: binding_formula(model, formula, (), unit)
             for name, formula, unit in (
@@ -1242,7 +1262,8 @@ def _live_elements(
     error of a binding are its formulas evaluated on them time by time, times
     the factor into the unit of their axes (`sbmlsim.live.evaluate_binding`);
     the x of the time is the output of the run in the `x_unit` of its
-    simulation.
+    simulation. A binding of points is its formulas evaluated on one row of
+    the run of every point, see `_point_values`.
 
     Args:
         figure: the live figure.
@@ -1256,13 +1277,25 @@ def _live_elements(
 
     elements: dict[str, LiveElementPayload] = {}
     for binding in figure.bindings:
+        evaluated = compiled[binding.element]
+        if binding.simulation is None:
+            x_points, y_points = _point_values(binding, results, evaluated)
+            elements[binding.element] = LiveElementPayload(
+                simulation=None,
+                points=list(binding.points),
+                x=x_points,
+                y=y_points,
+                x_unit=evaluated["x"].unit,
+                unit=evaluated["y"].unit,
+                yerr=None,
+            )
+            continue
         result = results[binding.simulation]
         columns = {
             selection: np.asarray(result.curves[selection][0], dtype=float)
             for selection in binding.selections
         }
         rows = len(result.x)
-        evaluated = compiled[binding.element]
         curves = {
             name: evaluate_binding(one, columns, {}, rows)
             for name, one in evaluated.items()
@@ -1274,6 +1307,7 @@ def _live_elements(
         yerr = curves.get("yerr")
         elements[binding.element] = LiveElementPayload(
             simulation=binding.simulation,
+            points=None,
             x=x,
             y=_finite_or_none(curves["y"]),
             x_unit=x_unit,
@@ -1281,6 +1315,55 @@ def _live_elements(
             yerr=None if yerr is None else _finite_or_none(yerr),
         )
     return elements
+
+
+def _point_values(
+    binding: LiveBinding,
+    results: Mapping[str, PanelResult],
+    evaluated: Mapping[str, BindingFormula],
+) -> tuple[list[float | None], list[float | None]]:
+    """Evaluate a binding of points on the row of its time of the run of every point.
+
+    The row of a point is the last row of its run whose time is the `at` of
+    the binding (`sbmlsim.panel.LiveBinding`): a simulation of a point
+    delivers its time in the time unit of the model, with its shift, so the
+    row is found by the equality of the doubles, and of the two rows of a
+    change it is the state after it, as the reduction `at(x, t)` of an
+    observable reads it. The x and the y of the point are the formulas of the
+    binding evaluated on that row alone.
+
+    Args:
+        binding: the binding of points.
+        results: the result of every simulation by its key.
+        evaluated: the compiled `x` and `y` of the binding, see
+            `binding_formulas`.
+
+    Returns:
+        The x and the y of every point, in the order of the points; `None` for
+        a point whose run failed or has no row of the time, and for a value
+        which is not finite.
+    """
+    from sbmlsim.live import evaluate_binding
+
+    xs: list[float | None] = []
+    ys: list[float | None] = []
+    for key in binding.points:
+        result = results[key]
+        rows = [k for k, time in enumerate(result.x) if time == binding.at]
+        if result.failed or not rows:
+            xs.append(None)
+            ys.append(None)
+            continue
+        row = rows[-1]
+        columns = {
+            selection: np.asarray([result.curves[selection][0][row]], dtype=float)
+            for selection in binding.selections
+        }
+        for values, name in ((xs, "x"), (ys, "y")):
+            values.extend(
+                _finite_or_none(evaluate_binding(evaluated[name], columns, {}, 1))
+            )
+    return xs, ys
 
 
 def _finite_or_none(values: np.ndarray) -> list[float | None]:
@@ -1327,7 +1410,7 @@ def _live_hash(
                 for knob in figure.knobs
             },
             "simulator": entry.project.simulator.model_dump(mode="json"),
-            "sbmlsim": sbmlsim.__version__,
+            "versions": VERSIONS,
         }
     )
 
@@ -1349,6 +1432,10 @@ def _spec_hash(
     The settings of the simulator of the project are hashed whole: the
     tolerances and the settings of the integrator are the numbers of the
     curves.
+
+    The versions of sbmlsim and sbmlsim-core are part of it (`VERSIONS`): an
+    answer is served by its hash as immutable, so the answer of another
+    version of the engine has another hash.
 
     The declaration of the panel is hashed whole (`panel_payload`) and not by
     its id: a panel which a project declares or overrides
@@ -1399,6 +1486,6 @@ def _spec_hash(
             },
             "draws": check_draws(panel, request.draws),
             "simulator": entry.project.simulator.model_dump(mode="json"),
-            "sbmlsim": sbmlsim.__version__,
+            "versions": VERSIONS,
         }
     )

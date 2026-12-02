@@ -88,17 +88,47 @@ def test_the_page_embeds_the_bundle_of_the_service_without_a_time(
 ) -> None:
     registry = ModelRegistry.of_projects({"hctz": PROJECT})
     expected = build_bundle(registry, "hctz", stamped=False).content
-    assert json.loads(_script(scripts, "sbmlsim-bundle")) == expected
+    embedded = json.loads(_script(scripts, "sbmlsim-bundle"))
+    # the answers of a request without a variant are the ones of the default
+    # variant, embedded once, which the page sets the empty key to
+    assert expected["answers"][""] == expected["answers"]["default"]
+    assert list(embedded["answers"]) == ["default"]
+    assert embedded == {
+        **expected,
+        "answers": {"default": expected["answers"]["default"]},
+    }
     assert "created" not in expected
+    (page,) = [
+        text
+        for _, text in scripts.scripts
+        if "sbmlsimCore.createInlineEndpoint(" in text
+    ]
+    assert 'bundle.answers[""] = bundle.answers["default"];' in page
+
+
+def test_the_answers_of_another_variant_are_not_an_alias() -> None:
+    from sbmlsim.webapp.page import _embedded
+
+    content = {"answers": {"": {"a": 1}, "male": {"a": 2}}, "models": {}}
+    assert _embedded(content) == (content, None)
+    content["answers"]["female"] = {"a": 1}
+    assert _embedded(content) == (
+        {"answers": {"male": {"a": 2}, "female": {"a": 1}}, "models": {}},
+        "female",
+    )
 
 
 def test_the_page_embeds_every_model_of_the_bundle_compiled(scripts: _Scripts) -> None:
     bundle = json.loads(_script(scripts, "sbmlsim-bundle"))
     files = json.loads(_script(scripts, "sbmlsim-files"))
     assert len(bundle["models"]) > 1  # the page `patient` has derived targets
-    for key in bundle["models"]:
-        wasm = base64.b64decode(files[f"models/{key}/model.wasm"])
-        description = json.loads(base64.b64decode(files[f"models/{key}/model.json"]))
+    # every model key of the variant runs on its one compiled model
+    folders = {model["compiled"] for model in bundle["models"].values()}
+    assert folders == {"models/default"}
+    assert sorted(files) == ["models/default/model.json", "models/default/model.wasm"]
+    for folder in folders:
+        wasm = base64.b64decode(files[f"{folder}/model.wasm"])
+        description = json.loads(base64.b64decode(files[f"{folder}/model.json"]))
         assert wasm[:4] == b"\0asm"
         assert description["contract"] == "model/2"
 

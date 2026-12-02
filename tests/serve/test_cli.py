@@ -18,6 +18,23 @@ from sbmlsim.serve import cli
 TOY = "tests.project_toy:PROJECT"
 
 
+@pytest.fixture(autouse=True)
+def timeouts(monkeypatch: pytest.MonkeyPatch) -> list[float | None]:
+    """Record the deadlines `main` sets instead of setting the variable.
+
+    The runtime of the engine of a worker of the tests may exist already, whose
+    deadline cannot change, see `cli.set_timeout` and `tests/serve/test_deadline.py`.
+    """
+    recorded: list[float | None] = []
+
+    def record(seconds: float | None) -> int:
+        recorded.append(seconds)
+        return 0
+
+    monkeypatch.setattr(cli, "set_timeout", record)
+    return recorded
+
+
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Record what `main` would serve instead of running a server."""

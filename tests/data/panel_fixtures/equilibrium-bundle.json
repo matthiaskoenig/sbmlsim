@@ -1,0 +1,107 @@
+{
+ "reference": "equilibrium=examples.panels.equilibrium:PROJECT",
+ "requests": [
+  {
+   "route": "panels/equilibrium/simulate",
+   "body": {
+    "values": {
+     "f_renal": 1.0
+    }
+   }
+  },
+  {
+   "route": "panels/equilibrium/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.5
+    }
+   }
+  },
+  {
+   "route": "panels/equilibrium/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.0
+    }
+   }
+  },
+  {
+   "route": "figures/timecourse/simulate",
+   "body": {
+    "values": {
+     "f_renal": 1.0
+    }
+   }
+  },
+  {
+   "route": "figures/timecourse/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.5
+    }
+   }
+  },
+  {
+   "route": "figures/timecourse/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.0
+    }
+   }
+  },
+  {
+   "route": "figures/timecourse_hours/simulate",
+   "body": {
+    "values": {
+     "f_renal": 1.0
+    }
+   }
+  },
+  {
+   "route": "figures/timecourse_hours/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.5
+    }
+   }
+  },
+  {
+   "route": "figures/timecourse_hours/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.0
+    }
+   }
+  },
+  {
+   "route": "figures/parametric/simulate",
+   "body": {
+    "values": {
+     "f_renal": 1.0
+    }
+   }
+  },
+  {
+   "route": "figures/parametric/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.5
+    }
+   }
+  },
+  {
+   "route": "figures/parametric/simulate",
+   "body": {
+    "values": {
+     "f_renal": 0.0
+    }
+   }
+  },
+  {
+   "route": "figures/renal/simulate",
+   "body": {
+    "values": {}
+   }
+  }
+ ]
+}

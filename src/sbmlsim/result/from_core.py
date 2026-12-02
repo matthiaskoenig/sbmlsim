@@ -74,8 +74,9 @@ def scan_result(
     errors = answer.get("errors")
     if errors is not None:
         attrs["errors"] = [
-            f"{e['point']}: {e['message']}" if e["point"] else e["message"]
+            f"{e['point']}: {message}" if e["point"] else message
             for e in errors
+            for message in (_interrupted(e["message"]),)
         ]
     block = answer.get("block")
     if block is not None:
@@ -95,3 +96,25 @@ def scan_result(
             scan.size,
         )
     return result
+
+
+def _interrupted(message: str) -> str:
+    """Get the message of a failed point, naming the deadline which interrupted it.
+
+    A point the wall clock deadline of the runtime interrupted (which only a
+    process that set one has, e.g. the service of the panels) is the trap of
+    the engine in the answer of the planner; its message names the deadline,
+    its length and what to do instead, as a point of a run which raises does
+    (`sbmlsim.simulator.plans`).
+
+    Args:
+        message: the message of the point in the answer.
+
+    Returns:
+        The message of `sbmlsim.model.model_core.deadline_message`, else the
+        message as it is.
+    """
+    from sbmlsim.model import model_core
+
+    named = model_core.deadline_message("a point of the scan", message)
+    return message if named is None else named

@@ -185,6 +185,28 @@ def deadline_error(label: str, message: str) -> RuntimeError | None:
     return None if text is None else RuntimeError(text)
 
 
+#: what the message of `deadline_message` carries, which `is_deadline_message`
+#: finds in the message of a failed point
+DEADLINE_TEXT: Final[str] = "by the wall clock deadline of its runtime"
+
+
+def is_deadline_message(message: str) -> bool:
+    """Whether a message is the one of an execution the deadline interrupted.
+
+    A point the deadline interrupted failed because the machine was slow and
+    not because of its model, so a cache of the answers of a service keeps no
+    answer of such a point (`sbmlsim.serve.runner.interrupted`).
+
+    Args:
+        message: the message of a failed point or of an error.
+
+    Returns:
+        Whether it is the message of `deadline_message` or the trap of the
+        engine it names.
+    """
+    return DEADLINE_TEXT in message or INTERRUPT in message
+
+
 def deadline_message(subject: str, message: str) -> str | None:
     """Get the message of an execution the wall clock deadline interrupted.
 
@@ -203,8 +225,8 @@ def deadline_message(subject: str, message: str) -> str | None:
     if INTERRUPT not in message:
         return None
     return (
-        f"The engine 'core' was interrupted on {subject} by the wall clock "
-        f"deadline of its runtime, {runtime_timeout_ms()} ms of "
+        f"The engine 'core' was interrupted on {subject} {DEADLINE_TEXT}, "
+        f"{runtime_timeout_ms()} ms of "
         f"{TIMEOUT_VARIABLE}: the simulation needed longer than that, which "
         f"depends on the load of the machine. Raise the deadline or unset it "
         f"for none: {message}"

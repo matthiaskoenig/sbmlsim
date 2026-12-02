@@ -33,7 +33,7 @@ import traceback
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from sbmlsim.project import Project, resolve
 
@@ -253,6 +253,50 @@ def _path_problems(project: Project) -> list[str]:
     return problems
 
 
+#: the declarations of the panels and the app of a project, which may be
+#: references, by their loader
+_DECLARATIONS: Final = {
+    "app": "load_app",
+    "panels": "load_panels",
+    "variant_panels": "load_variant_panels",
+    "maps": "load_maps",
+    "live_figures": "load_live_figures",
+}
+
+
+def _information_figure_problems(project: Project) -> list[str]:
+    """Get the problems of the information figure of the app of a project.
+
+    The figure is read as the service and the factory read it
+    (`sbmlsim.serve.runner.information_figure_url`), so a missing, oversized
+    or other file than an SVG is found by the checks of the model and not
+    when the service starts or the factory writes the web app; run the
+    factory before the checks when it writes the figure.
+
+    Args:
+        project: the project.
+
+    Returns:
+        The problem of the figure, none for an app without one and for an app
+        which does not load, whose problem `check_model` reports already.
+    """
+    from sbmlsim.serve.runner import information_figure_url
+
+    try:
+        app = project.load_app()
+    except ValueError:
+        return []
+    if app is None or app.information_figure is None:
+        return []
+    try:
+        information_figure_url(
+            project.root, app.information_figure, f"the app of '{project.name}'"
+        )
+    except ValueError as err:
+        return [str(err)]
+    return []
+
+
 def check_model(project: Project) -> None:
     """Check that a project belongs to its package and its references hold.
 
@@ -264,8 +308,10 @@ def check_model(project: Project) -> None:
     variants, the directory of the factory, the directory of the fit records
     and the file of the adopted fits lie below `root`, the variants and the
     data paths exist, the references (the factory, the experiments, the fits,
-    the credibility declaration, the release hook, the actions) resolve and
-    the release hook is one, every action takes the
+    the credibility declaration, the release hook, the actions, the app and the
+    declarations of the panels) resolve, the app and the panels load, the
+    information figure of the app is an SVG file below `root` of at most
+    `MAX_INFORMATION_FIGURE_BYTES`, and the release hook is one, every action takes the
     arguments of its call, the experiments load
     (`Project.load_experiments`), the fits of a reference are not empty, and
     every parameter of an adopted fit has its value and a distribution in
@@ -290,6 +336,7 @@ def check_model(project: Project) -> None:
             f"action '{name}'": action.function
             for name, action in project.actions.items()
         },
+        **{field: getattr(project, field) for field in _DECLARATIONS},
     }
     resolved: dict[str, Any] = {}
     for name, reference in references.items():
@@ -306,6 +353,14 @@ def check_model(project: Project) -> None:
             project.load_experiments()
         except (TypeError, ValueError) as err:
             problems.append(f"the experiments do not load: {err}")
+    for field, loader in _DECLARATIONS.items():
+        if not isinstance(getattr(project, field), str) or field in resolved:
+            try:
+                getattr(project, loader)()
+            except ValueError as err:
+                problems.append(f"the {field} do not load: {err}")
+    if not isinstance(project.app, str) or "app" in resolved:
+        problems.extend(_information_figure_problems(project))
     if "release hook" in resolved:
         try:
             project.release_hook()

@@ -6,7 +6,7 @@ namespace `PANEL_NS`, and travels with the SBML and with the COMBINE archive of
 a release:
 
     <annotation>
-      <panels xmlns="https://sbmlsim.org/ns/panel/1">
+      <panels xmlns="https://sbmlsim.org/ns/panel/2">
         <panel id="renal" title="Renal impairment" subtitle="hctz, single oral dose" xLabel="time after the dose" yLabel="plasma concentration" yMax="2" xMax="24">
           <simulation variant="hctz_body" end="1440" points="200" xUnit="hr">
             <preinit target="BW" value="75"/>
@@ -41,7 +41,9 @@ named stops of one of the kind `range`, the `preinit` children of the
 simulation are its `preinit`, its `derived` children its `derived`, each of a
 `target` and its `formula`, its `dosing` children its `dosing`, each of a
 `target`, the knob of its `dose`, of its `interval` and of its `duration`
-(optional), its `uncertainty` child the band of the draws of the parameters of
+(optional), its `steadyState` child the steady state it starts from (`absoluteTolerance`,
+`relativeTolerance` and `maxTime`, an attribute not set the default; `timeShift`
+of the simulation is its `time_shift`, not written for 0), its `uncertainty` child the band of the draws of the parameters of
 the model (`maxDraws` for `max_draws`), the `select` children of a series of
 the data are its `sel`, the rows of its dataset, each of them of a `column` and
 a `value` or of a `column` and `missing="true"`, the rows whose column has no
@@ -83,6 +85,17 @@ empty where it is declared (`sbmlsim.panel`), so it never reaches the
 annotation; `write_panels` reads the annotation back before it writes the SBML
 and refuses a panel which does not read back as itself.
 
+The reader is strict: an element or an attribute of the namespace which the
+annotation does not have (`_SCHEMA`), e.g. `timeshift` for `timeShift`, is a
+problem of its panel which names it and not a field left at its default, so a
+typo never gives a panel another simulation and the next field of the
+annotation is not read by a reader which does not know it. The namespace is
+versioned with what an element means: `panel/2` added `steadyState`,
+`timeShift` and `missing="true"`, and an annotation of `panel/1`
+(`OLD_PANEL_NS`) is refused as a problem of every part it declares, which says
+to run the factory of the model again; a reader of `panel/1` does not find the
+annotation of `panel/2` and reads no panels instead of other curves.
+
 `panels_from_sbml` never raises for a panel it cannot read: it reports every
 such panel as a `PanelProblem` and reads the others, so one malformed panel
 does not take the model down. The element is read and written with libsbml
@@ -118,6 +131,7 @@ from sbmlsim.panel import (
     PanelCurve,
     PanelData,
     PanelSimulation,
+    PanelSteadyState,
     PanelUncertainty,
     map_from_payload,
     panel_from_payload,
@@ -126,6 +140,7 @@ from sbmlsim.panel import (
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "OLD_PANEL_NS",
     "PANEL_NS",
     "ModelPanels",
     "PanelProblem",
@@ -136,7 +151,12 @@ __all__ = [
 ]
 
 #: the namespace of the annotation of the panels, the version of its XML
-PANEL_NS: Final = "https://sbmlsim.org/ns/panel/1"
+PANEL_NS: Final = "https://sbmlsim.org/ns/panel/2"
+#: the namespaces of the annotations of an earlier sbmlsim, which `read_panels`
+#: refuses: `panel/1` had no `steadyState` and no `timeShift` and selected no
+#: missing values, which a reader of `panel/1` would ignore and draw other
+#: curves without an error, so their meaning changed with `panel/2`
+OLD_PANEL_NS: Final = ("https://sbmlsim.org/ns/panel/1",)
 
 #: the element of the annotation which carries the panels
 PANELS_ELEMENT: Final = "panels"
@@ -152,6 +172,9 @@ DERIVED_ELEMENT: Final = "derived"
 DOSING_ELEMENT: Final = "dosing"
 #: the element of the uncertainty of the simulation, the band of its draws
 UNCERTAINTY_ELEMENT: Final = "uncertainty"
+#: the element of the steady state the simulation starts from, its attributes
+#: the tolerances and the horizon of the search
+STEADY_STATE_ELEMENT: Final = "steadyState"
 #: the element of one knob of a panel
 KNOB_ELEMENT: Final = "knob"
 #: the element of one choice of a knob of the kind `choice` or one named stop
@@ -217,6 +240,13 @@ _SIMULATION_ATTRIBUTES: Final = {
     "points": "points",
     "xUnit": "x_unit",
     "output": "output",
+    "timeShift": "time_shift",
+}
+#: the fields of the steady state of the simulation of a panel
+_STEADY_STATE_ATTRIBUTES: Final = {
+    "absoluteTolerance": "absolute_tolerance",
+    "relativeTolerance": "relative_tolerance",
+    "maxTime": "max_time",
 }
 #: the fields of the uncertainty of the simulation of a panel
 _UNCERTAINTY_ATTRIBUTES: Final = {
@@ -283,6 +313,80 @@ _DATA_ATTRIBUTES: Final = {
     )
 }
 
+#: the elements of the annotation by their name: the attributes each one has
+#: and the names of its children, which `_check_element` checks before an
+#: element is read, so an element or an attribute the annotation does not have
+#: is a problem and never a field left at its default
+_SCHEMA: Final[dict[str, tuple[frozenset[str], frozenset[str]]]] = {
+    PANEL_ELEMENT: (
+        frozenset(_PANEL_ATTRIBUTES),
+        frozenset({KNOB_ELEMENT, CURVE_ELEMENT, DATA_ELEMENT, SIMULATION_ELEMENT}),
+    ),
+    SIMULATION_ELEMENT: (
+        frozenset({*_SIMULATION_ATTRIBUTES, "times"}),
+        frozenset(
+            {
+                PREINIT_ELEMENT,
+                DERIVED_ELEMENT,
+                DOSING_ELEMENT,
+                UNCERTAINTY_ELEMENT,
+                STEADY_STATE_ELEMENT,
+                CHANGE_ELEMENT,
+            }
+        ),
+    ),
+    PREINIT_ELEMENT: (frozenset({"target", "value"}), frozenset()),
+    DERIVED_ELEMENT: (frozenset({"target", "formula"}), frozenset()),
+    DOSING_ELEMENT: (
+        frozenset({"target", "dose", "interval", "duration"}),
+        frozenset(),
+    ),
+    UNCERTAINTY_ELEMENT: (frozenset(_UNCERTAINTY_ATTRIBUTES), frozenset()),
+    STEADY_STATE_ELEMENT: (frozenset(_STEADY_STATE_ATTRIBUTES), frozenset()),
+    CHANGE_ELEMENT: (frozenset(_CHANGE_ATTRIBUTES), frozenset({AT_ELEMENT})),
+    AT_ELEMENT: (frozenset({"knob", "value"}), frozenset()),
+    KNOB_ELEMENT: (frozenset(_KNOB_ATTRIBUTES), frozenset({OPTION_ELEMENT})),
+    OPTION_ELEMENT: (frozenset(_CHOICE_ATTRIBUTES), frozenset()),
+    CURVE_ELEMENT: (frozenset(_CURVE_ATTRIBUTES), frozenset({CONVERSION_ELEMENT})),
+    ZONE_CURVE_ELEMENT: (
+        frozenset(_CURVE_ATTRIBUTES),
+        frozenset({CONVERSION_ELEMENT}),
+    ),
+    CONVERSION_ELEMENT: (frozenset(_CONVERSION_ATTRIBUTES), frozenset()),
+    DATA_ELEMENT: (
+        frozenset(_DATA_ATTRIBUTES),
+        frozenset({SELECT_ELEMENT, AT_ELEMENT}),
+    ),
+    SELECT_ELEMENT: (frozenset({"column", "value", SELECT_MISSING}), frozenset()),
+    MAP_ELEMENT: (
+        frozenset(_MAP_ATTRIBUTES),
+        frozenset(
+            {
+                GEOMETRY_ELEMENT,
+                READOUT_ELEMENT,
+                KNOB_ELEMENT,
+                SIMULATION_ELEMENT,
+                ZONE_CURVE_ELEMENT,
+            }
+        ),
+    ),
+    GEOMETRY_ELEMENT: (
+        frozenset(),
+        frozenset({POLYGON_ELEMENT, OUTLINE_ELEMENT, MARK_ELEMENT}),
+    ),
+    POLYGON_ELEMENT: (frozenset({"id"}), frozenset({RING_ELEMENT})),
+    RING_ELEMENT: (frozenset({"points"}), frozenset()),
+    OUTLINE_ELEMENT: (frozenset({"points"}), frozenset()),
+    MARK_ELEMENT: (frozenset(_MARK_ATTRIBUTES), frozenset()),
+    READOUT_ELEMENT: (
+        frozenset({*_READOUT_ATTRIBUTES, "targets"}),
+        frozenset({SCALE_ELEMENT, CONVERSION_ELEMENT}),
+    ),
+    SCALE_ELEMENT: (frozenset(_SCALE_ATTRIBUTES), frozenset({STOP_ELEMENT})),
+    STOP_ELEMENT: (frozenset({"position", "color"}), frozenset()),
+    FIGURE_ELEMENT: (frozenset(_FIGURE_ATTRIBUTES), frozenset({KNOB_ELEMENT})),
+}
+
 #: what the annotation declares: a panel, a map panel or a live figure
 type _Declared = Panel | MapPanel | ExperimentFigure
 
@@ -291,6 +395,7 @@ type _Part = (
     Panel
     | PanelSimulation
     | PanelUncertainty
+    | PanelSteadyState
     | Knob
     | Choice
     | PanelCurve
@@ -395,9 +500,17 @@ def read_panels(sbml: Path | str) -> ModelPanels:
     maps: dict[str, MapPanel] = {}
     figures: dict[str, ExperimentFigure] = {}
     problems: list[PanelProblem] = []
+    problems.extend(_old_annotation_problems(model))
     for element in _part_elements(model):
         part_id: str = element.getAttrValue("id")
         try:
+            if element.getName() not in (PANEL_ELEMENT, MAP_ELEMENT, FIGURE_ELEMENT):
+                raise ValueError(
+                    f"The annotation {PANEL_NS} declares the element "
+                    f"'{element.getName()}', which is no '{PANEL_ELEMENT}', "
+                    f"'{MAP_ELEMENT}' or '{FIGURE_ELEMENT}'."
+                )
+            _check_element(element, f"the {element.getName()} '{part_id}'")
             part = _read_part(element)
         except (TypeError, ValueError) as error:
             problems.append(PanelProblem(part_id, str(error)))
@@ -424,6 +537,83 @@ def read_panels(sbml: Path | str) -> ModelPanels:
         maps=maps,
         figures=figures,
     )
+
+
+def _check_element(element: libsbml.XMLNode, where: str) -> None:
+    """Check an element of the annotation and its children against `_SCHEMA`.
+
+    An attribute without a namespace or in `PANEL_NS` and a child in
+    `PANEL_NS` belong to the annotation; an attribute or a child of another
+    namespace is left to its own reader.
+
+    Args:
+        element: the element, whose name is a key of `_SCHEMA`.
+        where: the element in a message, e.g. `the panel 'renal'`.
+
+    Raises:
+        ValueError: naming the element and the part, for an attribute or a
+            child the annotation does not have, e.g. `timeshift`.
+    """
+    name = element.getName()
+    attributes, children = _SCHEMA[name]
+    for k in range(element.getAttributesLength()):
+        attribute: str = element.getAttrName(k)
+        uri: str = element.getAttrURI(k)
+        if uri not in ("", PANEL_NS):
+            continue
+        if attribute not in attributes:
+            raise ValueError(
+                f"The element '{name}' of {where} has the attribute '{attribute}', "
+                f"which the annotation {PANEL_NS} does not have; it has "
+                f"{sorted(attributes)}."
+            )
+    for k in range(element.getNumChildren()):
+        child: libsbml.XMLNode = element.getChild(k)
+        if not child.isElement() or child.getURI() not in ("", PANEL_NS):
+            continue
+        if child.getName() not in children:
+            raise ValueError(
+                f"The element '{name}' of {where} has the child "
+                f"'{child.getName()}', which the annotation {PANEL_NS} does not "
+                f"have; it has {sorted(children)}."
+            )
+        _check_element(child, where)
+
+
+def _old_annotation_problems(model: libsbml.Model) -> list[PanelProblem]:
+    """Get the problems of an annotation of an earlier sbmlsim, see `OLD_PANEL_NS`.
+
+    Args:
+        model: the model.
+
+    Returns:
+        A problem for every part an annotation of an earlier namespace declares,
+        which says to write the annotation again, none for a model without one.
+    """
+    if not model.isSetAnnotation():
+        return []
+    annotation: libsbml.XMLNode = model.getAnnotation()
+    problems: list[PanelProblem] = []
+    for k in range(annotation.getNumChildren()):
+        child: libsbml.XMLNode = annotation.getChild(k)
+        if child.getName() != PANELS_ELEMENT or child.getURI() not in OLD_PANEL_NS:
+            continue
+        for j in range(child.getNumChildren()):
+            part: libsbml.XMLNode = child.getChild(j)
+            if not part.isElement():
+                continue
+            part_id: str = part.getAttrValue("id")
+            problems.append(
+                PanelProblem(
+                    part_id,
+                    f"The {part.getName()} '{part_id}' is declared in the annotation "
+                    f"{child.getURI()} of an earlier sbmlsim, whose elements mean "
+                    f"other simulations than the ones of {PANEL_NS}; run the "
+                    f"factory of the model again, which writes the annotation of "
+                    f"{PANEL_NS}.",
+                )
+            )
+    return problems
 
 
 def _read_part(element: libsbml.XMLNode) -> Panel | MapPanel | ExperimentFigure:
@@ -514,10 +704,12 @@ def _panels_index(model: libsbml.Model) -> int:
 
 
 def _part_elements(model: libsbml.Model) -> Iterator[libsbml.XMLNode]:
-    """Iterate the `panel`, `map` and `figure` elements of the annotation, in their order.
+    """Iterate the elements of the `panels` element of the annotation, in their order.
 
     Yields:
-        The elements; none for a model without the annotation.
+        The elements of its namespace, the `panel`, `map` and `figure`
+        elements and any other, which `read_panels` reports as a problem;
+        none for a model without the annotation.
     """
     k = _panels_index(model)
     if k < 0:
@@ -525,7 +717,7 @@ def _part_elements(model: libsbml.Model) -> Iterator[libsbml.XMLNode]:
     parent: libsbml.XMLNode = model.getAnnotation().getChild(k)
     for j in range(parent.getNumChildren()):
         child: libsbml.XMLNode = parent.getChild(j)
-        if child.getName() in (PANEL_ELEMENT, MAP_ELEMENT, FIGURE_ELEMENT):
+        if child.isElement() and child.getURI() in ("", PANEL_NS):
             yield child
 
 
@@ -738,6 +930,9 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     uncertainty = list(_children(simulations[0], UNCERTAINTY_ELEMENT))
     if uncertainty:
         payload["uncertainty"] = _fields_of(uncertainty[0], _UNCERTAINTY_ATTRIBUTES)
+    steady_state = list(_children(simulations[0], STEADY_STATE_ELEMENT))
+    if steady_state:
+        payload["steady_state"] = _fields_of(steady_state[0], _STEADY_STATE_ATTRIBUTES)
     changes = []
     for value in _children(simulations[0], CHANGE_ELEMENT):
         change = _fields_of(value, _CHANGE_ATTRIBUTES)
@@ -910,12 +1105,22 @@ def _check_read_back(model: libsbml.Model, panels: Sequence[_Declared]) -> None:
 
 
 def _remove_panels(model: libsbml.Model) -> None:
-    """Remove the `panels` element from the annotation of a model, if it has one."""
-    k = _panels_index(model)
-    if k < 0:
+    """Remove the `panels` elements from the annotation of a model, if it has one.
+
+    The element of `PANEL_NS` and the ones of `OLD_PANEL_NS`, which an
+    annotation written again replaces, so a factory which runs again leaves no
+    annotation of an earlier sbmlsim behind.
+    """
+    if not model.isSetAnnotation():
         return
     annotation: libsbml.XMLNode = model.getAnnotation()
-    annotation.removeChild(k)
+    for k in reversed(range(annotation.getNumChildren())):
+        child: libsbml.XMLNode = annotation.getChild(k)
+        if child.getName() == PANELS_ELEMENT and child.getURI() in (
+            PANEL_NS,
+            *OLD_PANEL_NS,
+        ):
+            annotation.removeChild(k)
     if annotation.getNumChildren() == 0:
         model.unsetAnnotation()
 
@@ -1100,6 +1305,20 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
             UNCERTAINTY_ELEMENT, simulation.uncertainty, _UNCERTAINTY_ATTRIBUTES
         )
     )
+    steady_state = (
+        ""
+        if simulation.steady_state is None
+        else _element_xml(
+            STEADY_STATE_ELEMENT,
+            simulation.steady_state,
+            {
+                attribute: name
+                for attribute, name in _STEADY_STATE_ATTRIBUTES.items()
+                if getattr(simulation.steady_state, name)
+                != PanelSteadyState.model_fields[name].default
+            },
+        )
+    )
     changes = "".join(_change_xml(change) for change in simulation.changes)
     # a simulation from 0, every simulation of a panel before the start of a
     # simulation was declared, carries no `start`, so its annotation is the
@@ -1109,6 +1328,7 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
         for attribute, name in _SIMULATION_ATTRIBUTES.items()
         if (name != "start" or simulation.start != 0.0)
         and (name != "output" or simulation.output != "grid")
+        and (name != "time_shift" or simulation.time_shift != 0.0)
     }
     times = (
         {"times": " ".join(repr(float(time)) for time in simulation.times)}
@@ -1119,7 +1339,7 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
         SIMULATION_ELEMENT,
         simulation,
         names,
-        preinit + derived + dosing + uncertainty + changes,
+        preinit + derived + dosing + uncertainty + steady_state + changes,
         extra=times,
     )
 

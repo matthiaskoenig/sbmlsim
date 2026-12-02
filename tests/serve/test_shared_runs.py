@@ -129,7 +129,7 @@ APART_PAGE = AppPage(
 #: the demo with the panels above and the page `apart`
 SHARED_PROJECT: Project = PROJECT.replace(
     panels={
-        **PROJECT.panels,
+        **PROJECT.load_panels(),
         URINE_APART.id: URINE_APART,
         URINE_RENAMED.id: URINE_RENAMED,
         UNSELECTABLE.id: UNSELECTABLE,

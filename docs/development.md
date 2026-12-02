@@ -162,6 +162,14 @@ Some tests are skipped on purpose: the simulation experiment examples are marked
 
 `tests/examples/test_example_scripts.py` runs the examples as `python -m examples.<module>` in a temporary working directory, so a broken example fails the test suite.
 
+The tests of the panel endpoint of sbmlsim-core compare its answers with the answers of the service of sbmlsim by their bits, on fixtures which sbmlsim writes: a bundle and the answers of the service to requests (`js/test/fixtures/<name>/` of sbmlsim-core, `bundle.json`, `models/` and `service-answers.json`). Each fixture is declared in `tests/data/panel_fixtures/<name>.json`, the project it exports (`ID=MODULE:ATTRIBUTE`) and its requests, which `tests/serve/test_panel_fixture.py` checks. A change of sbmlsim which changes a bundle or an answer writes them again and copies them over the ones of sbmlsim-core, in the pull request of sbmlsim-core which follows it:
+
+```bash
+uv run python scripts/panel_fixture.py --all /tmp/panel_fixtures         # every fixture into /tmp/panel_fixtures/<name>
+uv run python scripts/panel_fixture.py lobule-bundle /tmp/lobule-bundle  # one fixture
+cp -r /tmp/panel_fixtures/* ../sbmlsim-core/js/test/fixtures/
+```
+
 The tests marked `slow` are long end-to-end runs, the examples which fit, sample or scan a whole study and take ten seconds and more. They run by default, locally and in tox; continuous integration deselects them with `--skip-slow`, an option of the root `conftest.py`, and lists the 15 slowest of the rest (`--durations=15`), so a test which becomes slow shows up in the log.
 
 ```bash
