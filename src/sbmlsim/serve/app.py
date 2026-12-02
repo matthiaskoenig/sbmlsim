@@ -688,8 +688,11 @@ def create_app(
             )
             raise HTTPException(status_code=500, detail=FAILED) from None
         # after the try, so a run which failed stores nothing and the next
-        # request of it is run again
-        cache.put(spec_hash, body)
+        # request of it is run again, as is a run of a point which may have
+        # failed by the deadline, a failure of the load of the machine
+        # (`sbmlsim.serve.runner.interrupted`)
+        if not result.interrupted:
+            cache.put(spec_hash, body)
         return _body(body)
 
     @app.get("/api/models/{model}/maps/{map_id}")
@@ -919,7 +922,8 @@ def create_app(
                 "The live figure '%s' of the model '%s' did not run.", figure_id, model
             )
             raise HTTPException(status_code=500, detail=FAILED) from None
-        cache.put(spec_hash, body)
+        if not any(result.interrupted for result in results.values()):
+            cache.put(spec_hash, body)
         return _body(body)
 
     @app.get("/api/sim/{spec_hash}", response_model=SimulateResponse)

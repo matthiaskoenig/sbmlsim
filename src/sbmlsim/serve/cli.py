@@ -42,7 +42,11 @@ process of the command line before the first model is loaded and applies to
 everything the process simulates, the derivation of its live figures and the
 jobs of its experiments included; the library and the run layer keep none
 (`TIMEOUT_MS`, #581). Without `--timeout`, a `SBMLSIM_CORE_TIMEOUT_MS` of the
-environment is kept, else the default is set.
+environment is kept, else the default is set. `--export` sets no deadline: it
+serves no reader, so the derivation of the live figures of a bundle completes
+whatever the load of the machine (a `SBMLSIM_CORE_TIMEOUT_MS` of the
+environment still applies). An answer with a point which may have failed by
+the deadline is kept in no cache (`sbmlsim.serve.runner.interrupted`).
 
 `--export DIR` serves nothing: it writes the static bundle `panelbundle/3` of
 every model into `DIR/<model id>/` (`sbmlsim.serve.export`), the answers of the

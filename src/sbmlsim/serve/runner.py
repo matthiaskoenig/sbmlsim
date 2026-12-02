@@ -127,6 +127,7 @@ from pint.facets.plain import PlainUnit
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
 from sbmlsim.engine import CORE
 from sbmlsim.hashing import canonical_json_sha256, file_sha256
+from sbmlsim.model import model_core
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
     MAX_INFORMATION_FIGURE_BYTES,
@@ -1835,6 +1836,10 @@ class PanelResult:
             integrate, whose rows are `NaN`.
         uncertainty: the band of the draws a request asked for, `None` for a
             run of the curves alone, see `PanelBand`.
+        interrupted: whether a point of the curves or a draw of the band may
+            have failed by the wall clock deadline of the runtime, see
+            `interrupted`: a failure of the load of the machine and not of the
+            model, so the service keeps the answer in no cache.
     """
 
     x: tuple[float, ...]
@@ -1843,6 +1848,7 @@ class PanelResult:
     units: Mapping[str, str | None]
     failed: tuple[int, ...]
     uncertainty: PanelBand | None = None
+    interrupted: bool = False
 
 
 #: the key of a warm model: the id of its entry and the SBML file it is loaded
@@ -2178,9 +2184,12 @@ class PanelRunner:
                 if stored is not None:
                     selections += sorted(stored.selections.difference(selections))
                 ran_result = _run(warm, panel, resolved.scan, selections)
-                runs.store(
-                    key, _Run(result=ran_result, selections=frozenset(selections))
-                )
+                if not interrupted(ran_result):
+                    # a run a deadline interrupted is run again by the next
+                    # request of its state, see `interrupted`
+                    runs.store(
+                        key, _Run(result=ran_result, selections=frozenset(selections))
+                    )
                 return ran_result
 
             resolved = _scan(warm.model, panel, values, grid)
@@ -2200,13 +2209,15 @@ class PanelRunner:
                 },
             )
             points = math.prod(len(axis.values) for axis in resolved.axes)
+            drawn_result = ran(drawn)
             return replace(
                 result,
+                interrupted=result.interrupted or interrupted(drawn_result),
                 uncertainty=_band(
                     warm.model,
                     panel,
                     declared,
-                    ran(drawn),
+                    drawn_result,
                     points=points,
                     draws=draws,
                     times=len(result.x),
@@ -4129,7 +4140,47 @@ def _result(
     if status is not None:
         flags = np.asarray(status.values).reshape(-1)
         failed = tuple(int(index) for index in np.flatnonzero(flags))
-    return PanelResult(x=x, dims=axes, curves=curves, units=units, failed=failed)
+    return PanelResult(
+        x=x,
+        dims=axes,
+        curves=curves,
+        units=units,
+        failed=failed,
+        interrupted=interrupted(result),
+    )
+
+
+def interrupted(result: ScanResult) -> bool:
+    """Whether a point of a run may have failed by the wall clock deadline.
+
+    A deadline (`python -m sbmlsim.serve --timeout`) makes whether a point
+    completes depend on the load of the machine, so the run and its answer are
+    kept in no cache of the service: neither in the runs a panel shares nor in
+    the answers `GET /api/sim/{spec_hash}` serves as immutable, and the next
+    request of the state runs it again. A failure of the model, e.g. an
+    integration which fails, is a fact of the model and stays cached.
+
+    A run keeps the messages of its first `MAX_ERRORS` failed points; a failed
+    point beyond them is taken as interrupted under a deadline, since its
+    message is not known.
+
+    Args:
+        result: the result of a run of `on_error="flag"`.
+
+    Returns:
+        Whether a failed point names the deadline, or a failed point has no
+        message while the runtime has a deadline.
+    """
+    status = result.ds.get(STATUS)
+    if status is None:
+        return False
+    failed = int(np.count_nonzero(np.asarray(status.values)))
+    if failed == 0:
+        return False
+    messages = [str(one) for one in result.ds.attrs.get("errors", ())]
+    if any(model_core.is_deadline_message(one) for one in messages):
+        return True
+    return failed > len(messages) and model_core.runtime_timeout_ms() > 0
 
 
 def _curve_values(

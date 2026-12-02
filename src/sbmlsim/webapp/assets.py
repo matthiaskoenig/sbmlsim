@@ -194,7 +194,9 @@ def _rooted(project: Project, directory: Path) -> Project:
 
     A build in place (`directory` is the directory of the factory) is a copy
     of the project, which loads its declarations again (`Project.replace`),
-    so a reference to a callable reads the files the factory just wrote. A rebuild writes the layout of the package into another
+    so a reference to a callable reads the files the factory just wrote; the
+    copy resolves its other references again as well (the experiments, the
+    fits), which costs little, since their modules stay imported. A rebuild writes the layout of the package into another
     root (`Project.create_models`), so the app is written of a project of the
     rebuild: a `Project` of the fields the app reads (`_APP_FIELDS`, the data
     under the panels stays in the package) whose variants and information

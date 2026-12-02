@@ -268,3 +268,13 @@ def test_a_callable_is_called_with_the_project_and_kept_per_root(
         factory_dir=elsewhere / "models",
     )
     assert [panel.title for panel in moved.load_panels().values()] == ["Moved"]
+
+
+def test_a_callable_which_raises_is_a_problem_of_its_field(built: Project) -> None:
+    """Before the factory ran, the file of the callable is missing."""
+    with pytest.raises(
+        ValueError, match=r"panels of the project 'built'.*FileNotFound"
+    ):
+        built.load_panels()
+    with pytest.raises(AssertionError, match=r"the panels do not load.*refs_callable"):
+        check_model(built)

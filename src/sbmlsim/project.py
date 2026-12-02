@@ -1326,7 +1326,9 @@ class Project(BaseModel):
             The declaration, checked (`_checked`).
 
         Raises:
-            ValueError: see `_checked`.
+            ValueError: see `_checked`; naming the field and the reference,
+                for a callable which raises, e.g. one which reads a file the
+                factory has not written yet.
         """
         value = getattr(self, name)
         if not isinstance(value, str):
@@ -1335,7 +1337,13 @@ class Project(BaseModel):
         if key not in self._resolved:
             resolved = self._resolve(value)
             if callable(resolved):
-                resolved = resolved(self)
+                try:
+                    resolved = resolved(self)
+                except Exception as err:  # whatever the callable of a package raises
+                    raise ValueError(
+                        f"The {name} of the project '{self.name}' are not built: "
+                        f"'{value}' raised {type(err).__name__}: {err}"
+                    ) from err
             self._resolved[key] = self._checked(name, resolved)
         return self._resolved[key]
 
