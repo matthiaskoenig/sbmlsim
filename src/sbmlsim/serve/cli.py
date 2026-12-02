@@ -2,7 +2,8 @@
 
     python -m sbmlsim.serve --model ID=REFERENCE [--model ID=REFERENCE ...]
         [--host HOST] [--port PORT] [--static DIR]
-        [--allow-origin ORIGIN ...] [--experiments] [--open] [--export DIR]
+        [--allow-origin ORIGIN ...] [--experiments] [--open] [--timeout SECONDS]
+        [--export DIR]
 
 A model is `ID=REFERENCE`, the id a request names and the project of the model
 package it is served from, `module:attribute` of a `sbmlsim.project.Project`
@@ -25,6 +26,23 @@ browser on the service once it is up and is off by default.
 as jobs (`sbmlsim.serve.jobs`), which are off by default: one request of them
 costs minutes of a core, so a public deployment leaves them off and a local
 one which runs the experiments of its models turns them on.
+
+`--timeout SECONDS` is the wall clock deadline of every execution of the
+engine in the process of the service, `DEFAULT_TIMEOUT` (30 s, the deadline of
+the pool of a page) without, `0` for none. A service simulates the values a
+reader sets, and a value inside the bounds of a knob may still meet a model or
+an engine which does not end (a stall of the engine, an integration which
+creeps): with a deadline the run answers such a point as failed (`null`, its
+index in `failed`, a 200 as every failed point) with the message of the
+deadline in the log of the service, and frees its thread, instead of holding
+one of the threads of the server until it is restarted. The deadline belongs to
+the runtime of the engine, which is one per process
+(`sbmlsim.model.model_core.runtime`, `TIMEOUT_VARIABLE`), so it is set in the
+process of the command line before the first model is loaded and applies to
+everything the process simulates, the derivation of its live figures and the
+jobs of its experiments included; the library and the run layer keep none
+(`TIMEOUT_MS`, #581). Without `--timeout`, a `SBMLSIM_CORE_TIMEOUT_MS` of the
+environment is kept, else the default is set.
 
 `--export DIR` serves nothing: it writes the static bundle `panelbundle/3` of
 every model into `DIR/<model id>/` (`sbmlsim.serve.export`), the answers of the
@@ -49,6 +67,8 @@ from __future__ import annotations
 import argparse
 import copy
 import logging
+import math
+import os
 import sys
 import threading
 import time
@@ -65,6 +85,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "DEFAULT_HOST",
     "DEFAULT_PORT",
+    "DEFAULT_TIMEOUT",
     "EXIT_CONFIGURATION",
     "EXIT_OK",
     "EXIT_USAGE",
@@ -94,6 +115,12 @@ OPEN_TIMEOUT: Final = 30.0
 #: the seconds between two looks at the server while `--open` waits for it
 OPEN_INTERVAL: Final = 0.05
 
+#: the wall clock deadline of every execution of the engine in the process of
+#: the service without `--timeout`, in seconds: the deadline of a job of the pool
+#: of workers of a page (sbmlsim-core), so a point the service gives up on is
+#: one a page gives up on as well, see the module
+DEFAULT_TIMEOUT: Final = 30.0
+
 #: the form of a model of the command line, which a problem names
 MODEL_FORM: Final = "id=module:attribute"
 
@@ -115,6 +142,63 @@ def _directory(value: str) -> Path:
     if not path.is_dir():
         raise argparse.ArgumentTypeError(f"'{value}' is no directory")
     return path
+
+
+def _seconds(value: str) -> float:
+    """Parse the deadline of the command line.
+
+    Args:
+        value: the seconds.
+
+    Returns:
+        The seconds.
+
+    Raises:
+        argparse.ArgumentTypeError: for a value which is no finite number of
+            seconds that is not negative.
+    """
+    try:
+        seconds = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{value}' is no number of seconds") from None
+    if not math.isfinite(seconds) or seconds < 0:
+        raise argparse.ArgumentTypeError(
+            f"'{value}' is no finite number of seconds that is not negative"
+        )
+    return seconds
+
+
+def set_timeout(seconds: float | None) -> int:
+    """Set the wall clock deadline of the engine of this process, see the module.
+
+    It is the variable `TIMEOUT_VARIABLE` of `sbmlsim.model.model_core`, which
+    the runtime of the engine reads when it is created, once per process, so
+    it is set before the first model is loaded.
+
+    Args:
+        seconds: the deadline, `0` for none; `None` keeps a deadline the
+            environment gives and sets `DEFAULT_TIMEOUT` otherwise.
+
+    Returns:
+        The deadline in milliseconds, `0` for none.
+
+    Raises:
+        RuntimeError: if the runtime of the engine of this process was created
+            already, whose deadline cannot change.
+    """
+    from sbmlsim.model import model_core
+
+    if model_core.runtime.cache_info().currsize:
+        raise RuntimeError(
+            "The runtime of the engine of this process was created before its "
+            "deadline was set, which it reads once."
+        )
+    given = os.environ.get(model_core.TIMEOUT_VARIABLE, "").strip()
+    if seconds is None and given:
+        return model_core.runtime_timeout_ms()
+    milliseconds = round(1000 * (DEFAULT_TIMEOUT if seconds is None else seconds))
+    os.environ[model_core.TIMEOUT_VARIABLE] = str(milliseconds)
+    return milliseconds
 
 
 def _port(value: str) -> int:
@@ -190,6 +274,14 @@ def _parser() -> argparse.ArgumentParser:
         "--open",
         action="store_true",
         help="open the browser on the service once it is up",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=_seconds,
+        metavar="SECONDS",
+        help="the wall clock deadline of a simulation of the service, after "
+        "which its point is answered as failed; "
+        f"{DEFAULT_TIMEOUT:g} s by default (or SBMLSIM_CORE_TIMEOUT_MS), 0 for none",
     )
     parser.add_argument(
         "--export",
@@ -361,6 +453,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     from sbmlsim.serve.runner import ModelRegistry
 
     try:
+        milliseconds = set_timeout(args.timeout)
+        logger.info(
+            "The deadline of a simulation of the service is %s ms.", milliseconds
+        )
         registry = ModelRegistry.of(models)
         app = create_app(
             registry,
