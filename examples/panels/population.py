@@ -8,15 +8,22 @@ after 15 minutes (`R15`), its disappearance rate (`pdr`), a probability of
 an outcome which reads the retention (`p`) and the peak (`cmax`).
 
 - `RISK`: the declaration of the population panel (`PopulationPanel`), on the
-  toy model whose ids are `BW`, `FVli`, `f_bloodflow`, `f_uptake`, `COBW`,
-  `FQh`, `DOSE`, `resection_rate` and the species `C`.
+  toy model of `examples.panels.population_model`, whose ids are `BW`,
+  `FVli`, `f_bloodflow`, `f_uptake`, `COBW`, `FQh`, `DOSE`, `resection_rate`
+  and the concentration `C`.
+- `PROJECT`: the project of the toy, of the one variant `population`, with
+  the population panel `risk` on the page `population` of its app.
 """
 
+from pathlib import Path
 from typing import Final
 
 import numpy as np
 
+from examples.panels.population_model import MODEL_PATH
 from sbmlsim.panel import (
+    App,
+    AppPage,
     DrawHistogram,
     Knob,
     PanelPopulation,
@@ -27,6 +34,7 @@ from sbmlsim.panel import (
     ScalarBoxPlot,
 )
 from sbmlsim.population import LogNormal, Lookup, Measured, MultivariateNormal, MvnTable
+from sbmlsim.project import Project
 
 #: the output times of the simulation of every patient, in minutes: densely
 #: over the distribution of the dye and then up to the retention at 15 min
@@ -116,3 +124,16 @@ RISK: Final = PopulationPanel(
 #: the population panels of the toy by their id, which a project may name by
 #: reference (`Project.populations`)
 POPULATIONS: Final = {RISK.id: RISK}
+
+PROJECT: Final = Project(
+    name="population",
+    title="Toy clearance of a dye",
+    root=Path(__file__).parent,
+    variants={"population": MODEL_PATH},
+    populations=POPULATIONS,
+    app=App(
+        title="Toy clearance of a dye",
+        subtitle="the retention of a dye by virtual patients after a resection",
+        pages=(AppPage(id="population", title="Population", panels=(RISK.id,)),),
+    ),
+)

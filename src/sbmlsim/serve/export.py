@@ -155,8 +155,7 @@ from __future__ import annotations
 
 import json
 import logging
-import math
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -173,6 +172,17 @@ from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import LiveFigure, Panel, live_payload, map_payload, panel_payload
 from sbmlsim.panel_sbml import rule_variables
+from sbmlsim.serve.augment import (
+    KEY_DIGITS,
+    KNOB_PREFIX,
+    child,
+    children,
+    elements,
+    list_of,
+    math_body,
+    model_value,
+    number,
+)
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -224,14 +234,9 @@ BUNDLE_FILE: Final = "bundle.json"
 MODELS_DIR: Final = "models"
 #: the SBML of a model of a bundle, in the directory of its key
 SBML_FILE: Final = "model.xml"
-#: the prefix of the parameter of a knob which a formula of a derived target
-#: reads, see `_variant_sbml`
-KNOB_PREFIX: Final = "panel_knob__"
 #: the parameter which selects the derived targets of a run in the model of a
 #: variant, 0 for none, see `_variant_sbml`
 SELECTOR: Final = "panel_derived"
-#: the length of the hash in the key of a model of derived targets
-KEY_DIGITS: Final = 12
 
 #: the settings of the integrator of sbmlsim-core which a project does not
 #: set, the defaults of `sbmlsim.simulator.Simulator` and of CVODE
@@ -1074,7 +1079,7 @@ def _variant_sbml(held: _VariantModel) -> str:
     selector = str(held.selector)
     dom = minidom.parseString(held.sbml)
     root_element = dom.documentElement
-    model = None if root_element is None else _child(root_element, "model")
+    model = None if root_element is None else child(root_element, "model")
     if model is None:
         raise ValueError("The SBML of the model has no model.")
     namespace = model.namespaceURI
@@ -1086,7 +1091,7 @@ def _variant_sbml(held: _VariantModel) -> str:
     def math_element(name: str) -> minidom.Element:
         return dom.createElementNS(MATHML_NS, name)
 
-    parameters = _list_of(dom, model, "listOfParameters", sbml_element)
+    parameters = list_of(dom, model, "listOfParameters", sbml_element)
     for name, value in [*held.defaults.items(), (selector, 0.0)]:
         parameter = sbml_element("parameter")
         for attribute, text in (
@@ -1097,21 +1102,21 @@ def _variant_sbml(held: _VariantModel) -> str:
         ):
             parameter.setAttribute(attribute, text)
         parameters.appendChild(parameter)
-    assignments = _list_of(dom, model, "listOfInitialAssignments", sbml_element)
+    assignments = list_of(dom, model, "listOfInitialAssignments", sbml_element)
     branches: dict[str, list[tuple[int, str]]] = {}
     for one in held.sets.values():
         for target, formula in one.formulas.items():
             branches.setdefault(target, []).append((one.number, formula))
     for target, pieces in branches.items():
         piecewise = math_element("piecewise")
-        for number, formula in pieces:
+        for selected, formula in pieces:
             piece = math_element("piece")
-            piece.appendChild(_math_body(dom, formula))
+            piece.appendChild(math_body(dom, formula))
             piece.appendChild(
-                _math_body(
+                math_body(
                     dom,
                     f'<math xmlns="{MATHML_NS}"><apply><eq/><ci> {selector} </ci>'
-                    f'<cn type="integer"> {number} </cn></apply></math>',
+                    f'<cn type="integer"> {selected} </cn></apply></math>',
                 )
             )
             piecewise.appendChild(piece)
@@ -1123,13 +1128,13 @@ def _variant_sbml(held: _VariantModel) -> str:
         assignment = next(
             (
                 one
-                for one in _children(assignments, "initialAssignment")
+                for one in children(assignments, "initialAssignment")
                 if one.getAttribute("symbol") == target
             ),
             None,
         )
         if assignment is None:
-            otherwise.appendChild(_number(dom, _model_value(model, target)))
+            otherwise.appendChild(number(dom, model_value(model, target)))
             assignment = sbml_element("initialAssignment")
             assignment.setAttribute("symbol", target)
             assignments.appendChild(assignment)
@@ -1138,19 +1143,19 @@ def _variant_sbml(held: _VariantModel) -> str:
             old = next(
                 (
                     n
-                    for n in _elements(assignment)
+                    for n in elements(assignment)
                     if n.localName == "math" and n.namespaceURI == MATHML_NS
                 ),
                 None,
             )
-            body = None if old is None else next(iter(_elements(old)), None)
+            body = None if old is None else next(iter(elements(old)), None)
             if old is None or body is None:
                 raise ValueError(
                     f"The initial assignment of '{target}' of the model has no math."
                 )
             if body.localName == "semantics" and body.namespaceURI == MATHML_NS:
                 # the content of an annotated math, its first element
-                content = next(iter(_elements(body)), None)
+                content = next(iter(elements(body)), None)
                 if content is None:
                     raise ValueError(
                         f"The initial assignment of '{target}' of the model has no "
@@ -1168,114 +1173,6 @@ def _variant_sbml(held: _VariantModel) -> str:
             assignment.removeChild(old)
         assignment.appendChild(root)
     return dom.toxml()
-
-
-#: the lists of a model of SBML Level 3 in the order its schema gives them
-_MODEL_LISTS: Final = (
-    "notes",
-    "annotation",
-    "listOfFunctionDefinitions",
-    "listOfUnitDefinitions",
-    "listOfCompartments",
-    "listOfSpecies",
-    "listOfParameters",
-    "listOfInitialAssignments",
-    "listOfRules",
-    "listOfConstraints",
-    "listOfReactions",
-    "listOfEvents",
-)
-
-
-def _elements(parent: minidom.Element) -> list[minidom.Element]:
-    """Get the child elements of an element."""
-    return [node for node in parent.childNodes if isinstance(node, minidom.Element)]
-
-
-def _children(parent: minidom.Element, name: str) -> list[minidom.Element]:
-    """Get the child elements of a local name in the namespace of their parent."""
-    return [
-        node
-        for node in _elements(parent)
-        if node.localName == name and node.namespaceURI == parent.namespaceURI
-    ]
-
-
-def _child(parent: minidom.Element, name: str) -> minidom.Element | None:
-    """Get the first child element of a local name in the namespace of its parent."""
-    return next(iter(_children(parent, name)), None)
-
-
-def _list_of(
-    dom: minidom.Document,
-    model: minidom.Element,
-    name: str,
-    element: Callable[[str], minidom.Element],
-) -> minidom.Element:
-    """Get a list of a model, which is added at its place in the model if it has none."""
-    found = _child(model, name)
-    if found is not None:
-        return found
-    created = element(name)
-    before = _MODEL_LISTS[: _MODEL_LISTS.index(name)]
-    previous = [
-        node
-        for node in _elements(model)
-        if node.namespaceURI == model.namespaceURI and node.localName in before
-    ]
-    elements = _elements(model)
-    if previous:
-        after = elements.index(previous[-1]) + 1
-        following = elements[after] if after < len(elements) else None
-    else:
-        following = elements[0] if elements else None
-    model.insertBefore(created, following)
-    return created
-
-
-def _math_body(dom: minidom.Document, mathml: str) -> minidom.Element:
-    """Get the body of a `math` element of MathML as an element of a document."""
-    root = minidom.parseString(mathml).documentElement
-    if root is None:
-        raise ValueError(f"The MathML '{mathml}' has no element.")
-    body = dom.importNode(_elements(root)[0], True)
-    if not isinstance(body, minidom.Element):
-        raise TypeError(f"The body of the MathML '{mathml}' is no element.")
-    return body
-
-
-def _number(dom: minidom.Document, value: float) -> minidom.Element:
-    """Get a number of MathML which is the double of a value."""
-    if math.isnan(value):
-        text = "<notanumber/>"
-    elif math.isinf(value):
-        text = "<infinity/>" if value > 0 else "<apply><minus/><infinity/></apply>"
-    else:
-        text = f'<cn type="real"> {value!r} </cn>'
-    return _math_body(dom, f'<math xmlns="{MATHML_NS}">{text}</math>')
-
-
-def _model_value(model: minidom.Element, target: str) -> float:
-    """Get the value of a parameter or the size of a compartment as its text gives it.
-
-    Args:
-        model: the element of the model.
-        target: the id of the parameter or the compartment.
-
-    Returns:
-        The double of the text of its `value` or `size`, `NaN` for none, the
-        value of an entity whose value is not set.
-    """
-    for lists, kind, attribute in (
-        ("listOfParameters", "parameter", "value"),
-        ("listOfCompartments", "compartment", "size"),
-    ):
-        found = _child(model, lists)
-        for element in [] if found is None else _children(found, kind):
-            if element.getAttribute("id") == target:
-                text = element.getAttribute(attribute)
-                return float(text) if text else math.nan
-    raise ValueError(f"'{target}' is no parameter and no compartment of the model.")
 
 
 def _document(sbml: str) -> libsbml.SBMLDocument:
