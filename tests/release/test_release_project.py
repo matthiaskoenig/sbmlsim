@@ -214,8 +214,18 @@ def test_zenodo_json(context: ProjectContext) -> None:
     assert "No funding." in data["description"]
     assert "https://github.com/sbmlsim/toy-model/issues" in data["description"]
     assert data["license"] == "MIT"
-    # the toy has no separately licensed data, the record no notes
-    assert "notes" not in data
+    # the toy has no separately licensed data, the notes state the licenses of
+    # the code, the documentation and the models
+    assert data["notes"] == (
+        "<h2>License</h2><ul>"
+        '<li>Source Code: <a href="https://opensource.org/license/MIT">MIT</a></li>'
+        "<li>Documentation: "
+        '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>'
+        "</li>"
+        "<li>Models: "
+        '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>'
+        "</li></ul>"
+    )
     settings = dataclasses.replace(SETTINGS, authors=(Author("Roe, Rick"),))
     anonymous = dataclasses.replace(context, settings=settings)
     assert zenodo_json(anonymous)["creators"] == [{"name": "Roe, Rick"}]
@@ -226,17 +236,11 @@ def test_zenodo_json_names_the_data_license(context: ProjectContext) -> None:
     settings = dataclasses.replace(SETTINGS, data_license=License.CC_BY_4_0)
     data = zenodo_json(dataclasses.replace(context, settings=settings))
     assert data["license"] == "MIT"
-    assert data["notes"] == (
-        "<h2>License</h2><ul>"
-        '<li>Source code: <a href="https://opensource.org/license/MIT">MIT</a></li>'
-        "<li>Documentation: "
-        '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>'
-        "</li>"
-        "<li>Models: "
-        '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>'
-        "</li>"
+    without = zenodo_json(context)["notes"]
+    assert data["notes"] == without.replace(
+        "</ul>",
         '<li>Data: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>'
-        "</li></ul>"
+        "</li></ul>",
     )
 
 

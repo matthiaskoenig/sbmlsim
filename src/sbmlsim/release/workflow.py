@@ -200,6 +200,42 @@ def _check_app_citation(project: Project, settings: ReleaseSettings) -> None:
         )
 
 
+def _check_app_licenses(project: Project, settings: ReleaseSettings) -> None:
+    """Check that the app of a model names the license of the data of its release.
+
+    The provenance footer of an `App` shows its `licenses`, the licenses of
+    the model and its data, as free text. A release with a data license
+    (`ReleaseSettings.data_license`) names it in its README, its docs and its
+    Zenodo record, so it refuses an app whose footer does not: one entry of
+    `App.licenses` has to contain the label of the data license, e.g.
+    `"Data: CC BY 4.0"` for `License.CC_BY_4_0`.
+
+    A release without a data license and a project without an app are not
+    checked.
+
+    Args:
+        project: the project which is released.
+        settings: the release settings of the project.
+
+    Raises:
+        ReleaseError: if no license of the app names the data license; the
+            message names the missing entry and where to add it.
+    """
+    data_license = settings.data_license
+    if data_license is None:
+        return
+    app = project.load_app()
+    if app is None or any(data_license.label in entry for entry in app.licenses):
+        return
+    raise ReleaseError(
+        f"the app of '{project.name}' does not name the license of the data of "
+        f"the release, {data_license.label}: its licenses are "
+        f"{list(app.licenses)}; add an entry such as "
+        f"'Data: {data_license.label}' to `licenses` of the `App` of the "
+        f"project (`Project.app`)."
+    )
+
+
 def _resumable(path: Path, version: str, runner: Runner) -> bool:
     """Tell whether the release of the version is committed, only publishing remains.
 
@@ -243,7 +279,8 @@ def prepare_release(
     missing, see `release_repo`) is on `main`, up to date and without local
     commits, the version is greater than the last release (`check_version`),
     every adopted fit has its record, the app of the model cites this release
-    (`_check_app_citation`), and the release repository is clean or
+    (`_check_app_citation`) and names its data license
+    (`_check_app_licenses`), and the release repository is clean or
     changed only by an earlier build of this version or by an unfinished
     build (`changed_by_build`), e.g. of a resumed run.
 
@@ -276,6 +313,7 @@ def prepare_release(
     check_version(version, target.last_tag)
     _check_fits(project)
     _check_app_citation(project, settings)
+    _check_app_licenses(project, settings)
     if not changed_by_build(path, version, runner):
         raise ReleaseError(
             "the release repository has changes which no release made, "

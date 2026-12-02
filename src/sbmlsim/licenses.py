@@ -1,20 +1,30 @@
-"""The license texts of a model, e.g. for its COMBINE archive.
+"""The license texts of a model and of its data.
 
-A model is published under two licenses: the models and the documentation
-under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), the
-source code under [MIT](https://opensource.org/license/MIT); the data of a
-model package may have a license of its own, e.g.
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+The parts of a released model have their licenses: the models and the
+documentation [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+the source code [MIT](https://opensource.org/license/MIT), and the data of a
+model package may have one of their own,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) or CC BY-SA 4.0
 (`sbmlsim.release.settings.ReleaseSettings.data_license`). The texts are
-resources of the package; the texts of the Creative Commons licenses are the
-same for every model, the text of MIT starts with the copyright of the model, e.g.
-`Copyright (c) 2024-2025 Matthias König`, which is the only
-part in which the MIT texts of two models differ. The texts are byte for byte
-the license files of the models of pkdb_models, `src/sbmlsim/resources/licenses/`,
-whose line endings git never converts (`.gitattributes`).
+resources of the package, `src/sbmlsim/resources/licenses/`, whose line
+endings git never converts (`.gitattributes`):
+
+- `cc-by-sa-4.0.txt`: the plain text legal code of creativecommons.org
+  (`legalcode.txt`), byte for byte, which is also the file of the models of
+  pkdb_models; the factory of a model writes it into its COMBINE archive
+  (`sbmlsim.release.archive.write_archive`), from where the release copies it.
+- `mit.txt`: the MIT text of the models of pkdb_models, byte for byte, which
+  starts with the copyright of the model, e.g.
+  `Copyright (c) 2024-2025 Matthias König`, the only part in which the MIT
+  texts of two models differ; it goes into the archive and the release as
+  `cc-by-sa-4.0.txt` does.
+- `cc-by-4.0.txt`: the plain text legal code of creativecommons.org, byte for
+  byte; the build of a release whose data have this license writes it into
+  the release repository beside the others, never into the archive, which
+  holds no data.
 
 `write_license` writes a text as `cc-by-sa-4.0.txt`, `cc-by-4.0.txt` or
-`mit.txt` into a directory, from where the factory of a model adds it to the COMBINE archive.
+`mit.txt` into a directory.
 """
 
 from enum import StrEnum

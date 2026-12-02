@@ -2,11 +2,18 @@
 
 import dataclasses
 import datetime
+import re
 
 import pytest
 
 from sbmlsim.licenses import License
-from sbmlsim.release.settings import DATA_LICENSES, Author, ReleaseSettings
+from sbmlsim.release.settings import (
+    DATA_LICENSES,
+    PART_LICENSES,
+    Author,
+    LicensedPart,
+    ReleaseSettings,
+)
 from tests.project_toy import PROJECT
 
 
@@ -166,19 +173,37 @@ def test_a_data_license(license: License) -> None:
     settings = make_settings(data_license=license)
     assert settings.data_license is license
     assert settings.missing() == []
-    # the value of a license is read as the license
-    assert make_settings(data_license=license.value).data_license is license
+    assert settings.licenses == (
+        *PART_LICENSES,
+        LicensedPart("Data", license, "Data"),
+    )
 
 
 def test_no_data_license_is_no_missing_field() -> None:
-    assert make_settings(data_license=None).data_license is None
-    assert make_settings(data_license=None).missing() == []
+    settings = make_settings(data_license=None)
+    assert settings.data_license is None
+    assert settings.missing() == []
+    assert settings.licenses == PART_LICENSES
+
+
+def test_the_licenses_of_the_parts() -> None:
+    assert (
+        LicensedPart("Source Code", License.MIT, "Code"),
+        LicensedPart("Documentation", License.CC_BY_SA_4_0, None),
+        LicensedPart("Models", License.CC_BY_SA_4_0, "Model"),
+    ) == PART_LICENSES
 
 
 def test_mit_is_no_data_license() -> None:
     """MIT is a license of software, which the code of a release has."""
     assert License.MIT not in DATA_LICENSES
-    with pytest.raises(ValueError, match="license of software"):
+    with pytest.raises(ValueError, match="MIT is a license of software"):
         make_settings(data_license=License.MIT)
-    with pytest.raises(ValueError, match="is not a valid License"):
-        make_settings(data_license="cc0-1.0")
+
+
+@pytest.mark.parametrize("value", ["cc-by-4.0", "CC BY 4.0", "cc0-1.0", 4])
+def test_a_data_license_is_a_license(value: object) -> None:
+    """The value of a license is no license, the choice is stated one way."""
+    allowed = "None or one of License.CC_BY_4_0, License.CC_BY_SA_4_0"
+    with pytest.raises(ValueError, match=re.escape(allowed)):
+        make_settings(data_license=value)

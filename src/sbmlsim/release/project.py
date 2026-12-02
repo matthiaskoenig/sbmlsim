@@ -26,7 +26,6 @@ from urllib.parse import quote
 
 from jinja2 import Environment, FunctionLoader, StrictUndefined
 
-from sbmlsim.licenses import License
 from sbmlsim.release.build import WORKFLOW_FILE, BuildStep, build_steps
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.settings import ReleaseSettings
@@ -433,11 +432,11 @@ def zenodo_json(context: ProjectContext) -> dict[str, Any]:
     """Get the metadata of the Zenodo record of the release.
 
     The `license` of the deposit metadata of Zenodo is a single license of every
-    file of the record, `MIT`, the license of the code. A release with a data
-    license (`ReleaseSettings.data_license`) states the licenses of its parts
-    in the `notes` of the record (HTML), the field of Zenodo for further
-    information on a record, as no field of the metadata holds a second
-    license; a release without one has no `notes`.
+    file of the record, `MIT`, the license of the code. No field of the
+    metadata holds a second license, so the `notes` of the record (HTML), the
+    field of Zenodo for further information on a record, state the licenses of
+    the parts of the release (`ReleaseSettings.licenses`: the code, the
+    documentation, the models and, with a data license, the data).
 
     Args:
         context: the project context.
@@ -462,7 +461,7 @@ def zenodo_json(context: ProjectContext) -> dict[str, Any]:
         "open an issue</a></p>\n"
         f"<h2>Funding</h2><p>{html.escape(settings.funding, quote=False)}</p>"
     )
-    metadata: dict[str, Any] = {
+    return {
         "upload_type": "software",
         "title": context.settings.title,
         "creators": creators,
@@ -473,23 +472,16 @@ def zenodo_json(context: ProjectContext) -> dict[str, Any]:
         "contributors": [],
         "communities": [],
         "grants": [],
+        "notes": _license_notes(settings),
     }
-    if settings.data_license is not None:
-        metadata["notes"] = _license_notes(settings.data_license)
-    return metadata
 
 
-def _license_notes(data_license: License) -> str:
+def _license_notes(settings: ReleaseSettings) -> str:
     """Get the notes of the Zenodo record which state the licenses of its parts."""
-    parts = (
-        ("Source code", License.MIT),
-        ("Documentation", License.CC_BY_SA_4_0),
-        ("Models", License.CC_BY_SA_4_0),
-        ("Data", data_license),
-    )
     items = "".join(
-        f'<li>{what}: <a href="{license.url}">{license.label}</a></li>'
-        for what, license in parts
+        f'<li>{html.escape(part.part)}: <a href="{part.license.url}">'
+        f"{part.license.label}</a></li>"
+        for part in settings.licenses
     )
     return f"<h2>License</h2><ul>{items}</ul>"
 

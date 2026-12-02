@@ -169,9 +169,9 @@ def badges(context: ProjectContext) -> list[Badge]:
     Returns:
         The DOI (none without one), the latest release, the documentation (the status of its
         workflow, linked to the site), the tests, the Docker image (an image of
-        Docker Hub only), the Python versions and the licenses of the code, of
-        the models and of the data (none without a data license,
-        `ReleaseSettings.data_license`).
+        Docker Hub only), the Python versions and the licenses of the parts
+        of the release which have a badge (`ReleaseSettings.licenses`: the
+        code, the models and, with a data license, the data).
     """
     settings = context.settings
     repository = f"https://github.com/{settings.repository}"
@@ -213,18 +213,20 @@ def badges(context: ProjectContext) -> list[Badge]:
             _shield("python", " | ".join(context.pythons), "blue"),
             "https://www.python.org",
         ),
-        _license_badge("Code", License.MIT, "blue"),
-        _license_badge("Model", License.CC_BY_SA_4_0, "lightgrey"),
         *(
-            [_license_badge("Data", settings.data_license, "lightgrey")]
-            if settings.data_license is not None
-            else []
+            _license_badge(part.badge, part.license)
+            for part in settings.licenses
+            if part.badge is not None
         ),
     ]
 
 
-def _license_badge(what: str, license: License, color: str) -> Badge:
-    """Get the badge of a license, e.g. `Data license: CC BY 4.0`."""
+def _license_badge(what: str, license: License) -> Badge:
+    """Get the badge of a license, e.g. `Data license: CC BY 4.0`.
+
+    The license of software (MIT) is blue, a Creative Commons license grey.
+    """
+    color = "blue" if license is License.MIT else "lightgrey"
     return Badge(
         f"{what} license: {license.label}",
         _shield(f"{what.lower()} license", license.label, color),

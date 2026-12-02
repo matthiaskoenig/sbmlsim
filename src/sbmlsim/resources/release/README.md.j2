@@ -54,11 +54,8 @@ uv run --group simrun simrun submit {{ workflow_file }} --source model=. --local
 
 ## License
 
-* Source Code: [MIT](https://opensource.org/license/MIT)
-* Documentation: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-* Models: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-{% if settings.data_license %}
-* Data: [{{ settings.data_license.label }}]({{ settings.data_license.url }})
-{% endif %}
+{% for part in settings.licenses %}
+* {{ part.part }}: [{{ part.license.label }}]({{ part.license.url }})
+{% endfor %}
 
 &copy; {{ copyright_years }} {{ authors }}

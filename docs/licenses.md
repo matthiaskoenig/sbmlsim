@@ -1,8 +1,14 @@
 # Licenses
 
-A model is published under two licenses: the model and its documentation under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), the source code which creates and simulates it under [MIT](https://opensource.org/license/MIT). The texts of both licenses travel with the model in its [COMBINE archive](https://combinearchive.org), the `.omex` file which packs the SBML, the documentation and the figures of a model into one file. `sbmlsim.licenses` holds the texts as resources of sbmlsim and writes them into a directory. The data of a model package may have a license of its own, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) or CC BY-SA 4.0, which its release names (`ReleaseSettings.data_license`, see [Release](release.md#the-release-metadata-of-a-project)) and whose text it writes beside the others.
+The parts of a released model have their licenses: the models and the documentation [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), the source code which creates and simulates them [MIT](https://opensource.org/license/MIT), and the data of a model package may have one of their own, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) or CC BY-SA 4.0, which its release names (`ReleaseSettings.data_license`, see [Release](release.md#the-release-metadata-of-a-project)). `sbmlsim.licenses` holds the texts as resources of sbmlsim and writes them into a directory:
 
-The texts of the Creative Commons licenses, byte for byte the plain text legal code of creativecommons.org, are the same for every model. The text of MIT starts with the copyright, which names the years and the authors of the model, e.g. `Copyright (c) 2024-2025 Matthias König`; it is the only part in which the MIT texts of two models differ, so it is the argument `copyright` of the functions, without the words `Copyright (c)`, which the text adds.
+| File | License | Where the text comes from | Where it goes |
+|---|---|---|---|
+| `cc-by-sa-4.0.txt` | CC BY-SA 4.0, the models and the documentation | the plain text legal code of creativecommons.org, byte for byte, also the file of the models of pkdb_models | the [COMBINE archive](https://combinearchive.org) of the model, the `.omex` file which packs the SBML, the documentation and the figures into one file, and the release repository |
+| `mit.txt` | MIT, the source code | the MIT text of the models of pkdb_models, byte for byte, with the copyright of the model | the COMBINE archive and the release repository |
+| `cc-by-4.0.txt` | CC BY 4.0, the data of a package whose release states it | the plain text legal code of creativecommons.org, byte for byte | the release repository only, written by its build; the archive holds no data |
+
+The texts of the Creative Commons licenses are the same for every model. The text of MIT starts with the copyright, which names the years and the authors of the model, e.g. `Copyright (c) 2024-2025 Matthias König`; it is the only part in which the MIT texts of two models differ, so it is the argument `copyright` of the functions, without the words `Copyright (c)`, which the text adds.
 
 ## Usage
 

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from sbmlsim.fit.result import fit_subset
+from sbmlsim.licenses import License
 from sbmlsim.panel import App, AppPage
 from sbmlsim.project import Project
 from sbmlsim.release import source as source_module
@@ -25,6 +26,7 @@ from sbmlsim.release.workflow import (
     REPOSITORY_DIR,
     ReleaseBuild,
     _check_app_citation,
+    _check_app_licenses,
     build_release,
     build_summary,
     check_build,
@@ -140,12 +142,13 @@ def test_missing_release_settings(model: Project, out: Path, clone: Path) -> Non
     assert runner.commands == []
 
 
-def _app(citation: str) -> App:
+def _app(citation: str, licenses: tuple[str, ...] = ()) -> App:
     """Get an app of one page which cites a text, see `#525`."""
     return App(
         title="Toy",
         pages=(AppPage(id="decay", title="Decay", panels=("decay",)),),
         citation=citation,
+        licenses=licenses,
     )
 
 
@@ -179,6 +182,39 @@ def test_a_release_takes_an_app_which_cites_it(
     _check_app_citation(model.replace(app=current), model.release)
     _check_app_citation(model.replace(app=_app("")), model.release)
     _check_app_citation(model, model.release)
+
+
+def test_a_release_refuses_an_app_which_does_not_name_the_data_license(
+    model: Project, out: Path, clone: Path
+) -> None:
+    """The footer of the app names the licenses of the model and its data."""
+    assert model.release is not None
+    settings = dataclasses.replace(model.release, data_license=License.CC_BY_4_0)
+    citation = settings.citation(markdown=False)
+    runner = FakeRunner()
+    for licenses in [(), ("CC BY-SA 4.0",)]:
+        project = model.replace(release=settings, app=_app(citation, licenses))
+        with pytest.raises(ReleaseError, match=r"Data: CC BY 4\.0") as error:
+            build(project, out, clone, runner)
+        assert "`licenses` of the `App`" in str(error.value)
+    assert all("commit" not in command for command in runner.commands)
+
+
+def test_a_release_takes_an_app_which_names_the_data_license(model: Project) -> None:
+    """An app which names it, and the apps a release without one does not check."""
+    assert model.release is not None
+    settings = dataclasses.replace(model.release, data_license=License.CC_BY_4_0)
+    named = _app("", ("CC BY-SA 4.0", "Data: CC BY 4.0"))
+    _check_app_licenses(model.replace(release=settings, app=named), settings)
+    # a project without an app
+    _check_app_licenses(model.replace(release=settings, app=None), settings)
+    # a release without a data license
+    _check_app_licenses(model.replace(app=_app("")), model.release)
+    # a data license of the models is named by the license of the models
+    shared = dataclasses.replace(settings, data_license=License.CC_BY_SA_4_0)
+    _check_app_licenses(
+        model.replace(release=shared, app=_app("", ("CC BY-SA 4.0",))), shared
+    )
 
 
 def test_the_build_writes_into_the_out_only(

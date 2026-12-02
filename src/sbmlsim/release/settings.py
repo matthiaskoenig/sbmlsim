@@ -10,11 +10,18 @@ import datetime
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
+from typing import NamedTuple
 
 from sbmlsim.licenses import License
 from sbmlsim.reference import check_reference
 
-__all__ = ["DATA_LICENSES", "Author", "ReleaseSettings"]
+__all__ = [
+    "DATA_LICENSES",
+    "PART_LICENSES",
+    "Author",
+    "LicensedPart",
+    "ReleaseSettings",
+]
 
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -25,6 +32,30 @@ _OPTIONAL = frozenset(
 #: the licenses the data of a model package may have: a license of data, not of
 #: software, see `ReleaseSettings.data_license`
 DATA_LICENSES = (License.CC_BY_4_0, License.CC_BY_SA_4_0)
+
+
+class LicensedPart(NamedTuple):
+    """A part of a release with its license.
+
+    Attributes:
+        part: the name of the part, e.g. `Source Code`.
+        license: the license of the part.
+        badge: the name of the part on its badge, e.g. `Code` of the badge
+            `Code license: MIT`; `None` for a part without a badge.
+    """
+
+    part: str
+    license: License
+    badge: str | None
+
+
+#: the parts every release has and their licenses; the data of a package add
+#: the part `Data` (`ReleaseSettings.licenses`)
+PART_LICENSES: tuple[LicensedPart, ...] = (
+    LicensedPart("Source Code", License.MIT, "Code"),
+    LicensedPart("Documentation", License.CC_BY_SA_4_0, None),
+    LicensedPart("Models", License.CC_BY_SA_4_0, "Model"),
+)
 
 
 @dataclass(frozen=True)
@@ -85,11 +116,13 @@ class ReleaseSettings:
         funding: the funding text.
         description: one paragraph about the model.
         data_license: the license of the data of the model package (its
-            `data/`, which the release copies with the package), e.g.
-            `License.CC_BY_4_0`, one of `DATA_LICENSES`; the release writes its
-            text, names it in the README, the docs and the Zenodo record and
-            shows its badge. `None` states that the package has no separately
-            licensed data. Required, a release states the choice.
+            `data/`, which the release copies with the package), a `License`
+            of `DATA_LICENSES`, e.g. `License.CC_BY_4_0`; the release writes
+            its text, lists it with the licenses of the parts (`licenses`) in
+            the badges, the README, the docs and the Zenodo record, and
+            requires the app of the model to name it in its `licenses`.
+            `None` states that the package has no separately licensed data.
+            Required, a release states the choice.
         exclude: paths of the model folder which are not released.
         first_year: the year of the first release, the start of the copyright.
         framework: the package the model package is built with, e.g.
@@ -131,14 +164,15 @@ class ReleaseSettings:
     hook: object = None
 
     def __post_init__(self) -> None:
-        """Normalize the sequences and check the repository, the data license and the hook.
+        """Normalize the sequences and check the fields.
 
         Raises:
             ValueError: for a repository which is not `owner/name`, a data
-                license which is no license of data (MIT, a license of
-                software), a framework or a core library which is no name of a
-                package and a hook given as a string which is no reference
-                `module:attribute`.
+                license which is neither `None` nor a `License` of
+                `DATA_LICENSES` (MIT is a license of software, the value of a
+                license is no license), a framework or a core library which is
+                no name of a package and a hook given as a string which is no
+                reference `module:attribute`.
         """
         for name in ("authors", "keywords", "exclude", "core_libraries"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
@@ -146,20 +180,35 @@ class ReleaseSettings:
             raise ValueError(
                 f"The repository is 'owner/name', not '{self.repository}'."
             )
-        if self.data_license is not None:
-            data_license = License(self.data_license)
-            if data_license not in DATA_LICENSES:
-                raise ValueError(
-                    f"The data license '{data_license.value}' is a license of "
-                    "software, the data are licensed under one of "
-                    f"{', '.join(repr(d.value) for d in DATA_LICENSES)}."
-                )
-            object.__setattr__(self, "data_license", data_license)
+        data_license = self.data_license
+        if data_license is not None and not (
+            isinstance(data_license, License) and data_license in DATA_LICENSES
+        ):
+            allowed = ", ".join(f"License.{d.name}" for d in DATA_LICENSES)
+            reason = (
+                ", MIT is a license of software" if data_license is License.MIT else ""
+            )
+            raise ValueError(
+                f"The data license is None or one of {allowed}, not "
+                f"{data_license!r}{reason}."
+            )
         for package in (self.framework, *self.core_libraries):
             if not _PACKAGE.match(package):
                 raise ValueError(f"'{package}' is no name of a package.")
         if isinstance(self.hook, str):
             check_reference(self.hook)
+
+    @property
+    def licenses(self) -> tuple[LicensedPart, ...]:
+        """The parts of the release with their licenses.
+
+        The parts every release has (`PART_LICENSES`) and, with a data license,
+        the part `Data`, which the badges, the licenses of the README and of the
+        docs and the notes of the Zenodo record list.
+        """
+        if self.data_license is None:
+            return PART_LICENSES
+        return (*PART_LICENSES, LicensedPart("Data", self.data_license, "Data"))
 
     @property
     def owner(self) -> str:
@@ -231,8 +280,8 @@ class ReleaseSettings:
 
         A field is missing if it is empty, the DOI also when it is blank;
         `exclude` (everything is released), `core_libraries`, `archive`,
-        `data_license` (no separately licensed data) and `hook` may be empty, `first_year` is missing unless it is a positive
-        int.
+        `data_license` (no separately licensed data) and `hook` may be empty,
+        `first_year` is missing unless it is a positive int.
         """
         names = [
             f.name
