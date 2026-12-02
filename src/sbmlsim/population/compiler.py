@@ -421,7 +421,8 @@ def compile_population(
         The compiled population, see the module.
 
     Raises:
-        ValueError: naming the part, for a draw name which is a knob id or
+        ValueError: naming the part, for a knob id which takes a reserved
+            prefix (`known_` or `score_`), a draw name which is a knob id or
             given twice, a parameter of a draw which reads another symbol than
             a knob, a lookup of an unknown knob, a covariance which is not
             positive definite, a measured quantity of an unknown draw or given
