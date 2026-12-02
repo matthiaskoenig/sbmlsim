@@ -6,8 +6,13 @@ and contracts of their own, and left the contracts `panel/2`, `mappanel/1`,
 payloads of every panel, map panel, live figure and app of the projects of
 `examples/panels` at the commit before them (94d72f74, sbmlsim 0.66.0 and the
 population package without its panel), which `payloads()` gives again today,
-so a test compares the two. Running the module writes the record anew, which
-is only right at a commit whose payloads are the ones to keep.
+so a test compares the two. The corners of the hexagons of the lobule maps
+were computed with the cosine and sine of the C library, whose last bit
+differs between platforms; they are exact halves and the correctly rounded
+root since, and the record holds them (its geometry within 7e-16 of the one
+of 94d72f74, every other number the same). Running the module writes the
+record anew, which is only right at a commit whose payloads are the ones to
+keep.
 """
 
 import importlib
