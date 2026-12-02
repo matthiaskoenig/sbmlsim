@@ -22,8 +22,9 @@ the spec `figure/1` which the renderer of sbmlsim-core draws:
 - the error bars of a curve and of bars have caps of the `capsize` of their
   curve, else of `FigureSettings.errorbar_capsize`;
 - a `Rule` of the plot and then of its figure is a rule at `RULE_Z`, beneath
-  the lines and over the areas, at its value in the unit of its axis, in the
-  colour of the text without a colour of its own; a `LegendEntry` is a curve
+  the lines and over the areas, or with `above` at `RULE_ABOVE_Z`, over the
+  lines and markers, at its value in the unit of its axis, in the colour of
+  the text without a colour of its own; a `LegendEntry` is a curve
   without points, the legend entry alone, after every other element of the
   plot, so the entries of the data come first;
 - the `FigureSettings` are the size (`PX_PER_INCH` pixels per inch), the
@@ -107,6 +108,7 @@ __all__ = [
     "AREA_Z",
     "MEDIAN_Z",
     "PX_PER_INCH",
+    "RULE_ABOVE_Z",
     "RULE_Z",
     "ElementOrigin",
     "figure_chart",
@@ -174,6 +176,14 @@ MEDIAN_Z: Final = 0.0
 #: the drawing order of a rule: beneath the lines and markers of a plot (0)
 #: and over its areas (`AREA_Z`), as the line of a change under the data
 RULE_Z: Final = -0.25
+
+#: the drawing order of a rule with `above`: over the lines and markers of a
+#: plot (0) and the medians of its bands (`MEDIAN_Z`), as matplotlib's
+#: `axvline(zorder=3)` over the data, e.g. the dotted line of a change which
+#: stays visible where the data covers it; the figure model sets no `z` above
+#: it (every element sbmlsim draws is at 0 or beneath, `AREA_Z`, `RULE_Z`,
+#: `MEDIAN_Z`), so a `z` setting of a curve must stay below it
+RULE_ABOVE_Z: Final = 1.0
 
 #: the methods of `ChartPlot` whose elements without a colour take the next
 #: colour of the colour cycle of the renderer; a rule takes the colour of
@@ -1205,7 +1215,10 @@ class _PlotBuilder:
         )
 
     def _rule(self, rule: Rule) -> None:
-        """Add a rule at its value in the unit of its axis, at `RULE_Z`.
+        """Add a rule at its value in the unit of its axis.
+
+        The rule is drawn at `RULE_Z`, beneath the lines and markers of the
+        plot, or with `above` at `RULE_ABOVE_Z`, over them.
 
         A rule is part of the extent of its axis, so a rule the axis cannot
         place is refused rather than drawn at a wrong value or stretching it:
@@ -1254,7 +1267,7 @@ class _PlotBuilder:
                 "value": value,
                 "orientation": rule.orientation,
                 "axis": "y" if vertical else axis,
-                "z": RULE_Z,
+                "z": RULE_ABOVE_Z if rule.above else RULE_Z,
                 **_rule_style(rule.style),
             },
             rule.name or None,

@@ -1229,8 +1229,10 @@ class Rule(BasePlotObject):
     in a dark scheme draws light, and takes no colour of the colour cycle, so
     it changes the colours of no curve. It is drawn beneath the lines and
     markers of its plot and over its bands and areas (`RULE_Z` of
-    `sbmlsim.plot.resolve`). It draws no data and is the same in a live
-    figure as in the static one.
+    `sbmlsim.plot.resolve`), or with `above=True` over every line and marker
+    of its plot (`RULE_ABOVE_Z`), e.g. a dotted line of a change which stays
+    visible where the data covers it. It draws no data and is the same in a
+    live figure as in the static one.
     """
 
     def __init__(
@@ -1242,6 +1244,7 @@ class Rule(BasePlotObject):
         unit: str | None = None,
         style: Style | None = None,
         yaxis_position: YAxisPosition | None = None,
+        above: bool = False,
         **kwargs: Any,
     ):
         """Initialize a rule.
@@ -1257,11 +1260,14 @@ class Rule(BasePlotObject):
             style: style of the line (matplotlib kwargs are ignored if set).
             yaxis_position: the y axis of a horizontal rule, the left one by
                 default.
+            above: whether the rule is drawn over every line and marker of its
+                plot instead of beneath them.
             **kwargs: matplotlib styling arguments of a line, `color`,
                 `linestyle`, `linewidth` and `alpha`; `label` sets the name.
 
         Raises:
-            TypeError: for a value which is neither a number nor a quantity.
+            TypeError: for a value which is neither a number nor a quantity,
+                or an `above` which is no bool.
             ValueError: for an orientation of none of `RULE_ORIENTATIONS`, a
                 value which is not finite, a quantity and a unit, or a
                 vertical rule on the right y axis.
@@ -1269,6 +1275,10 @@ class Rule(BasePlotObject):
         if "label" in kwargs:
             name = kwargs.pop("label")
         super().__init__(sid, name)
+        if not isinstance(above, bool):
+            raise TypeError(
+                f"`above` of the rule '{sid or name}' is True or False, not {above!r}."
+            )
         if orientation not in RULE_ORIENTATIONS:
             raise ValueError(
                 f"The orientation of the rule '{sid or name}' is one of "
@@ -1299,13 +1309,14 @@ class Rule(BasePlotObject):
         self.orientation: str = orientation
         self.unit: str | None = unit
         self.yaxis_position: YAxisPosition | None = yaxis_position
+        self.above: bool = above
         self.style: Style = _style_of(style, kwargs, f"the rule '{sid or name}'")
 
     def __repr__(self) -> str:
         """Get representation string."""
         return (
             f"Rule(sid={self.sid} name={self.name} orientation={self.orientation} "
-            f"value={self.value} unit={self.unit})"
+            f"value={self.value} unit={self.unit} above={self.above})"
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -1321,6 +1332,7 @@ class Rule(BasePlotObject):
             "orientation": self.orientation,
             "unit": self.unit,
             "yaxis_position": self.yaxis_position,
+            "above": self.above,
             "style": self.style,
         }
 
@@ -1781,6 +1793,7 @@ class Plot(BasePlotObject):
         unit: str | None = None,
         style: Style | None = None,
         yaxis_position: YAxisPosition | None = None,
+        above: bool = False,
         **kwargs: Any,
     ) -> Rule:
         """Create a rule and add it to the plot.
@@ -1794,6 +1807,8 @@ class Plot(BasePlotObject):
             unit: the unit of a number, `None` for the one of the axis.
             style: style of the line.
             yaxis_position: the y axis of a horizontal rule.
+            above: whether the rule is drawn over every line and marker of the
+                plot instead of beneath them.
             **kwargs: matplotlib styling arguments of a line, `label` the
                 label of its legend entry.
 
@@ -1807,6 +1822,7 @@ class Plot(BasePlotObject):
                 unit=unit,
                 style=style,
                 yaxis_position=yaxis_position,
+                above=above,
                 **kwargs,
             )
         )
@@ -2669,6 +2685,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         unit: str | None = None,
         style: Style | None = None,
         yaxis_position: YAxisPosition | None = None,
+        above: bool = False,
         **kwargs: Any,
     ) -> Rule:
         """Create a rule which is drawn in every plot of the figure.
@@ -2682,6 +2699,8 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             unit: the unit of a number, `None` for the one of the axes.
             style: style of the line.
             yaxis_position: the y axis of a horizontal rule.
+            above: whether the rule is drawn over every line and marker of the
+                plot instead of beneath them.
             **kwargs: matplotlib styling arguments of a line, `label` the
                 label of its legend entry.
 
@@ -2695,6 +2714,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
                 unit=unit,
                 style=style,
                 yaxis_position=yaxis_position,
+                above=above,
                 **kwargs,
             )
         )
