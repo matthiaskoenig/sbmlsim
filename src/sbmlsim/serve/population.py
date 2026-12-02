@@ -684,6 +684,9 @@ class PopulationResult:
         model_sha256: the sha256 of the population SBML which ran.
         variant: the name of the variant of the model.
         seconds: the seconds of the run, from the state to the scalars.
+        interrupted: whether a patient may have failed by the wall clock
+            deadline of the service (`sbmlsim.serve.runner.interrupted`), so
+            the answer of the run is kept in no cache.
     """
 
     scan: float
@@ -694,3 +697,4 @@ class PopulationResult:
     model_sha256: str
     variant: str
     seconds: float
+    interrupted: bool = False

@@ -139,6 +139,7 @@ from sbmlsim.model import model_core
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
     MAX_INFORMATION_FIGURE_BYTES,
+    App,
     AppFigure,
     AppPage,
     ContractError,
@@ -1181,10 +1182,16 @@ def _check_app(entry: ModelEntry) -> None:
             _check_scenarios(model, page, scenarios[page.id], pages[page.id])
             _check_scans(model, page, pages[page.id])
         if app.figure is not None:
+            _check_figure_population(model, app, app.figure, pages)
             try:
                 app.check_figure_knobs(
                     {
-                        page_id: {knob.id for part in parts for knob in part.knobs}
+                        page_id: {
+                            knob.id
+                            for part in parts
+                            if not isinstance(part, PopulationPanel)
+                            for knob in part.knobs
+                        }
                         for page_id, parts in pages.items()
                     }
                 )
@@ -1285,10 +1292,12 @@ def _check_scenarios(
             declaring = [
                 (panel, knob)
                 for panel in panels
+                if not isinstance(panel, PopulationPanel)
                 for knob in panel.knobs
                 if knob.id == knob_id
             ]
             if not declaring:
+                _refuse_population_knob(f"{where} sets", knob_id, panels)
                 raise ValueError(
                     f"{where} sets the knob '{knob_id}', which no panel of the page "
                     f"declares; the panels are {[panel.id for panel in panels]}."
@@ -1336,10 +1345,12 @@ def _check_scans(model: str, page: AppPage, panels: Sequence[PagePart]) -> None:
         declaring = [
             (panel, knob)
             for panel in panels
+            if not isinstance(panel, PopulationPanel)
             for knob in panel.knobs
             if knob.id == scan.knob
         ]
         if not declaring:
+            _refuse_population_knob(f"{where} scans", scan.knob, panels)
             raise ValueError(
                 f"{where} scans a knob which no part of the page declares; the "
                 f"parts are {[panel.id for panel in panels]}."
@@ -1361,6 +1372,86 @@ def _check_scans(model: str, page: AppPage, panels: Sequence[PagePart]) -> None:
                         f"{where} scans the value {value}, which is {problem} of "
                         f"the knob in the part '{panel.id}'."
                     )
+
+
+def _refuse_population_knob(what: str, knob_id: str, parts: Sequence[PagePart]) -> None:
+    """Refuse a knob of a page which only population panels of the page declare.
+
+    A population panel (`sbmlsim.panel.PopulationPanel`) owns its knobs: they
+    are the state its patients are drawn under, which it shows controls of
+    itself, an optional one with its unknown state among them, and no shell of
+    a page sets them (`_shared_knobs`). A scenario, a scan or a region of the
+    figure of the page which names such a knob would set nothing a reader
+    sees, so it is refused naming the page, the knob and the population
+    panels.
+
+    Args:
+        what: the scenario, the scan or the region of the page with its verb,
+            e.g. `The scenario 'a' of the page 'p' of the app of the model
+            'm' in its variant 'v' sets`.
+        knob_id: the id of the knob, which no other part of the page declares.
+        parts: the parts of the page, in the order it shows them.
+
+    Raises:
+        ValueError: naming the page, the knob and the population panels, for a
+            knob a population panel of the page declares.
+    """
+    owners = [
+        part.id
+        for part in parts
+        if isinstance(part, PopulationPanel)
+        and any(knob.id == knob_id for knob in part.knobs)
+    ]
+    if owners:
+        raise ValueError(
+            f"{what} the knob '{knob_id}', which only the population panels "
+            f"{owners} of the page declare; a population panel owns its knobs, "
+            "which no scenario, scan or region of a page sets."
+        )
+
+
+def _check_figure_population(
+    model: str, app: App, figure: AppFigure, pages: Mapping[str, Sequence[PagePart]]
+) -> None:
+    """Refuse a region of the figure which names a knob of a population panel alone.
+
+    A region opens and prints knobs of every page which shows the figure
+    (`sbmlsim.panel.App.check_figure_knobs`), which the shell of the page
+    sets, so a knob which only a population panel of such a page declares is
+    refused, see `_refuse_population_knob`.
+
+    Args:
+        model: the model and the variant of the parts, which a problem names.
+        app: the app.
+        figure: the figure of the app.
+        pages: the parts of every page by its id.
+
+    Raises:
+        ValueError: naming the region, the page, the knob and the population
+            panels.
+    """
+    regions = [
+        *((key, knob) for key, opened in figure.knobs.items() for knob in opened),
+        *figure.values.items(),
+    ]
+    for page in app.pages:
+        if not page.figure:
+            continue
+        parts = pages.get(page.id, ())
+        others = {
+            knob.id
+            for part in parts
+            if not isinstance(part, PopulationPanel)
+            for knob in part.knobs
+        }
+        for key, knob_id in regions:
+            if knob_id not in others:
+                _refuse_population_knob(
+                    f"The region '{key}' of the figure of the app of {model} "
+                    f"opens on the page '{page.id}'",
+                    knob_id,
+                    parts,
+                )
 
 
 def _no_value_of(knob: Knob, value: float) -> str:
@@ -1935,6 +2026,10 @@ def _shared_knobs(
     one panel declares it or more, since the shell sets it, see
     `ModelEntry.shared`.
 
+    The knobs of a population panel are its own (`sbmlsim.panel.PopulationPanel`):
+    it shows their controls itself, so it shares none with the other panels
+    of its page, and the same id is two knobs, see `_refuse_population_knob`.
+
     The shared knobs are listed in the order the first panel which declares one
     lists them: the panels are walked in the order of the page and the knobs of
     each in the order of its declaration.
@@ -1958,6 +2053,10 @@ def _shared_knobs(
     first: dict[str, tuple[PagePart, Knob]] = {}
     declaring: dict[str, list[PagePart]] = {}
     for panel in panels:
+        if isinstance(panel, PopulationPanel):
+            # the knobs of a population panel are its own, see
+            # `_refuse_population_knob`
+            continue
         for knob in panel.knobs:
             seen = first.setdefault(knob.id, (panel, knob))
             declaring.setdefault(knob.id, []).append(panel)
@@ -2713,6 +2812,7 @@ class PanelRunner:
                 model_sha256=population.sha256,
                 variant=name,
                 seconds=perf_counter() - start,
+                interrupted=interrupted(result),
             )
 
     def population_model(
@@ -2751,6 +2851,69 @@ class PanelRunner:
             population, _, warm = self._population_warm(entry, panel, name)
             return population, warm.model
 
+    def population_sha256(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None = None
+    ) -> str:
+        """Get the sha256 of the population SBML of a population panel.
+
+        The hash of a request of a population reads it before its answer is
+        looked up in the cache of the application (`sbmlsim.serve.app`), so a
+        population SBML which was built is answered from what the runner keeps,
+        without a model and without a slot of the runner, and a request which
+        is answered from the cache costs what the one of a panel costs. One
+        which was not built yet is built as `population_model` builds it,
+        inside the admission of its model.
+
+        Args:
+            entry: the entry of the model, the one the caller holds.
+            panel: the population panel.
+            variant: the variant of the model, the one the panel declares
+                without.
+
+        Returns:
+            The sha256 of the text of the population SBML, the
+            `model_sha256` of the answer of its run.
+
+        Raises:
+            ModelBusy: for a model which has as many requests in the runner
+                as it may, when the population SBML is built here.
+            ValueError: see `population_model`.
+            KeyError: for a variant the project does not have.
+        """
+        name = panel.simulation.variant if variant is None else variant
+        built = self._population_models.get(self._population_key(entry, panel, name))
+        if built is not None:
+            return built[0].sha256
+        return self.population_model(entry, panel, variant)[0].sha256
+
+    def _population_key(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None
+    ) -> str:
+        """Get the key the population SBML of a panel is kept under.
+
+        It is the model, the resolved path and the sha256 of the SBML file of
+        the variant, the name of the variant and the payload of the panel,
+        none of which loads a model.
+
+        Args:
+            entry: the entry of the model.
+            panel: the population panel.
+            variant: the variant of the model, its default variant without.
+
+        Returns:
+            The sha256 of the canonical JSON of the key.
+        """
+        path = entry.project.variant_path(variant).resolve()
+        return canonical_json_sha256(
+            {
+                "model": entry.id,
+                "path": str(path),
+                "model_sha256": self.sha256(path),
+                "variant": entry.variant_name(variant),
+                "panel": population_payload(panel),
+            }
+        )
+
     def _population_warm(
         self, entry: ModelEntry, panel: PopulationPanel, variant: str | None
     ) -> tuple[PopulationModel, dict[str, tuple[DeliveredUnit, float]], _Warm[str]]:
@@ -2775,15 +2938,7 @@ class PanelRunner:
 
         base = self._warm_model(entry, variant)
         name = entry.variant_name(variant)
-        key = canonical_json_sha256(
-            {
-                "model": base.key[0],
-                "path": str(base.key[1]),
-                "model_sha256": base.sha256,
-                "variant": name,
-                "panel": population_payload(panel),
-            }
-        )
+        key = self._population_key(entry, panel, variant)
         built = self._population_models.get(key)
         if built is None:
             population = population_sbml(base.model.sbml, panel, str(name))
