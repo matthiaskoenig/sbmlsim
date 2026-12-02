@@ -111,6 +111,27 @@ the panels together with the entities of the model a target of a panel may
 name (`ModelPanels`), in the one reading of the SBML a project keeps per
 variant, so the service checks the targets of the panels when it starts
 without loading a model.
+
+A `population` (`sbmlsim.panel.PopulationPanel`) carries its `simulation` and
+`knob` children as a panel does (a knob whose value may be unknown is written
+`optional="true"`, and only then), one `sample` of the `n` and the `seed` of
+its virtual patients with the draws they come from as children, one `scan` of
+the `knob` and its `values` separated by spaces, a `scalar` per scalar (`id`,
+`formula`, `unit`, `label`), and a `boxPlot` (`scalar`, `yLabel`, `yMin`,
+`yMax`) or a `histogram` (`draw`, `bins`, `xLabel`) per plot, in the order of
+the plots. The children of the `sample` are the distributions `normal` (`name`,
+`mean`, `sd`), `lognormal` (`name`, `s`, `scale`) and `multivariateNormal`
+(`names` separated by spaces and, for a table per class of a knob, its `knob`
+and the `edges` of its classes, with a `table` child per class of a `mean` and
+a row-major `covariance`, both separated by spaces), a `measured` (`name`,
+`value`, `cv`) per quantity known with an error and a `target` (`target`,
+`formula`) per target of the model. These are the only distributions: another
+element has no closed-form transform of standard normals and is a problem of
+its population which names the three. The parameters of a distribution are
+numbers or formulas of the knobs, a formula which is a number being that
+number; every number is the repr of its double. Two `sample` or two `scan`
+children are a problem. The attributes are the tables `_POPULATION_ATTRIBUTES`,
+`_SCALAR_ATTRIBUTES`, `_BOX_PLOT_ATTRIBUTES` and `_HISTOGRAM_ATTRIBUTES`.
 """
 
 import logging
@@ -1318,6 +1339,13 @@ def _draw_payload(element: libsbml.XMLNode) -> dict[str, Any]:
 def _population_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     """Get the `populationpanel/1` payload of a `population` element."""
     samples = list(_children(element, SAMPLE_ELEMENT))
+    scans = list(_children(element, SCAN_ELEMENT))
+    for found, name in ((samples, SAMPLE_ELEMENT), (scans, SCAN_ELEMENT)):
+        if len(found) > 1:
+            raise ValueError(
+                f"The population '{element.getAttrValue('id')}' declares "
+                f"{len(found)} '{name}' elements; it has one."
+            )
     population: dict[str, Any] = {}
     if samples:
         sample = samples[0]
@@ -1337,7 +1365,6 @@ def _population_payload(element: libsbml.XMLNode) -> dict[str, Any]:
                 for t in _children(sample, TARGET_ELEMENT)
             },
         }
-    scans = list(_children(element, SCAN_ELEMENT))
     scan = (
         {
             "knob": scans[0].getAttrValue("knob"),
@@ -1558,15 +1585,14 @@ def _numbers_xml(values: Sequence[float]) -> str:
 
 def _draw_xml(draw: Normal | LogNormal | MultivariateNormal) -> str:
     """Get the XML of a distribution of a population."""
-    name = quoteattr
     if isinstance(draw, Normal):
         return (
-            f"<{NORMAL_ELEMENT} name={name(draw.name)} "
+            f"<{NORMAL_ELEMENT} name={quoteattr(draw.name)} "
             f"mean={_parameter_xml(draw.mean)} sd={_parameter_xml(draw.sd)}/>"
         )
     if isinstance(draw, LogNormal):
         return (
-            f"<{LOGNORMAL_ELEMENT} name={name(draw.name)} "
+            f"<{LOGNORMAL_ELEMENT} name={quoteattr(draw.name)} "
             f"s={_parameter_xml(draw.s)} scale={_parameter_xml(draw.scale)}/>"
         )
     tables = draw.by.tables if draw.by is not None else (draw.table,)
@@ -1579,10 +1605,10 @@ def _draw_xml(draw: Normal | LogNormal | MultivariateNormal) -> str:
     by = (
         ""
         if draw.by is None
-        else f" knob={name(draw.by.knob)} edges={_numbers_xml(draw.by.edges)}"
+        else f" knob={quoteattr(draw.by.knob)} edges={_numbers_xml(draw.by.edges)}"
     )
     return (
-        f"<{MULTIVARIATE_ELEMENT} names={name(' '.join(draw.names))}{by}>"
+        f"<{MULTIVARIATE_ELEMENT} names={quoteattr(' '.join(draw.names))}{by}>"
         f"{children}</{MULTIVARIATE_ELEMENT}>"
     )
 

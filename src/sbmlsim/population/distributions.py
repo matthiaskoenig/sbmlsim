@@ -59,7 +59,12 @@ def _check_parameter(value: float | str, what: str, *, positive: bool) -> float 
     if isinstance(value, str):
         if not value.strip():
             raise ValueError(f"The formula of '{what}' is empty.")
-        return value
+        try:
+            value = float(value)
+        except ValueError:
+            return value
+        # a formula which is a number is that number, so a declaration has one
+        # canonical form and its annotation reads back as itself
     if not math.isfinite(value):
         raise ValueError(f"The number '{what}' is not finite: {value}.")
     if positive and value <= 0.0:

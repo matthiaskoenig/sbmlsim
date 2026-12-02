@@ -1131,3 +1131,22 @@ def test_populations_of_lays_the_override_over_the_annotation(tmp_path: Path) ->
     assert project.populations_of() == {"risk": changed}
     with pytest.raises(KeyError):
         project.populations_of("unknown")
+
+
+def test_a_numeric_formula_is_the_number(tmp_path: Path) -> None:
+    from examples.panels.population import RISK
+    from sbmlsim.population import LogNormal, Normal
+
+    assert Normal(name="X", mean="1.5", sd="2").mean == 1.5
+    assert Normal(name="X", mean="1.5", sd=2.0) == Normal(name="X", mean=1.5, sd=2.0)
+    with pytest.raises(ValueError, match="not finite"):
+        Normal(name="X", mean="nan", sd=1.0)
+    draws = (
+        LogNormal(name="FUPTAKE", s="0.5", scale="1e-3"),
+        *RISK.population.draws[1:],
+    )
+    changed = RISK.model_copy(
+        update={"population": RISK.population.model_copy(update={"draws": draws})}
+    )
+    out = _lobule_with(tmp_path, changed)
+    assert read_panels(out).populations["risk"] == changed
