@@ -210,6 +210,12 @@ def test_the_app_names_the_kinds_and_the_regions_of_knobs(client: TestClient) ->
         "setup": [("lobule", "map"), ("zones", "panel")],
         "figures": [("flow_figure", "figure")],
     }
+    # the head of a live figure carries the columns of its plots, the heads of
+    # a panel and a map panel carry none
+    figure = client.get(FIGURE).json()
+    (head,) = body["heads"]["figures"]
+    assert head["columns"] == figure["spec"]["grid"]["columns"]
+    assert all("columns" not in one for one in body["heads"]["map"])
     assert body["figure"]["knobs"] == {"pump": ["flow"], "oxygenator": ["o2_in"]}
     assert body["figure"]["values"] == {"pump": "flow", "oxygenator": "o2_in"}
     # a knob a region opens is a knob the shell of a page of the figure owns
@@ -808,3 +814,40 @@ def test_a_panel_of_the_steps_of_the_integrator_runs_no_grid() -> None:
     assert len(body["curves"]["[O2_z1]"][0]) == len(body["x"])
     with pytest.raises(StepsGridError, match="no grid over \\['flow'\\]"):
         PanelRunner(registry).run("lobule", steps, {}, {"flow": 2})
+
+
+@pytest.mark.parametrize("route", [MAP, FIGURE])
+def test_the_hash_of_a_map_and_a_live_figure_covers_the_versions(
+    registry: ModelRegistry, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    """An answer of another version of the engine has another hash.
+
+    `GET /api/sim/{spec_hash}` serves a body as immutable, so a fix of the
+    engine must not be served from a cache under the hash of the body before it.
+    """
+    import sbmlsim.serve.app as app_module
+
+    with TestClient(create_app(registry)) as client:
+        before = client.post(f"{route}/simulate", json={"values": {}}).json()
+    versions = {**app_module.VERSIONS, "sbmlsim-core": "0.0.0"}
+    monkeypatch.setattr(app_module, "VERSIONS", versions)
+    with TestClient(create_app(registry)) as client:
+        after = client.post(f"{route}/simulate", json={"values": {}}).json()
+    assert after["spec_hash"] != before["spec_hash"]
+
+
+def test_the_columns_of_a_live_figure_are_the_ones_of_its_grid(
+    registry: ModelRegistry,
+) -> None:
+    """A spec without a grid or of a count which is no positive integer is one column."""
+    figure = registry.entry("lobule").lives()["flow_figure"]
+    grid = figure.spec["grid"]
+    assert figure.columns == grid["columns"]
+    for spec, columns in (
+        ({**figure.spec, "grid": {**grid, "columns": 3}}, 3),
+        ({key: value for key, value in figure.spec.items() if key != "grid"}, 1),
+        ({**figure.spec, "grid": {**grid, "columns": True}}, 1),
+        ({**figure.spec, "grid": {**grid, "columns": 0}}, 1),
+        ({**figure.spec, "grid": {**grid, "columns": 2.0}}, 1),
+    ):
+        assert figure.model_copy(update={"spec": spec}).columns == columns

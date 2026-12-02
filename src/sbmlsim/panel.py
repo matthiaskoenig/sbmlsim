@@ -2310,6 +2310,21 @@ class LiveFigure(BaseModel):
     simulations: Mapping[str, PanelSimulation]
     knobs: tuple[Knob, ...] = Field(default=(), max_length=MAX_KNOBS)
 
+    @property
+    def columns(self) -> int:
+        """Get the columns of plots the spec lays the figure out in.
+
+        It is `grid.columns` of the spec `figure/1`, 1 for a spec without a
+        grid or with a count which is no positive integer, which a shell reads
+        in the head of the figure (`sbmlsim.serve.payload.PanelSummary`) to
+        size its card before it reads the declaration.
+        """
+        grid = self.spec.get("grid")
+        columns = grid.get("columns") if isinstance(grid, Mapping) else None
+        if isinstance(columns, bool) or not isinstance(columns, int):
+            return 1
+        return max(1, columns)
+
     @model_validator(mode="after")
     def _check_figure(self) -> Self:
         """Check the bindings against the spec and the simulations.

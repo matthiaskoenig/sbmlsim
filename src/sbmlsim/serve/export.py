@@ -501,6 +501,7 @@ def build_bundle(
                 entry.pages(query),
                 entry.variant_name(query) or "",
                 entry.information_figure(),
+                entry.columns(query),
             ).model_dump(mode="json")
         )
         panels = {

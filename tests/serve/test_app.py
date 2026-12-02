@@ -449,6 +449,34 @@ def test_the_hash_covers_the_settings_of_the_simulator(
     assert tight["spec_hash"] != loose["spec_hash"]
 
 
+def test_the_hash_covers_the_versions_of_sbmlsim_and_sbmlsim_core(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An answer is served by its hash as immutable, so a version is part of it."""
+    import importlib.metadata
+
+    import sbmlsim.serve.app as app_module
+
+    assert {
+        "sbmlsim": sbmlsim.__version__,
+        "sbmlsim-core": importlib.metadata.version("sbmlsim-core"),
+    } == app_module.VERSIONS
+    registry = ModelRegistry(
+        {"hctz": ModelEntry(id="hctz", project=project, title="Hydrochlorothiazide")}
+    )
+    body = {"values": {}, "grid": {}}
+    hashes = []
+    for name in ("sbmlsim", "sbmlsim-core"):
+        with TestClient(create_app(registry)) as client:
+            hashes.append(client.post(SIMULATE, json=body).json()["spec_hash"])
+        versions = {**app_module.VERSIONS, name: "0.0.0"}
+        monkeypatch.setattr(app_module, "VERSIONS", versions)
+        with TestClient(create_app(registry)) as client:
+            answer = client.post(SIMULATE, json=body).json()
+        assert answer["spec_hash"] != hashes[-1]
+        monkeypatch.undo()
+
+
 def test_a_point_which_does_not_integrate_is_null_and_flagged(
     project: Project, panel: Panel
 ) -> None:

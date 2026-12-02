@@ -690,6 +690,28 @@ class ModelEntry:
                 )
         return figures
 
+    def columns(self, variant: str | None = None) -> dict[str, int]:
+        """Get the columns of plots of every live figure of a variant.
+
+        They are the columns of the spec of the derived figure
+        (`sbmlsim.panel.LiveFigure.columns`), which the head of the figure in
+        the app carries (`sbmlsim.serve.payload.PanelSummary.columns`). A
+        variant which declares no live figure derives nothing.
+
+        Args:
+            variant: the name of the variant, the default variant without.
+
+        Returns:
+            The columns by the id of the live figure.
+
+        Raises:
+            sbmlsim.panel.ContractError: naming the live figure, for a figure
+                which cannot be derived.
+        """
+        if not self.project.live_figures_of(variant):
+            return {}
+        return {key: figure.columns for key, figure in self.lives(variant).items()}
+
     def live(self, figure_id: str, variant: str | None = None) -> LiveFigure:
         """Get a live figure of the model, see `lives`.
 

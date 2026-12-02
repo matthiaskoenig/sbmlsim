@@ -289,10 +289,9 @@ def test_the_hash_of_a_grid_of_a_count_is_the_one_it_had(
     registry: ModelRegistry, project: Project
 ) -> None:
     """A count is hashed as `int(...)` of it, as before a grid took values."""
-    import sbmlsim
     from sbmlsim.hashing import canonical_json_sha256
     from sbmlsim.panel import CONTRACT, panel_payload
-    from sbmlsim.serve.app import _spec_hash
+    from sbmlsim.serve.app import VERSIONS, _spec_hash
     from sbmlsim.serve.payload import SimulateRequest
     from sbmlsim.serve.runner import check_draws
 
@@ -314,7 +313,7 @@ def test_the_hash_of_a_grid_of_a_count_is_the_one_it_had(
             "grid": {"egfr": 3},
             "draws": check_draws(panel, 0),
             "simulator": entry.project.simulator.model_dump(mode="json"),
-            "sbmlsim": sbmlsim.__version__,
+            "versions": VERSIONS,
         }
     )
     assert _spec_hash(entry, panel, request, "a" * 64, "hctz") == before
@@ -359,7 +358,7 @@ def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:
     entry = registry.entry("lobule")
     app = entry.project.load_app()
     assert app is not None
-    payload = AppResponse.of(app, entry.shared(), entry.pages(), "", None)
+    payload = AppResponse.of(app, entry.shared(), entry.pages(), "", None, {})
     pages = {page.id: page for page in payload.pages}
     assert [scan.model_dump(mode="json") for scan in pages["map"].scan] == [
         {"knob": "flow", "values": [0.5, 1.0, 2.0], "on": False},

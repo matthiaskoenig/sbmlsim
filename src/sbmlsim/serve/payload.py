@@ -663,6 +663,11 @@ class PanelSummary(BaseModel):
             with `GET /api/models/{model}/panels/{id}`, `map`, a map panel of
             `GET .../maps/{id}`, or `figure`, a live figure of
             `GET .../figures/{id}`.
+        columns: the columns of plots of a live figure
+            (`sbmlsim.panel.LiveFigure.columns`), so a shell gives a figure of
+            several columns a row of its own at its first paint, before it
+            reads the declaration; absent from the head of a panel and a map
+            panel.
     """
 
     model_config = _CONFIG
@@ -671,18 +676,34 @@ class PanelSummary(BaseModel):
     title: str
     subtitle: str
     kind: Literal["panel", "map", "figure"] = "panel"
+    columns: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
 
     @classmethod
-    def of(cls, part: PagePart) -> PanelSummary:
-        """Get the summary of a panel, a map panel or a live figure."""
-        kind: Literal["panel", "map", "figure"] = (
-            "panel"
-            if isinstance(part, Panel)
-            else "map"
-            if isinstance(part, MapPanel)
-            else "figure"
+    def of(cls, part: PagePart, columns: int | None = None) -> PanelSummary:
+        """Get the summary of a panel, a map panel or a live figure.
+
+        Args:
+            part: the declaration of the panel, the map panel or the live
+                figure (`sbmlsim.panel.ExperimentFigure`).
+            columns: the columns of plots of the derived live figure
+                (`sbmlsim.panel.LiveFigure.columns`), which the head of a live
+                figure carries; ignored for a panel and a map panel.
+
+        Returns:
+            The summary.
+        """
+        if isinstance(part, Panel | MapPanel):
+            kind: Literal["panel", "map"] = (
+                "panel" if isinstance(part, Panel) else "map"
+            )
+            return cls(id=part.id, title=part.title, subtitle=part.subtitle, kind=kind)
+        return cls(
+            id=part.id,
+            title=part.title,
+            subtitle=part.subtitle,
+            kind="figure",
+            columns=columns,
         )
-        return cls(id=part.id, title=part.title, subtitle=part.subtitle, kind=kind)
 
 
 class PanelsResponse(BaseModel):
@@ -901,7 +922,9 @@ class AppResponse(BaseModel):
             entry. They are the heads of the declarations of the panels, which
             a shell lays the head of each card out with before the panel has
             read its declaration, and are no part of the declaration of the
-            app either.
+            app either; the head of a live figure carries the columns of its
+            plots (`PanelSummary.columns`), so a card is as wide as its figure
+            at the first paint.
         figure: the figure a reader clicks to pick panels, none for an app
             without.
         variant: the id of the variant of the model the app answers, whose
@@ -947,6 +970,7 @@ class AppResponse(BaseModel):
         pages: Mapping[str, Sequence[PagePart]],
         variant: str,
         information_figure: str | None,
+        columns: Mapping[str, int],
     ) -> AppResponse:
         """Get the payload of the app of a model.
 
@@ -972,6 +996,9 @@ class AppResponse(BaseModel):
             information_figure: the data URL of the information figure of the
                 app, `None` for an app without one, see
                 `sbmlsim.serve.runner.ModelEntry.information_figure`.
+            columns: the columns of plots of every live figure of the pages
+                by its id, see `sbmlsim.serve.runner.ModelEntry.columns`,
+                which the head of the figure carries.
 
         Returns:
             The response.
@@ -1016,7 +1043,10 @@ class AppResponse(BaseModel):
             for page in app.pages
         }
         heads = {
-            page.id: [PanelSummary.of(part) for part in pages.get(page.id, ())]
+            page.id: [
+                PanelSummary.of(part, columns.get(part.id))
+                for part in pages.get(page.id, ())
+            ]
             for page in app.pages
         }
         return cls.model_validate(

@@ -37,7 +37,8 @@ saturated.
 
 Every answer of a simulation is kept in the `ResponseCache` of the application
 (`sbmlsim.serve.cache`) under its `spec_hash`, which identifies what was
-simulated: the same request is answered with the stored body instead of being
+simulated, the versions of sbmlsim and sbmlsim-core which simulate it among it
+(`VERSIONS`): the same request is answered with the stored body instead of being
 simulated again, so a presentation of many viewers costs one simulation, and
 `GET /api/sim/{spec_hash}` serves that body by its hash alone, as immutable
 (`CACHE_CONTROL`). A hash which is not stored, whatever its shape, is a 404 of
@@ -62,6 +63,7 @@ javascript component of the panels from the origin of the API, and
 
 from __future__ import annotations
 
+import importlib.metadata
 import logging
 import math
 import re
@@ -202,6 +204,16 @@ BUSY: Final = "The service runs as many experiments as it can at once."
 #: was given no store of its own, which it removes when it shuts down, see
 #: `create_app` and `_temporary_root`
 JOBS_PREFIX: Final = "sbmlsim-jobs-"
+
+#: the versions of the packages whose code decides the numbers of an answer,
+#: sbmlsim and the engine of sbmlsim-core, which every `spec_hash` carries:
+#: `GET /api/sim/{spec_hash}` serves a body as immutable, so a body of another
+#: version, e.g. of a fix of the engine, must have another hash and is never
+#: served from a cache of a browser under the hash of the one before it
+VERSIONS: Final = {
+    "sbmlsim": sbmlsim.__version__,
+    "sbmlsim-core": importlib.metadata.version("sbmlsim-core"),
+}
 
 #: the shape of a hash of the API, the sha256 of
 #: `sbmlsim.hashing.canonical_json_sha256`, checked before anything is looked
@@ -431,6 +443,7 @@ def create_app(
             entry.pages(variant),
             entry.variant_name(variant) or "",
             entry.information_figure(),
+            entry.columns(variant),
         )
 
     @app.get("/api/models/{model}/panels")
@@ -1393,7 +1406,7 @@ def _live_hash(
                 for knob in figure.knobs
             },
             "simulator": entry.project.simulator.model_dump(mode="json"),
-            "sbmlsim": sbmlsim.__version__,
+            "versions": VERSIONS,
         }
     )
 
@@ -1415,6 +1428,10 @@ def _spec_hash(
     The settings of the simulator of the project are hashed whole: the
     tolerances and the settings of the integrator are the numbers of the
     curves.
+
+    The versions of sbmlsim and sbmlsim-core are part of it (`VERSIONS`): an
+    answer is served by its hash as immutable, so the answer of another
+    version of the engine has another hash.
 
     The declaration of the panel is hashed whole (`panel_payload`) and not by
     its id: a panel which a project declares or overrides
@@ -1465,6 +1482,6 @@ def _spec_hash(
             },
             "draws": check_draws(panel, request.draws),
             "simulator": entry.project.simulator.model_dump(mode="json"),
-            "sbmlsim": sbmlsim.__version__,
+            "versions": VERSIONS,
         }
     )
