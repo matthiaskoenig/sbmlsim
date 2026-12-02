@@ -31,16 +31,18 @@ from __future__ import annotations
 import functools
 import importlib.util
 import math
+import operator as ops
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, override
 
 import numpy as np
 import sympy as sp
 
+from sbmlsim.population.distributions import KNOWN_SYMBOL
 from sbmlsim.result.timecourse import apply_weights, grid_weights
 
 #: a concentration `[S]` in a formula
@@ -65,8 +67,28 @@ REDUCTIONS: dict[str, str] = {
     "at": "at(x, t)",
 }
 
-#: a call of a reduction which is not the end of a longer identifier
-_REDUCTION_CALL = re.compile(r"(?<![A-Za-z0-9_.])(max|min|mean|at)\s*\(")
+#: the reductions of a scalar of a population panel and how they are called,
+#: see `scalar_tree`; `mean` is one so that a scalar refuses it by its name
+SCALAR_REDUCTIONS: dict[str, str] = {
+    **REDUCTIONS,
+    "loglinear_intercept": "loglinear_intercept(x, t0, t1)",
+    "loglinear_slope": "loglinear_slope(x, t0, t1)",
+}
+
+#: the number of arguments of a reduction, one where it is not given
+_ARGUMENTS: dict[str, int] = {"at": 2, "loglinear_intercept": 3, "loglinear_slope": 3}
+
+
+def _reduction_call(names: Iterable[str]) -> re.Pattern[str]:
+    """Get the pattern of a call of a reduction which ends no longer identifier."""
+    return re.compile(rf"(?<![A-Za-z0-9_.])({'|'.join(names)})\s*\(")
+
+
+#: a call of a reduction of an observable
+_REDUCTION_CALL = _reduction_call(REDUCTIONS)
+
+#: a call of a reduction of a scalar of a population panel
+_SCALAR_REDUCTION_CALL = _reduction_call(SCALAR_REDUCTIONS)
 
 #: prefix of the symbol which stands for the value of a reduction
 _REDUCTION_PREFIX = "sbmlsim_reduction__"
@@ -1056,11 +1078,14 @@ class ReducedFormula:
 
 
 @functools.cache
-def reduce_formula(formula: str) -> ReducedFormula:
+def reduce_formula(formula: str, *, scalar: bool = False) -> ReducedFormula:
     """Find the reductions of a formula, see the module.
 
     Args:
         formula: the formula.
+        scalar: whether the formula is a scalar of a population panel, whose
+            reductions are `SCALAR_REDUCTIONS`, see `scalar_tree`; the
+            reductions of an observable, `REDUCTIONS`, without.
 
     Returns:
         The formula with its reductions.
@@ -1070,7 +1095,8 @@ def reduce_formula(formula: str) -> ReducedFormula:
             its number of arguments or a part of the formula is not valid math.
     """
     reductions: list[Reduction] = []
-    outer = _replace_reductions(formula, formula, reductions)
+    call = _SCALAR_REDUCTION_CALL if scalar else _REDUCTION_CALL
+    outer = _replace_reductions(formula, formula, reductions, call)
     for part in (outer, *(a for r in reductions for a in r.arguments)):
         try:
             compile_formula(part)
@@ -1115,7 +1141,9 @@ def _split_arguments(text: str) -> list[str]:
     return arguments
 
 
-def _replace_reductions(text: str, formula: str, reductions: list[Reduction]) -> str:
+def _replace_reductions(
+    text: str, formula: str, reductions: list[Reduction], call: re.Pattern[str]
+) -> str:
     """Replace every reduction of a text by a symbol, inner reductions first.
 
     Raises:
@@ -1124,10 +1152,10 @@ def _replace_reductions(text: str, formula: str, reductions: list[Reduction]) ->
     """
     parts: list[str] = []
     position = 0
-    while (match := _REDUCTION_CALL.search(text, position)) is not None:
+    while (match := call.search(text, position)) is not None:
         end = _closing_parenthesis(text, match.end(), formula)
         arguments = [
-            _replace_reductions(argument, formula, reductions)
+            _replace_reductions(argument, formula, reductions, call)
             for argument in _split_arguments(text[match.end() : end])
         ]
         name = match.group(1)
@@ -1135,11 +1163,11 @@ def _replace_reductions(text: str, formula: str, reductions: list[Reduction]) ->
         if name in ("max", "min") and len(arguments) > 1:
             parts.append(f"{name}({','.join(arguments)})")
         else:
-            expected = 2 if name == "at" else 1
+            expected = _ARGUMENTS.get(name, 1)
             if len(arguments) != expected or not all(a.strip() for a in arguments):
                 raise ValueError(
                     f"The reduction '{name}' of the formula '{formula}' is called "
-                    f"as {REDUCTIONS[name]}."
+                    f"as {SCALAR_REDUCTIONS[name]}."
                 )
             symbol = f"{_REDUCTION_PREFIX}{len(reductions)}"
             reductions.append(
@@ -1496,7 +1524,9 @@ def form_constant_value(constant: FormConstant, knobs: Mapping[str, float]) -> f
     infinite), a comparison and the logic 1 or 0, a number read as a truth
     value true when it is not 0 (`NaN` is), and `piecewise` the first value
     whose condition is true, else the last; it is the reference of a reader,
-    which `linear_forms` computes the constants of numbers alone with.
+    which `linear_forms` computes the constants of numbers alone with. The
+    operations are the ones of `_tree_value`, which `scalar_values` computes
+    a scalar of a population with as well.
 
     Args:
         constant: the constant, see `FormConstant`.
@@ -1504,39 +1534,101 @@ def form_constant_value(constant: FormConstant, knobs: Mapping[str, float]) -> f
 
     Returns:
         The value.
+
+    Raises:
+        ValueError: for a node which is no node of a constant.
     """
-    if isinstance(constant, (int, float)):
-        return float(constant)
-    operator, *operands = constant
-    if operator == "knob":
-        return float(knobs[operands[0]])
-    if operator == "piecewise":
-        for value, condition in zip(operands[:-1:2], operands[1::2], strict=True):
-            if form_constant_value(condition, knobs) != 0.0:
-                return form_constant_value(value, knobs)
-        return form_constant_value(operands[-1], knobs)
-    if operator == "fn":
-        name, *arguments = operands
-        function = getattr(np, name)
-        values = [np.float64(form_constant_value(a, knobs)) for a in arguments]
-        with np.errstate(all="ignore"):
-            return float(function(*values))
-    values = [np.float64(form_constant_value(a, knobs)) for a in operands]
+
+    def knob(node: list[Any]) -> Any:
+        if node[0] != "knob":
+            raise ValueError(f"{node!r} is no node of a constant of a linear form.")
+        return np.float64(knobs[node[1]])
+
     with np.errstate(all="ignore"):
-        if operator == "neg":
-            return float(-values[0])
-        if operator == "!":
-            return 0.0 if values[0] != 0.0 else 1.0
-        a, b = values
-        if operator in _COMPARISONS:
-            return 1.0 if getattr(np, _COMPARISONS[operator])(a, b) else 0.0
-        if operator == "&&":
-            return 1.0 if a != 0.0 and b != 0.0 else 0.0
-        if operator == "||":
-            return 1.0 if a != 0.0 or b != 0.0 else 0.0
-        if operator == "^":
-            return float(a**b)
-        return float({"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator])
+        return float(_tree_value(constant, knob))
+
+
+def _truth(truth: Any) -> Any:
+    """Get a truth value as the number 1 or 0, a double of numpy or an array."""
+    return np.where(truth, 1.0, 0.0)[()]
+
+
+def _compared(comparison: Callable[[Any, Any], Any], a: Any, b: Any) -> Any:
+    """Get a comparison of numpy as the number 1 or 0."""
+    return _truth(comparison(a, b))
+
+
+#: the operations of a tree (`FormConstant`, `FormulaTree` and the tree of a
+#: scalar) on doubles of numpy or arrays of them, which numpy broadcasts, so
+#: one operation serves a number and the values of every patient: the
+#: arithmetic and the power of numpy, a comparison and the logic 1 or 0, a
+#: number read as a truth value true when it is not 0 (`NaN` is)
+_TREE_OPERATIONS: Final[dict[str, Callable[..., Any]]] = {
+    "neg": ops.neg,
+    "+": ops.add,
+    "-": ops.sub,
+    "*": ops.mul,
+    "/": ops.truediv,
+    "^": ops.pow,
+    **{
+        symbol: functools.partial(_compared, getattr(np, name))
+        for symbol, name in _COMPARISONS.items()
+    },
+    "&&": lambda a, b: _truth(np.logical_and(a != 0.0, b != 0.0)),
+    "||": lambda a, b: _truth(np.logical_or(a != 0.0, b != 0.0)),
+    "!": lambda a: _truth(a == 0.0),
+}
+
+
+def _tree_value(tree: FormConstant, leaf: Callable[[list[Any]], Any]) -> Any:
+    """Compute a tree with the doubles of numpy, the one evaluator of its operations.
+
+    A number is its double, an operation of `_TREE_OPERATIONS` and a function
+    `["fn", name, ...]` of `TREE_FUNCTIONS` are computed by numpy on the
+    values of their operands, which are doubles of numpy or arrays that numpy
+    broadcasts, and `piecewise` is the first value whose condition is true,
+    else the last, elementwise; a value is computed only where a condition
+    chooses it, so a value no condition chooses is not computed. Every other
+    node, e.g. `["knob", id]`, is the value `leaf` gives it. The caller sets
+    `numpy.errstate`.
+
+    Args:
+        tree: the tree.
+        leaf: the value of a node which is no operation, by the node.
+
+    Returns:
+        The value, a double of numpy or an array.
+    """
+    if isinstance(tree, (int, float)):
+        return np.float64(tree)
+    name, *operands = tree
+    if name == "piecewise":
+        return _piecewise_value(operands, leaf)
+    if name == "fn":
+        function, *arguments = operands
+        return getattr(np, function)(*(_tree_value(a, leaf) for a in arguments))
+    operation = _TREE_OPERATIONS.get(name)
+    if operation is None:
+        return leaf(tree)
+    return operation(*(_tree_value(one, leaf) for one in operands))
+
+
+def _piecewise_value(operands: list[Any], leaf: Callable[[list[Any]], Any]) -> Any:
+    """Compute a `piecewise` elementwise, see `_tree_value`."""
+    out: Any = None
+    decided: Any = np.False_
+    for value, condition in zip(operands[:-1:2], operands[1::2], strict=True):
+        true = _tree_value(condition, leaf) != 0.0
+        take = np.logical_and(true, np.logical_not(decided))
+        if np.any(take):
+            out = np.where(
+                take, _tree_value(value, leaf), np.nan if out is None else out
+            )
+        decided = np.logical_or(decided, true)
+        if np.all(decided):
+            return out[()]
+    otherwise = _tree_value(operands[-1], leaf)
+    return otherwise if out is None else np.where(decided, out, otherwise)[()]
 
 
 class _NoForm(Exception):
@@ -1917,7 +2009,11 @@ class _FormCode:
 #: a tree of a formula of a live figure (`formula_tree`): a number,
 #: `["sel", selection]`, `["knob", id]`, `["+" | "-" | "*" | "/" | "^", a, b]`,
 #: `["neg", a]` and `["fn", name, a]` or `["fn", name, a, b]` of a function of
-#: `TREE_FUNCTIONS`
+#: `TREE_FUNCTIONS`; a tree of a scalar of a population (`scalar_tree`) has
+#: every node of a `FormConstant` and `["known", id]`, `["draw", name]`,
+#: `["scalar", id]`, `["at", x, t]`, `["max", x]`, `["min", x]`,
+#: `["loglinear_intercept", x, t0, t1]` and `["loglinear_slope", x, t0, t1]`,
+#: whose `x` alone reads `["sel", selection]`
 type FormulaTree = float | list[Any]
 
 #: the functions of a tree of a formula, each the function of numpy of its name,
@@ -1982,7 +2078,8 @@ class _TreeCode:
 
     With a `time` it reads a constant of a linear form instead, a
     `FormConstant` (`linear_forms`): `time` is that number, and the truth
-    values, the comparisons, the logic and `piecewise` are read as well.
+    values, the comparisons, the logic and `piecewise` are read as well,
+    which `logic` reads without a time, as a scalar does (`_ScalarCode`).
     """
 
     def __init__(
@@ -1990,11 +2087,14 @@ class _TreeCode:
         knobs: frozenset[str],
         names: Mapping[str, str],
         time: float | None = None,
+        *,
+        logic: bool = False,
     ):
         """Create the reader of one formula."""
         self.knobs = knobs
         self.names = names
         self.time = time
+        self.logic = logic or time is not None
 
     def visit(self, ctx: Any) -> FormulaTree:
         """Read a node of the tree."""
@@ -2006,15 +2106,8 @@ class _TreeCode:
         if kind == "NumberContext":
             return _finite(float(ctx.getText()), ctx.getText())
         if kind == "VarContext":
-            name = ctx.getText()
-            if name in self.knobs:
-                return ["knob", name]
-            if name == "time":
-                if self.time is not None:
-                    return float(self.time)
-                raise _NoForm("it reads the time, which a live figure draws as its x")
-            return ["sel", _selection(name, self.names)]
-        if self.time is not None:
+            return self._variable(ctx.getText())
+        if self.logic:
             logic = self._logic(ctx)
             if logic is not None:
                 return logic
@@ -2030,6 +2123,16 @@ class _TreeCode:
         if ctx.getChildCount() == 1:
             return self.visit(ctx.getChild(0))
         raise _NoForm(f"'{ctx.getText()}' is no arithmetic or function of numpy")
+
+    def _variable(self, name: str) -> FormulaTree:
+        """Read an identifier: a knob, the time of a constant or a selection."""
+        if name in self.knobs:
+            return ["knob", name]
+        if name == "time":
+            if self.time is not None:
+                return float(self.time)
+            raise _NoForm("it reads the time, which a live figure draws as its x")
+        return ["sel", _selection(name, self.names)]
 
     def _logic(self, ctx: Any) -> FormulaTree | None:
         """Read a truth value, a comparison or the logic, `None` for another node."""
@@ -2099,3 +2202,417 @@ class _TreeCode:
                 return ["fn", _LOGARITHMS[base], arguments[0]]
             return ["/", ["fn", "log", arguments[0]], ["fn", "log", base]]
         raise _NoForm(f"'{ctx.getText()}' is no function of a page")
+
+
+#: the prefix of the flag of an optional knob in a scalar, `known_<knob>`
+_KNOWN = KNOWN_SYMBOL.removesuffix("{}")
+
+#: a number literal of the window of a `loglinear_*` or the time of an `at`
+_LITERAL = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
+
+
+def scalar_tree(
+    formula: str,
+    *,
+    knobs: Iterable[str],
+    optional: Iterable[str],
+    draws: Iterable[str],
+    scalars: Iterable[str],
+    times: Sequence[float],
+) -> FormulaTree:
+    """Get the tree of a scalar of a population panel, see `scalar_values`.
+
+    A scalar is a value per patient: a formula of the math of PEtab over the
+    knobs (`["knob", id]`), the flags `known_<id>` of the optional knobs, 1
+    for a knob whose value is known and 0 else (`["known", id]`), the draws
+    of the population (`["draw", name]`), the earlier scalars in their
+    derived unit, before the factor of their output (`["scalar", id]`), and
+    the reductions of the curves of the run of a patient over its output
+    rows, which alone read the selections of the model (`["sel", s]`, the
+    value of `s` at the current row, `[S]` the concentration of a species):
+
+    - `at(x, t)` (`["at", x, t]`): the value at the last output row whose
+      time is `t`, the state after a change at `t`; `t` is a number literal
+      and one of the output times;
+    - `max(x)` and `min(x)` (`["max", x]`, `["min", x]`): the extremes over
+      every output row, ignoring `NaN`, `NaN` when every row is (`max` and
+      `min` of two or more arguments are the functions of numpy);
+    - `loglinear_intercept(x, t0, t1)` and `loglinear_slope(x, t0, t1)`
+      (`["loglinear_intercept", x, t0, t1]` and so on): the least-squares
+      line of `log(x)` over the rows of `t0 <= time <= t1` whose value is
+      positive and finite, `exp` of the line at the time 0 and its slope,
+      `NaN` with fewer than 3 such rows; `t0 < t1` are number literals.
+
+    The other nodes are the ones of a `FormConstant`, read as `linear_forms`
+    reads a constant: the arithmetic, the power, a function of
+    `TREE_FUNCTIONS`, the comparisons, the logic and `piecewise`. A
+    reduction is the whole of `x`, which a reduction does not nest.
+
+    Args:
+        formula: the formula.
+        knobs: the ids of the knobs, the knob of a scan among them.
+        optional: the ids of the optional knobs, which have a flag.
+        draws: the names of the draws.
+        scalars: the ids of the earlier scalars.
+        times: the output times of the run.
+
+    Returns:
+        The tree.
+
+    Raises:
+        ValueError: naming the formula and why, for a formula which is no
+            math of PEtab, a name which is two of a knob, a draw and a
+            scalar, an optional knob which is no knob, and for a formula
+            which reads `time`, `mean`, a reduction inside a reduction, an
+            `at` whose time is no number literal or no output time, a
+            `loglinear_*` whose window is no number literals or not
+            increasing, a selection outside of a reduction or the flag of a
+            knob which is not optional.
+    """
+    code = _ScalarCode(
+        knobs=frozenset(knobs),
+        optional=frozenset(optional),
+        draws=frozenset(draws),
+        scalars=frozenset(scalars),
+    )
+    kinds = (code.knobs, code.draws, code.scalars)
+    twice = sorted(
+        name
+        for k, one in enumerate(kinds)
+        for other in kinds[k + 1 :]
+        for name in one & other
+    )
+    if twice:
+        raise ValueError(
+            f"The scalar '{formula}' is read with {twice}, each of which is two "
+            f"of a knob, a draw and a scalar."
+        )
+    if not code.optional <= code.knobs:
+        raise ValueError(
+            f"The scalar '{formula}' is read with the optional knobs "
+            f"{sorted(code.optional - code.knobs)}, which are no knobs."
+        )
+    reduced = reduce_formula(formula, scalar=True)
+    output = {float(t) for t in times}
+    try:
+        reductions = {
+            r.symbol: _scalar_reduction(r, code, output) for r in reduced.reductions
+        }
+        return code.read(reduced.outer, reductions)
+    except _NoForm as err:
+        raise ValueError(
+            f"The formula '{formula}' is no scalar of a population: {err}"
+        ) from err
+
+
+def _scalar_reduction(
+    reduction: Reduction, code: _ScalarCode, times: set[float]
+) -> FormulaTree:
+    """Get the tree of a reduction of a scalar, see `scalar_tree`.
+
+    Raises:
+        _NoForm: for a reduction a scalar does not have, which nests a
+            reduction or whose numbers are not as `scalar_tree` says.
+    """
+    function, (x, *numbers) = reduction.function, reduction.arguments
+    call = f"{function}({', '.join(a.strip() for a in reduction.arguments)})"
+    if function == "mean":
+        raise _NoForm(
+            f"'{call}' is no reduction of a scalar, which has at, max, min, "
+            f"loglinear_intercept and loglinear_slope"
+        )
+    argument = code.read(x, None)
+    values = [_literal(text, call) for text in numbers]
+    if function == "at":
+        if values[0] not in times:
+            raise _NoForm(
+                f"the time {values[0]} of '{call}' is no output time of the run, "
+                f"{sorted(times)}"
+            )
+    elif function.startswith("loglinear_") and not values[0] < values[1]:
+        raise _NoForm(f"the window of '{call}' does not increase, t0 < t1")
+    return [function, argument, *values]
+
+
+def _literal(text: str, call: str) -> float:
+    """Read a number literal of a reduction.
+
+    Raises:
+        _NoForm: for a text which is no number literal.
+    """
+    if _LITERAL.fullmatch(text.strip()) is None:
+        raise _NoForm(f"'{text.strip()}' of '{call}' is no number literal")
+    return float(text)
+
+
+class _ScalarCode(_TreeCode):
+    """Read the parts of a scalar as trees, see `scalar_tree`."""
+
+    def __init__(
+        self,
+        knobs: frozenset[str],
+        optional: frozenset[str],
+        draws: frozenset[str],
+        scalars: frozenset[str],
+    ):
+        """Create the reader of one scalar."""
+        super().__init__(knobs, {}, logic=True)
+        self.optional = optional
+        self.draws = draws
+        self.scalars = scalars
+        self.reductions: Mapping[str, FormulaTree] | None = None
+
+    def read(
+        self, part: str, reductions: Mapping[str, FormulaTree] | None
+    ) -> FormulaTree:
+        """Read a part of the formula without reductions.
+
+        Args:
+            part: the part, the formula outside of its reductions or the
+                argument of a reduction.
+            reductions: the trees of the reductions by their symbols outside
+                of the reductions, `None` inside of one, where a selection is
+                read.
+
+        Returns:
+            The tree.
+        """
+        escaped, self.names = _escaped(part)
+        self.reductions = reductions
+        return self.visit(_parse_tree(escaped))
+
+    @override
+    def _variable(self, name: str) -> FormulaTree:
+        """Read an identifier of a scalar, see `scalar_tree`."""
+        if name.startswith(_REDUCTION_PREFIX):
+            if self.reductions is None:
+                raise _NoForm("it nests a reduction inside of a reduction")
+            return self.reductions[name]
+        if name in self.knobs:
+            return ["knob", name]
+        if name.startswith(_KNOWN) and name.removeprefix(_KNOWN) in self.knobs:
+            knob = name.removeprefix(_KNOWN)
+            if knob not in self.optional:
+                raise _NoForm(
+                    f"it reads the flag '{name}' of the knob '{knob}', which is not "
+                    f"optional"
+                )
+            return ["known", knob]
+        if name in self.draws:
+            return ["draw", name]
+        if name in self.scalars:
+            return ["scalar", name]
+        if name == "time":
+            raise _NoForm(
+                "it reads the time; a scalar reads the curves of a run in a reduction"
+            )
+        selection = _selection(name, self.names)
+        if self.reductions is not None:
+            raise _NoForm(
+                f"it reads the selection '{selection}' outside of a reduction, "
+                f"at, max, min, loglinear_intercept or loglinear_slope"
+            )
+        return ["sel", selection]
+
+
+def tree_selections(tree: FormulaTree) -> frozenset[str]:
+    """Get the selections a tree reads, the `s` of its nodes `["sel", s]`.
+
+    Args:
+        tree: the tree, see `scalar_tree`.
+
+    Returns:
+        The selections.
+    """
+    found: set[str] = set()
+    stack: list[Any] = [tree]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, list):
+            continue
+        if node[0] == "sel":
+            found.add(node[1])
+        else:
+            stack.extend(node[1:])
+    return frozenset(found)
+
+
+@dataclass(frozen=True)
+class ScalarScope:
+    """The values a scalar of a population reads, see `scalar_values`.
+
+    Attributes:
+        times: the output times of the run, `(rows,)`.
+        curves: the selections of the run by their names, `(patients, rows)`
+            in the units of the model, `NaN` for a patient whose run failed.
+        knobs: the number of every knob, the knob of a scan at its scan value.
+        known: the flag of every optional knob, 1 or 0.
+        draws: the draws of every patient by their names, `(patients,)`.
+        scalars: the earlier scalars by their ids, `(patients,)` in their
+            derived unit, before the factor of their output, which applies to
+            the delivered output only.
+    """
+
+    times: np.ndarray
+    curves: Mapping[str, np.ndarray]
+    knobs: Mapping[str, float]
+    known: Mapping[str, float]
+    draws: Mapping[str, np.ndarray]
+    scalars: Mapping[str, np.ndarray]
+
+    @property
+    def patients(self) -> int:
+        """Get the number of patients, of the first array of the scope.
+
+        Raises:
+            ValueError: for a scope without a curve, a draw or a scalar.
+        """
+        arrays = [*self.curves.values(), *self.draws.values(), *self.scalars.values()]
+        if not arrays:
+            raise ValueError(
+                "A scope without a curve, a draw or a scalar has no patients."
+            )
+        return int(np.shape(arrays[0])[0])
+
+
+def scalar_values(tree: FormulaTree, scope: ScalarScope) -> np.ndarray:
+    """Compute a scalar of a population for every patient.
+
+    Every node is computed as `form_constant_value` computes it, by the same
+    operations (`_tree_value`) on the doubles of numpy over the patients,
+    with `numpy.errstate(all="ignore")`: the arithmetic, the comparisons, the
+    logic and `piecewise` of IEEE 754, the power `**` and the functions of
+    numpy. A reduction computes its argument over `(patients, rows)`, where a
+    value per patient is the same in every row, see `scalar_tree`; the sums of
+    the log-linear line are taken row after row in ascending order, `n`,
+    `St = sum t`, `Sl = sum l`, `Stt = sum t*t` and `Stl = sum t*l` with
+    `l = log(x)`, then `slope = (n*Stl - St*Sl) / (n*Stt - St*St)` and
+    `intercept = exp((Sl - slope*St) / n)`, so every reader computes them
+    with the same operations in the same order. It is the reference of the
+    evaluator of the browser: to the bit for the arithmetic, the comparisons,
+    the logic and `piecewise`, the functions and the power within their
+    units in the last place.
+
+    Args:
+        tree: the tree, see `scalar_tree`.
+        scope: the values the tree reads.
+
+    Returns:
+        The value of every patient, `(patients,)`, an array of its own.
+
+    Raises:
+        ValueError: for a node the scope has no value of or which is no node
+            of a scalar, a selection outside of a reduction, a reduction
+            inside of one and an `at` of no output time.
+    """
+    patients = scope.patients
+    with np.errstate(all="ignore"):
+        value = _tree_value(tree, functools.partial(_scalar_leaf, scope, False))
+    return np.array(np.broadcast_to(value, (patients,)), dtype=float)
+
+
+def _scalar_leaf(scope: ScalarScope, rows: bool, node: list[Any]) -> Any:
+    """Get the value of a leaf or a reduction of a scalar, see `scalar_values`.
+
+    Args:
+        scope: the values the tree reads.
+        rows: whether the node is inside of a reduction, whose values are
+            `(patients, rows)`.
+        node: the node.
+
+    Raises:
+        ValueError: see `scalar_values`.
+    """
+    kind, *operands = node
+    if kind in ("knob", "known"):
+        return np.float64(
+            _scope_value(scope.knobs if kind == "knob" else scope.known, node)
+        )
+    if kind in ("draw", "scalar"):
+        values = np.asarray(
+            _scope_value(scope.draws if kind == "draw" else scope.scalars, node),
+            dtype=float,
+        )
+        return values[:, None] if rows else values
+    if kind == "sel":
+        if not rows:
+            raise ValueError(f"The selection {node!r} is read outside of a reduction.")
+        return np.asarray(_scope_value(scope.curves, node), dtype=float)
+    reduce = _SCALAR_REDUCERS.get(kind)
+    if reduce is None:
+        raise ValueError(f"{node!r} is no node of a scalar.")
+    if rows:
+        raise ValueError(f"The reduction {node!r} is inside of a reduction.")
+    times = np.asarray(scope.times, dtype=float)
+    x = _tree_value(operands[0], functools.partial(_scalar_leaf, scope, True))
+    x = np.broadcast_to(x, (scope.patients, times.size))
+    return reduce(x, times, *operands[1:])
+
+
+def _scope_value(values: Mapping[str, Any], node: list[Any]) -> Any:
+    """Get the value of a leaf from its mapping of the scope.
+
+    Raises:
+        ValueError: for a leaf without a value.
+    """
+    if node[1] not in values:
+        raise ValueError(f"The scope of a scalar has no value of {node!r}.")
+    return values[node[1]]
+
+
+def _at_row(x: np.ndarray, times: np.ndarray, time: float) -> np.ndarray:
+    """Get the value at the last row of a time, see `scalar_tree`.
+
+    Raises:
+        ValueError: for a time which is no output time.
+    """
+    rows = np.flatnonzero(times == time)
+    if rows.size == 0:
+        raise ValueError(f"The time {time} of 'at' is no output time of the run.")
+    return x[:, rows[-1]]
+
+
+def _extreme_rows(function: str) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """Get the extreme over the rows, the one of the observables (`_extreme`)."""
+
+    def extreme(x: np.ndarray, times: np.ndarray) -> np.ndarray:
+        return np.asarray(_extreme(function, x, times))[:, -1]
+
+    return extreme
+
+
+def _loglinear(
+    x: np.ndarray, times: np.ndarray, t0: float, t1: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """Get the log-linear line of every patient, its intercept and its slope.
+
+    The sums are taken row after row in ascending order, see `scalar_values`;
+    a patient of fewer than 3 positive finite rows in the window is `NaN`.
+    """
+    patients = x.shape[0]
+    n, st, sl, stt, stl = (np.zeros(patients) for _ in range(5))
+    for k, t in enumerate(times):
+        if not t0 <= t <= t1:
+            continue
+        value = x[:, k]
+        used = np.isfinite(value) & (value > 0.0)
+        log = np.log(np.where(used, value, 1.0))
+        n = np.where(used, n + 1.0, n)
+        st = np.where(used, st + t, st)
+        sl = np.where(used, sl + log, sl)
+        stt = np.where(used, stt + t * t, stt)
+        stl = np.where(used, stl + t * log, stl)
+    slope = (n * stl - st * sl) / (n * stt - st * st)
+    intercept = np.exp((sl - slope * st) / n)
+    enough = n >= 3.0
+    return np.where(enough, intercept, np.nan), np.where(enough, slope, np.nan)
+
+
+#: the reductions of a scalar over the rows of every patient, by the node
+_SCALAR_REDUCERS: Final[dict[str, Callable[..., np.ndarray]]] = {
+    "at": _at_row,
+    "max": _extreme_rows("max"),
+    "min": _extreme_rows("min"),
+    "loglinear_intercept": lambda x, times, t0, t1: _loglinear(x, times, t0, t1)[0],
+    "loglinear_slope": lambda x, times, t0, t1: _loglinear(x, times, t0, t1)[1],
+}

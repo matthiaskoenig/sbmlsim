@@ -10,8 +10,9 @@ import xarray as xr
 
 from sbmlsim.engine import import_core
 from sbmlsim.plot.chart import Chart
+from sbmlsim.population.distributions import DEFAULT_BINS
 from sbmlsim.sensitivity import local, plot_heatmap, plot_indices, plot_morris, plots
-from sbmlsim.sensitivity.plots import box_stats, color_scale, draw_boxes
+from sbmlsim.sensitivity.plots import box_stats, color_scale, draw_boxes, histogram
 from sbmlsim.sensitivity.result import PARAMETER, SensitivityResult
 from sbmlsim.simulation import Change, Formula, Scan, Simulation, sampling
 from sbmlsim.simulator import Simulator
@@ -638,3 +639,54 @@ def test_draw_boxes() -> None:
     ]
     assert all(s["outliers"] == [] for b in boxes for s in b["stats"])
     chart.svg()
+
+
+@pytest.mark.parametrize("bins", [1, 20, 100])
+def test_histogram_is_numpys(bins: int) -> None:
+    """The histogram of the finite values is numpy's, element for element."""
+    rng = np.random.default_rng(2)
+    samples = [
+        rng.lognormal(size=257),
+        np.full(9, 3.25),
+        np.array([7.0]),
+        np.array([0.0]),
+        np.concatenate([rng.normal(size=40), [np.nan, np.inf, -np.inf]]),
+    ]
+    for sample in samples:
+        finite = sample[np.isfinite(sample)]
+        counts, edges = np.histogram(finite, bins=bins)
+        result = histogram(sample, bins=bins)
+        assert result is not None
+        assert set(result) == {"edges", "counts"}
+        assert result["edges"] == edges.tolist()
+        assert result["counts"] == counts.astype(float).tolist()
+        assert all(type(v) is float for v in result["edges"] + result["counts"])
+    assert histogram([np.nan, np.inf]) is None
+    assert histogram([]) is None
+
+
+def test_histogram_takes_the_default_bins() -> None:
+    """Twenty bins of equal width over the range of the draws."""
+    result = histogram(np.arange(100.0))
+    assert result is not None
+    assert len(result["counts"]) == DEFAULT_BINS == 20
+    assert len(result["edges"]) == DEFAULT_BINS + 1
+    assert sum(result["counts"]) == 100.0
+    # a constant sample: one range of 0 widened by 0.5 on both sides
+    constant = histogram([2.0, 2.0, 2.0], bins=4)
+    assert constant is not None
+    assert constant["edges"] == [1.5, 1.75, 2.0, 2.25, 2.5]
+    assert constant["counts"] == [0.0, 0.0, 3.0, 0.0]
+
+
+def test_box_stats_of_a_constant_sample() -> None:
+    """A constant sample has its whiskers at the quartiles and no outliers."""
+    stats = box_stats([4.0] * 7 + [np.nan])
+    assert stats == {
+        "low_whisker": 4.0,
+        "q1": 4.0,
+        "median": 4.0,
+        "q3": 4.0,
+        "high_whisker": 4.0,
+        "outliers": [],
+    }

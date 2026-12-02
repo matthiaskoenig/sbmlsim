@@ -288,12 +288,20 @@ def _resolve(
     selections[symbol] = None
 
 
-def _derive_unit(formula: str, units: Mapping[str, str]) -> str | None:
+def derive_unit(formula: str, units: Mapping[str, str]) -> str | None:
     """Derive the unit of a formula, `None` where pint cannot.
 
     The formula is applied to quantities of one in the units of its symbols;
     a symbol without a unit is dimensionless. A warning of pint, e.g. a unit
     which numpy strips, means that no unit can be derived.
+
+    Args:
+        formula: the formula, with the reductions of an observable.
+        units: the unit of every symbol the formula reads, empty or `None`
+            for a dimensionless one.
+
+    Returns:
+        The unit as pint writes it, `None` where it cannot be derived.
     """
     reduced = reduce_formula(formula)
     try:
@@ -429,7 +437,7 @@ def _compile_formula(
     kind = (
         SCALAR if all(kinds[s] is SCALAR for s in reduced.outer_symbols) else TIMECOURSE
     )
-    derived = _derive_unit(observable.formula, units)
+    derived = derive_unit(observable.formula, units)
     declared = None if observable.unit is None else str(ureg.Unit(observable.unit))
     if declared is None:
         if derived is None:

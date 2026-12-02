@@ -31,6 +31,7 @@ from sbmlsim.engine import import_core
 from sbmlsim.plot.chart import Chart, ChartAxis, ChartPlot
 from sbmlsim.plot.colors import normalize_color
 from sbmlsim.plot.plotting import ERROR_CAPSIZE
+from sbmlsim.population.distributions import DEFAULT_BINS
 from sbmlsim.sensitivity.result import (
     DIMENSIONLESS_INDICES,
     PARAMETER,
@@ -162,6 +163,32 @@ def box_stats(values: Any, whis: float = WHISKERS) -> dict[str, Any] | None:
         "q3": float(q3),
         "high_whisker": float(high_whisker),
         "outliers": outliers.tolist(),
+    }
+
+
+def histogram(values: Any, bins: int = DEFAULT_BINS) -> dict[str, list[float]] | None:
+    """Get the histogram of a sample as `numpy.histogram` counts it.
+
+    The bins are of equal width over the range of the finite values (the
+    edges of `numpy.linspace`, a range of 0 widened by 0.5 on both sides),
+    every bin closed on the left and the last one on both sides.
+
+    Args:
+        values: the sample; values which are not finite are left out.
+        bins: the number of bins.
+
+    Returns:
+        The `edges` (`bins + 1`) and the `counts` (`bins`) as floats, `None`
+        for a sample without a finite value.
+    """
+    x = np.asarray(values, dtype=float).ravel()
+    x = x[np.isfinite(x)]
+    if x.size == 0:
+        return None
+    counts, edges = np.histogram(x, bins=bins)
+    return {
+        "edges": [float(edge) for edge in edges],
+        "counts": [float(count) for count in counts],
     }
 
 
