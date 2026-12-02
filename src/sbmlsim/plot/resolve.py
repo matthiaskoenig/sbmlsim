@@ -180,7 +180,9 @@ RULE_Z: Final = -0.25
 #: the drawing order of a rule with `above`: over the lines and markers of a
 #: plot (0) and the medians of its bands (`MEDIAN_Z`), as matplotlib's
 #: `axvline(zorder=3)` over the data, e.g. the dotted line of a change which
-#: stays visible where the data covers it
+#: stays visible where the data covers it; the figure model sets no `z` above
+#: it (every element sbmlsim draws is at 0 or beneath, `AREA_Z`, `RULE_Z`,
+#: `MEDIAN_Z`), so a `z` setting of a curve must stay below it
 RULE_ABOVE_Z: Final = 1.0
 
 #: the methods of `ChartPlot` whose elements without a colour take the next
