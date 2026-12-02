@@ -39,8 +39,6 @@ from typing import Any, Literal, Protocol
 import numpy as np
 
 from sbmlsim.population.distributions import (
-    KNOWN_SYMBOL,
-    SCORE_SYMBOL,
     Draw,
     LogNormal,
     Lookup,
@@ -50,10 +48,13 @@ from sbmlsim.population.distributions import (
     Normal,
     Parameter,
 )
+from sbmlsim.population.symbols import (
+    KNOWN_PREFIX,
+    KNOWN_SYMBOL,
+    SCORE_PREFIX,
+    SCORE_SYMBOL,
+)
 from sbmlsim.simulator.formula import CompiledFormula, compile_formula
-
-_SCORE_PREFIX = SCORE_SYMBOL.removesuffix("{}")
-_KNOWN_PREFIX = KNOWN_SYMBOL.removesuffix("{}")
 
 
 class KnobLike(Protocol):
@@ -432,7 +433,7 @@ def compile_population(
     """
     by_id = {k.id: k for k in knobs}
     for knob in by_id:
-        if knob.startswith((_SCORE_PREFIX, _KNOWN_PREFIX)):
+        if knob.startswith((SCORE_PREFIX, KNOWN_PREFIX)):
             raise ValueError(
                 f"The knob '{knob}' takes a reserved symbol: `{SCORE_SYMBOL}` and "
                 f"`{KNOWN_SYMBOL}` belong to the compiled population."
@@ -498,19 +499,19 @@ def compile_population(
         for symbol in _symbols(formula, f"the target '{target}'"):
             if symbol in by_id or symbol in formulas:
                 continue
-            knob = symbol.removeprefix(_KNOWN_PREFIX)
+            knob = symbol.removeprefix(KNOWN_PREFIX)
             if (
-                symbol.startswith(_KNOWN_PREFIX)
+                symbol.startswith(KNOWN_PREFIX)
                 and knob in by_id
                 and by_id[knob].optional
             ):
                 flags.add(knob)
-            elif symbol.startswith(_KNOWN_PREFIX) and knob in by_id:
+            elif symbol.startswith(KNOWN_PREFIX) and knob in by_id:
                 raise ValueError(
                     f"The target '{target}' reads '{symbol}', but the knob "
                     f"'{knob}' is not optional: only an optional knob has a flag."
                 )
-            elif symbol.startswith((_SCORE_PREFIX, _KNOWN_PREFIX)):
+            elif symbol.startswith((SCORE_PREFIX, KNOWN_PREFIX)):
                 raise ValueError(
                     f"The target '{target}' reads '{symbol}': the symbols "
                     f"`{SCORE_SYMBOL}` and `{KNOWN_SYMBOL}` are reserved, a target "

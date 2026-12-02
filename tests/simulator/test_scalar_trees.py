@@ -195,6 +195,23 @@ def test_max_ignores_nan_and_a_failed_patient_is_nan() -> None:
     assert np.isnan(smallest[1])
 
 
+@pytest.mark.parametrize("n", [2, 3, 17, 64, 257])
+def test_a_zero_extreme_is_positive_zero(n: int) -> None:
+    """Whichever zero numpy's reduction keeps, the extreme of zeros is 0.0."""
+    rows = np.full((n, n), -1.0)
+    for p in range(n):
+        rows[p, 0] = -0.0
+        rows[p, p] = 0.0 if p else -0.0
+    s = scope(np.arange(float(n)), {"C": np.concatenate([rows, rows + 2.0])})
+    times = tuple(float(t) for t in range(n))
+    largest = scalar_values(tree("max(C)", times=times), s)
+    assert not np.signbit(largest[:n]).any()
+    assert largest[:n].tolist() == [0.0] * n
+    smallest = scalar_values(tree("min(-C)", times=times), s)
+    assert not np.signbit(smallest[:n]).any()
+    assert bits(largest[n:]) == bits(np.fmax.reduce(rows + 2.0, axis=-1))
+
+
 def test_the_classifier_matches_the_closed_form() -> None:
     """The classifier of the spec computes numpy's closed form to the bit."""
     a = -24.598681860905426

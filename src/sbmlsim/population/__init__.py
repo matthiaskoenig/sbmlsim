@@ -1,63 +1,55 @@
 """Virtual populations of a model whose distributions depend on knobs.
 
-The distribution objects are light (pydantic only). The compiler names are
-imported from `sbmlsim.population.compiler` on first use.
+Every name is imported from its module on first use, so importing the package,
+or its reserved symbols (`sbmlsim.population.symbols`, standard library only),
+loads neither pydantic nor numpy: the distribution objects are
+`sbmlsim.population.distributions` (pydantic), the compiler
+`sbmlsim.population.compiler` (numpy and the parser of formulas).
 """
 
 from importlib import import_module
 from typing import Any
 
-from sbmlsim.population.distributions import (
-    DEFAULT_BINS,
-    KNOWN_SYMBOL,
-    MAX_POPULATION_COORDINATES,
-    SCORE_SYMBOL,
-    Draw,
-    LogNormal,
-    Lookup,
-    Measured,
-    MultivariateNormal,
-    MvnTable,
-    Normal,
-    Parameter,
-)
+#: the module of every name of the package
+_MODULES: dict[str, str] = {
+    **dict.fromkeys(("KNOWN_SYMBOL", "SCORE_SYMBOL"), "symbols"),
+    **dict.fromkeys(
+        (
+            "DEFAULT_BINS",
+            "MAX_POPULATION_COORDINATES",
+            "Draw",
+            "LogNormal",
+            "Lookup",
+            "Measured",
+            "MultivariateNormal",
+            "MvnTable",
+            "Normal",
+            "Parameter",
+        ),
+        "distributions",
+    ),
+    **dict.fromkeys(
+        ("compile_population", "evaluate_population", "CompiledPopulation", "ScoreUse"),
+        "compiler",
+    ),
+}
 
-_COMPILER = (
-    "compile_population",
-    "evaluate_population",
-    "CompiledPopulation",
-    "ScoreUse",
-)
-
-__all__ = [
-    "DEFAULT_BINS",
-    "KNOWN_SYMBOL",
-    "MAX_POPULATION_COORDINATES",
-    "SCORE_SYMBOL",
-    "Draw",
-    "Lookup",
-    "LogNormal",
-    "Measured",
-    "MultivariateNormal",
-    "MvnTable",
-    "Normal",
-    "Parameter",
-    *_COMPILER,
-]
+__all__ = list(_MODULES)
 
 
 def __getattr__(name: str) -> Any:
-    """Give the names of the compiler, importing it on first use.
+    """Give a name of the package, importing its module on first use.
 
     Args:
         name: the attribute.
 
     Returns:
-        The attribute of `sbmlsim.population.compiler`.
+        The attribute of its module of the package.
 
     Raises:
         AttributeError: for any other name.
     """
-    if name in _COMPILER:
-        return getattr(import_module("sbmlsim.population.compiler"), name)
-    raise AttributeError(f"module 'sbmlsim.population' has no attribute '{name}'")
+    module = _MODULES.get(name)
+    if module is None:
+        raise AttributeError(f"module 'sbmlsim.population' has no attribute '{name}'")
+    return getattr(import_module(f"sbmlsim.population.{module}"), name)

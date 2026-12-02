@@ -14,13 +14,22 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-#: the reserved symbol of the standard normal score of a coordinate, formatted
-#: with the index of the coordinate
-SCORE_SYMBOL: Final = "score_{}"
+from sbmlsim.population.symbols import KNOWN_SYMBOL, RESERVED_PREFIXES, SCORE_SYMBOL
 
-#: the reserved symbol of the known value of a measured quantity, formatted
-#: with its name
-KNOWN_SYMBOL: Final = "known_{}"
+__all__ = [
+    "DEFAULT_BINS",
+    "KNOWN_SYMBOL",
+    "MAX_POPULATION_COORDINATES",
+    "SCORE_SYMBOL",
+    "Draw",
+    "LogNormal",
+    "Lookup",
+    "Measured",
+    "MultivariateNormal",
+    "MvnTable",
+    "Normal",
+    "Parameter",
+]
 
 #: the most coordinates of one multivariate normal (2^3 = 8 subsets)
 MAX_POPULATION_COORDINATES: Final = 3
@@ -30,10 +39,6 @@ MAX_POPULATION_COORDINATES: Final = 3
 DEFAULT_BINS: Final = 20
 
 _SID = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_RESERVED_PREFIXES: Final = (
-    SCORE_SYMBOL.removesuffix("{}"),
-    KNOWN_SYMBOL.removesuffix("{}"),
-)
 
 
 def _check_parameter(value: float | str, what: str, *, positive: bool) -> float | str:
@@ -76,7 +81,7 @@ def _check_name(name: str) -> str:
     """
     if _SID.fullmatch(name) is None:
         raise ValueError(f"The name '{name}' is no SId.")
-    if name.startswith(_RESERVED_PREFIXES):
+    if name.startswith(RESERVED_PREFIXES):
         raise ValueError(
             f"The name '{name}' is reserved: the symbols `{SCORE_SYMBOL}` and "
             f"`{KNOWN_SYMBOL}` belong to the compiled population."

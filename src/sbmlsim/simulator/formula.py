@@ -42,7 +42,7 @@ from typing import Any, Final, override
 import numpy as np
 import sympy as sp
 
-from sbmlsim.population.distributions import KNOWN_SYMBOL
+from sbmlsim.population.symbols import KNOWN_PREFIX
 from sbmlsim.result.timecourse import apply_weights, grid_weights
 
 #: a concentration `[S]` in a formula
@@ -2204,9 +2204,6 @@ class _TreeCode:
         raise _NoForm(f"'{ctx.getText()}' is no function of a page")
 
 
-#: the prefix of the flag of an optional knob in a scalar, `known_<knob>`
-_KNOWN = KNOWN_SYMBOL.removesuffix("{}")
-
 #: a number literal of the window of a `loglinear_*` or the time of an `at`
 _LITERAL = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 
@@ -2390,8 +2387,11 @@ class _ScalarCode(_TreeCode):
             return self.reductions[name]
         if name in self.knobs:
             return ["knob", name]
-        if name.startswith(_KNOWN) and name.removeprefix(_KNOWN) in self.knobs:
-            knob = name.removeprefix(_KNOWN)
+        if (
+            name.startswith(KNOWN_PREFIX)
+            and name.removeprefix(KNOWN_PREFIX) in self.knobs
+        ):
+            knob = name.removeprefix(KNOWN_PREFIX)
             if knob not in self.optional:
                 raise _NoForm(
                     f"it reads the flag '{name}' of the knob '{knob}', which is not "
@@ -2483,7 +2483,12 @@ def scalar_values(tree: FormulaTree, scope: ScalarScope) -> np.ndarray:
     with `numpy.errstate(all="ignore")`: the arithmetic, the comparisons, the
     logic and `piecewise` of IEEE 754, the power `**` and the functions of
     numpy. A reduction computes its argument over `(patients, rows)`, where a
-    value per patient is the same in every row, see `scalar_tree`; the sums of
+    value per patient is the same in every row, see `scalar_tree`; `max` and
+    `min` are the reductions of numpy's `fmax` and `fmin` over the rows,
+    which ignore `NaN`, `NaN` where every row is, and a zero they give is
+    `0.0` (the result plus `0.0`), since which of `-0.0` and `0.0` the
+    reductions of numpy keep depends on the length of a row and its SIMD
+    blocks; the sums of
     the log-linear line are taken row after row in ascending order, `n`,
     `St = sum t`, `Sl = sum l`, `Stt = sum t*t` and `Stl = sum t*l` with
     `l = log(x)`, then `slope = (n*Stl - St*Sl) / (n*Stt - St*St)` and
@@ -2573,10 +2578,13 @@ def _at_row(x: np.ndarray, times: np.ndarray, time: float) -> np.ndarray:
 
 
 def _extreme_rows(function: str) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
-    """Get the extreme over the rows, the one of the observables (`_extreme`)."""
+    """Get the extreme over the rows, the one of the observables (`_extreme`).
+
+    A zero is `0.0`: `-0.0 + 0.0` is `0.0`, every other value is unchanged.
+    """
 
     def extreme(x: np.ndarray, times: np.ndarray) -> np.ndarray:
-        return np.asarray(_extreme(function, x, times))[:, -1]
+        return np.asarray(_extreme(function, x, times))[:, -1] + 0.0
 
     return extreme
 
