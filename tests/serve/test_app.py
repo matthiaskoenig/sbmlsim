@@ -20,7 +20,13 @@ from examples.panels.hctz import EGFR_STAGES, END, POINTS
 from sbmlsim.panel import CONTRACT, MAX_KNOBS, Choice, Knob, Panel, Scenario
 from sbmlsim.project import Project
 from sbmlsim.serve.app import FAILED, MAX_ERRORS, NO_APP, create_app
-from sbmlsim.serve.payload import MAX_ID, PanelsResponse, PanelSummary, Provenance
+from sbmlsim.serve.payload import (
+    MAX_ID,
+    PanelsResponse,
+    PanelSummary,
+    Provenance,
+    SimulateRequest,
+)
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner
 from tests.serve.conftest import APP, PANEL, SIMULATE
 
@@ -545,6 +551,14 @@ def test_a_request_over_the_limits_is_422_and_runs_nothing(
 ) -> None:
     response = client.post(SIMULATE, json=body)
     assert response.status_code == 422
+
+
+def test_a_request_sets_sixteen_knobs_and_no_more() -> None:
+    """The bound of a request is the one of a declaration, `MAX_KNOBS`."""
+    knobs = {f"k{i}": 1.0 for i in range(MAX_KNOBS)}
+    assert len(SimulateRequest(values=knobs).values) == MAX_KNOBS == 16
+    with pytest.raises(ValidationError, match="at most 16"):
+        SimulateRequest(values={**knobs, "k16": 1.0})
 
 
 def test_a_request_of_an_unknown_field_is_422_and_runs_nothing(

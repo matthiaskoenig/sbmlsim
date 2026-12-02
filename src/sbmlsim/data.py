@@ -328,8 +328,51 @@ def _position(array: xr.DataArray, dim: str, label: Any) -> int | None:
     return int(position) if isinstance(position, int | np.integer) else None
 
 
+def matching_rows(
+    column: pd.Series, values: Iterable[Any], *, text: bool = False
+) -> pd.Series:
+    """Get the mask of the rows of a column which have one of the values.
+
+    A value `None` selects the rows whose value is missing, `NaN`, `None` or
+    `pandas.NA` in a column of any dtype, and no other value does: the text
+    `"nan"` is no missing value, which `astype(str)` of the string dtype of
+    pandas 3 does not write for one either.
+
+    Args:
+        column: the column of a dataset.
+        values: the values of the rows to select, `None` for a missing value.
+        text: whether a value is compared with the text (`str`) of the values
+            of the column which are present, as the series of a panel declare
+            them (`sbmlsim.panel.PanelData.sel`), else with the values
+            themselves (`pandas.Series.isin`).
+
+    Returns:
+        The boolean mask of the rows, on the index of the column.
+    """
+    values = list(values)
+    missing = column.isna().to_numpy(dtype=bool)
+    present = [value for value in values if value is not None]
+    if text:
+        found = np.fromiter(
+            (
+                not gap and str(value) in present
+                for value, gap in zip(
+                    column.to_numpy(dtype=object), missing, strict=True
+                )
+            ),
+            dtype=bool,
+            count=len(column),
+        )
+    else:
+        found = column.isin(present).to_numpy(dtype=bool)
+    mask = found | missing if any(value is None for value in values) else found
+    return pd.Series(mask, index=column.index)
+
+
 def _rows(dset: pd.DataFrame, sel: Mapping[str, Any], data: Data) -> pd.DataFrame:
     """Select the rows of a dataset whose columns have the values of `sel`.
+
+    A value `None` selects the rows whose column is missing (`matching_rows`).
 
     Raises:
         ValueError: if a column is not one of the dataset, or no row is left.
@@ -344,7 +387,7 @@ def _rows(dset: pd.DataFrame, sel: Mapping[str, Any], data: Data) -> pd.DataFram
         values = (
             list(value) if isinstance(value, list | tuple | np.ndarray) else [value]
         )
-        rows = rows[rows[column].isin(values)]
+        rows = rows[matching_rows(rows[column], values)]
     if sel and rows.empty:
         raise ValueError(
             f"{data} selects {dict(sel)}, which no row of the dataset has."

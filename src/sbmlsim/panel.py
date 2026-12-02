@@ -42,7 +42,9 @@ e.g. a living fraction as the percent of dead cells.
 
 The module is pure data: it imports pydantic and the standard library only, no
 simulator, no libsbml and no project, so `sbmlsim.project` imports it for the
-fields `Project.panels` and `Project.app`.
+fields `Project.panels` and `Project.app`. The one exception is the check of
+the name of a colour map (`ColorScaleSpec`), which reads the maps of the
+renderer from the bindings of sbmlsim-core when a scale is validated.
 
 The hard limits `MAX_END`, `MAX_POINTS`, `MAX_KNOBS`, `MAX_GRID` and
 `MAX_CURVES` bound what a panel declares and what a request of a grid over its
@@ -146,7 +148,7 @@ MAX_POINTS: Final = 2000
 #: the most knobs of a panel, which are the most a request may set or grid
 #: over; the work of a request is bounded by `MAX_GRID` and `MAX_POINTS`, and a
 #: knob which is not gridded is one value of the pre-initialization
-MAX_KNOBS: Final = 8
+MAX_KNOBS: Final = 16
 #: the largest product of the sizes of the grid of a request
 MAX_GRID: Final = 64
 #: the most curves of a panel
@@ -515,9 +517,12 @@ class PanelData(BaseModel):
         y: the column of the values.
         yerr: the column of the error of the values, none without.
         sel: the rows of the dataset the series is, by the values of the
-            columns which select them, e.g. `{"label": "hctz5po_4"}`; one
-            dataset holds several series, and a series without a selection is
-            every row of its dataset.
+            columns which select them, e.g. `{"label": "hctz5po_4"}`, compared
+            with the text of the values of a column; `None` (JSON `null`)
+            selects the rows whose column is missing, e.g. the mean of a group
+            of `{"individual": None}`, and the text `"nan"` is no missing
+            value. One dataset holds several series, and a series without a
+            selection is every row of its dataset.
         at: the knob state the series was measured under, by the id of the
             knob and the value it takes, e.g. `{"impairment": 0.08,
             "dose": 50.0}`; a series without it is drawn whatever the knobs
@@ -546,7 +551,7 @@ class PanelData(BaseModel):
     x: _Text
     y: _Text
     yerr: _Text | None = None
-    sel: Mapping[str, str] | None = None
+    sel: Mapping[str, str | None] | None = None
     at: Mapping[str, _Number] | None = None
     conversion: _Text | None = None
     unit: _Text | None = None
@@ -1508,6 +1513,34 @@ class ColorScaleSpec(BaseModel):
     gamma: float | None = Field(default=None, gt=0.0, allow_inf_nan=False)
     start: float = Field(default=0.0, ge=0.0, le=1.0)
     end: float = Field(default=1.0, ge=0.0, le=1.0)
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, name: str | None) -> str | None:
+        """Check that the name is a colour map of the renderer of sbmlsim-core.
+
+        The maps are `COLOR_SCALES` of the bindings, read when a scale is
+        validated, so the names are the ones of the renderer which draws them.
+        A name in another case is no map either, the error suggests the name
+        in lower case where that is one.
+
+        Raises:
+            ValueError: naming the name and the maps, for a name which is no
+                colour map of the renderer.
+        """
+        if name is None:
+            return name
+        from sbmlsim.engine import import_core
+
+        maps: list[str] = list(import_core().COLOR_SCALES)
+        if name in maps:
+            return name
+        hint = f" Did you mean '{name.lower()}'?" if name.lower() in maps else ""
+        raise ValueError(
+            f"The colour map '{name}' is no colour map of the renderer of "
+            f"sbmlsim-core.{hint} The colour maps are "
+            f"{', '.join(repr(m) for m in maps)}."
+        )
 
     @model_validator(mode="before")
     @classmethod

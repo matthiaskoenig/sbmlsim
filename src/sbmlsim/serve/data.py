@@ -12,7 +12,9 @@ the `data_path` of the project. The id is no path and a `PanelData` refuses one
 
 The rows of a series are the ones its `sel` selects, by the text of the value
 of every column which selects them, which a dataset of several series needs,
-and its columns `x` and `y` are read with the units of the dataset
+or by a missing value of the column for a `None` of `sel`
+(`sbmlsim.data.matching_rows`, the same for every dtype of the column), and
+its columns `x` and `y` are read with the units of the dataset
 (`sbmlsim.data.DataSet.from_df`). The values and their error are multiplied by
 the `conversion` the series declares, e.g. by the inverse of a molecular weight
 for the mass of a study which the model carries as a substance, and are
@@ -57,7 +59,7 @@ from typing import TYPE_CHECKING, Final
 import numpy as np
 from pint.errors import PintError
 
-from sbmlsim.data import DataSet, load_pkdb_dataframe
+from sbmlsim.data import DataSet, load_pkdb_dataframe, matching_rows
 from sbmlsim.units import Quantity, ureg
 
 if TYPE_CHECKING:
@@ -222,8 +224,8 @@ def _selected(frame: pd.DataFrame, declared: PanelData) -> pd.DataFrame:
         declared: the declaration of the series.
 
     Returns:
-        The rows whose columns have the values of `sel`, every row of the
-        dataset for a series without a selection.
+        The rows whose columns have the values of `sel` (a missing value for
+        `None`), every row of the dataset for a series without a selection.
 
     Raises:
         ValueError: naming the series and its dataset, if a column is not one
@@ -237,7 +239,7 @@ def _selected(frame: pd.DataFrame, declared: PanelData) -> pd.DataFrame:
                 f"'{column}', which the dataset '{declared.dataset}' has not: "
                 f"{sorted(str(name) for name in frame.columns)}."
             )
-        rows = rows[rows[column].astype(str) == value]
+        rows = rows[matching_rows(rows[column], [value], text=True)]
     if rows.empty:
         if declared.sel:
             raise ValueError(

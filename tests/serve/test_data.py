@@ -168,6 +168,15 @@ def crafted(project: Project, tmp_path: Path) -> Project:
         "urine\t96\thr\t4.13\tmg\t\n",
         encoding="utf-8",
     )
+    (folder / ".Mine1999_Tab6.tsv").write_text(
+        "label\tindividual\tweight\ttime\ttime_unit\tvalue\tmean\tunit\n"
+        "urine\tA1\t70.5\t12\thr\t3.0\t\tmg\n"
+        "urine\tA1\t70.5\t96\thr\t4.0\t\tmg\n"
+        "urine\tA2\t\t12\thr\t3.2\t\tmg\n"
+        "urine\t\t\t12\thr\t\t3.1\tmg\n"
+        "urine\t\t\t96\thr\t\t4.2\tmg\n",
+        encoding="utf-8",
+    )
     return project.replace(data_path=tmp_path)
 
 
@@ -569,6 +578,43 @@ def test_a_selection_which_no_row_has_is_refused_without_a_path(
     response = served(project, other).get(DATA)
     assert response.status_code == 500
     assert response.json() == {"detail": FAILED}
+
+
+#: the series of the individuals and the group of `Mine1999_Tab6`
+GROUP = changed(MINE, dataset="Mine1999_Tab6", sel={"individual": None})
+
+
+def test_a_selection_of_none_is_the_rows_without_a_value_in_a_text_column(
+    runner: PanelRunner, crafted: Project, panel: Panel
+) -> None:
+    """The group of a study has no individual, the text column is missing."""
+    [group] = series_of(runner, crafted, with_data(panel, GROUP))
+    assert group.x == pytest.approx(MINE_MINUTES)
+    assert group.y == pytest.approx([3.1 / 297.7 * 1e3, 4.2 / 297.7 * 1e3])
+    individual = changed(GROUP, y="value", sel={"individual": "A1"})
+    [one] = series_of(runner, crafted, with_data(panel, individual))
+    assert one.y == pytest.approx([3.0 / 297.7 * 1e3, 4.0 / 297.7 * 1e3])
+
+
+def test_a_selection_of_none_is_the_rows_without_a_value_in_a_number_column(
+    runner: PanelRunner, crafted: Project, panel: Panel
+) -> None:
+    """A weight which was not measured, the float column is missing."""
+    unweighed = changed(GROUP, y="value", sel={"weight": None, "individual": "A2"})
+    [series] = series_of(runner, crafted, with_data(panel, unweighed))
+    assert series.y == pytest.approx([3.2 / 297.7 * 1e3])
+    weighed = changed(GROUP, y="value", sel={"weight": "70.5"})
+    [series] = series_of(runner, crafted, with_data(panel, weighed))
+    assert len(series.y) == 2
+
+
+def test_the_text_nan_selects_no_missing_value_of_a_series(
+    runner: PanelRunner, crafted: Project, panel: Panel
+) -> None:
+    """A missing value is selected by `None` only, see `PanelData.sel`."""
+    text = changed(GROUP, sel={"individual": "nan"})
+    with pytest.raises(ValueError, match="no row"):
+        series_of(runner, crafted, with_data(panel, text))
 
 
 def test_a_selection_of_a_column_the_dataset_has_not_is_refused(
