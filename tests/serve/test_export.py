@@ -1297,10 +1297,22 @@ def test_the_recipe_reproduces_a_population_with_changes(
     assert list(recipe["scalars"]) == list(expected["scalars"])
     for scalar_id, numbers in recipe["scalars"].items():
         assert _bits(numbers) == _bits(expected["scalars"][scalar_id]), scalar_id
-    # the bolus is in the row after the change, and only of its state
-    bolus = 5 * float(values.get("redose", 1.0) or 0.0)
-    before = np.asarray(expected["scalars"]["before"])
-    assert np.array_equal(np.asarray(expected["scalars"]["c5"]) - bolus, before)
+    # the two rows of 5 min: the state before the bolus and after it, which
+    # is the one before plus 5 (the form `5 + 1*C` of the engine) of the
+    # state redose 1 and the same row of redose 0, whose run has no change
+    # there; at(C, 5) reads the row after it and not the one before
+    times = recipe["rows"]["times"]
+    rows = np.flatnonzero(times == 5.0)
+    assert rows.size == 2 and rows[1] == rows[0] + 1
+    curve = recipe["rows"]["curves"]["C"]
+    before, after = curve[:, rows[0]], curve[:, rows[1]]
+    c5 = np.asarray(expected["scalars"]["c5"], dtype=float)
+    assert _bits(c5) == _bits(after)
+    if values.get("redose", 1.0):
+        assert _bits(after) == _bits(5.0 + 1.0 * before)
+        assert not np.any(c5 == before)
+    else:
+        assert _bits(after) == _bits(before)
 
 
 def test_a_population_model_has_its_own_tolerances(tmp_path: Path) -> None:

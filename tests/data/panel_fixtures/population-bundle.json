@@ -41,6 +41,15 @@
    }
   },
   {
+   "route": "populations/risk/simulate",
+   "body": {
+    "values": {
+     "liver_volume": null
+    },
+    "scan": 0.5
+   }
+  },
+  {
    "route": "populations/redose/simulate",
    "body": {
     "values": {},

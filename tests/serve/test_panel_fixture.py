@@ -179,9 +179,9 @@ def test_the_fixture_of_a_population_is_its_bundle_and_the_answers(
     assert redose["changes"] == [[10.0, "kup", 0.15]]
     assert [form["time"] for form in redose["forms"]] == [5.0]
     answers = json.loads((out / script.ANSWERS_FILE).read_text(encoding="utf-8"))
-    assert len(answers) == len(fixture.requests) == 8
+    assert len(answers) == len(fixture.requests) == 9
     routes = [answer["route"] for answer in answers.values()]
-    assert routes == 5 * ["populations/risk/simulate"] + 3 * [
+    assert routes == 6 * ["populations/risk/simulate"] + 3 * [
         "populations/redose/simulate"
     ]
     for answer in answers.values():
@@ -190,9 +190,10 @@ def test_the_fixture_of_a_population_is_its_bundle_and_the_answers(
             16 if answer["route"] == "populations/risk/simulate" else 8
         )
         assert "provenance" not in answer
-    # the three values of the scan at the defaults
+    # the three values of the scan at the defaults, then the known, the
+    # heavy and the explicitly unknown requests and the three of redose
     scans = [answer["scan"] for answer in answers.values()]
-    assert scans == [0.1, 0.5, 0.9, 0.5, 0.5, 0.2, 0.8, 0.8]
+    assert scans == [0.1, 0.5, 0.9, 0.5, 0.5, 0.5, 0.2, 0.8, 0.8]
 
 
 def test_a_request_the_service_refuses_is_an_error(tmp_path: Path) -> None:

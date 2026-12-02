@@ -394,7 +394,10 @@ def run_population_recipe(
     Returns:
         `scalars` and `draws` (the values of every patient, `None` for one
         which is not finite), `failed` (the indices of the failed patients)
-        and `units` (the unit of every scalar), as the service answers them.
+        and `units` (the unit of every scalar), as the service answers them,
+        and the `rows` the scalars read: `times`, the time of every row (a
+        time of a change after the start twice), and `curves`, every curve
+        `(patients, rows)` in the units of the model.
     """
     answer = bundle["answers"][query]["populations"][population_id]
     run = answer["run"]
@@ -471,4 +474,5 @@ def run_population_recipe(
         "draws": {name: finite(one) for name, one in draws.items()},
         "failed": failed,
         "units": {spec["id"]: spec["unit"] for spec in run["scalars"]},
+        "rows": {"times": times, "curves": curves},
     }
