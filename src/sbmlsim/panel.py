@@ -3444,6 +3444,23 @@ class PopulationPanel(BaseModel):
         }
         return read
 
+    def scalar_trees(self) -> tuple[tuple[PanelScalar, Any], ...]:
+        """Get the tree of every scalar of the panel, in their order, kept.
+
+        They are read once (`_scalar_trees`) and kept on the panel, so a run
+        of the service evaluates them without parsing their formulas.
+
+        Returns:
+            Every scalar with its tree, see
+            `sbmlsim.simulator.formula.scalar_tree`.
+
+        Raises:
+            ValueError: the errors of `_scalar_trees`.
+        """
+        return self._cache.get(
+            "trees", self._inputs(), lambda: tuple(self._scalar_trees())
+        )
+
     def _scalar_trees(self) -> list[tuple[PanelScalar, Any]]:
         """Get the tree of every scalar of the panel, in their order.
 

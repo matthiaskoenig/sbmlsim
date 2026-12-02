@@ -35,6 +35,16 @@ of the population (`population_scores`), `n` points of `k` standard normal
 marginals, which sbmlsim-core draws from the stream of the seed
 (`sbmlsim.simulation.sampling.designs.random`), so every reader of the panel
 has the same patients.
+
+A run of the service is one value of the scan
+(`sbmlsim.serve.runner.PanelRunner.population`): the state of the knobs
+(`population_state`, an optional knob left out or `None` unknown), the
+patients one dimension of their scores on the warm model of the population
+SBML, the scalars of every patient computed from the selections they read at
+the output rows (`scalar_times`) and the draws at the first row
+(`population_scalars`), each in its derived unit, which a later scalar reads,
+and then delivered in its declared unit by the factor of `scalar_units`
+(`PopulationResult`).
 """
 
 from __future__ import annotations
@@ -60,17 +70,32 @@ from sbmlsim.serve.augment import (
     elements,
     model_dom,
 )
-from sbmlsim.simulator.formula import MATHML_NS, compile_formula, formula_mathml
+from sbmlsim.simulator.formula import (
+    MATHML_NS,
+    ScalarScope,
+    compile_formula,
+    formula_mathml,
+    reduce_formula,
+    scalar_values,
+)
 
 if TYPE_CHECKING:
+    from sbmlsim.model.model_sbml import SBMLModel
     from sbmlsim.panel import PopulationPanel
+    from sbmlsim.serve.runner import DeliveredUnit
 
 __all__ = [
     "KNOWN_PREFIX",
     "SCORE_PREFIX",
     "PopulationModel",
+    "PopulationResult",
+    "PopulationState",
     "population_sbml",
+    "population_scalars",
     "population_scores",
+    "population_state",
+    "scalar_times",
+    "scalar_units",
 ]
 
 #: the prefix of the parameter of a score of a population, with its index
@@ -347,3 +372,299 @@ def population_scores(panel: PopulationPanel) -> np.ndarray:
     return np.column_stack(
         [np.asarray(dimension.values[name], dtype=float) for name in names]
     )
+
+
+@dataclass(frozen=True)
+class PopulationState:
+    """The state of the knobs of a run of a population, see `population_state`.
+
+    Attributes:
+        numbers: the number of every knob by its id, in the unit of the knob:
+            the knob of the scan at the value of the run, a knob of a value
+            its value and every other knob its default, an unknown optional
+            knob among them.
+        known: the flag of every optional knob by its id, 1 for a knob whose
+            value is given and 0 for an unknown one.
+    """
+
+    numbers: Mapping[str, float]
+    known: Mapping[str, float]
+
+
+def population_state(
+    panel: PopulationPanel, values: Mapping[str, float | None], scan: float
+) -> PopulationState:
+    """Get the state of the knobs of a run of a population at a value of its scan.
+
+    A knob which is left out takes its default, and an optional knob which
+    is left out or `None` is unknown: its flag is 0 and the formulas read its
+    default. It is a check of a request, which needs no model, so a service
+    refuses a request before anything is loaded or answered from a cache.
+
+    Args:
+        panel: the population panel.
+        values: the value of a knob by its id, in the unit of the knob, `None`
+            for an optional knob which is unknown.
+        scan: the value of the knob of the scan, one of `scan.values`.
+
+    Returns:
+        The state.
+
+    Raises:
+        sbmlsim.serve.runner.UnknownKnob: naming the ids, for an id of no
+            knob of the panel.
+        sbmlsim.serve.runner.KnobValueError: naming the knob, for the knob of
+            the scan in `values`, for `None` of a knob which is not optional
+            and for a value the knob does not take
+            (`sbmlsim.serve.runner.check_values`); naming the value and the
+            values of the scan, for a value of the scan which is none of them,
+            compared as doubles.
+    """
+    from sbmlsim.serve.runner import KnobValueError, UnknownKnob, check_values
+
+    knobs = {knob.id: knob for knob in panel.knobs}
+    unknown = sorted(set(values).difference(knobs))
+    if unknown:
+        raise UnknownKnob(
+            f"{unknown} are no knobs of the population panel '{panel.id}', which "
+            f"has {sorted(knobs)}."
+        )
+    axis = panel.scan.knob
+    if axis in values:
+        raise KnobValueError(
+            f"The knob '{axis}' of the population panel '{panel.id}' is the knob "
+            f"of its scan, whose value a run takes from the value of the scan."
+        )
+    if float(scan) not in (float(value) for value in panel.scan.values):
+        raise KnobValueError(
+            f"The value {scan!r} of the scan of the knob '{axis}' of the "
+            f"population panel '{panel.id}' is none of its values "
+            f"{list(panel.scan.values)}."
+        )
+    for knob_id, value in values.items():
+        if value is None and not knobs[knob_id].optional:
+            raise KnobValueError(
+                f"The knob '{knob_id}' of the population panel '{panel.id}' is not "
+                f"optional, so its value is never unknown (`None`)."
+            )
+    given = {k: float(v) for k, v in values.items() if v is not None}
+    check_values(panel.run_panel(), given, {})
+    numbers = {
+        knob.id: float(scan) if knob.id == axis else given.get(knob.id, knob.default)
+        for knob in panel.knobs
+    }
+    known = {
+        knob.id: 1.0 if knob.id in given else 0.0
+        for knob in panel.knobs
+        if knob.optional
+    }
+    return PopulationState(
+        numbers=MappingProxyType(numbers), known=MappingProxyType(known)
+    )
+
+
+def scalar_times(panel: PopulationPanel) -> np.ndarray:
+    """Get the times of the output rows of a run of a population.
+
+    They are the explicit output times of its simulation, the ones its scalar
+    trees are read against (`PopulationPanel.scalar_trees`), a time of a
+    change after the start twice, the rows of the state before and after the
+    change, in the time of the simulation, so an `at` of a scalar reads the
+    row of its time.
+
+    Args:
+        panel: the population panel.
+
+    Returns:
+        The times, `(rows,)`.
+    """
+    simulation = panel.simulation
+    changes = {float(c.time) for c in simulation.changes if c.time > simulation.start}
+    return np.asarray(
+        [
+            float(time)
+            for time in simulation.times
+            for _ in range(2 if float(time) in changes else 1)
+        ],
+        dtype=float,
+    )
+
+
+def scalar_units(
+    model: SBMLModel, panel: PopulationPanel
+) -> dict[str, tuple[DeliveredUnit, float]]:
+    """Get the unit every scalar of a population panel is delivered in and its factor.
+
+    The derived unit of a scalar is the one `derive_unit` derives for its
+    formula: a selection in its unit in the model, a knob, a flag and a draw
+    dimensionless (the formulas read the numbers of the knobs), an earlier
+    scalar in its derived unit, and a reduction in the unit of its argument,
+    `loglinear_slope` per time of the model. A scalar which declares a unit
+    is delivered in it, its values times the factor from its derived unit;
+    one which declares none is delivered in its derived unit, without a
+    unit when it is dimensionless or cannot be derived.
+
+    Args:
+        model: the model of the population, whose unit ids a declaration
+            may name.
+        panel: the population panel.
+
+    Returns:
+        The delivered unit and the factor of every scalar, by its id, in the
+        order of the scalars; the factor is 1 for a scalar which declares no
+        unit.
+
+    Raises:
+        ValueError: naming the scalar and the panel, for a declared unit which
+            is no unit (`sbmlsim.serve.runner.delivered_unit`), which the
+            derived unit does not convert to
+            (`sbmlsim.serve.runner.unit_factor`), and for a declared unit of a
+            scalar whose unit cannot be derived.
+    """
+    from sbmlsim.serve.runner import UNITLESS, delivered_unit, unit_factor
+
+    units: dict[str, str | None] = {
+        **{knob.id: "" for knob in panel.knobs},
+        **{KNOWN_SYMBOL.format(knob.id): "" for knob in panel.knobs if knob.optional},
+        **dict.fromkeys(panel.population.names, ""),
+    }
+    delivered: dict[str, tuple[DeliveredUnit, float]] = {}
+    for scalar in panel.scalars:
+        what = f"the scalar '{scalar.id}' of the population panel '{panel.id}'"
+        derived = _scalar_unit(model, scalar.formula, units)
+        units[scalar.id] = derived
+        if scalar.unit is None:
+            unit = (
+                UNITLESS
+                if derived in (None, "dimensionless")
+                else delivered_unit(model, str(derived), what)
+            )
+            delivered[scalar.id] = (unit, 1.0)
+            continue
+        unit = delivered_unit(model, scalar.unit, what, declared=True)
+        if derived is None:
+            raise ValueError(
+                f"The unit of {what} cannot be derived from its formula "
+                f"'{scalar.formula}', so it is not delivered in its unit "
+                f"'{scalar.unit}'."
+            )
+        delivered[scalar.id] = (unit, unit_factor(model, derived, unit, what))
+    return delivered
+
+
+def _scalar_unit(
+    model: SBMLModel, formula: str, units: Mapping[str, str | None]
+) -> str | None:
+    """Derive the unit of a scalar, see `scalar_units`.
+
+    Args:
+        model: the model of the population.
+        formula: the formula of the scalar.
+        units: the unit of every knob, flag, draw and earlier scalar, `None`
+            for an earlier scalar whose unit cannot be derived.
+
+    Returns:
+        The unit as pint writes it, `None` where it cannot be derived.
+    """
+    from sbmlsim.serve.runner import time_unit
+    from sbmlsim.simulator.observables import derive_unit
+
+    reduced = reduce_formula(formula, scalar=True)
+    known: dict[str, str] = {}
+    for reduction in reduced.reductions:
+        if reduction.function == "loglinear_slope":
+            time = time_unit(model)
+            known[reduction.symbol] = f"1/({time})" if time else "dimensionless"
+            continue
+        argument = reduction.arguments[0]
+        # inside of a reduction a name of the panel wins over a selection
+        derived = derive_unit(
+            argument,
+            {
+                symbol: (
+                    units[symbol]
+                    if symbol in units
+                    else model.uinfo.get(symbol, "") or ""
+                )
+                or ""
+                for symbol in compile_formula(argument).symbols
+            },
+        )
+        if derived is None:
+            return None
+        known[reduction.symbol] = derived
+    outer: dict[str, str] = {}
+    for symbol in compile_formula(reduced.outer).symbols:
+        unit = known.get(symbol, units.get(symbol, ""))
+        if unit is None:
+            return None
+        outer[symbol] = unit
+    return derive_unit(reduced.outer, outer)
+
+
+def population_scalars(
+    panel: PopulationPanel,
+    state: PopulationState,
+    curves: Mapping[str, np.ndarray],
+    draws: Mapping[str, np.ndarray],
+) -> dict[str, np.ndarray]:
+    """Compute the scalars of the patients of a run, in their derived units.
+
+    Every scalar is computed by `scalar_values` from its tree
+    (`PopulationPanel.scalar_trees`) in the order of the scalars, over the
+    output rows of `scalar_times`, the knobs at the numbers of the state, the
+    knob of the scan among them, the flags, the draws and the earlier scalars
+    in their derived units, before the factor of their output.
+
+    Args:
+        panel: the population panel.
+        state: the state of the knobs of the run, see `population_state`.
+        curves: the selections of the scalars by their names, `(patients,
+            rows)` in the units of the model.
+        draws: the draws of every patient by their names, `(patients,)`.
+
+    Returns:
+        The values of every scalar by its id, `(patients,)`, in its derived
+        unit.
+    """
+    scalars: dict[str, np.ndarray] = {}
+    times = scalar_times(panel)
+    for scalar, tree in panel.scalar_trees():
+        scope = ScalarScope(
+            times=times,
+            curves=curves,
+            knobs=state.numbers,
+            known=state.known,
+            draws=draws,
+            scalars=scalars,
+        )
+        scalars[scalar.id] = scalar_values(tree, scope)
+    return scalars
+
+
+@dataclass(frozen=True)
+class PopulationResult:
+    """The run of a population at one value of its scan, see `PanelRunner.population`.
+
+    Attributes:
+        scan: the value of the knob of the scan.
+        scalars: the values of every scalar by its id, `(patients,)`, in its
+            delivered unit (`units`), `NaN` for a patient in `failed`.
+        draws: the drawn value of every patient by the name of the draw,
+            `(patients,)`, `NaN` for a patient in `failed`.
+        failed: the indices of the patients which did not integrate.
+        units: the unit every scalar is delivered in, by its id, see
+            `scalar_units`.
+        model_sha256: the sha256 of the population SBML which ran.
+        variant: the name of the variant of the model.
+        seconds: the seconds of the run, from the state to the scalars.
+    """
+
+    scan: float
+    scalars: dict[str, np.ndarray]
+    draws: dict[str, np.ndarray]
+    failed: tuple[int, ...]
+    units: dict[str, DeliveredUnit]
+    model_sha256: str
+    variant: str
+    seconds: float

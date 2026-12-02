@@ -1,6 +1,7 @@
 """The population SBML of a population panel and the scores of its patients."""
 
 import re
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -12,17 +13,30 @@ import pytest
 from examples.panels.population import PROJECT, RISK
 from examples.panels.population_model import MODEL_PATH
 from sbmlsim.model.model_sbml import SBMLModel
-from sbmlsim.panel import DRAW_PREFIX, App, Knob, PopulationPanel
+from sbmlsim.panel import DRAW_PREFIX, App, Knob, PanelScalar, PopulationPanel
 from sbmlsim.population import Measured
 from sbmlsim.population.compiler import evaluate_population
 from sbmlsim.population.symbols import KNOWN_SYMBOL
+from sbmlsim.project import Project
+from sbmlsim.serve import population as population_module
 from sbmlsim.serve.augment import KNOB_PREFIX
 from sbmlsim.serve.population import (
     KNOWN_PREFIX,
     SCORE_PREFIX,
     PopulationModel,
+    PopulationResult,
     population_sbml,
     population_scores,
+    scalar_units,
+)
+from sbmlsim.serve.runner import (
+    UNITLESS,
+    KnobValueError,
+    ModelBusy,
+    ModelRegistry,
+    PanelRunner,
+    UnknownKnob,
+    UnknownPanel,
 )
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulation.sampling import designs
@@ -429,3 +443,325 @@ def test_the_toy_project_declares_the_population() -> None:
     assert isinstance(PROJECT.app, App)
     assert PROJECT.app.pages[0].panels == ("risk",)
     assert PROJECT.variant_path("population") == MODEL_PATH
+
+
+# the run of a population in the service
+
+
+def _runner(project: Project = PROJECT, **kwargs: Any) -> tuple[PanelRunner, Any]:
+    """Get a runner of the toy and the entry of its model."""
+    registry = ModelRegistry.of_projects({"toy": project})
+    return PanelRunner(registry, **kwargs), registry.entry("toy")
+
+
+def _with_scalars(*scalars: PanelScalar) -> PopulationPanel:
+    """Get the panel of the toy with more scalars."""
+    return PopulationPanel.model_validate(
+        {
+            **RISK.model_dump(),
+            "scalars": [
+                *RISK.model_dump()["scalars"],
+                *(s.model_dump() for s in scalars),
+            ],
+        }
+    )
+
+
+def test_a_run_answers_a_scalar_per_patient(tmp_path: Path) -> None:
+    """Every scalar and draw is one value per patient, `cmax` in its declared unit."""
+    runner, entry = _runner()
+    result = runner.population(entry, RISK, {}, 0.5)
+    assert isinstance(result, PopulationResult)
+    assert result.scan == 0.5
+    assert result.variant == "population"
+    assert result.failed == ()
+    assert result.seconds > 0.0
+    assert list(result.scalars) == ["R15", "pdr", "p", "cmax"]
+    assert list(result.draws) == ["FUPTAKE", "LIVVOLKG", "LIVBFKG"]
+    for values in (*result.scalars.values(), *result.draws.values()):
+        assert values.shape == (16,)
+        assert np.isfinite(values).all()
+    population, _ = runner.population_model(entry, RISK, None)
+    assert result.model_sha256 == population.sha256
+    assert result.units["cmax"].text == "ng/ml"
+    assert result.units["R15"].unit is None
+
+    # a direct simulation of the population SBML at the state of the run
+    curves = _engine_curves(
+        population,
+        RISK,
+        tmp_path / "population.xml",
+        population_scores(RISK),
+        {},
+        ["C", *population.draws.values()],
+        resection=0.5,
+        times=RISK.simulation.times,
+    )
+    cmax = curves["C"].max(axis=1)
+    np.testing.assert_allclose(result.scalars["cmax"], 1000.0 * cmax, rtol=1e-14)
+    for name, sid in population.draws.items():
+        np.testing.assert_array_equal(result.draws[name], curves[sid][:, 0])
+    scope = ScalarScope(
+        times=np.asarray(RISK.simulation.times),
+        curves={"C": curves["C"]},
+        knobs={},
+        known={},
+        draws={},
+        scalars={},
+    )
+    tree = scalar_tree(
+        RISK.scalars[0].formula,
+        knobs=[knob.id for knob in RISK.knobs],
+        optional=["liver_volume"],
+        draws=RISK.population.names,
+        scalars=[],
+        times=RISK.simulation.times,
+    )
+    np.testing.assert_array_equal(result.scalars["R15"], scalar_values(tree, scope))
+
+
+def test_a_later_scalar_reads_an_earlier_one_before_its_factor() -> None:
+    """A scalar reads an earlier one in its derived unit; the factor is the output's."""
+    panel = _with_scalars(PanelScalar(id="twice", formula="2*cmax"))
+    runner, entry = _runner()
+    result = runner.population(entry, panel, {}, 0.5)
+    cmax = (
+        result.scalars["cmax"]
+        / scalar_units(runner.population_model(entry, panel, None)[1], panel)["cmax"][1]
+    )
+    np.testing.assert_array_equal(result.scalars["twice"], 2.0 * cmax)
+    assert result.units["twice"].text == "mg/l"
+    units = scalar_units(runner.population_model(entry, panel, None)[1], panel)
+    assert units["twice"][1] == 1.0
+    assert units["cmax"][1] == pytest.approx(1000.0, rel=1e-12)
+    assert units["R15"] == (UNITLESS, 1.0)
+    assert units["pdr"][0].text == "1/min"
+
+
+def test_the_population_is_fixed_by_its_seed() -> None:
+    """The draws are the ones of the seed whatever the knobs they do not read."""
+    runner, entry = _runner()
+    light = runner.population(entry, RISK, {"bw": 60.0}, 0.5)
+    heavy = runner.population(entry, RISK, {"bw": 100.0}, 0.5)
+    for name in ("FUPTAKE", "LIVVOLKG", "LIVBFKG"):
+        np.testing.assert_array_equal(light.draws[name], heavy.draws[name])
+    # the age looks up the other table of the liver
+    older = runner.population(entry, RISK, {"age": 70.0}, 0.5)
+    np.testing.assert_array_equal(older.draws["FUPTAKE"], light.draws["FUPTAKE"])
+    assert not np.array_equal(older.draws["LIVBFKG"], light.draws["LIVBFKG"])
+    # a known liver volume per kg reads the weight
+    known = {"liver_volume": 1500.0}
+    light = runner.population(entry, RISK, {**known, "bw": 60.0}, 0.5)
+    heavy = runner.population(entry, RISK, {**known, "bw": 100.0}, 0.5)
+    np.testing.assert_array_equal(light.draws["FUPTAKE"], heavy.draws["FUPTAKE"])
+    assert not np.array_equal(light.draws["LIVVOLKG"], heavy.draws["LIVVOLKG"])
+    # a run again is the run
+    again = runner.population(entry, RISK, {**known, "bw": 100.0}, 0.5)
+    for name, values in heavy.scalars.items():
+        np.testing.assert_array_equal(again.scalars[name], values)
+
+
+def test_an_unknown_optional_knob_reads_its_default() -> None:
+    """An optional knob left out or `None` is unknown: flag 0, value its default."""
+    panel = _with_scalars(
+        PanelScalar(id="lv", formula="liver_volume"),
+        PanelScalar(id="kn", formula="known_liver_volume"),
+    )
+    runner, entry = _runner()
+    left_out = runner.population(entry, panel, {"bw": 80.0}, 0.9)
+    unknown = runner.population(entry, panel, {"bw": 80.0, "liver_volume": None}, 0.9)
+    for name in (*left_out.scalars, *left_out.draws):
+        values = left_out.scalars.get(name, left_out.draws.get(name))
+        other = unknown.scalars.get(name, unknown.draws.get(name))
+        np.testing.assert_array_equal(values, other)
+    np.testing.assert_array_equal(left_out.scalars["lv"], np.full(16, 1500.0))
+    np.testing.assert_array_equal(left_out.scalars["kn"], np.zeros(16))
+    reference = evaluate_population(
+        panel.compiled(),
+        {"bw": 80.0, "age": 50.0, "liver_volume": None},
+        population_scores(panel),
+    )
+    np.testing.assert_array_equal(left_out.draws["LIVVOLKG"], reference["LIVVOLKG"])
+
+    known = runner.population(entry, panel, {"bw": 80.0, "liver_volume": 1500.0}, 0.9)
+    np.testing.assert_array_equal(known.scalars["kn"], np.ones(16))
+    assert not np.array_equal(known.draws["LIVVOLKG"], left_out.draws["LIVVOLKG"])
+
+
+def test_a_value_which_is_no_scan_value_is_refused() -> None:
+    """A run is of a value of the scan, compared as a double."""
+    runner, entry = _runner()
+    with pytest.raises(
+        KnobValueError, match=r"0\.3.*'resection'.*\[0\.1, 0\.5, 0\.9\]"
+    ):
+        runner.population(entry, RISK, {}, 0.3)
+    with pytest.raises(KnobValueError, match=r"'resection'.*scan"):
+        runner.population(entry, RISK, {"resection": 0.5}, 0.5)
+
+
+@pytest.mark.parametrize(
+    ("values", "error", "match"),
+    [
+        ({"bw": None}, KnobValueError, "'bw'.*not optional"),
+        ({"bw": 10.0}, KnobValueError, "'bw'.*outside the bounds"),
+        ({"height": 1.0}, UnknownKnob, "'height'"),
+    ],
+)
+def test_the_values_of_a_run_are_checked(
+    values: Mapping[str, float | None], error: type[Exception], match: str
+) -> None:
+    """A value a knob does not take and an id of no knob are refused before a run."""
+    runner, entry = _runner()
+    with pytest.raises(error, match=match):
+        runner.population(entry, RISK, values, 0.5)
+
+
+def test_failed_patients_are_null_and_listed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A patient which does not integrate is `NaN` and listed, never an exception."""
+    scores = population_scores(RISK).copy()
+    # an uptake of exp(0.5 * 1000) per minute, which the integrator cannot take
+    scores[3, 0] = 1e3
+
+    def forced(panel: PopulationPanel) -> np.ndarray:
+        return scores
+
+    monkeypatch.setattr(population_module, "population_scores", forced)
+    runner, entry = _runner()
+    result = runner.population(entry, RISK, {}, 0.5)
+    assert result.failed == (3,)
+    others = np.arange(16) != 3
+    for values in (*result.scalars.values(), *result.draws.values()):
+        assert np.isnan(values[3])
+        assert np.isfinite(values[others]).all()
+
+
+def _startup_project(panel: PopulationPanel) -> Project:
+    """Get the toy project of another population panel `risk`.
+
+    A copy without the validation of a project, which would validate the
+    panel again, so a panel the declaration refuses reaches the service.
+    """
+    return PROJECT.model_copy(update={"populations": {"risk": panel}})
+
+
+def _draw_named_kup() -> PopulationPanel:
+    """Get the panel of the toy whose uptake draw is named as a model parameter."""
+    dumped = RISK.model_dump()
+    dumped["population"]["draws"][0]["name"] = "kup"
+    dumped["population"]["targets"]["f_uptake"] = "kup"
+    dumped["plots"] = [
+        plot for plot in dumped["plots"] if plot.get("draw") != "FUPTAKE"
+    ]
+    return PopulationPanel.model_validate(dumped)
+
+
+def _knob_named_fqh() -> PopulationPanel:
+    """Get the panel of the toy with a knob named as a model parameter."""
+    knob = Knob(id="FQh", label="fraction", min=0.0, max=1.0, default=0.5)
+    dumped = RISK.model_dump(mode="json")
+    dumped["knobs"].append(knob.model_dump())
+    dumped["scalars"].append({"id": "q", "formula": "FQh*max(C)"})
+    return PopulationPanel.model_validate(dumped)
+
+
+@pytest.mark.parametrize(
+    ("panel", "match"),
+    [
+        (
+            # copies without the validation of a declaration, which the
+            # service checks again
+            RISK.model_copy(
+                update={
+                    "population": RISK.population.model_copy(
+                        update={"targets": {**RISK.population.targets, "DOSE": "NOPE"}}
+                    )
+                }
+            ),
+            "'NOPE'.*no constant parameter",
+        ),
+        (
+            _with_scalars(PanelScalar(id="cnope", formula="max(NOPE)")),
+            "'NOPE'.*no selection",
+        ),
+        (
+            RISK.model_copy(
+                update={"scalars": (PanelScalar(id="c7", formula="at(C, 7.5)"),)}
+            ),
+            r"7\.5.*no output time",
+        ),
+        (
+            _with_scalars(PanelScalar(id="cvol", formula="max(C)", unit="ml")),
+            "'cvol'.*does not convert",
+        ),
+        (_draw_named_kup(), "'kup'.*id of the model"),
+        (
+            _with_scalars(PanelScalar(id="kup", formula="max(C)")),
+            "'kup'.*id of the model",
+        ),
+        (_knob_named_fqh(), "'FQh'.*id of the model"),
+    ],
+    ids=[
+        "unknown-symbol",
+        "unknown-selection",
+        "no-output-time",
+        "unit",
+        "draw-id",
+        "scalar-id",
+        "knob-id",
+    ],
+)
+def test_the_startup_refuses(panel: PopulationPanel, match: str) -> None:
+    """A population the model cannot run is refused when the service starts."""
+    with pytest.raises(
+        ValueError,
+        match=r"(?s)population panel 'risk' of the model 'toy' in its variant "
+        rf"'population'.*{match}",
+    ):
+        ModelRegistry.of_projects({"toy": _startup_project(panel)})
+
+
+def test_the_registry_serves_the_population() -> None:
+    """The registry answers a population panel by its id and refuses another one."""
+    registry = ModelRegistry.of_projects({"toy": PROJECT})
+    assert registry.population("toy", "risk") == RISK
+    assert registry.population("toy", "risk", "population") == RISK
+    assert "risk" in registry.entry("toy").parts()
+    with pytest.raises(UnknownPanel, match="'nope'"):
+        registry.population("toy", "nope")
+
+
+def test_the_warm_model_is_keyed_by_its_sha256() -> None:
+    """Two populations of one SBML share their warm model, another one has its own."""
+    runner, entry = _runner()
+    twin = RISK.model_copy(update={"id": "twin"})
+    population, model = runner.population_model(entry, RISK, None)
+    twin_population, twin_model = runner.population_model(entry, twin, None)
+    assert twin_population.sha256 == population.sha256
+    assert twin_model is model
+    dumped = RISK.model_dump()
+    dumped["population"]["draws"][0]["s"] = 0.6
+    other = PopulationPanel.model_validate(dumped)
+    other_population, other_model = runner.population_model(entry, other, None)
+    assert other_population.sha256 != population.sha256
+    assert other_model is not model
+
+
+def test_a_run_holds_a_slot_of_its_model() -> None:
+    """A run of a population is admitted as the run of a panel."""
+    runner, entry = _runner(max_waiting=1)
+    entered, release = threading.Event(), threading.Event()
+
+    def hold() -> None:
+        with runner.admitted("toy"):
+            entered.set()
+            release.wait(10)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    try:
+        assert entered.wait(10)
+        with pytest.raises(ModelBusy):
+            runner.population(entry, RISK, {}, 0.5)
+    finally:
+        release.set()
+        thread.join()
