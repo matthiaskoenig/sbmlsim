@@ -139,7 +139,7 @@ def test_every_committed_fixture_names_a_project_and_its_requests(path: Path) ->
     assert isinstance(getattr(importlib.import_module(module), attribute), Project)
     for route, _body in fixture.requests:
         kind, _part, action = route.split("/")
-        assert kind in {"panels", "maps", "figures"}
+        assert kind in {"panels", "maps", "figures", "populations"}
         assert action == "simulate"
 
 
@@ -149,8 +149,35 @@ def test_the_repository_declares_the_fixtures_of_sbmlsim_core() -> None:
         "equilibrium-bundle",
         "events-bundle",
         "lobule-bundle",
+        "population-bundle",
         "protocols-bundle",
     ]
+
+
+def test_the_fixture_of_a_population_is_its_bundle_and_the_answers(
+    tmp_path: Path,
+) -> None:
+    """The population SBML is a model of the bundle in the directory of its key."""
+    script = _script()
+    fixture = script.read_fixture(script.fixture_path("population-bundle"))
+    out = script.write_fixture(fixture, tmp_path / "population-bundle")
+    bundle = json.loads((out / BUNDLE_FILE).read_text(encoding="utf-8"))
+    assert bundle["contract"] == CONTRACT == "panelbundle/5"
+    run = bundle["answers"][""]["populations"]["risk"]["run"]
+    key = run["model"]
+    assert list(bundle["models"]) == [key]
+    assert bundle["models"][key]["sbml"] == f"{MODELS_DIR}/{key}/{SBML_FILE}"
+    assert (out / MODELS_DIR / key / SBML_FILE).is_file()
+    answers = json.loads((out / script.ANSWERS_FILE).read_text(encoding="utf-8"))
+    assert len(answers) == len(fixture.requests) == 5
+    for answer in answers.values():
+        assert answer["route"] == "populations/risk/simulate"
+        assert answer["contract"] == "populationresult/1"
+        assert answer["status"]["patients"] == 16
+        assert "provenance" not in answer
+    # the three values of the scan at the defaults
+    scans = [answer["scan"] for answer in answers.values()]
+    assert scans == [0.1, 0.5, 0.9, 0.5, 0.5]
 
 
 def test_a_request_the_service_refuses_is_an_error(tmp_path: Path) -> None:

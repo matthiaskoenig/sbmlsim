@@ -1,0 +1,44 @@
+{
+ "reference": "population=examples.panels.population:PROJECT",
+ "requests": [
+  {
+   "route": "populations/risk/simulate",
+   "body": {
+    "values": {},
+    "scan": 0.1
+   }
+  },
+  {
+   "route": "populations/risk/simulate",
+   "body": {
+    "values": {},
+    "scan": 0.5
+   }
+  },
+  {
+   "route": "populations/risk/simulate",
+   "body": {
+    "values": {},
+    "scan": 0.9
+   }
+  },
+  {
+   "route": "populations/risk/simulate",
+   "body": {
+    "values": {
+     "liver_volume": 2000.0
+    },
+    "scan": 0.5
+   }
+  },
+  {
+   "route": "populations/risk/simulate",
+   "body": {
+    "values": {
+     "bw": 140.0
+    },
+    "scan": 0.5
+   }
+  }
+ ]
+}

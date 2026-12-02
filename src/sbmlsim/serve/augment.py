@@ -194,6 +194,15 @@ class ModelDom:
             parameter.setAttribute("constant", "true")
             listed.appendChild(parameter)
 
+    def text(self) -> str:
+        """Get the SBML of the document, the encoding of its text in its declaration.
+
+        SBML requires the encoding in the XML declaration, which libsbml
+        reports as an error where it is missing; `minidom` writes it only
+        when it encodes the text.
+        """
+        return self.dom.toxml(encoding="UTF-8").decode("utf-8")
+
 
 def model_dom(sbml: str) -> ModelDom:
     """Parse the text of an SBML into its DOM and find its model.

@@ -148,7 +148,8 @@ a { color: inherit; }
   });
   sbmlsimWeb.registerEndpoint({{ ('local:' ~ model) | tojson }}, endpoint);
 {%- if plot %}
-  // the renderer of sbmlsim-core, which draws the map panels and the live figures of the app
+  // the renderer of sbmlsim-core, which draws the map panels, the live figures and the
+  // population panels of the app
   sbmlsimWeb.registerRenderer(
     sbmlsimCore.loadPlot(bytes(text("sbmlsim-plot"))).then((plot) => ({ plot, attachFigure: sbmlsimCore.attachFigure })),
   );

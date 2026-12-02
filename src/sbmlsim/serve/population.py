@@ -280,8 +280,7 @@ def _augmented(
                 if old.localName == "math" and old.namespaceURI == MATHML_NS:
                     assignment.removeChild(old)
         assignment.appendChild(math)
-    # with the encoding of the text in its declaration, which SBML requires
-    return dom.toxml(encoding="UTF-8").decode("utf-8")
+    return written.text()
 
 
 def _names(ast: libsbml.ASTNode) -> set[str]:

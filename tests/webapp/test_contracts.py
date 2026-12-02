@@ -15,6 +15,8 @@ import json
 import re
 from importlib import resources
 
+import pytest
+
 from sbmlsim.engine import core_module
 from sbmlsim.panel import CONTRACT as PANEL_CONTRACT
 from sbmlsim.serve.export import CONTRACT as BUNDLE_CONTRACT
@@ -27,6 +29,7 @@ def _found(pattern: str, script: str) -> str:
     return found[0]
 
 
+@pytest.mark.xfail(strict=True, reason="panelbundle/5 needs sbmlsim-core 0.65.0")
 def test_the_inline_host_reads_the_bundle_and_answers_the_panels_sbmlsim_writes() -> (
     None
 ):

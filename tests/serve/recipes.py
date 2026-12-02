@@ -9,7 +9,12 @@ of the run, the output of the run; it delivers the x of an exact output as the
 `x` of the run and the x of the steps of the integrator as
 `(t + x_shift) * x_factor`. The formulas of the bindings of a live figure are
 evaluated on the curves of the runs (`binding_values`), a binding of points
-on the row of its time of the run of every point (`point_values`).
+on the row of its time of the run of every point (`point_values`). A
+population is run from its recipe alone (`run_population_recipe`): every
+patient one request of its scores, the numbers of the knobs and the flags of
+the optional knobs, its scalars the trees of the bundle evaluated on the rows
+of all patients by the reference evaluator (`scalar_values`) and multiplied by
+their factors.
 """
 
 from collections.abc import Mapping
@@ -24,6 +29,7 @@ from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.serve.export import CONTRACT
 from sbmlsim.simulator import Simulator
+from sbmlsim.simulator.formula import ScalarScope, scalar_values
 
 #: the functions of a tree, as numpy computes them
 _FUNCTIONS = {
@@ -353,3 +359,116 @@ def point_values(
             value = float(binding_values(recipes[name], columns, state, 1)[0])
             out.append(value if np.isfinite(value) else None)
     return xs, ys
+
+
+def run_population_recipe(
+    bundle: Mapping[str, Any],
+    directory: Path,
+    population_id: str,
+    values: Mapping[str, float | None],
+    scan: float,
+    query: str = "",
+) -> dict[str, Any]:
+    """Run a population at one value of its scan from the recipe of a bundle alone.
+
+    The state of the knobs is the one of the service: the knob of the scan at
+    `scan`, a knob of `values` at its value and every other knob, an unknown
+    optional knob among them, at the default of its declaration; the flag of
+    an optional knob is 1 for a knob of a value and 0 else. Every patient is
+    one request of the engine core (`engine_run`) with its scores and the
+    flags added to the pre-initialization of the run; a patient whose
+    integration fails is `NaN` in every curve. The draws are the first row of
+    their curves, and the scalars the trees of the recipe evaluated in their
+    order on the rows of all patients (`scalar_values`), an earlier scalar
+    read in its derived unit, each delivered times its factor; the scalars
+    and draws of a failed patient are `NaN`.
+
+    Args:
+        bundle: the content of the `bundle.json` of the bundle.
+        directory: the directory of the bundle.
+        population_id: the id of the population panel.
+        values: the value of a knob by its id, `None` for an unknown one.
+        scan: the value of the knob of the scan.
+        query: the variant of the query, the empty key without.
+
+    Returns:
+        `scalars` and `draws` (the values of every patient, `None` for one
+        which is not finite), `failed` (the indices of the failed patients)
+        and `units` (the unit of every scalar), as the service answers them.
+    """
+    answer = bundle["answers"][query]["populations"][population_id]
+    run = answer["run"]
+    axes = answer["declaration"]["axes"]
+    model = bundle_model(directory, bundle, run)
+    axis = run["scan"]["knob"]
+    state: dict[str, float] = {}
+    for knob in axes:
+        given = values.get(knob["id"])
+        state[knob["id"]] = float(
+            scan if knob["id"] == axis else knob["default"] if given is None else given
+        )
+    known = {
+        knob_id: 0.0 if values.get(knob_id) is None else 1.0 for knob_id in run["known"]
+    }
+    flags = [[parameter, known[knob_id]] for knob_id, parameter in run["known"].items()]
+    parameters = run["scores"]["parameters"]
+    scores = np.asarray(run["scores"]["values"], dtype=float)
+    start = run["start"]
+    changed = {time for time, _, _ in run["changes"]}
+    changed |= {form["time"] for form in run.get("forms", [])}
+    times = np.asarray(
+        [
+            time
+            for time in run["times"]
+            for _ in range(2 if time > start and time in changed else 1)
+        ],
+        dtype=float,
+    )
+    rows: dict[str, list[np.ndarray]] = {curve: [] for curve in run["curves"]}
+    failed: list[int] = []
+    for k, patient in enumerate(scores):
+        preinit = [
+            *run["preinit"],
+            *flags,
+            *([p, float(v)] for p, v in zip(parameters, patient, strict=True)),
+        ]
+        result = engine_run(model, {**run, "preinit": preinit}, state)
+        if result is None:
+            failed.append(k)
+        for curve in run["curves"]:
+            rows[curve].append(
+                np.full(times.size, np.nan)
+                if result is None
+                else np.asarray(result.curves[curve], dtype=float)
+            )
+    curves = {curve: np.vstack(one) for curve, one in rows.items()}
+    draws = {
+        name: np.array(curves[selection][:, 0], dtype=float)
+        for name, selection in run["draws"].items()
+    }
+    derived: dict[str, np.ndarray] = {}
+    delivered: dict[str, np.ndarray] = {}
+    for spec in run["scalars"]:
+        scope = ScalarScope(
+            times=times,
+            curves=curves,
+            knobs=state,
+            known=known,
+            draws=draws,
+            scalars=derived,
+        )
+        derived[spec["id"]] = numbers = scalar_values(spec["tree"], scope)
+        factor = spec["factor"]
+        delivered[spec["id"]] = numbers * factor if factor != 1.0 else numbers
+    for one in (*delivered.values(), *draws.values()):
+        one[failed] = np.nan
+
+    def finite(values: np.ndarray) -> list[float | None]:
+        return [float(v) if np.isfinite(v) else None for v in values]
+
+    return {
+        "scalars": {name: finite(one) for name, one in delivered.items()},
+        "draws": {name: finite(one) for name, one in draws.items()},
+        "failed": failed,
+        "units": {spec["id"]: spec["unit"] for spec in run["scalars"]},
+    }

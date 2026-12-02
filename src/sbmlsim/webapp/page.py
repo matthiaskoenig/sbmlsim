@@ -1,10 +1,11 @@
 """The web app of a model as one HTML file.
 
 `write_app` writes `<name>_app.html` of a project: the panels and the app of
-the model (`sbmlsim.panel`) as the bundle `panelbundle/4` of the service
+the model (`sbmlsim.panel`) as the bundle `panelbundle/5` of the service
 (`sbmlsim.serve.export.build_bundle`, without the time of its export, so the
 same model gives the same file), every model of the bundle compiled by
-sbmlsim-core (`sbmlsim.webapp.compile`), the runtime of the engine
+sbmlsim-core (`sbmlsim.webapp.compile`), the SBML of every variant and the
+population SBML of every population panel, the runtime of the engine
 (`sbmlsim_core.runtime_wasm`), the inline build of the JavaScript host of
 sbmlsim-core (`sbmlsim_core.web.script`, its panel endpoint of a bundle held
 in memory and its pool of workers started from a `blob:` URL) and the
@@ -92,7 +93,8 @@ def compile_bundle(bundle: Bundle) -> dict[str, CompiledModel]:
     """Compile every model of a bundle with sbmlsim-core, by its directory.
 
     The directory of a distinct SBML of the bundle (`Bundle.sbml`), which the
-    model keys of its variants name as their `compiled`.
+    model keys of its variants name as their `compiled`, and the one of the
+    population SBML of every population panel, named by its model key.
     """
     return {key: compile_sbml(sbml) for key, sbml in sorted(bundle.sbml.items())}
 
@@ -203,10 +205,11 @@ def render_app(
     components = web_components()
     answers = bundle.content["answers"][""]
     content, alias = _embedded(bundle.content)
-    # the renderer of the figures of sbmlsim-core, which only an app of map panels or live
-    # figures draws with: an app of panels alone is the page it was, without its bytes
+    # the renderer of the figures of sbmlsim-core, which only an app of map panels, live
+    # figures or population panels draws with: an app of panels alone is the page it was,
+    # without its bytes
     figured = any(
-        one.get("maps") or one.get("figures")
+        one.get("maps") or one.get("figures") or one.get("populations")
         for one in bundle.content["answers"].values()
     )
     return (
