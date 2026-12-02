@@ -68,7 +68,17 @@ def payloads() -> dict[str, Any]:
     return json.loads(json.dumps(recorded))
 
 
+def dumps(recorded: dict[str, Any]) -> str:
+    """Get the text of the record of payloads, as `RECORD` holds it.
+
+    Args:
+        recorded: the payloads, see `payloads`.
+
+    Returns:
+        The JSON, indented by one and of sorted keys, with a final newline.
+    """
+    return json.dumps(recorded, indent=1, sort_keys=True) + "\n"
+
+
 if __name__ == "__main__":
-    RECORD.write_text(
-        json.dumps(payloads(), indent=1, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    RECORD.write_text(dumps(payloads()), encoding="utf-8")

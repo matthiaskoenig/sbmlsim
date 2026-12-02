@@ -52,7 +52,7 @@ from sbmlsim.population import (
     MvnTable,
     Normal,
 )
-from tests.panel_payloads import RECORD, payloads
+from tests.panel_payloads import RECORD, dumps, payloads
 
 #: the units of the knobs of the ICG declaration, named: the units corpus of
 #: the scan fixtures collects every literal `unit=` of the tests and is a
@@ -132,9 +132,9 @@ def test_the_payload_round_trips() -> None:
 def test_an_optional_knob_is_left_out_of_panel_2() -> None:
     # the payloads of the example panels are the ones recorded before the
     # population panels, byte for byte, without the key of an optional knob
-    recorded = json.loads(RECORD.read_text(encoding="utf-8"))
-    assert '"optional"' not in RECORD.read_text(encoding="utf-8")
-    assert payloads() == recorded
+    recorded = RECORD.read_text(encoding="utf-8")
+    assert '"optional"' not in recorded
+    assert dumps(payloads()) == recorded
     knob = Knob(id="v", label="volume", min=1.0, max=2.0, default=1.5, optional=True)
     assert knob.model_dump()["optional"] is True
     assert (
@@ -265,7 +265,7 @@ def test_a_population_simulates_explicit_times() -> None:
         _with(simulation=PanelSimulation(end=15.0))
     dose = Knob(id="dose", label="dose", target="DOSE", min=0, max=10, default=1)
     interval = Knob(id="tau", label="tau", min=1, max=10, default=5)
-    for simulation, knobs in (
+    for simulation, knobs, refused in (
         (
             RISK.simulation.model_copy(
                 update={
@@ -273,17 +273,23 @@ def test_a_population_simulates_explicit_times() -> None:
                 }
             ),
             (*RISK.knobs, dose, interval),
+            "a dosing protocol",
         ),
         (
             RISK.simulation.model_copy(update={"uncertainty": PanelUncertainty()}),
             RISK.knobs,
+            "an uncertainty",
         ),
         (
             RISK.simulation.model_copy(update={"steady_state": PanelSteadyState()}),
             RISK.knobs,
+            "a steady state",
         ),
     ):
-        with pytest.raises(ValidationError, match="population"):
+        with pytest.raises(
+            ValidationError,
+            match=f"panel 'risk' has {refused}, which a population does not simulate",
+        ):
             _with(simulation=simulation, knobs=knobs)
 
 
@@ -388,13 +394,86 @@ def test_the_compiled_population_is_kept_on_the_panel() -> None:
     assert pickle.loads(pickle.dumps(RISK)).compiled().payload() == compiled.payload()
 
 
-def test_a_scalar_which_is_no_math_is_refused_where_it_is_read() -> None:
-    panel = _with(
-        scalars=(PanelScalar(id="bad", formula="max(C"),),
-        plots=(ScalarBoxPlot(scalar="bad"),),
+def test_a_formula_which_is_no_math_is_refused_where_it_is_declared() -> None:
+    with pytest.raises(ValidationError, match=r"scalar 'bad'.*is not read"):
+        _with(
+            scalars=(PanelScalar(id="bad", formula="max(C"),),
+            plots=(ScalarBoxPlot(scalar="bad"),),
+        )
+    targets = {**RISK.population.targets, "DOSE": "0.5*"}
+    with pytest.raises(ValidationError, match=r"'0\.5\*'.*no math"):
+        _with(population=_population(targets=targets))
+
+
+def test_a_knob_is_read_by_the_symbols_of_the_formulas() -> None:
+    # a function of a formula is no symbol of it: a knob of its name which
+    # nothing reads is refused
+    exp = Knob(id="exp", label="exp", min=0, max=1, default=0)
+    with pytest.raises(ValidationError, match=r"'exp'.*nothing reads it"):
+        _with(knobs=(*RISK.knobs, exp))
+    # the flag of an optional knob reads it
+    flagged = Knob(id="height", label="h", min=1, max=2, default=1.5, optional=True)
+    targets = {**RISK.population.targets, "DOSE": "0.5*bw*(1 + 0*known_height)"}
+    panel = _with(knobs=(*RISK.knobs, flagged), population=_population(targets=targets))
+    assert panel.knobs[-1].id == "height"
+    # a scalar reads a knob
+    age = _with(
+        scalars=(*RISK.scalars, PanelScalar(id="old", formula="age > 65")),
+        population=_population(
+            draws=(
+                RISK.population.draws[0],
+                MultivariateNormal(
+                    names=("LIVVOLKG", "LIVBFKG"), table=LIVER_TABLES[0]
+                ),
+            )
+        ),
     )
-    with pytest.raises(ValueError, match="max"):
-        panel.selections()
+    assert age.scalars[-1].id == "old"
+
+
+def test_an_optional_knob_which_nothing_reads_is_refused() -> None:
+    height = Knob(id="height", label="h", min=1, max=2, default=1.5, optional=True)
+    with pytest.raises(ValidationError, match=r"'height'.*nothing reads it"):
+        _with(knobs=(*RISK.knobs, height))
+
+
+def test_the_cache_is_safe_on_two_threads(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    import time
+
+    import sbmlsim.population.compiler as compiler
+
+    real = compiler.compile_population
+
+    def slow(*args: Any, **kwargs: Any) -> Any:
+        time.sleep(0.002)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(compiler, "compile_population", slow)
+    panel = _with()
+    # the copy shares the cache of the panel (`model_copy` keeps the private
+    # attributes as they are) and compiles other targets
+    copy = panel.model_copy(
+        update={"population": _population(targets={"f_uptake": "FUPTAKE"})}
+    )
+    wrong: list[str] = []
+
+    def compile_often(one: PopulationPanel) -> None:
+        for _ in range(25):
+            if dict(one.compiled().targets) != dict(one.population.targets):
+                wrong.append(one.id)
+
+    threads = [
+        threading.Thread(target=compile_often, args=(one,))
+        for one in (panel, copy, panel, copy)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert wrong == []
+    # a value is computed once for the fields of a panel
+    assert panel.compiled() is panel.compiled()
 
 
 #: the tables of the liver volume and the blood flow of the NHANES classes of
