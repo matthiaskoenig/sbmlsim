@@ -1,4 +1,5 @@
 import itertools
+import json
 from dataclasses import dataclass
 
 import numpy as np
@@ -273,9 +274,11 @@ def test_unknown_symbols_go_to_the_model() -> None:
     assert c.model_symbols == frozenset({"COBW", "FQh"})
     assert c.targets["f_bloodflow"] == "Q/(COBW*60*FQh)"
     assert c.optional == ("liver_volume", "blood_flow")
-    for bad in ("score_0", "known_bw", "known_nothing"):
-        with pytest.raises(ValueError, match="'T'"):
+    for bad in ("score_0", "known_nothing"):
+        with pytest.raises(ValueError, match=r"'T'.*reserved"):
             compiled(targets={"T": bad})
+    with pytest.raises(ValueError, match=r"'T'.*knob 'bw' is not optional"):
+        compiled(targets={"T": "known_bw"})
     with pytest.raises(ValueError, match="'T'"):
         compiled(targets={"T": "1 +"})
 
@@ -336,8 +339,6 @@ def test_the_scores_must_match_the_layout() -> None:
 
 
 def test_the_payload_is_json() -> None:
-    import json
-
     c = compiled(targets={"FVli": "V/1000"})
     payload = c.payload()
     assert json.loads(json.dumps(payload)) == payload
@@ -348,6 +349,7 @@ def test_the_payload_is_json() -> None:
     assert payload["optional"] == ["liver_volume", "blood_flow"]
     assert payload["model_symbols"] == []
     assert payload["defaults"]["bw"] == 70.0
+    assert payload["required"] == ["bw", "age"]
 
 
 def test_a_lookup_without_edges_is_one_class() -> None:
@@ -362,3 +364,53 @@ def test_a_lookup_without_edges_is_one_class() -> None:
     )
     with pytest.raises(ValueError, match="class 0"):
         compile_population(KNOBS, [mvn], (), {})
+
+
+@pytest.mark.parametrize("knob", ["known_x", "score_0", "known_bw"])
+def test_a_knob_id_must_not_take_a_reserved_symbol(knob: str) -> None:
+    knobs = (K("x", 1.0, optional=True), K(knob, 5.0))
+    with pytest.raises(ValueError, match=rf"'{knob}'.*reserved"):
+        compile_population(knobs, [FOATP], (), {})
+
+
+def test_none_is_refused_for_a_required_knob() -> None:
+    c = compiled()
+    scores = np.zeros((2, 5))
+    with pytest.raises(ValueError, match="'bw' is not optional"):
+        evaluate_population(c, {"bw": None}, scores)
+    # left out, it takes its default
+    left_out = evaluate_population(c, {"liver_volume": 700.0}, scores)
+    with_default = evaluate_population(c, {"bw": 70.0, "liver_volume": 700.0}, scores)
+    assert np.array_equal(left_out["V"], with_default["V"])
+
+
+@pytest.mark.parametrize(("age", "cls"), [(40.0, 0), (65.0, 1)])
+def test_a_conditioned_branch_at_a_class_edge(age: float, cls: int) -> None:
+    c = compiled()
+    scores = normal_scores(5, 5, seed=7)
+    knobs = {"bw": 70.0, "age": age, "liver_volume": 1750.0, "blood_flow": None}
+    draws = evaluate_population(c, knobs, scores)
+    mean = np.array(TABLES[cls].mean)
+    S = np.array(TABLES[cls].covariance)
+    B = np.linalg.solve(S[:1, :1], S[:1, 1:]).T
+    L = np.linalg.cholesky(S[1:, 1:] - B @ S[:1, 1:])
+    x = np.float64(1750.0) / np.float64(70.0) * (1.0 + 0.05 * scores[:, 3])
+    assert np.array_equal(draws["V"], x)
+    expected = mean[1] + B[0, 0] * (x - mean[0]) + L[0, 0] * scores[:, 2]
+    assert np.array_equal(draws["Q"], expected)
+
+
+def test_a_lookup_knob_at_its_default() -> None:
+    scores = normal_scores(5, 5, seed=11)
+    knobs = {"bw": 70.0, "liver_volume": 1750.0}
+    # the knob of the lookup left out is at its default, age 50, the class 1
+    left_out = evaluate_population(compiled(), knobs, scores)
+    explicit = evaluate_population(compiled(), knobs | {"age": 50.0}, scores)
+    other = evaluate_population(compiled(), knobs | {"age": 30.0}, scores)
+    assert np.array_equal(left_out["Q"], explicit["Q"])
+    assert not np.array_equal(left_out["Q"], other["Q"])
+    # an optional knob of a lookup which is unknown is at its default
+    optional = (K("bw", 70.0), K("age", 30.0, optional=True), *KNOBS[2:])
+    c = compile_population(optional, [FOATP, MVN], MEASURED, {})
+    unknown = evaluate_population(c, {"age": None, "liver_volume": 1750.0}, scores)
+    assert np.array_equal(unknown["Q"], other["Q"])

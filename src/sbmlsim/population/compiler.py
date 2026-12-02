@@ -96,6 +96,9 @@ class ScoreUse:
 class CompiledPopulation:
     """A population compiled to formulas of knobs, flags and scores.
 
+    It is not hashable, its mappings are read-only views: cache it by an
+    attribute (e.g. on its panel) and hash its `payload()`.
+
     Attributes:
         scores: the number `k` of scores of a subject.
         layout: the use of every score, in the order of the indices.
@@ -111,6 +114,7 @@ class CompiledPopulation:
             service checks.
         defaults: the default of every knob by its id, the value of an unknown
             optional knob.
+        required: the knobs which are not optional, in the order of the knobs.
     """
 
     scores: int
@@ -120,13 +124,15 @@ class CompiledPopulation:
     optional: tuple[str, ...]
     model_symbols: frozenset[str]
     defaults: Mapping[str, float]
+    required: tuple[str, ...]
 
     def payload(self) -> dict[str, Any]:
         """Get the JSON of the compiled population, part of the spec hash.
 
         Returns:
             The scores, the layout, the draws, the targets, the optional
-            knobs, the sorted model symbols and the defaults of the knobs.
+            knobs, the sorted model symbols, the defaults of the knobs and the
+            required knobs.
         """
         return {
             "scores": self.scores,
@@ -136,6 +142,7 @@ class CompiledPopulation:
             "optional": list(self.optional),
             "model_symbols": sorted(self.model_symbols),
             "defaults": dict(self.defaults),
+            "required": list(self.required),
         }
 
 
@@ -423,6 +430,12 @@ def compile_population(
             flag of a knob which is not optional.
     """
     by_id = {k.id: k for k in knobs}
+    for knob in by_id:
+        if knob.startswith((_SCORE_PREFIX, _KNOWN_PREFIX)):
+            raise ValueError(
+                f"The knob '{knob}' takes a reserved symbol: `{SCORE_SYMBOL}` and "
+                f"`{KNOWN_SYMBOL}` belong to the compiled population."
+            )
     names: list[str] = []
     for draw in draws:
         for name in (
@@ -491,10 +504,16 @@ def compile_population(
                 and by_id[knob].optional
             ):
                 flags.add(knob)
+            elif symbol.startswith(_KNOWN_PREFIX) and knob in by_id:
+                raise ValueError(
+                    f"The target '{target}' reads '{symbol}', but the knob "
+                    f"'{knob}' is not optional: only an optional knob has a flag."
+                )
             elif symbol.startswith((_SCORE_PREFIX, _KNOWN_PREFIX)):
                 raise ValueError(
-                    f"The target '{target}' reads '{symbol}': a target reads the "
-                    "draws and the flags of optional knobs, not the scores."
+                    f"The target '{target}' reads '{symbol}': the symbols "
+                    f"`{SCORE_SYMBOL}` and `{KNOWN_SYMBOL}` are reserved, a target "
+                    "reads the draws and the flags `known_<id>` of optional knobs."
                 )
             else:
                 model_symbols.add(symbol)
@@ -507,6 +526,7 @@ def compile_population(
         optional=tuple(k.id for k in knobs if k.id in flags),
         model_symbols=frozenset(model_symbols),
         defaults=MappingProxyType({k.id: float(k.default) for k in knobs}),
+        required=tuple(k.id for k in knobs if not k.optional),
     )
 
 
@@ -552,9 +572,10 @@ def evaluate_population(
 ) -> dict[str, np.ndarray]:
     """Evaluate the draws of a compiled population with numpy.
 
-    The Python reference of the formulas: a knob which is `None` or left out
-    is unknown, its flag 0 and its value its default; a knob with a value has
-    the flag 1.
+    The Python reference of the formulas: an optional knob which is `None` or
+    left out is unknown, its flag 0 and its value its default; a knob with a
+    value has the flag 1. A required knob left out takes its default, and
+    `None` is refused for it.
 
     Args:
         compiled: the compiled population.
@@ -565,7 +586,8 @@ def evaluate_population(
         The `n` values of every draw by its name.
 
     Raises:
-        ValueError: for scores of another shape or a value of no knob.
+        ValueError: for scores of another shape, a value of no knob or `None`
+            for a required knob.
     """
     scores = np.asarray(scores, dtype=float)
     if scores.ndim != 2 or scores.shape[1] != compiled.scores:
@@ -576,6 +598,11 @@ def evaluate_population(
     unknown = [k for k in knobs if k not in compiled.defaults]
     if unknown:
         raise ValueError(f"The values of {unknown} are of no knob of the population.")
+    for knob in compiled.required:
+        if knob in knobs and knobs[knob] is None:
+            raise ValueError(
+                f"The knob '{knob}' is not optional, its value must not be None."
+            )
     n = scores.shape[0]
     values: dict[str, Any] = {}
     for knob, default in compiled.defaults.items():
