@@ -334,17 +334,20 @@ def matching_rows(
     """Get the mask of the rows of a column which have one of the values.
 
     A value `None` selects the rows whose value is missing, `NaN`, `None` or
-    `pandas.NA` in a column of any dtype, and no other value does: the text
-    `"nan"` is no missing value, which `astype(str)` of the string dtype of
-    pandas 3 does not write for one either.
+    `pandas.NA` in a column of any dtype. In the text mode no other value
+    selects a missing value: the text `"nan"` is none, which `astype(str)` of
+    the string dtype of pandas 3 does not write for one either. In the mode of
+    the values a `NaN` among the values selects the missing values of a column
+    of floats as well, since `pandas.Series.isin` takes `NaN` for equal.
 
     Args:
         column: the column of a dataset.
         values: the values of the rows to select, `None` for a missing value.
-        text: whether a value is compared with the text (`str`) of the values
-            of the column which are present, as the series of a panel declare
-            them (`sbmlsim.panel.PanelData.sel`), else with the values
-            themselves (`pandas.Series.isin`).
+        text: whether a value is compared with the text of the values of the
+            column which are present (`astype(str)`, so e.g. a float is
+            `"2.0"`), as the series of a panel declare them
+            (`sbmlsim.panel.PanelData.sel`), else with the values themselves
+            (`pandas.Series.isin`).
 
     Returns:
         The boolean mask of the rows, on the index of the column.
@@ -353,16 +356,9 @@ def matching_rows(
     missing = column.isna().to_numpy(dtype=bool)
     present = [value for value in values if value is not None]
     if text:
-        found = np.fromiter(
-            (
-                not gap and str(value) in present
-                for value, gap in zip(
-                    column.to_numpy(dtype=object), missing, strict=True
-                )
-            ),
-            dtype=bool,
-            count=len(column),
-        )
+        found = np.zeros(len(column), dtype=bool)
+        texts = column[~missing].astype(str)
+        found[~missing] = texts.isin(present).to_numpy(dtype=bool)
     else:
         found = column.isin(present).to_numpy(dtype=bool)
     mask = found | missing if any(value is None for value in values) else found

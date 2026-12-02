@@ -1608,8 +1608,10 @@ def test_a_colour_scale_of_a_map_the_renderer_has_not_is_refused(name: str) -> N
         ColorScaleSpec(name=name)
     message = str(error.value)
     assert f"'{name}'" in message
-    assert "viridis" in message
-    assert "rdbu_r" in message
+    assert "'viridis'" in message
+    assert "'rdbu'" in message
+    assert "'rdbu_r'" not in message
+    assert "'<name>_r'" in message
     suggested = f"Did you mean '{name.lower()}'"
     assert (suggested in message) == (name in ("Blues", "VIRIDIS"))
 

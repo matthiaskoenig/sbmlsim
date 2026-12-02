@@ -296,20 +296,26 @@ def test_the_recipe_of_a_map_reproduces_the_service(
         _assert_close(values_of, served["curves"][curve_id][0])
 
 
-def test_a_unit_declared_as_mm_is_named_mm_by_the_service_and_the_bundle(
+def test_one_unit_is_one_text_of_a_map_and_a_panel_and_the_bundle(
     tmp_path: Path,
 ) -> None:
-    """The model gives the oxygen in `mmol/l`, the readouts and curves declare `mM`.
+    """The model gives the oxygen and the ATP in `mmol/l`.
 
-    The colour bar of a map and the axis of a panel name the unit the
-    declaration names, in the short form of pint, also where no value has to
-    be converted (the machine perfusion app showed `mmol/l` for its `mM`).
+    The first readout declares `mM`, the second `mmol/l` and the curves of a
+    zone declare none, so every unit of the map is `mM`, the text of the first
+    declaration, and the readouts share one colour bar of a renderer which
+    groups them by their text; the first curve of the panel declares `mM` and
+    the others none, so its axis keeps one unit. The colour bar of a map and
+    the axis of a panel name the declaration, in the short form of pint, also
+    where no value has to be converted (the machine perfusion app showed
+    `mmol/l` for its `mM`).
     """
     readouts = tuple(
-        readout.model_copy(update={"unit": "mM"}) for readout in LOBULE_MAP.readouts
+        readout.model_copy(update={"unit": unit})
+        for readout, unit in zip(LOBULE_MAP.readouts, ("mM", "mmol/l"), strict=True)
     )
     zone_curves = tuple(
-        curve.model_copy(update={"unit": "mM"}) for curve in LOBULE_MAP.curves_of_zone
+        curve.model_copy(update={"unit": None}) for curve in LOBULE_MAP.curves_of_zone
     )
     mapped = LOBULE_MAP.model_copy(
         update={"readouts": readouts, "curves_of_zone": zone_curves}
@@ -317,7 +323,8 @@ def test_a_unit_declared_as_mm_is_named_mm_by_the_service_and_the_bundle(
     zones = ZONES_PANEL.model_copy(
         update={
             "curves": tuple(
-                curve.model_copy(update={"unit": "mM"}) for curve in ZONES_PANEL.curves
+                curve.model_copy(update={"unit": "mM" if k == 0 else None})
+                for k, curve in enumerate(ZONES_PANEL.curves)
             )
         }
     )
@@ -332,6 +339,7 @@ def test_a_unit_declared_as_mm_is_named_mm_by_the_service_and_the_bundle(
             "/api/models/lobule/panels/zones/simulate", json={"values": {}}
         ).json()
     assert {mapped_body["units"][target] for target in targets} == {"mM"}
+    assert {unit for key, unit in mapped_body["units"].items() if key != "x"} == {"mM"}
     assert {zones_body["units"][curve.id] for curve in zones.curves} == {"mM"}
     export_bundles(registry, tmp_path)
     content = json.loads(

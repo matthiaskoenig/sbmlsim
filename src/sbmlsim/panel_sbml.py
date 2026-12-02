@@ -42,11 +42,12 @@ simulation are its `preinit`, its `derived` children its `derived`, each of a
 `target` and its `formula`, its `dosing` children its `dosing`, each of a
 `target`, the knob of its `dose`, of its `interval` and of its `duration`
 (optional), its `uncertainty` child the band of the draws of the parameters of
-the model (`maxDraws` for `max_draws`), the `select` children of a series of the data are
-its `sel`, the rows of its dataset, each of them of a `column` and a `value`
-or of a `column` and `missing="true"`, the rows whose column has no value (a
-`None` of `sel`, `SELECT_MISSING`), and its `at` children are its `at`, the state of the knobs it was measured
-under, each of them of a `knob` and a `value`. The `dataset` of a series is the
+the model (`maxDraws` for `max_draws`), the `select` children of a series of
+the data are its `sel`, the rows of its dataset, each of them of a `column` and
+a `value` or of a `column` and `missing="true"`, the rows whose column has no
+value (a `None` of `sel`, `SELECT_MISSING`), and its `at` children are its
+`at`, the state of the knobs it was measured under, each of them of a `knob`
+and a `value`. The `dataset` of a series is the
 id of a figure or a table of a study and no path, its `curve` is the curve of
 the panel it belongs under, whose unit it is delivered in, and its `conversion`
 is a quantity its values are multiplied by, the molecular weight of a substance
