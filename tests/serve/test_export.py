@@ -116,6 +116,22 @@ def bundle_variants(exported_variants: Path) -> dict[str, Any]:
     return json.loads((exported_variants / BUNDLE_FILE).read_text(encoding="utf-8"))
 
 
+def test_the_files_of_a_bundle_have_lf_line_ends(exported: Path) -> None:
+    """The bundle and every SBML file of it are written with LF line ends.
+
+    The text mode of windows writes CRLF, so an SBML exported there would have
+    another sha256 than the one its recipe records. On linux and macOS this
+    passes without the explicit `newline`; it pins the intent, which the jobs of
+    windows check.
+    """
+    files = [exported / BUNDLE_FILE, *sorted((exported / MODELS_DIR).rglob(SBML_FILE))]
+    assert len(files) > 1
+    for path in files:
+        content = path.read_bytes()
+        assert b"\n" in content
+        assert b"\r" not in content, path
+
+
 def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> None:
     assert bundle["contract"] == CONTRACT == "panelbundle/4"
     assert bundle["model"] == "hctz"

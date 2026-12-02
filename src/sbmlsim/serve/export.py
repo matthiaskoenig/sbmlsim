@@ -459,11 +459,15 @@ def write_bundle(bundle: Bundle, out: Path) -> Path:
         ) from err
     path = out / bundle.model
     with atomic_directory(path) as directory:
-        (directory / BUNDLE_FILE).write_text(f"{text}\n", encoding="utf-8")
+        # every line end LF, so the files and the hashes of their SBML are the
+        # ones of every platform: the text mode of windows would write CRLF
+        (directory / BUNDLE_FILE).write_text(
+            f"{text}\n", encoding="utf-8", newline="\n"
+        )
         for key, sbml in bundle.sbml.items():
             folder = directory / MODELS_DIR / key
             folder.mkdir(parents=True)
-            (folder / SBML_FILE).write_text(sbml, encoding="utf-8")
+            (folder / SBML_FILE).write_text(sbml, encoding="utf-8", newline="\n")
     return path
 
 
