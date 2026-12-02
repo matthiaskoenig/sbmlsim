@@ -181,11 +181,27 @@ class ReleaseRepo:
         path: the folder of the checkout.
         last_tag: the highest released version, `None` without a release.
         ahead: the number of local commits which `origin/main` lacks.
+        releases: the released versions, the tags which are versions, in
+            ascending order.
     """
 
     path: Path
     last_tag: str | None
     ahead: int = 0
+    releases: tuple[str, ...] = ()
+
+    def released_before(self, version: str) -> str | None:
+        """Get the highest release below a version, `None` without one.
+
+        The release of the version itself, e.g. the tag of a resumed
+        publishing, is not one.
+        """
+        new = parse_version(version)
+        return max(
+            (r for r in self.releases if parse_version(r) < new),
+            key=parse_version,
+            default=None,
+        )
 
 
 def source_repo(project: Project, runner: Runner = run) -> SourceRepo:
@@ -291,9 +307,14 @@ def source_framework(source: SourceRepo, framework: str) -> str | None:
     return None
 
 
+def _releases(tags: Sequence[str]) -> tuple[str, ...]:
+    """Get the tags which are versions, in ascending order."""
+    return tuple(sorted((t for t in tags if _VERSION.match(t)), key=parse_version))
+
+
 def _last_tag(tags: Sequence[str]) -> str | None:
-    versions = [t for t in tags if _VERSION.match(t)]
-    return max(versions, key=parse_version, default=None)
+    releases = _releases(tags)
+    return releases[-1] if releases else None
 
 
 def _clone(
@@ -458,7 +479,9 @@ def release_repo(
     else:
         ahead = _count(path, "HEAD", runner)
     tags = runner(["git", "tag", "--list"], path).split()
-    return ReleaseRepo(path=path, last_tag=_last_tag(tags), ahead=ahead)
+    return ReleaseRepo(
+        path=path, last_tag=_last_tag(tags), ahead=ahead, releases=_releases(tags)
+    )
 
 
 def _has_ref(path: Path, ref: str, runner: Runner) -> bool:

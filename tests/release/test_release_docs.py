@@ -22,7 +22,7 @@ from sbmlsim.credibility.assessment import CredibilityAssessment as Assessment
 from sbmlsim.fit.records import AdoptedRecord
 from sbmlsim.licenses import License
 from sbmlsim.release.build import BuildPaths
-from sbmlsim.release.docs import PAGES, pages, write_docs
+from sbmlsim.release.docs import DOI_FOLLOWS, PAGES, pages, write_docs
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.notes import fits_prefix
 from sbmlsim.release.project import ProjectContext, write_project_files
@@ -443,6 +443,10 @@ def test_no_doi_no_doi_badge_and_citation(
     assert "DOI" not in "\n".join(badge_lines(readme))
     assert "doi.org" not in readme
     assert "doi.org" not in index
+    assert "None" not in readme
+    assert "None" not in index
+    assert DOI_FOLLOWS in readme
+    assert DOI_FOLLOWS in index
 
 
 def test_readme_thin(release: tuple[ProjectContext, Path]) -> None:
@@ -456,6 +460,7 @@ def test_readme_thin(release: tuple[ProjectContext, Path]) -> None:
         "results/simulate\n" in readme
     )
     assert "10.5281/zenodo.0000000" in readme
+    assert DOI_FOLLOWS not in readme
 
 
 def test_the_diagrams_of_the_models(release: tuple[ProjectContext, Path]) -> None:

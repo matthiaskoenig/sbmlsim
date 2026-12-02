@@ -16,7 +16,7 @@ import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, cast
+from typing import Any, Final, cast
 from urllib.parse import quote
 
 from sbmlsim.credibility.assessment import CredibilityAssessment
@@ -245,6 +245,21 @@ def citation(context: ProjectContext) -> str:
         `sbmlsim.release.settings.ReleaseSettings.citation`.
     """
     return context.settings.citation(context.year)
+
+
+#: what the README and the docs of a release without a DOI say instead, the
+#: first release of a repository, whose concept DOI Zenodo assigns with it
+DOI_FOLLOWS: Final = "The DOI follows with the Zenodo record of this first release."
+
+
+def doi_note(context: ProjectContext) -> str | None:
+    """Get the note of a release without a DOI, `None` for one with a DOI.
+
+    Only the first release of a repository is made without a DOI (see
+    `sbmlsim.release.workflow.check_doi`), so the note says that the DOI
+    follows with the Zenodo record of this release (`DOI_FOLLOWS`).
+    """
+    return None if context.settings.has_doi else DOI_FOLLOWS
 
 
 def _number(value: float | None) -> str:
@@ -523,6 +538,7 @@ def write_docs(context: ProjectContext, release_path: Path) -> list[Path]:
         "figure": _overview(release_path, context.project.name, images),
         "diagrams": diagrams,
         "citation": citation(context),
+        "doi_note": doi_note(context),
         "badges": badges(context),
         "authors": context.settings.author_names,
         "models": _models(release_path, images, diagrams),

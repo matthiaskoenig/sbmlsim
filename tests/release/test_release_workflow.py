@@ -19,6 +19,7 @@ from sbmlsim.licenses import License
 from sbmlsim.panel import App, AppPage
 from sbmlsim.project import Project
 from sbmlsim.release import source as source_module
+from sbmlsim.release.docs import DOI_FOLLOWS
 from sbmlsim.release.manifest import BUILD_MARKER, MANIFEST_FILE, Manifest
 from sbmlsim.release.settings import ReleaseSettings
 from sbmlsim.release.source import ReleaseError
@@ -137,7 +138,7 @@ def test_missing_release_settings(model: Project, out: Path, clone: Path) -> Non
         build(model.replace(release=None), out, clone, runner)
     assert model.release is not None
     incomplete = dataclasses.replace(model.release, doi="", funding="")
-    with pytest.raises(ReleaseError, match="lack doi, funding"):
+    with pytest.raises(ReleaseError, match="lack funding"):
         build(model.replace(release=incomplete), out, clone, runner)
     assert runner.commands == []
 
@@ -182,6 +183,9 @@ def test_a_release_takes_an_app_which_cites_it(
     _check_app_citation(model.replace(app=current), model.release)
     _check_app_citation(model.replace(app=_app("")), model.release)
     _check_app_citation(model, model.release)
+    # the first release of a repository, which has no DOI yet
+    first = dataclasses.replace(model.release, doi=None)
+    _check_app_citation(model.replace(app=_app(first.citation(markdown=False))), first)
 
 
 def test_a_release_refuses_an_app_which_does_not_name_the_data_license(
@@ -749,6 +753,94 @@ def test_first_release_into_an_empty_repository(
     assert (path / "README.md").is_file()
     notes = (path / "release-notes" / f"{VERSION}.md").read_text(encoding="utf-8")
     assert "First release." in notes
+
+
+def _empty_release_repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the release repository a new one of GitHub, without a commit."""
+    remote = tmp_path / "empty.git"
+    remote.mkdir()
+    git(remote, "init", "--bare", "-b", "main")
+    monkeypatch.setattr(
+        source_module, "clone_url", lambda repository: f"file://{remote}"
+    )
+
+
+def _without_doi(model: Project) -> Project:
+    """The model without a DOI, its app citing the release without one."""
+    assert model.release is not None
+    settings = dataclasses.replace(model.release, doi=None)
+    return model.replace(release=settings, app=_app(settings.citation(markdown=False)))
+
+
+def test_a_first_release_without_a_doi_builds(
+    model: Project, out: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Zenodo assigns the concept DOI with the first release of a repository.
+
+    The first release is made without one, its README and docs cite it
+    without a DOI and say that the DOI follows, and nothing prints `None`.
+    """
+    _empty_release_repository(tmp_path, monkeypatch)
+    first = _without_doi(model)
+    path = build(first, out, None)
+
+    readme = (path / "README.md").read_text(encoding="utf-8")
+    index = (path / "docs" / "index.md").read_text(encoding="utf-8")
+    assert first.release is not None
+    citation = first.release.citation()
+    for text in (readme, index):
+        assert f"> {citation}\n\n{DOI_FOLLOWS}\n" in text
+        assert "doi.org" not in text
+        assert "zenodo.org/badge" not in text
+    written = [
+        path / "README.md",
+        path / ".zenodo.json",
+        path / MANIFEST_FILE,
+        *path.glob("release-notes/*.md"),
+        *path.glob("docs/**/*.md"),
+        *path.glob("docs/*.toml"),
+        path / "zensical.toml",
+    ]
+    for file in written:
+        if file.is_file():
+            text = file.read_text(encoding="utf-8")
+            assert "None" not in text, file
+    zenodo = json.loads((path / ".zenodo.json").read_text(encoding="utf-8"))
+    assert "doi" not in zenodo
+    # the publishing of the first release, also when it is resumed after its tag
+    assert check_build(first, VERSION, out, runner=FakeRunner()).resumed is False
+    commit_release(path, tag=True)
+    commit_source(first)
+    assert check_build(first, VERSION, out, runner=FakeRunner()).resumed is True
+
+
+def test_a_later_release_without_a_doi_is_refused(
+    model: Project, out: Path, clone: Path
+) -> None:
+    """A repository with a release has its DOI, a release which lacks it forgot it."""
+    runner = FakeRunner()
+    with pytest.raises(ReleaseError) as error:
+        build(_without_doi(model), out, clone, runner)
+    message = str(error.value)
+    assert "has the release 0.1.0 already" in message
+    assert "set `doi` to the concept DOI of its Zenodo record" in message
+    assert not runner.ran("sbmlsim.run")
+    for blank in ("", "  "):
+        assert model.release is not None
+        settings = dataclasses.replace(model.release, doi=blank)
+        with pytest.raises(ReleaseError, match=r"has the release 0\.1\.0 already"):
+            build(model.replace(release=settings), out, clone, runner)
+
+
+def test_a_release_with_a_doi_cites_it(model: Project, out: Path, clone: Path) -> None:
+    """A release with a DOI cites it and says nothing of a DOI to follow."""
+    assert model.release is not None and model.release.doi_url is not None
+    path = build(model, out, clone)
+    for page in (path / "README.md", path / "docs" / "index.md"):
+        text = page.read_text(encoding="utf-8")
+        assert f"> {model.release.citation()}\n" in text
+        assert model.release.doi_url in text
+        assert DOI_FOLLOWS not in text
 
 
 def test_check_build_tells_whether_an_out_can_be_published(
