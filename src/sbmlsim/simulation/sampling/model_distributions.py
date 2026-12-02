@@ -27,6 +27,7 @@ import libsbml
 import numpy as np
 
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
+from sbmlsim.domains import DOMAIN
 from sbmlsim.engine import core_module
 from sbmlsim.simulation.sampling.designs import lhs
 from sbmlsim.simulation.sampling.distributions import (
@@ -84,7 +85,8 @@ def parameter_distributions(sbml_path: Path) -> dict[str, Distribution]:
     """Get the distributions of the parameters of a model.
 
     Every parameter with a distrib uncertainty which states a distribution
-    (an uncert parameter of the type `distribution`) has one.
+    (an uncert parameter of the type `distribution`) has one; the domain of a
+    parameter (`sbmlsim.domains`, an uncertainty named `domain`) is none.
 
     Args:
         sbml_path: the SBML model, the flat model a simulation runs.
@@ -108,7 +110,9 @@ def uncertainty_name(sbml_path: Path) -> str:
     writes after the fit the parameter was adopted from
     (`sbmlsim.fit.records.AdoptedRecords`), so the name says which fit a band
     of the draws comes from. It is provenance and no input of a draw: a model
-    whose uncertainties carry no name, or more than one name, has none.
+    whose uncertainties carry no name, or more than one name, has none. The
+    domains of a model (`sbmlsim.domains`, uncertainties named `domain`) are
+    no uncertainties of a fit and are not counted.
 
     Args:
         sbml_path: the SBML model, the flat model a simulation runs.
@@ -255,6 +259,30 @@ def _document(sbml_path: Path) -> libsbml.SBMLDocument:
     return doc
 
 
+def _uncertainties(plugin: libsbml.DistribSBasePlugin) -> list[libsbml.Uncertainty]:
+    """Get the distrib uncertainties of an element which are no domain.
+
+    The domain of a quantity is a distrib uncertainty named `DOMAIN` of one
+    `range` span (`sbmlsim.domains`), the values a model accepts and no
+    uncertainty of a fit: it is neither drawn nor part of the name the
+    uncertainties of a model share, also where a model has many more domains
+    than fitted parameters, or a domain on a fitted parameter.
+
+    Args:
+        plugin: the distrib plugin of the element.
+
+    Returns:
+        Its uncertainties without its domain, in their order.
+    """
+    found: list[libsbml.Uncertainty] = []
+    for k in range(plugin.getNumUncertainties()):
+        uncertainty: libsbml.Uncertainty = plugin.getUncertainty(k)
+        if uncertainty.isSetName() and uncertainty.getName() == DOMAIN:
+            continue
+        found.append(uncertainty)
+    return found
+
+
 def _distributions(model: libsbml.Model) -> dict[str, Distribution]:
     """Get the distributions of the parameters of a model, see `parameter_distributions`."""
     distributions: dict[str, Distribution] = {}
@@ -262,8 +290,7 @@ def _distributions(model: libsbml.Model) -> dict[str, Distribution]:
         plugin = parameter.getPlugin("distrib")
         if plugin is None:
             continue
-        for k in range(plugin.getNumUncertainties()):
-            uncertainty = plugin.getUncertainty(k)
+        for uncertainty in _uncertainties(plugin):
             for j in range(uncertainty.getNumUncertParameters()):
                 child = uncertainty.getUncertParameter(j)
                 if child.getType() != libsbml.DISTRIB_UNCERTTYPE_DISTRIBUTION:
@@ -285,8 +312,7 @@ def _name(model: libsbml.Model) -> str:
         plugin = parameter.getPlugin("distrib")
         if plugin is None:
             continue
-        for k in range(plugin.getNumUncertainties()):
-            uncertainty = plugin.getUncertainty(k)
+        for uncertainty in _uncertainties(plugin):
             if uncertainty.isSetName():
                 names.add(uncertainty.getName())
     return names.pop() if len(names) == 1 else ""
