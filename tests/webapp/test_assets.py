@@ -23,7 +23,10 @@ def _bundle_panels(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     start = text.index('id="sbmlsim-bundle">') + len('id="sbmlsim-bundle">')
     bundle = json.loads(text[start : text.index("</script>", start)])
-    return list(bundle["answers"][""]["panels"])
+    # the answers of the empty key, which a page embeds under the default
+    # variant alone
+    answers = bundle["answers"]
+    return list(answers.get("", next(iter(answers.values())))["panels"])
 
 
 def test_the_default_panel_shows_the_species_of_a_model() -> None:

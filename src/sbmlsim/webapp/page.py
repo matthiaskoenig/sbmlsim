@@ -112,6 +112,34 @@ def build_app(project: Project, model_id: str | None = None) -> Bundle:
     return build_bundle(registry, model_id, stamped=False)
 
 
+def _embedded(content: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Get the content of a bundle as a page embeds it, its answers once.
+
+    The answers of a request without a variant are the ones of the default
+    variant, which the bundle carries under both keys, so that its reader
+    resolves no variant (`sbmlsim.serve.export`). The page embeds them once,
+    under the variant, and sets the empty key to them before it hands the
+    bundle to the endpoint, which reads the bundle it always read.
+
+    Args:
+        content: the content of the bundle.
+
+    Returns:
+        The content without the answers of the empty key, and the variant whose
+        answers they are; the content as it is and `None` where no variant has
+        the answers of the empty key.
+    """
+    answers = content["answers"]
+    alias = next(
+        (key for key, one in answers.items() if key != "" and one == answers[""]),
+        None,
+    )
+    if alias is None:
+        return dict(content), None
+    once = {key: one for key, one in answers.items() if key != ""}
+    return {**content, "answers": once}, alias
+
+
 def _script(text: str) -> str:
     """Get a script which ends nowhere but at its own end tag inside a page."""
     return re.sub(r"</(script)", r"<\\/\1", text, flags=re.IGNORECASE).replace(
@@ -169,6 +197,7 @@ def render_app(
     runtime = sbmlsim_core.runtime_wasm()
     components = web_components()
     answers = bundle.content["answers"][""]
+    content, alias = _embedded(bundle.content)
     # the renderer of the figures of sbmlsim-core, which only an app of map panels or live
     # figures draws with: an app of panels alone is the page it was, without its bytes
     figured = any(
@@ -190,7 +219,8 @@ def render_app(
             },
             web_script=_script(components["script"]),
             core_script=_script(web.script()),
-            bundle=_json(bundle.content),
+            bundle=_json(content),
+            alias=alias,
             files=_json(files),
             engine=_base64(runtime["engine"]),
             mathlib=_base64(runtime["mathlib"]),

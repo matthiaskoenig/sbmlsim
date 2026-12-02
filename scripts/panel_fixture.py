@@ -21,7 +21,7 @@ such a file or its path. The script writes the fixture into the directory
 the repository into `DIR/<name>`:
 
     OUT/bundle.json
-    OUT/models/<model key>/model.xml
+    OUT/models/<variant>/model.xml
     OUT/service-answers.json
 
 The bundle is the one `python -m sbmlsim.serve --model ID=MODULE:ATTRIBUTE

@@ -45,6 +45,7 @@ from sbmlsim.serve.export import (
     KNOB_PREFIX,
     MODELS_DIR,
     SBML_FILE,
+    SELECTOR,
     build_bundle,
     export_bundles,
 )
@@ -127,14 +128,14 @@ def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> 
     for answer in bundle["answers"].values():
         assert answer["app"]["contract"] == "app/1"
         assert list(answer["panels"]) == list(PROJECT.panels_of())
-    for key, model in bundle["models"].items():
-        assert model["sbml"] == f"{MODELS_DIR}/{key}/{SBML_FILE}"
-        assert model["compiled"] == f"{MODELS_DIR}/{key}"
-        assert (exported / model["sbml"]).is_file()
+    # every model key of the variant runs on the one SBML of the variant
+    assert len(bundle["models"]) > 1
+    for model in bundle["models"].values():
+        assert model["sbml"] == f"{MODELS_DIR}/default/{SBML_FILE}"
+        assert model["compiled"] == f"{MODELS_DIR}/default"
         assert model["variant"] == "default"
-    assert sorted(path.name for path in (exported / MODELS_DIR).iterdir()) == sorted(
-        bundle["models"]
-    )
+    assert [path.name for path in (exported / MODELS_DIR).iterdir()] == ["default"]
+    assert (exported / MODELS_DIR / "default" / SBML_FILE).is_file()
 
 
 def test_a_panel_without_derived_targets_runs_on_its_variant(
@@ -143,8 +144,16 @@ def test_a_panel_without_derived_targets_runs_on_its_variant(
     run = bundle["answers"][""]["panels"]["renal_plasma"]["run"]
     assert run["model"] == "default"
     assert run["variant"] == "default"
-    sbml = (exported / MODELS_DIR / "default" / SBML_FILE).read_text(encoding="utf-8")
-    assert sbml == hctz_model.sbml
+    # the SBML of the variant with the derived targets of the page `patient`,
+    # which the selector leaves at the values of the model in this run
+    doc = libsbml.readSBMLFromFile(str(exported / bundle["models"]["default"]["sbml"]))
+    model = doc.getModel()
+    assert model.getParameter(SELECTOR).getValue() == 0.0
+    assert SELECTOR not in dict(run["preinit"])
+    original = libsbml.readSBMLFromString(hctz_model.sbml).getModel()
+    assert model.getNumParameters() == original.getNumParameters() + 2
+    assert model.getNumSpecies() == original.getNumSpecies()
+    assert model.getNumReactions() == original.getNumReactions()
     assert run["knobs"] == {
         "egfr": {
             "target": "f_renal_function",
@@ -196,14 +205,18 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
     assert bundle["models"][key]["selections"] == sorted(
         {"[Cve_hctz]", "[Cki_plasma_hctz]", "Aurine_hctz"}
     )
-    doc = libsbml.readSBMLFromFile(str(exported / MODELS_DIR / key / SBML_FILE))
+    assert dict(plasma["preinit"])[SELECTOR] == 1.0
+    doc = libsbml.readSBMLFromFile(str(exported / bundle["models"][key]["sbml"]))
     model = doc.getModel()
     knob = model.getParameter(parameter)
     assert knob.getConstant()
     assert knob.getValue() == CRCL.default
+    # the formula where the selector selects the set of the page, else the
+    # value of the model
     assignment = model.getInitialAssignmentBySymbol("f_renal_function")
     assert libsbml.formulaToL3String(assignment.getMath()) == (
-        f"piecewise({parameter} / 110, ({parameter} / 110) <= 1, 1)"
+        f"piecewise(piecewise({parameter} / 110, ({parameter} / 110) <= 1, 1), "
+        f"{SELECTOR} == 1, 1)"
     )
 
 
@@ -277,10 +290,10 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
     """The panels of a variant share the parse of its SBML and its tolerances.
 
     The knob parameters of every panel with derived targets read the ids of
-    the SBML of its variant and every model of derived targets copies that
-    SBML, so a bundle parses an SBML once and once more per such model, and
-    loads a file in the engine core for its tolerances once, however many panels
-    and models of derived targets its variant has.
+    the SBML of its variant, which a bundle parses once, writes the SBML of a
+    variant once, with every set of its derived targets, and loads a file in
+    the engine core for its tolerances once, however many panels and model
+    keys of derived targets its variant has.
     """
     from sbmlsim.serve import export
 
@@ -298,8 +311,16 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
         loaded.append(id(model))
         return tolerances(model)
 
+    written: list[str] = []
+    variant_sbml = export._variant_sbml
+
+    def counted_variant_sbml(held: Any) -> str:
+        written.append(held.sbml)
+        return variant_sbml(held)
+
     monkeypatch.setattr(export, "_document", counted_document)
     monkeypatch.setattr(export, "_tolerances", counted_tolerances)
+    monkeypatch.setattr(export, "_variant_sbml", counted_variant_sbml)
     content = build_bundle(ModelRegistry.of({"hctz": VARIANTS}), "hctz").content
     derived = [key for key in content["models"] if "-" in key]
     variants = {content["models"][key]["variant"] for key in content["models"]}
@@ -313,8 +334,8 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
     # more panels of derived targets than models of them
     assert sum(run["model"] in derived for run in runs) > len(derived)
     # the files of the variants have the same SBML, which is parsed once
-    assert len(set(parsed)) == 1
-    assert len(parsed) == len(set(parsed)) + len(derived)
+    assert len(parsed) == len(set(parsed)) == 1
+    assert len(written) == len(variants)
     assert len(loaded) == len(set(loaded)) == len(variants)
 
 
@@ -362,6 +383,8 @@ def test_a_preinit_of_a_concentration_which_changes_its_volume_is_exported(
         ["PODOSE_hctz", 0.0],
         ["Vfeces", 2.0],
         ["[Afeces_hctz]", 1.0],
+        # the selector of the derived targets of the panel
+        [SELECTOR, 1.0],
     ]
 
 
@@ -389,7 +412,12 @@ def test_a_knob_which_sets_a_concentration_of_a_changed_volume_is_exported() -> 
     run = build_bundle(_registry(panel.id, panel), "hctz").content["answers"][""][
         "panels"
     ][panel.id]["run"]
-    assert run["preinit"] == [["BW", 75.0], ["PODOSE_hctz", 0.0], ["Vfeces", 2.0]]
+    assert run["preinit"] == [
+        ["BW", 75.0],
+        ["PODOSE_hctz", 0.0],
+        ["Vfeces", 2.0],
+        [SELECTOR, 1.0],
+    ]
     assert run["knobs"]["feces"] == {
         "target": "[Afeces_hctz]",
         "factor": 1.0,
@@ -417,6 +445,7 @@ def test_a_derived_volume_of_a_preinitialized_concentration_is_exported() -> Non
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
         ["[Afeces_hctz]", 1.0],
+        [SELECTOR, 1.0],
     ]
     assert run["model"].startswith("default-")
 
@@ -436,6 +465,7 @@ def test_a_preinit_of_a_concentration_alone_is_exported() -> None:
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
         ["[Afeces_hctz]", 1.0],
+        [SELECTOR, 1.0],
     ]
 
 
