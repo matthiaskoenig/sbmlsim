@@ -421,7 +421,7 @@ def create_app(
                 app, which is a model whose panels are served on their own.
         """
         entry = registry.entry(model)
-        declared = entry.project.app
+        declared = entry.project.load_app()
         if declared is None:
             raise HTTPException(status_code=404, detail=NO_APP)
         check_app_variant(entry, variant)

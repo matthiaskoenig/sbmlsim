@@ -52,13 +52,15 @@ import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol, Self, override
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, Self, override
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     InstanceOf,
     PrivateAttr,
+    TypeAdapter,
+    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -161,6 +163,16 @@ _FIT_DESCRIPTIONS: dict[str, str] = {
 
 #: the configuration of the models of a project
 _CONFIG = ConfigDict(arbitrary_types_allowed=True, extra="forbid", frozen=True)
+
+#: the declarations of the panels of a project which a field holds or a
+#: reference resolves to, by the field, see `Project.load_panels`
+_PANEL_FIELDS: Final[Mapping[str, TypeAdapter[Any]]] = {
+    "panels": TypeAdapter(dict[str, Panel]),
+    "variant_panels": TypeAdapter(dict[str, dict[str, Panel]]),
+    "maps": TypeAdapter(dict[str, MapPanel]),
+    "live_figures": TypeAdapter(dict[str, ExperimentFigure]),
+    "app": TypeAdapter(App | None),
+}
 
 #: a line of the SBML of a model with a date of its model history
 _HISTORY_DATE = re.compile(r"<dcterms:(created|modified)\b|<dcterms:W3CDTF>")
@@ -963,11 +975,11 @@ class Project(BaseModel):
     credibility: Any = None
     credibility_settings: CredibilitySettings = CredibilitySettings()
     scans: Mapping[str, ScanAnalysis] = {}
-    panels: dict[str, Panel] = {}
-    variant_panels: dict[str, dict[str, Panel]] = {}
-    maps: dict[str, MapPanel] = {}
-    live_figures: dict[str, ExperimentFigure] = {}
-    app: App | None = None
+    panels: dict[str, Panel] | str = {}
+    variant_panels: dict[str, dict[str, Panel]] | str = {}
+    maps: dict[str, MapPanel] | str = {}
+    live_figures: dict[str, ExperimentFigure] | str = {}
+    app: App | str | None = None
     web_app: bool = True
     uncertainties: Mapping[str, UncertaintyAnalysis] = {}
     sensitivities: Mapping[str, Any] = {}
@@ -986,7 +998,17 @@ class Project(BaseModel):
     # ------------------------------------------------------------------------
     # validation
     # ------------------------------------------------------------------------
-    @field_validator("experiments", "fits", "factory", "credibility")
+    @field_validator(
+        "experiments",
+        "fits",
+        "factory",
+        "credibility",
+        "panels",
+        "variant_panels",
+        "maps",
+        "live_figures",
+        "app",
+    )
     @classmethod
     def _check_reference(cls, value: Any, info: ValidationInfo) -> Any:
         """Check the form of a reference, without resolving it.
@@ -1203,60 +1225,148 @@ class Project(BaseModel):
         return self
 
     @model_validator(mode="after")
-    def _check_panel_ids(self) -> Self:
-        """Check that every panel of `panels` and `variant_panels` is keyed by its id.
+    def _check_declarations(self) -> Self:
+        """Check the declarations of the panels which are objects, see `_checked`.
 
-        A panel is served under its key (`panels_of`) and answers its own `id`
-        in its declaration, so a key which is not that id would serve one panel
-        under the id of another.
+        A declaration of a reference is checked where it is resolved, by the
+        same checks (`load_panels`, `load_variant_panels`, `load_maps`,
+        `load_live_figures`).
 
         Raises:
-            ValueError: naming the keys and the ids, for panels whose key is not
-                their id.
+            ValueError: see `_checked`.
         """
+        for name in _PANEL_FIELDS:
+            value = getattr(self, name)
+            if not isinstance(value, str):
+                self._checked(name, value)
+        return self
+
+    def _checked(self, name: str, value: Any) -> Any:
+        """Check a declaration of the panels of the project, see the fields.
+
+        A panel, a map panel and a live figure is served under its key
+        (`panels_of`) and answers its own `id` in its declaration, so a key
+        which is not that id would serve one panel under the id of another,
+        and the panels of a variant are the panels of a variant of the
+        project.
+
+        Args:
+            name: the field, one of `_PANEL_FIELDS`.
+            value: its value, an object which a reference resolved to or the
+                object of the field.
+
+        Returns:
+            The declaration, validated as the type of the field.
+
+        Raises:
+            ValueError: naming the project, for a value which is no
+                declaration of the field; naming the keys and the ids, for
+                panels whose key is not their id; naming the names and the
+                variants, for panels of a name which is no variant of the
+                project.
+        """
+        try:
+            declared = _PANEL_FIELDS[name].validate_python(value)
+        except ValidationError as err:
+            raise ValueError(
+                f"The {name} of the project '{self.name}' are no declaration of "
+                f"them: {err}"
+            ) from err
+        if name == "app":
+            return declared
         overrides: list[tuple[str, Mapping[str, Panel | MapPanel | ExperimentFigure]]]
-        overrides = [
-            ("panels", self.panels),
-            ("maps", self.maps),
-            ("live_figures", self.live_figures),
-            *(
+        if name == "variant_panels":
+            unknown = sorted(set(declared).difference(self.variants))
+            if unknown:
+                raise ValueError(
+                    f"The project '{self.name}' declares the panels of the variants "
+                    f"{unknown}, which it does not have; its variants are "
+                    f"{sorted(self.variants)}."
+                )
+            overrides = [
                 (f"variant_panels['{variant}']", panels)
-                for variant, panels in self.variant_panels.items()
-            ),
-        ]
-        declared = [
+                for variant, panels in declared.items()
+            ]
+        else:
+            overrides = [(name, declared)]
+        keyed = [
             (where, key, panel.id)
             for where, panels in overrides
             for key, panel in panels.items()
             if key != panel.id
         ]
-        if declared:
+        if keyed:
             named = "; ".join(
                 f"{where}: '{key}' is the panel '{panel_id}'"
-                for where, key, panel_id in declared
+                for where, key, panel_id in keyed
             )
             raise ValueError(
                 f"The project '{self.name}' keys panels by another id than their "
                 f"own ({named}); a panel is keyed by its id."
             )
-        return self
+        return declared
 
-    @model_validator(mode="after")
-    def _check_variant_panels(self) -> Self:
-        """Check that the panels of a variant are the panels of a variant.
+    def _declaration(self, name: str) -> Any:
+        """Get a declaration of the panels of the project, a reference resolved once.
+
+        Args:
+            name: the field, one of `_PANEL_FIELDS`.
+
+        Returns:
+            The declaration, checked (`_checked`).
+        """
+        value = getattr(self, name)
+        if not isinstance(value, str):
+            return value
+        key = (self.package, f"{name}={value}")
+        if key not in self._resolved:
+            self._resolved[key] = self._checked(name, self._resolve(value))
+        return self._resolved[key]
+
+    def load_panels(self) -> dict[str, Panel]:
+        """Get the panels of the project of every variant (`panels`), resolved once.
 
         Raises:
-            ValueError: naming the names and the variants, for panels of a
-                name which is no variant of the project.
+            ValueError: see `_checked`.
         """
-        unknown = sorted(set(self.variant_panels).difference(self.variants))
-        if unknown:
-            raise ValueError(
-                f"The project '{self.name}' declares the panels of the variants "
-                f"{unknown}, which it does not have; its variants are "
-                f"{sorted(self.variants)}."
-            )
-        return self
+        panels: dict[str, Panel] = self._declaration("panels")
+        return panels
+
+    def load_variant_panels(self) -> dict[str, dict[str, Panel]]:
+        """Get the panels of the project of one variant (`variant_panels`), resolved once.
+
+        Raises:
+            ValueError: see `_checked`.
+        """
+        panels: dict[str, dict[str, Panel]] = self._declaration("variant_panels")
+        return panels
+
+    def load_maps(self) -> dict[str, MapPanel]:
+        """Get the map panels of the project (`maps`), resolved once.
+
+        Raises:
+            ValueError: see `_checked`.
+        """
+        maps: dict[str, MapPanel] = self._declaration("maps")
+        return maps
+
+    def load_live_figures(self) -> dict[str, ExperimentFigure]:
+        """Get the live figures of the project (`live_figures`), resolved once.
+
+        Raises:
+            ValueError: see `_checked`.
+        """
+        figures: dict[str, ExperimentFigure] = self._declaration("live_figures")
+        return figures
+
+    def load_app(self) -> App | None:
+        """Get the app of the model (`app`), resolved once, `None` for none.
+
+        Raises:
+            ValueError: see `_checked`.
+        """
+        app: App | None = self._declaration("app")
+        return app
 
     def replace(self, **changes: Any) -> Self:
         """Get a copy of the project with other fields, validated again.
@@ -1405,8 +1515,8 @@ class Project(BaseModel):
         name = next(iter(self.variants), None) if variant is None else variant
         return {
             **self._model_panels(variant).panels,
-            **self.panels,
-            **self.variant_panels.get(name or "", {}),
+            **self.load_panels(),
+            **self.load_variant_panels().get(name or "", {}),
         }
 
     def maps_of(self, variant: str | None = None) -> dict[str, MapPanel]:
@@ -1428,7 +1538,7 @@ class Project(BaseModel):
             KeyError: for an unknown variant.
             FileNotFoundError: if the SBML of the variant is no file.
         """
-        return {**self._model_panels(variant).maps, **self.maps}
+        return {**self._model_panels(variant).maps, **self.load_maps()}
 
     def live_figures_of(
         self, variant: str | None = None
@@ -1454,7 +1564,7 @@ class Project(BaseModel):
             KeyError: for an unknown variant.
             FileNotFoundError: if the SBML of the variant is no file.
         """
-        return {**self._model_panels(variant).figures, **self.live_figures}
+        return {**self._model_panels(variant).figures, **self.load_live_figures()}
 
     def model_entities(self, variant: str | None = None) -> frozenset[str] | None:
         """Get the ids a pre-initialization of a variant of the model can set.

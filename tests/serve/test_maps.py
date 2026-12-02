@@ -219,7 +219,7 @@ def test_the_app_names_the_kinds_and_the_regions_of_knobs(client: TestClient) ->
 
 
 def test_a_region_of_a_knob_no_page_declares_is_refused() -> None:
-    app = PROJECT.app
+    app = PROJECT.load_app()
     assert app is not None and app.figure is not None
     figure = app.figure.model_copy(update={"knobs": {"pump": ("pressure",)}})
     broken = PROJECT.replace(app=app.model_copy(update={"figure": figure}))
@@ -794,7 +794,7 @@ def test_a_panel_of_the_steps_of_the_integrator_runs_no_grid() -> None:
             "simulation": ZONES_PANEL.simulation.model_copy(update={"output": "steps"}),
         }
     )
-    project = PROJECT.replace(panels={**PROJECT.panels, steps.id: steps})
+    project = PROJECT.replace(panels={**PROJECT.load_panels(), steps.id: steps})
     registry = ModelRegistry.of_projects({"lobule": project})
     route = "/api/models/lobule/panels/steps/simulate"
     with TestClient(create_app(registry)) as client:

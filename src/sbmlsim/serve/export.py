@@ -491,7 +491,7 @@ def build_bundle(
     queries: list[str | None] = [None]
     queries += [name for name in entry.app_variants() if name is not None]
     for query in queries:
-        declared = entry.project.app
+        declared = entry.project.load_app()
         app = (
             None
             if declared is None

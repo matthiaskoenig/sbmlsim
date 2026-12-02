@@ -99,7 +99,7 @@ def project(sbml: Path, panel: Panel) -> Project:
     """The project of the panel, on the model which carries the distribution."""
     return PROJECT.replace(
         variants={"default": sbml},
-        panels={**dict(PROJECT.panels), panel.id: panel},
+        panels={**dict(PROJECT.load_panels()), panel.id: panel},
     )
 
 
@@ -342,7 +342,7 @@ def test_a_bundle_reads_the_distributions_of_a_model_once(
     from sbmlsim.serve import export
 
     twin = panel.model_copy(update={"id": f"{panel.id}_twin"})
-    shared = project.replace(panels={**dict(project.panels), twin.id: twin})
+    shared = project.replace(panels={**dict(project.load_panels()), twin.id: twin})
     registry = ModelRegistry(
         {"hctz": ModelEntry(id="hctz", project=shared, title="Hydrochlorothiazide")}
     )

@@ -179,7 +179,7 @@ def test_a_knob_one_panel_of_a_page_declares_is_no_shared_knob(
     project: Project,
 ) -> None:
     """A knob one panel of a page declares is that panel's and no knob of the page."""
-    app = project.app
+    app = project.load_app()
     assert app is not None
     plasma = project.panels_of()["renal_plasma"]
     renal_only = plasma.model_copy(update={"id": "renal_only", "knobs": (EGFR_STAGES,)})
@@ -188,7 +188,11 @@ def test_a_knob_one_panel_of_a_page_declares_is_no_shared_knob(
         update={"id": "reordered", "knobs": tuple(reversed(urine.knobs))}
     )
     lone = project.replace(
-        panels={**project.panels, "renal_only": renal_only, "reordered": reordered},
+        panels={
+            **project.load_panels(),
+            "renal_only": renal_only,
+            "reordered": reordered,
+        },
         app=app.model_copy(
             update={
                 "pages": (
@@ -251,7 +255,7 @@ def test_a_knob_a_scenario_sets_is_owned_by_the_shell_of_its_page(
     dose into `shared`, while the renal function, which it does not set, stays
     the panel's.
     """
-    app = project.app
+    app = project.load_app()
     assert app is not None
     scenario = Scenario(id="low", label="12.5 mg", values={"dose": 12.5})
     hoisted = project.replace(
@@ -840,7 +844,7 @@ def _with_figure(project: Project, curve_id: str) -> Project:
     """The project with a figure which selects a panel of the curve `curve_id`."""
     from sbmlsim.panel import AppFigure
 
-    app = project.app
+    app = project.load_app()
     assert app is not None
     plasma = project.panels_of()["renal_plasma"]
     ghost = plasma.model_copy(
@@ -855,7 +859,7 @@ def _with_figure(project: Project, curve_id: str) -> Project:
     )
     figure = AppFigure(svg="<svg/>", title="Body", panels={"li/sub:gli": ("li_gli",)})
     return project.replace(
-        panels={**project.panels, "li_gli": ghost},
+        panels={**project.load_panels(), "li_gli": ghost},
         app=app.model_copy(update={"pages": pages, "figure": figure}),
     )
 
@@ -869,7 +873,7 @@ def test_a_curve_the_model_does_not_have_names_the_id(project: Project) -> None:
 
 def test_a_figure_of_curves_the_model_has_is_accepted(project: Project) -> None:
     registry = ModelRegistry.of_projects({"hctz": _with_figure(project, "[Cve_hctz]")})
-    app = registry.entry("hctz").project.app
+    app = registry.entry("hctz").project.load_app()
     assert app is not None and app.figure is not None
 
 
@@ -900,7 +904,7 @@ def test_a_restricted_figure_registers_with_the_pages_rebuilt(project: Project) 
     from sbmlsim.panel import AppFigure
     from sbmlsim.panel_figure import restrict_to_model
 
-    app = project.app
+    app = project.load_app()
     assert app is not None
     plasma = project.panels_of()["renal_plasma"]
     real = plasma.curves[0]
@@ -929,7 +933,7 @@ def test_a_restricted_figure_registers_with_the_pages_rebuilt(project: Project) 
             *app.pages[1:],
         )
         return project.replace(
-            panels={**project.panels, **have},
+            panels={**project.load_panels(), **have},
             app=app.model_copy(update={"pages": pages, "figure": ready}),
         )
 

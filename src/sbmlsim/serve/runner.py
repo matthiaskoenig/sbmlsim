@@ -595,7 +595,7 @@ class ModelEntry:
         Raises:
             ValueError: see `information_figure_url`.
         """
-        app = self.project.app
+        app = self.project.load_app()
         if app is None or app.information_figure is None:
             return None
         path = app.information_figure
@@ -636,7 +636,7 @@ class ModelEntry:
             an app.
         """
         default = self.variant_name(None)
-        app = self.project.app
+        app = self.project.load_app()
         named = [] if app is None else [variant.id for variant in app.variants]
         return (default, *(name for name in named if name != default))
 
@@ -728,7 +728,7 @@ class ModelEntry:
         """
         name = self.variant_name(variant)
         if name not in self._pages:
-            app = self.project.app
+            app = self.project.load_app()
             if app is None:
                 return {}
             panels = self.parts(name)
@@ -773,7 +773,7 @@ class ModelEntry:
         """
         name = self.variant_name(variant)
         if name not in self._shared:
-            app = self.project.app
+            app = self.project.load_app()
             if app is None:
                 return {}
             pages = self.pages(name)
@@ -1070,7 +1070,7 @@ def _check_app(entry: ModelEntry) -> None:
         FileNotFoundError: if the SBML the panels are read from is no file,
             which is a problem of the service and not of a request.
     """
-    app = entry.project.app
+    app = entry.project.load_app()
     if app is None:
         return
     entry.information_figure()

@@ -35,12 +35,17 @@ SVG = (
 PATH = "models/overview.svg"
 
 
+def _app() -> App:
+    app = PROJECT.load_app()
+    assert app is not None
+    return app
+
+
 def _project(root: Path, path: str = PATH, svg: str | None = SVG) -> Project:
     if svg is not None:
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(svg, encoding="utf-8")
-    assert PROJECT.app is not None
-    app = PROJECT.app.model_copy(update={"information_figure": path})
+    app = _app().model_copy(update={"information_figure": path})
     return PROJECT.replace(root=root, app=App.model_validate(app.model_dump()))
 
 
@@ -49,21 +54,19 @@ def _url(svg: str) -> str:
 
 
 def test_the_declaration_carries_the_path() -> None:
-    assert PROJECT.app is not None
-    app = App.model_validate({**PROJECT.app.model_dump(), "information_figure": PATH})
+    app = App.model_validate({**_app().model_dump(), "information_figure": PATH})
     payload = app_payload(app)
     assert payload["information_figure"] == PATH
     assert app_from_payload(payload) == app
-    assert app_payload(PROJECT.app)["information_figure"] is None
+    assert app_payload(_app())["information_figure"] is None
 
 
 @pytest.mark.parametrize(
     "path", ["", " ", "/abs/overview.svg", "../overview.svg", "a/../../b.svg", "x.png"]
 )
 def test_a_path_which_is_no_svg_below_the_root_is_refused(path: str) -> None:
-    assert PROJECT.app is not None
     with pytest.raises(ValidationError, match="information figure"):
-        App.model_validate({**PROJECT.app.model_dump(), "information_figure": path})
+        App.model_validate({**_app().model_dump(), "information_figure": path})
 
 
 def test_the_app_carries_the_drawing_as_a_data_url(tmp_path: Path) -> None:

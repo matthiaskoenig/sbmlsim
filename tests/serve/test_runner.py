@@ -652,7 +652,7 @@ def test_a_derived_target_the_service_cannot_run_is_refused_at_startup(
 ) -> None:
     """A panel which is in no app is checked as well, in every variant."""
     bogus = _derived(panel, knobs, derived).model_copy(update={"id": "derived"})
-    broken = project.replace(panels={**project.panels, bogus.id: bogus})
+    broken = project.replace(panels={**project.load_panels(), bogus.id: bogus})
     monkeypatch.setattr(runner_module, "load_project", lambda reference: broken)
     with pytest.raises(ValueError) as error:
         ModelRegistry.of({"hctz": HCTZ_REFERENCE})
@@ -701,7 +701,7 @@ def test_a_target_which_is_no_entity_of_the_model_is_refused_at_startup(
                 "simulation": bogus.simulation.model_copy(update={"preinit": preinit})
             }
         )
-    broken = project.replace(panels={**project.panels, bogus.id: bogus})
+    broken = project.replace(panels={**project.load_panels(), bogus.id: bogus})
     monkeypatch.setattr(runner_module, "load_project", lambda reference: broken)
     with pytest.raises(ValueError, match="no entity of the model") as error:
         ModelRegistry.of({"hctz": HCTZ_REFERENCE})
@@ -720,7 +720,7 @@ def test_a_concentration_of_a_species_is_a_target_of_a_knob(
     served = _derived(panel, (concentration, DOSE), {}).model_copy(
         update={"id": "concentration"}
     )
-    fine = project.replace(panels={**project.panels, served.id: served})
+    fine = project.replace(panels={**project.load_panels(), served.id: served})
     monkeypatch.setattr(runner_module, "load_project", lambda reference: fine)
     assert ModelRegistry.of({"hctz": HCTZ_REFERENCE}).panel("hctz", served.id) == served
     entities = fine.model_entities()
@@ -734,7 +734,7 @@ def test_a_panel_of_derived_targets_which_read_its_knobs_is_served(
 ) -> None:
     served = _derived(panel, (CRCL, DOSE), RENAL_FUNCTION)
     served = served.model_copy(update={"id": "derived"})
-    fine = project.replace(panels={**project.panels, served.id: served})
+    fine = project.replace(panels={**project.load_panels(), served.id: served})
     monkeypatch.setattr(runner_module, "load_project", lambda reference: fine)
     registry = ModelRegistry.of({"hctz": HCTZ_REFERENCE})
     assert registry.panel("hctz", "derived") == served
@@ -758,7 +758,7 @@ def test_the_registry_loads_the_project_of_a_reference() -> None:
 
 def test_an_app_page_names_panels_of_the_model(project: Project) -> None:
     """Every panel id of every page of the app is a panel the model declares."""
-    app = project.app
+    app = project.load_app()
     assert app is not None
     declared = set(project.panels_of())
     assert {panel for page in app.pages for panel in page.panels} <= declared
@@ -816,7 +816,7 @@ def test_a_page_whose_panels_declare_one_knob_differently_is_refused(
         update={"knobs": (EGFR_STAGES, DOSE.model_copy(update={"default": 50.0}))}
     )
     broken = project.replace(
-        panels={**project.panels, "renal_urine": stepped},
+        panels={**project.load_panels(), "renal_urine": stepped},
         app=App(
             title="Hydrochlorothiazide",
             pages=(AppPage(id="renal", title="Renal", panels=(plasma.id, urine.id)),),
@@ -839,7 +839,7 @@ def test_a_page_whose_panels_declare_one_knob_differently_is_refused(
         runner_module,
         "load_project",
         lambda reference: broken.replace(
-            panels={**project.panels, "renal_urine": relabelled}
+            panels={**project.load_panels(), "renal_urine": relabelled}
         ),
     )
     with pytest.raises(ValueError, match=r"'egfr' differently \(label\)"):
@@ -861,7 +861,7 @@ def test_a_scenario_of_a_knob_no_panel_of_its_page_can_take_is_refused(
     named: list[str] | None,
 ) -> None:
     """A scenario sets knobs of its page to values of these knobs."""
-    app = project.app
+    app = project.load_app()
     assert app is not None
     scenario = Scenario(id="patient", label="a patient", values=values)
     with_scenario = project.replace(
@@ -877,7 +877,7 @@ def test_a_scenario_of_a_knob_no_panel_of_its_page_can_take_is_refused(
     monkeypatch.setattr(runner_module, "load_project", lambda reference: with_scenario)
     if named is None:
         registry = ModelRegistry.of({"hctz": HCTZ_REFERENCE})
-        assert registry.entry("hctz").project.app == with_scenario.app
+        assert registry.entry("hctz").project.load_app() == with_scenario.app
         return
     with pytest.raises(ValueError) as error:
         ModelRegistry.of({"hctz": HCTZ_REFERENCE})
@@ -895,7 +895,7 @@ def test_a_scenario_value_outside_the_bounds_of_a_range_knob_is_refused(
     of it, and neither is 5 mg, which is a choice of the dose of the page
     `renal`, another knob of the same id.
     """
-    app = project.app
+    app = project.load_app()
     assert app is not None
     for value in (60.0, 5.0):
         problem = re.escape(f"to {value}, which is outside the bounds [12.5, 50.0]")
@@ -939,7 +939,7 @@ def test_a_scenario_value_outside_the_bounds_of_a_range_knob_is_refused(
 def test_a_knob_a_scenario_sets_is_shared_even_when_one_panel_declares_it(
     project: Project,
 ) -> None:
-    app = project.app
+    app = project.load_app()
     assert app is not None
     plasma = project.panels_of()["dose_plasma"]
     scenario = Scenario(id="low", label="12.5 mg", values={"dose": 12.5})
@@ -964,7 +964,7 @@ def test_one_knob_id_declared_alike_on_a_page_and_otherwise_on_another_is_served
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # the HCTZ app declares `dose` as a choice on `renal` and as a range on `dose`
-    app = project.app
+    app = project.load_app()
     assert app is not None
     panels = project.panels_of()
     kinds = {
@@ -991,7 +991,7 @@ def test_the_registry_takes_the_app_of_a_model_as_it_is_declared(
 ) -> None:
     monkeypatch.setattr(runner_module, "load_project", lambda reference: project)
     registry = ModelRegistry.of({"hctz": HCTZ_REFERENCE})
-    assert registry.entry("hctz").project.app == project.app
+    assert registry.entry("hctz").project.load_app() == project.load_app()
 
 
 def test_an_unknown_model_raises_unknown_model(registry: ModelRegistry) -> None:

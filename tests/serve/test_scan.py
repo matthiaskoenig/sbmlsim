@@ -32,7 +32,7 @@ PATIENT_SIMULATE = "/api/models/hctz/panels/patient_plasma/simulate"
 
 def _with_page(project: Project, page: AppPage) -> Project:
     """Get the project whose app is the one page."""
-    app = project.app
+    app = project.load_app()
     assert app is not None
     return project.replace(app=app.model_copy(update={"pages": (page,)}))
 
@@ -76,7 +76,7 @@ def test_the_app_carries_the_values_every_scan_runs(client: TestClient) -> None:
 
 def test_a_knob_a_page_scans_is_a_knob_of_the_page(project: Project) -> None:
     """The shell sets a scanned knob, so it owns it even when one panel declares it."""
-    app = project.app
+    app = project.load_app()
     assert app is not None
     page = AppPage(
         id="lone",
@@ -150,7 +150,7 @@ def test_a_scan_of_a_panel_of_the_steps_of_the_integrator_is_refused(
         scan=(PageScan(knob="dose", points=3),),
     )
     with_steps = _with_page(project, page).replace(
-        panels={**project.panels, "steps": steps}
+        panels={**project.load_panels(), "steps": steps}
     )
     with pytest.raises(ValueError, match="'steps', which outputs the steps"):
         _registered(with_steps)
@@ -357,8 +357,9 @@ def test_a_scan_of_a_page_of_a_map_panel_resolves_against_its_knobs() -> None:
     """The flow and the oxygen of the toy lobule, which its map and panel share."""
     registry = ModelRegistry.of({"lobule": "examples.panels.lobule:PROJECT"})
     entry = registry.entry("lobule")
-    assert entry.project.app is not None
-    payload = AppResponse.of(entry.project.app, entry.shared(), entry.pages(), "", None)
+    app = entry.project.load_app()
+    assert app is not None
+    payload = AppResponse.of(app, entry.shared(), entry.pages(), "", None)
     pages = {page.id: page for page in payload.pages}
     assert [scan.model_dump(mode="json") for scan in pages["map"].scan] == [
         {"knob": "flow", "values": [0.5, 1.0, 2.0], "on": False},

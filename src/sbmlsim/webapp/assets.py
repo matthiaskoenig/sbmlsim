@@ -138,14 +138,15 @@ def _with_default_panels(project: Project, rooted: Project) -> Project:
         project: the project, whose `Project.default_app` gives them.
         rooted: the project of the models the factory wrote, see `_rooted`.
     """
-    if not rooted.variants or rooted.app is not None or rooted.panels_of(None):
+    if not rooted.variants or rooted.load_app() is not None or rooted.panels_of(None):
         return rooted
     panels, app = project.default_app(rooted.variant_path(None))
     variant_panels = project.default_variant_panels(panels, rooted.variants)
     return rooted.replace(panels=panels, app=app, variant_panels=variant_panels)
 
 
-#: the fields of a project which its app reads: the panels and the app, the
+#: the fields of a project which its app reads: the panels, the map panels,
+#: the live figures and the app, the
 #: simulator of the runs, the data under the panels and the experiments of its
 #: live figures with their package, paths and figure settings
 _APP_FIELDS: Final = (
@@ -155,6 +156,8 @@ _APP_FIELDS: Final = (
     "package",
     "panels",
     "variant_panels",
+    "maps",
+    "live_figures",
     "app",
     "simulator",
     "data_path",

@@ -33,7 +33,7 @@ import traceback
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from types import ModuleType
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from sbmlsim.project import Project, resolve
 
@@ -253,6 +253,17 @@ def _path_problems(project: Project) -> list[str]:
     return problems
 
 
+#: the declarations of the panels and the app of a project, which may be
+#: references, by their loader
+_DECLARATIONS: Final = {
+    "app": "load_app",
+    "panels": "load_panels",
+    "variant_panels": "load_variant_panels",
+    "maps": "load_maps",
+    "live_figures": "load_live_figures",
+}
+
+
 def check_model(project: Project) -> None:
     """Check that a project belongs to its package and its references hold.
 
@@ -264,7 +275,8 @@ def check_model(project: Project) -> None:
     variants, the directory of the factory, the directory of the fit records
     and the file of the adopted fits lie below `root`, the variants and the
     data paths exist, the references (the factory, the experiments, the fits,
-    the credibility declaration, the release hook, the actions) resolve and
+    the credibility declaration, the release hook, the actions, the app and the
+    declarations of the panels) resolve, the app and the panels load, and
     the release hook is one, every action takes the
     arguments of its call, the experiments load
     (`Project.load_experiments`), the fits of a reference are not empty, and
@@ -290,6 +302,7 @@ def check_model(project: Project) -> None:
             f"action '{name}'": action.function
             for name, action in project.actions.items()
         },
+        **{field: getattr(project, field) for field in _DECLARATIONS},
     }
     resolved: dict[str, Any] = {}
     for name, reference in references.items():
@@ -306,6 +319,12 @@ def check_model(project: Project) -> None:
             project.load_experiments()
         except (TypeError, ValueError) as err:
             problems.append(f"the experiments do not load: {err}")
+    for field, loader in _DECLARATIONS.items():
+        if not isinstance(getattr(project, field), str) or field in resolved:
+            try:
+                getattr(project, loader)()
+            except ValueError as err:
+                problems.append(f"the {field} do not load: {err}")
     if "release hook" in resolved:
         try:
             project.release_hook()

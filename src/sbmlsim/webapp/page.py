@@ -248,7 +248,8 @@ def write_app(project: Project, directory: Path, model_id: str | None = None) ->
         WebAppError: for a model sbmlsim-core cannot compile.
     """
     bundle = build_app(project, model_id)
-    title = project.app.title if project.app is not None else None
+    app = project.load_app()
+    title = app.title if app is not None else None
     page = render_app(
         bundle, compile_bundle(bundle), title=title or project.title or project.name
     )

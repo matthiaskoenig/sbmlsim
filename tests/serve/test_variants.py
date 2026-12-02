@@ -56,7 +56,7 @@ def declared(project: Project, tmp_path_factory: pytest.TempPathFactory) -> Proj
     other = tmp_path_factory.mktemp("variants") / "other.xml"
     other.write_bytes(MODEL_PATH.read_bytes())
     panels = project.panels_of()
-    app = project.app
+    app = project.load_app()
     assert app is not None
     extra = panels["renal_plasma"].model_copy(update={"id": "extra"})
     return project.replace(
@@ -183,7 +183,7 @@ def test_a_value_of_a_knob_is_checked_against_the_declaration_of_its_variant(
     declaration does not: a request of it runs in `other` and is the 422 of the
     knob without a variant, naming the knob, the value and its choices.
     """
-    panels = declared.variant_panels["other"]
+    panels = declared.load_variant_panels()["other"]
     wider = IMPAIRED.model_copy(
         update={"choices": (*IMPAIRED.choices, Choice(label="failing", value=0.1))}
     )
@@ -252,7 +252,7 @@ def test_the_app_of_a_variant_it_does_not_name_is_422(
     declared: Project, never_loads: None
 ) -> None:
     """The app is served in the variants it was checked in and in no other."""
-    app = declared.app
+    app = declared.load_app()
     assert app is not None
     named = declared.replace(
         app=app.model_copy(
@@ -272,7 +272,7 @@ def test_the_app_of_a_variant_it_does_not_name_is_422(
 def test_a_page_whose_panel_one_variant_does_not_declare_is_refused(
     declared: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app = declared.app
+    app = declared.load_app()
     assert app is not None
     shown = declared.replace(
         app=app.model_copy(
@@ -297,7 +297,7 @@ def test_a_page_whose_panels_differ_on_a_knob_in_one_variant_is_refused(
     declared: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The variant `other` gives one panel of the page the impaired default only."""
-    panels = dict(declared.variant_panels["other"])
+    panels = dict(declared.load_variant_panels()["other"])
     panels["renal_urine"] = panels["renal_urine"].model_copy(
         update={"knobs": (EGFR_STAGES, *panels["renal_urine"].knobs[1:])}
     )
@@ -312,7 +312,7 @@ def test_a_scenario_of_a_value_one_variant_does_not_take_is_refused(
     declared: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The scenarios of a page are checked in every variant of the app."""
-    panels = dict(declared.variant_panels["other"])
+    panels = dict(declared.load_variant_panels()["other"])
     two = IMPAIRED.model_copy(
         update={
             "choices": (
@@ -325,7 +325,7 @@ def test_a_scenario_of_a_value_one_variant_does_not_take_is_refused(
         panels[one] = panels[one].model_copy(
             update={"knobs": (two, *panels[one].knobs[1:])}
         )
-    app = declared.app
+    app = declared.load_app()
     assert app is not None
     scenario = Scenario(id="mild", label="mildly impaired", values={"egfr": 0.7})
     with_scenario = declared.replace(
@@ -350,7 +350,7 @@ def test_a_scenario_of_a_value_one_variant_does_not_take_is_refused(
 def test_the_derived_targets_are_checked_in_a_variant_no_app_names(
     declared: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    panels = dict(declared.variant_panels["other"])
+    panels = dict(declared.load_variant_panels()["other"])
     extra = panels["extra"]
     panels["extra"] = extra.model_copy(
         update={
@@ -359,7 +359,7 @@ def test_the_derived_targets_are_checked_in_a_variant_no_app_names(
             )
         }
     )
-    app = declared.app
+    app = declared.load_app()
     assert app is not None
     unnamed = declared.replace(
         variant_panels={"other": panels}, app=app.model_copy(update={"variants": ()})
@@ -405,7 +405,7 @@ def test_the_app_answers_the_scenarios_of_the_variant_it_serves(
     the same; the pages of the body carry the scenarios of the variant the app
     answers, so a shell reads them without knowing of the variants.
     """
-    app = declared.app
+    app = declared.load_app()
     assert app is not None
     page = app.pages[0]
     own = Scenario(id="healthy", label="healthy", values={"egfr": 1.0})
