@@ -150,7 +150,7 @@ dependencies = [
 	# titles and legends wrapped into their width (sbmlsim-core#272), 0.62.0
 	# the secant of the root finding kept in its bracket at subnormal root
 	# functions, which stalled a grid with a change (sbmlsim-core#277)
-	"sbmlsim-core>=0.62.0",
+	"sbmlsim-core>=0.63.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
