@@ -1,5 +1,5 @@
 {
- "reference": "population=examples.panels.population:PROJECT",
+ "reference": "population=tests.serve.population_toy:PROJECT",
  "requests": [
   {
    "route": "populations/risk/simulate",
@@ -38,6 +38,31 @@
      "bw": 140.0
     },
     "scan": 0.5
+   }
+  },
+  {
+   "route": "populations/redose/simulate",
+   "body": {
+    "values": {},
+    "scan": 0.2
+   }
+  },
+  {
+   "route": "populations/redose/simulate",
+   "body": {
+    "values": {
+     "redose": 0.0
+    },
+    "scan": 0.8
+   }
+  },
+  {
+   "route": "populations/redose/simulate",
+   "body": {
+    "values": {
+     "bw": 140.0
+    },
+    "scan": 0.8
    }
   }
  ]

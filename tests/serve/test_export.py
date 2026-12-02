@@ -1256,6 +1256,53 @@ def test_the_recipe_reproduces_the_population_of_the_service(
     assert len(set(recipe["scalars"]["R15"])) == 16
 
 
+#: the reference of the population toy with a population of changes
+REDOSE = "tests.serve.population_toy:PROJECT"
+#: the route of the population of changes
+REDOSE_ROUTE = "/api/models/population/populations/redose/simulate"
+
+
+@pytest.fixture(scope="module")
+def redose_exported(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The bundle of the population toy with the population of changes."""
+    out = tmp_path_factory.mktemp("redose")
+    export_bundles(ModelRegistry.of({"population": REDOSE}), out)
+    return out / "population"
+
+
+@pytest.mark.parametrize(
+    ("values", "scan"),
+    [({}, 0.2), ({"redose": 0.0}, 0.8), ({"bw": 140.0}, 0.8)],
+)
+def test_the_recipe_reproduces_a_population_with_changes(
+    values: dict[str, float | None], scan: float, redose_exported: Path
+) -> None:
+    """The rows of the changes of a population are the ones of the service, by their bits.
+
+    The bolus at 5 min belongs to the state of `redose` 1 and the change of
+    `kup` at 10 min to every state, so a run outputs both times twice and a
+    run of `redose` 0 has the row of 5 min twice; `at(C, 5)` reads the row
+    after the bolus.
+    """
+    bundle = json.loads((redose_exported / BUNDLE_FILE).read_text(encoding="utf-8"))
+    with _client(REDOSE, "population") as client:
+        response = client.post(REDOSE_ROUTE, json={"values": values, "scan": scan})
+    assert response.status_code == 200
+    expected = response.json()
+    recipe = run_population_recipe(bundle, redose_exported, "redose", values, scan)
+    assert recipe["failed"] == expected["status"]["failed"] == []
+    assert recipe["units"] == expected["units"]
+    for name, drawn in recipe["draws"].items():
+        assert _bits(drawn) == _bits(expected["draws"][name]), name
+    assert list(recipe["scalars"]) == list(expected["scalars"])
+    for scalar_id, numbers in recipe["scalars"].items():
+        assert _bits(numbers) == _bits(expected["scalars"][scalar_id]), scalar_id
+    # the bolus is in the row after the change, and only of its state
+    bolus = 5 * float(values.get("redose", 1.0) or 0.0)
+    before = np.asarray(expected["scalars"]["before"])
+    assert np.array_equal(np.asarray(expected["scalars"]["c5"]) - bolus, before)
+
+
 def test_a_population_model_has_its_own_tolerances(tmp_path: Path) -> None:
     """The absolute tolerances of a population model are the ones of its warm model.
 
