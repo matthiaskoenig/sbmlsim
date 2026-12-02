@@ -33,6 +33,9 @@ The model as an app, simulated in your browser. [Open the app on its own page](a
 * Source Code: [MIT](https://opensource.org/license/MIT)
 * Documentation: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 * Models: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+{% if settings.data_license %}
+* Data: [{{ settings.data_license.label }}]({{ settings.data_license.url }})
+{% endif %}
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A

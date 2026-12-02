@@ -10,6 +10,9 @@ from sbmlsim.licenses import License, license_text, write_license
 #: sha256 of the license files of the models of pkdb_models, which the texts of
 #: the package have to reproduce byte for byte
 CC_BY_SA_SHA256 = "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5"
+#: sha256 of https://creativecommons.org/licenses/by/4.0/legalcode.txt, the plain
+#: text legal code of CC BY 4.0
+CC_BY_SHA256 = "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
 MIT_SHA256 = {
     # pkdb_models/models/montelukast/models/results/mit.txt
     "2026 Matthias König": (
@@ -32,7 +35,30 @@ def sha256(content: bytes) -> str:
 
 def test_filenames() -> None:
     assert License.CC_BY_SA_4_0.filename == "cc-by-sa-4.0.txt"
+    assert License.CC_BY_4_0.filename == "cc-by-4.0.txt"
     assert License.MIT.filename == "mit.txt"
+
+
+def test_labels_and_urls() -> None:
+    assert [(license.label, license.url) for license in License] == [
+        ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
+        ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+        ("MIT", "https://opensource.org/license/MIT"),
+    ]
+
+
+def test_cc_by_text() -> None:
+    text = license_text(License.CC_BY_4_0)
+    assert text.startswith("Attribution 4.0 International\n")
+    assert sha256(text.encode("utf-8")) == CC_BY_SHA256
+
+
+def test_write_cc_by(tmp_path: Path) -> None:
+    path = write_license(tmp_path, "cc-by-4.0")
+    assert path == tmp_path / "cc-by-4.0.txt"
+    content = path.read_bytes()
+    assert b"\r" not in content
+    assert sha256(content) == CC_BY_SHA256
 
 
 def test_cc_by_sa_text() -> None:
@@ -68,9 +94,10 @@ def test_mit_requires_copyright() -> None:
         license_text(License.MIT)
 
 
-def test_cc_by_sa_has_no_copyright() -> None:
+@pytest.mark.parametrize("license", [License.CC_BY_SA_4_0, License.CC_BY_4_0])
+def test_creative_commons_has_no_copyright(license: License) -> None:
     with pytest.raises(ValueError, match="no copyright line"):
-        license_text(License.CC_BY_SA_4_0, "2026 Matthias König")
+        license_text(license, "2026 Matthias König")
 
 
 @pytest.mark.parametrize(

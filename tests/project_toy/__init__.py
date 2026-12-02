@@ -74,6 +74,7 @@ PROJECT = Project(
         docker_image="sbmlsim/toy",
         funding="No funding.",
         description="The decay of a substance A in one compartment.",
+        data_license=None,
         first_year=2026,
     ),
 )

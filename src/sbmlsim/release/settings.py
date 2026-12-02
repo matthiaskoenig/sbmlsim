@@ -1,8 +1,9 @@
 """The release metadata of a model: what its package does not know.
 
 A model package sets `sbmlsim.project.Project.release` to a `ReleaseSettings`.
-The module uses the standard library only, so importing the project of a model
-package stays light.
+The module imports the standard library and `sbmlsim.licenses`, which imports
+the standard library only, so importing the project of a model package stays
+light.
 """
 
 import datetime
@@ -10,14 +11,20 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
 
+from sbmlsim.licenses import License
 from sbmlsim.reference import check_reference
 
-__all__ = ["Author", "ReleaseSettings"]
+__all__ = ["DATA_LICENSES", "Author", "ReleaseSettings"]
 
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 #: the fields a release may leave empty, see `ReleaseSettings.missing`
-_OPTIONAL = frozenset({"exclude", "first_year", "archive", "hook", "core_libraries"})
+_OPTIONAL = frozenset(
+    {"exclude", "first_year", "archive", "hook", "core_libraries", "data_license"}
+)
+#: the licenses the data of a model package may have: a license of data, not of
+#: software, see `ReleaseSettings.data_license`
+DATA_LICENSES = (License.CC_BY_4_0, License.CC_BY_SA_4_0)
 
 
 @dataclass(frozen=True)
@@ -77,6 +84,12 @@ class ReleaseSettings:
         docker_image: the Docker image of the model.
         funding: the funding text.
         description: one paragraph about the model.
+        data_license: the license of the data of the model package (its
+            `data/`, which the release copies with the package), e.g.
+            `License.CC_BY_4_0`, one of `DATA_LICENSES`; the release writes its
+            text, names it in the README, the docs and the Zenodo record and
+            shows its badge. `None` states that the package has no separately
+            licensed data. Required, a release states the choice.
         exclude: paths of the model folder which are not released.
         first_year: the year of the first release, the start of the copyright.
         framework: the package the model package is built with, e.g.
@@ -108,6 +121,7 @@ class ReleaseSettings:
     docker_image: str
     funding: str
     description: str
+    data_license: License | None
     exclude: Sequence[str] = ("TODO.md", "literature", "thesis")
     first_year: int
     framework: str = "sbmlsim"
@@ -117,12 +131,14 @@ class ReleaseSettings:
     hook: object = None
 
     def __post_init__(self) -> None:
-        """Normalize the sequences and check the repository and the hook.
+        """Normalize the sequences and check the repository, the data license and the hook.
 
         Raises:
-            ValueError: for a repository which is not `owner/name`, a framework
-                or a core library which is no name of a package and a hook
-                given as a string which is no reference `module:attribute`.
+            ValueError: for a repository which is not `owner/name`, a data
+                license which is no license of data (MIT, a license of
+                software), a framework or a core library which is no name of a
+                package and a hook given as a string which is no reference
+                `module:attribute`.
         """
         for name in ("authors", "keywords", "exclude", "core_libraries"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
@@ -130,6 +146,15 @@ class ReleaseSettings:
             raise ValueError(
                 f"The repository is 'owner/name', not '{self.repository}'."
             )
+        if self.data_license is not None:
+            data_license = License(self.data_license)
+            if data_license not in DATA_LICENSES:
+                raise ValueError(
+                    f"The data license '{data_license.value}' is a license of "
+                    "software, the data are licensed under one of "
+                    f"{', '.join(repr(d.value) for d in DATA_LICENSES)}."
+                )
+            object.__setattr__(self, "data_license", data_license)
         for package in (self.framework, *self.core_libraries):
             if not _PACKAGE.match(package):
                 raise ValueError(f"'{package}' is no name of a package.")
@@ -205,8 +230,8 @@ class ReleaseSettings:
         """Get the names of the fields a release lacks, sorted.
 
         A field is missing if it is empty, the DOI also when it is blank;
-        `exclude` (everything is released), `core_libraries`, `archive` and
-        `hook` may be empty, `first_year` is missing unless it is a positive
+        `exclude` (everything is released), `core_libraries`, `archive`,
+        `data_license` (no separately licensed data) and `hook` may be empty, `first_year` is missing unless it is a positive
         int.
         """
         names = [

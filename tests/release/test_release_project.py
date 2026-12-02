@@ -11,6 +11,7 @@ import pytest
 import yaml
 from jinja2 import UndefinedError
 
+from sbmlsim.licenses import License
 from sbmlsim.release.docs import write_docs
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.project import (
@@ -213,9 +214,30 @@ def test_zenodo_json(context: ProjectContext) -> None:
     assert "No funding." in data["description"]
     assert "https://github.com/sbmlsim/toy-model/issues" in data["description"]
     assert data["license"] == "MIT"
+    # the toy has no separately licensed data, the record no notes
+    assert "notes" not in data
     settings = dataclasses.replace(SETTINGS, authors=(Author("Roe, Rick"),))
     anonymous = dataclasses.replace(context, settings=settings)
     assert zenodo_json(anonymous)["creators"] == [{"name": "Roe, Rick"}]
+
+
+def test_zenodo_json_names_the_data_license(context: ProjectContext) -> None:
+    """Zenodo has one license of the record, the notes state the one of the data."""
+    settings = dataclasses.replace(SETTINGS, data_license=License.CC_BY_4_0)
+    data = zenodo_json(dataclasses.replace(context, settings=settings))
+    assert data["license"] == "MIT"
+    assert data["notes"] == (
+        "<h2>License</h2><ul>"
+        '<li>Source code: <a href="https://opensource.org/license/MIT">MIT</a></li>'
+        "<li>Documentation: "
+        '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>'
+        "</li>"
+        "<li>Models: "
+        '<a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>'
+        "</li>"
+        '<li>Data: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>'
+        "</li></ul>"
+    )
 
 
 def test_workflows_replaced(context: ProjectContext, tmp_path: Path) -> None:

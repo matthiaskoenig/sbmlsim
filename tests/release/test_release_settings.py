@@ -5,7 +5,8 @@ import datetime
 
 import pytest
 
-from sbmlsim.release.settings import Author, ReleaseSettings
+from sbmlsim.licenses import License
+from sbmlsim.release.settings import DATA_LICENSES, Author, ReleaseSettings
 from tests.project_toy import PROJECT
 
 
@@ -19,6 +20,7 @@ def make_settings(**changes: object) -> ReleaseSettings:
         "docker_image": "matthiaskoenig/hctz",
         "funding": "Funded by someone.",
         "description": "A model.",
+        "data_license": None,
         "first_year": 2024,
     }
     values.update(changes)
@@ -96,7 +98,13 @@ def test_title_required() -> None:
         for f in ("repository", "doi", "authors", "keywords", "docker_image")
     }
     with pytest.raises(TypeError, match="title"):
-        ReleaseSettings(**values, funding="F.", description="D.", first_year=2024)
+        ReleaseSettings(
+            **values,
+            funding="F.",
+            description="D.",
+            data_license=None,
+            first_year=2024,
+        )
 
 
 def test_the_toy_has_a_complete_release() -> None:
@@ -140,3 +148,37 @@ def test_the_doi_is_optional_and_missing_for_a_release() -> None:
     assert make_settings(doi="").missing() == ["doi"]
     assert make_settings(doi=" ").missing() == ["doi"]
     assert make_settings().doi_url == "https://doi.org/10.5281/zenodo.15427418"
+
+
+def test_the_data_license_is_required() -> None:
+    """No default: every release states whether its data have a license."""
+    values = {
+        f.name: getattr(make_settings(), f.name)
+        for f in dataclasses.fields(ReleaseSettings)
+        if f.name != "data_license"
+    }
+    with pytest.raises(TypeError, match="data_license"):
+        ReleaseSettings(**values)
+
+
+@pytest.mark.parametrize("license", DATA_LICENSES)
+def test_a_data_license(license: License) -> None:
+    settings = make_settings(data_license=license)
+    assert settings.data_license is license
+    assert settings.missing() == []
+    # the value of a license is read as the license
+    assert make_settings(data_license=license.value).data_license is license
+
+
+def test_no_data_license_is_no_missing_field() -> None:
+    assert make_settings(data_license=None).data_license is None
+    assert make_settings(data_license=None).missing() == []
+
+
+def test_mit_is_no_data_license() -> None:
+    """MIT is a license of software, which the code of a release has."""
+    assert License.MIT not in DATA_LICENSES
+    with pytest.raises(ValueError, match="license of software"):
+        make_settings(data_license=License.MIT)
+    with pytest.raises(ValueError, match="is not a valid License"):
+        make_settings(data_license="cc0-1.0")

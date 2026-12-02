@@ -4,11 +4,13 @@ import dataclasses
 import json
 import logging
 from collections.abc import Sequence
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
 import yaml
 
+from sbmlsim.licenses import License
 from sbmlsim.project import Project
 from sbmlsim.release.build import (
     WORKFLOW_FILE,
@@ -323,12 +325,41 @@ def test_build_copies_outputs(tmp_path: Path) -> None:
     assert (release / "toy.omex").is_file()
     assert (release / "mit.txt").is_file()
     assert (release / "cc-by-sa-4.0.txt").is_file()
+    # the toy has no separately licensed data
+    assert not (release / "cc-by-4.0.txt").exists()
+    assert Path("cc-by-4.0.txt") not in written
     assert (release / "figures/model.svg").is_file()
     assert Path("models/toy.xml") in written
     assert Path("uv.lock") in written
     assert Path("simulations") in written
     assert Path("fit") / FIT_ID in written
     assert Path("fit") / OTHER_FIT_ID in written
+
+
+def test_build_writes_the_text_of_the_data_license(tmp_path: Path) -> None:
+    """The text of the data license is the one of sbmlsim, byte for byte."""
+    release = tmp_path / "release"
+    release.mkdir()
+    settings = dataclasses.replace(SETTINGS, data_license=License.CC_BY_4_0)
+    project = project_with(tmp_path).replace(release=settings)
+    written = build(project, REFERENCE, release, runner=FakeRunner()).written
+    text = files("sbmlsim").joinpath("resources", "licenses", "cc-by-4.0.txt")
+    assert (release / "cc-by-4.0.txt").read_bytes() == text.read_bytes()
+    assert written.count(Path("cc-by-4.0.txt")) == 1
+    assert (release / "mit.txt").read_text(encoding="utf-8") == "MIT"
+
+
+def test_build_keeps_the_text_of_the_factory_of_the_data_license(
+    tmp_path: Path,
+) -> None:
+    """A data license which is the license of the models is one file of the factory."""
+    release = tmp_path / "release"
+    release.mkdir()
+    settings = dataclasses.replace(SETTINGS, data_license=License.CC_BY_SA_4_0)
+    project = project_with(tmp_path).replace(release=settings)
+    written = build(project, REFERENCE, release, runner=FakeRunner()).written
+    assert (release / "cc-by-sa-4.0.txt").read_text(encoding="utf-8") == "CC"
+    assert written.count(Path("cc-by-sa-4.0.txt")) == 1
 
 
 def test_build_removes_the_figures_of_an_earlier_release(tmp_path: Path) -> None:
