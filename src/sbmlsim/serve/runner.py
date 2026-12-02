@@ -43,7 +43,10 @@ A panel declares its units as text, which may be a unit id of its model, e.g.
 holds the model and therefore the one place which resolves them, for the x and
 the curves of a run and for the study data of the same panel alike, and a
 result names every unit in the short form of pint, as the axes of the figures
-of sbmlsim do (`shown_unit`: `h`, `μM`). The unit of
+of sbmlsim do (`shown_unit`: `h`, `μM`), and a unit a panel declares by the
+text of its declaration in that form (`declared_unit`: `mM` and not the
+`mmol/l` of a unit id `mM` of the model, `μmol/min/g` in its order), whether or
+not its values are converted. The unit of
 a curve is the one rule `curve_unit` states, the unit it declares and else the
 unit the model gives its selection, so a series of the study data under a curve
 is delivered in the unit that curve is drawn in whether the panel declares it
@@ -143,6 +146,7 @@ from sbmlsim.serve.cache import BoundedCache
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation
 from sbmlsim.simulator.formula import CompiledFormula, compile_formula
 from sbmlsim.units import Quantity, UnitsInformation
+from sbmlsim.units import ureg as package_ureg
 
 if TYPE_CHECKING:
     from sbmlsim.result import ScanResult
@@ -2840,7 +2844,9 @@ def _same_unit(one: DeliveredUnit, other: DeliveredUnit) -> bool:
     return math.isclose(factor, 1.0, rel_tol=1e-12)
 
 
-def _resolved(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
+def _resolved(
+    model: SBMLModel, text: str, what: str, *, declared: bool = False
+) -> DeliveredUnit:
     """Resolve a unit of a panel or of its model, see `DeliveredUnit`.
 
     It is the one place a unit of a panel is read: in the registry of the
@@ -2853,6 +2859,9 @@ def _resolved(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
         text: the unit, empty for values which carry none.
         what: the declaration the unit belongs to, which a problem names, e.g.
             `the curve 'Cve_hctz'`.
+        declared: whether the unit is declared by the panel, whose text is
+            then named as it is declared (`declared_unit`), else the unit the
+            model gives the values (`shown_unit`).
 
     Returns:
         The text and that unit, `UNITLESS` for an empty text.
@@ -2870,7 +2879,51 @@ def _resolved(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
             f"The unit '{text}' of {what} is no unit of pint and no unit of the "
             f"model: {err}"
         ) from err
-    return DeliveredUnit(text=shown_unit(unit, text), unit=unit)
+    shown = declared_unit(unit, text) if declared else shown_unit(unit, text)
+    return DeliveredUnit(text=shown, unit=unit)
+
+
+def _in_order(
+    items: Iterable[tuple[str, Any, str]], registry: Any, /
+) -> Iterable[tuple[str, Any, str]]:
+    """Keep the factors of a unit in their order, a sort of `pint` which sorts none."""
+    return items
+
+
+def declared_unit(unit: PlainUnit, text: str) -> str:
+    """Get the text a result names a unit a panel declares with.
+
+    It is the declaration in the short form of pint and in its own order,
+    e.g. `mM` for `mM`, `μM` for `uM` and `μmol/min/g` for `umol/min/g` (a
+    unit pint has no symbol of is its declaration, `%`), where
+    the text is a unit of pint which is the resolved unit: the text of a
+    declaration is named as it is declared whether or not the values of the
+    model are converted into it, also for a unit id of the model of the same
+    name (`mM`, which a model defines as `mmol/l`). A text which is no unit of
+    pint, a unit id of the model alone, e.g. `mmole_per_l`, is the short form
+    of its expression (`shown_unit`), and so is a unit id which is another
+    unit than the one of pint of its name.
+
+    Args:
+        unit: the resolved unit, in the registry of the model.
+        text: the unit as the panel declares it.
+
+    Returns:
+        The short form of the declaration in its order, else `shown_unit`.
+    """
+    formatter = package_ureg.formatter
+    try:
+        own = package_ureg.Unit(text)
+        factor = float((1.0 * own).to(unit).m)
+        short = formatter.format_unit(own, "~P", sort_func=_in_order)
+        long = formatter.format_unit(own, "P", sort_func=_in_order)
+    except _UNIT_ERRORS:
+        return shown_unit(unit, text)
+    if not short or not math.isclose(factor, 1.0, rel_tol=1e-12):
+        return shown_unit(unit, text)
+    # a unit without a symbol of pint, e.g. the `percent` of sbmlsim, keeps the
+    # text of its declaration, `%`
+    return text.strip() if short == long else short
 
 
 def shown_unit(unit: PlainUnit, text: str) -> str:
@@ -2926,7 +2979,7 @@ def _checked(
             model do not convert to.
     """
     try:
-        delivered = _resolved(model, declared, what)
+        delivered = _resolved(model, declared, what, declared=True)
         model.Q(1.0, model_text or "dimensionless").to(delivered.unit)
     except _UNIT_ERRORS as err:
         gives = f"in '{model_text}'" if model_text else "no unit"
@@ -2992,8 +3045,7 @@ def curve_unit(model: SBMLModel, curve: PanelCurve) -> DeliveredUnit:
         # `sbmlsim.panel.LinearConversion`, e.g. `%`, and the unit they convert
         # from is checked
         value_unit(model, curve)
-        declared = _resolved(model, curve.unit or "", what)
-        return DeliveredUnit(text=curve.unit or "", unit=declared.unit)
+        return _resolved(model, curve.unit or "", what, declared=True)
     if not curve.unit:
         return _resolved(model, model_text, what)
     return _checked(model, curve.unit, model_text, what)
@@ -3053,7 +3105,7 @@ def _series_unit(
             for a unit of its curve which is no unit of its values.
     """
     if data.unit:
-        return _resolved(model, data.unit, f"the series '{data.id}'")
+        return _resolved(model, data.unit, f"the series '{data.id}'", declared=True)
     curve = panel.curve_of(data)
     return None if curve is None else curve_unit(model, curve)
 

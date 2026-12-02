@@ -21,6 +21,7 @@ from sbmlsim.panel import (
     AppVariant,
     Choice,
     Knob,
+    LinearConversion,
     Panel,
     PanelCurve,
     Scenario,
@@ -35,6 +36,7 @@ from sbmlsim.serve.runner import (
     PanelRunner,
     UnknownModel,
     UnknownPanel,
+    curve_unit,
     shown_unit,
 )
 from sbmlsim.units import ureg
@@ -363,6 +365,55 @@ def test_a_curve_without_a_unit_carries_the_one_of_the_model(
     assert result.curves["[Cve_hctz]"][0][-1] * 1000.0 == pytest.approx(
         declared.curves["[Cve_hctz]"][0][-1]
     )
+
+
+@pytest.mark.parametrize(
+    ("selection", "declared", "shown"),
+    [
+        # `mM` is a unit id of the model, `mmol/l`, and a unit of pint alike
+        ("[Cve_hctz]", "mM", "mM"),
+        ("[Cve_hctz]", "mmol/l", "mmol/l"),
+        ("[Cve_hctz]", "mmol/litre", "mmol/l"),
+        ("[Cve_hctz]", "uM", "μM"),
+        ("[Cve_hctz]", "µmol/l", "μmol/l"),
+        # the order of the declaration, which pint sorts otherwise
+        ("COBW", "ml/s/kg", "ml/s/kg"),
+        ("COBW", "ml/(kg*s)", "ml/kg/s"),
+        # a unit id of the model alone is its expression
+        ("[Cve_hctz]", "mmole_per_l", "mmol/l"),
+    ],
+)
+def test_a_declared_unit_is_named_as_it_is_declared_in_the_short_form(
+    runner: PanelRunner,
+    registry: ModelRegistry,
+    selection: str,
+    declared: str,
+    shown: str,
+) -> None:
+    """The text of a declared unit is its own, whether or not values convert.
+
+    The machine perfusion app declared `mM` and saw the `mmol/l` of the model,
+    and `μmol/min/g` came back as `μmol/g/min`.
+    """
+    model = runner.model(registry.entry("hctz"))
+    curve = PanelCurve(id=selection, label=selection, unit=declared)
+    delivered = curve_unit(model, curve)
+    assert delivered.text == shown
+    assert delivered.unit == model.Q(1.0, declared).units
+
+
+def test_a_declared_unit_of_converted_values_is_named_in_the_short_form(
+    runner: PanelRunner, registry: ModelRegistry
+) -> None:
+    """A curve of a conversion names its unit alike, `uM` is `μM`."""
+    model = runner.model(registry.entry("hctz"))
+    curve = PanelCurve(
+        id="[Cve_hctz]",
+        label="hctz",
+        unit="uM",
+        conversion=LinearConversion(factor=1000.0, unit="mM"),
+    )
+    assert curve_unit(model, curve).text == "μM"
 
 
 def test_a_knob_value_overrides_the_preinit_of_the_panel(

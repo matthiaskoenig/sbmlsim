@@ -23,7 +23,14 @@ from typing import Any, override
 import numpy as np
 import pytest
 
-from examples.panels.lobule import FLOW, LOBULE_MAP, O2_IN, PROJECT, LobuleFlow
+from examples.panels.lobule import (
+    FLOW,
+    LOBULE_MAP,
+    O2_IN,
+    PROJECT,
+    ZONES_PANEL,
+    LobuleFlow,
+)
 from sbmlsim.data import Data
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.panel import (
@@ -287,6 +294,52 @@ def test_the_recipe_of_a_map_reproduces_the_service(
     _, curves = _recipe_curves(exported, bundle, run, values, (FLOW, O2_IN))
     for curve_id, values_of in curves.items():
         _assert_close(values_of, served["curves"][curve_id][0])
+
+
+def test_a_unit_declared_as_mm_is_named_mm_by_the_service_and_the_bundle(
+    tmp_path: Path,
+) -> None:
+    """The model gives the oxygen in `mmol/l`, the readouts and curves declare `mM`.
+
+    The colour bar of a map and the axis of a panel name the unit the
+    declaration names, in the short form of pint, also where no value has to
+    be converted (the machine perfusion app showed `mmol/l` for its `mM`).
+    """
+    readouts = tuple(
+        readout.model_copy(update={"unit": "mM"}) for readout in LOBULE_MAP.readouts
+    )
+    zone_curves = tuple(
+        curve.model_copy(update={"unit": "mM"}) for curve in LOBULE_MAP.curves_of_zone
+    )
+    mapped = LOBULE_MAP.model_copy(
+        update={"readouts": readouts, "curves_of_zone": zone_curves}
+    )
+    zones = ZONES_PANEL.model_copy(
+        update={
+            "curves": tuple(
+                curve.model_copy(update={"unit": "mM"}) for curve in ZONES_PANEL.curves
+            )
+        }
+    )
+    project = PROJECT.replace(maps={mapped.id: mapped}, panels={zones.id: zones})
+    registry = ModelRegistry(
+        {"lobule": ModelEntry(id="lobule", project=project, title=project.title)}
+    )
+    targets = [t for readout in readouts for t in readout.targets]
+    with TestClient(create_app(registry)) as client:
+        mapped_body = client.post(f"{MAP}/simulate", json={"values": {}}).json()
+        zones_body = client.post(
+            "/api/models/lobule/panels/zones/simulate", json={"values": {}}
+        ).json()
+    assert {mapped_body["units"][target] for target in targets} == {"mM"}
+    assert {zones_body["units"][curve.id] for curve in zones.curves} == {"mM"}
+    export_bundles(registry, tmp_path)
+    content = json.loads(
+        (tmp_path / "lobule" / BUNDLE_FILE).read_text(encoding="utf-8")
+    )
+    answers = content["answers"][""]
+    assert answers["maps"]["lobule"]["run"]["units"] == mapped_body["units"]
+    assert answers["panels"]["zones"]["run"]["units"] == zones_body["units"]
 
 
 def test_a_grid_time_of_a_change_is_two_rows(tmp_path: Path) -> None:
@@ -626,7 +679,6 @@ def test_a_live_figure_of_doses_draws_the_curves_of_its_experiment() -> None:
 
 
 def test_a_panel_of_the_steps_of_the_integrator_runs_no_grid() -> None:
-    """The steps of every point have times of their own, so the panel runs one."""
     from examples.panels.lobule import ZONES_PANEL
     from sbmlsim.serve.runner import PanelRunner, StepsGridError
 
