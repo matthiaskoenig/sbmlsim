@@ -40,6 +40,51 @@
      "protocol": 4.0
     }
    }
+  },
+  {
+   "route": "panels/loading/simulate",
+   "body": {
+    "values": {
+     "loading": 0.0,
+     "dose": 5.0
+    }
+   }
+  },
+  {
+   "route": "panels/loading/simulate",
+   "body": {
+    "values": {
+     "loading": 20.0,
+     "dose": 5.0
+    }
+   }
+  },
+  {
+   "route": "panels/loading/simulate",
+   "body": {
+    "values": {
+     "loading": 50.0,
+     "dose": 5.0
+    }
+   }
+  },
+  {
+   "route": "panels/loading/simulate",
+   "body": {
+    "values": {
+     "loading": 0.0,
+     "dose": 1.0
+    }
+   }
+  },
+  {
+   "route": "panels/loading/simulate",
+   "body": {
+    "values": {
+     "loading": 50.0,
+     "dose": 10.0
+    }
+   }
   }
  ]
 }

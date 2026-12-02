@@ -48,7 +48,7 @@ whatever the load of the machine (a `SBMLSIM_CORE_TIMEOUT_MS` of the
 environment still applies). An answer with a point which may have failed by
 the deadline is kept in no cache (`sbmlsim.serve.runner.interrupted`).
 
-`--export DIR` serves nothing: it writes the static bundle `panelbundle/3` of
+`--export DIR` serves nothing: it writes the static bundle `panelbundle/4` of
 every model into `DIR/<model id>/` (`sbmlsim.serve.export`), the answers of the
 routes and the recipes of the simulations of its panels which a page answers
 without a server, writes the directory of every bundle on stdout and exits;

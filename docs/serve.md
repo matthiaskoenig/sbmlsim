@@ -8,11 +8,11 @@ The three parts are separate on purpose:
 - **the service** is the python side (`sbmlsim.serve`, the extra `web`): a registry of models, the declarations as JSON and the simulations behind them;
 - **the renderer** is javascript of a repository of its own, [sbmlsim-web](https://github.com/matthiaskoenig/sbmlsim-web), the web components `<sbmlsim-panel>` and `<sbmlsim-app>`, which draw a panel from the declaration alone; its README says how to embed them in a page of documentation, a slide or a course.
 
-They meet at three versioned JSON contracts, `panel/1`, `paneldata/1` and `app/1`, and at nothing else: see [The contracts](#the-contracts).
+They meet at three versioned JSON contracts, the payload contract `panel/2`, `paneldata/1` and `app/1`, and at nothing else: see [The contracts](#the-contracts).
 
 ## The declaration in the SBML
 
-The panels of a model are an `<annotation>` of its `<model>` element, in the namespace `https://sbmlsim.org/ns/panel/2`:
+The panels of a model are an `<annotation>` of its `<model>` element, in the namespace `https://sbmlsim.org/ns/panel/2`. The namespace of the annotation and the wire contract of the payload of a panel are two version lines of their own, which happen to share the number 2: the annotation namespace `ns/panel/2` and the payload contract `panel/2` (see [The contracts](#the-contracts)).
 
 ```xml
 <model id="hctz" name="hydrochlorothiazide" timeUnits="min">
@@ -109,6 +109,15 @@ A model declares as many `<panel>` elements as it has panels, each with one `<si
 
 The limits fix the axes, so two settings of the knobs are compared on one scale instead of an axis which follows each curve; the page `patient` of the example fixes them at the highest curve its knobs reach, rounded up, and its time axis at the day it simulates, `xMax="24"` hours of `end="1440"` minutes.
 
+`<band>`, a reference band of the value axis, e.g. the therapeutic range of a drug (`Panel.bands`, `PanelBand`, at most `MAX_BANDS` (4) per panel, sbmlsim 0.66):
+
+| attribute | what it is |
+| --- | --- |
+| `low`, `high` | the range of the band, finite numbers, `low` below `high`, in the unit the curves of the panel are delivered in, which they then share, as `yMin` and `yMax`, and within a declared `yMin` and `yMax`; both positive on a panel whose curves declare the `log` scale, required |
+| `label` | the label of the band, e.g. `Therapeutic range`, required |
+
+`<band low="5" high="15" label="Therapeutic range"/>` is a child of its `<panel>`. A renderer shades the band across the plot at its range, beneath the curves and the study data and above the grid, with its label inside the band, keeps every band within the frame of the value axis and draws it in no legend. A band of curves of different units is refused when the service starts, as limits of such curves are, and a band of a panel without curves or outside a declared limit of the value axis where the panel is declared, since a renderer could not keep it in a frame the limits fix. The plasma panel of the page `dose` of the example declares one, an illustration of one.
+
 `<simulation>`, the one simulation every point of a panel runs:
 
 | attribute | what it is |
@@ -166,7 +175,7 @@ Its `<at knob="dose" value="50"/>` children are the state of the knobs the serie
 
 The `dataset` is an id and never a path: a separator, a dot and a drive are refused where a panel is read, so a declaration cannot name a file outside of the data of the project of its model.
 
-`sbmlsim.panel_sbml` is that annotation: `panels_from_sbml(sbml)` reads it and `write_panels(sbml_in, sbml_out, panels)` writes it into a model without changing anything else of it, each the inverse of the other for every field. A panel which cannot be read is reported as a `PanelProblem` of its id with its reason and never raised, so one malformed panel never takes a model down: `Project.panels_of(variant)` logs it and reads the others. The reader is strict: an element or an attribute of the namespace which the annotation does not have, e.g. `timeshift` for `timeShift` or a child `<legend>`, is a problem of its panel which names it, never a field left at its default, so a typo never gives a panel another simulation; an element of another namespace is left alone. The namespace is the version of what its elements mean: `panel/2` (sbmlsim 0.64) added `<steadyState>`, `timeShift` and `missing="true"`, which a reader of `panel/1` would have ignored and drawn other curves without an error. An annotation of `https://sbmlsim.org/ns/panel/1` is therefore refused as a problem of every panel it declares, which says to run the factory of the model again, and `write_panels` replaces it; an sbmlsim of before finds no panels in an annotation of `panel/2`.
+`sbmlsim.panel_sbml` is that annotation: `panels_from_sbml(sbml)` reads it and `write_panels(sbml_in, sbml_out, panels)` writes it into a model without changing anything else of it, each the inverse of the other for every field. A panel which cannot be read is reported as a `PanelProblem` of its id with its reason and never raised, so one malformed panel never takes a model down: `Project.panels_of(variant)` logs it and reads the others. The reader is strict: an element or an attribute of the namespace which the annotation does not have, e.g. `timeshift` for `timeShift` or a child `<legend>`, is a problem of its panel which names it, never a field left at its default, so a typo never gives a panel another simulation; an element of another namespace is left alone. The namespace is the version of what its elements mean, a version line of its own beside the payload contract: the annotation namespace `ns/panel/2` (sbmlsim 0.64) added `<steadyState>`, `timeShift` and `missing="true"`, which a reader of `ns/panel/1` would have ignored and drawn other curves without an error, and sbmlsim 0.66 added the `<band>` children of a panel within `ns/panel/2`, which an sbmlsim of before reports as a problem of their panel. An annotation of `https://sbmlsim.org/ns/panel/1` is therefore refused as a problem of every panel it declares, which says to run the factory of the model again, and `write_panels` replaces it; an sbmlsim of before 0.64 finds no panels in an annotation of `ns/panel/2`.
 
 A model whose SBML we do not own is covered by `Project.panels`, a mapping of panel id to panel in the project of the model package: the panels of the annotation are read first and the ones of the project are laid over them by id. Both together are what the service serves.
 
@@ -314,7 +323,39 @@ SIMULATION = PanelSimulation(
 
 The output of a panel of changes is its times exactly, a time of a change after the start two rows, the state before the change and after it, and the times of the changes of every state are rows of every state: a state without a change at such a time outputs that row twice, so every state of a panel shares the `x` of its rows and the protocols of a scan are drawn over one axis. When it starts, the service compiles the formula of every change and refuses one which is no math, a symbol which is neither a knob of the panel nor an entity of the model and a symbol which is both, and a knob without a target is accepted when a formula of a change reads it or a change belongs to a state of it. A run folds a formula as the experiments fold it (sbmlsim-core's planner simulates to the change and evaluates the formula with that state), so a protocol of a panel is the simulation of the experiment with the same changes, to the bit (`tests/serve/test_protocols.py`). `examples.panels.protocols:PROJECT` is the demo, the protocols of medium changes of the toy lobule.
 
-A web app of the model and an exported bundle run a formula of a change in the page, which evaluates a linear form only (see [The static bundle](#the-static-bundle)): a sum of a constant and of selections times constants, in the order the engine sums them, e.g. the medium change. The service runs any formula, while the export, and with it the web app the factory of a project writes (`Project.create_models`, `write_assets`), refuses a formula of another shape with a message which names the panel, the change and why; a model which ships a web app declares its changes as linear forms.
+A web app of the model and an exported bundle run a formula of a change in the page, which evaluates a linear form only (see [The static bundle](#the-static-bundle)): a sum of a constant and of selections times constants, in the order the engine sums them, e.g. the medium change, where a constant is any part of the formula which reads no selection, the knobs, numbers and `time` with every operation of the math, and a formula may be a `piecewise` whose conditions read the knobs alone and whose values are such sums (sbmlsim 0.66). The service refuses a formula of another shape when it starts, with a message which names the model, the variant, the panel, the change and why, so a panel the service runs is one its web app and its bundle run as well.
+
+A loading dose is such a `piecewise`: a regimen which starts with a dose of a knob of its own and goes on with the maintenance dose of the knob of the dose changes the first dose and adds the further doses (pkdb_models #627):
+
+```py
+from sbmlsim.panel import Choice, Knob, PanelChange
+
+LOADING = Knob(
+    id="loading",
+    label="loading dose",
+    unit="mg",
+    kind="choice",
+    choices=(
+        Choice(label="none", value=0.0),
+        Choice(label="6 mg", value=6.0),
+        Choice(label="15 mg", value=15.0),
+    ),
+    default=0.0,
+)
+CHANGES = (
+    # the first dose: the loading dose where there is one, else the dose of
+    # the knob `dose`, whose target is PODOSE_rap
+    PanelChange(
+        time=0.0,
+        target="PODOSE_rap",
+        formula="piecewise(loading, loading > 0, PODOSE_rap)",
+    ),
+    *(
+        PanelChange(time=k * 1440.0, target="PODOSE_rap", formula="PODOSE_rap + dose")
+        for k in range(1, 14)
+    ),
+)
+```
 
 ### The limits
 
@@ -529,7 +570,7 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 | `GET /api/models` | the models the service serves, in the order of the command line |
 | `GET /api/models/{model}/app?variant=` | the app of the model, the contract `app/1`, with the shared knobs and the heads of the panels of a variant; a 404 for a model which declares none |
 | `GET /api/models/{model}/panels` | the panels the default variant of the model declares, their ids, titles and subtitles |
-| `GET /api/models/{model}/panels/{panel}?variant=` | the declaration of one panel in a variant, the contract `panel/1` |
+| `GET /api/models/{model}/panels/{panel}?variant=` | the declaration of one panel in a variant, the contract `panel/2` |
 | `GET /api/models/{model}/panels/{panel}/data?variant=` | the study data behind its curves in a variant, the contract `paneldata/1` |
 | `POST /api/models/{model}/panels/{panel}/simulate` | the curves of a run of the panel at the values of its knobs or over a grid of them, with the band of the draws it asks for |
 | `GET /api/models/{model}/maps/{map}?variant=` | the declaration of a map panel in a variant, the contract `mappanel/1` |
@@ -546,11 +587,11 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 
 The bodies below are the answers of a service of the hydrochlorothiazide model. The panels are the `renal_plasma` and the `renal_urine` of the annotation above with a shorter simulation (120 min and two output steps), two of their doses and the default variant of the project, so that the arrays fit on this page.
 
-The declaration of a panel is its `panel/1` payload, here the one of `renal_urine`:
+The declaration of a panel is its `panel/2` payload, here the one of `renal_urine`:
 
 ```json
 {
-  "contract": "panel/1",
+  "contract": "panel/2",
   "panel": {
     "id": "renal_urine",
     "title": "Urinary excretion over the renal function",
@@ -613,6 +654,7 @@ The declaration of a panel is its `panel/1` payload, here the one of `renal_urin
       "unit": null
     }
   ],
+  "bands": [],
   "simulation": {
     "variant": "default",
     "end": 120.0,
@@ -635,8 +677,8 @@ The points of a knob of the grid are a count, whose values are the ones a grid o
 
 ```json
 {
-  "contract": "panel/1",
-  "spec_hash": "f5c84c9d5506be690bf9682ee5c07a61cfa38d6bb18dbed3d475d69d3a91b8e8",
+  "contract": "panel/2",
+  "spec_hash": "...",
   "x": [0.0, 1.0, 2.0],
   "dims": [
     {"id": "egfr", "label": "renal function", "unit": "dimensionless", "values": [0.4, 0.7, 1.0]}
@@ -693,7 +735,7 @@ The declaration states what a client may ask for, so a page reads the number fro
 
 ```json
 {
-  "contract": "panel/1",
+  "contract": "panel/2",
   "spec_hash": "...",
   "x": [0.0, 1.0, 2.0],
   "dims": [],
@@ -814,7 +856,7 @@ The names are groups of the project or experiment classes of it, at most sixteen
 
 ```json
 {
-  "contract": "panel/1",
+  "contract": "panel/2",
   "id": "6b2f1a0c9d4e4f7a8b1c2d3e4f5a6b7c",
   "model": "hctz",
   "experiments": ["Beermann1976", "Patel1984"],
@@ -904,25 +946,25 @@ The recipe leaves nothing of the semantics of a simulation to the page:
 | `curves` | per curve the selection of the model and the factor from the unit of the model to the delivered unit, the one its conversion converts from for a converted curve, which carries its `conversion` (`{factor, offset}`, sbmlsim 0.63): its value is the selection times the factor, then times the factor of the conversion plus its offset, the operations of the service |
 | `preinit` | the pre-initialization of the panel, in the units of the model |
 | `changes` | the changes of the simulation as `[time, target, value]`, in the units of the model, which set their target in the state before them at their time, the changes of one time together (the changes of a simulation of an experiment of a live figure), the changes of a number of every state of the knobs; a run of changes has no `dosing` |
-| `forms` | the other changes (sbmlsim 0.63), only in a run which has them: `{time, target, constant, terms, at}`, a change of a formula as the form `constant + Σ factor * value(selection)` which the engine evaluates from its state just before the change (the `forms` of a change of `simulation/1` of sbmlsim-core), the constant and the factors numbers or trees of the arithmetic of the knobs (`["knob", id]`, `["+", a, b]`, `["-", a, b]`, `["*", a, b]`, `["/", a, b]`, `["neg", a]`) which a page computes at the values of its knobs, a change of a number of a state a form without terms, and the change belongs to the state of its `at` |
+| `forms` | the other changes (sbmlsim 0.63), only in a run which has them: `{time, target, constant, terms, at, when}`, a change of a formula as the form `constant + Σ factor * value(selection)` which the engine evaluates from its state just before the change (the `forms` of a change of `simulation/1` of sbmlsim-core), the constant and the factors numbers or trees of the knobs (`sbmlsim.simulator.formula.FormConstant`: `["knob", id]`, `["+", a, b]`, `["-", a, b]`, `["*", a, b]`, `["/", a, b]`, `["neg", a]`, and since `panelbundle/4` the power `["^", a, b]`, `["fn", name, ...]` of a function of numpy, the comparisons `["<", a, b]`, `["<=", a, b]`, `[">", a, b]`, `[">=", a, b]`, `["==", a, b]`, `["!=", a, b]`, the logic `["&&", a, b]`, `["||", a, b]`, `["!", a]`, each 1 or 0, and `["piecewise", v1, c1, ..., otherwise]`, a number read as a truth value true when it is not 0) which a page computes at the values of its knobs, a change of a number of a state a form without terms; the change belongs to the state of its `at` and, where `when` is no `null`, to the states at which the tree `when` is not 0 (`panelbundle/4`): a `piecewise` of the knobs is one form per value under the condition which chooses it |
 | `knobs` | per knob its `target`, the `factor` and the `offset` from the unit of the knob into the unit of the target (`null` both for a knob without a target, the `offset` 0 but for a knob of a temperature in a unit with an offset, sbmlsim 0.60.1), the `parameter` the formulas of the derived targets read, and the `unit` of an axis of the grid over it |
 | `dosing` | per dosing protocol its `target`, the knobs of its `dose`, `interval` and `duration` (or `null`) and the factors from the units of the knobs of the times into the time unit of the model (`interval_factor`, `duration_factor`) |
 | `bindings` | of a live figure, beside its `declaration` and its `runs`: per bound element its `x` (`null` for the time of the run), its `y` and its `yerr` (`null` for none), each `{tree, factor, unit}`, the tree of its formula over the selections and the knobs (`sbmlsim.simulator.formula.formula_tree`: numbers, `["sel", selection]`, `["knob", id]`, `+ - * / ^`, `["neg", a]`, `["fn", name, ...]` of a function of numpy), which a page evaluates row by row on the curves of the run, the selections in the units of the model, the factor into the unit of its axis and that unit (sbmlsim 0.63); a binding of points (its `points` and `at` in the declaration) is evaluated on one row of the run of every point, the last row whose time with the shift is `at`, its formulas compiled against the model of its first point, every point of one variant |
 | `uncertainty` | the sample of the band of a panel which declares one, `null` without: the `fit` it comes from, the `level`, the `seed`, the `default_draws` a client asks for, the `max_draws` it may ask for, the `parameters` of the model and the `draws`, one vector per draw in the order of the parameters and in the units of the model |
 
-A value `v` of a knob sets its target to `v * factor + offset` and its parameter to `v`, and the pre-initialization of a point is these together with `preinit`. Every run of a variant, of a panel, a map panel or a live figure, runs on one SBML of the bundle, so a variant is compiled once (`models/<variant>/`, shared by variants of the same SBML): the SBML of the variant, and for a variant whose panels derive targets that SBML with a constant parameter `panel_knob__<knob id>` per knob a formula reads, the selector `panel_derived` (0) and an initial assignment of every derived target to the piecewise of the formula of each set of derived targets which derives it, where the selector is the number of the set, and else its value in the model (its own initial assignment or its value). A model key names the runs of one set of derived targets with their selections, the variant for the runs without one and `<variant>-<12 hex digits>` for a set, whose runs carry the selector at the number of the set in their `preinit` (sbmlsim 0.64); the keys of a variant name its one SBML and compiled model, so a reader of `panelbundle/3` reads the bundle as before. A target which a knob sets before the initialization keeps the value of the knob, which no initial assignment overrides. The MathML of a formula is written from the same parse tree the service evaluates it from, with the operations as written and the numbers as their doubles (`sbmlsim.simulator.formula.formula_mathml`), into the text of the SBML of the variant, whose numbers keep their texts (libsbml would write a double with 15 significant digits), so the model computes the derived targets the service computes. A derived target which is no parameter or compartment, or whose value an assignment or an algebraic rule gives, is refused, by the service when it starts and by the export alike (`sbmlsim.panel_sbml.rule_variables`); the variable of a rate rule, e.g. the bolus of an injection, is a derived target, since its initial value is the start of its integration, which the initial assignment sets as the service sets it before the initialization (sbmlsim 0.65.1). Every unit conversion of a curve, a dose and a time is a factor, a unit with an offset is refused there; a knob of a temperature in a unit with an offset converts by its factor and its offset, see [Units](#units). A dosing protocol (`PanelDosing`) adds the dose `v * factor` of its knob of the dose to its target again at the times `k * interval`, `k = 1, 2, ...`, while they are before the duration and the end (`sbmlsim.panel.dose_times`, at most `MAX_DOSES`), as a change of each time which increments the target in the state before it (the `increments` of a change of sbmlsim-core 0.6.0); at a time which is an output time the curve is the state after the dose.
+A value `v` of a knob sets its target to `v * factor + offset` and its parameter to `v`, and the pre-initialization of a point is these together with `preinit`. Every run of a variant, of a panel, a map panel or a live figure, runs on one SBML of the bundle, so a variant is compiled once (`models/<variant>/`, shared by variants of the same SBML): the SBML of the variant, and for a variant whose panels derive targets that SBML with a constant parameter `panel_knob__<knob id>` per knob a formula reads, the selector `panel_derived` (0) and an initial assignment of every derived target to the piecewise of the formula of each set of derived targets which derives it, where the selector is the number of the set, and else its value in the model (its own initial assignment or its value). A model key names the runs of one set of derived targets with their selections, the variant for the runs without one and `<variant>-<12 hex digits>` for a set, whose runs carry the selector at the number of the set in their `preinit` (sbmlsim 0.64); the keys of a variant name its one SBML and compiled model, so in sbmlsim 0.64 a reader of `panelbundle/3` read such a bundle as before (a bundle is of `panelbundle/4` since sbmlsim 0.66, which a reader of `panelbundle/3` refuses). A target which a knob sets before the initialization keeps the value of the knob, which no initial assignment overrides. The MathML of a formula is written from the same parse tree the service evaluates it from, with the operations as written and the numbers as their doubles (`sbmlsim.simulator.formula.formula_mathml`), into the text of the SBML of the variant, whose numbers keep their texts (libsbml would write a double with 15 significant digits), so the model computes the derived targets the service computes. A derived target which is no parameter or compartment, or whose value an assignment or an algebraic rule gives, is refused, by the service when it starts and by the export alike (`sbmlsim.panel_sbml.rule_variables`); the variable of a rate rule, e.g. the bolus of an injection, is a derived target, since its initial value is the start of its integration, which the initial assignment sets as the service sets it before the initialization (sbmlsim 0.65.1). Every unit conversion of a curve, a dose and a time is a factor, a unit with an offset is refused there; a knob of a temperature in a unit with an offset converts by its factor and its offset, see [Units](#units). A dosing protocol (`PanelDosing`) adds the dose `v * factor` of its knob of the dose to its target again at the times `k * interval`, `k = 1, 2, ...`, while they are before the duration and the end (`sbmlsim.panel.dose_times`, at most `MAX_DOSES`), as a change of each time which increments the target in the state before it (the `increments` of a change of sbmlsim-core 0.6.0); at a time which is an output time the curve is the state after the dose.
 
 A page runs the draws it was asked for, the first vectors of the sample, and reduces them to the band itself, so its band is the band of the service: both sides take the same sample, the Latin hypercube of the `seed` and the `max_draws` of the declaration, and the same percentiles of it. A page which asks for a band is a run per point of the grid and per draw, so a declaration keeps `max_draws` to what the reader of that page should wait for.
 
 Each model of `models` names its SBML, the directory its compiled model goes to (sbmlsim-core writes `model.wasm` and `model.json` there), its variant, the selections of the curves of its panels, the settings of the integrator of the project in the names of sbmlsim-core (`relative_tolerance`, `absolute_tolerance`, `maximum_num_steps`, `maximum_time_step`, `initial_time_step`, `stiff`, `linear_solver`, `jacobian`; a setting sbmlsim-core has no field for is logged and not carried) and `absolute_tolerances`, the tolerance of every state by its id as the settings of the project give it (`SBMLModel.tolerances`, the tolerances of its request). Simulating the exported SBML with this recipe alone reproduces the answer of `POST .../simulate`, which `tests/serve/test_export.py` checks on the engine core, bitwise on the HCTZ demo. No number of a bundle is `NaN` or infinite; the export refuses them.
 
-A formula of a change is carried as a form only where the form computes what the formula computes to the bit (`sbmlsim.simulator.formula.linear_form`): a sum from the left of terms, a selection times a constant (`c * x`, `x * c`, `x`, `-x`), and at most one constant, the first or the second term, whose constants are numbers, knobs, `time` and their sums, differences, products, quotients and negations, so every operation is one of IEEE 754, done in the order of the formula, by the engine in the page and by the service alike. A form without a constant of its own starts its sum at 0, `0 + t`, which is `t` but for `t = -0.0`, whose sign it drops: the page sets `+0.0` where the service sets `-0.0` (no JSON of a request carries the sign of a zero). A formula change at the time of an event of the model followed by another formula change is folded by the service (and by an experiment) with the state of the plan's own simulation, the event included, since sbmlsim-core 0.58.0 (sbmlsim-core#258), so the page and the service answer it alike. The medium change `(1 - f)*[X_res] + f*X_fresh` is one; a formula of another shape, e.g. a power, a function, a product of two selections or a quotient of a selection, is refused by the export with a message which names the panel, the change and why, since a page could not run it as the service does. The page answers a change of a formula as the service does, bitwise: `tests/serve/test_protocols.py` runs the forms of the recipe with requests of the engine core, and sbmlsim-core compares its endpoint with the answers of the service in its tests (`js/test/panels-protocols.test.mjs`).
+A formula of a change is carried as a form only where the form computes what the formula computes to the bit (`sbmlsim.simulator.formula.linear_forms`): a sum from the left of terms, a selection times a constant (`c * x`, `x * c`, `x`, `-x`), and at most one constant, the first or the second term, whose constants are the parts of the formula which read no selection, numbers, knobs and `time` with any operation of the math, a part of numbers alone computed by sbmlsim as numpy computes it; the arithmetic, the comparisons, the logic and `piecewise` are the ones of IEEE 754, done in the order of the formula, by the engine in the page and by the service alike, while the power and a function of a knob are the ones of the math library of the page, within 4 units in the last place of numpy, as the formulas of a live figure. A formula which is a `piecewise` whose conditions read the knobs alone is one form per value, under the condition of the knobs which chooses it (`when`), e.g. the loading dose `piecewise(loading, loading > 0, PODOSE_rap)`: the form `loading` where `loading > 0` and the form `0 + PODOSE_rap` else, so exactly one of them applies at every state, `tests/serve/test_loading_dose.py`. A form without a constant of its own starts its sum at 0, `0 + t`, which is `t` but for `t = -0.0`, whose sign it drops: the page sets `+0.0` where the service sets `-0.0` (no JSON of a request carries the sign of a zero). A formula change at the time of an event of the model followed by another formula change is folded by the service (and by an experiment) with the state of the plan's own simulation, the event included, since sbmlsim-core 0.58.0 (sbmlsim-core#258), so the page and the service answer it alike. The medium change `(1 - f)*[X_res] + f*X_fresh` is one; a formula of another shape, e.g. a power or a function of a selection, a product of two selections, a quotient of a selection or a condition of a `piecewise` which reads a selection, is refused by the service when it starts and by the export alike with a message which names the panel, the change and why, since a page could not run it as the service does. The page answers a change of a formula as the service does, bitwise: `tests/serve/test_protocols.py` runs the forms of the recipe with requests of the engine core, and sbmlsim-core compares its endpoint with the answers of the service in its tests (`js/test/panels-protocols.test.mjs`).
 
 The web app of a model ([Web app](webapp.md)) is this bundle embedded into one HTML file with its models compiled, written without the time of the export (`build_bundle(..., stamped=False)`), so the same models give the same file.
 
 ## The contracts
 
-`panel/1` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/3` (the static bundle) are the exchange point of this feature. One key of `app/1` names two things by where it is read: `information_figure` of the declaration (`app_payload`, the annotation of a project) is the path of the SVG file below the root of the project, and `information_figure` of the answer of `GET /api/models/{model}/app` and of the bundle is the image itself, a `data:image/svg+xml;base64,` URL of that file, or `null`, which a shell shows as an image. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), and `panelbundle/3` (sbmlsim 0.64) adds the steady state and the shift of a run (`steady_state`, `x_shift`), the curves of points of a live figure and one SBML per variant, which an endpoint of `panelbundle/2` would run without its steady states and its shifts: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
+`panel/2` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/4` (the static bundle) are the exchange point of this feature. `panel/2` (sbmlsim 0.66) adds the reference bands of a panel (`bands`, `[{low, high, label}]`, empty without) to `panel/1`, since a renderer which ignored them would hide the range a reader judges the curves by. One key of `app/1` names two things by where it is read: `information_figure` of the declaration (`app_payload`, the annotation of a project) is the path of the SVG file below the root of the project, and `information_figure` of the answer of `GET /api/models/{model}/app` and of the bundle is the image itself, a `data:image/svg+xml;base64,` URL of that file, or `null`, which a shell shows as an image. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), and `panelbundle/3` (sbmlsim 0.64) adds the steady state and the shift of a run (`steady_state`, `x_shift`), the curves of points of a live figure and one SBML per variant, which an endpoint of `panelbundle/2` would run without its steady states and its shifts, and `panelbundle/4` (sbmlsim 0.66) adds the forms of a condition of the knobs (`when`) and the constants of every operation of the knobs, whose forms of one `piecewise` an endpoint of `panelbundle/3` would run all at once, and its declarations are of `panel/2`: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
 
 What a renderer may rely on:
 
@@ -932,8 +974,8 @@ What a renderer may rely on:
 - **the limits**, which the declaration of a panel carries under `limits`, so a renderer reads the bounds of the endpoint instead of carrying its own numbers;
 - **one unit per axis**: the `units` of a simulation and the `unit` and `x_unit` of the series of the same panel state one unit unless a series declares a unit of its own, see [Units](#units);
 - **the shape of a grid**: `curves[id]` is one row per point of `dims` in C order, `x` is the output times of every row, and a point which failed is `null` with its flat index in `status.failed`; the `band` of a curve of `uncertainty` is one `{low, high}` per point of the same order;
-- **the names of `panel/1` as they are**: the knobs of a declaration are its `axes` (each knob is a possible axis of a grid), the axes of the grid of an answer are its `dims`, and the most knobs of a panel are `limits.knobs`; the three names are frozen with the contract, and a renderer reads a knob of `axes` and an axis of `dims` by the same `id`;
-- **an added field keeps the version**: a payload may grow a field within `panel/1`, so a renderer ignores the fields it does not know, while the python readers of this package are strict and refuse a field they do not know; a field which is removed or changes its meaning is a new contract version, `panel/2`.
+- **the names of the payload contract `panel/2` as they are**: the knobs of a declaration are its `axes` (each knob is a possible axis of a grid), the axes of the grid of an answer are its `dims`, and the most knobs of a panel are `limits.knobs`; the three names are frozen with the contract, and a renderer reads a knob of `axes` and an axis of `dims` by the same `id`;
+- **an added field keeps the version unless a renderer must draw it**: a payload may grow a field within its version, so a renderer ignores the fields it does not know, while the python readers of this package are strict and refuse a field they do not know; a field which is removed, changes its meaning or must not be ignored is a new contract version, as the bands of `panel/2`, which a renderer of `panel/1` would leave out of the figure.
 
 What a renderer must not rely on:
 

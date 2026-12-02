@@ -23,6 +23,7 @@ from sbmlsim.panel import (
     Knob,
     LinearConversion,
     Panel,
+    PanelBand,
     PanelCurve,
     PanelSimulation,
     Scenario,
@@ -268,7 +269,12 @@ def test_y_limits_of_curves_of_different_units_are_refused(
     )
     assert runner.units(registry.entry("hctz"), mixed).x.text == "min"
     bogus = [
-        mixed.model_copy(update=limits) for limits in ({"y_max": 2.0}, {"y_min": 0.1})
+        mixed.model_copy(update=limits)
+        for limits in (
+            {"y_max": 2.0},
+            {"y_min": 0.1},
+            {"bands": (PanelBand(low=0.1, high=0.5, label="range"),)},
+        )
     ]
     refusals = [
         *(lambda one=one: runner.run("hctz", one, {"egfr": 1.0}, {}) for one in bogus),
@@ -280,6 +286,36 @@ def test_y_limits_of_curves_of_different_units_are_refused(
         message = str(error.value)
         for named in ("'renal_plasma'", "'[Cve_hctz]' in 'μM'", "'nM'"):
             assert named in message
+
+
+def test_y_limits_and_bands_of_curves_of_different_units_refuse_the_startup(
+    project: Project, panel: Panel
+) -> None:
+    """The units of the limits and the bands are checked when the service starts.
+
+    A panel whose limits or bands no unit of its curves carries is refused by
+    the registry, naming the model, the variant and the panel, and never at
+    the first request.
+    """
+    mixed = panel.model_copy(
+        update={
+            "curves": (
+                panel.curves[0],
+                panel.curves[1].model_copy(update={"unit": "nM"}),
+            ),
+        }
+    )
+    for limits in (
+        {"y_max": 2.0},
+        {"bands": (PanelBand(low=0.1, high=0.5, label="range"),)},
+    ):
+        bad = mixed.model_copy(update=limits)
+        with pytest.raises(ValueError, match="do not share") as error:
+            ModelRegistry.of_projects(
+                {"hctz": project.replace(panels={bad.id: bad}, app=None)}
+            )
+        assert "The model 'hctz' in its variant" in str(error.value)
+        assert "'renal_plasma'" in str(error.value)
 
 
 def test_y_limits_of_curves_of_one_unit_spelled_otherwise_are_served(

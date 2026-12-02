@@ -2,7 +2,7 @@
 
 A model declares its interactive surface in an annotation of its SBML
 (`sbmlsim.panel`, `sbmlsim.panel_sbml`); this package serves that declaration
-as the versioned payload `panel/1`, the app of a model, the pages of its
+as the versioned payload `panel/2`, the app of a model, the pages of its
 panels which its project declares (`sbmlsim.panel.App`, the payload `app/1`),
 and runs the simulations behind them.
 

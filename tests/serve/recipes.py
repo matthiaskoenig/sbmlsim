@@ -22,6 +22,7 @@ import numpy as np
 from sbmlsim.engine import import_core
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
+from sbmlsim.serve.export import CONTRACT
 from sbmlsim.simulator import Simulator
 
 #: the functions of a tree, as numpy computes them
@@ -86,8 +87,24 @@ class RecipeRun:
     curves: dict[str, np.ndarray]
 
 
+#: the comparisons of a constant of a form, each 1 or 0
+_COMPARISONS = {
+    "<": lambda a, b: a < b,
+    "<=": lambda a, b: a <= b,
+    ">": lambda a, b: a > b,
+    ">=": lambda a, b: a >= b,
+    "==": lambda a, b: a == b,
+    "!=": lambda a, b: a != b,
+}
+
+
 def constant_value(value: Any, state: Mapping[str, float]) -> float:
-    """Compute a constant of a form at the numbers of the knobs, as a page does."""
+    """Compute a constant of a form at the numbers of the knobs, as a page does.
+
+    A number read as a truth value is true when it is not 0, a comparison and
+    the logic are 1 or 0, and `piecewise` is its first value whose condition
+    is true, else its last.
+    """
     if isinstance(value, (int, float)):
         return float(value)
     operator, *operands = value
@@ -95,8 +112,33 @@ def constant_value(value: Any, state: Mapping[str, float]) -> float:
         return float(state[operands[0]])
     if operator == "neg":
         return -constant_value(operands[0], state)
+    if operator == "!":
+        return 0.0 if constant_value(operands[0], state) != 0.0 else 1.0
+    if operator == "piecewise":
+        for result, condition in zip(operands[:-1:2], operands[1::2], strict=True):
+            if constant_value(condition, state) != 0.0:
+                return constant_value(result, state)
+        return constant_value(operands[-1], state)
+    if operator == "fn":
+        return float(tree_values(value, {}, state))
     a, b = (constant_value(one, state) for one in operands)
+    if operator in _COMPARISONS:
+        return 1.0 if _COMPARISONS[operator](a, b) else 0.0
+    if operator == "&&":
+        return 1.0 if a != 0.0 and b != 0.0 else 0.0
+    if operator == "||":
+        return 1.0 if a != 0.0 or b != 0.0 else 0.0
+    if operator == "^":
+        return float(np.float64(a) ** np.float64(b))
     return {"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator]
+
+
+def form_applies(form: Mapping[str, Any], state: Mapping[str, float]) -> bool:
+    """Tell whether a form belongs to a state: its `at` and its condition `when`."""
+    if not all(state[k] == v for k, v in form["at"].items()):
+        return False
+    when = form.get("when")
+    return when is None or constant_value(when, state) != 0.0
 
 
 def bundle_model(
@@ -117,6 +159,8 @@ def bundle_model(
     Returns:
         The loaded model.
     """
+    # a reader of another contract would run every form of a piecewise at once
+    assert bundle["contract"] == CONTRACT
     model_of = bundle["models"][run["model"]]
     settings = model_of["settings"]
     scalar = settings["absolute_tolerance"]["scalar"]
@@ -187,7 +231,7 @@ def engine_run(
     active: set[float] = set(every)
     for form in run.get("forms", []):
         every.add(form["time"])
-        if all(state[k] == v for k, v in form["at"].items()):
+        if form_applies(form, state):
             active.add(form["time"])
             at(form["time"])["forms"].append(
                 {

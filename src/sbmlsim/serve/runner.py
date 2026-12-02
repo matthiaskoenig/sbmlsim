@@ -139,6 +139,7 @@ from sbmlsim.panel import (
     MapPanel,
     PagePart,
     Panel,
+    PanelChange,
     PanelCurve,
     PanelData,
     PanelSimulation,
@@ -150,7 +151,7 @@ from sbmlsim.project import Project, load_project
 from sbmlsim.result.scan import STATUS, TIME
 from sbmlsim.serve.cache import BoundedCache
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
-from sbmlsim.simulator.formula import CompiledFormula, compile_formula
+from sbmlsim.simulator.formula import CompiledFormula, compile_formula, linear_forms
 from sbmlsim.units import Quantity, UnitsInformation
 from sbmlsim.units import ureg as package_ureg
 
@@ -1367,7 +1368,11 @@ def _check_derived(entry: ModelEntry) -> None:
             of, see `_check_ruled`; naming the
             panel, the model and the variant, for a knob of a temperature
             whose conversion into its target is ambiguous, see
-            `_check_temperatures`.
+            `_check_temperatures`; naming the model, the variant and the
+            panel, for limits or bands of its value axis which are no limits
+            of the units its curves are delivered in and for an `x_max` past
+            the end of its simulation, see `_check_limits`, which loads the
+            model of a variant once for its first panel which declares limits.
         FileNotFoundError: if the SBML of a variant is no file.
     """
     for variant in entry.project.variants:
@@ -1403,6 +1408,7 @@ def _check_derived(entry: ModelEntry) -> None:
                 )
             )
         units: UnitsInformation | None = None
+        model: SBMLModel | None = None
         for panel in panels:
             where = f" of the model '{entry.id}' in its variant '{variant}'"
             if entities is not None:
@@ -1416,6 +1422,16 @@ def _check_derived(entry: ModelEntry) -> None:
                 _check_temperatures(panel, units, where)
             formulas = _formulas(panel, where)
             _check_change_formulas(panel, entities, where)
+            if _limited(panel):
+                if model is None:
+                    path = entry.project.variant_path(variant).resolve()
+                    model = _load(entry, path, "").model
+                try:
+                    _check_limits(model, panel)
+                except ValueError as err:
+                    raise ValueError(
+                        f"The model '{entry.id}' in its variant '{variant}': {err}"
+                    ) from err
             read = {s for formula in formulas.values() for s in formula.symbols}
             read |= _dosing_knobs(panel) | _change_knobs(panel)
             for knob in panel.knobs:
@@ -1498,9 +1514,13 @@ def _check_change_formulas(panel: Panel, entities: Set[str] | None, where: str) 
     PEtab over the knobs of the panel, the selections of the model and
     `time`: a formula which is no math, a symbol which is neither and a symbol
     which is both a knob and an entity of the model, whose meaning would be a
-    guess, are problems of the startup and never of a request. A hierarchical
-    model, whose entities are not read (`entities` is `None`), has its
-    symbols which are no knob checked by its first run.
+    guess, are problems of the startup and never of a request, and so is a
+    formula which is no linear form of the state with constants of the knobs
+    (`sbmlsim.simulator.formula.linear_forms`), which a page could not run as
+    the service does from the static bundle of the panel
+    (`sbmlsim.serve.export`). A hierarchical model, whose entities are not
+    read (`entities` is `None`), has its symbols which are no knob checked by
+    its first run.
 
     Args:
         panel: the panel.
@@ -1510,7 +1530,8 @@ def _check_change_formulas(panel: Panel, entities: Set[str] | None, where: str) 
 
     Raises:
         ValueError: naming the panel, the change and the formula, for a
-            formula which is no math of PEtab; naming them and the symbols,
+            formula which is no math of PEtab and, with the reason, for one
+            which is no linear form a page runs; naming them and the symbols,
             for a symbol which is no knob, no entity of the model and not
             `time`, and for a symbol which is a knob and an entity.
     """
@@ -1527,6 +1548,7 @@ def _check_change_formulas(panel: Panel, entities: Set[str] | None, where: str) 
         except ValueError as error:
             raise ValueError(f"{what} is no math of PEtab: {error}") from error
         if entities is None:
+            _check_change_form(change, knobs, what)
             continue
         both = sorted(symbols & knobs & entities)
         if both:
@@ -1544,6 +1566,30 @@ def _check_change_formulas(panel: Panel, entities: Set[str] | None, where: str) 
                 f"concentration), compartments and species references of the "
                 f"model and 'time'."
             )
+        # last, so a misspelled knob is named as a symbol and not as a selection
+        _check_change_form(change, knobs, what)
+
+
+def _check_change_form(change: PanelChange, knobs: Set[str], what: str) -> None:
+    """Check that a formula of a change is linear forms a page runs, see `linear_forms`.
+
+    Args:
+        change: the change, a change of a formula.
+        knobs: the ids of the knobs of its panel.
+        what: the formula, the change and the panel, which a problem names.
+
+    Raises:
+        ValueError: naming them and the reason, for a formula which is no
+            linear form of the state with constants of the knobs; a formula
+            too deep for the reader of its parse tree is refused alike.
+    """
+    try:
+        linear_forms(str(change.formula), knobs, float(change.time))
+    except ValueError as error:
+        raise ValueError(
+            f"{what} is no change a page runs as the service does, so the "
+            f"static bundle of the panel could not carry it: {error}"
+        ) from error
 
 
 def _temperature_target(knob: Knob) -> bool:
@@ -3000,18 +3046,30 @@ def panel_curve_units(
     )
 
 
+def _limited(panel: Panel) -> bool:
+    """Tell whether a panel declares limits or bands of its axes, `_check_limits`."""
+    return (
+        panel.y_min is not None
+        or panel.y_max is not None
+        or panel.x_max is not None
+        or bool(panel.bands)
+    )
+
+
 def _check_limits(model: SBMLModel, panel: Panel) -> None:
     """Check the limits of the axes of a panel against the units it is delivered in.
 
-    A limit of the value axis (`Panel.y_min`, `Panel.y_max`) is a number in
-    the unit the curves of the panel are delivered in (`curve_unit`), which
-    is therefore one unit: curves of different units share no axis a number
-    could be a limit of. The `x_max` is a number in the unit the x is
-    delivered in (`_x_unit`) and lies within the simulation, whose `end` is in
-    the time unit of the model and whose time the x delivers shifted by its
+    A limit of the value axis (`Panel.y_min`, `Panel.y_max`) and an end of
+    a reference band (`Panel.bands`) is a number in the unit the curves of
+    the panel are delivered in (`curve_unit`), which is therefore one unit:
+    curves of different units share no axis a number could be a limit or a
+    band of. The `x_max` is a number in the unit the x is delivered in
+    (`_x_unit`) and lies within the simulation, whose `end` is in the time
+    unit of the model and whose time the x delivers shifted by its
     `time_shift`, so the axis ends at `end + time_shift`. Both are checked
-    where the units of a panel are resolved, for a run of the panel and for
-    its study data alike, see `_panel_units`.
+    when the service starts (`_check_derived`) and where the units of a
+    panel are resolved, for a run of the panel and for its study data alike,
+    see `_panel_units`.
 
     Args:
         model: the model of the panel, whose unit ids the units may name.
@@ -3019,13 +3077,13 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
 
     Raises:
         ValueError: naming the panel and the curves with their units, for y
-            limits of curves which are delivered in different units; naming
-            the panel, the `x_max`, the end and its unit, for an `x_max` past
+            limits or bands of curves which are delivered in different units;
+            naming the panel, the `x_max`, the end and its unit, for an `x_max` past
             the end of the simulation; naming both units, for a unit of a
             curve or an `x_unit` which is no unit of its values, see
             `curve_unit` and `_x_unit`.
     """
-    if panel.y_min is not None or panel.y_max is not None:
+    if panel.y_min is not None or panel.y_max is not None or panel.bands:
         delivered = [(curve.id, curve_unit(model, curve)) for curve in panel.curves]
         first = delivered[0][1]
         if not all(_same_unit(first, unit) for _, unit in delivered):
@@ -3034,10 +3092,16 @@ def _check_limits(model: SBMLModel, panel: Panel) -> None:
                 + (f"'{unit.text}'" if unit.text else "no unit")
                 for curve_id, unit in delivered
             )
+            limited = panel.y_min is not None or panel.y_max is not None
+            if not panel.bands:
+                what = "limits of the value axis"
+            elif limited:
+                what = "limits and the bands of the value axis"
+            else:
+                what = "bands"
             raise ValueError(
-                f"The limits of the value axis of the panel '{panel.id}' are in "
-                f"the unit its curves are delivered in, which they do not share: "
-                f"{named}."
+                f"The {what} of the panel '{panel.id}' are in the unit its curves "
+                f"are delivered in, which they do not share: {named}."
             )
     if panel.x_max is not None:
         x_unit = _x_unit(model, panel)

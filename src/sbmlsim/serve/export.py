@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/3`.
+"""The static bundle of the panels of a model, `panelbundle/4`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -91,14 +91,21 @@ the integrator delivers `(t + x_shift) * x_factor`, the sum first and then the
 conversion, as the service shifts the time of a result and converts it.
 The changes of a formula and the changes of a state of the knobs
 (`sbmlsim.panel.PanelChange.formula`, `PanelChange.at`) are the `forms` of a
-run, `{time, target, constant, terms, at}`, which only a run of them carries:
-a formula as the form `constant + Σ factor * value(selection)` the engine
-evaluates from its state just before the change, exactly the operations of the
-formula (`sbmlsim.simulator.formula.linear_form`, a formula of another shape is
-no bundle), its constant and factors numbers or trees of the knobs a reader
-computes at their values, and a number of a state a form without terms; a form
-belongs to the state of its `at`. The times of the changes of every state are
-rows of every state, a state without a change at such a time that row twice.
+run, `{time, target, constant, terms, at, when}`, which only a run of them
+carries: a formula as the form `constant + Σ factor * value(selection)` the
+engine evaluates from its state just before the change, exactly the
+operations of the formula (`sbmlsim.simulator.formula.linear_forms`, a
+formula of another shape is no bundle and is refused when the service starts),
+its constant and factors numbers or trees of the knobs a reader computes at
+their values (`sbmlsim.simulator.formula.FormConstant`, any operation of the
+math of the knobs and numbers, `form_constant_value`), and a number of a state
+a form without terms; a form belongs to the state of its `at` and, where its
+`when` is not `null`, to the states of the knobs at which that tree is not 0:
+a formula which is a `piecewise` of the knobs, e.g. a loading dose
+`piecewise(loading, loading > 0, PODOSE)`, is one form per value under the
+condition which chooses it, so one of them applies at every state. The times
+of the changes of every state are rows of every state, a state without a
+change at such a time that row twice.
 A curve of a linear conversion (`sbmlsim.panel.LinearConversion`) carries its
 `conversion`, `{factor, offset}`: its value is the selection times its factor,
 then times the factor of the conversion plus its offset.
@@ -114,9 +121,11 @@ points (`sbmlsim.panel.LiveBinding.points`, its time `at` in the declaration)
 is evaluated on one row of the run of every point, the last row whose time
 with the shift is `at`, and its formulas are compiled against the model of
 its first point, every point of one variant. The steady states, the shifts
-and the curves of points make the contract `panelbundle/3`, which an endpoint
-of `panelbundle/2` refuses, since it would run a recipe without its steady
-state and its shift.
+and the curves of points made the contract `panelbundle/3`, and the forms of
+a condition of the knobs (`when`) and the constants of every operation of the
+knobs make `panelbundle/4`, which an endpoint of `panelbundle/3` refuses,
+since it would run every form of a `piecewise` at once; its declarations are
+of `panel/2`.
 
 A panel which declares an uncertainty (`sbmlsim.panel.PanelUncertainty`) also
 carries its sample: the parameters of the model which have a distrib
@@ -185,9 +194,10 @@ from sbmlsim.serve.runner import (
 from sbmlsim.simulation.sampling.model_distributions import ModelDistributions
 from sbmlsim.simulator.formula import (
     MATHML_NS,
+    LinearForm,
     compile_formula,
     formula_mathml,
-    linear_form,
+    linear_forms,
 )
 
 logger = logging.getLogger(__name__)
@@ -207,7 +217,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/3"
+CONTRACT: Final = "panelbundle/4"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per SBML
@@ -824,25 +834,26 @@ def _forms(panel: Panel) -> list[dict[str, Any]]:
     """Get the changes of a run which a reader evaluates: of a formula or of a state.
 
     A change of a formula is the linear form the engine core evaluates from
-    the state just before the change (`sbmlsim.simulator.formula.linear_form`,
+    the state just before the change (`sbmlsim.simulator.formula.linear_forms`,
     the `forms` of a change of the contract `simulation/1`), whose constant
     and factors may be trees of the knobs which a reader computes at the
-    numbers of its knobs, and a change of a number which belongs to a state of
-    the knobs is the form of that number alone. A change belongs to the state
-    of its `at`, every change without one to every state.
+    numbers of its knobs, a `piecewise` of the knobs one form per value under
+    the condition (`when`) which chooses it, and a change of a number which
+    belongs to a state of the knobs is the form of that number alone. A change
+    belongs to the state of its `at`, every change without one to every state.
 
     Args:
         panel: the panel.
 
     Returns:
-        The forms, `{time, target, constant, terms, at}` in the units of the
-        model, in the order of the changes; none for a panel whose changes
+        The forms, `{time, target, constant, terms, at, when}` in the units of
+        the model, in the order of the changes; none for a panel whose changes
         are numbers of every state, which the `changes` of the run carry.
 
     Raises:
         ValueError: naming the panel, the change and why, for a formula which
             is no linear form the engine evaluates as sbmlsim folds it, see
-            `linear_form`; a page could not run it as the service does.
+            `linear_forms`; a page could not run it as the service does.
     """
     knobs = [knob.id for knob in panel.knobs]
     forms: list[dict[str, Any]] = []
@@ -850,26 +861,26 @@ def _forms(panel: Panel) -> list[dict[str, Any]]:
         if change.formula is None and not change.at:
             continue
         if change.formula is None:
-            constant: Any = float(change.value or 0.0)
-            terms: list[list[Any]] = []
+            linear = (LinearForm(constant=float(change.value or 0.0), terms=()),)
         else:
             try:
-                form = linear_form(change.formula, knobs, float(change.time))
+                linear = linear_forms(change.formula, knobs, float(change.time))
             except ValueError as err:
                 raise ValueError(
                     f"The panel '{panel.id}' is no bundle: the change of "
                     f"'{change.target}' at {change.time}: {err}"
                 ) from err
-            constant = form.constant
-            terms = [[selection, factor] for selection, factor in form.terms]
-        forms.append(
+        at = {knob: float(value) for knob, value in (change.at or {}).items()}
+        forms.extend(
             {
                 "time": float(change.time),
                 "target": change.target,
-                "constant": constant,
-                "terms": terms,
-                "at": {knob: float(value) for knob, value in (change.at or {}).items()},
+                "constant": form.constant,
+                "terms": [[selection, factor] for selection, factor in form.terms],
+                "at": at,
+                "when": form.when,
             }
+            for form in linear
         )
     return forms
 

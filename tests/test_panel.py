@@ -1,4 +1,4 @@
-"""The panel declaration of a model, its `panel/1` and its `app/1` contract."""
+"""The panel declaration of a model, its `panel/2` and its `app/1` contract."""
 
 import ast
 import json
@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from sbmlsim.panel import (
     APP_CONTRACT,
     CONTRACT,
+    MAX_BANDS,
     MAX_CURVES,
     MAX_DRAWS,
     MAX_END,
@@ -33,6 +34,7 @@ from sbmlsim.panel import (
     Knob,
     PageScan,
     Panel,
+    PanelBand,
     PanelCurve,
     PanelData,
     PanelSimulation,
@@ -91,6 +93,7 @@ def panel() -> Panel:
         y_min=0.001,
         y_max=1.0,
         x_max=24.0,
+        bands=(PanelBand(low=0.005, high=0.015, label="Therapeutic range"),),
         knobs=(EGFR, DOSE, ALLELE1, ALLELE2),
         curves=(
             PanelCurve(
@@ -857,17 +860,86 @@ def test_a_panel_is_frozen_and_forbids_unknown_fields(panel: Panel) -> None:
 
 
 def test_the_contract_of_a_panel_is_its_version() -> None:
-    assert CONTRACT == "panel/1"
+    assert CONTRACT == "panel/2"
 
 
 def test_the_payload_round_trips_a_panel_exactly(panel: Panel) -> None:
     payload = panel_payload(panel)
-    assert payload["contract"] == "panel/1"
+    assert payload["contract"] == "panel/2"
     assert panel_from_payload(payload) == panel
 
 
 def test_the_payload_round_trips_a_minimal_panel_exactly(minimal: Panel) -> None:
     assert panel_from_payload(panel_payload(minimal)) == minimal
+
+
+def test_the_bands_are_a_field_of_the_payload(panel: Panel, minimal: Panel) -> None:
+    """Every field is dumped: a panel without bands has an empty list of them."""
+    band = PanelBand(low=5.0, high=15.0, label="Therapeutic range")
+    linear = minimal.model_copy(update={"bands": (band,)})
+    assert panel_payload(linear)["bands"] == [
+        {"low": 5.0, "high": 15.0, "label": "Therapeutic range"}
+    ]
+    assert panel_from_payload(panel_payload(linear)) == linear
+    assert panel_payload(minimal)["bands"] == []
+    assert panel_from_payload(panel_payload(panel)).bands == panel.bands
+
+
+@pytest.mark.parametrize(
+    ("band", "why"),
+    [
+        ({"low": 2.0, "high": 1.0, "label": "range"}, "needs low < high"),
+        ({"low": 1.0, "high": 1.0, "label": "range"}, "needs low < high"),
+        ({"low": 0.0, "high": float("inf"), "label": "range"}, "finite"),
+        ({"low": float("nan"), "high": 1.0, "label": "range"}, "finite"),
+        ({"low": 0.0, "high": 1.0, "label": " "}, "not empty"),
+        ({"low": 0.0, "high": 1.0}, "label"),
+    ],
+)
+def test_a_band_is_a_range_of_finite_values_with_a_label(
+    band: dict[str, Any], why: str
+) -> None:
+    with pytest.raises(ValidationError, match=why):
+        PanelBand.model_validate(band)
+
+
+def test_the_bands_of_a_panel_are_bounded_and_need_curves_and_a_positive_log_axis(
+    panel: Panel, minimal: Panel
+) -> None:
+    band = PanelBand(low=1.0, high=2.0, label="range")
+    with pytest.raises(ValidationError, match=f"at most {MAX_BANDS}"):
+        Panel.model_validate(
+            {**minimal.model_dump(), "bands": [band.model_dump()] * (MAX_BANDS + 1)}
+        )
+    Panel.model_validate(
+        {**minimal.model_dump(), "bands": [band.model_dump()] * MAX_BANDS}
+    )
+    with pytest.raises(ValidationError, match="declares bands of its value axis"):
+        Panel.model_validate(
+            {**minimal.model_dump(), "curves": [], "bands": [band.model_dump()]}
+        )
+    # a band lies within a declared limit of the value axis
+    for limits in ({"y_max": 1.5}, {"y_min": 1.5}):
+        with pytest.raises(ValidationError, match="lies outside its value axis"):
+            Panel.model_validate(
+                {**minimal.model_dump(), **limits, "bands": [band.model_dump()]}
+            )
+    Panel.model_validate(
+        {
+            **minimal.model_dump(),
+            "y_min": 1.0,
+            "y_max": 2.0,
+            "bands": [band.model_dump()],
+        }
+    )
+    # the curves of the panel declare the log scale
+    with pytest.raises(ValidationError, match="not positive"):
+        Panel.model_validate(
+            {
+                **panel.model_dump(),
+                "bands": [{"low": 0.0, "high": 1.0, "label": "range"}],
+            }
+        )
 
 
 def test_a_payload_of_the_declared_keys_only_is_read(minimal: Panel) -> None:
@@ -918,8 +990,8 @@ def test_the_payload_carries_the_limits_of_a_request(panel: Panel) -> None:
 
 
 def test_a_payload_of_another_contract_version_is_refused() -> None:
-    with pytest.raises(ContractError, match="panel/2"):
-        panel_from_payload({"contract": "panel/2", "panel": {}})
+    with pytest.raises(ContractError, match="panel/1"):
+        panel_from_payload({"contract": "panel/1", "panel": {}})
 
 
 def test_a_payload_without_a_contract_is_refused() -> None:

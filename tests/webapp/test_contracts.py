@@ -1,0 +1,46 @@
+"""The contracts of the pieces a web app embeds agree with the ones sbmlsim writes.
+
+A web app (`sbmlsim.webapp.page`) embeds the bundle of the service
+(`sbmlsim.serve.export`), the inline host of the installed sbmlsim-core, which
+answers the routes from the bundle, and the vendored sbmlsim-web, which draws
+the answers. An endpoint refuses a bundle of another contract and a renderer a
+payload of another one, so a page whose pieces disagree answers every route
+with an error, which no other test sees: the page is never run in a browser
+by the tests of this package. Each contract is read out of the script by a
+pattern which must be found exactly once, so a build which writes it in
+another way fails here instead of passing unread.
+"""
+
+import json
+import re
+from importlib import resources
+
+from sbmlsim.engine import core_module
+from sbmlsim.panel import CONTRACT as PANEL_CONTRACT
+from sbmlsim.serve.export import CONTRACT as BUNDLE_CONTRACT
+
+
+def _found(pattern: str, script: str) -> str:
+    """Get the one text a pattern of a contract finds in a script."""
+    found = re.findall(pattern, script)
+    assert len(found) == 1, (pattern, found)
+    return found[0]
+
+
+def test_the_inline_host_reads_the_bundle_and_answers_the_panels_sbmlsim_writes() -> (
+    None
+):
+    script = core_module("web").script()
+    bundle = _found(r'\bBUNDLE_CONTRACT\s*=\s*"([^"]+)"', script)
+    panel = _found(r'\bPANEL_CONTRACT\s*=\s*"([^"]+)"', script)
+    assert bundle == BUNDLE_CONTRACT
+    assert panel == PANEL_CONTRACT
+
+
+def test_the_vendored_renderer_reads_the_panels_sbmlsim_writes() -> None:
+    web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
+    script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    panel = _found(r"\bpanel:`([^`]+)`,data:`paneldata/1`", script)
+    assert panel == PANEL_CONTRACT
+    version = json.loads((web / "VERSION.json").read_text(encoding="utf-8"))
+    assert version["package"] == "sbmlsim-web"

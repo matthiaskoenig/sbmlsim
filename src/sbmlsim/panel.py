@@ -3,7 +3,7 @@
 A model declares its interactive surface in an annotation of its SBML: the
 knobs a reader turns, the curves which are drawn, the study data under them and
 the simulation they run. This module is the declaration itself, frozen and
-picklable data, and the versioned wire contract `panel/1` which a renderer
+picklable data, and the versioned wire contract `panel/2` which a renderer
 sees: `panel_payload` gives the JSON of a panel and `panel_from_payload` reads
 it back, each the inverse of the other for every field.
 
@@ -39,6 +39,10 @@ state of the knobs (`PanelChange.at`), so a choice knob selects a protocol of
 changes, which a page may scan as it scans any knob. A curve and a readout of a
 map may deliver their values through a linear conversion (`LinearConversion`),
 e.g. a living fraction as the percent of dead cells.
+
+A panel may declare reference bands of its value axis (`PanelBand`), e.g.
+the therapeutic range of a drug, which a renderer shades across the plot
+beneath the curves and the study data; `panel/2` added them to `panel/1`.
 
 A simulation may start from the steady state of its condition
 (`PanelSteadyState`), which every point equilibrates again in the condition
@@ -83,6 +87,7 @@ __all__ = [
     "CONTRACT",
     "LIVE_CONTRACT",
     "MAP_CONTRACT",
+    "MAX_BANDS",
     "MAX_BINDINGS",
     "MAX_CHANGES",
     "MAX_CURVES",
@@ -119,6 +124,7 @@ __all__ = [
     "PagePart",
     "PageScan",
     "Panel",
+    "PanelBand",
     "PanelChange",
     "PanelCurve",
     "PanelData",
@@ -138,8 +144,11 @@ __all__ = [
     "panel_payload",
 ]
 
-#: the version of the wire contract of a panel, in every payload
-CONTRACT: Final = "panel/1"
+#: the version of the wire contract of a panel, in every payload; `panel/2`
+#: added the reference bands of a panel (`Panel.bands`) to `panel/1`, which a
+#: renderer of `panel/1` would not draw. It is a version line of its own,
+#: beside the annotation namespace `ns/panel/2` of `sbmlsim.panel_sbml`
+CONTRACT: Final = "panel/2"
 
 #: the version of the wire contract of the app of a model, in every payload of
 #: it, see `app_payload`
@@ -198,6 +207,8 @@ MAX_BINDINGS: Final = 1024
 #: page, see `PageScan`; the scan of a panel is one request of a grid of these
 #: values, which `MAX_GRID` bounds as well
 MAX_SCAN_VALUES: Final = 16
+#: the most reference bands of the value axis of a panel, see `Panel.bands`
+MAX_BANDS: Final = 4
 
 #: a panel and its parts forbid unknown fields and do not change
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
@@ -658,7 +669,7 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     They are `k * interval` for `k = 1, 2, ...` while they are before the end
     of the dosing (`duration`) and before the `end` of the simulation, at most
     `MAX_DOSES`, all in the time unit of the model: the arithmetic of the
-    request of a renderer which simulates a panel itself (`panelbundle/3`),
+    request of a renderer which simulates a panel itself (`panelbundle/4`),
     so both give the same times.
 
     Args:
@@ -1046,6 +1057,43 @@ class PanelSimulation(BaseModel):
         return self
 
 
+class PanelBand(BaseModel):
+    """A reference band of the value axis of a panel, e.g. a therapeutic range.
+
+    A renderer shades the band across the plot at its range of values,
+    beneath the curves and the study data, with its label inside the band,
+    and keeps it within the frame of the value axis; it is no curve and no
+    entry of the legend. The values are in the unit the curves of the panel
+    are delivered in, which they then share, as the limits of the value axis
+    (`Panel.y_min`, `Panel.y_max`), see `Panel._check_limits`.
+
+    Attributes:
+        low: the lower end of the band, a finite number below `high`.
+        high: the upper end of the band, a finite number.
+        label: the label of the band, e.g. `"Therapeutic range"`.
+    """
+
+    model_config = _CONFIG
+
+    low: _Number
+    high: _Number
+    label: _Text
+
+    @model_validator(mode="after")
+    def _check_range(self) -> Self:
+        """Check that the band is a range of values.
+
+        Raises:
+            ValueError: naming the band, for a `low` which is not below `high`.
+        """
+        if self.low >= self.high:
+            raise ValueError(
+                f"The band '{self.label}' needs low < high, not low={self.low} "
+                f"and high={self.high}."
+            )
+        return self
+
+
 class Panel(BaseModel):
     """The interactive panel of a model, see the module.
 
@@ -1086,6 +1134,10 @@ class Panel(BaseModel):
         x_max: the upper limit of the time axis, in the unit it is delivered
             in (`PanelSimulation.x_unit`, the time unit of the model without),
             at most the end of the simulation; `None` is the end.
+        bands: the reference bands of the value axis (`PanelBand`), at most
+            `MAX_BANDS`, in the unit the curves of the panel are delivered in,
+            as `y_min` and `y_max` and within them where they are declared; a
+            renderer keeps every band within the frame of the value axis.
         pk: whether the panel states the pharmacokinetic parameters of its
             curves in a table under the figure: the peak and its time, the
             area under the curve over the window and the half-life of the
@@ -1106,6 +1158,7 @@ class Panel(BaseModel):
     y_min: float | None = Field(default=None, allow_inf_nan=False)
     y_max: float | None = Field(default=None, allow_inf_nan=False)
     x_max: float | None = Field(default=None, allow_inf_nan=False)
+    bands: tuple[PanelBand, ...] = Field(default=(), max_length=MAX_BANDS)
     pk: bool = False
     knobs: tuple[Knob, ...] = Field(default=(), max_length=MAX_KNOBS)
     curves: tuple[PanelCurve, ...] = Field(max_length=MAX_CURVES)
@@ -1291,23 +1344,29 @@ class Panel(BaseModel):
     def _check_limits(self) -> Self:
         """Check the limits of the axes of the panel.
 
-        The units the limits are in are resolved where the model is, see
-        `sbmlsim.serve.runner.PanelRunner.units`, which refuses y limits of
-        curves of different units and an `x_max` past the end of the
-        simulation.
+        The units the limits and the bands are in are resolved where the
+        model is, see `sbmlsim.serve.runner.PanelRunner.units`, which refuses
+        y limits and bands of curves of different units and an `x_max` past
+        the end of the simulation.
 
         Raises:
             ValueError: naming the panel and the limits, for a `y_min` which
-                is not below `y_max`, for a y limit which is not positive on a
-                value axis of the `log` scale, for a y limit of a panel without
-                curves, whose value axis has no unit a limit could be in, and
-                for an `x_max` which is not positive.
+                is not below `y_max`, for a y limit or an end of a band which
+                is not positive on a value axis of the `log` scale, for a y
+                limit or a band of a panel without curves, whose value axis has
+                no unit a limit could be in, for a band outside a declared y
+                limit, and for an `x_max` which is not positive.
         """
         if not self.curves and (self.y_min is not None or self.y_max is not None):
             raise ValueError(
                 f"The panel '{self.id}' limits its value axis but draws no curve; "
                 f"a limit of the value axis is in the unit its curves are "
                 f"delivered in."
+            )
+        if not self.curves and self.bands:
+            raise ValueError(
+                f"The panel '{self.id}' declares bands of its value axis but draws "
+                f"no curve; a band is in the unit its curves are delivered in."
             )
         if (
             self.y_min is not None
@@ -1326,6 +1385,23 @@ class Panel(BaseModel):
                         f"The {name}={limit} of the panel '{self.id}' is not "
                         f"positive, which a value axis of the 'log' scale needs."
                     )
+            for band in self.bands:
+                if band.low <= 0.0:
+                    raise ValueError(
+                        f"The band '{band.label}' of the panel '{self.id}' starts "
+                        f"at low={band.low}, which is not positive, which a value "
+                        f"axis of the 'log' scale needs."
+                    )
+        for band in self.bands:
+            if (self.y_min is not None and band.low < self.y_min) or (
+                self.y_max is not None and band.high > self.y_max
+            ):
+                raise ValueError(
+                    f"The band '{band.label}' of the panel '{self.id}' from "
+                    f"{band.low} to {band.high} lies outside its value axis from "
+                    f"y_min={self.y_min} to y_max={self.y_max}; a renderer keeps "
+                    f"a band within the frame, which the limits fix."
+                )
         if self.x_max is not None and self.x_max <= 0.0:
             raise ValueError(
                 f"The x_max={self.x_max} of the panel '{self.id}' is not "
@@ -1461,7 +1537,7 @@ class Panel(BaseModel):
 
 
 def panel_payload(panel: Panel) -> dict[str, Any]:
-    """Get the `panel/1` payload of a panel, the shape a renderer sees.
+    """Get the `panel/2` payload of a panel, the shape a renderer sees.
 
     Args:
         panel: the panel.
@@ -1469,8 +1545,9 @@ def panel_payload(panel: Panel) -> dict[str, Any]:
     Returns:
         The payload: its `contract`, the texts and the limits of the axes of
         the `panel`, its knobs as the `axes` of the grid, its `curves`, its
-        `data`, its `simulation` and the `limits` of a request. Plain JSON
-        values only, no object of this package, see `panel_from_payload`.
+        `data`, its reference `bands`, its `simulation` and the `limits` of a
+        request. Plain JSON values only, no object of this package, see
+        `panel_from_payload`.
     """
     return {
         "contract": CONTRACT,
@@ -1488,6 +1565,7 @@ def panel_payload(panel: Panel) -> dict[str, Any]:
         "axes": [knob.model_dump(mode="json") for knob in panel.knobs],
         "curves": [curve.model_dump(mode="json") for curve in panel.curves],
         "data": [data.model_dump(mode="json") for data in panel.data],
+        "bands": [band.model_dump(mode="json") for band in panel.bands],
         "simulation": panel.simulation.model_dump(mode="json"),
         "limits": {
             "end": MAX_END,
@@ -1500,7 +1578,7 @@ def panel_payload(panel: Panel) -> dict[str, Any]:
 
 
 def panel_from_payload(payload: Mapping[str, Any]) -> Panel:
-    """Read the panel of a `panel/1` payload, the inverse of `panel_payload`.
+    """Read the panel of a `panel/2` payload, the inverse of `panel_payload`.
 
     The `limits` of a payload are the ones of the package which wrote it and
     are not read back.
@@ -1527,6 +1605,7 @@ def panel_from_payload(payload: Mapping[str, Any]) -> Panel:
             "knobs": list(payload.get("axes") or ()),
             "curves": list(payload.get("curves") or ()),
             "data": list(payload.get("data") or ()),
+            "bands": list(payload.get("bands") or ()),
             "simulation": dict(payload.get("simulation") or {}),
         }
     )

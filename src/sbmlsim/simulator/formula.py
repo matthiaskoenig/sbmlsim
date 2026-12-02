@@ -1356,10 +1356,17 @@ def _at(
     return _join(out.reshape(*shape[:-1], 1), units)
 
 
-#: a constant of a linear form (`LinearForm`): a number, or the tree of the
-#: arithmetic of numbers and knobs which a reader evaluates at the numbers of
-#: its knobs, `["knob", id]`, `["+", a, b]`, `["-", a, b]`, `["*", a, b]`,
-#: `["/", a, b]` and `["neg", a]`
+#: a constant of a linear form (`LinearForm`): a number, or the tree of numbers
+#: and knobs which a reader evaluates at the numbers of its knobs
+#: (`form_constant_value`): `["knob", id]`, the arithmetic `["+", a, b]`,
+#: `["-", a, b]`, `["*", a, b]`, `["/", a, b]` and `["neg", a]`, the power
+#: `["^", a, b]` and `["fn", name, a]` or `["fn", name, a, b]` of a function
+#: of `TREE_FUNCTIONS`, as in a `FormulaTree`, the comparisons `["<", a, b]`,
+#: `["<=", a, b]`, `[">", a, b]`, `[">=", a, b]`, `["==", a, b]` and
+#: `["!=", a, b]` and the logic `["&&", a, b]`, `["||", a, b]` and `["!", a]`,
+#: each 1 for true and 0 for false, a number read as a truth value being true
+#: when it is not 0, and `["piecewise", v_1, c_1, ..., otherwise]`, the first
+#: value whose condition is true, else the last
 type FormConstant = float | list[Any]
 
 
@@ -1370,37 +1377,66 @@ class LinearForm:
     The value of the formula is `constant + factor_1 * x_1 + factor_2 * x_2 +
     ...`, summed from the constant in the order of the terms, which is how a
     form of the contract `simulation/1` of sbmlsim-core is evaluated from the
-    state of the model before a change (`forms` of a change). `linear_form`
+    state of the model before a change (`forms` of a change). `linear_forms`
     gives it only for a formula whose operations are these, in this order, so
     the engine computes the value of the formula to the bit, as sbmlsim
-    computes it where it folds the formula, see `linear_form`.
+    computes it where it folds the formula, see `linear_forms`.
 
     Attributes:
         constant: the constant, see `FormConstant`.
         terms: the selections and their factors, in the order of the formula.
+        when: the condition of the knobs under which the form is the formula,
+            a `FormConstant` which is true when it is not 0, for a value of a
+            `piecewise` whose conditions read the knobs; `None` for a form of
+            every state of the knobs.
     """
 
     constant: FormConstant
     terms: tuple[tuple[str, FormConstant], ...]
+    when: FormConstant | None = None
 
 
-def linear_form(formula: str, knobs: Iterable[str], time: float) -> LinearForm:
-    """Get the linear form of a formula of a change, which the engine evaluates.
+def linear_forms(
+    formula: str, knobs: Iterable[str], time: float
+) -> tuple[LinearForm, ...]:
+    """Get the linear forms of a formula of a change, which the engine evaluates.
 
     The formula is read from the parse tree of the math of PEtab, as
     `compile_formula` reads it, and is a linear form when its operations are
     the ones of a form in the order of a form: a sum of terms from the left,
     `t_1 + t_2 - t_3 ...`, of which at most one is a constant, the first or
     the second, and every other one is a selection of the model times a
-    constant (`c * x`, `x * c`, `x`, `-x`); a constant is a number, a knob,
-    `time`, which is the time of the change, and their sums, differences,
-    products, quotients and negations. A constant of numbers alone is
-    computed here, with the operations of the formula, and one of knobs stays
-    the tree a reader computes at the numbers of its knobs, with the same
-    operations. Every such operation is one of IEEE 754, so the form computes
-    the value the formula computes, to the bit; a constant first which the
-    formula does not have is 0, and `0 + t` is `t` but for `t = -0.0`, whose
-    sign it drops.
+    constant (`c * x`, `x * c`, `x`, `-x`). A constant is any part of the
+    formula which reads no selection: numbers, knobs and `time`, which is the
+    time of the change, with every operation and function of the math, e.g.
+    `piecewise(1, dose > 0, 0)` or `exp(-k * 2)`. A constant of numbers alone
+    is computed here as `compile_formula` computes it (`form_constant_value`),
+    and one of knobs stays the tree a reader computes at the numbers of its
+    knobs, its parts of numbers alone computed here. The arithmetic, the
+    comparisons, the logic and `piecewise` are the ones of IEEE 754 in every
+    reader, so the form computes the value the formula computes, to the bit;
+    the power and a function of a knob are the ones of the math library of
+    the reader, each call within 4 units in the last place of its value of
+    numpy, as in a `FormulaTree`. A constant first which the formula does not
+    have is 0, and `0 + t` is `t` but for `t = -0.0`, whose sign it drops.
+
+    A formula which is a `piecewise` whose conditions read only knobs,
+    numbers and `time` is one form per value, each under the condition of
+    the knobs which chooses it (`LinearForm.when`), e.g. the loading dose
+    `piecewise(loading, loading > 0, PODOSE)`: `loading` where `loading > 0`
+    and `PODOSE` else; a value which is such a `piecewise` again is one form
+    per value of it, under both conditions. A value whose condition is false
+    whatever the knobs is no form, and a condition true whatever the knobs is
+    a form of every state.
+
+    A part of numbers alone whose value is not finite, e.g. `exp(1000)`, is
+    no number a bundle holds (JSON has none), so it is refused, but only
+    where it can be used: a condition is read by its truth, so a condition
+    which is not finite is true, and a value of a `piecewise` whose
+    condition of numbers alone is false, or which follows a true one, is
+    never chosen and dropped. Whether a condition of the knobs is ever true
+    depends on the values a reader may give the knobs, which are not decided
+    here, so a value which is not finite under such a condition is refused.
 
     Args:
         formula: the formula, with `[S]` the concentration of a species.
@@ -1408,13 +1444,17 @@ def linear_form(formula: str, knobs: Iterable[str], time: float) -> LinearForm:
         time: the time of the change, the value of `time`.
 
     Returns:
-        The form.
+        The forms, in the order of the values of a `piecewise`; one form of
+        every state for a formula which is no `piecewise` of the state.
 
     Raises:
         ValueError: naming the formula and why, for a formula which is no math
-            of PEtab and for one which is no such form, e.g. a power, a
-            function, a product of two selections, a quotient of a selection
-            or a constant after the second term.
+            of PEtab and for one which is no such form, e.g. a power or a
+            function of a selection, a product of two selections, a quotient
+            of a selection, a constant after the second term, a comparison of
+            a selection, a condition of a `piecewise` which reads a selection,
+            a `piecewise` of a selection inside an operation, and a constant
+            of numbers which is not finite.
     """
     escaped, names = _escaped(formula)
     try:
@@ -1422,22 +1462,85 @@ def linear_form(formula: str, knobs: Iterable[str], time: float) -> LinearForm:
         tree = _parse_tree(escaped)
     except Exception as err:
         raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
-    visitor = _FormCode(frozenset(knobs), time, names)
+    visitor = _FormCode(frozenset(knobs), time, names, tree)
     try:
-        part = visitor.visit(tree)
+        forms = []
+        for when, ctx in visitor.branches(tree, None):
+            part = visitor.visit(ctx)
+            if part.terms is None:
+                forms.append(LinearForm(constant=part.value, terms=(), when=when))
+                continue
+            constant = 0.0 if part.constant is None else part.constant
+            forms.append(
+                LinearForm(constant=constant, terms=tuple(part.terms), when=when)
+            )
     except _NoForm as err:
         raise ValueError(
             f"The formula '{formula}' is no linear form of the state which the "
             f"engine evaluates as it is written: {err}"
         ) from err
-    if part.terms is None:
-        return LinearForm(constant=part.value, terms=())
-    constant = 0.0 if part.constant is None else part.constant
-    return LinearForm(constant=constant, terms=tuple(part.terms))
+    except RecursionError as err:
+        raise ValueError(
+            f"The formula '{formula}' nests its constants or its piecewise too "
+            f"deeply to be read as a linear form; a sum of many terms is read "
+            f"without nesting, a constant of many operations is not."
+        ) from err
+    return tuple(forms)
+
+
+def form_constant_value(constant: FormConstant, knobs: Mapping[str, float]) -> float:
+    """Compute a constant of a linear form at the numbers of the knobs.
+
+    It computes the operations of the tree as `compile_formula` computes the
+    formula they come from, with the doubles of numpy (a division by zero is
+    infinite), a comparison and the logic 1 or 0, a number read as a truth
+    value true when it is not 0 (`NaN` is), and `piecewise` the first value
+    whose condition is true, else the last; it is the reference of a reader,
+    which `linear_forms` computes the constants of numbers alone with.
+
+    Args:
+        constant: the constant, see `FormConstant`.
+        knobs: the number of every knob the constant reads, by its id.
+
+    Returns:
+        The value.
+    """
+    if isinstance(constant, (int, float)):
+        return float(constant)
+    operator, *operands = constant
+    if operator == "knob":
+        return float(knobs[operands[0]])
+    if operator == "piecewise":
+        for value, condition in zip(operands[:-1:2], operands[1::2], strict=True):
+            if form_constant_value(condition, knobs) != 0.0:
+                return form_constant_value(value, knobs)
+        return form_constant_value(operands[-1], knobs)
+    if operator == "fn":
+        name, *arguments = operands
+        function = getattr(np, name)
+        values = [np.float64(form_constant_value(a, knobs)) for a in arguments]
+        with np.errstate(all="ignore"):
+            return float(function(*values))
+    values = [np.float64(form_constant_value(a, knobs)) for a in operands]
+    with np.errstate(all="ignore"):
+        if operator == "neg":
+            return float(-values[0])
+        if operator == "!":
+            return 0.0 if values[0] != 0.0 else 1.0
+        a, b = values
+        if operator in _COMPARISONS:
+            return 1.0 if getattr(np, _COMPARISONS[operator])(a, b) else 0.0
+        if operator == "&&":
+            return 1.0 if a != 0.0 and b != 0.0 else 0.0
+        if operator == "||":
+            return 1.0 if a != 0.0 or b != 0.0 else 0.0
+        if operator == "^":
+            return float(a**b)
+        return float({"+": a + b, "-": a - b, "*": a * b, "/": a / b}[operator])
 
 
 class _NoForm(Exception):
-    """A formula which is no linear form, see `linear_form`."""
+    """A formula which is no linear form, see `linear_forms`."""
 
 
 def _finite(value: float, text: str) -> float:
@@ -1492,18 +1595,223 @@ def _combined(operator: str, a: FormConstant, b: FormConstant) -> FormConstant:
     return [operator, a, b]
 
 
-class _FormCode:
-    """Read the parse tree of a formula as a linear form, see `linear_form`."""
+def _unwrapped(ctx: Any) -> Any:
+    """Get the node a node of the tree stands for, without wrappers and parentheses."""
+    while True:
+        kind = type(ctx).__name__
+        if kind == "ParenExprContext":
+            ctx = ctx.getChild(1)
+        elif kind == "PetabExpressionContext" or (
+            kind not in ("VarContext", "NumberContext", "BooleanLiteralContext")
+            and ctx.getChildCount() == 1
+        ):
+            ctx = ctx.getChild(0)
+        else:
+            return ctx
 
-    def __init__(self, knobs: frozenset[str], time: float, names: Mapping[str, str]):
-        """Create the reader of one formula."""
+
+def _reads_knobs(tree: FormConstant) -> bool:
+    """Tell whether a constant reads a knob."""
+    if not isinstance(tree, list):
+        return False
+    if tree[0] == "knob":
+        return True
+    return any(isinstance(one, list) and _reads_knobs(one) for one in tree[1:])
+
+
+def _folded(tree: FormConstant) -> FormConstant:
+    """Get a constant with every part of numbers alone computed, see `linear_forms`.
+
+    Raises:
+        _NoForm: for a part of numbers alone which is not finite, which no
+            JSON of a bundle holds.
+    """
+    if not isinstance(tree, list):
+        return float(tree)
+    if not _reads_knobs(tree):
+        value = form_constant_value(tree, {})
+        if not math.isfinite(value):
+            raise _NoForm(f"its constant {tree!r} is {value}, which is not finite")
+        return value
+    operator, *operands = tree
+    if operator == "knob":
+        return tree
+    if operator == "fn":
+        return ["fn", operands[0], *(_folded(one) for one in operands[1:])]
+    if operator in ("&&", "||", "!"):
+        return [operator, *(_folded_truth(one) for one in operands)]
+    if operator == "piecewise":
+        return _folded_piecewise(operands)
+    return [operator, *(_folded(one) for one in operands)]
+
+
+def _folded_truth(tree: FormConstant) -> FormConstant:
+    """Get an operand read as a truth value, 1 or 0 where it is of numbers alone.
+
+    Its value is read by its truth only, so a value which is not finite is
+    true and no number a bundle has to hold.
+    """
+    if isinstance(tree, list) and not _reads_knobs(tree):
+        return 1.0 if form_constant_value(tree, {}) != 0.0 else 0.0
+    return _folded(tree)
+
+
+def _folded_piecewise(operands: list[FormConstant]) -> FormConstant:
+    """Get a `piecewise` of the knobs without the values which are never chosen.
+
+    A condition of numbers alone is decided: a false one drops its value and a
+    true one is the last value, so a value which is not finite is refused only
+    where the knobs may choose it.
+    """
+    kept: list[FormConstant] = []
+    for value, condition in zip(operands[:-1:2], operands[1::2], strict=True):
+        truth = _folded_truth(condition)
+        if truth == 0.0:
+            continue
+        if not isinstance(truth, list):
+            return _folded(value) if not kept else ["piecewise", *kept, _folded(value)]
+        kept += [_folded(value), truth]
+    otherwise = _folded(operands[-1])
+    return ["piecewise", *kept, otherwise] if kept else otherwise
+
+
+def _negated_truth(condition: FormConstant) -> FormConstant:
+    """Get the negation of a condition, computed where it is a number."""
+    if isinstance(condition, float):
+        return 0.0 if condition != 0.0 else 1.0
+    return ["!", condition]
+
+
+def _conjoined(a: FormConstant | None, b: FormConstant) -> FormConstant | None:
+    """Get the conjunction of two conditions, `None` for one which is always true.
+
+    A condition which is a number is decided here: a true one leaves the
+    other, a false one is the conjunction 0.
+    """
+    if isinstance(b, float):
+        return a if b != 0.0 else 0.0
+    if a is None:
+        return b
+    if isinstance(a, float):
+        return b if a != 0.0 else 0.0
+    return ["&&", a, b]
+
+
+class _FormCode:
+    """Read the parse tree of a formula as linear forms, see `linear_forms`."""
+
+    def __init__(
+        self,
+        knobs: frozenset[str],
+        time: float,
+        names: Mapping[str, str],
+        tree: Any,
+    ):
+        """Create the reader of one formula of the parse tree `tree`."""
         self.knobs = knobs
         self.time = time
         self.names = names
+        self._state = self._reading(tree)
+
+    def _reading(self, tree: Any) -> set[int]:
+        """Get the ids of the nodes of the tree which read a selection.
+
+        The tree is walked once without recursion, a node after its children,
+        so a sum of many terms, whose tree nests one level per term, is read
+        in the depth of one and every node is visited once.
+        """
+        reading: set[int] = set()
+        stack: list[tuple[Any, bool]] = [(tree, False)]
+        while stack:
+            node, done = stack.pop()
+            if type(node).__name__ == "VarContext":
+                name = node.getText()
+                if name not in self.knobs and name != "time":
+                    reading.add(id(node))
+                continue
+            children = [
+                node.getChild(i)
+                for i in range(node.getChildCount())
+                if hasattr(node.getChild(i), "getChildCount")
+            ]
+            if not done:
+                stack.append((node, True))
+                stack.extend((child, False) for child in children)
+            elif any(id(child) in reading for child in children):
+                reading.add(id(node))
+        return reading
+
+    def reads_state(self, ctx: Any) -> bool:
+        """Tell whether a node reads a selection: no knob and not `time`."""
+        return id(ctx) in self._state
+
+    def constant(self, ctx: Any) -> FormConstant:
+        """Read a node which reads no selection as a constant, see `linear_forms`."""
+        tree = _TreeCode(self.knobs, self.names, time=self.time).visit(ctx)
+        return _folded(tree)
+
+    def condition(self, ctx: Any) -> FormConstant:
+        """Read a condition which reads no selection, decided where it is a number.
+
+        A condition of numbers alone is 1 or 0 by its truth, so one whose value
+        is not finite, e.g. `1/0`, is a condition and no number of a bundle.
+        """
+        tree = _TreeCode(self.knobs, self.names, time=self.time).visit(ctx)
+        return _folded_truth(tree)
+
+    def branches(
+        self, ctx: Any, when: FormConstant | None
+    ) -> list[tuple[FormConstant | None, Any]]:
+        """Get the values of a `piecewise` of the state under their conditions.
+
+        Args:
+            ctx: a node of the tree.
+            when: the condition the node is under, `None` for none.
+
+        Returns:
+            The condition and the node of every value of a `piecewise` whose
+            conditions read the knobs alone and whose values read a selection,
+            in their order, a value which is no form left out; the node itself
+            under `when` for any other node.
+        """
+        node = _unwrapped(ctx)
+        if (
+            type(node).__name__ != "FunctionCallContext"
+            or node.getChild(0).getText() != "piecewise"
+            or not self.reads_state(node)
+        ):
+            return [(when, node)]
+        arguments = node.getChild(2).children[::2] if node.getChildCount() >= 4 else []
+        if len(arguments) % 2 != 1:
+            raise _NoForm(f"'{node.getText()}' is no piecewise of a value otherwise")
+        out: list[tuple[FormConstant | None, Any]] = []
+        before = when
+        for value, condition in zip(arguments[:-1:2], arguments[1::2], strict=True):
+            if self.reads_state(condition):
+                raise _NoForm(
+                    f"the condition '{condition.getText()}' of its piecewise reads a "
+                    f"selection; a page chooses the form of a change by its knobs"
+                )
+            chosen = self.condition(condition)
+            clause = _conjoined(before, chosen)
+            if clause != 0.0:
+                out += self.branches(value, clause)
+            before = _conjoined(before, _negated_truth(chosen))
+            if before == 0.0:
+                return out
+        return out + self.branches(arguments[-1], before)
 
     def visit(self, ctx: Any) -> _FormPart:
         """Read a node of the tree."""
+        if not self.reads_state(ctx):
+            return _FormPart(constant=self.constant(ctx))
         kind = type(ctx).__name__
+        if kind == "FunctionCallContext" and ctx.getChild(0).getText() == "piecewise":
+            raise _NoForm(
+                f"its piecewise '{ctx.getText()}' of a selection is part of an "
+                f"operation; a piecewise of a selection is the whole formula or "
+                f"a value of such a piecewise"
+            )
         if kind == "PetabExpressionContext":
             return self.visit(ctx.getChild(0))
         if kind == "ParenExprContext":
@@ -1531,11 +1839,7 @@ class _FormCode:
         raise _NoForm(f"'{ctx.getText()}' is no sum or product of a form")
 
     def _symbol(self, name: str) -> _FormPart:
-        """Read an identifier: a knob, the time or a selection of the model."""
-        if name in self.knobs:
-            return _FormPart(constant=["knob", name])
-        if name == "time":
-            return _FormPart(constant=float(self.time))
+        """Read an identifier of a selection; a knob and `time` are constants."""
         return _FormPart(None, [(_selection(name, self.names), 1.0)])
 
     def _spine(self, ctx: Any) -> list[Any]:
@@ -1674,12 +1978,23 @@ def formula_tree(formula: str, knobs: Iterable[str]) -> FormulaTree:
 
 
 class _TreeCode:
-    """Read the parse tree of a formula as a `FormulaTree`, see `formula_tree`."""
+    """Read the parse tree of a formula as a `FormulaTree`, see `formula_tree`.
 
-    def __init__(self, knobs: frozenset[str], names: Mapping[str, str]):
+    With a `time` it reads a constant of a linear form instead, a
+    `FormConstant` (`linear_forms`): `time` is that number, and the truth
+    values, the comparisons, the logic and `piecewise` are read as well.
+    """
+
+    def __init__(
+        self,
+        knobs: frozenset[str],
+        names: Mapping[str, str],
+        time: float | None = None,
+    ):
         """Create the reader of one formula."""
         self.knobs = knobs
         self.names = names
+        self.time = time
 
     def visit(self, ctx: Any) -> FormulaTree:
         """Read a node of the tree."""
@@ -1695,8 +2010,14 @@ class _TreeCode:
             if name in self.knobs:
                 return ["knob", name]
             if name == "time":
+                if self.time is not None:
+                    return float(self.time)
                 raise _NoForm("it reads the time, which a live figure draws as its x")
             return ["sel", _selection(name, self.names)]
+        if self.time is not None:
+            logic = self._logic(ctx)
+            if logic is not None:
+                return logic
         if kind == "UnaryExprContext":
             operand = self.visit(ctx.getChild(1))
             return operand if ctx.getChild(0).getText() == "+" else ["neg", operand]
@@ -1709,6 +2030,32 @@ class _TreeCode:
         if ctx.getChildCount() == 1:
             return self.visit(ctx.getChild(0))
         raise _NoForm(f"'{ctx.getText()}' is no arithmetic or function of numpy")
+
+    def _logic(self, ctx: Any) -> FormulaTree | None:
+        """Read a truth value, a comparison or the logic, `None` for another node."""
+        kind = type(ctx).__name__
+        if kind == "BooleanLiteralContext":
+            return 1.0 if ctx.TRUE() is not None else 0.0
+        if kind == "ComparisonExprContext":
+            operator = ctx.getChild(1).getText()
+            if operator not in _COMPARISONS:
+                raise _NoForm(f"'{operator}' is no comparison of a page")
+            return [operator, self.visit(ctx.getChild(0)), self.visit(ctx.getChild(2))]
+        if kind == "BooleanNotExprContext":
+            return ["!", self.visit(ctx.getChild(1))]
+        if kind == "BooleanAndOrExprContext":
+            operator = "&&" if ctx.BOOLEAN_AND() else "||"
+            return [operator, self.visit(ctx.getChild(0)), self.visit(ctx.getChild(2))]
+        if kind == "FunctionCallContext" and ctx.getChild(0).getText() == "piecewise":
+            arguments = (
+                [self.visit(child) for child in ctx.getChild(2).children[::2]]
+                if ctx.getChildCount() >= 4
+                else []
+            )
+            if len(arguments) % 2 != 1:
+                raise _NoForm(f"'{ctx.getText()}' is no piecewise of a value otherwise")
+            return ["piecewise", *arguments]
+        return None
 
     def _chain(self, ctx: Any) -> FormulaTree:
         """Read `a + b - c ...` or `a * b / c ...`, which group to the left."""

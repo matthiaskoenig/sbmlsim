@@ -12,6 +12,7 @@ from sbmlsim.panel import (
     Choice,
     Knob,
     Panel,
+    PanelBand,
     PanelCurve,
     PanelData,
     PanelSimulation,
@@ -143,6 +144,10 @@ def panel() -> Panel:
         curves=(
             PanelCurve(id="[PX]", label="protein X", unit="dimensionless", scale="log"),
         ),
+        bands=(
+            PanelBand(low=1.5, high=2.0, label="low"),
+            PanelBand(low=1.0, high=20.0, label="Therapeutic range"),
+        ),
         data=(
             PanelData(
                 id="elowitz2000",
@@ -185,6 +190,35 @@ def test_a_panel_round_trips_through_the_annotation(
     panels, problems = panels_from_sbml(tmp_path / "m.xml")
     assert problems == ()
     assert panels == {panel.id: panel}
+
+
+def test_the_bands_of_a_panel_are_children_of_its_element(tmp_path: Path) -> None:
+    """A band is `<band low="5" high="15" label="Therapeutic range"/>`, read back as itself."""
+    band = PanelBand(low=5.0, high=15.0, label="Therapeutic range")
+    panel = Panel(
+        id="decay",
+        title="decay",
+        curves=(PanelCurve(id="[PX]", label="protein X"),),
+        simulation=PanelSimulation(end=10.0),
+        bands=(band,),
+    )
+    annotation = panels_to_annotation([panel])
+    assert '<band low="5.0" high="15.0" label="Therapeutic range"/>' in annotation
+    write_panels(SBML_IN, tmp_path / "m.xml", [panel])
+    assert panels_from_sbml(tmp_path / "m.xml") == ({panel.id: panel}, ())
+    # the numbers of the attributes are read as the doubles of their texts
+    text = (tmp_path / "m.xml").read_text(encoding="utf-8")
+    text = text.replace('low="5.0" high="15.0"', 'low="5" high="15"')
+    (tmp_path / "n.xml").write_text(text, encoding="utf-8")
+    assert panels_from_sbml(tmp_path / "n.xml") == ({panel.id: panel}, ())
+    # an attribute a band does not have is a problem of its panel
+    (tmp_path / "o.xml").write_text(
+        text.replace('label="Therapeutic range"', 'label="x" color="red"'),
+        encoding="utf-8",
+    )
+    panels, problems = panels_from_sbml(tmp_path / "o.xml")
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == ["decay"]
 
 
 def test_the_uncertainty_of_a_simulation_is_a_child_of_its_element(
