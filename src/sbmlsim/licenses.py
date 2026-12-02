@@ -1,17 +1,30 @@
-"""The license texts of a model, e.g. for its COMBINE archive.
+"""The license texts of a model and of its data.
 
-A model is published under two licenses: the models and the documentation
-under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), the
-source code under [MIT](https://opensource.org/license/MIT). The texts are
-resources of the package; the text of CC BY-SA 4.0 is the same for every
-model, the text of MIT starts with the copyright of the model, e.g.
-`Copyright (c) 2024-2025 Matthias König`, which is the only
-part in which the MIT texts of two models differ. The texts are byte for byte
-the license files of the models of pkdb_models, `src/sbmlsim/resources/licenses/`,
-whose line endings git never converts (`.gitattributes`).
+The parts of a released model have their licenses: the models and the
+documentation [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/),
+the source code [MIT](https://opensource.org/license/MIT), and the data of a
+model package may have one of their own,
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) or CC BY-SA 4.0
+(`sbmlsim.release.settings.ReleaseSettings.data_license`). The texts are
+resources of the package, `src/sbmlsim/resources/licenses/`, whose line
+endings git never converts (`.gitattributes`):
 
-`write_license` writes a text as `cc-by-sa-4.0.txt` or `mit.txt` into a
-directory, from where the factory of a model adds it to the COMBINE archive.
+- `cc-by-sa-4.0.txt`: the plain text legal code of creativecommons.org
+  (`legalcode.txt`), byte for byte, which is also the file of the models of
+  pkdb_models; the factory of a model writes it into its COMBINE archive
+  (`sbmlsim.release.archive.write_archive`), from where the release copies it.
+- `mit.txt`: the MIT text of the models of pkdb_models, byte for byte, which
+  starts with the copyright of the model, e.g.
+  `Copyright (c) 2024-2025 Matthias König`, the only part in which the MIT
+  texts of two models differ; it goes into the archive and the release as
+  `cc-by-sa-4.0.txt` does.
+- `cc-by-4.0.txt`: the plain text legal code of creativecommons.org, byte for
+  byte; the build of a release whose data have this license writes it into
+  the release repository beside the others, never into the archive, which
+  holds no data.
+
+`write_license` writes a text as `cc-by-sa-4.0.txt`, `cc-by-4.0.txt` or
+`mit.txt` into a directory.
 """
 
 from enum import StrEnum
@@ -32,6 +45,10 @@ class License(StrEnum):
     """Creative Commons Attribution-ShareAlike 4.0 International, the models
     and the documentation."""
 
+    CC_BY_4_0 = "cc-by-4.0"
+    """Creative Commons Attribution 4.0 International, e.g. the data of a model
+    package."""
+
     MIT = "mit"
     """The MIT license, the source code; its text starts with the copyright."""
 
@@ -39,6 +56,28 @@ class License(StrEnum):
     def filename(self) -> str:
         """The name of the file of the license text, e.g. `mit.txt`."""
         return f"{self.value}.txt"
+
+    @property
+    def label(self) -> str:
+        """The short name of the license, e.g. `CC BY-SA 4.0`."""
+        return _LABELS[self]
+
+    @property
+    def url(self) -> str:
+        """The URL of the license, e.g. `https://opensource.org/license/MIT`."""
+        return _URLS[self]
+
+
+_LABELS: dict[License, str] = {
+    License.CC_BY_SA_4_0: "CC BY-SA 4.0",
+    License.CC_BY_4_0: "CC BY 4.0",
+    License.MIT: "MIT",
+}
+_URLS: dict[License, str] = {
+    License.CC_BY_SA_4_0: "https://creativecommons.org/licenses/by-sa/4.0/",
+    License.CC_BY_4_0: "https://creativecommons.org/licenses/by/4.0/",
+    License.MIT: "https://opensource.org/license/MIT",
+}
 
 
 _MIT_COPYRIGHT_PLACEHOLDER = "Copyright (c) <year> <copyright holders>"
@@ -53,7 +92,8 @@ def license_text(license: License | str, copyright: str | None = None) -> str:
         copyright: the year or years and the holders of the copyright, e.g.
             `2024-2025 Matthias König`, which make the first line of the MIT
             text `Copyright (c) 2024-2025 Matthias König`. Required for MIT,
-            not allowed for CC BY-SA 4.0, whose text has no copyright line.
+            not allowed for the Creative Commons licenses, whose texts have no
+            copyright line.
 
     Returns:
         The text of the license, every line ends with a line feed.
@@ -99,7 +139,8 @@ def write_license(
 ) -> Path:
     """Write the text of a license into a directory.
 
-    The file is named after the license (`cc-by-sa-4.0.txt`, `mit.txt`) and is
+    The file is named after the license (`cc-by-sa-4.0.txt`, `cc-by-4.0.txt`,
+    `mit.txt`) and is
     written in UTF-8 with line feeds as line endings on every platform, so it
     is the same file byte for byte wherever a model is created; an existing
     file is replaced.

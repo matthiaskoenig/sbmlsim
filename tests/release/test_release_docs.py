@@ -20,6 +20,7 @@ from sbmlsim.credibility import (
 )
 from sbmlsim.credibility.assessment import CredibilityAssessment as Assessment
 from sbmlsim.fit.records import AdoptedRecord
+from sbmlsim.licenses import License
 from sbmlsim.release.build import BuildPaths
 from sbmlsim.release.docs import PAGES, pages, write_docs
 from sbmlsim.release.hooks import ReleaseHook
@@ -377,6 +378,48 @@ def test_badges(release: tuple[ProjectContext, Path]) -> None:
     block = "\n".join(expected) + "\n\n"
     assert readme.startswith(block)
     assert index.startswith(f"# {SETTINGS.title}\n\n{block}")
+
+
+def license_lines(text: str) -> list[str]:
+    section = text.split("\n## License\n\n", 1)[1]
+    return section.split("\n\n", 1)[0].splitlines()
+
+
+def test_no_data_license(release: tuple[ProjectContext, Path]) -> None:
+    """A release without a data license names the code, the docs and the models."""
+    context, path = release
+    assert SETTINGS.data_license is None
+    write_docs(context, path)
+    for page in (path / "README.md", path / "docs" / "index.md"):
+        text = page.read_text(encoding="utf-8")
+        assert "data license" not in text.lower()
+        assert license_lines(text) == [
+            "* Source Code: [MIT](https://opensource.org/license/MIT)",
+            "* Documentation: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)",
+            "* Models: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)",
+        ]
+
+
+def test_the_data_license(release: tuple[ProjectContext, Path]) -> None:
+    """A data license is the last badge and the last line of the licenses."""
+    context, path = release
+    settings = dataclasses.replace(SETTINGS, data_license=License.CC_BY_4_0)
+    write_docs(dataclasses.replace(context, settings=settings), path)
+    readme = (path / "README.md").read_text(encoding="utf-8")
+    index = (path / "docs" / "index.md").read_text(encoding="utf-8")
+    badge = (
+        "[![Data license: CC BY 4.0]"
+        "(https://img.shields.io/badge/data%20license-CC%20BY%204.0-lightgrey)]"
+        "(https://creativecommons.org/licenses/by/4.0/)"
+    )
+    line = "* Data: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)"
+    for text in (readme, index):
+        badges = badge_lines(text)
+        assert badges[-1] == badge
+        assert badges[-2].startswith("[![Model license: CC BY-SA 4.0]")
+        lines = license_lines(text)
+        assert len(lines) == 4
+        assert lines[-1] == line
 
 
 def test_badges_image_of_another_registry(release: tuple[ProjectContext, Path]) -> None:

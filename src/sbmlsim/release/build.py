@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from sbmlsim.licenses import License, write_license
 from sbmlsim.release.source import ReleaseError, Runner, package_dirs, run, stage
 from sbmlsim.run.context import (
     PROGRESS_DIR,
@@ -456,7 +457,12 @@ def app_name(context: ProjectContext, release_path: Path) -> str | None:
 
 
 def _copy_models(
-    project: Project, base: Path, release_path: Path, *, archive: str | None
+    project: Project,
+    base: Path,
+    release_path: Path,
+    *,
+    archive: str | None,
+    data_license: License | None,
 ) -> list[Path]:
     """Copy the models, the archive, the licenses and the figures into the release.
 
@@ -470,7 +476,9 @@ def _copy_models(
     (`*.readouts.json`) of the diagrams, which name what a click on the drawing
     shows. The licenses and the folder `figures`
     are taken from the parent of it, the archive from its path relative to the
-    root.
+    root. The text of the license of the data (`ReleaseSettings.data_license`)
+    is written from the resources of sbmlsim beside the other licenses, unless
+    the factory wrote the file of that license.
     """
     assert project.factory_dir is not None
     factory_dir = base / project.factory_dir.relative_to(project.root)
@@ -504,6 +512,10 @@ def _copy_models(
         if (output_dir / name).is_file():
             shutil.copy2(output_dir / name, release_path / name)
             written.append(Path(name))
+    if data_license is not None and Path(data_license.filename) not in written:
+        written.append(
+            write_license(release_path, data_license).relative_to(release_path)
+        )
 
     # the figures of an earlier release are removed when the factory has none,
     # so the README and the site never show a figure which the prune removes
@@ -609,6 +621,7 @@ def build(
     from sbmlsim.project import collect_figure_files
 
     archive = None if project.release is None else project.release.archive
+    data_license = None if project.release is None else project.release.data_license
     if project.factory_dir is None:
         raise ReleaseError(
             f"The project '{project.name}' has neither a directory of its factory "
@@ -647,7 +660,9 @@ def build(
             stage(step.title)
             _step(runner, step.command(workers), release_path)
 
-    written += _copy_models(project, package, release_path, archive=archive)
+    written += _copy_models(
+        project, package, release_path, archive=archive, data_license=data_license
+    )
 
     outputs = (
         ("simulate", BuildPaths.SIMULATIONS, None),

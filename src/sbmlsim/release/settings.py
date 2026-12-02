@@ -1,23 +1,65 @@
 """The release metadata of a model: what its package does not know.
 
 A model package sets `sbmlsim.project.Project.release` to a `ReleaseSettings`.
-The module uses the standard library only, so importing the project of a model
-package stays light.
+The module imports the standard library and `sbmlsim.licenses`, which imports
+the standard library only, so importing the project of a model package stays
+light.
 """
 
 import datetime
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
+from typing import TYPE_CHECKING, NamedTuple
 
+from sbmlsim.licenses import License
 from sbmlsim.reference import check_reference
 
-__all__ = ["Author", "ReleaseSettings"]
+if TYPE_CHECKING:
+    from sbmlsim.panel import App
+
+__all__ = [
+    "DATA_LICENSES",
+    "PART_LICENSES",
+    "Author",
+    "LicensedPart",
+    "ReleaseSettings",
+    "app_license_problem",
+]
 
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 #: the fields a release may leave empty, see `ReleaseSettings.missing`
-_OPTIONAL = frozenset({"exclude", "first_year", "archive", "hook", "core_libraries"})
+_OPTIONAL = frozenset(
+    {"exclude", "first_year", "archive", "hook", "core_libraries", "data_license"}
+)
+#: the licenses the data of a model package may have: a license of data, not of
+#: software, see `ReleaseSettings.data_license`
+DATA_LICENSES = (License.CC_BY_4_0, License.CC_BY_SA_4_0)
+
+
+class LicensedPart(NamedTuple):
+    """A part of a release with its license.
+
+    Attributes:
+        part: the name of the part, e.g. `Source Code`.
+        license: the license of the part.
+        badge: the name of the part on its badge, e.g. `Code` of the badge
+            `Code license: MIT`; `None` for a part without a badge.
+    """
+
+    part: str
+    license: License
+    badge: str | None
+
+
+#: the parts every release has and their licenses; the data of a package add
+#: the part `Data` (`ReleaseSettings.licenses`)
+PART_LICENSES: tuple[LicensedPart, ...] = (
+    LicensedPart("Source Code", License.MIT, "Code"),
+    LicensedPart("Documentation", License.CC_BY_SA_4_0, None),
+    LicensedPart("Models", License.CC_BY_SA_4_0, "Model"),
+)
 
 
 @dataclass(frozen=True)
@@ -77,6 +119,14 @@ class ReleaseSettings:
         docker_image: the Docker image of the model.
         funding: the funding text.
         description: one paragraph about the model.
+        data_license: the license of the data of the model package (its
+            `data/`, which the release copies with the package), a `License`
+            of `DATA_LICENSES`, e.g. `License.CC_BY_4_0`; the release writes
+            its text, lists it with the licenses of the parts (`licenses`) in
+            the badges, the README, the docs and the Zenodo record, and
+            requires the app of the model to name it in its `licenses`.
+            `None` states that the package has no separately licensed data.
+            Required, a release states the choice.
         exclude: paths of the model folder which are not released.
         first_year: the year of the first release, the start of the copyright.
         framework: the package the model package is built with, e.g.
@@ -108,6 +158,7 @@ class ReleaseSettings:
     docker_image: str
     funding: str
     description: str
+    data_license: License | None
     exclude: Sequence[str] = ("TODO.md", "literature", "thesis")
     first_year: int
     framework: str = "sbmlsim"
@@ -117,12 +168,15 @@ class ReleaseSettings:
     hook: object = None
 
     def __post_init__(self) -> None:
-        """Normalize the sequences and check the repository and the hook.
+        """Normalize the sequences and check the fields.
 
         Raises:
-            ValueError: for a repository which is not `owner/name`, a framework
-                or a core library which is no name of a package and a hook
-                given as a string which is no reference `module:attribute`.
+            ValueError: for a repository which is not `owner/name`, a data
+                license which is neither `None` nor a `License` of
+                `DATA_LICENSES` (MIT is a license of software, the value of a
+                license is no license), a framework or a core library which is
+                no name of a package and a hook given as a string which is no
+                reference `module:attribute`.
         """
         for name in ("authors", "keywords", "exclude", "core_libraries"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
@@ -130,11 +184,47 @@ class ReleaseSettings:
             raise ValueError(
                 f"The repository is 'owner/name', not '{self.repository}'."
             )
+        data_license = self.data_license
+        if data_license is not None and not (
+            isinstance(data_license, License) and data_license in DATA_LICENSES
+        ):
+            allowed = ", ".join(f"License.{d.name}" for d in DATA_LICENSES)
+            reason = (
+                ", MIT is a license of software" if data_license is License.MIT else ""
+            )
+            raise ValueError(
+                f"The data license is None or one of {allowed}, not "
+                f"{data_license!r}{reason}."
+            )
         for package in (self.framework, *self.core_libraries):
             if not _PACKAGE.match(package):
                 raise ValueError(f"'{package}' is no name of a package.")
         if isinstance(self.hook, str):
             check_reference(self.hook)
+
+    @property
+    def licenses(self) -> tuple[LicensedPart, ...]:
+        """The parts of the release with their licenses.
+
+        The parts every release has (`PART_LICENSES`) and, with a data license,
+        the part `Data`, which the badges, the licenses of the README and of the
+        docs and the notes of the Zenodo record list.
+        """
+        if self.data_license is None:
+            return PART_LICENSES
+        return (*PART_LICENSES, LicensedPart("Data", self.data_license, "Data"))
+
+    @property
+    def app_licenses(self) -> tuple[str, ...]:
+        """The licenses of the parts as the footer of an app shows them.
+
+        `"<part>: <license>"` of every part of `licenses`, e.g.
+        `("Source Code: MIT", "Documentation: CC BY-SA 4.0",
+        "Models: CC BY-SA 4.0", "Data: CC BY 4.0")`, the `licenses` of an
+        `sbmlsim.panel.App` of the model which names the license of its data
+        (`app_license_problem`).
+        """
+        return tuple(f"{part.part}: {part.license.label}" for part in self.licenses)
 
     @property
     def owner(self) -> str:
@@ -205,9 +295,9 @@ class ReleaseSettings:
         """Get the names of the fields a release lacks, sorted.
 
         A field is missing if it is empty, the DOI also when it is blank;
-        `exclude` (everything is released), `core_libraries`, `archive` and
-        `hook` may be empty, `first_year` is missing unless it is a positive
-        int.
+        `exclude` (everything is released), `core_libraries`, `archive`,
+        `data_license` (no separately licensed data) and `hook` may be empty,
+        `first_year` is missing unless it is a positive int.
         """
         names = [
             f.name
@@ -220,3 +310,40 @@ class ReleaseSettings:
         if isinstance(year, bool) or not isinstance(year, int) or year < 1:
             names.append("first_year")
         return sorted(names)
+
+
+def app_license_problem(app: App, settings: ReleaseSettings) -> str | None:
+    """Get what keeps an app from naming the license of the data of a release.
+
+    The provenance footer of an app shows its `licenses`, the licenses of the
+    model and its data, as free text. A release with a data license names it
+    in its README, its docs and its Zenodo record, so one entry of the
+    `licenses` of its app has to contain the label of the data license, e.g.
+    `"Data: CC BY 4.0"` for `License.CC_BY_4_0` (`ReleaseSettings.app_licenses`
+    are such entries). The release checks the app a project declares before
+    its build (`sbmlsim.release.workflow`) and the factory every app it writes,
+    also the one of `sbmlsim.project.Project.default_app`
+    (`sbmlsim.webapp.assets.write_assets`).
+
+    Args:
+        app: the app of the model.
+        settings: the release settings of the model.
+
+    Returns:
+        The problem, a text which follows the name of the app, e.g. `the app
+        of 'model'`, and names the missing entry and where to add it; `None`
+        if the app names the data license or the release has none.
+    """
+    data_license = settings.data_license
+    if data_license is None or any(
+        data_license.label in entry for entry in app.licenses
+    ):
+        return None
+    return (
+        f"does not name the license of the data of the release, "
+        f"{data_license.label}: its licenses are {list(app.licenses)}; add an "
+        f"entry such as 'Data: {data_license.label}' to `licenses` of the "
+        "`App` of the project (`Project.app`, or of the app of "
+        "`Project.default_app` for an app the factory builds, e.g. "
+        "`licenses=project.default_app_licenses()`)."
+    )

@@ -22,6 +22,7 @@ from urllib.parse import quote
 from sbmlsim.credibility.assessment import CredibilityAssessment
 from sbmlsim.credibility.verification import PREDICTION_CHECKS, check_of
 from sbmlsim.fit.records import AdoptedRecord
+from sbmlsim.licenses import License
 from sbmlsim.release.build import BuildPaths, app_name, is_experiment_folder
 from sbmlsim.release.notes import NOTES_DIR, fits_prefix, version_key
 from sbmlsim.release.project import ProjectContext, render
@@ -69,8 +70,6 @@ DIAGRAM_ORDER: tuple[str, ...] = ("_body", "_anatomy", "")
 _IMAGES = "images"
 _HEADING = re.compile(r"^(#+ )", re.MULTILINE)
 _VERSION = re.compile(r"^\d+(\.\d+)*$")
-_MIT = "https://opensource.org/license/MIT"
-_CC_BY_SA = "https://creativecommons.org/licenses/by-sa/4.0/"
 
 
 @dataclass(frozen=True)
@@ -170,8 +169,9 @@ def badges(context: ProjectContext) -> list[Badge]:
     Returns:
         The DOI (none without one), the latest release, the documentation (the status of its
         workflow, linked to the site), the tests, the Docker image (an image of
-        Docker Hub only), the Python versions and the licenses of the code and of
-        the models.
+        Docker Hub only), the Python versions and the licenses of the parts
+        of the release which have a badge (`ReleaseSettings.licenses`: the
+        code, the models and, with a data license, the data).
     """
     settings = context.settings
     repository = f"https://github.com/{settings.repository}"
@@ -213,13 +213,25 @@ def badges(context: ProjectContext) -> list[Badge]:
             _shield("python", " | ".join(context.pythons), "blue"),
             "https://www.python.org",
         ),
-        Badge("Code license: MIT", _shield("code license", "MIT", "blue"), _MIT),
-        Badge(
-            "Model license: CC BY-SA 4.0",
-            _shield("model license", "CC BY-SA 4.0", "lightgrey"),
-            _CC_BY_SA,
+        *(
+            _license_badge(part.badge, part.license)
+            for part in settings.licenses
+            if part.badge is not None
         ),
     ]
+
+
+def _license_badge(what: str, license: License) -> Badge:
+    """Get the badge of a license, e.g. `Data license: CC BY 4.0`.
+
+    The license of software (MIT) is blue, a Creative Commons license grey.
+    """
+    color = "blue" if license is License.MIT else "lightgrey"
+    return Badge(
+        f"{what} license: {license.label}",
+        _shield(f"{what.lower()} license", license.label, color),
+        license.url,
+    )
 
 
 def citation(context: ProjectContext) -> str:

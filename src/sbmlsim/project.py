@@ -1693,6 +1693,12 @@ class Project(BaseModel):
         readouts under the knobs the page shares, and the variants a reader
         switches between.
 
+        An app of an override names the licenses of the release of the
+        project, `licenses=self.default_app_licenses()`, since the factory
+        refuses an app which does not name the license of its data
+        (`sbmlsim.release.settings.app_license_problem`). The default has no
+        app, its page shows the panels without a footer.
+
         Args:
             sbml: the SBML file of the default variant, the one the factory
                 just wrote.
@@ -1701,6 +1707,16 @@ class Project(BaseModel):
             The panels by their id and the app, `None` for none.
         """
         return self.default_panels(sbml), None
+
+    def default_app_licenses(self) -> tuple[str, ...]:
+        """Get the licenses of the app of `default_app`.
+
+        The licenses of the parts of the release as the footer of an app shows
+        them (`sbmlsim.release.settings.ReleaseSettings.app_licenses`), with
+        the license of the data where the release has one; none for a project
+        without `release`.
+        """
+        return () if self.release is None else self.release.app_licenses
 
     def default_variant_panels(
         self, panels: Mapping[str, Panel], variants: Mapping[str, Path]
@@ -1751,7 +1767,9 @@ class Project(BaseModel):
 
         Raises:
             ValueError: if the project has no factory or no directory of it,
-                or for an app or a panel the service refuses.
+                for an app or a panel the service refuses, or for an app which
+                does not name the license of the data of the release, see
+                `sbmlsim.webapp.assets.write_assets`.
             sbmlsim.webapp.compile.WebAppError: for a model sbmlsim-core
                 cannot compile.
         """

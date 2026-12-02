@@ -431,6 +431,13 @@ def render(
 def zenodo_json(context: ProjectContext) -> dict[str, Any]:
     """Get the metadata of the Zenodo record of the release.
 
+    The `license` of the deposit metadata of Zenodo is a single license of every
+    file of the record, `MIT`, the license of the code. No field of the
+    metadata holds a second license, so the `notes` of the record (HTML), the
+    field of Zenodo for further information on a record, state the licenses of
+    the parts of the release (`ReleaseSettings.licenses`: the code, the
+    documentation, the models and, with a data license, the data).
+
     Args:
         context: the project context.
 
@@ -465,7 +472,18 @@ def zenodo_json(context: ProjectContext) -> dict[str, Any]:
         "contributors": [],
         "communities": [],
         "grants": [],
+        "notes": _license_notes(settings),
     }
+
+
+def _license_notes(settings: ReleaseSettings) -> str:
+    """Get the notes of the Zenodo record which state the licenses of its parts."""
+    items = "".join(
+        f'<li>{html.escape(part.part)}: <a href="{part.license.url}">'
+        f"{part.license.label}</a></li>"
+        for part in settings.licenses
+    )
+    return f"<h2>License</h2><ul>{items}</ul>"
 
 
 def write_project_files(context: ProjectContext, release_path: Path) -> list[Path]:

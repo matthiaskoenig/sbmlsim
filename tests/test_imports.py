@@ -190,14 +190,15 @@ def test_a_light_module_does_not_import_the_engine(module: str) -> None:
     assert result.stdout.strip() == "[]"
 
 
-@pytest.mark.parametrize("module", ["settings", "hooks"])
-def test_the_settings_and_the_hook_of_a_release_import_the_standard_library(
-    module: str,
-) -> None:
-    """A model package imports them when it defines its project."""
+#: the modules of sbmlsim which import the standard library only, which the
+#: settings of a release import: the form of a reference and the licenses
+STANDARD_LIBRARY_ONLY = ("sbmlsim.reference", "sbmlsim.licenses")
+
+
+def top_level_imports(path: Path) -> set[str]:
+    """The packages a module imports, a module of `STANDARD_LIBRARY_ONLY` by name."""
     import ast
 
-    path = Path(__file__).parents[1] / "src" / "sbmlsim" / "release" / f"{module}.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     imported = set()
     for node in tree.body:
@@ -206,11 +207,34 @@ def test_the_settings_and_the_hook_of_a_release_import_the_standard_library(
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             imported.add(
                 node.module
-                if node.module == "sbmlsim.reference"
+                if node.module in STANDARD_LIBRARY_ONLY
                 else node.module.split(".")[0]
             )
-    # sbmlsim.reference is the standard library only form of a reference
-    assert imported <= {*sys.stdlib_module_names, "__future__", "sbmlsim.reference"}
+    return imported
+
+
+@pytest.mark.parametrize("module", ["settings", "hooks"])
+def test_the_settings_and_the_hook_of_a_release_import_the_standard_library(
+    module: str,
+) -> None:
+    """A model package imports them when it defines its project."""
+    path = Path(__file__).parents[1] / "src" / "sbmlsim" / "release" / f"{module}.py"
+    assert top_level_imports(path) <= {
+        *sys.stdlib_module_names,
+        "__future__",
+        *STANDARD_LIBRARY_ONLY,
+    }
+
+
+@pytest.mark.parametrize("module", STANDARD_LIBRARY_ONLY)
+def test_the_modules_of_the_settings_of_a_release_import_the_standard_library(
+    module: str,
+) -> None:
+    """The modules the settings of a release import import the standard library only."""
+    path = (
+        Path(__file__).parents[1] / "src" / Path(*module.split(".")).with_suffix(".py")
+    )
+    assert top_level_imports(path) <= {*sys.stdlib_module_names, "__future__"}
 
 
 def test_a_release_imports_its_tools_when_it_runs() -> None:

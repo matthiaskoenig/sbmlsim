@@ -52,7 +52,7 @@ from sbmlsim.release.project import (
 )
 from sbmlsim.release.publish import check_lock, check_tools, head_is_release, tag_commit
 from sbmlsim.release.publish import publish as publish_steps
-from sbmlsim.release.settings import ReleaseSettings
+from sbmlsim.release.settings import ReleaseSettings, app_license_problem
 from sbmlsim.release.source import (
     ReleaseError,
     ReleaseRepo,
@@ -200,6 +200,29 @@ def _check_app_citation(project: Project, settings: ReleaseSettings) -> None:
         )
 
 
+def _check_app_licenses(project: Project, settings: ReleaseSettings) -> None:
+    """Check that the app a model declares names the license of its data.
+
+    See `sbmlsim.release.settings.app_license_problem`. The check runs before
+    the build, so a declared app fails before the analyses run; the app of
+    `Project.default_app`, which needs the SBML the factory writes, is checked
+    when the factory writes it (`sbmlsim.webapp.assets.write_assets`). A
+    project without a declared app is not checked here.
+
+    Args:
+        project: the project which is released.
+        settings: the release settings of the project.
+
+    Raises:
+        ReleaseError: if no license of the app names the data license; the
+            message names the missing entry and where to add it.
+    """
+    app = project.load_app()
+    problem = None if app is None else app_license_problem(app, settings)
+    if problem is not None:
+        raise ReleaseError(f"the app of '{project.name}' {problem}")
+
+
 def _resumable(path: Path, version: str, runner: Runner) -> bool:
     """Tell whether the release of the version is committed, only publishing remains.
 
@@ -243,7 +266,8 @@ def prepare_release(
     missing, see `release_repo`) is on `main`, up to date and without local
     commits, the version is greater than the last release (`check_version`),
     every adopted fit has its record, the app of the model cites this release
-    (`_check_app_citation`), and the release repository is clean or
+    (`_check_app_citation`) and names its data license
+    (`_check_app_licenses`), and the release repository is clean or
     changed only by an earlier build of this version or by an unfinished
     build (`changed_by_build`), e.g. of a resumed run.
 
@@ -276,6 +300,7 @@ def prepare_release(
     check_version(version, target.last_tag)
     _check_fits(project)
     _check_app_citation(project, settings)
+    _check_app_licenses(project, settings)
     if not changed_by_build(path, version, runner):
         raise ReleaseError(
             "the release repository has changes which no release made, "

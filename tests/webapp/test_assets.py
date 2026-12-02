@@ -8,7 +8,9 @@ from pathlib import Path
 import libsbml
 import pytest
 
+from sbmlsim.licenses import License
 from sbmlsim.panel import MAX_CURVES
+from sbmlsim.project import Project
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.webapp.__main__ import main
 from sbmlsim.webapp.assets import DEFAULT_PANEL, app_project, default_panel
@@ -255,3 +257,90 @@ def test_a_framework_gives_the_panels_of_a_variant(tmp_path: Path) -> None:
     assert shown.load_panels()["readout"].title == "male"
     assert shown.load_variant_panels()["female"]["readout"].title == "female"
     assert shown.panels_of("female")["readout"].title == "female"
+
+
+def _copy_repressilator(directory: Path) -> None:
+    """The factory of the projects of the data license, the repressilator."""
+    directory.mkdir(parents=True, exist_ok=True)
+    shutil.copy(REPRESSILATOR_SBML, directory / "model.xml")
+
+
+def _licensed(
+    cls: type[Project], tmp_path: Path, data_license: License | None
+) -> Project:
+    """A project of the class whose release states a data license."""
+    import dataclasses
+
+    assert TOY.release is not None
+    models = tmp_path / "models"
+    _copy_repressilator(models)
+    return cls(
+        name="model",
+        root=tmp_path,
+        variants={"model": models / "model.xml"},
+        factory=_copy_repressilator,
+        factory_dir=models,
+        release=dataclasses.replace(TOY.release, data_license=data_license),
+    )
+
+
+def _readout(sbml: Path) -> dict:
+    from sbmlsim.panel import Panel, PanelCurve, PanelSimulation
+
+    panel = Panel(
+        id="readout",
+        title="readout",
+        curves=(PanelCurve(id="PX", label="X"),),
+        simulation=PanelSimulation(end=10),
+    )
+    return {"readout": panel}
+
+
+def test_the_factory_refuses_a_default_app_without_the_data_license(
+    tmp_path: Path,
+) -> None:
+    """The app of `default_app` names the license of the data of the release."""
+    from sbmlsim.panel import App, AppPage, Panel
+
+    class Framework(Project):
+        def default_app(self, sbml: Path) -> tuple[dict[str, Panel], App | None]:
+            page = AppPage(id="main", title="Main", panels=("readout",))
+            app = App(title="Framework", pages=(page,), licenses=("CC BY-SA 4.0",))
+            return _readout(sbml), app
+
+    project = _licensed(Framework, tmp_path, License.CC_BY_4_0)
+    with pytest.raises(ValueError, match=r"'Data: CC BY 4\.0' to `licenses`"):
+        project.create_models()
+    assert not (tmp_path / "models" / "model_app.html").exists()
+    # a release without a data license takes the app
+    _licensed(Framework, tmp_path / "none", None).create_models()
+
+
+def test_the_factory_takes_a_default_app_of_the_licenses_of_the_release(
+    tmp_path: Path,
+) -> None:
+    """An app of `default_app_licenses` and the default without an app."""
+    from sbmlsim.panel import App, AppPage, Panel
+
+    class Framework(Project):
+        def default_app(self, sbml: Path) -> tuple[dict[str, Panel], App | None]:
+            page = AppPage(id="main", title="Main", panels=("readout",))
+            app = App(
+                title="Framework", pages=(page,), licenses=self.default_app_licenses()
+            )
+            return _readout(sbml), app
+
+    framework = _licensed(Framework, tmp_path / "framework", License.CC_BY_4_0)
+    assert framework.default_app_licenses() == (
+        "Source Code: MIT",
+        "Documentation: CC BY-SA 4.0",
+        "Models: CC BY-SA 4.0",
+        "Data: CC BY 4.0",
+    )
+    directory = framework.create_models()
+    assert (directory / "model_app.html").is_file()
+    # the default of sbmlsim, panels without an app
+    project = _licensed(Project, tmp_path / "default", License.CC_BY_4_0)
+    directory = project.create_models()
+    assert (directory / "model_app.html").is_file()
+    assert Project(name="x", root=tmp_path).default_app_licenses() == ()
