@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import libsbml
 
@@ -192,8 +192,9 @@ def _rebuilt(path: Path, factory_dir: Path, directory: Path) -> Path:
 def _rooted(project: Project, directory: Path) -> Project:
     """Get the project of the models the factory wrote into a directory.
 
-    A build in place (`directory` is the directory of the factory) is the
-    project as it is. A rebuild writes the layout of the package into another
+    A build in place (`directory` is the directory of the factory) is a copy
+    of the project, which loads its declarations again (`Project.replace`),
+    so a reference to a callable reads the files the factory just wrote. A rebuild writes the layout of the package into another
     root (`Project.create_models`), so the app is written of a project of the
     rebuild: a `Project` of the fields the app reads (`_APP_FIELDS`, the data
     under the panels stays in the package) whose variants and information
@@ -204,22 +205,31 @@ def _rooted(project: Project, directory: Path) -> Project:
     directory of the factory in the package, the root of the rebuild, for an
     information figure the factory writes (or none), and the root of the
     package for one it does not write, e.g. a drawing the package tracks; the
-    app reads the root for nothing else. A subclass of `Project` (e.g. the
+    app reads the root for nothing else. The declarations of the app and the
+    panels are loaded for the project of the rebuild root in either case, so a
+    reference to a callable (`Project.load_app`) reads the files the factory
+    wrote into the rebuild. A subclass of `Project` (e.g. the
     model of pkpdsim) may bind more of its paths to its root, which a rebuild
     does not move, so the project of the rebuild is a plain `Project`.
     """
     if project.factory_dir is None:
-        return project
+        return project.replace()
     factory_dir = project.factory_dir.resolve()
     directory = directory.resolve()
     if directory == factory_dir:
-        return project
+        # the declarations are loaded again, of the files the factory just
+        # wrote, and not the ones the project loaded before it ran
+        return project.replace()
     variants = {
         name: _rebuilt(path, factory_dir, directory)
         for name, path in project.variants.items()
     }
     fields = {field: getattr(project, field) for field in _APP_FIELDS}
-    app = project.load_app()
+    root = directory
+    for _ in factory_dir.relative_to(project.root.resolve()).parts:
+        root = root.parent
+    rebuild = Project(**fields, root=root, factory_dir=directory, variants=variants)
+    app = rebuild.load_app()
     figure = None if app is None else app.information_figure
     if (
         figure is not None
@@ -227,17 +237,23 @@ def _rooted(project: Project, directory: Path) -> Project:
         == project.root / figure
     ):
         # a figure of the package: the root of the package, whose directory
-        # of the factory the app does not read
+        # of the factory the app does not read, with the declarations loaded
+        # for the rebuild, so a reference to a callable read the files of the
+        # rebuild
+        declared: dict[str, Any] = {
+            "app": app,
+            "panels": rebuild.load_panels(),
+            "variant_panels": rebuild.load_variant_panels(),
+            "maps": rebuild.load_maps(),
+            "live_figures": rebuild.load_live_figures(),
+        }
         return Project(
-            **fields,
+            **{**fields, **declared},
             root=project.root,
             factory_dir=project.factory_dir,
             variants=variants,
         )
-    root = directory
-    for _ in factory_dir.relative_to(project.root.resolve()).parts:
-        root = root.parent
-    return Project(**fields, root=root, factory_dir=directory, variants=variants)
+    return rebuild
 
 
 def write_wasm(project: Project, directory: Path) -> list[Path]:

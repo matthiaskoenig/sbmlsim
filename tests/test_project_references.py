@@ -8,6 +8,7 @@ project unimportable, and the analyses of the project are listed without it.
 """
 
 import importlib
+import shutil
 import sys
 import textwrap
 from collections.abc import Iterator
@@ -165,3 +166,105 @@ def test_the_checks_of_a_model_resolve_the_declarations(modules: Path) -> None:
         check_model(PROJECT)
     for field in FIELDS:
         assert f"{field} 'refs_broken:" in str(raised.value)
+
+
+@pytest.fixture
+def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Project]:
+    """The toy project in a copy, whose panels a callable builds from a factory output.
+
+    The factory writes `models/title.txt` next to the models, the name of the
+    directory it built into, and the panels are a reference to a callable of
+    the project, which reads that file from the root of the project it is
+    given.
+    """
+    from tests.project_toy import PROJECT as TOY
+
+    assert TOY.factory_dir is not None
+    root = tmp_path / "project_toy"
+    shutil.copytree(TOY.root, root)
+    modules = tmp_path / "modules"
+    modules.mkdir()
+    (modules / "refs_callable.py").write_text(
+        textwrap.dedent(
+            """
+            from pathlib import Path
+
+            from sbmlsim.webapp.assets import default_panel
+            from tests.project_toy.factory import create_toy_models
+
+
+            def factory(directory):
+                written = create_toy_models(directory)
+                built = Path(directory).parent.name
+                (Path(directory) / "title.txt").write_text(
+                    f"Built in {built}", encoding="utf-8"
+                )
+                return written
+
+
+            def panels(project):
+                title = (project.root / "models" / "title.txt").read_text(
+                    encoding="utf-8"
+                )
+                variant = project.variant_path(next(iter(project.variants)))
+                panel = default_panel(variant).model_copy(update={"title": title})
+                return {panel.id: panel}
+            """
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.syspath_prepend(str(modules))
+    yield Project(
+        name="built",
+        root=root,
+        variants={
+            name: root / path.relative_to(TOY.root)
+            for name, path in TOY.variants.items()
+        },
+        factory="refs_callable:factory",
+        factory_dir=root / TOY.factory_dir.relative_to(TOY.root),
+        panels="refs_callable:panels",
+    )
+    sys.modules.pop("refs_callable", None)
+
+
+def test_a_reference_to_a_callable_reads_the_files_of_the_project_it_is_loaded_for(
+    built: Project, tmp_path: Path
+) -> None:
+    """In place the package's file, in a rebuild the one the factory wrote there."""
+    directory = built.create_models()
+    (title,) = [panel.title for panel in built.replace().load_panels().values()]
+    assert title == "Built in project_toy"
+    assert "Built in project_toy" in (directory / "built_app.html").read_text(
+        encoding="utf-8"
+    )
+    rebuilt = built.create_models(tmp_path / "rebuild")
+    page = (rebuilt / "built_app.html").read_text(encoding="utf-8")
+    assert "Built in rebuild" in page
+    assert "Built in project_toy" not in page
+    # the package keeps the file of its own build
+    assert built.factory_dir is not None
+    assert (built.factory_dir / "title.txt").read_text(encoding="utf-8") == (
+        "Built in project_toy"
+    )
+
+
+def test_a_callable_is_called_with_the_project_and_kept_per_root(
+    built: Project, tmp_path: Path
+) -> None:
+    built.create_models()
+    first = built.load_panels()
+    assert built.load_panels() is first
+    # a project of another root builds them again, of its own files
+    elsewhere = tmp_path / "elsewhere"
+    shutil.copytree(built.root, elsewhere)
+    (elsewhere / "models" / "title.txt").write_text("Moved", encoding="utf-8")
+    moved = built.replace(
+        root=elsewhere,
+        variants={
+            name: elsewhere / path.relative_to(built.root)
+            for name, path in built.variants.items()
+        },
+        factory_dir=elsewhere / "models",
+    )
+    assert [panel.title for panel in moved.load_panels().values()] == ["Moved"]

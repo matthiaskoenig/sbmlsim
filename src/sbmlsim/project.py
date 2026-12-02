@@ -1309,18 +1309,34 @@ class Project(BaseModel):
     def _declaration(self, name: str) -> Any:
         """Get a declaration of the panels of the project, a reference resolved once.
 
+        A reference resolves to the declaration or to a callable which takes
+        the project it is loaded for and returns the declaration, so a module
+        builds the app and the panels from the files of the project it is
+        given, e.g. a file its factory writes: in a rebuild
+        (`create_models(out)`) the project of the rebuild, whose `root` is the
+        root of the rebuild, so the declaration is the one of the files the
+        factory just wrote and not the one of the package. The declaration is
+        kept per project root, and a project of other fields (`replace`)
+        builds it again.
+
         Args:
             name: the field, one of `_PANEL_FIELDS`.
 
         Returns:
             The declaration, checked (`_checked`).
+
+        Raises:
+            ValueError: see `_checked`.
         """
         value = getattr(self, name)
         if not isinstance(value, str):
             return value
-        key = (self.package, f"{name}={value}")
+        key = (self.package, f"{name}={value}@{self.root}")
         if key not in self._resolved:
-            self._resolved[key] = self._checked(name, self._resolve(value))
+            resolved = self._resolve(value)
+            if callable(resolved):
+                resolved = resolved(self)
+            self._resolved[key] = self._checked(name, resolved)
         return self._resolved[key]
 
     def load_panels(self) -> dict[str, Panel]:
