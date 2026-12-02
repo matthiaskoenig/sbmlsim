@@ -437,8 +437,10 @@ def test_a_variant_named_by_the_experiment_is_the_file_of_its_model(
     path = tmp_path / "other.xml"
     path.write_text(MODEL_PATH.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(_OtherFile, "path", path, raising=False)
-    with pytest.raises(ContractError, match=r"other\.xml.*variant 'toy'"):
+    with pytest.raises(ContractError, match=r"other\.xml.*variant 'toy'") as raised:
         _derive(_OtherFile, "timecourse")
+    # the file is in no variant, so the message says to declare it as one
+    assert "which is no variant of the project: declare it" in str(raised.value)
 
 
 def test_a_knob_of_a_scanned_target_is_refused() -> None:
@@ -810,3 +812,20 @@ class _InlineFile(Equilibrium):
 def test_a_variant_named_for_an_sbml_of_no_file_is_refused() -> None:
     with pytest.raises(ContractError, match=r"an SBML of no file.*variant 'toy'"):
         _derive(_InlineFile, "timecourse")
+
+
+def test_a_figure_past_the_bounds_of_a_live_figure_names_its_experiment_and_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A bound of `LiveFigure` is a `ContractError` of the figure, not of pydantic."""
+    import sbmlsim.panel
+    from sbmlsim.live import derive_live_figures
+    from sbmlsim.panel import ContractError
+
+    monkeypatch.setattr(sbmlsim.panel, "MAX_LIVE_SIMULATIONS", 1)
+    with pytest.raises(ContractError) as raised:
+        derive_live_figures(PROJECT, [FIGURES["renal"]])
+    message = str(raised.value)
+    assert f"of the model '{PROJECT.name}'" in message
+    assert "of the experiment" in message
+    assert "more than 1" in message

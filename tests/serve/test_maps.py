@@ -211,11 +211,11 @@ def test_the_app_names_the_kinds_and_the_regions_of_knobs(client: TestClient) ->
         "figures": [("flow_figure", "figure")],
     }
     # the head of a live figure carries the columns of its plots, the heads of
-    # a panel and a map panel carry none
+    # a panel and a map panel carry `null`
     figure = client.get(FIGURE).json()
     (head,) = body["heads"]["figures"]
     assert head["columns"] == figure["spec"]["grid"]["columns"]
-    assert all("columns" not in one for one in body["heads"]["map"])
+    assert all(one["columns"] is None for one in body["heads"]["map"])
     assert body["figure"]["knobs"] == {"pump": ["flow"], "oxygenator": ["o2_in"]}
     assert body["figure"]["values"] == {"pump": "flow", "oxygenator": "o2_in"}
     # a knob a region opens is a knob the shell of a page of the figure owns

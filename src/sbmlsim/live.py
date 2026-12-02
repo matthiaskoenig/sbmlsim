@@ -292,14 +292,22 @@ def live_figures(
             if binding is not None:
                 bindings.append(binding)
         derivation.check_knobs(key, knobs, bindings, simulations)
-        live[key] = LiveFigure(
-            id=key,
-            title=figure.name or key,
-            spec=_unbound(chart.spec(), bindings),
-            bindings=tuple(bindings),
-            simulations=simulations,
-            knobs=tuple(knobs),
-        )
+        try:
+            live[key] = LiveFigure(
+                id=key,
+                title=figure.name or key,
+                spec=_unbound(chart.spec(), bindings),
+                bindings=tuple(bindings),
+                simulations=simulations,
+                knobs=tuple(knobs),
+            )
+        except ValueError as err:
+            # the bounds of a live figure, e.g. more simulations than
+            # `MAX_LIVE_SIMULATIONS`, named by the figure and its experiment
+            raise ContractError(
+                f"The figure '{key}' of the experiment '{experiment.sid}' is no "
+                f"live figure: {err}"
+            ) from err
     return live
 
 
@@ -382,14 +390,21 @@ def derive_live_figures(
                 )
                 for key, simulation in figure.simulations.items()
             }
-            derived[declaration.id] = LiveFigure(
-                id=declaration.id,
-                title=declaration.title,
-                spec=figure.spec,
-                bindings=figure.bindings,
-                simulations=simulations,
-                knobs=figure.knobs,
-            )
+            try:
+                derived[declaration.id] = LiveFigure(
+                    id=declaration.id,
+                    title=declaration.title,
+                    spec=figure.spec,
+                    bindings=figure.bindings,
+                    simulations=simulations,
+                    knobs=figure.knobs,
+                )
+            except ValueError as err:
+                raise ContractError(
+                    f"The live figure '{declaration.id}' of the model "
+                    f"'{project.name}' (the figure '{declaration.figure}' of the "
+                    f"experiment '{name}') cannot be derived: {err}"
+                ) from err
     return {one.id: derived[one.id] for one in declarations}
 
 
@@ -945,16 +960,20 @@ class _Derivation:
             keys.append(key)
         reads = list(dict.fromkeys([*x_reads, *y_reads]))
         plain = x_reads == [x_formula] and y_reads == [y_formula]
-        binding = LiveBinding(
-            element=origin.id,
-            points=tuple(keys),
-            at=at,
-            x=x_formula,
-            y=y_formula,
-            unit=origin.y_unit,
-            x_unit=origin.x_unit,
-            reads=() if plain else tuple(reads),
-        )
+        try:
+            binding = LiveBinding(
+                element=origin.id,
+                points=tuple(keys),
+                at=at,
+                x=x_formula,
+                y=y_formula,
+                unit=origin.y_unit,
+                x_unit=origin.x_unit,
+                reads=() if plain else tuple(reads),
+            )
+        except ValueError as err:
+            # e.g. a curve of more points than `MAX_LIVE_SIMULATIONS`
+            raise ContractError(f"{where}: {err}") from err
         self._check_points(where, located, spanned, binding, curve)
         return binding
 
@@ -1503,11 +1522,20 @@ class _Derivation:
             chosen = str(chosen)
             if chosen not in files:
                 model_file = "an SBML of no file" if path is None else f"'{path}'"
+                fix = (
+                    "which is no variant of the project: declare it as a variant "
+                    "and let `variant_of` answer that variant (or `None`) for "
+                    "this simulation"
+                    if not files
+                    else f"which is the file of the variant {files[0]!r}: let "
+                    f"`variant_of` answer that variant (or `None`) for this "
+                    f"simulation"
+                )
                 raise ContractError(
                     f"{where} draws the model {model_file}, which is not the file "
                     f"of the variant '{chosen}' the experiment names "
-                    f"('{self.variants.get(chosen)}'); a simulation runs on the "
-                    f"variant whose file is the model of its task."
+                    f"('{self.variants.get(chosen)}'), {fix}; a simulation runs "
+                    f"on the variant whose file is the model of its task."
                 )
             return chosen
         if files:

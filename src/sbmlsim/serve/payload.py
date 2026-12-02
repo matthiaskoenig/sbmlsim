@@ -666,7 +666,7 @@ class PanelSummary(BaseModel):
         columns: the columns of plots of a live figure
             (`sbmlsim.panel.LiveFigure.columns`), so a shell gives a figure of
             several columns a row of its own at its first paint, before it
-            reads the declaration; absent from the head of a panel and a map
+            reads the declaration; `None` for the head of a panel and a map
             panel.
     """
 
@@ -676,7 +676,7 @@ class PanelSummary(BaseModel):
     title: str
     subtitle: str
     kind: Literal["panel", "map", "figure"] = "panel"
-    columns: int | None = Field(default=None, ge=1, exclude_if=lambda v: v is None)
+    columns: int | None = Field(default=None, ge=1)
 
     @classmethod
     def of(cls, part: PagePart, columns: int | None = None) -> PanelSummary:
@@ -941,9 +941,12 @@ class AppResponse(BaseModel):
             `sbmlsim.serve.runner.ModelEntry.information_figure`). An image
             runs no script and loads nothing, so the drawing of a file needs
             no sanitizer; an inline SVG of a page would run its scripts and
-            handlers. sbmlsim-web, which validates the fields it reads, ignores it
-            before it shows it; `sbmlsim.panel.app_from_payload` of an older
-            sbmlsim refuses a payload with it (`extra="forbid"`).
+            handlers. sbmlsim-web shows it from 0.11.0 on and a shell of
+            before, which validates the fields it reads, ignores it;
+            `sbmlsim.panel.app_from_payload` of an older sbmlsim refuses a
+            payload with it (`extra="forbid"`). The key is the one of the
+            declaration, whose value is the path of the file, see "The
+            contracts" of `docs/serve.md`.
     """
 
     model_config = _CONFIG

@@ -187,3 +187,19 @@ def test_the_web_app_of_a_rebuild_reads_the_figure_as_the_variants(
     directory = project.create_models(out)
     assert directory == out / "models"
     assert _embedded_figure(directory / "hctz_app.html") == _url(expected)
+
+
+def test_the_checks_of_a_model_read_the_information_figure(tmp_path: Path) -> None:
+    """A missing or oversized figure fails `check_model`, not only the startup."""
+    from sbmlsim.project_checks import _information_figure_problems
+
+    assert _information_figure_problems(_project(tmp_path)) == []
+    (missing,) = _information_figure_problems(
+        _project(tmp_path, svg=None, path="x.svg")
+    )
+    assert "'x.svg'" in missing
+    assert "run the factory first" in missing
+    (other,) = _information_figure_problems(
+        _project(tmp_path, path="models/plain.svg", svg="<html/>")
+    )
+    assert "'models/plain.svg'" in other

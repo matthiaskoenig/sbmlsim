@@ -12,12 +12,12 @@ They meet at three versioned JSON contracts, `panel/1`, `paneldata/1` and `app/1
 
 ## The declaration in the SBML
 
-The panels of a model are an `<annotation>` of its `<model>` element, in the namespace `https://sbmlsim.org/ns/panel/1`:
+The panels of a model are an `<annotation>` of its `<model>` element, in the namespace `https://sbmlsim.org/ns/panel/2`:
 
 ```xml
 <model id="hctz" name="hydrochlorothiazide" timeUnits="min">
   <annotation>
-    <panels xmlns="https://sbmlsim.org/ns/panel/1">
+    <panels xmlns="https://sbmlsim.org/ns/panel/2">
       <panel id="renal_plasma" title="Plasma concentration over the renal function" subtitle="hydrochlorothiazide after a single oral dose" yLabel="plasma concentration">
         <simulation variant="hctz_body" end="1440" points="200" xUnit="hr">
           <preinit target="BW" value="75"/>
@@ -166,7 +166,7 @@ Its `<at knob="dose" value="50"/>` children are the state of the knobs the serie
 
 The `dataset` is an id and never a path: a separator, a dot and a drive are refused where a panel is read, so a declaration cannot name a file outside of the data of the project of its model.
 
-`sbmlsim.panel_sbml` is that annotation: `panels_from_sbml(sbml)` reads it and `write_panels(sbml_in, sbml_out, panels)` writes it into a model without changing anything else of it, each the inverse of the other for every field. A panel which cannot be read is reported as a `PanelProblem` of its id with its reason and never raised, so one malformed panel never takes a model down: `Project.panels_of(variant)` logs it and reads the others.
+`sbmlsim.panel_sbml` is that annotation: `panels_from_sbml(sbml)` reads it and `write_panels(sbml_in, sbml_out, panels)` writes it into a model without changing anything else of it, each the inverse of the other for every field. A panel which cannot be read is reported as a `PanelProblem` of its id with its reason and never raised, so one malformed panel never takes a model down: `Project.panels_of(variant)` logs it and reads the others. The reader is strict: an element or an attribute of the namespace which the annotation does not have, e.g. `timeshift` for `timeShift` or a child `<legend>`, is a problem of its panel which names it, never a field left at its default, so a typo never gives a panel another simulation; an element of another namespace is left alone. The namespace is the version of what its elements mean: `panel/2` (sbmlsim 0.64) added `<steadyState>`, `timeShift` and `missing="true"`, which a reader of `panel/1` would have ignored and drawn other curves without an error. An annotation of `https://sbmlsim.org/ns/panel/1` is therefore refused as a problem of every panel it declares, which says to run the factory of the model again, and `write_panels` replaces it; an sbmlsim of before finds no panels in an annotation of `panel/2`.
 
 A model whose SBML we do not own is covered by `Project.panels`, a mapping of panel id to panel in the project of the model package: the panels of the annotation are read first and the ones of the project are laid over them by id. Both together are what the service serves.
 
@@ -484,7 +484,7 @@ AppFigure(
 ### The command
 
 ```bash
-python -m sbmlsim.serve --model ID=REFERENCE [--model ID=REFERENCE ...] [--host HOST] [--port PORT] [--static DIR] [--allow-origin ORIGIN ...] [--experiments] [--open] [--export DIR]
+python -m sbmlsim.serve --model ID=REFERENCE [--model ID=REFERENCE ...] [--host HOST] [--port PORT] [--static DIR] [--allow-origin ORIGIN ...] [--experiments] [--open] [--timeout SECONDS] [--export DIR]
 ```
 
 | option | what it does |
@@ -496,6 +496,7 @@ python -m sbmlsim.serve --model ID=REFERENCE [--model ID=REFERENCE ...] [--host 
 | `--allow-origin ORIGIN` | an origin which may talk to the API from another one (CORS); repeat it per origin, none without |
 | `--experiments` | serve the routes which run the simulation experiments of a model as jobs, see [The simulation experiments as jobs](#the-simulation-experiments-as-jobs); off without, which is what a public deployment keeps |
 | `--open` | open the browser on the service once it is up; off without |
+| `--timeout SECONDS` | the wall clock deadline of every simulation of the service, `30` without (or the milliseconds of `SBMLSIM_CORE_TIMEOUT_MS` of the environment), `0` for none: a point which runs longer, e.g. a model or an engine which does not end for a value inside the bounds of a knob, is answered as a failed point (`null`, its index in `failed`, a 200) with the message of the deadline in the log, and its thread is free again. The deadline belongs to the runtime of the engine, one per process, so it is set in the process of the service before its first model is loaded and applies to everything it simulates, the derivation of its live figures and its jobs included; the library and the run layer keep no deadline, a script or an analysis completes whatever the load of the machine |
 | `--export DIR` | serve nothing and write the static bundle of every model into `DIR/<model id>/` instead, see [The static bundle](#the-static-bundle) |
 
 The projects are loaded once, before the server starts, and the registry of the models is what a request reaches: a request names a model id of this command line and a panel id of that model and nothing else, never a module, a project reference or a path. A model is loaded and compiled when a panel of it is first simulated, or when the study data of a panel is first asked for, whose units its model resolves, and stays warm after that.
@@ -532,7 +533,7 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 | `POST /api/models/{model}/panels/{panel}/simulate` | the curves of a run of the panel at the values of its knobs or over a grid of them, with the band of the draws it asks for |
 | `GET /api/models/{model}/maps/{map}?variant=` | the declaration of a map panel in a variant, the contract `mappanel/1` |
 | `POST /api/models/{model}/maps/{map}/simulate` | the curves of a run of the map at the values of its knobs or over a grid of them (since sbmlsim 0.62), the `SimulateResponse` of the panel of its targets and zones; draws are a 422 |
-| `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/2`, derived from a run of its experiment on its first request |
+| `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/2`, derived from a run of its experiment when the service registers the model |
 | `POST /api/models/{model}/figures/{figure}/simulate` | the curve of every bound element of a live figure at the values of its knobs (`LiveSimulateResponse`: `elements` by the id of the element, each its `simulation`, `x`, `y`, `x_unit` and `unit`); a grid or draws are a 422 |
 | `GET /api/sim/{spec_hash}` | the stored answer of a simulation by its hash, as immutable |
 | `POST /api/models/{model}/experiments` | a 202 with the job of a run of the simulation experiments of the model; with `--experiments` only |
@@ -762,8 +763,8 @@ The app of the model is `app/1`:
   },
   "heads": {
     "renal": [
-      {"id": "renal_plasma", "title": "Plasma concentration over the renal function", "subtitle": "...", "kind": "panel"},
-      {"id": "renal_urine", "title": "Urinary excretion over the renal function", "subtitle": "...", "kind": "panel"}
+      {"id": "renal_plasma", "title": "Plasma concentration over the renal function", "subtitle": "...", "kind": "panel", "columns": null},
+      {"id": "renal_urine", "title": "Urinary excretion over the renal function", "subtitle": "...", "kind": "panel", "columns": null}
     ]
   },
   "variant": "default"
@@ -772,7 +773,7 @@ The app of the model is `app/1`:
 
 Next to the declaration of the app the body carries `shared`, which the service derives from the panels and which is no part of the declaration (neither of `Project.app` nor of an annotation): for every page, the knobs the shell of the page owns, the ones more than one of its panels declares and the ones a scenario of the page sets, each as the item of the `axes` of the panels which declare it and with the ids and the titles of those panels, in the order the first panel which declares one lists them. Every page has an entry, an empty list for a page whose panels share no knob and which has no scenario. With `?variant=` they are worked out of the panels of that variant, as `heads` are. The service works them out once, when it registers its models, which is also where it refuses a page whose panels declare one id differently, so a shell reads which controls a page shares from the app and never from the declarations of its panels. The example is shortened to one shared knob; the HCTZ page `renal` shares the dose as well.
 
-Next to it the body carries `heads`, derived from the panels as `shared` is and no part of the declaration either: for every page, its panels in the order the page shows them, each with its id, its title and its subtitle as its declaration states them and its `kind`, and a live figure with the columns of the plots of its spec (`columns`, `LiveFigure.columns`, the `grid.columns` of its `figure/1`), so a shell gives a figure of several columns a row of its own before it reads the figure. A shell lays out the head of each card with them before the panel has read its own declaration, so the head row of a row of cards is as tall as its tallest head from the first frame and a card does not move when the head of its panel arrives; the subtitles are elided in the example.
+Next to it the body carries `heads`, derived from the panels as `shared` is and no part of the declaration either: for every page, its panels in the order the page shows them, each with its id, its title and its subtitle as its declaration states them, its `kind`, and its `columns`, the columns of the plots of the spec of a live figure (`LiveFigure.columns`, the `grid.columns` of its `figure/1`) and `null` for a panel and a map panel, so a shell gives a figure of several columns a row of its own before it reads the figure. A shell lays out the head of each card with them before the panel has read its own declaration, so the head row of a row of cards is as tall as its tallest head from the first frame and a card does not move when the head of its panel arrives; the subtitles are elided in the example.
 
 Last, the body names the `variant` it answers: the one a request names with `?variant=`, else the default variant of the project, which a request without one is answered with. A shell which reads the app knows by it which variant its controls and heads are of, so it needs no assumption about which variant the app lists first, and it refuses an answer of another variant than it asked for.
 
@@ -784,7 +785,7 @@ Every answer of a simulation is stored under its `spec_hash`, the sha256 of the 
 
 ### One run per state of a page
 
-The panels of a page ask for one state of their knobs at once, and the panels of a model which share a simulation (the same variant, `end`, `points`, `x_unit`, `preinit` and `derived`) share its run: the first request of a state runs the scan once with the curves of every panel of the variant which shares the simulation, and the requests of the other panels at that state read their curves out of it without integrating. Four panels of one simulation on a page cost one run and not four, and every answer is the one its panel gives alone, bitwise.
+The panels of a page ask for one state of their knobs at once, and the panels of a model which share a simulation (the same `PanelSimulation`, every field of it: the variant, the interval, the points, the output, the pre-initialization, the derived targets, the changes, the steady state and the shift) share its run: the first request of a state runs the scan once with the curves of every panel of the variant which shares the simulation, and the requests of the other panels at that state read their curves out of it without integrating. Four panels of one simulation on a page cost one run and not four, and every answer is the one its panel gives alone, bitwise.
 
 A run is shared because the integrator of the engine takes its steps whatever a scan selects, so a curve does not change with the curves next to it.
 
@@ -867,6 +868,7 @@ The defaults are the ones of the teaching mode. A service which is reachable fro
 - **No `--experiments`.** The routes of the jobs are off without it, and a public service keeps them off: one submission costs minutes of a core and a caller can keep the queue of the jobs full.
 - **A rate limit and a body limit in the proxy.** An open simulation endpoint is remote compute. The limits above bound one request (and the models are the fixed list of `--model`), but nothing in the service bounds how many requests a caller makes; it has no authentication of its own either.
 - **One process per service.** The warm models and the caches are of the process, so several workers would each load every model and keep caches of their own. A model integrates under its own lock, so one model answers one simulation at a time; scale by running more services behind the proxy rather than more workers in one. See [One model never stalls the others](#one-model-never-stalls-the-others) for what the service guarantees while a model is saturated.
+- **A deadline of the simulations.** `--timeout` (30 s by default) bounds every simulation, so a value which does not end holds no thread of the server for longer; `--timeout 0` takes it away, which a public service does not.
 - **`GET /healthz` as the probe.** It answers without loading a model, so it stays cheap while a model compiles.
 - **Memory.** Every model which is asked for stays loaded for the life of the process, one per model and variant. On top of the models the caches take at most 320 MiB: 256 MiB of the answers of the simulations and 64 MiB of the runs the panels of a page share, see [One simulation per request, once](#one-simulation-per-request-once) and [One run per state of a page](#one-run-per-state-of-a-page); a service of several applications in one process has these caches per application.
 
@@ -896,8 +898,8 @@ The recipe leaves nothing of the semantics of a simulation to the page:
 | `start`, `end`, `points` | the interval of the simulation in the time unit of the model and the intervals of its grid, `points + 1` equidistant times from `start` to `end` |
 | `output`, `times` | what the run outputs: `grid` without `changes` the times of the grid, each once, the curves interpolated onto them (the state after a dose at its time), as a panel has always run; every other run outputs its times exactly as sbmlsim simulates them, the grid with the times of the changes after the start for `grid`, the `times` (ascending, in the time unit of the model) for `times` and the steps of the integrator for `steps` (whose times differ by the point, so a panel of `steps` runs one point: a request of a grid is a 422 and a declaration of a band is refused); a time of a change after the start is two rows, the state before the change and the state after it, and the steps of the integrator an event of the model as two rows as well |
 | `x`, `units` | the `x` and the `units` of the answer of the service, the times of its rows converted as the service converts them, a time of a change twice; `x` is `null` for the steps of the integrator, whose times the integration decides, and `x_factor` the factor from the time unit of the model to the unit of `x`, which a reader multiplies those times by |
-| `steady_state` | the steady state every point starts from (`PanelSimulation.steady_state`, sbmlsim 0.63), `null` for none, else `{absolute_tolerance, relative_tolerance, max_time}`: the model is pre-initialized with the pre-initialization of the point and integrated to the steady state of that condition, which a page sends as the `steady_state` of the request of every point (`{preinit: [], ...steady_state}`), so a knob of the condition equilibrates again and a condition without a steady state is a failed point, `null` in the curves and in `status.failed` |
-| `x_shift` | the `time_shift` of the simulation in the time unit of the model (sbmlsim 0.63), added to the time of the result: the `x` of an exact output carries it, and a page delivers the x of the steps of the integrator as `(t + x_shift) * x_factor`, the sum first and then the conversion, the order of the service; the `start`, the `end`, the `times` and the times of the changes stay in the time of the simulation |
+| `steady_state` | the steady state every point starts from (`PanelSimulation.steady_state`, sbmlsim 0.64), `null` for none, else `{absolute_tolerance, relative_tolerance, max_time}`: the model is pre-initialized with the pre-initialization of the point and integrated to the steady state of that condition, which a page sends as the `steady_state` of the request of every point (`{preinit: [], ...steady_state}`), so a knob of the condition equilibrates again and a condition without a steady state is a failed point, `null` in the curves and in `status.failed` |
+| `x_shift` | the `time_shift` of the simulation in the time unit of the model (sbmlsim 0.64), added to the time of the result: the `x` of an exact output carries it, and a page delivers the x of the steps of the integrator as `(t + x_shift) * x_factor`, the sum first and then the conversion, the order of the service; the `start`, the `end`, the `times` and the times of the changes stay in the time of the simulation |
 | `curves` | per curve the selection of the model and the factor from the unit of the model to the delivered unit, the one its conversion converts from for a converted curve, which carries its `conversion` (`{factor, offset}`, sbmlsim 0.63): its value is the selection times the factor, then times the factor of the conversion plus its offset, the operations of the service |
 | `preinit` | the pre-initialization of the panel, in the units of the model |
 | `changes` | the changes of the simulation as `[time, target, value]`, in the units of the model, which set their target in the state before them at their time, the changes of one time together (the changes of a simulation of an experiment of a live figure), the changes of a number of every state of the knobs; a run of changes has no `dosing` |
@@ -919,7 +921,7 @@ The web app of a model ([Web app](webapp.md)) is this bundle embedded into one H
 
 ## The contracts
 
-`panel/1` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/3` (the static bundle) are the exchange point of this feature. `panelbundle/3` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`), the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), the steady state and the shift of a run (`steady_state`, `x_shift`) and the curves of points of a live figure, which an endpoint of `panelbundle/2` would run without its steady states and its shifts: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
+`panel/1` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/3` (the static bundle) are the exchange point of this feature. One key of `app/1` names two things by where it is read: `information_figure` of the declaration (`app_payload`, the annotation of a project) is the path of the SVG file below the root of the project, and `information_figure` of the answer of `GET /api/models/{model}/app` and of the bundle is the image itself, a `data:image/svg+xml;base64,` URL of that file, or `null`, which a shell shows as an image. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), and `panelbundle/3` (sbmlsim 0.64) adds the steady state and the shift of a run (`steady_state`, `x_shift`), the curves of points of a live figure and one SBML per variant, which an endpoint of `panelbundle/2` would run without its steady states and its shifts: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
 
 What a renderer may rely on:
 
