@@ -931,8 +931,8 @@ class Project(BaseModel):
             (`live_figures_of`).
         populations: the population panels of the model by their id, each
             key the `id` of its population panel, see
-            `sbmlsim.panel.PopulationPanel`: the declaration of every variant
-            (`populations_of`).
+            `sbmlsim.panel.PopulationPanel`: the override of every variant,
+            laid over the annotated ones (`populations_of`).
         app: the app of the model, the pages of its panels and the variants a
             reader switches between, see `sbmlsim.panel.App`; `None` for a
             model without one. The pages are the project's and no part of the
@@ -1612,21 +1612,23 @@ class Project(BaseModel):
     def populations_of(self, variant: str | None = None) -> dict[str, PopulationPanel]:
         """Get the population panels of a variant of the model.
 
-        They are `populations`, the declaration of the project for every
-        variant; the annotation of the SBML of a variant declares no
-        population panel.
+        They are declared in the annotation of the SBML of the variant
+        (`sbmlsim.panel_sbml`), read with its panels, once, and `populations`
+        is the declaration of the project over them.
 
         Args:
             variant: the name of the variant, the first variant without.
 
         Returns:
-            The population panels by their id.
+            The population panels by their id, in the order of the annotation.
 
         Raises:
-            ValueError: see `load_populations`.
+            ValueError: if the project has no model variants, or if the SBML
+                of the variant is no model.
+            KeyError: for an unknown variant.
+            FileNotFoundError: if the SBML of the variant is no file.
         """
-        del variant  # every variant has the population panels of the project
-        return {**self.load_populations()}
+        return {**self._model_panels(variant).populations, **self.load_populations()}
 
     def model_entities(self, variant: str | None = None) -> frozenset[str] | None:
         """Get the ids a pre-initialization of a variant of the model can set.

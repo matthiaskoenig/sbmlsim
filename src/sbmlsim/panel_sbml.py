@@ -125,8 +125,10 @@ import libsbml
 from sbmlsim.panel import (
     CONTRACT,
     MAP_CONTRACT,
+    POPULATION_CONTRACT,
     Choice,
     ColorScaleSpec,
+    DrawHistogram,
     ExperimentFigure,
     Knob,
     LinearConversion,
@@ -138,12 +140,19 @@ from sbmlsim.panel import (
     PanelChange,
     PanelCurve,
     PanelData,
+    PanelPopulation,
+    PanelScalar,
+    PanelScanAxis,
     PanelSimulation,
     PanelSteadyState,
     PanelUncertainty,
+    PopulationPanel,
+    ScalarBoxPlot,
     map_from_payload,
     panel_from_payload,
+    population_from_payload,
 )
+from sbmlsim.population import LogNormal, MultivariateNormal, Normal
 
 logger = logging.getLogger(__name__)
 
@@ -228,6 +237,32 @@ STOP_ELEMENT: Final = "stop"
 ZONE_CURVE_ELEMENT: Final = "zoneCurve"
 #: the element of one live figure, a figure of an experiment
 FIGURE_ELEMENT: Final = "figure"
+#: the element of one population panel
+POPULATION_ELEMENT: Final = "population"
+#: the elements a `panels` element holds, each one part of the model
+PART_ELEMENTS: Final = (PANEL_ELEMENT, MAP_ELEMENT, FIGURE_ELEMENT, POPULATION_ELEMENT)
+#: the element of the draws of a population panel, its `n` and its `seed`
+SAMPLE_ELEMENT: Final = "sample"
+#: the elements of the distributions of a population, in the names of their
+#: classes: a normal, a log-normal and a multivariate normal, the only ones
+#: with a closed-form transform of standard normals
+NORMAL_ELEMENT: Final = "normal"
+LOGNORMAL_ELEMENT: Final = "lognormal"
+MULTIVARIATE_ELEMENT: Final = "multivariateNormal"
+#: the element of the mean and covariance of a multivariate normal
+TABLE_ELEMENT: Final = "table"
+#: the element of a quantity which is known with an error
+MEASURED_ELEMENT: Final = "measured"
+#: the element of the formula of a target of a population
+TARGET_ELEMENT: Final = "target"
+#: the element of the scan of a population panel
+SCAN_ELEMENT: Final = "scan"
+#: the element of a scalar of a population panel
+SCALAR_ELEMENT: Final = "scalar"
+#: the element of a box plot of a scalar
+BOX_PLOT_ELEMENT: Final = "boxPlot"
+#: the element of a histogram of a draw
+HISTOGRAM_ELEMENT: Final = "histogram"
 
 #: the fields of a panel by the attribute which carries them
 _PANEL_ATTRIBUTES: Final = {
@@ -280,6 +315,24 @@ _KNOB_ATTRIBUTES: Final = {
         "default",
     )
 }
+#: the attributes of a knob the reader reads: `optional` is written as `true`
+#: and only when it is, so the annotation of a knob of before is the one it was
+_KNOB_READ: Final = {**_KNOB_ATTRIBUTES, "optional": "optional"}
+#: the fields of the population panel
+_POPULATION_ATTRIBUTES: Final = {name: name for name in ("id", "title", "subtitle")}
+#: the fields of a scalar of a population panel
+_SCALAR_ATTRIBUTES: Final = {name: name for name in ("id", "formula", "unit", "label")}
+#: the fields of a box plot of a population panel
+_BOX_PLOT_ATTRIBUTES: Final = {
+    "scalar": "scalar",
+    "yLabel": "y_label",
+    "yMin": "y_min",
+    "yMax": "y_max",
+}
+#: the fields of a histogram of a population panel
+_HISTOGRAM_ATTRIBUTES: Final = {"draw": "draw", "bins": "bins", "xLabel": "x_label"}
+#: the elements of the draws of a population, the ones a reader supports
+_DISTRIBUTIONS: Final = (NORMAL_ELEMENT, LOGNORMAL_ELEMENT, MULTIVARIATE_ELEMENT)
 #: the fields of one choice of a knob
 _CHOICE_ATTRIBUTES: Final = {"label": "label", "value": "value"}
 #: the fields of a curve
@@ -365,7 +418,7 @@ _SCHEMA: Final[dict[str, tuple[frozenset[str], frozenset[str]]]] = {
     STEADY_STATE_ELEMENT: (frozenset(_STEADY_STATE_ATTRIBUTES), frozenset()),
     CHANGE_ELEMENT: (frozenset(_CHANGE_ATTRIBUTES), frozenset({AT_ELEMENT})),
     AT_ELEMENT: (frozenset({"knob", "value"}), frozenset()),
-    KNOB_ELEMENT: (frozenset(_KNOB_ATTRIBUTES), frozenset({OPTION_ELEMENT})),
+    KNOB_ELEMENT: (frozenset(_KNOB_READ), frozenset({OPTION_ELEMENT})),
     OPTION_ELEMENT: (frozenset(_CHOICE_ATTRIBUTES), frozenset()),
     CURVE_ELEMENT: (frozenset(_CURVE_ATTRIBUTES), frozenset({CONVERSION_ELEMENT})),
     ZONE_CURVE_ELEMENT: (
@@ -406,10 +459,41 @@ _SCHEMA: Final[dict[str, tuple[frozenset[str], frozenset[str]]]] = {
     SCALE_ELEMENT: (frozenset(_SCALE_ATTRIBUTES), frozenset({STOP_ELEMENT})),
     STOP_ELEMENT: (frozenset({"position", "color"}), frozenset()),
     FIGURE_ELEMENT: (frozenset(_FIGURE_ATTRIBUTES), frozenset({KNOB_ELEMENT})),
+    POPULATION_ELEMENT: (
+        frozenset(_POPULATION_ATTRIBUTES),
+        frozenset(
+            {
+                KNOB_ELEMENT,
+                SIMULATION_ELEMENT,
+                SAMPLE_ELEMENT,
+                SCAN_ELEMENT,
+                SCALAR_ELEMENT,
+                BOX_PLOT_ELEMENT,
+                HISTOGRAM_ELEMENT,
+            }
+        ),
+    ),
+    SAMPLE_ELEMENT: (
+        frozenset({"n", "seed"}),
+        frozenset({*_DISTRIBUTIONS, MEASURED_ELEMENT, TARGET_ELEMENT}),
+    ),
+    NORMAL_ELEMENT: (frozenset({"name", "mean", "sd"}), frozenset()),
+    LOGNORMAL_ELEMENT: (frozenset({"name", "s", "scale"}), frozenset()),
+    MULTIVARIATE_ELEMENT: (
+        frozenset({"names", "knob", "edges"}),
+        frozenset({TABLE_ELEMENT}),
+    ),
+    TABLE_ELEMENT: (frozenset({"mean", "covariance"}), frozenset()),
+    MEASURED_ELEMENT: (frozenset({"name", "value", "cv"}), frozenset()),
+    TARGET_ELEMENT: (frozenset({"target", "formula"}), frozenset()),
+    SCAN_ELEMENT: (frozenset({"knob", "values"}), frozenset()),
+    SCALAR_ELEMENT: (frozenset(_SCALAR_ATTRIBUTES), frozenset()),
+    BOX_PLOT_ELEMENT: (frozenset(_BOX_PLOT_ATTRIBUTES), frozenset()),
+    HISTOGRAM_ELEMENT: (frozenset(_HISTOGRAM_ATTRIBUTES), frozenset()),
 }
 
 #: what the annotation declares: a panel, a map panel or a live figure
-type _Declared = Panel | MapPanel | ExperimentFigure
+type _Declared = Panel | MapPanel | ExperimentFigure | PopulationPanel
 
 #: a panel or one of its parts, which the writer reads the fields of
 type _Part = (
@@ -427,6 +511,10 @@ type _Part = (
     | MapMark
     | ColorScaleSpec
     | ExperimentFigure
+    | PopulationPanel
+    | PanelScalar
+    | ScalarBoxPlot
+    | DrawHistogram
 )
 
 
@@ -454,6 +542,8 @@ class ModelPanels:
         maps: the map panels by their id, in the order of the annotation.
         figures: the live figures the model declares by their id, in the order
             of the annotation, see `sbmlsim.panel.ExperimentFigure`.
+        populations: the population panels by their id, in the order of the
+            annotation, see `sbmlsim.panel.PopulationPanel`.
         entities: the ids a pre-initialization of the model can set, the
             target of a knob, of a derived target or of `preinit`: its
             parameters, species, compartments and species references of an
@@ -472,6 +562,7 @@ class ModelPanels:
     ruled: Mapping[str, str] | None = None
     maps: dict[str, MapPanel] = field(default_factory=dict)
     figures: dict[str, ExperimentFigure] = field(default_factory=dict)
+    populations: dict[str, PopulationPanel] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------------------------
@@ -525,23 +616,30 @@ def read_panels(sbml: Path | str) -> ModelPanels:
     panels: dict[str, Panel] = {}
     maps: dict[str, MapPanel] = {}
     figures: dict[str, ExperimentFigure] = {}
+    populations: dict[str, PopulationPanel] = {}
     problems: list[PanelProblem] = []
     problems.extend(_old_annotation_problems(model))
     for element in _part_elements(model):
         part_id: str = element.getAttrValue("id")
         try:
-            if element.getName() not in (PANEL_ELEMENT, MAP_ELEMENT, FIGURE_ELEMENT):
+            if element.getName() not in PART_ELEMENTS:
                 raise ValueError(
                     f"The annotation {PANEL_NS} declares the element "
                     f"'{element.getName()}', which is no '{PANEL_ELEMENT}', "
-                    f"'{MAP_ELEMENT}' or '{FIGURE_ELEMENT}'."
+                    f"'{MAP_ELEMENT}', '{FIGURE_ELEMENT}' or "
+                    f"'{POPULATION_ELEMENT}'."
                 )
             _check_element(element, f"the {element.getName()} '{part_id}'")
             part = _read_part(element)
         except (TypeError, ValueError) as error:
             problems.append(PanelProblem(part_id, str(error)))
             continue
-        if part.id in panels or part.id in maps or part.id in figures:
+        if (
+            part.id in panels
+            or part.id in maps
+            or part.id in figures
+            or part.id in populations
+        ):
             problems.append(
                 PanelProblem(
                     part.id,
@@ -554,6 +652,8 @@ def read_panels(sbml: Path | str) -> ModelPanels:
             maps[part.id] = part
         elif isinstance(part, ExperimentFigure):
             figures[part.id] = part
+        elif isinstance(part, PopulationPanel):
+            populations[part.id] = part
         else:
             panels[part.id] = part
     entities = _entities_of(model)
@@ -564,6 +664,7 @@ def read_panels(sbml: Path | str) -> ModelPanels:
         ruled=None if entities is None else rule_variables(model),
         maps=maps,
         figures=figures,
+        populations=populations,
     )
 
 
@@ -584,6 +685,19 @@ def _check_element(element: libsbml.XMLNode, where: str) -> None:
     """
     name = element.getName()
     attributes, children = _SCHEMA[name]
+    if name == SAMPLE_ELEMENT:
+        for k in range(element.getNumChildren()):
+            child = element.getChild(k)
+            if (
+                child.isElement()
+                and child.getURI() in ("", PANEL_NS)
+                and child.getName() not in children
+            ):
+                raise ValueError(
+                    f"The distribution '{child.getName()}' of {where} has no "
+                    "closed-form transform of standard normals; the supported "
+                    f"distributions are {', '.join(_DISTRIBUTIONS)}."
+                )
     for k in range(element.getAttributesLength()):
         attribute: str = element.getAttrName(k)
         uri: str = element.getAttrURI(k)
@@ -644,8 +758,10 @@ def _old_annotation_problems(model: libsbml.Model) -> list[PanelProblem]:
     return problems
 
 
-def _read_part(element: libsbml.XMLNode) -> Panel | MapPanel | ExperimentFigure:
-    """Read a `panel`, a `map` or a `figure` element of the annotation.
+def _read_part(
+    element: libsbml.XMLNode,
+) -> Panel | MapPanel | ExperimentFigure | PopulationPanel:
+    """Read a `panel`, `map`, `figure` or `population` element of the annotation.
 
     Raises:
         TypeError, ValueError: for an element which declares no valid part;
@@ -654,6 +770,8 @@ def _read_part(element: libsbml.XMLNode) -> Panel | MapPanel | ExperimentFigure:
     name = element.getName()
     if name == MAP_ELEMENT:
         return map_from_payload(_map_payload(element))
+    if name == POPULATION_ELEMENT:
+        return population_from_payload(_population_payload(element))
     if name == FIGURE_ELEMENT:
         payload = _fields_of(element, _FIGURE_ATTRIBUTES)
         payload["knobs"] = [
@@ -997,7 +1115,7 @@ def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
 
 def _knob_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     """Get the payload of a `knob` element, its `option` children its choices."""
-    payload = _fields_of(element, _KNOB_ATTRIBUTES)
+    payload = _fields_of(element, _KNOB_READ)
     choices = [
         _fields_of(option, _CHOICE_ATTRIBUTES)
         for option in _children(element, OPTION_ELEMENT)
@@ -1130,6 +1248,125 @@ def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
         "curves_of_zone": [
             _curve_payload(curve) for curve in _children(element, ZONE_CURVE_ELEMENT)
         ],
+    }
+
+
+def _numbers_of(element: libsbml.XMLNode, attribute: str) -> list[str]:
+    """Get the numbers of an attribute of numbers separated by spaces."""
+    return element.getAttrValue(attribute).split()
+
+
+def _parameter_of(text: str) -> float | str:
+    """Get a parameter of a distribution, a number or else the formula."""
+    try:
+        return float(text)
+    except ValueError:
+        return text
+
+
+def _draw_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+    """Get the payload of a `normal`, `lognormal` or `multivariateNormal` element."""
+    name = element.getName()
+    if name == NORMAL_ELEMENT:
+        return {
+            "kind": "normal",
+            "name": element.getAttrValue("name"),
+            "mean": _parameter_of(element.getAttrValue("mean")),
+            "sd": _parameter_of(element.getAttrValue("sd")),
+        }
+    if name == LOGNORMAL_ELEMENT:
+        return {
+            "kind": "lognormal",
+            "name": element.getAttrValue("name"),
+            "s": _parameter_of(element.getAttrValue("s")),
+            "scale": _parameter_of(element.getAttrValue("scale")),
+        }
+    names = element.getAttrValue("names").split()
+    tables = []
+    for table in _children(element, TABLE_ELEMENT):
+        mean = _numbers_of(table, "mean")
+        numbers = _numbers_of(table, "covariance")
+        n = len(mean)
+        if len(numbers) != n * n:
+            raise ValueError(
+                f"The covariance of a table of {names} has {len(numbers)} numbers "
+                f"and not {n} * {n}."
+            )
+        tables.append(
+            {
+                "mean": mean,
+                "covariance": [numbers[i * n : (i + 1) * n] for i in range(n)],
+            }
+        )
+    payload: dict[str, Any] = {"kind": "multivariate_normal", "names": names}
+    if element.hasAttr("knob"):
+        payload["by"] = {
+            "knob": element.getAttrValue("knob"),
+            "edges": _numbers_of(element, "edges"),
+            "tables": tables,
+        }
+    elif len(tables) == 1:
+        payload["table"] = tables[0]
+    else:
+        raise ValueError(
+            f"The multivariate normal of {names} has no 'knob' and {len(tables)} "
+            "tables; it needs one table or a knob."
+        )
+    return payload
+
+
+def _population_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+    """Get the `populationpanel/1` payload of a `population` element."""
+    samples = list(_children(element, SAMPLE_ELEMENT))
+    population: dict[str, Any] = {}
+    if samples:
+        sample = samples[0]
+        population = {
+            **_fields_of(sample, {"n": "n", "seed": "seed"}),
+            "draws": [
+                _draw_payload(child)
+                for k in range(sample.getNumChildren())
+                if (child := sample.getChild(k)).getName() in _DISTRIBUTIONS
+            ],
+            "measured": [
+                _fields_of(m, {"name": "name", "value": "value", "cv": "cv"})
+                for m in _children(sample, MEASURED_ELEMENT)
+            ],
+            "targets": {
+                t.getAttrValue("target"): t.getAttrValue("formula")
+                for t in _children(sample, TARGET_ELEMENT)
+            },
+        }
+    scans = list(_children(element, SCAN_ELEMENT))
+    scan = (
+        {
+            "knob": scans[0].getAttrValue("knob"),
+            "values": _numbers_of(scans[0], "values"),
+        }
+        if scans
+        else {}
+    )
+    plots = []
+    for k in range(element.getNumChildren()):
+        child = element.getChild(k)
+        if child.getName() == BOX_PLOT_ELEMENT:
+            plots.append({"kind": "box", **_fields_of(child, _BOX_PLOT_ATTRIBUTES)})
+        elif child.getName() == HISTOGRAM_ELEMENT:
+            plots.append(
+                {"kind": "histogram", **_fields_of(child, _HISTOGRAM_ATTRIBUTES)}
+            )
+    return {
+        "contract": POPULATION_CONTRACT,
+        "panel": _fields_of(element, _POPULATION_ATTRIBUTES),
+        "axes": [_knob_payload(knob) for knob in _children(element, KNOB_ELEMENT)],
+        "simulation": _simulation_payload(element),
+        "population": population,
+        "scan": scan,
+        "scalars": [
+            _fields_of(scalar, _SCALAR_ATTRIBUTES)
+            for scalar in _children(element, SCALAR_ELEMENT)
+        ],
+        "plots": plots,
     }
 
 
@@ -1301,10 +1538,95 @@ def _part_xml(part: _Declared) -> str:
     """Get the XML of the element of a panel, a map panel or a live figure."""
     if isinstance(part, MapPanel):
         return _map_xml(part)
+    if isinstance(part, PopulationPanel):
+        return _population_xml(part)
     if isinstance(part, ExperimentFigure):
         knobs = "".join(_knob_xml(knob) for knob in part.knobs)
         return _element_xml(FIGURE_ELEMENT, part, _FIGURE_ATTRIBUTES, knobs)
     return _panel_xml(part)
+
+
+def _parameter_xml(value: float | str) -> str:
+    """Get a parameter of a distribution, the repr of a number or the formula."""
+    return quoteattr(value if isinstance(value, str) else repr(value))
+
+
+def _numbers_xml(values: Sequence[float]) -> str:
+    """Get numbers separated by spaces, every one the repr of its double."""
+    return quoteattr(" ".join(repr(float(v)) for v in values))
+
+
+def _draw_xml(draw: Normal | LogNormal | MultivariateNormal) -> str:
+    """Get the XML of a distribution of a population."""
+    name = quoteattr
+    if isinstance(draw, Normal):
+        return (
+            f"<{NORMAL_ELEMENT} name={name(draw.name)} "
+            f"mean={_parameter_xml(draw.mean)} sd={_parameter_xml(draw.sd)}/>"
+        )
+    if isinstance(draw, LogNormal):
+        return (
+            f"<{LOGNORMAL_ELEMENT} name={name(draw.name)} "
+            f"s={_parameter_xml(draw.s)} scale={_parameter_xml(draw.scale)}/>"
+        )
+    tables = draw.by.tables if draw.by is not None else (draw.table,)
+    children = "".join(
+        f"<{TABLE_ELEMENT} mean={_numbers_xml(table.mean)} "
+        f"covariance={_numbers_xml([x for row in table.covariance for x in row])}/>"
+        for table in tables
+        if table is not None
+    )
+    by = (
+        ""
+        if draw.by is None
+        else f" knob={name(draw.by.knob)} edges={_numbers_xml(draw.by.edges)}"
+    )
+    return (
+        f"<{MULTIVARIATE_ELEMENT} names={name(' '.join(draw.names))}{by}>"
+        f"{children}</{MULTIVARIATE_ELEMENT}>"
+    )
+
+
+def _population_xml(panel: PopulationPanel) -> str:
+    """Get the XML of the `population` element of a population panel and its parts."""
+    population: PanelPopulation = panel.population
+    sample = "".join(
+        (
+            *(_draw_xml(draw) for draw in population.draws),
+            *(
+                f"<{MEASURED_ELEMENT} name={quoteattr(m.name)} "
+                f"value={quoteattr(m.value)} cv={quoteattr(repr(m.cv))}/>"
+                for m in population.measured
+            ),
+            *(
+                f"<{TARGET_ELEMENT} target={quoteattr(target)} "
+                f"formula={quoteattr(formula)}/>"
+                for target, formula in population.targets.items()
+            ),
+        )
+    )
+    scan: PanelScanAxis = panel.scan
+    children = "".join(
+        (
+            _simulation_xml(panel.simulation),
+            *(_knob_xml(knob) for knob in panel.knobs),
+            f'<{SAMPLE_ELEMENT} n="{population.n}" seed="{population.seed}">'
+            f"{sample}</{SAMPLE_ELEMENT}>",
+            f"<{SCAN_ELEMENT} knob={quoteattr(scan.knob)} "
+            f"values={_numbers_xml(scan.values)}/>",
+            *(
+                _element_xml(SCALAR_ELEMENT, scalar, _SCALAR_ATTRIBUTES)
+                for scalar in panel.scalars
+            ),
+            *(
+                _element_xml(BOX_PLOT_ELEMENT, plot, _BOX_PLOT_ATTRIBUTES)
+                if isinstance(plot, ScalarBoxPlot)
+                else _element_xml(HISTOGRAM_ELEMENT, plot, _HISTOGRAM_ATTRIBUTES)
+                for plot in panel.plots
+            ),
+        )
+    )
+    return _element_xml(POPULATION_ELEMENT, panel, _POPULATION_ATTRIBUTES, children)
 
 
 def _points_xml(ring: Sequence[tuple[float, float]]) -> str:
@@ -1513,7 +1835,13 @@ def _knob_xml(knob: Knob) -> str:
         _element_xml(OPTION_ELEMENT, choice, _CHOICE_ATTRIBUTES)
         for choice in knob.choices
     )
-    return _element_xml(KNOB_ELEMENT, knob, _KNOB_ATTRIBUTES, options)
+    return _element_xml(
+        KNOB_ELEMENT,
+        knob,
+        _KNOB_ATTRIBUTES,
+        options,
+        extra={"optional": "true"} if knob.optional else None,
+    )
 
 
 def _element_xml(

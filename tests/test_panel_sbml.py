@@ -1050,3 +1050,84 @@ def test_an_annotation_of_panel_1_is_refused_and_says_to_run_the_factory(
     text = out.read_text(encoding="utf-8")
     assert OLD_PANEL_NS[0] not in text
     assert panels_from_sbml(out) == ({DOCUMENTED.id: DOCUMENTED}, ())
+
+
+def _lobule_with(tmp_path: Path, *parts: Any) -> Path:
+    from examples.panels.lobule_model import MODEL_PATH
+
+    out = tmp_path / "population.xml"
+    write_panels(MODEL_PATH, out, list(parts))
+    return out
+
+
+def test_a_population_panel_reads_back_as_itself(tmp_path: Path) -> None:
+    from examples.panels.population import RISK
+    from tests.test_panel_population import icg_panel
+
+    icg = icg_panel()
+    out = _lobule_with(tmp_path, RISK, icg.model_copy(update={"id": "icg"}))
+    read = read_panels(out)
+    assert read.problems == ()
+    assert read.populations["risk"] == RISK
+    assert read.populations["icg"] == icg.model_copy(update={"id": "icg"})
+    text = out.read_text(encoding="utf-8")
+    # every double is exact: the 17 digits of the ICG draw and the tables
+    assert "0.5677538925680843" in text
+    assert 'optional="true"' in text
+    assert 'optional="True"' not in text
+    # a knob which is not optional writes no attribute
+    assert text.count("optional=") == 1 + 2
+    # the project reads them from the SBML of the variant
+    project = Project(name="lobule", root=tmp_path, variants={"p": out})
+    assert project.populations_of() == read.populations
+    assert project.populations_of("p") == read.populations
+
+
+def test_an_unknown_distribution_is_a_problem(tmp_path: Path) -> None:
+    from examples.panels.population import RISK
+
+    out = _lobule_with(tmp_path, RISK)
+    text = out.read_text(encoding="utf-8")
+    broken = text.replace("<lognormal ", '<uniform low="0" high="1"/><lognormal ', 1)
+    assert broken != text
+    out.write_text(broken, encoding="utf-8")
+    read = read_panels(out)
+    assert read.populations == {}
+    (problem,) = read.problems
+    assert problem.panel_id == "risk"
+    assert "closed-form" in problem.reason
+    assert "normal, lognormal, multivariateNormal" in problem.reason
+
+
+def test_one_namespace_of_ids(tmp_path: Path, panel: Panel) -> None:
+    from examples.panels.population import RISK
+
+    out = _lobule_with(tmp_path, RISK)
+    text = out.read_text(encoding="utf-8")
+    same = panel.model_copy(update={"id": "risk"})
+    other = tmp_path / "other.xml"
+    write_panels(out, other, [same])
+    # a panel of the id of a population declared after it
+    xml = other.read_text(encoding="utf-8")
+    start = xml.index("<panel ")
+    end = xml.index("</panel>") + len("</panel>")
+    merged = text.replace("</panels>", xml[start:end] + "</panels>")
+    out.write_text(merged, encoding="utf-8")
+    read = read_panels(out)
+    assert list(read.populations) == ["risk"]
+    assert read.panels == {}
+    (problem,) = read.problems
+    assert "twice" in problem.reason
+
+
+def test_populations_of_lays_the_override_over_the_annotation(tmp_path: Path) -> None:
+    from examples.panels.population import RISK
+
+    out = _lobule_with(tmp_path, RISK)
+    changed = RISK.model_copy(update={"title": "Other"})
+    project = Project(
+        name="lobule", root=tmp_path, variants={"p": out}, populations={"risk": changed}
+    )
+    assert project.populations_of() == {"risk": changed}
+    with pytest.raises(KeyError):
+        project.populations_of("unknown")

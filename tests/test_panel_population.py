@@ -488,8 +488,9 @@ NHANES_TABLES = tuple(
 CIRRHOSIS_ABC = (("A", 0.3), ("B", 0.6), ("C", 0.9))
 
 
-def test_the_declaration_of_the_icg_package_is_accepted() -> None:
-    panel = PopulationPanel(
+def icg_panel() -> PopulationPanel:
+    """The declaration of the ICG package of the plan."""
+    return PopulationPanel(
         id="risk",
         title="Risk of liver failure after hepatectomy",
         knobs=(
@@ -602,6 +603,10 @@ def test_the_declaration_of_the_icg_package_is_accepted() -> None:
             DrawHistogram(draw="LIVBFKG"),
         ),
     )
+
+
+def test_the_declaration_of_the_icg_package_is_accepted() -> None:
+    panel = icg_panel()
     assert panel.selections() == ("Cve_icg",)
     assert panel.compiled().optional == ("liver_volume", "liver_bloodflow")
     assert (
