@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 import xarray as xr
 
-from sbmlsim.data import ROW, Data, DataSet, to_quantity
+from sbmlsim.data import ROW, Data, DataSet, matching_rows, to_quantity
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.model import AbstractModel
 from sbmlsim.resources import REPRESSILATOR_SBML
@@ -24,10 +24,19 @@ class ArrayExperiment(SimulationExperiment):
         df = pd.DataFrame(
             {"group": ["a", "b", "b"], "time": [0.0, 5.0, 10.0], "X": [1.0, 4.0, 2.0]}
         )
+        gaps = pd.DataFrame(
+            {
+                "individual": pd.array(["S1", None, "S2", None], dtype="str"),
+                "dose": [1.0, np.nan, 2.0, 1.0],
+                "arm": pd.array([1, pd.NA, 2, pd.NA], dtype="Int64"),
+                "X": [1.0, 2.0, 3.0, 4.0],
+            }
+        )
         return {
             "ds": DataSet.from_df(
                 df, udict={"time": "second", "X": "dimensionless"}, ureg=self.ureg
-            )
+            ),
+            "gaps": DataSet.from_df(gaps, udict={"X": "dimensionless"}, ureg=self.ureg),
         }
 
     def models(self) -> dict:
@@ -135,6 +144,68 @@ def test_dataset_data_is_over_rows(experiment: SimulationExperiment) -> None:
         Data("X", dataset="ds", sel={"nope": 1}).get_data(experiment)
     with pytest.raises(ValueError, match="no row"):
         Data("X", dataset="ds", sel={"group": "c"}).get_data(experiment)
+
+
+@pytest.mark.parametrize(
+    ("column", "rows"),
+    [("individual", [1, 3]), ("dose", [1]), ("arm", [1, 3])],
+)
+def test_a_selection_of_none_is_the_rows_whose_value_is_missing(
+    experiment: SimulationExperiment, column: str, rows: list[int]
+) -> None:
+    """A string, a float and a nullable integer column, the dtypes of pandas 3."""
+    missing = Data("X", dataset="gaps", sel={column: None}).get_data(experiment)
+    assert missing[ROW].values.tolist() == rows
+    value = {"individual": "S2", "dose": 2.0, "arm": 2}[column]
+    both = Data("X", dataset="gaps", sel={column: [value, None]}).get_data(experiment)
+    assert both[ROW].values.tolist() == sorted([*rows, 2])
+
+
+def test_the_text_nan_selects_no_missing_value(
+    experiment: SimulationExperiment,
+) -> None:
+    """A missing value is selected by `None` only, its text is no value."""
+    with pytest.raises(ValueError, match="no row"):
+        Data("X", dataset="gaps", sel={"individual": "nan"}).get_data(experiment)
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        pd.Series(["S1", None, "S2"], dtype="str"),
+        pd.Series(["S1", np.nan, "S2"], dtype="object"),
+        pd.Series(["S1", pd.NA, "S2"], dtype="object"),
+        pd.Series(["S1", None, "S2"], dtype="string"),
+    ],
+    ids=["str", "object-nan", "object-na", "string"],
+)
+def test_the_rows_of_values_are_found_in_every_dtype_of_a_text(
+    column: pd.Series,
+) -> None:
+    assert matching_rows(column, [None]).tolist() == [False, True, False]
+    assert matching_rows(column, ["S2"]).tolist() == [False, False, True]
+    assert matching_rows(column, ["S2"], text=True).tolist() == [False, False, True]
+    assert matching_rows(column, ["nan"], text=True).tolist() == [False] * 3
+    assert matching_rows(column, ["<NA>"], text=True).tolist() == [False] * 3
+    assert matching_rows(column, ["None"], text=True).tolist() == [False] * 3
+
+
+@pytest.mark.parametrize(
+    ("column", "text"),
+    [
+        (pd.Series([1.0, np.nan, 2.0]), "2.0"),
+        (pd.Series([1, pd.NA, 2], dtype="Int64"), "2"),
+        (pd.Series([1.0, None, 2.0], dtype="Float64"), "2.0"),
+    ],
+    ids=["float", "Int64", "Float64"],
+)
+def test_the_rows_of_values_are_found_in_every_dtype_of_a_number(
+    column: pd.Series, text: str
+) -> None:
+    assert matching_rows(column, [None]).tolist() == [False, True, False]
+    assert matching_rows(column, [2]).tolist() == [False, False, True]
+    assert matching_rows(column, [text], text=True).tolist() == [False, False, True]
+    assert matching_rows(column, ["nan"], text=True).tolist() == [False] * 3
 
 
 def test_a_reduction_of_a_dataset_runs_over_its_rows(

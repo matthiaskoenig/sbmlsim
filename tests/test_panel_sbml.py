@@ -394,6 +394,56 @@ def test_the_state_of_a_series_round_trips_through_the_annotation(
     assert panels_from_sbml(tmp_path / "m.xml") == ({measured.id: measured}, ())
 
 
+def test_a_selection_of_a_missing_value_round_trips_through_the_annotation(
+    tmp_path: Path,
+) -> None:
+    """A missing value is the attribute `missing`, no text of a `value`."""
+    gaps = Panel(
+        id="renal",
+        title="Renal impairment",
+        curves=(PanelCurve(id="[PX]", label="protein X"),),
+        data=(
+            PanelData(
+                id="study2000",
+                label="Study 2000",
+                curve="[PX]",
+                dataset="Study2000_Fig1",
+                x="time",
+                y="mean",
+                sel={"label": "po", "individual": None, "arm": ""},
+            ),
+        ),
+        simulation=PanelSimulation(end=10.0),
+    )
+    annotation = panels_to_annotation([gaps])
+    assert '<select column="individual" missing="true"/>' in annotation
+    assert '<select column="arm" value=""/>' in annotation
+    write_panels(SBML_IN, tmp_path / "m.xml", [gaps])
+    assert panels_from_sbml(tmp_path / "m.xml") == ({gaps.id: gaps}, ())
+
+
+@pytest.mark.parametrize(
+    "select",
+    [
+        '<select column="individual" missing="true" value="S1"/>',
+        '<select column="individual" missing="yes"/>',
+    ],
+)
+def test_a_select_of_a_missing_value_and_a_value_is_a_problem(
+    tmp_path: Path, select: str
+) -> None:
+    """A row is selected by a value or by its missing value, never both."""
+    out = tmp_path / "m.xml"
+    write_panels(SBML_IN, out, [DOCUMENTED])
+    written = out.read_text(encoding="utf-8")
+    broken = written.replace('<select column="label" value="hctz25"/>', select)
+    panels, problems = panels_from_sbml(broken)
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == [DOCUMENTED.id]
+    assert "missing" in problems[0].reason
+    assert "individual" in problems[0].reason
+
+
 def test_a_series_without_a_state_reads_back_as_none(
     tmp_path: Path, panel: Panel
 ) -> None:

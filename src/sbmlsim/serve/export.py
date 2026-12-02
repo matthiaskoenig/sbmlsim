@@ -138,13 +138,13 @@ from sbmlsim.serve.runner import (
     PanelRunner,
     X,
     curve_factor,
-    curve_unit,
     delivered_times,
     knob_conversion,
     knob_factor,
     knob_unit,
     output_rows,
     output_times,
+    panel_curve_units,
     time_factor,
     time_unit,
 )
@@ -552,6 +552,7 @@ def _run(
     runner.units(entry, panel, query)
     units: dict[str, str | None] = {X: x_unit}
     curves: dict[str, Any] = {}
+    delivered, _ = panel_curve_units(model, panel)
     for curve in panel.curves:
         try:
             factor = curve_factor(model, curve)
@@ -563,7 +564,7 @@ def _run(
                 "factor": curve.conversion.factor,
                 "offset": curve.conversion.offset,
             }
-        units[curve.id] = curve_unit(model, curve).text or None
+        units[curve.id] = delivered[curve.id].text or None
     knob_of = {knob.id: knob for knob in panel.knobs}
     doses = {dosing.dose for dosing in panel.simulation.dosing}
     knobs: dict[str, Any] = {}

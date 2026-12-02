@@ -21,8 +21,10 @@ from sbmlsim.panel import (
     AppVariant,
     Choice,
     Knob,
+    LinearConversion,
     Panel,
     PanelCurve,
+    PanelSimulation,
     Scenario,
 )
 from sbmlsim.project import Project
@@ -35,6 +37,8 @@ from sbmlsim.serve.runner import (
     PanelRunner,
     UnknownModel,
     UnknownPanel,
+    curve_unit,
+    panel_curve_units,
     shown_unit,
 )
 from sbmlsim.units import ureg
@@ -363,6 +367,133 @@ def test_a_curve_without_a_unit_carries_the_one_of_the_model(
     assert result.curves["[Cve_hctz]"][0][-1] * 1000.0 == pytest.approx(
         declared.curves["[Cve_hctz]"][0][-1]
     )
+
+
+@pytest.mark.parametrize(
+    ("selection", "declared", "shown"),
+    [
+        # `mM` is a unit id of the model, `mmol/l`, and a unit of pint alike
+        ("[Cve_hctz]", "mM", "mM"),
+        ("[Cve_hctz]", "mmol/l", "mmol/l"),
+        ("[Cve_hctz]", "mmol/litre", "mmol/l"),
+        ("[Cve_hctz]", "uM", "μM"),
+        ("[Cve_hctz]", "µmol/l", "μmol/l"),
+        # the order of the declaration, which pint sorts otherwise
+        ("COBW", "ml/s/kg", "ml/s/kg"),
+        ("COBW", "ml/(kg*s)", "ml/kg/s"),
+        # a unit id of the model alone is its expression
+        ("[Cve_hctz]", "mmole_per_l", "mmol/l"),
+    ],
+)
+def test_a_declared_unit_is_named_as_it_is_declared_in_the_short_form(
+    runner: PanelRunner,
+    registry: ModelRegistry,
+    selection: str,
+    declared: str,
+    shown: str,
+) -> None:
+    """The text of a declared unit is its own, whether or not values convert.
+
+    The machine perfusion app declared `mM` and saw the `mmol/l` of the model,
+    and `μmol/min/g` came back as `μmol/g/min`.
+    """
+    model = runner.model(registry.entry("hctz"))
+    curve = PanelCurve(id=selection, label=selection, unit=declared)
+    delivered = curve_unit(model, curve)
+    assert delivered.text == shown
+    assert delivered.unit == model.Q(1.0, declared).units
+
+
+def test_a_declared_unit_of_converted_values_is_named_in_the_short_form(
+    runner: PanelRunner, registry: ModelRegistry
+) -> None:
+    """A curve of a conversion names its unit alike, `uM` is `μM`."""
+    model = runner.model(registry.entry("hctz"))
+    curve = PanelCurve(
+        id="[Cve_hctz]",
+        label="hctz",
+        unit="uM",
+        conversion=LinearConversion(factor=1000.0, unit="mM"),
+    )
+    assert curve_unit(model, curve).text == "μM"
+
+
+def with_units(panel: Panel, *units: str | None) -> Panel:
+    """The panel with its two plasma curves of one unit declared in `units`."""
+    curves = tuple(
+        curve.model_copy(update={"unit": unit})
+        for curve, unit in zip(panel.curves, units, strict=True)
+    )
+    return panel.model_copy(update={"curves": curves, "data": ()})
+
+
+def test_an_undeclared_curve_of_a_declared_unit_shares_its_text(
+    runner: PanelRunner, registry: ModelRegistry, panel: Panel
+) -> None:
+    """One unit is one text in a panel, which a renderer groups the units by.
+
+    The model gives both plasma curves in `mmol/l`, the first declares `mM`;
+    the curve which declares none is named `mM` as well, and so is a series
+    under it, so the axis of the panel keeps one unit.
+    """
+    mixed = with_units(panel, "mM", None)
+    result = runner.run("hctz", mixed, {"egfr": 1.0, "dose": 25.0}, {})
+    assert [result.units[curve.id] for curve in mixed.curves] == ["mM", "mM"]
+    under = mixed.model_copy(
+        update={"data": (URINE.model_copy(update={"curve": mixed.curves[1].id}),)}
+    )
+    series = runner.units(registry.entry("hctz"), under).series[URINE.id]
+    assert series is not None
+    assert series.text == "mM"
+    # without a declaration both keep the text the model gives them
+    plain = runner.run("hctz", with_units(panel, None, None), {"egfr": 1.0}, {})
+    assert {plain.units[curve.id] for curve in panel.curves} == {"mmol/l"}
+
+
+@pytest.mark.parametrize(
+    ("units", "shown"),
+    [
+        (("mM", "mmol/l"), "mM"),
+        (("mmol/l", "mM"), "mmol/l"),
+        (("uM", "umol/l"), "μM"),
+        # a unit of another factor is a unit of its own
+        (("mM", "uM"), None),
+    ],
+)
+def test_two_declarations_of_one_unit_share_the_text_of_the_first(
+    runner: PanelRunner,
+    panel: Panel,
+    units: tuple[str, str],
+    shown: str | None,
+) -> None:
+    declared = with_units(panel, *units)
+    result = runner.run("hctz", declared, {"egfr": 1.0, "dose": 25.0}, {})
+    texts = [result.units[curve.id] for curve in declared.curves]
+    assert texts == ([shown, shown] if shown else ["mM", "μM"])
+
+
+def test_two_orders_of_one_unit_share_the_text_of_the_first(
+    runner: PanelRunner, registry: ModelRegistry
+) -> None:
+    """A curve declares `ml/s/kg`, the series under it `ml/kg/s`."""
+    model = runner.model(registry.entry("hctz"))
+    # the declarations are no literal of `unit=`, which the units corpus of
+    # `scripts/scan_fixtures.py` would collect
+    first, second = "ml/s/kg", "ml/kg/s"
+    ordered = Panel(
+        id="cardiac",
+        title="cardiac output",
+        curves=(PanelCurve(id="COBW", label="cardiac output", unit=first),),
+        data=(
+            URINE.model_copy(
+                update={"id": "co", "curve": "COBW", "unit": second, "at": None}
+            ),
+        ),
+        simulation=PanelSimulation(end=10.0),
+    )
+    curves, series = panel_curve_units(model, ordered)
+    assert curves["COBW"].text == "ml/s/kg"
+    assert series["co"] == DeliveredUnit(text="ml/s/kg", unit=ureg.Unit("ml/kg/s"))
 
 
 def test_a_knob_value_overrides_the_preinit_of_the_panel(

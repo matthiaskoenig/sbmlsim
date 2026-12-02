@@ -435,6 +435,29 @@ def test_the_state_a_series_was_measured_at_round_trips_through_the_payload() ->
     assert panel_from_payload(payload) == panel
 
 
+def test_a_selection_of_a_missing_value_round_trips_through_the_payload() -> None:
+    """`None` selects the rows without a value, JSON `null`, e.g. a mean."""
+    series = PanelData(
+        id="study2000",
+        label="Study 2000",
+        curve="[S1]",
+        dataset="Study2000_Fig1",
+        x="t",
+        y="mean",
+        sel={"label": "po", "individual": None},
+    )
+    panel = Panel(
+        id="p",
+        title="p",
+        curves=(PanelCurve(id="[S1]", label="S1"),),
+        data=(series,),
+        simulation=PanelSimulation(end=1.0),
+    )
+    payload = json.loads(json.dumps(panel_payload(panel)))
+    assert payload["data"][0]["sel"] == {"label": "po", "individual": None}
+    assert panel_from_payload(payload) == panel
+
+
 def test_a_series_without_a_state_is_drawn_at_every_state() -> None:
     """Data of a condition the panel does not vary states no condition."""
     series = PanelData(
@@ -747,9 +770,9 @@ def test_more_curves_than_the_limit_are_refused() -> None:
         Panel(id="p", title="p", curves=curves, simulation=PanelSimulation(end=1.0))
 
 
-def test_a_panel_of_eight_knobs_is_accepted_and_of_more_is_refused() -> None:
+def test_a_panel_of_sixteen_knobs_is_accepted_and_of_more_is_refused() -> None:
     """A knob which is not gridded is one value, the grid bounds the work."""
-    assert MAX_KNOBS == 8
+    assert MAX_KNOBS == 16
 
     def knobs(n: int) -> tuple[Knob, ...]:
         return tuple(
@@ -766,7 +789,7 @@ def test_a_panel_of_eight_knobs_is_accepted_and_of_more_is_refused() -> None:
         )
 
     assert len(build(MAX_KNOBS).knobs) == MAX_KNOBS
-    with pytest.raises(ValidationError, match="at most 8"):
+    with pytest.raises(ValidationError, match="at most 16"):
         build(MAX_KNOBS + 1)
 
 
@@ -1110,7 +1133,12 @@ def test_an_app_is_picklable(app: App) -> None:
 
 
 def test_the_module_imports_pydantic_and_the_standard_library_only() -> None:
-    """`sbmlsim.project` imports it, so it imports no simulator and no libsbml."""
+    """`sbmlsim.project` imports it, so it imports no simulator and no libsbml.
+
+    The one module of sbmlsim it imports is `sbmlsim.engine`, which imports the
+    standard library only, inside the check of the name of a colour map, which
+    reads the maps of the renderer from the bindings (`ColorScaleSpec`).
+    """
     path = Path(__file__).parents[1] / "src" / "sbmlsim" / "panel.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     imported = set()
@@ -1119,7 +1147,20 @@ def test_the_module_imports_pydantic_and_the_standard_library_only() -> None:
             imported |= {alias.name.split(".")[0] for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
             imported.add((node.module or "").split(".")[0])
-    assert imported <= {*sys.stdlib_module_names, "__future__", "pydantic"}
+    module_level = {
+        node.module
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module
+    }
+    assert imported <= {*sys.stdlib_module_names, "__future__", "pydantic", "sbmlsim"}
+    sbmlsim_modules = {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and (node.module or "").startswith("sbmlsim")
+    }
+    assert sbmlsim_modules == {"sbmlsim.engine"}
+    assert "sbmlsim.engine" not in module_level
 
 
 def test_a_project_declares_the_panels_of_a_model_without_an_annotation(
@@ -1545,6 +1586,51 @@ def test_a_colour_scale_draws_polygons_through_the_plot_api() -> None:
         ColorScaleSpec(name="magma", stops=((0.0, "#000000"), (1.0, "#ffffff")))
     with pytest.raises(ValidationError, match="low <= high"):
         ColorScaleSpec(low=2.0, high=1.0)
+
+
+def test_a_colour_scale_takes_the_colour_maps_of_the_renderer() -> None:
+    """Every map the renderer of sbmlsim-core draws is a name of a scale."""
+    from sbmlsim.engine import import_core
+    from sbmlsim.panel import ColorScaleSpec
+
+    names = import_core().COLOR_SCALES
+    assert "blues" in names
+    for name in names:
+        assert ColorScaleSpec(name=name).name == name
+
+
+@pytest.mark.parametrize("name", ["Blues", "VIRIDIS", "jet", "no map"])
+def test_a_colour_scale_of_a_map_the_renderer_has_not_is_refused(name: str) -> None:
+    """A map the renderer does not draw would leave the map of a page blank."""
+    from sbmlsim.panel import ColorScaleSpec
+
+    with pytest.raises(ValidationError) as error:
+        ColorScaleSpec(name=name)
+    message = str(error.value)
+    assert f"'{name}'" in message
+    assert "'viridis'" in message
+    assert "'rdbu'" in message
+    assert "'rdbu_r'" not in message
+    assert "'<name>_r'" in message
+    suggested = f"Did you mean '{name.lower()}'"
+    assert (suggested in message) == (name in ("Blues", "VIRIDIS"))
+
+
+def test_a_map_readout_of_a_colour_map_the_renderer_has_not_is_refused() -> None:
+    """`Blues` of matplotlib is `blues` of the renderer, no other case is one."""
+    from sbmlsim.panel import ColorScaleSpec, MapReadout, map_from_payload, map_payload
+
+    with pytest.raises(ValidationError, match=r"'Blues'.*'blues'"):
+        MapReadout(
+            id="o2",
+            label="oxygen",
+            targets=("[O2_z1]", "[O2_z2]"),
+            scale=ColorScaleSpec(name="Blues"),
+        )
+    payload = map_payload(_map())
+    payload["readouts"][0]["scale"] = {"name": "Blues"}
+    with pytest.raises(ValidationError, match="'Blues'"):
+        map_from_payload(payload)
 
 
 def test_a_simulation_of_a_panel_has_changes_and_a_start() -> None:

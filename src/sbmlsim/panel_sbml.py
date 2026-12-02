@@ -42,10 +42,12 @@ simulation are its `preinit`, its `derived` children its `derived`, each of a
 `target` and its `formula`, its `dosing` children its `dosing`, each of a
 `target`, the knob of its `dose`, of its `interval` and of its `duration`
 (optional), its `uncertainty` child the band of the draws of the parameters of
-the model (`maxDraws` for `max_draws`), the `select` children of a series of the data are
-its `sel`, the rows of its dataset, each of them of a `column` and a `value`,
-and its `at` children are its `at`, the state of the knobs it was measured
-under, each of them of a `knob` and a `value`. The `dataset` of a series is the
+the model (`maxDraws` for `max_draws`), the `select` children of a series of
+the data are its `sel`, the rows of its dataset, each of them of a `column` and
+a `value` or of a `column` and `missing="true"`, the rows whose column has no
+value (a `None` of `sel`, `SELECT_MISSING`), and its `at` children are its
+`at`, the state of the knobs it was measured under, each of them of a `knob`
+and a `value`. The `dataset` of a series is the
 id of a figure or a table of a study and no path, its `curve` is the curve of
 the panel it belongs under, whose unit it is delivered in, and its `conversion`
 is a quantity its values are multiplied by, the molecular weight of a substance
@@ -161,6 +163,9 @@ CURVE_ELEMENT: Final = "curve"
 DATA_ELEMENT: Final = "data"
 #: the element of one column which selects the rows of such a series
 SELECT_ELEMENT: Final = "select"
+#: the attribute of such an element which selects the rows whose column has no
+#: value, `missing="true"`, a `None` of `sbmlsim.panel.PanelData.sel`
+SELECT_MISSING: Final = "missing"
 #: the element of one knob of the state such a series was measured under
 AT_ELEMENT: Final = "at"
 #: the element of one timed change of the simulation
@@ -614,6 +619,36 @@ def _at_payload(element: libsbml.XMLNode, what: str) -> dict[str, str]:
     return at
 
 
+def _select_value(select: libsbml.XMLNode, series: str, column: str) -> str | None:
+    """Get the value a `select` element selects, `None` for a missing value.
+
+    Args:
+        select: the `select` element.
+        series: the id of the series, for the error.
+        column: the column of the element, for the error.
+
+    Returns:
+        The text of its `value`, or `None` for `missing="true"`, the rows whose
+        column has no value.
+
+    Raises:
+        ValueError: naming the series and the column, for a `missing` which is
+            not `true` and for an element of `missing` and a `value`.
+    """
+    if not select.hasAttr(SELECT_MISSING):
+        return select.getAttrValue("value")
+    missing = select.getAttrValue(SELECT_MISSING)
+    if missing != "true" or select.hasAttr("value"):
+        raise ValueError(
+            f"The '{SELECT_ELEMENT}' of the column '{column}' of the series "
+            f"'{series}' has {SELECT_MISSING}={missing!r}"
+            f"{' and a value' if select.hasAttr('value') else ''}: a row is "
+            f"selected by a 'value' or by {SELECT_MISSING}=\"true\", the rows "
+            f"whose column has no value."
+        )
+    return None
+
+
 def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     """Get the payload of a `data` element, its `select` and `at` children.
 
@@ -631,7 +666,7 @@ def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
             either as a problem of its panel.
     """
     payload = _fields_of(element, _DATA_ATTRIBUTES)
-    sel: dict[str, str] = {}
+    sel: dict[str, str | None] = {}
     for select in _children(element, SELECT_ELEMENT):
         column = select.getAttrValue("column")
         if not column:
@@ -640,7 +675,7 @@ def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
                 f"'{element.getAttrValue('id')}' has no 'column': the rows of a "
                 f"series are selected by the value of a column of its dataset."
             )
-        sel[column] = select.getAttrValue("value")
+        sel[column] = _select_value(select, element.getAttrValue("id"), column)
     if sel:
         payload["sel"] = sel
     at = _at_payload(element, f"the series '{element.getAttrValue('id')}'")
@@ -1114,7 +1149,12 @@ def _change_xml(change: PanelChange) -> str:
 def _data_xml(data: PanelData) -> str:
     """Get the XML of a `data` element, its rows and its state its children."""
     select = "".join(
-        f"<{SELECT_ELEMENT} column={quoteattr(column)} value={quoteattr(value)}/>"
+        f"<{SELECT_ELEMENT} column={quoteattr(column)} "
+        + (
+            f'{SELECT_MISSING}="true"/>'
+            if value is None
+            else f"value={quoteattr(value)}/>"
+        )
         for column, value in (data.sel or {}).items()
     )
     at = "".join(
