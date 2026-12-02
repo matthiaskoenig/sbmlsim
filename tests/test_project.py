@@ -282,3 +282,36 @@ def test_a_figure_is_copied_where_no_hard_link_can_be_made(
 
     assert collected.read_text(encoding="utf-8") == "<svg>1</svg>"
     assert collected.stat().st_ino != figure.stat().st_ino
+
+
+def test_the_populations_of_a_project_override_the_annotation() -> None:
+    from examples.panels.hctz import PROJECT as HCTZ
+    from examples.panels.population import RISK
+
+    project = Project(
+        name="population",
+        root=HCTZ.root,
+        variants=dict(HCTZ.variants),
+        populations={RISK.id: RISK},
+    )
+    assert project.load_populations() == {"risk": RISK}
+    assert project.populations_of() == {"risk": RISK}
+    assert project.populations_of(next(iter(HCTZ.variants))) == {"risk": RISK}
+    # a project of no population panels has none
+    assert HCTZ.populations_of() == {}
+    # a population panel is keyed by its id
+    with pytest.raises(ValidationError, match="'other' is the panel 'risk'"):
+        Project(
+            name="population",
+            root=HCTZ.root,
+            variants=dict(HCTZ.variants),
+            populations={"other": RISK},
+        )
+    # a reference resolves to the declaration
+    referenced = Project(
+        name="population",
+        root=HCTZ.root,
+        variants=dict(HCTZ.variants),
+        populations="examples.panels.population:POPULATIONS",
+    )
+    assert referenced.populations_of() == {"risk": RISK}

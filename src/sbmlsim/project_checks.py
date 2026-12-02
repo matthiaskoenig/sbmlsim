@@ -261,6 +261,7 @@ _DECLARATIONS: Final = {
     "variant_panels": "load_variant_panels",
     "maps": "load_maps",
     "live_figures": "load_live_figures",
+    "populations": "load_populations",
 }
 
 

@@ -1,0 +1,546 @@
+"""The declaration of a population panel and its contract `populationpanel/1`."""
+
+import json
+import pickle
+import re
+from typing import Any
+
+import numpy as np
+import pytest
+from pydantic import ValidationError
+
+import sbmlsim.panel as panel_module
+from examples.panels.population import LIVER_TABLES, RISK
+from sbmlsim.panel import (
+    DEFAULT_BINS,
+    DRAW_PREFIX,
+    MAX_BINS,
+    MAX_DRAWS,
+    MAX_POPULATION_COORDINATES,
+    MAX_POPULATION_SIMULATIONS,
+    MAX_SCALARS,
+    MAX_SCAN_VALUES,
+    POPULATION_CONTRACT,
+    POPULATION_RESULT_CONTRACT,
+    Choice,
+    ContractError,
+    DrawHistogram,
+    ExperimentFigure,
+    Knob,
+    MapGeometry,
+    MapPanel,
+    MapReadout,
+    Panel,
+    PanelCurve,
+    PanelDosing,
+    PanelPopulation,
+    PanelScalar,
+    PanelScanAxis,
+    PanelSimulation,
+    PanelSteadyState,
+    PanelUncertainty,
+    PopulationPanel,
+    ScalarBoxPlot,
+    population_from_payload,
+    population_payload,
+)
+from sbmlsim.population import (
+    LogNormal,
+    Lookup,
+    Measured,
+    MultivariateNormal,
+    MvnTable,
+    Normal,
+)
+from tests.panel_payloads import RECORD, payloads
+
+#: the units of the knobs of the ICG declaration, named: the units corpus of
+#: the scan fixtures collects every literal `unit=` of the tests and is a
+#: frozen record (`tests/simulator/test_scan_fixtures.py`)
+PERCENT = "%"
+YEAR = "yr"
+
+
+def _with(panel: PopulationPanel = RISK, **changes: Any) -> PopulationPanel:
+    """Get the panel of other fields, validated anew."""
+    return PopulationPanel.model_validate({**dict(panel), **changes})
+
+
+def _population(**changes: Any) -> PanelPopulation:
+    """Get the population of `RISK` of other fields, validated anew."""
+    return PanelPopulation.model_validate({**dict(RISK.population), **changes})
+
+
+def _scan(*values: float, knob: str = "resection") -> PanelScanAxis:
+    return PanelScanAxis(knob=knob, values=values)
+
+
+def test_the_constants() -> None:
+    assert POPULATION_CONTRACT == "populationpanel/1"
+    assert POPULATION_RESULT_CONTRACT == "populationresult/1"
+    assert (MAX_SCALARS, MAX_POPULATION_SIMULATIONS, MAX_BINS) == (8, 4096, 100)
+    assert DRAW_PREFIX == "panel_draw__"
+    assert (MAX_POPULATION_COORDINATES, DEFAULT_BINS) == (3, 20)
+
+
+def test_the_payload_round_trips() -> None:
+    payload = population_payload(RISK)
+
+    assert payload["contract"] == "populationpanel/1"
+    assert population_from_payload(payload) == RISK
+    # as a renderer reads it, through JSON
+    assert population_from_payload(json.loads(json.dumps(payload))) == RISK
+    assert set(payload) == {
+        "contract",
+        "panel",
+        "axes",
+        "simulation",
+        "population",
+        "scan",
+        "scalars",
+        "plots",
+        "limits",
+    }
+    assert payload["panel"] == {
+        "id": "risk",
+        "title": RISK.title,
+        "subtitle": RISK.subtitle,
+    }
+    assert set(payload["population"]) == {"n", "seed", "draws", "measured", "targets"}
+    assert payload["scan"] == {"knob": "resection", "values": [0.1, 0.5, 0.9]}
+    assert payload["limits"] == {
+        "draws": MAX_DRAWS,
+        "scalars": MAX_SCALARS,
+        "scan_values": MAX_SCAN_VALUES,
+        "simulations": MAX_POPULATION_SIMULATIONS,
+        "coordinates": MAX_POPULATION_COORDINATES,
+        "bins": MAX_BINS,
+        "knobs": 16,
+    }
+    assert [plot["kind"] for plot in payload["plots"]] == [
+        "box",
+        "box",
+        "histogram",
+        "histogram",
+        "histogram",
+    ]
+    for contract in ("panel/2", "populationpanel/2", None):
+        with pytest.raises(ContractError, match="populationpanel/1"):
+            population_from_payload({**payload, "contract": contract})
+
+
+def test_an_optional_knob_is_left_out_of_panel_2() -> None:
+    # the payloads of the example panels are the ones recorded before the
+    # population panels, byte for byte, without the key of an optional knob
+    recorded = json.loads(RECORD.read_text(encoding="utf-8"))
+    assert '"optional"' not in RECORD.read_text(encoding="utf-8")
+    assert payloads() == recorded
+    knob = Knob(id="v", label="volume", min=1.0, max=2.0, default=1.5, optional=True)
+    assert knob.model_dump()["optional"] is True
+    assert (
+        "optional" not in Knob(id="v", label="v", min=1, max=2, default=1).model_dump()
+    )
+
+
+def _optional() -> Knob:
+    return Knob(
+        id="volume", label="volume", min=1.0, max=2.0, default=1.5, optional=True
+    )
+
+
+def test_an_optional_knob_belongs_to_a_population() -> None:
+    simulation = PanelSimulation(end=10.0)
+    with pytest.raises(ValidationError, match=r"'volume'.*optional"):
+        Panel(
+            id="p",
+            title="p",
+            knobs=(_optional(),),
+            curves=(PanelCurve(id="C", label="C"),),
+            simulation=simulation,
+        )
+    with pytest.raises(ValidationError, match=r"'volume'.*optional"):
+        MapPanel(
+            id="m",
+            title="m",
+            geometry=MapGeometry(rings=((((0, 0), (1, 0), (0, 1)),),), ids=("z",)),
+            readouts=(MapReadout(id="r", label="r", targets=("C",)),),
+            knobs=(_optional(),),
+            simulation=simulation,
+        )
+    with pytest.raises(ValidationError, match=r"'volume'.*optional"):
+        ExperimentFigure(
+            id="f", title="f", experiment="E", figure="Fig1", knobs=(_optional(),)
+        )
+    with pytest.raises(ValidationError, match=r"'volume'.*optional.*target"):
+        Knob(
+            id="volume",
+            label="volume",
+            target="V",
+            min=1.0,
+            max=2.0,
+            default=1.5,
+            optional=True,
+        )
+
+
+def test_an_optional_knob_is_refused_by_a_live_figure() -> None:
+    from sbmlsim.panel import LiveFigure
+
+    with pytest.raises(ValidationError, match=r"'volume'.*optional"):
+        LiveFigure(
+            id="f",
+            title="f",
+            spec={"contract": "figure/1", "plots": []},
+            bindings=(),
+            simulations={},
+            knobs=(_optional(),),
+        )
+
+
+def test_the_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match=str(MAX_DRAWS)):
+        _population(n=257)
+    many = tuple(
+        PanelScalar(id=f"s{k}", formula="max(C)") for k in range(MAX_SCALARS + 1)
+    )
+    with pytest.raises(ValidationError, match="scalars"):
+        _with(scalars=many)
+    values = tuple(0.1 + 0.8 * k / 16 for k in range(17))
+    with pytest.raises(ValidationError, match="16"):
+        _scan(*values)
+    # n=256 with 17 values over 16 refuses on the scan, before the product
+    with pytest.raises(ValidationError, match="values"):
+        _with(
+            population=_population(n=256), scan={"knob": "resection", "values": values}
+        )
+    largest = _with(population=_population(n=256), scan=_scan(*values[:16]))
+    assert largest.population.n * len(largest.scan.values) == 4096
+    # the bound of the product holds whatever the two other bounds let through,
+    # which today is at most 256 * 16 = 4096 simulations
+    monkeypatch.setattr(panel_module, "MAX_POPULATION_SIMULATIONS", 47)
+    with pytest.raises(ValidationError, match="48 simulations, more than the 47"):
+        _with()
+
+
+def test_the_scan_is_a_range_knob_of_the_panel() -> None:
+    choice = Knob(
+        id="sex",
+        label="sex",
+        target="SEX",
+        kind="choice",
+        choices=(Choice(label="male", value=0), Choice(label="female", value=1)),
+        default=0,
+    )
+    with pytest.raises(ValidationError, match=r"'sex'.*range"):
+        _with(knobs=(*RISK.knobs, choice), scan=_scan(0.0, 1.0, knob="sex"))
+    with pytest.raises(ValidationError, match=r"'liver_volume'.*optional"):
+        _with(scan=_scan(1000.0, 2000.0, knob="liver_volume"))
+    with pytest.raises(ValidationError, match=r"'height'.*knobs"):
+        _with(scan=_scan(1.0, knob="height"))
+    with pytest.raises(ValidationError, match=r"0\.95.*bounds"):
+        _with(scan=_scan(0.1, 0.95))
+    with pytest.raises(ValidationError, match=r"\[0\.5\].*twice"):
+        _with(scan=_scan(0.1, 0.5, 0.5))
+
+
+def test_a_scan_knob_without_a_target_enters_through_the_targets() -> None:
+    resection = Knob(
+        id="resection", label="resection", unit=PERCENT, min=0, max=90, default=50
+    )
+    knobs = (*RISK.knobs[:3], resection)
+    targets = {**RISK.population.targets, "resection_rate": "resection/100"}
+    panel = _with(
+        knobs=knobs,
+        population=_population(targets=targets),
+        scan=_scan(10.0, 50.0, 90.0),
+    )
+    assert panel.scan.knob == "resection"
+    # a knob without a target which nothing reads is refused
+    with pytest.raises(ValidationError, match=r"'resection'.*reads"):
+        _with(knobs=knobs, scan=_scan(10.0, 50.0, 90.0))
+
+
+def test_a_population_simulates_explicit_times() -> None:
+    with pytest.raises(ValidationError, match="'times'"):
+        _with(simulation=PanelSimulation(end=15.0))
+    dose = Knob(id="dose", label="dose", target="DOSE", min=0, max=10, default=1)
+    interval = Knob(id="tau", label="tau", min=1, max=10, default=5)
+    for simulation, knobs in (
+        (
+            RISK.simulation.model_copy(
+                update={
+                    "dosing": (PanelDosing(target="DOSE", dose="dose", interval="tau"),)
+                }
+            ),
+            (*RISK.knobs, dose, interval),
+        ),
+        (
+            RISK.simulation.model_copy(update={"uncertainty": PanelUncertainty()}),
+            RISK.knobs,
+        ),
+        (
+            RISK.simulation.model_copy(update={"steady_state": PanelSteadyState()}),
+            RISK.knobs,
+        ),
+    ):
+        with pytest.raises(ValidationError, match="population"):
+            _with(simulation=simulation, knobs=knobs)
+
+
+def test_plots_name_scalars_and_draws() -> None:
+    with pytest.raises(ValidationError, match=r"'nope'.*scalars"):
+        _with(plots=(ScalarBoxPlot(scalar="nope"),))
+    with pytest.raises(ValidationError, match=r"'FUPTAKE'.*scalars"):
+        _with(plots=(ScalarBoxPlot(scalar="FUPTAKE"),))
+    with pytest.raises(ValidationError, match=r"'R15'.*draws"):
+        _with(plots=(DrawHistogram(draw="R15"),))
+    with pytest.raises(ValidationError, match="bins"):
+        DrawHistogram(draw="FUPTAKE", bins=MAX_BINS + 1)
+    assert DrawHistogram(draw="FUPTAKE").bins == DEFAULT_BINS
+    with pytest.raises(ValidationError, match="y_min"):
+        ScalarBoxPlot(scalar="R15", y_min=1.0, y_max=0.0)
+    with pytest.raises(ValidationError, match="plots"):
+        _with(plots=())
+
+
+def test_the_ids_of_knobs_scalars_and_draws_are_distinct() -> None:
+    with pytest.raises(ValidationError, match="'bw'"):
+        _with(scalars=(*RISK.scalars, PanelScalar(id="bw", formula="max(C)")))
+    with pytest.raises(ValidationError, match="'FUPTAKE'"):
+        _with(scalars=(*RISK.scalars, PanelScalar(id="FUPTAKE", formula="max(C)")))
+    with pytest.raises(ValidationError, match="'R15'"):
+        _with(scalars=(*RISK.scalars, PanelScalar(id="R15", formula="max(C)")))
+    with pytest.raises(ValidationError, match="'bw'"):
+        _with(knobs=(*RISK.knobs, RISK.knobs[0]))
+    for reserved in ("known_x", "score_1", f"{DRAW_PREFIX}x"):
+        with pytest.raises(ValidationError, match=reserved):
+            _with(scalars=(*RISK.scalars, PanelScalar(id=reserved, formula="max(C)")))
+        knob = Knob(id=reserved, label="x", target="X", min=0, max=1, default=0)
+        with pytest.raises(ValidationError, match=reserved):
+            _with(knobs=(*RISK.knobs, knob))
+    with pytest.raises(ValidationError, match="SId"):
+        PanelScalar(id="R 15", formula="max(C)")
+
+
+def test_a_target_is_set_once() -> None:
+    with pytest.raises(ValidationError, match=r"'BW'.*knob 'bw'"):
+        _with(population=_population(targets={**RISK.population.targets, "BW": "70"}))
+    preinit = RISK.simulation.model_copy(update={"preinit": {"DOSE": 1.0}})
+    with pytest.raises(ValidationError, match=r"'DOSE'.*preinit"):
+        _with(simulation=preinit)
+    derived = RISK.simulation.model_copy(update={"derived": {"FVli": "bw / 1000"}})
+    with pytest.raises(ValidationError, match=r"'FVli'.*derived"):
+        _with(simulation=derived)
+    with pytest.raises(ValidationError, match="SId"):
+        _population(targets={"not an id": "1"})
+    with pytest.raises(ValidationError, match=r"'DOSE'.*formula"):
+        _population(targets={"DOSE": " "})
+
+
+def test_the_draws_name_knobs_of_the_panel() -> None:
+    lookup = MultivariateNormal(
+        names=("LIVVOLKG", "LIVBFKG"),
+        by=Lookup(knob="height", edges=(50.0,), tables=LIVER_TABLES),
+    )
+    with pytest.raises(ValidationError, match="'height'"):
+        _with(population=_population(draws=(RISK.population.draws[0], lookup)))
+    with pytest.raises(ValidationError, match=r"'VOLUME'.*draw"):
+        _with(
+            population=_population(
+                measured=(Measured(name="VOLUME", value="liver_volume / bw", cv=0.05),)
+            )
+        )
+    with pytest.raises(ValidationError, match="draws"):
+        _population(draws=())
+
+
+def test_the_run_panel_reads_the_selections_of_the_scalars() -> None:
+    assert RISK.selections() == ("C",)
+    run = RISK.run_panel()
+
+    assert isinstance(run, Panel)
+    assert [c.id for c in run.curves] == [
+        "C",
+        "panel_draw__FUPTAKE",
+        "panel_draw__LIVVOLKG",
+        "panel_draw__LIVBFKG",
+    ]
+    assert all(curve.unit is None for curve in run.curves)
+    assert run.knobs == RISK.knobs
+    assert run.simulation == RISK.simulation
+    assert (run.id, run.title, run.subtitle) == (RISK.id, RISK.title, RISK.subtitle)
+
+
+def test_the_compiled_population_is_kept_on_the_panel() -> None:
+    compiled = RISK.compiled()
+
+    assert compiled is RISK.compiled()
+    assert list(compiled.draws) == ["FUPTAKE", "LIVVOLKG", "LIVBFKG"]
+    assert compiled.optional == ("liver_volume",)
+    assert compiled.model_symbols == frozenset({"COBW", "FQh"})
+    # a copy of other targets compiles them, the cache is no part of the value
+    other = RISK.model_copy(
+        update={"population": _population(targets={"f_uptake": "FUPTAKE"})}
+    )
+    assert dict(other.compiled().targets) == {"f_uptake": "FUPTAKE"}
+    assert dict(RISK.compiled().targets) == dict(RISK.population.targets)
+    assert pickle.loads(pickle.dumps(RISK)) == RISK
+    assert pickle.loads(pickle.dumps(RISK)).compiled().payload() == compiled.payload()
+
+
+def test_a_scalar_which_is_no_math_is_refused_where_it_is_read() -> None:
+    panel = _with(
+        scalars=(PanelScalar(id="bad", formula="max(C"),),
+        plots=(ScalarBoxPlot(scalar="bad"),),
+    )
+    with pytest.raises(ValueError, match="max"):
+        panel.selections()
+
+
+#: the tables of the liver volume and the blood flow of the NHANES classes of
+#: age, a stand in of the ones of the ICG package
+NHANES_TABLES = tuple(
+    MvnTable(mean=(m, m), covariance=((16.0, 6.0), (6.0, 25.0)))
+    for m in (22.0, 20.0, 18.0)
+)
+
+#: the classes of the cirrhosis of the CTP score, a stand in of
+#: `pkpdsim.impairment.CIRRHOSIS`
+CIRRHOSIS_ABC = (("A", 0.3), ("B", 0.6), ("C", 0.9))
+
+
+def test_the_declaration_of_the_icg_package_is_accepted() -> None:
+    panel = PopulationPanel(
+        id="risk",
+        title="Risk of liver failure after hepatectomy",
+        knobs=(
+            Knob(
+                id="cirrhosis",
+                label="cirrhosis",
+                unit=PERCENT,
+                min=0,
+                max=90,
+                default=0,
+                choices=(
+                    Choice(label="none", value=0),
+                    *(
+                        Choice(label=f"CTP {k}", value=100 * v)
+                        for k, v in CIRRHOSIS_ABC
+                    ),
+                ),
+            ),
+            Knob(
+                id="bw",
+                label="body weight",
+                target="BW",
+                unit="kg",
+                min=30,
+                max=140,
+                default=75,
+            ),
+            Knob(id="age", label="age", unit=YEAR, min=18, max=84, default=50),
+            Knob(
+                id="liver_volume",
+                label="liver volume",
+                unit="ml",
+                min=500,
+                max=3000,
+                default=1500,
+                optional=True,
+            ),
+            Knob(
+                id="liver_bloodflow",
+                label="hepatic blood flow",
+                unit="ml/min",
+                min=500,
+                max=3000,
+                default=1500,
+                optional=True,
+            ),
+            Knob(
+                id="resection",
+                label="resection",
+                unit=PERCENT,
+                min=0,
+                max=90,
+                default=50,
+            ),
+        ),
+        simulation=PanelSimulation(
+            end=15.0,
+            output="times",
+            times=(*np.linspace(0, 2, 241), *np.linspace(2, 15, 131)[1:]),
+        ),
+        population=PanelPopulation(
+            n=100,
+            seed=7,
+            draws=(
+                LogNormal(
+                    name="FOATP1B3", s=0.5677538925680843, scale=0.85114545611249
+                ),
+                MultivariateNormal(
+                    names=("LIVVOLKG", "LIVBFKG"),
+                    by=Lookup(knob="age", edges=(40.0, 65.0), tables=NHANES_TABLES),
+                ),
+            ),
+            measured=(
+                Measured(name="LIVVOLKG", value="liver_volume / bw", cv=0.05),
+                Measured(name="LIVBFKG", value="liver_bloodflow / bw", cv=0.05),
+            ),
+            targets={
+                "LI__f_oatp1b3": "FOATP1B3",
+                "FVli": "LIVVOLKG/1000",
+                "f_bloodflow": "LIVBFKG/(COBW*60*FQh)",
+                "IVDOSE_icg": "0.5*bw",
+                "f_tissue_loss": "cirrhosis/100",
+                "f_shunts": "cirrhosis/100",
+                "resection_rate": "resection/100",
+            },
+        ),
+        scan=PanelScanAxis(
+            knob="resection", values=tuple(float(k) for k in range(10, 100, 10))
+        ),
+        scalars=(
+            PanelScalar(
+                id="R15",
+                formula="at(Cve_icg, 15) / loglinear_intercept(Cve_icg, 2, 15)",
+                label="R15",
+            ),
+            PanelScalar(
+                id="p_survival",
+                label="survival",
+                formula=(
+                    "1/(1 + exp(-0.6900440637259828*(-24.598681860905426*R15^2 + "
+                    "1.736028453025909) + -1.315540286304538))"
+                ),
+            ),
+        ),
+        plots=(
+            ScalarBoxPlot(scalar="R15"),
+            ScalarBoxPlot(scalar="p_survival", y_min=0, y_max=1),
+            DrawHistogram(draw="FOATP1B3"),
+            DrawHistogram(draw="LIVVOLKG"),
+            DrawHistogram(draw="LIVBFKG"),
+        ),
+    )
+    assert panel.selections() == ("Cve_icg",)
+    assert panel.compiled().optional == ("liver_volume", "liver_bloodflow")
+    assert (
+        population_from_payload(json.loads(json.dumps(population_payload(panel))))
+        == panel
+    )
+
+
+def test_the_population_panel_is_a_part_of_a_page() -> None:
+    import typing
+
+    from sbmlsim.panel import PagePart
+
+    assert PopulationPanel in typing.get_args(PagePart.__value__)
+
+
+def test_a_normal_draw_reads_knobs_too() -> None:
+    draw = Normal(name="HEIGHT", mean="170 + age/10", sd=5.0)
+    panel = _with(population=_population(draws=(*RISK.population.draws, draw)))
+    assert "HEIGHT" in panel.compiled().draws
+    assert re.search(r"\bage\b", panel.compiled().draws["HEIGHT"])

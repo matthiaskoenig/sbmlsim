@@ -52,11 +52,25 @@ figure is drawn over the rows of one simulation or as one point per
 simulation (`LiveBinding.points`), each read at one time (`LiveBinding.at`),
 e.g. the amount excreted at the end over the points of a scan.
 
-The module is pure data: it imports pydantic and the standard library only, no
-simulator, no libsbml and no project, so `sbmlsim.project` imports it for the
-fields `Project.panels` and `Project.app`. The one exception is the check of
+A `PopulationPanel` draws virtual patients from distributions which may read
+its knobs (`PanelPopulation`), some of which may be unknown (`Knob.optional`),
+simulates every patient over the values of a scan of one knob
+(`PanelScanAxis`) and shows the scalars of the runs (`PanelScalar`) as boxes
+and the draws as histograms (`ScalarBoxPlot`, `DrawHistogram`); it carries the
+contract `POPULATION_CONTRACT` of its own (`population_payload`,
+`population_from_payload`) and runs as a `Panel` too
+(`PopulationPanel.run_panel`). A knob which is not optional dumps as it did, so
+the contracts before it are unchanged.
+
+The module is pure data: it imports pydantic and the standard library only,
+and the distributions of a population (`sbmlsim.population.distributions`),
+which import nothing else, no simulator, no libsbml and no project, so
+`sbmlsim.project` imports it for the fields `Project.panels` and
+`Project.app`. The exceptions are imported where they are used: the check of
 the name of a colour map (`ColorScaleSpec`), which reads the maps of the
-renderer from the bindings of sbmlsim-core when a scale is validated.
+renderer from the bindings of sbmlsim-core when a scale is validated, and the
+compiler of a population and the parser of its scalars
+(`PopulationPanel.compiled`, `PopulationPanel.selections`).
 
 The hard limits `MAX_END`, `MAX_POINTS`, `MAX_KNOBS`, `MAX_GRID` and
 `MAX_CURVES` bound what a panel declares and what a request of a grid over its
@@ -71,24 +85,42 @@ from collections import Counter
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Annotated, Any, Final, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, Self, override
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     field_validator,
     model_validator,
 )
 
+from sbmlsim.population.distributions import (
+    DEFAULT_BINS,
+    MAX_POPULATION_COORDINATES,
+    Draw,
+    LogNormal,
+    Measured,
+    MultivariateNormal,
+    Normal,
+)
+from sbmlsim.population.symbols import RESERVED_PREFIXES
+
+if TYPE_CHECKING:
+    from sbmlsim.population.compiler import CompiledPopulation
+
 __all__ = [
     "APP_CONTRACT",
     "CONTRACT",
+    "DEFAULT_BINS",
+    "DRAW_PREFIX",
     "LIVE_CONTRACT",
     "MAP_CONTRACT",
     "MAX_BANDS",
     "MAX_BINDINGS",
+    "MAX_BINS",
     "MAX_CHANGES",
     "MAX_CURVES",
     "MAX_DOSES",
@@ -103,8 +135,13 @@ __all__ = [
     "MAX_OUTPUT_TIMES",
     "MAX_POINTS",
     "MAX_POLYGONS",
+    "MAX_POPULATION_COORDINATES",
+    "MAX_POPULATION_SIMULATIONS",
     "MAX_READOUTS",
+    "MAX_SCALARS",
     "MAX_SCAN_VALUES",
+    "POPULATION_CONTRACT",
+    "POPULATION_RESULT_CONTRACT",
     "App",
     "AppFigure",
     "AppPage",
@@ -112,6 +149,7 @@ __all__ = [
     "Choice",
     "ColorScaleSpec",
     "ContractError",
+    "DrawHistogram",
     "ExperimentFigure",
     "Knob",
     "LinearConversion",
@@ -129,9 +167,15 @@ __all__ = [
     "PanelCurve",
     "PanelData",
     "PanelDosing",
+    "PanelPopulation",
+    "PanelScalar",
+    "PanelScanAxis",
     "PanelSimulation",
     "PanelSteadyState",
     "PanelUncertainty",
+    "PopulationPanel",
+    "PopulationPlot",
+    "ScalarBoxPlot",
     "Scenario",
     "app_from_payload",
     "app_payload",
@@ -142,6 +186,8 @@ __all__ = [
     "map_payload",
     "panel_from_payload",
     "panel_payload",
+    "population_from_payload",
+    "population_payload",
 ]
 
 #: the version of the wire contract of a panel, in every payload; `panel/2`
@@ -159,6 +205,14 @@ MAP_CONTRACT: Final = "mappanel/1"
 
 #: the version of the wire contract of a live figure, see `live_payload`
 LIVE_CONTRACT: Final = "livefigure/2"
+
+#: the version of the wire contract of a population panel, see
+#: `population_payload`
+POPULATION_CONTRACT: Final = "populationpanel/1"
+
+#: the version of the wire contract of the result of a population panel, the
+#: answer of a run of its virtual patients over its scan
+POPULATION_RESULT_CONTRACT: Final = "populationresult/1"
 
 #: the largest end of the simulation of a panel, in the time unit of its model,
 #: and the largest magnitude of its negative start; the end is declared by a
@@ -209,6 +263,18 @@ MAX_BINDINGS: Final = 1024
 MAX_SCAN_VALUES: Final = 16
 #: the most reference bands of the value axis of a panel, see `Panel.bands`
 MAX_BANDS: Final = 4
+#: the most scalars of a population panel, see `PopulationPanel.scalars`
+MAX_SCALARS: Final = 8
+#: the most simulations of a population panel, its patients times the values
+#: of its scan, see `PopulationPanel`
+MAX_POPULATION_SIMULATIONS: Final = 4096
+#: the most bins of a histogram of a draw of a population, see `DrawHistogram`
+MAX_BINS: Final = 100
+#: the prefix of the curve of a draw in the run of a population panel, the
+#: drawn value of a patient as a selection of its run, see
+#: `PopulationPanel.run_panel`; no id of a knob, a scalar, a draw or a target
+#: of a population panel takes it
+DRAW_PREFIX: Final = "panel_draw__"
 
 #: a panel and its parts forbid unknown fields and do not change
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
@@ -338,7 +404,16 @@ class Knob(BaseModel):
             stops of a range knob, each inside its bounds.
         default: the value the knob starts at, inside the bounds of a range
             knob, which need not be a stop, and one of the values of a choice
-            knob.
+            knob; the value the formulas of a population read for an optional
+            knob whose value is unknown.
+        optional: whether the value of the knob may be unknown, e.g. a liver
+            volume which was not measured: a knob of a population panel
+            (`PopulationPanel`), which sets no target and is read by the
+            formulas of its population, each with its default when it is
+            unknown, and the flag `known_<id>`. A panel, a map panel and a
+            live figure have no optional knob. A dump of a knob which is not
+            optional leaves the field out, so the payloads of the contracts
+            before it are the ones they were.
     """
 
     model_config = _CONFIG
@@ -353,6 +428,23 @@ class Knob(BaseModel):
     steps: int = Field(default=5, ge=2, le=MAX_GRID)
     choices: tuple[Choice, ...] = ()
     default: _Number
+    optional: bool = Field(default=False, exclude_if=lambda optional: not optional)
+
+    @model_validator(mode="after")
+    def _check_optional(self) -> Self:
+        """Check that an optional knob sets no target.
+
+        Raises:
+            ValueError: naming the knob and its target, for an optional knob
+                with a target, which would set it to a value nobody knows.
+        """
+        if self.optional and self.target is not None:
+            raise ValueError(
+                f"The knob '{self.id}' is optional and sets the target "
+                f"'{self.target}'; an optional knob sets no target, the formulas of "
+                f"its population read it."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_kind(self) -> Self:
@@ -441,6 +533,26 @@ class Knob(BaseModel):
         last = count - 1
         inner = [(low * (last - i) + high * i) / last for i in range(1, last)]
         return (low, *inner, high)
+
+
+def _check_not_optional(what: str, knobs: tuple[Knob, ...]) -> None:
+    """Check that the knobs of a declaration other than a population are not optional.
+
+    Args:
+        what: the declaration, which a problem names, e.g. `the panel 'x'`.
+        knobs: its knobs.
+
+    Raises:
+        ValueError: naming the knob and the declaration, for an optional knob,
+            which only a population panel reads (`Knob.optional`).
+    """
+    for knob in knobs:
+        if knob.optional:
+            raise ValueError(
+                f"The knob '{knob.id}' of {what} is optional; an optional knob "
+                f"belongs to a population panel (`PopulationPanel`), whose "
+                f"formulas read its default when its value is unknown."
+            )
 
 
 class LinearConversion(BaseModel):
@@ -1164,6 +1276,16 @@ class Panel(BaseModel):
     curves: tuple[PanelCurve, ...] = Field(max_length=MAX_CURVES)
     data: tuple[PanelData, ...] = ()
     simulation: PanelSimulation
+
+    @model_validator(mode="after")
+    def _check_optional(self) -> Self:
+        """Check that no knob of the panel is optional.
+
+        Raises:
+            ValueError: see `_check_not_optional`.
+        """
+        _check_not_optional(f"the panel '{self.id}'", self.knobs)
+        return self
 
     @model_validator(mode="after")
     def _check_ids(self) -> Self:
@@ -1980,9 +2102,11 @@ class MapPanel(BaseModel):
                 whose targets are not one per polygon of the geometry; naming
                 the template, for a template whose id has no `{target}`;
                 naming the curve and both units, for one selection of the run
-                in two units; for more selections than `MAX_MAP_CURVES`; and the
+                in two units; for more selections than `MAX_MAP_CURVES`; naming
+                the knob, for an optional knob (`_check_not_optional`); and the
                 errors of the knobs and the simulation a `Panel` of them raises.
         """
+        _check_not_optional(f"the map panel '{self.id}'", self.knobs)
         parts: tuple[tuple[str, list[str]], ...] = (
             ("readouts", [readout.id for readout in self.readouts]),
             ("knobs", [knob.id for knob in self.knobs]),
@@ -2414,9 +2538,11 @@ class LiveFigure(BaseModel):
                 twice; naming the element, for an element which is no curve
                 of the spec and for a binding of a simulation the figure has
                 not, of a simulation or of a point, naming the key, and for a
-                curve of points of simulations of different variants; and the
+                curve of points of simulations of different variants; naming
+                the knob, for an optional knob (`_check_not_optional`); and the
                 errors of the knobs and a simulation a `Panel` of them raises.
         """
+        _check_not_optional(f"the live figure '{self.id}'", self.knobs)
         if len(self.simulations) > MAX_LIVE_SIMULATIONS:
             raise ValueError(
                 f"The live figure '{self.id}' has {len(self.simulations)} "
@@ -2624,11 +2750,13 @@ class ExperimentFigure(BaseModel):
 
     @model_validator(mode="after")
     def _check_knobs(self) -> Self:
-        """Check that the knobs have distinct ids.
+        """Check that the knobs have distinct ids and are not optional.
 
         Raises:
-            ValueError: naming the ids which are declared twice.
+            ValueError: naming the ids which are declared twice, and naming the
+                knob, for an optional knob (`_check_not_optional`).
         """
+        _check_not_optional(f"the live figure '{self.id}'", self.knobs)
         ids = [knob.id for knob in self.knobs]
         twice = sorted({one for one in ids if ids.count(one) > 1})
         if twice:
@@ -2638,9 +2766,825 @@ class ExperimentFigure(BaseModel):
         return self
 
 
-#: what a page of an app may name: a panel, a map panel or a live figure of
-#: the model, by its id, which they share
-type PagePart = Panel | MapPanel | ExperimentFigure
+#: an identifier of a formula of the math of PEtab, which is not part of a
+#: number: a token of `_identifiers`, read without a parser
+_IDENTIFIER = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _identifiers(formula: str) -> set[str]:
+    """Get the identifiers a formula names, without a parser of its math.
+
+    It is a scan of the tokens and no parser: the names of functions are
+    among them, and a name which is no symbol of the formula only makes a
+    check which asks whether a knob is read more lenient, never stricter.
+
+    Args:
+        formula: the formula.
+
+    Returns:
+        The identifiers.
+    """
+    return set(_IDENTIFIER.findall(formula))
+
+
+class PanelPopulation(BaseModel):
+    """The virtual patients of a population panel: their number and their draws.
+
+    Every patient is drawn from the distributions of `draws`, whose
+    parameters may read the knobs of the panel, a measured quantity around
+    its known value when its optional knob is known (`measured`), and sets
+    the targets of the model by the formulas of `targets`; the compilation to
+    formulas of the knobs and seeded standard normal scores is
+    `sbmlsim.population.compiler.compile_population`, see
+    `PopulationPanel.compiled`.
+
+    Attributes:
+        n: the patients, at most `MAX_DRAWS`.
+        seed: the seed of the scores of the patients, so every reader draws
+            the same patients.
+        draws: the distributions the patients are drawn from, at least one;
+            the names of their quantities are distinct.
+        measured: the quantities which are known with an error when the
+            optional knob their value reads is known, each of a drawn
+            quantity and at most once.
+        targets: the formulas of the targets of the model, by the target (an
+            SBML `SId`), over the knobs, the flags `known_<id>` of the
+            optional knobs, the draws, numbers and constant parameters of the
+            model; a formula may read any knob of the panel.
+    """
+
+    model_config = _CONFIG
+
+    n: int = Field(ge=1, le=MAX_DRAWS)
+    seed: int = Field(ge=0)
+    draws: tuple[Draw, ...] = Field(min_length=1)
+    measured: tuple[Measured, ...] = ()
+    targets: Mapping[str, str] = {}
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Get the names of the drawn quantities, in the order of the draws.
+
+        A multivariate normal gives the names of its coordinates in their
+        order.
+        """
+        return tuple(
+            name
+            for draw in self.draws
+            for name in (
+                draw.names if isinstance(draw, MultivariateNormal) else (draw.name,)
+            )
+        )
+
+    @model_validator(mode="after")
+    def _check_population(self) -> Self:
+        """Check the names of the draws, the measured quantities and the targets.
+
+        Raises:
+            ValueError: naming them, for names of draws which are declared
+                twice or take the prefix `DRAW_PREFIX`, for a measured quantity
+                which is no draw or is measured twice, and naming the target,
+                for a target which is no `SId` or takes the prefix
+                `DRAW_PREFIX` and for a formula which is empty.
+        """
+        names = self.names
+        twice = sorted({name for name in names if names.count(name) > 1})
+        if twice:
+            raise ValueError(f"The draws {twice} of a population are declared twice.")
+        for name in names:
+            if name.startswith(DRAW_PREFIX):
+                raise ValueError(
+                    f"The draw '{name}' takes the prefix '{DRAW_PREFIX}' of the "
+                    f"curve of a draw in the run of a population."
+                )
+        measured: list[str] = []
+        for one in self.measured:
+            if one.name not in names:
+                raise ValueError(
+                    f"The measured '{one.name}' is no draw of the population; its "
+                    f"draws are {list(names)}."
+                )
+            if one.name in measured:
+                raise ValueError(f"The draw '{one.name}' is measured twice.")
+            measured.append(one.name)
+        for target, formula in self.targets.items():
+            if _SID.fullmatch(target) is None:
+                raise ValueError(
+                    f"The target '{target}' of a population is no SId: a target is "
+                    f"an entity of the model."
+                )
+            if target.startswith(DRAW_PREFIX):
+                raise ValueError(
+                    f"The target '{target}' of a population takes the prefix "
+                    f"'{DRAW_PREFIX}' of the curve of a draw."
+                )
+            if not formula.strip():
+                raise ValueError(
+                    f"The target '{target}' of a population needs its formula."
+                )
+        return self
+
+    def formulas(self) -> list[str]:
+        """Get every formula of the population which may read a knob.
+
+        Returns:
+            The parameters of the draws which are formulas, the known values of
+            the measured quantities and the formulas of the targets.
+        """
+        formulas: list[str] = []
+        for draw in self.draws:
+            if isinstance(draw, Normal):
+                parameters: tuple[float | str, ...] = (draw.mean, draw.sd)
+            elif isinstance(draw, LogNormal):
+                parameters = (draw.s, draw.scale)
+            else:
+                parameters = ()
+            formulas.extend(p for p in parameters if isinstance(p, str))
+        formulas.extend(one.value for one in self.measured)
+        formulas.extend(self.targets.values())
+        return formulas
+
+
+class PanelScanAxis(BaseModel):
+    """The scan of a population panel: the values of one of its range knobs.
+
+    Every patient is simulated at every value, so a population panel answers
+    how its patients change along the knob, e.g. the resected fraction of a
+    liver; its other knobs take one value each.
+
+    Attributes:
+        knob: the id of the knob, a range knob of the panel which is not
+            optional, with or without a target; a knob without one enters the
+            simulation through the formulas which read it.
+        values: the values of the scan, at least one and at most
+            `MAX_SCAN_VALUES`, distinct and inside the bounds of the knob, in
+            the unit of the knob.
+    """
+
+    model_config = _CONFIG
+
+    knob: _Text
+    values: tuple[_Number, ...] = Field(min_length=1, max_length=MAX_SCAN_VALUES)
+
+    @model_validator(mode="after")
+    def _check_values(self) -> Self:
+        """Check that the values of the scan are distinct.
+
+        Raises:
+            ValueError: naming the values, for a value given twice.
+        """
+        twice = sorted({v for v in self.values if self.values.count(v) > 1})
+        if twice:
+            raise ValueError(
+                f"The scan of the knob '{self.knob}' gives the values {twice} twice."
+            )
+        return self
+
+
+class PanelScalar(BaseModel):
+    """A scalar of a population panel: one value per patient of its run.
+
+    Attributes:
+        id: the id of the scalar, an SBML `SId`, distinct from the knobs, the
+            draws and the other scalars of its panel; a later scalar reads it
+            by this id.
+        formula: the formula of the scalar, see
+            `sbmlsim.simulator.formula.scalar_tree`: the math of PEtab over
+            the knobs, the flags of the optional knobs, the draws, the earlier
+            scalars and the reductions of the curves of the run (`at`, `max`,
+            `min`, `loglinear_intercept`, `loglinear_slope`), parsed where the
+            panel is compiled and not where it is declared.
+        unit: the unit the scalar is delivered in, its derived unit without.
+        label: the scalar as it is shown, its id without.
+    """
+
+    model_config = _CONFIG
+
+    id: _Text
+    formula: _Text
+    unit: _Text | None = None
+    label: _Text | None = None
+
+    @field_validator("id")
+    @classmethod
+    def _check_id(cls, value: str) -> str:
+        """Check that the id is an `SId`.
+
+        Raises:
+            ValueError: naming the id, for an id which is no `SId`.
+        """
+        if _SID.fullmatch(value) is None:
+            raise ValueError(
+                f"The id '{value}' of a scalar is no SId: a later scalar reads it "
+                f"by its id, a letter or '_' and then letters, digits and '_'."
+            )
+        return value
+
+
+class ScalarBoxPlot(BaseModel):
+    """The box plot of a scalar of a population panel, one box per value of its scan.
+
+    The box is the one of `sbmlsim.sensitivity.plots.box_stats`: the median,
+    the quartiles, the whiskers at 1.5 times the interquartile range and the
+    outliers beyond them.
+
+    Attributes:
+        kind: the discriminator, `box`.
+        scalar: the id of the scalar, a scalar of the panel.
+        y_label: the label of the value axis, the label of the scalar without.
+        y_min: the lower limit of the value axis, `None` fits the axis.
+        y_max: the upper limit of the value axis, `None` fits the axis.
+    """
+
+    model_config = _CONFIG
+
+    kind: Literal["box"] = "box"
+    scalar: _Text
+    y_label: str = ""
+    y_min: float | None = Field(default=None, allow_inf_nan=False)
+    y_max: float | None = Field(default=None, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _check_limits(self) -> Self:
+        """Check that the limits of the value axis are an interval.
+
+        Raises:
+            ValueError: naming both, for a `y_min` which is not below `y_max`.
+        """
+        if (
+            self.y_min is not None
+            and self.y_max is not None
+            and self.y_min >= self.y_max
+        ):
+            raise ValueError(
+                f"The box plot of '{self.scalar}' needs y_min < y_max, not "
+                f"y_min={self.y_min} and y_max={self.y_max}."
+            )
+        return self
+
+
+class DrawHistogram(BaseModel):
+    """The histogram of a drawn quantity of the patients of a population panel.
+
+    The bins are of equal width over the range of the drawn values.
+
+    Attributes:
+        kind: the discriminator, `histogram`.
+        draw: the name of the drawn quantity, a draw of the population.
+        bins: the bins, `DEFAULT_BINS` by default and at most `MAX_BINS`.
+        x_label: the label of the axis of the values, the name of the draw
+            without.
+    """
+
+    model_config = _CONFIG
+
+    kind: Literal["histogram"] = "histogram"
+    draw: _Text
+    bins: int = Field(default=DEFAULT_BINS, ge=1, le=MAX_BINS)
+    x_label: str = ""
+
+
+#: a plot of a population panel: the box plot of a scalar or the histogram of
+#: a draw
+type PopulationPlot = Annotated[
+    ScalarBoxPlot | DrawHistogram, Field(discriminator="kind")
+]
+
+
+class _Compiled:
+    """The compiled population and the selections of a population panel, kept.
+
+    A cache, which is no part of the value of the panel: two panels are equal
+    whatever they compiled, a pickle and a copy carry an empty cache, and a
+    copy of a panel which shares it (`model_copy`, which copies the private
+    attributes as they are) compiles again, since the cache holds the fields
+    it was computed from and is read only for those very objects.
+    """
+
+    __slots__ = ("compiled", "inputs", "selections")
+
+    def __init__(self) -> None:
+        """Create an empty cache."""
+        self.inputs: tuple[object, ...] | None = None
+        self.compiled: CompiledPopulation | None = None
+        self.selections: tuple[str, ...] | None = None
+
+    def of(self, inputs: tuple[object, ...]) -> Self:
+        """Get the cache for the fields it is computed from, emptied for others.
+
+        Args:
+            inputs: the fields of the panel, compared by their identity.
+
+        Returns:
+            The cache itself.
+        """
+        known = self.inputs
+        if (
+            known is None
+            or len(known) != len(inputs)
+            or any(a is not b for a, b in zip(known, inputs, strict=True))
+        ):
+            self.inputs = inputs
+            self.compiled = None
+            self.selections = None
+        return self
+
+    @override
+    def __eq__(self, other: object) -> bool:
+        """Every cache equals every other one."""
+        return isinstance(other, _Compiled)
+
+    __hash__ = None
+
+    @override
+    def __reduce__(self) -> tuple[type[_Compiled], tuple[()]]:
+        """Pickle an empty cache: a compiled population holds read-only views."""
+        return (_Compiled, ())
+
+    def __copy__(self) -> _Compiled:
+        """Copy the cache as an empty one."""
+        return _Compiled()
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> _Compiled:
+        """Copy the cache as an empty one."""
+        return _Compiled()
+
+
+class PopulationPanel(BaseModel):
+    """A population panel of a model: virtual patients over the scan of a knob.
+
+    The panel draws `population.n` virtual patients (`PanelPopulation`),
+    whose distributions may read the knobs, simulates every patient at every
+    value of its scan (`scan`) with the explicit output times of its
+    simulation, and summarizes every run by its scalars (`scalars`), which
+    its plots show as boxes per value of the scan, besides the histograms of
+    the draws (`plots`). A reader sets the knobs and leaves an optional knob
+    unknown or gives its value. The run of the patients is the run of the
+    panel of its selections and draws (`run_panel`).
+
+    The declaration is checked without a parser: the formulas of the
+    population and of the scalars are parsed where the panel is compiled
+    (`compiled`, `selections`), which the service does when it starts.
+
+    Attributes:
+        id: the id of the panel, distinct from every panel, map panel and
+            live figure of its model, the one a page of the app names.
+        title: the title of the panel.
+        subtitle: the question the panel answers, shown below the title.
+        knobs: the knobs of the panel, at most `MAX_KNOBS`, of ids distinct
+            from the draws and the scalars; a knob without a target, an
+            optional knob among them, is read by a formula of the population
+            or of a scalar, or by the lookup of a multivariate normal.
+        simulation: the simulation of every patient, of the output `times`
+            and without a dosing protocol, an uncertainty and a steady state.
+        population: the virtual patients, see `PanelPopulation`.
+        scan: the scan of a range knob of the panel, see `PanelScanAxis`;
+            the patients times the values of the scan are at most
+            `MAX_POPULATION_SIMULATIONS` simulations.
+        scalars: the scalars of every patient, at least one and at most
+            `MAX_SCALARS`, in their order, each of which may read the ones
+            before it.
+        plots: the plots of the panel, at least one, each of a scalar or a
+            draw of the panel.
+    """
+
+    model_config = _CONFIG
+
+    id: _Text
+    title: _Text
+    subtitle: str = ""
+    knobs: tuple[Knob, ...] = Field(max_length=MAX_KNOBS)
+    simulation: PanelSimulation
+    population: PanelPopulation
+    scan: PanelScanAxis
+    scalars: tuple[PanelScalar, ...] = Field(min_length=1, max_length=MAX_SCALARS)
+    plots: tuple[PopulationPlot, ...] = Field(min_length=1)
+
+    _cache: _Compiled = PrivateAttr(default_factory=_Compiled)
+
+    @model_validator(mode="after")
+    def _check_simulation(self) -> Self:
+        """Check that every patient simulates the explicit output times.
+
+        The scalars reduce the curves of a run at times of its output, which
+        every patient shares, and a population is its own uncertainty.
+
+        Raises:
+            ValueError: naming the panel, for a simulation of another output
+                than `times`, for one of a dosing protocol, of an uncertainty
+                or of a steady state.
+        """
+        simulation = self.simulation
+        if simulation.output != "times":
+            raise ValueError(
+                f"The population panel '{self.id}' simulates the output "
+                f"'{simulation.output}'; a population simulates its explicit output "
+                f"'times', which every patient shares."
+            )
+        refused = {
+            "a dosing protocol": bool(simulation.dosing),
+            "an uncertainty": simulation.uncertainty is not None,
+            "a steady state": simulation.steady_state is not None,
+        }
+        for what, declared in refused.items():
+            if declared:
+                raise ValueError(
+                    f"The simulation of the population panel '{self.id}' has "
+                    f"{what}, which a population does not simulate."
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _check_ids(self) -> Self:
+        """Check that the knobs, the scalars and the draws have distinct ids.
+
+        They are one namespace: a scalar reads every one of them by its id.
+
+        Raises:
+            ValueError: naming the panel and the ids, for an id which is
+                declared twice, and for an id of a knob or a scalar which
+                takes a reserved prefix (`known_`, `score_` or
+                `DRAW_PREFIX`).
+        """
+        ids = [
+            *(knob.id for knob in self.knobs),
+            *(scalar.id for scalar in self.scalars),
+            *self.population.names,
+        ]
+        twice = sorted({one for one in ids if ids.count(one) > 1})
+        if twice:
+            raise ValueError(
+                f"The population panel '{self.id}' declares {twice} twice among its "
+                f"knobs, scalars and draws; a scalar reads each of them by its id."
+            )
+        reserved = (*RESERVED_PREFIXES, DRAW_PREFIX)
+        for one in ids[: len(self.knobs) + len(self.scalars)]:
+            if one.startswith(reserved):
+                raise ValueError(
+                    f"The id '{one}' of the population panel '{self.id}' takes a "
+                    f"reserved prefix of {list(reserved)}."
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _check_draws(self) -> Self:
+        """Check that the lookups of the draws read knobs of the panel.
+
+        Raises:
+            ValueError: naming the panel and the knob, for a lookup of a knob
+                which the panel does not declare.
+        """
+        knobs = sorted(knob.id for knob in self.knobs)
+        for draw in self.population.draws:
+            if (
+                isinstance(draw, MultivariateNormal)
+                and draw.by is not None
+                and draw.by.knob not in knobs
+            ):
+                raise ValueError(
+                    f"The multivariate normal of {list(draw.names)} of the "
+                    f"population panel '{self.id}' looks up the knob "
+                    f"'{draw.by.knob}', which is none of its knobs {knobs}."
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _check_knobs(self) -> Self:
+        """Check the knobs as the knobs of a panel and that every one is used.
+
+        Raises:
+            ValueError: the errors of the knobs which are not optional and the
+                simulation a `Panel` of them raises; naming the knob, for a
+                knob without a target which no formula of the population, no
+                lookup and no scalar reads.
+        """
+        Panel(
+            id=self.id,
+            title=self.title,
+            knobs=tuple(knob for knob in self.knobs if not knob.optional),
+            curves=(),
+            simulation=self.simulation,
+        )
+        read: set[str] = set()
+        for formula in (
+            *self.population.formulas(),
+            *(scalar.formula for scalar in self.scalars),
+            *self.simulation.derived.values(),
+        ):
+            read |= _identifiers(formula)
+        read |= {
+            draw.by.knob
+            for draw in self.population.draws
+            if isinstance(draw, MultivariateNormal) and draw.by is not None
+        }
+        for knob in self.knobs:
+            if knob.target is None and knob.id not in read:
+                raise ValueError(
+                    f"The knob '{knob.id}' of the population panel '{self.id}' sets "
+                    f"no target and nothing reads it; a knob without a target is "
+                    f"read by a formula of the population or of a scalar, or by a "
+                    f"lookup."
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _check_scan(self) -> Self:
+        """Check that the scan is of a range knob of the panel, inside its bounds.
+
+        Raises:
+            ValueError: naming the knob, for a knob which the panel does not
+                declare, which is no range knob or which is optional, and for
+                a value outside its bounds.
+        """
+        knobs = {knob.id: knob for knob in self.knobs}
+        knob = knobs.get(self.scan.knob)
+        if knob is None:
+            raise ValueError(
+                f"The population panel '{self.id}' scans the knob "
+                f"'{self.scan.knob}', which is none of its knobs {sorted(knobs)}."
+            )
+        if knob.kind != "range":
+            raise ValueError(
+                f"The population panel '{self.id}' scans the knob '{knob.id}' of "
+                f"the kind '{knob.kind}'; a scan is of a range knob."
+            )
+        if knob.optional:
+            raise ValueError(
+                f"The population panel '{self.id}' scans the knob '{knob.id}', "
+                f"which is optional; a scanned knob has a value at every point."
+            )
+        low, high = knob.min, knob.max
+        assert low is not None and high is not None  # a range knob has its bounds
+        outside = [v for v in self.scan.values if not low <= v <= high]
+        if outside:
+            raise ValueError(
+                f"The values {outside} of the scan of the knob '{knob.id}' of the "
+                f"population panel '{self.id}' are outside its bounds "
+                f"[{low}, {high}]."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_simulations(self) -> Self:
+        """Check the number of simulations of the panel.
+
+        Raises:
+            ValueError: naming the panel and the numbers, for more patients
+                times values of the scan than `MAX_POPULATION_SIMULATIONS`.
+        """
+        simulations = self.population.n * len(self.scan.values)
+        if simulations > MAX_POPULATION_SIMULATIONS:
+            raise ValueError(
+                f"The population panel '{self.id}' runs {self.population.n} "
+                f"patients at {len(self.scan.values)} values of its scan, "
+                f"{simulations} simulations, more than the "
+                f"{MAX_POPULATION_SIMULATIONS} of a population "
+                f"(`MAX_POPULATION_SIMULATIONS`)."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _check_plots(self) -> Self:
+        """Check that a box plot names a scalar and a histogram a draw.
+
+        Raises:
+            ValueError: naming the panel and the name, for a box plot of no
+                scalar and for a histogram of no draw of the panel.
+        """
+        scalars = [scalar.id for scalar in self.scalars]
+        draws = list(self.population.names)
+        for plot in self.plots:
+            if isinstance(plot, ScalarBoxPlot) and plot.scalar not in scalars:
+                raise ValueError(
+                    f"A box plot of the population panel '{self.id}' shows "
+                    f"'{plot.scalar}', which is none of its scalars {scalars}."
+                )
+            if isinstance(plot, DrawHistogram) and plot.draw not in draws:
+                raise ValueError(
+                    f"A histogram of the population panel '{self.id}' shows "
+                    f"'{plot.draw}', which is none of its draws {draws}."
+                )
+        return self
+
+    @model_validator(mode="after")
+    def _check_targets(self) -> Self:
+        """Check that the population sets its targets alone.
+
+        Raises:
+            ValueError: naming the panel and the target, for a target of the
+                population which a knob, the pre-initialization or a derived
+                target of the simulation sets as well.
+        """
+        knobs = {knob.target: knob.id for knob in self.knobs if knob.target}
+        for target in self.population.targets:
+            if target in knobs:
+                raise ValueError(
+                    f"The target '{target}' of the population panel '{self.id}' is "
+                    f"set by its knob '{knobs[target]}' as well; a target of the "
+                    f"population is set by its formula alone."
+                )
+            if target in self.simulation.preinit:
+                raise ValueError(
+                    f"The target '{target}' of the population panel '{self.id}' is "
+                    f"set by the preinit of its simulation as well; a target of "
+                    f"the population is set by its formula alone."
+                )
+            if target in self.simulation.derived:
+                raise ValueError(
+                    f"The target '{target}' of the population panel '{self.id}' is "
+                    f"a derived target of its simulation as well; a target of the "
+                    f"population is set by its formula alone."
+                )
+        return self
+
+    def _cached(self) -> _Compiled:
+        """Get the cache of the fields the compilation reads."""
+        return self._cache.of(
+            (self.knobs, self.population, self.scalars, self.simulation)
+        )
+
+    def compiled(self) -> CompiledPopulation:
+        """Get the population compiled to formulas of knobs, flags and scores.
+
+        It is compiled once and kept on the panel, see
+        `sbmlsim.population.compiler.compile_population`, which is imported
+        here, so this module loads no numpy and no parser where it is
+        imported.
+
+        Returns:
+            The compiled population.
+
+        Raises:
+            ValueError: the errors of `compile_population`, e.g. a formula
+                which is no math.
+        """
+        from sbmlsim.population.compiler import compile_population
+
+        cache = self._cached()
+        if cache.compiled is None:
+            population = self.population
+            cache.compiled = compile_population(
+                self.knobs, population.draws, population.measured, population.targets
+            )
+        return cache.compiled
+
+    def selections(self) -> tuple[str, ...]:
+        """Get the selections of the model the scalars of the panel read.
+
+        They are the selections inside the reductions of the scalars, read
+        from their trees (`sbmlsim.simulator.formula.scalar_tree`), which
+        are parsed here, once, and kept on the panel.
+
+        Returns:
+            The selections, in the order of the scalars, sorted within a
+            scalar, each once.
+
+        Raises:
+            ValueError: the errors of `scalar_tree`, e.g. a formula which is no
+                math or reads what a scalar cannot read, and naming the
+                selection, for one which takes the prefix `DRAW_PREFIX`.
+        """
+        from sbmlsim.simulator.formula import scalar_tree, tree_selections
+
+        cache = self._cached()
+        if cache.selections is None:
+            knobs = [knob.id for knob in self.knobs]
+            optional = [knob.id for knob in self.knobs if knob.optional]
+            draws = self.population.names
+            found: dict[str, None] = {}
+            earlier: list[str] = []
+            for scalar in self.scalars:
+                tree = scalar_tree(
+                    scalar.formula,
+                    knobs=knobs,
+                    optional=optional,
+                    draws=draws,
+                    scalars=earlier,
+                    times=self.simulation.times,
+                )
+                for selection in sorted(tree_selections(tree)):
+                    if selection.startswith(DRAW_PREFIX):
+                        raise ValueError(
+                            f"The scalar '{scalar.id}' of the population panel "
+                            f"'{self.id}' reads '{selection}', which takes the "
+                            f"prefix '{DRAW_PREFIX}' of the curve of a draw; a "
+                            f"scalar reads a draw by its name."
+                        )
+                    found.setdefault(selection)
+                earlier.append(scalar.id)
+            cache.selections = tuple(found)
+        return cache.selections
+
+    def run_panel(self) -> Panel:
+        """Get the panel whose run is the run of the patients.
+
+        Its curves are the selections the scalars read (`selections`) and then
+        the drawn value of every patient, `DRAW_PREFIX` and the name of every
+        draw, all in the units of the model, its knobs and its simulation are
+        the ones of the population, so the service and the recipe of a bundle
+        run the patients as the panel it is. It is built from the validated
+        population without the validation of a declaration, as
+        `MapPanel.run_panel`, since a population panel has optional knobs, and
+        it is never written into a model.
+
+        Returns:
+            The panel, of the id, the title and the subtitle of the population.
+
+        Raises:
+            ValueError: the errors of `selections`.
+        """
+        curves = [
+            *(
+                PanelCurve(id=selection, label=selection)
+                for selection in self.selections()
+            ),
+            *(
+                PanelCurve(id=f"{DRAW_PREFIX}{name}", label=name)
+                for name in self.population.names
+            ),
+        ]
+        return Panel.model_construct(
+            id=self.id,
+            title=self.title,
+            subtitle=self.subtitle,
+            knobs=self.knobs,
+            curves=tuple(curves),
+            simulation=self.simulation,
+        )
+
+
+def population_payload(panel: PopulationPanel) -> dict[str, Any]:
+    """Get the `populationpanel/1` payload of a population panel, as a renderer sees it.
+
+    Args:
+        panel: the population panel.
+
+    Returns:
+        The payload: its `contract`, the texts of the `panel`, its knobs as
+        `axes`, its `simulation`, its `population`, its `scan`, its
+        `scalars`, its `plots` and the `limits` of a population. Plain JSON
+        values only, see `population_from_payload`.
+    """
+    return {
+        "contract": POPULATION_CONTRACT,
+        "panel": {"id": panel.id, "title": panel.title, "subtitle": panel.subtitle},
+        "axes": [knob.model_dump(mode="json") for knob in panel.knobs],
+        "simulation": panel.simulation.model_dump(mode="json"),
+        "population": panel.population.model_dump(mode="json"),
+        "scan": panel.scan.model_dump(mode="json"),
+        "scalars": [scalar.model_dump(mode="json") for scalar in panel.scalars],
+        "plots": [plot.model_dump(mode="json") for plot in panel.plots],
+        "limits": {
+            "draws": MAX_DRAWS,
+            "scalars": MAX_SCALARS,
+            "scan_values": MAX_SCAN_VALUES,
+            "simulations": MAX_POPULATION_SIMULATIONS,
+            "coordinates": MAX_POPULATION_COORDINATES,
+            "bins": MAX_BINS,
+            "knobs": MAX_KNOBS,
+        },
+    }
+
+
+def population_from_payload(payload: Mapping[str, Any]) -> PopulationPanel:
+    """Read the population panel of a `populationpanel/1` payload.
+
+    It is the inverse of `population_payload`; the `limits` of a payload are
+    the ones of the package which wrote it and are not read back.
+
+    Args:
+        payload: the payload.
+
+    Returns:
+        The population panel.
+
+    Raises:
+        ContractError: for a payload of another contract version.
+        pydantic.ValidationError: for a payload which declares no population
+            panel, naming the field which is wrong or unknown.
+    """
+    contract = payload.get("contract")
+    if contract != POPULATION_CONTRACT:
+        raise ContractError(
+            f"The payload is of the contract {contract!r} and not of "
+            f"{POPULATION_CONTRACT!r}."
+        )
+    return PopulationPanel.model_validate(
+        {
+            **dict(payload.get("panel") or {}),
+            "knobs": list(payload.get("axes") or ()),
+            "simulation": dict(payload.get("simulation") or {}),
+            "population": dict(payload.get("population") or {}),
+            "scan": dict(payload.get("scan") or {}),
+            "scalars": list(payload.get("scalars") or ()),
+            "plots": list(payload.get("plots") or ()),
+        }
+    )
+
+
+#: what a page of an app may name: a panel, a map panel, a live figure or a
+#: population panel of the model, by its id, which they share
+type PagePart = Panel | MapPanel | ExperimentFigure | PopulationPanel
 
 
 class Scenario(BaseModel):
