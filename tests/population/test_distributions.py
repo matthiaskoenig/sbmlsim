@@ -84,3 +84,9 @@ def test_reserved_names_are_refused() -> None:
             Normal(name=name, mean=1.0, sd=1.0)
         with pytest.raises(ValidationError, match="reserved"):
             Measured(name=name, value="bw", cv=0.1)
+
+
+def test_dir_of_the_package_lists_its_lazy_names() -> None:
+    import sbmlsim.population
+
+    assert dir(sbmlsim.population) == sorted(sbmlsim.population.__all__)

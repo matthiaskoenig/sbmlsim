@@ -53,3 +53,8 @@ def __getattr__(name: str) -> Any:
     if module is None:
         raise AttributeError(f"module 'sbmlsim.population' has no attribute '{name}'")
     return getattr(import_module(f"sbmlsim.population.{module}"), name)
+
+
+def __dir__() -> list[str]:
+    """List the names of the package, which are imported on first use."""
+    return list(__all__)
