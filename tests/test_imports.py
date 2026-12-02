@@ -393,3 +393,24 @@ def test_the_figures_import_no_plotting_library(module: str) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+def test_the_population_imports_no_bindings_and_no_compiler() -> None:
+    code = (
+        "import sys, sbmlsim.population, sbmlsim.panel; "
+        "print(sorted(m for m in ('sbmlsim_core', 'sbmlsim.population.compiler') "
+        "if m in sys.modules))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"
+    code = (
+        "import sys, sbmlsim.population.distributions; "
+        "print(sorted(m for m in ('sbmlsim_core', 'sbmlsim.population.compiler') "
+        "if m in sys.modules))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"
