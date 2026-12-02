@@ -610,6 +610,33 @@ def test_the_statistics_of_a_box() -> None:
     assert single is not None and single["outliers"] == []
 
 
+def _numbers(result: dict[str, Any] | None) -> list[float]:
+    """The numbers of a summary in their order, for a comparison by their bits."""
+    assert result is not None
+    return [float(v) for item in result.values() for v in np.ravel(item)]
+
+
+def test_a_negative_zero_is_a_zero() -> None:
+    """A sample mixing zeros of both signs has the summaries of its zeros as +0."""
+    rng = np.random.default_rng(5)
+    mixed = np.round(rng.normal(0.0, 0.3, 300))
+    mixed[rng.random(300) < 0.5] *= -1.0
+    zeros = mixed[mixed == 0.0]
+    assert np.signbit(zeros).any() and (~np.signbit(zeros)).any()
+    positive = np.where(mixed == 0.0, 0.0, mixed)
+    for sample, plain in (
+        (mixed, positive),
+        (np.array([-0.0, 0.0, -0.0]), np.zeros(3)),
+        (np.array([-0.0]), np.zeros(1)),
+    ):
+        summaries = [(box_stats(sample, w), box_stats(plain, w)) for w in (0.0, 1.5)]
+        summaries += [(histogram(sample, b), histogram(plain, b)) for b in (1, 3, 20)]
+        for result, expected in summaries:
+            numbers, plain_numbers = _numbers(result), _numbers(expected)
+            assert numbers == plain_numbers
+            assert np.signbit(numbers).tolist() == np.signbit(plain_numbers).tolist()
+
+
 def test_draw_boxes() -> None:
     chart = Chart()
     plot = chart.plot()

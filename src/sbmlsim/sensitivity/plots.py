@@ -136,7 +136,9 @@ def box_stats(values: Any, whis: float = WHISKERS) -> dict[str, Any] | None:
     outliers.
 
     Args:
-        values: the sample; values which are not finite are left out.
+        values: the sample; values which are not finite are left out and a
+            negative zero is a zero, so no statistic depends on the order
+            numpy partitions and reduces zeros of both signs in.
         whis: the length of the whiskers in interquartile ranges.
 
     Returns:
@@ -145,7 +147,7 @@ def box_stats(values: Any, whis: float = WHISKERS) -> dict[str, Any] | None:
         value.
     """
     x = np.asarray(values, dtype=float).ravel()
-    x = x[np.isfinite(x)]
+    x = x[np.isfinite(x)] + 0.0
     if x.size == 0:
         return None
     q1, median, q3 = np.percentile(x, [25.0, 50.0, 75.0])
@@ -174,7 +176,8 @@ def histogram(values: Any, bins: int = DEFAULT_BINS) -> dict[str, list[float]] |
     every bin closed on the left and the last one on both sides.
 
     Args:
-        values: the sample; values which are not finite are left out.
+        values: the sample; values which are not finite are left out and a
+            negative zero is a zero.
         bins: the number of bins.
 
     Returns:
@@ -182,7 +185,7 @@ def histogram(values: Any, bins: int = DEFAULT_BINS) -> dict[str, list[float]] |
         for a sample without a finite value.
     """
     x = np.asarray(values, dtype=float).ravel()
-    x = x[np.isfinite(x)]
+    x = x[np.isfinite(x)] + 0.0
     if x.size == 0:
         return None
     counts, edges = np.histogram(x, bins=bins)
