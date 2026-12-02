@@ -428,7 +428,7 @@ def thermo_experiment(sbml: Path) -> type[SimulationExperiment]:
             time = Data("time", task="task_decay")
             amount.set_yaxis("S", unit="mmol")
             amount.curve(x=time, y=Data("S", task="task_decay"), label="S")
-            temperature.set_yaxis("temperature", unit="K")
+            temperature.set_yaxis("temperature", unit="kelvin")
             temperature.curve(
                 x=time, y=Data("T_abs", task="task_decay"), label="absolute"
             )

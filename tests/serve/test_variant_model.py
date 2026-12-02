@@ -133,7 +133,7 @@ def exported(
     out = tmp_path_factory.mktemp("bundles")
     export_bundles(registry, out)
     directory = out / "decay"
-    return directory, json.loads((directory / BUNDLE_FILE).read_text("utf-8"))
+    return directory, json.loads((directory / BUNDLE_FILE).read_text(encoding="utf-8"))
 
 
 def test_the_runs_of_a_variant_share_one_sbml(
@@ -160,7 +160,7 @@ def test_the_sbml_of_a_variant_keeps_its_numbers(
 ) -> None:
     """Every number of the model and of a formula is the double of its text."""
     directory, _ = exported
-    text = (directory / MODELS_DIR / "default" / SBML_FILE).read_text("utf-8")
+    text = (directory / MODELS_DIR / "default" / SBML_FILE).read_text(encoding="utf-8")
     assert text.count(repr(EXACT)) == 5
     model = libsbml.readSBMLFromString(text).getModel()
     assert model.getParameter("k").getValue() == EXACT
