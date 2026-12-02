@@ -143,7 +143,8 @@ def test_the_citation_without_a_doi_leaves_it_out(doi: str | None) -> None:
     assert "doi.org" not in settings.citation(2026, markdown=False)
 
 
-def test_the_doi_is_optional_and_missing_for_a_release() -> None:
+def test_the_doi_is_optional() -> None:
+    """Only the first release of a repository lacks a DOI, see `check_doi`."""
     values = {
         f.name: getattr(make_settings(), f.name)
         for f in dataclasses.fields(ReleaseSettings)
@@ -151,9 +152,12 @@ def test_the_doi_is_optional_and_missing_for_a_release() -> None:
     }
     settings = ReleaseSettings(**values)
     assert settings.doi is None
-    assert settings.missing() == ["doi"]
-    assert make_settings(doi="").missing() == ["doi"]
-    assert make_settings(doi=" ").missing() == ["doi"]
+    assert settings.missing() == []
+    assert not settings.has_doi
+    assert make_settings(doi="").missing() == []
+    assert make_settings(doi=" ").missing() == []
+    assert not make_settings(doi=" ").has_doi
+    assert make_settings().has_doi
     assert make_settings().doi_url == "https://doi.org/10.5281/zenodo.15427418"
 
 
