@@ -21,7 +21,6 @@
      "MAPPING"
     ],
     "weighting_points": "NO_WEIGHTING",
-    "variable_step_size": true,
     "relative_tolerance": 1e-06,
     "absolute_tolerance": {
      "amount": 1e-10,

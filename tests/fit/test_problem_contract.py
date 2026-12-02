@@ -237,3 +237,18 @@ def test_a_problem_of_another_engine_is_refused() -> None:
             data_path=definition.data_path,
             engine="roadrunner",  # ty: ignore[unknown-argument]
         )
+
+
+def test_the_settings_of_the_document_have_no_variable_step_size() -> None:
+    """sbmlsim-core 0.59.0 refuses `variable_step_size` as an unknown field.
+
+    The settings of the document are the ones of `FitSettings.to_dict` in
+    their order, without `count_weighting`, which the weights carry.
+    """
+    from sbmlsim.fit.problem_contract import document_settings
+
+    settings = FitSettings()
+    expected = {k: v for k, v in settings.to_dict().items() if k != "count_weighting"}
+    document = document_settings(settings)
+    assert "variable_step_size" not in document
+    assert list(document) == list(expected)
