@@ -26,6 +26,7 @@ from sbmlsim.panel import (
     MAX_KNOBS,
     MAX_POINTS,
     MAX_SCAN_VALUES,
+    MAX_SEED,
     App,
     AppFigure,
     AppPage,
@@ -2416,3 +2417,10 @@ def test_a_curve_of_points_reads_simulations_of_one_variant() -> None:
                 "b": PanelSimulation(end=1.0, variant="female"),
             },
         )
+
+
+def test_the_seed_of_a_band_is_at_most_64_bits() -> None:
+    """A larger seed passed startup and failed every request, the core takes a u64."""
+    assert PanelUncertainty(seed=MAX_SEED).seed == 2**64 - 1
+    with pytest.raises(ValidationError, match="less than or equal to"):
+        PanelUncertainty(seed=2**64)

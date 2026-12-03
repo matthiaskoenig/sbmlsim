@@ -916,7 +916,7 @@ A model whose parameters were fitted carries the uncertainty of every fitted par
 | `draws` | the draws a client asks for when its host names no number, `16` without; a request which names none runs no draw at all, since the draws are the work of the band |
 | `maxDraws` | the draws of the sample, the most a request may ask for, `64` without and at most `256` |
 | `level` | the level of the band, `0.9` without: the 5th and the 95th percentile of the draws of every output time |
-| `seed` | the seed of the Latin hypercube, `0` without, so the band of a model is the same band on every machine and in its static bundle |
+| `seed` | the seed of the Latin hypercube, `0` without, at most `MAX_SEED` (2^64 - 1) and refused where it is declared, so the band of a model is the same band on every machine and in its static bundle |
 
 The declaration states what a client may ask for, so a page reads the number from it and may let its reader move it; a request for more draws than the sample holds is a 422 which names both numbers, rather than a band of fewer draws than it asked for. The draws a request runs are the first ones of the sample: a prefix of a Latin hypercube is a sample of its own, so the band settles as a reader asks for more draws instead of jumping, and the answers of 16 and of 32 draws are two runs of one sample.
 
