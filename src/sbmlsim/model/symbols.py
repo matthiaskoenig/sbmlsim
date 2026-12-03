@@ -273,7 +273,7 @@ class ModelSymbols:
             )
             maths += [a.getMath() for a in event.getListOfEventAssignments()]
         return cls(
-            time_dependent=any(_reads_time(m) for m in maths)
+            time_dependent=(_may_read_time(sbml) and any(_reads_time(m) for m in maths))
             or any(event.isSetDelay() for event in model.getListOfEvents()),
             events=tuple(
                 _event_symbols(
@@ -406,6 +406,28 @@ def _reads_time(math: libsbml.ASTNode | None) -> bool:
             return True
         stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
     return False
+
+
+def _may_read_time(sbml: str | Path) -> bool:
+    """Check whether a math of an SBML may read the time or a delay, see `_reads_time`.
+
+    A csymbol is an element with a `definitionURL`, which names the time or the
+    delay by its URL: SBML text which has no attribute `definitionURL`, or
+    neither URL and no character reference (which could spell one), reads
+    neither, so its maths are not walked (0.1 s of the 4543 nodes of the maths
+    of BIOMD0000000497). A path is read and walked.
+
+    Args:
+        sbml: the SBML itself or the path of its file.
+
+    Returns:
+        False if no math of the SBML reads the time or a delay, else True.
+    """
+    if not isinstance(sbml, str) or not sbml.lstrip().startswith("<"):
+        return True
+    return "definitionURL" in sbml and (
+        "symbols/time" in sbml or "symbols/delay" in sbml or "&#" in sbml
+    )
 
 
 def _expand(names: set[str], rules: dict[str, set[str]]) -> set[str]:
