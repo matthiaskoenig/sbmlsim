@@ -161,8 +161,10 @@ dependencies = [
 	# (`boxStats`, `histogram`, sbmlsim-core#290), which the inline host of a
 	# web app reads (`tests/webapp/test_contracts.py`), 0.66.0 the room of the tick
 	# labels of an axis (`tick_label_room`, sbmlsim-core#293), which 0.66.1
-	# reserves as a label of its width takes (sbmlsim-core#296)
-	"sbmlsim-core>=0.66.1",
+	# reserves as a label of its width takes (sbmlsim-core#296), 0.67.0 the
+	# information of a model its reader reads (`model_info`, `flatten_comp`,
+	# `with_parameters`, sbmlsim-core#303), so a load reads no document of libsbml
+	"sbmlsim-core>=0.67.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
