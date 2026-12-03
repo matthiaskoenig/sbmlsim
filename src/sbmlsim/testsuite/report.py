@@ -45,7 +45,6 @@ STATUS_DESCRIPTION: dict[CaseStatus, str] = {
     CaseStatus.REPEAT: (
         "the results are right, the case after a shorter simulation differs"
     ),
-    CaseStatus.NOT_CONVERTED: "the case could not be converted to SBML level 3 version 2",
 }
 
 

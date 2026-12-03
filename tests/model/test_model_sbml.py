@@ -8,7 +8,7 @@ import pytest
 
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
 from sbmlsim.model.model_resources import Source
-from sbmlsim.model.model_sbml import description, to_level3
+from sbmlsim.model.model_sbml import description
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML
 from sbmlsim.units import Quantity, UnitRegistry
@@ -284,66 +284,6 @@ end
 """
 
 
-def test_a_level_2_model_is_converted_at_load() -> None:
-    """A model of level 2 is level 3 version 2 in `sbml`, as every engine gets it."""
-    model = SBMLModel(source=REPRESSILATOR_SBML)
-    assert "level3/version2" in model.sbml
-
-
-def test_a_level_3_model_is_not_rewritten() -> None:
-    """A level 3 version 2 document comes back as the text it was given."""
-    sbml = Path(HCTZ_SBML).read_text(encoding="utf-8")
-    assert to_level3(sbml, "hctz") == sbml
-
-
-def test_a_level_3_version_1_model_is_not_rewritten() -> None:
-    """A level 3 version 1 document is not upgraded, its text is kept."""
-    sbml = Path(MIDAZOLAM_SBML).read_text(encoding="utf-8")
-    assert to_level3(sbml, "midazolam") == sbml
-
-
-def test_a_document_which_cannot_be_converted_raises(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A refused conversion raises a `ValueError` naming the model, level, version."""
-    # libsbml converts every level 1 document we tried, so the refusal is forced
-    monkeypatch.setattr(
-        libsbml.SBMLDocument, "setLevelAndVersion", lambda *args, **kwargs: False
-    )
-    _no_conversion_kept(monkeypatch)
-    sbml = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    with pytest.raises(ValueError, match=r"'toy' of level 2 version 3"):
-        to_level3(sbml, "toy")
-
-
-def test_a_converted_model_simulates_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The repressilator of level 2 gives the same trajectory converted or raw.
-
-    The engine core compiles a model of level 2 as well, so the raw model is
-    the one the conversion is left out of.
-    """
-    import numpy as np
-
-    from sbmlsim.model import model_sbml
-    from sbmlsim.simulation import Simulation
-    from sbmlsim.simulator import Simulator
-
-    simulator = Simulator(absolute_tolerance=1e-12, relative_tolerance=1e-10)
-    simulation = Simulation(end=100, steps=100)
-    converted_model = SBMLModel(source=REPRESSILATOR_SBML)
-    assert "level3/version2" in converted_model.sbml
-    converted = simulator.simulate(converted_model, simulation).values
-    monkeypatch.setattr(model_sbml, "to_level3", lambda sbml, label: sbml)
-    raw_model = SBMLModel(source=REPRESSILATOR_SBML)
-    assert "level2" in raw_model.sbml
-    raw = simulator.simulate(raw_model, simulation).values
-    assert raw.shape == converted.shape
-    deviation = float(np.max(np.abs(raw - converted) / (np.abs(raw) + 1e-9)))
-    # 1e-8 leaves room for integrator noise and still fails when the
-    # conversion rescales a rate law or moves a constant
-    assert deviation < 1e-8
-
-
 def _level_2_with_a_fast_reaction(level: int = 2, version: int = 4) -> str:
     """Build a document of a level below 3 (or level 3 version 1) with a fast reaction."""
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(probe_sbml(PROBE))
@@ -352,105 +292,11 @@ def _level_2_with_a_fast_reaction(level: int = 2, version: int = 4) -> str:
     return str(libsbml.writeSBMLToString(doc))
 
 
-def test_a_conversion_which_drops_a_feature_raises() -> None:
-    """A fast reaction has no level 3 version 2 encoding, libsbml logs it and converts."""
-    text = _level_2_with_a_fast_reaction()
-    with pytest.raises(ValueError, match=r"'toy' of level 2 version 4") as raised:
-        to_level3(text, "toy")
-    assert "fast reaction" in str(raised.value)
-    assert "'J1'" in str(raised.value)
-
-
-def test_a_level_2_model_without_such_a_feature_converts() -> None:
-    """The same document without the fast reaction converts to level 3 version 2."""
-    text = _level_2_with_a_fast_reaction().replace('fast="true"', 'fast="false"')
-    converted = libsbml.readSBMLFromString(to_level3(text, "toy"))
-    assert (converted.getLevel(), converted.getVersion()) == (3, 2)
-
-
-def test_a_level_3_model_with_a_fast_reaction_is_returned_unchanged() -> None:
-    """Nothing is converted and so nothing is lost, the document is not refused."""
-    text = _level_2_with_a_fast_reaction(3, 1)
-    assert to_level3(text, "toy") == text
-
-
-def test_a_conversion_which_logs_only_a_warning_succeeds(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Only an entry of the severity error or above refuses, a warning does not."""
-    original = libsbml.SBMLDocument.setLevelAndVersion
-    logged: list[int] = []
-
-    def warn(self: libsbml.SBMLDocument, *args: Any, **kwargs: Any) -> bool:
-        done = original(self, *args, **kwargs)
-        self.getErrorLog().add(
-            libsbml.SBMLError(
-                93001,
-                3,
-                2,
-                "a warning of the conversion",
-                0,
-                0,
-                libsbml.LIBSBML_SEV_WARNING,
-                libsbml.LIBSBML_CAT_SBML_L2V4_COMPAT,
-            )
-        )
-        logged.append(self.getErrorLog().getNumErrors())
-        return done
-
-    monkeypatch.setattr(libsbml.SBMLDocument, "setLevelAndVersion", warn)
-    _no_conversion_kept(monkeypatch)
-    text = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    assert "level3/version2" in to_level3(text, "toy")
-    # the warning is in the log, so the success is the threshold's doing
-    assert logged == [1]
-
-
-def test_an_unreadable_text_is_returned_unchanged() -> None:
-    """The engine reports the read error, not an empty converted model."""
-    assert to_level3("not xml at all", "toy") == "not xml at all"
-
-
-def test_a_partially_read_document_is_returned_unchanged() -> None:
-    """A document libsbml read a part of is not converted either.
-
-    Its level is set from the header, so a conversion would succeed and hand
-    the engine the part libsbml managed to read instead of the text and the
-    read error of the engine.
-    """
-    broken = (
-        '<?xml version="1.0" encoding="UTF-8"?>'
-        '<sbml xmlns="http://www.sbml.org/sbml/level2/version4" level="2" '
-        'version="4"><model id="m"><listOfSpecies>'
-        '<species id="S1" compartment="c" initialAmount="1"/>'
-        "</listOfCompartments></model></sbml>"
-    )
-    document: libsbml.SBMLDocument = libsbml.readSBMLFromString(broken)
-    log: libsbml.SBMLErrorLog = document.getErrorLog()
-    severities = [
-        log.getError(i).getSeverity()
-        for i in range(log.getNumErrors())
-        if log.getError(i).isError() or log.getError(i).isFatal()
-    ]
-    # the read failed on the mismatched tag while the level stayed 2
-    assert document.getLevel() == 2
-    assert severities
-    assert to_level3(broken, "toy") == broken
-
-
-def _no_conversion_kept(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Forget the conversion `to_level3` keeps, so the next one converts."""
-    from sbmlsim.model import model_sbml
-
-    monkeypatch.setattr(model_sbml, "_LAST_CONVERTED", None)
-
-
 def _counted_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Count the reads of SBML text by libsbml, with no document or conversion kept."""
+    """Count the reads of SBML text by libsbml, with no document kept."""
     from sbmlsim.model import symbols
 
     monkeypatch.setattr(symbols._LAST_READ, "value", None)
-    _no_conversion_kept(monkeypatch)
     reads: list[str] = []
     read = libsbml.readSBMLFromString
 
@@ -462,31 +308,10 @@ def _counted_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return reads
 
 
-def test_the_load_of_a_model_reads_its_sbml_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The level, comp, symbols, units, label and selections share one read.
-
-    Every read of the HCTZ model of pkdb_models took 0.11 s, and the load of
-    the model in the engine core read it six times (0.94 s against 0.32 s).
-    """
-    reads = _counted_reads(monkeypatch)
-    model = load_model(AbstractModel(source=HCTZ_SBML))
-    assert model.label
-    assert model.symbols.species
-    assert model.selections
-    text = model.sbml
-    assert reads == [text]
-    # a second model of the same SBML reads it no more
-    reads.clear()
-    load_model(AbstractModel(source=HCTZ_SBML), reload=True)
-    assert reads == []
-
-
 def test_the_document_read_once_is_the_one_of_the_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Another text is read again, the same text is not; a conversion converts its own."""
+    """Another text is read again, the same text is not."""
     from sbmlsim.model.symbols import read_document
 
     reads = _counted_reads(monkeypatch)
@@ -495,19 +320,6 @@ def test_the_document_read_once_is_the_one_of_the_text(
     assert read_document(level3) is doc
     assert read_document(probe_sbml()) is not doc
     assert len(reads) == 2
-    # the conversion of a level 2 model changes a document of its own, the
-    # shared one keeps its level
-    level2 = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    shared = read_document(level2)
-    assert shared.getLevel() == 2
-    converted = to_level3(level2, "repressilator")
-    assert "level3/version2" in converted
-    assert shared.getLevel() == 2
-    # the converted document is the one kept now
-    assert read_document(converted) is not shared
-    assert read_document(converted).getLevel() == 3
-    # the conversion read a document of its own, the converted one is not read
-    assert reads[2:] == [level2, level2]
 
 
 def test_the_units_of_a_model_read_once_are_the_ones_read_again() -> None:
@@ -517,7 +329,7 @@ def test_the_units_of_a_model_read_once_are_the_ones_read_again() -> None:
     model = load_model(AbstractModel(source=MIDAZOLAM_SBML))
     again = UnitsInformation.from_sbml(sbml=model.sbml, ureg=model.uinfo.ureg)
     assert dict(model.uinfo) == dict(again)
-    assert model.uinfo.model_uid_dict == again.model_uid_dict
+    assert model.uinfo.unit_ids == again.unit_ids
 
 
 def test_a_string_is_the_sbml_and_a_path_is_read(tmp_path: Path) -> None:
@@ -587,118 +399,6 @@ def test_a_url_is_no_source(tmp_path: Path) -> None:
         )
 
 
-def test_a_model_below_level_3_is_read_once_and_converted_once(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The text of a model of level 2 is read once, its converted text never.
-
-    The conversion changes the document it reads for the level, which it
-    read itself; before, the text was read for the level and again for the
-    conversion, 0.35 s each for BIOMD0000000470 (2.7 MB), and the converted
-    text once more for the reads of the model, which take the converted
-    document now.
-    """
-    reads = _counted_reads(monkeypatch)
-    model = load_model(AbstractModel(source=REPRESSILATOR_SBML))
-    original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    assert reads == [original]
-    assert model.symbols.species and model.uinfo["time"] and model.label
-    # a second model of the same text converts nothing and reads nothing
-    reads.clear()
-    load_model(AbstractModel(source=REPRESSILATOR_SBML))
-    assert reads == []
-
-
-def test_a_conversion_is_kept_with_its_document(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The converted text of the last conversion is kept, its document is the kept one."""
-    from sbmlsim.model import model_sbml
-    from sbmlsim.model.symbols import read_document
-
-    reads = _counted_reads(monkeypatch)
-    original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    converted = to_level3(original, "repressilator")
-    doc = read_document(converted)
-    assert reads == [original]
-    assert doc.getLevel() == 3
-    assert doc.getNumErrors() == 0
-    # it is the document a read of the converted text gives
-    assert libsbml.writeSBMLToString(doc) == converted
-    converts: list[str] = []
-    real = libsbml.SBMLDocument.setLevelAndVersion
-
-    def counted(self: libsbml.SBMLDocument, *args: Any, **kwargs: Any) -> bool:
-        converts.append(self.getModel().getId())
-        return real(self, *args, **kwargs)
-
-    monkeypatch.setattr(libsbml.SBMLDocument, "setLevelAndVersion", counted)
-    assert to_level3(original, "repressilator") is converted
-    assert converts == []
-    assert model_sbml._LAST_CONVERTED is not None
-
-
-def test_a_conversion_of_a_number_libsbml_writes_otherwise_reads_the_text(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A number of more digits than libsbml writes keeps no converted document.
-
-    libsbml writes 15 significant digits, so the converted text has another
-    double than the document it was written from, and the reads of the model
-    take the double of the text the engine compiles.
-    """
-    from sbmlsim.model.symbols import read_document
-
-    reads = _counted_reads(monkeypatch)
-    original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    assert 'value="0.5"' in original
-    precise = original.replace('value="0.5"', 'value="0.50000000000000011"', 1)
-    converted = to_level3(precise, "repressilator")
-    assert reads == [precise]
-    doc = read_document(converted)
-    assert reads == [precise, converted]
-    values = [p.getValue() for p in doc.getModel().getListOfParameters()]
-    assert 0.500000000000000 in values and 0.50000000000000011 not in values
-
-
-@pytest.mark.parametrize(
-    ("text", "round_trips"),
-    [
-        ('<p value="0.3"/>', True),
-        ("<p value='0.000277777777777778'/>", True),
-        ('<p value="0.30000000000000004"/>', False),
-        ('<p value="1.0000000000000000000" n="12300000000000000000000"/>', True),
-        ("<cn> 1.2345678901234567 </cn>", False),
-        ('<cn type="integer"> 12 </cn>', True),
-        ('<cn type="e-notation"> 1 <sep/> -3 </cn>', True),
-        ('<cn type="e-notation"> 1.23456789012345678 <sep/> 2 </cn>', False),
-        ('<p id="_1234567890123456789" value="NaN"/>', True),
-        ('<p value="-1.5e-300"/>', True),
-    ],
-)
-def test_a_number_round_trips_with_the_digits_libsbml_writes(
-    text: str, round_trips: bool
-) -> None:
-    """A number of at most 15 significant digits reads back as the same double."""
-    from sbmlsim.model.model_sbml import _round_trips
-
-    assert _round_trips(text) is round_trips
-
-
-def test_a_document_of_level_3_read_for_its_level_is_kept(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """`to_level3` keeps the document of level 3 it read, `read_document` gives it."""
-    from sbmlsim.model.symbols import read_document
-
-    reads = _counted_reads(monkeypatch)
-    text = Path(HCTZ_SBML).read_text(encoding="utf-8")
-    assert to_level3(text, "hctz") == text
-    doc = read_document(text)
-    assert reads == [text]
-    assert doc.getLevel() == 3
-
-
 def test_a_kept_document_is_not_shared_between_threads() -> None:
     """A thread reads its own document: libsbml documents crashed shared ones."""
     import threading
@@ -720,51 +420,108 @@ def test_a_kept_document_is_not_shared_between_threads() -> None:
     assert symbols.read_document(text) is mine
 
 
-def test_the_units_of_reactions_are_derived_at_their_first_read() -> None:
-    """The units of the kinetic laws are derived when one of them is read.
+def test_a_level_2_model_is_compiled_as_it_is() -> None:
+    """A model of level 2 is the SBML of its file, which sbmlsim-core reads as it is."""
+    text = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
+    model = SBMLModel(source=REPRESSILATOR_SBML)
+    assert model.sbml == text
+    assert "level2" in model.sbml
 
-    They are the units derived at once, in the same order, and a plan is
-    compiled and checked without them.
+
+def test_a_level_2_model_simulates_as_its_conversion_to_level_3() -> None:
+    """The repressilator of level 2 gives the trajectory of its conversion by libsbml.
+
+    sbmlsim compiled the conversion of libsbml to level 3 version 2 before 0.69.
     """
-    import copy
-    import threading
+    import numpy as np
 
     from sbmlsim.simulation import Simulation
     from sbmlsim.simulator import Simulator
-    from sbmlsim.units import UnitsInformation
 
-    model = load_model(AbstractModel(source=MIDAZOLAM_SBML, sid="lazy_units"))
-    uinfo = model.uinfo
-    reactions = {r for r in model.default_selections() if r in uinfo.derived}
+    simulator = Simulator(absolute_tolerance=1e-12, relative_tolerance=1e-10)
+    simulation = Simulation(end=100, steps=100)
+    doc = libsbml.readSBMLFromFile(str(REPRESSILATOR_SBML))
+    assert doc.setLevelAndVersion(3, 2, False)
+    converted = simulator.simulate(
+        SBMLModel(source=libsbml.writeSBMLToString(doc)), simulation
+    ).values
+    raw = simulator.simulate(SBMLModel(source=REPRESSILATOR_SBML), simulation).values
+    assert raw.shape == converted.shape
+    deviation = float(np.max(np.abs(raw - converted) / (np.abs(raw) + 1e-9)))
+    assert deviation < 1e-8
+
+
+def test_the_load_of_a_model_reads_no_document_of_libsbml(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The symbols, units, selections, ids and label are read by sbmlsim-core.
+
+    `sbmlsim_core.model_info` reads them of the text in Rust, once per text:
+    a model loaded again reads nothing.
+    """
+    from sbmlsim.engine import import_core
+    from sbmlsim.model import model_sbml
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("a document of libsbml is read")
+
+    monkeypatch.setattr(libsbml, "readSBMLFromString", refused)
+    monkeypatch.setattr(libsbml, "readSBMLFromFile", refused)
+    monkeypatch.setattr(model_sbml, "_INFO", {})
+    core = import_core()
+    read = core.model_info
+    reads: list[str] = []
+
+    def counted(sbml: str) -> dict[str, Any]:
+        reads.append(sbml)
+        return read(sbml)
+
+    monkeypatch.setattr(core, "model_info", counted)
+    for source in (HCTZ_SBML, REPRESSILATOR_SBML, DEMO_SBML):
+        model = load_model(AbstractModel(source=source))
+        assert model.label
+        assert model.symbols.species
+        assert model.selections
+        assert model.uinfo["time"]
+        assert model.sbml_ids().species
+    assert len(reads) == 3
+    model = load_model(AbstractModel(source=HCTZ_SBML))
+    assert len(reads) == 3
+    # a simulation and a scan of it read none either
+    from sbmlsim.simulation import Dimension, Scan, Simulation
+    from sbmlsim.simulator import Simulator
+
+    simulation = Simulation(end=60, steps=10)
+    Simulator(n_workers=1).simulate(model, simulation)
+    parameter = model.sbml_ids().constant_parameters[0]
+    value = model.loaded_value(parameter)
+    scan = Scan(simulation, [Dimension("p", values={parameter: [value, 2 * value]})])
+    Simulator(n_workers=1).run(model, scan)
+
+
+def test_a_model_with_a_fast_reaction_is_refused() -> None:
+    """A fast reaction is refused by the compiler of sbmlsim-core, at every level."""
+    from sbmlsim.engine import UnsupportedModelError
+
+    for level, version in ((2, 4), (3, 1)):
+        with pytest.raises(UnsupportedModelError, match="fast"):
+            load_model(_level_2_with_a_fast_reaction(level, version))
+
+
+def test_the_units_of_the_reactions_are_derived_by_the_engine() -> None:
+    """The units of the reactions are the ones libsbml derives for their kinetic laws.
+
+    sbmlsim-core ports what libsbml derives (`derived`); they are no part of
+    the contract of the units of a plan, a change never sets them.
+    """
+    from sbmlsim.simulation import Simulation
+    from sbmlsim.simulator import Simulator
+    from sbmlsim.simulator.plan import model_units
+
+    model = load_model(AbstractModel(source=MIDAZOLAM_SBML))
+    reactions = [r for r in model.default_selections() if r in model.uinfo.derived]
     assert reactions
-    eager = UnitsInformation.from_sbml(sbml=model.sbml, ureg=uinfo.ureg)
-    assert eager.derived == uinfo.derived
-    assert uinfo._pending is not None
-    # the entities, a plan and its check read no derived unit
-    assert uinfo["time"] == eager["time"]
-    species = next(iter(model.symbols.species))
-    assert uinfo[species] == eager[species]
-    assert species in uinfo
-    Simulator().simulate(model, Simulation(end=1, steps=2))
-    assert uinfo._pending is not None
-    # a reaction derives them all, the units derived at once in their order
-    reaction = next(iter(reactions))
-    assert uinfo[reaction] == eager[reaction]
-    assert uinfo._pending is None
-    assert list(uinfo.udict.items()) == list(eager.udict.items())
-
-    # in another thread, from a document of its own, and for a copy
-    other = load_model(
-        AbstractModel(source=MIDAZOLAM_SBML, sid="lazy_units"), reload=False
-    ).uinfo
-    derived: list[dict[str, str]] = []
-    thread = threading.Thread(target=lambda: derived.append(dict(other)))
-    thread.start()
-    thread.join()
-    assert derived == [dict(eager)]
-    for clone in (
-        load_model(AbstractModel(source=MIDAZOLAM_SBML)).uinfo.copy(),
-        copy.deepcopy(load_model(AbstractModel(source=MIDAZOLAM_SBML)).uinfo),
-    ):
-        assert clone._pending is None
-        assert dict(clone) == dict(eager)
+    assert all(model.uinfo[r] for r in reactions)
+    plan = Simulator().compile(model, Simulation(end=1, steps=2))
+    assert plan.units == model_units(model.uinfo)
+    assert not {key for key, _, _ in plan.units} & model.uinfo.derived

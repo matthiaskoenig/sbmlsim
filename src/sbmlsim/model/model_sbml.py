@@ -25,12 +25,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, TypedDict
+from typing import TYPE_CHECKING, Any, ClassVar, Final, TypedDict
 
-import libsbml
 from pint.facets.plain import PlainUnit
 
-from sbmlsim.engine import CORE, import_core
+from sbmlsim.engine import CORE, UnsupportedModelError, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_core import (
     COMPARTMENT,
@@ -45,12 +44,7 @@ from sbmlsim.model.model_core import (
     load_error,
 )
 from sbmlsim.model.model_resources import Source
-from sbmlsim.model.symbols import (
-    ModelSymbols,
-    keep_document,
-    kept_document,
-    read_document,
-)
+from sbmlsim.model.symbols import ModelSymbols
 from sbmlsim.model.tolerances import (
     AbsoluteTolerance,
     StateTolerance,
@@ -61,8 +55,6 @@ from sbmlsim.units import (
     Quantity,
     UnitRegistry,
     UnitsInformation,
-    core_unit_names,
-    replace_unit_ids,
 )
 from sbmlsim.units import ureg as package_ureg
 
@@ -190,16 +182,18 @@ class SBMLModel(AbstractModel):
             if self.source.content is not None
             else read_sbml_file(Path(str(self.source.path)))
         )
-        sbml, self.hierarchical = _flat_level3(
-            sbml,
-            self.sid or str(self.source.path or "model"),
-            path=self.source.path,
-            base_path=self.base_path,
+        label = self.sid or str(self.source.path or "model")
+        sbml, self.hierarchical = _flat(
+            sbml, label, path=self.source.path, base_path=self.base_path
         )
         self.sbml: str = sbml
-        sbml = _with_added_parameters(sbml, self.parameters)
-        self.symbols: ModelSymbols = ModelSymbols.from_sbml(sbml)
+        #: what sbmlsim-core reads of the model, see `model_info`
+        self._info: dict[str, Any] = model_info(sbml, label)
+        self.symbols: ModelSymbols = ModelSymbols.from_info(
+            self._info, tuple(self.parameters or ())
+        )
         self.selections_given: bool = selections is not None
+        sbml = _with_added_parameters(sbml, self.parameters)
 
         # normalize model changes
         self.uinfo: UnitsInformation = self.parse_units(
@@ -322,14 +316,12 @@ class SBMLModel(AbstractModel):
 
     @cached_property
     def _sbml_ids(self) -> SBMLIds:
-        """Read the ids of `sbml_ids`, once."""
-        doc: libsbml.SBMLDocument = read_document(self.sbml)
-        sbml_model: libsbml.Model = doc.getModel()
+        """Read the ids of `sbml_ids`, once, of what sbmlsim-core reads of the model."""
         return SBMLIds(
             constant_parameters=tuple(
-                p.getId() for p in sbml_model.getListOfParameters() if p.getConstant()
+                p["id"] for p in self._info["parameters"] if p["constant"]
             ),
-            species=tuple(s.getId() for s in sbml_model.getListOfSpecies()),
+            species=tuple(s["id"] for s in self._info["species"]),
         )
 
     @property
@@ -343,12 +335,8 @@ class SBMLModel(AbstractModel):
 
     @cached_property
     def _sbml_label(self) -> str:
-        """Get the id or else the name of the SBML model, read once."""
-        doc: libsbml.SBMLDocument = read_document(self.sbml)
-        model: libsbml.Model | None = doc.getModel()
-        if model is None:
-            return "model"
-        return str(model.getId() or model.getName() or "model")
+        """Get the id or else the name of the SBML model."""
+        return str(self._info["id"] or self._info["name"] or "model")
 
     def Q(self, value: Any, unit: str | PlainUnit | None = None) -> Quantity:
         """Create a quantity in a unit of pint and of the unit ids of the model.
@@ -373,40 +361,15 @@ class SBMLModel(AbstractModel):
         """
         return self.uinfo.quantity(value, unit)
 
-    def core_units(self, units: Mapping[str, str]) -> dict[str, str]:
-        """Get the units of an answer of sbmlsim-core with the names of sbmlsim.
-
-        sbmlsim-core names a unit definition with a factor which is no prefix
-        by its id (`unit_definitions` of the description `model/2`), sbmlsim
-        by `<id>_<hash>` in the registry the models of the process share, see
-        `sbmlsim.units.core_unit_names`.
-
-        Args:
-            units: the units of an answer of sbmlsim-core for this model by
-                their key, e.g. of the variables of a scan or of references.
-
-        Returns:
-            The units with the names of the units of sbmlsim.
-        """
-        definitions = self.description.get("unit_definitions") or {}
-        if not definitions:
-            return dict(units)
-        names = core_unit_names(definitions, self.uinfo.unit_ids, self.uinfo.ureg)
-        return {key: replace_unit_ids(unit, names) for key, unit in units.items()}
-
     def parse_units(self, ureg: UnitRegistry) -> UnitsInformation:
-        """Parse the units of the model from its SBML, see `sbml`.
+        """Get the units of the model in a registry, see `sbml`.
 
-        A hierarchical model has the units of its flattened SBML, which include
-        the ones of its submodels. The SBML is read once for the reads of the
-        model (`read_document`); a document whose read reported an error or
-        a warning is read again by `UnitsInformation.from_sbml`, which reports
-        them.
+        The units sbmlsim-core reads of the SBML of the model (`model_info`),
+        with the unit ids named in the registry, see
+        `UnitsInformation.from_model_info`. A hierarchical model has the units
+        of its flattened SBML, which include the ones of its submodels.
         """
-        doc: libsbml.SBMLDocument = read_document(self.sbml)
-        if doc.getNumErrors() == 0:
-            return UnitsInformation.from_sbml_doc(doc, ureg=ureg, sbml=self.sbml)
-        return UnitsInformation.from_sbml(sbml=self.sbml, ureg=ureg)
+        return UnitsInformation.from_model_info(self._info, ureg=ureg)
 
     def default_selections(self) -> list[str]:
         """Get the selections of a model loaded without selections.
@@ -430,9 +393,8 @@ class SBMLModel(AbstractModel):
         Returns:
             The selections.
         """
-        doc: libsbml.SBMLDocument = read_document(self.sbml)
-        model: libsbml.Model = doc.getModel()
-        ruled = {r.getVariable() for r in model.getListOfRules() if not r.isAlgebraic()}
+        info = self._info
+        ruled = {r["variable"] for r in info["rules"] if r["kind"] != "algebraic"}
 
         def ordered(ids: list[str]) -> list[str]:
             return [
@@ -442,36 +404,32 @@ class SBMLModel(AbstractModel):
 
         floating: list[str] = []
         boundary: list[str] = []
-        for s in model.getListOfSpecies():
-            (boundary if s.getBoundaryCondition() else floating).append(s.getId())
+        for s in info["species"]:
+            (boundary if s["boundary_condition"] else floating).append(s["id"])
         floating, boundary = ordered(floating), ordered(boundary)
-        sized = {a.getSymbol() for a in model.getListOfInitialAssignments()} | ruled
+        sized = {a["symbol"] for a in info["initial_assignments"]} | ruled
         compartments = ordered(
             [
-                c.getId()
-                for c in model.getListOfCompartments()
-                if c.getId() in sized or not (c.isSetSize() and math.isnan(c.getSize()))
+                c["id"]
+                for c in info["compartments"]
+                if c["id"] in sized
+                or not (c["size"] is not None and math.isnan(c["size"]))
             ]
         )
         stoichiometries = [
-            sr.getId()
-            for reaction in model.getListOfReactions()
-            for sr in (*reaction.getListOfReactants(), *reaction.getListOfProducts())
-            if sr.isSetId() and sr.getSpecies() in boundary
+            reference["id"]
+            for reaction in info["reactions"]
+            for reference in reaction["references"]
+            if reference["species"] in boundary
         ]
+        added = self.parameters or {}
         return [
             "time",
             *floating,
             *boundary,
-            *ordered(
-                [
-                    p.getId()
-                    for p in model.getListOfParameters()
-                    if p.getId() not in self.parameters
-                ]
-            ),
+            *ordered([p["id"] for p in info["parameters"] if p["id"] not in added]),
             *stoichiometries,
-            *[r.getId() for r in model.getListOfReactions()],
+            *[r["id"] for r in info["reactions"]],
             *compartments,
             *[f"[{sid}]" for sid in (*floating, *boundary)],
         ]
@@ -1091,154 +1049,6 @@ def load_model(
     return SBMLModel(source=model, ureg=ureg)
 
 
-#: the SBML below level 3 converted last, its level and version and its
-#: converted text, see `to_level3`
-_LAST_CONVERTED: tuple[str, int, int, str] | None = None
-
-#: a number of an attribute or of a `cn` element of MathML, the text of a
-#: double libsbml reads, see `_round_trips`
-_NUMBER = re.compile(
-    r"""(?:=\s*["']|<cn\b[^>]*>|<sep\s*/>)\s*[-+]?(\d*)\.?(\d*)(?:[eE][-+]?\d+)?\s*["'<]"""
-)
-
-#: the significant digits of a double libsbml writes, see `_round_trips`
-_WRITTEN_DIGITS = 15
-
-
-def _round_trips(sbml: str) -> bool:
-    """Check whether every number of an SBML has at most the digits libsbml writes.
-
-    libsbml writes a double with 15 significant digits, so a number of more
-    digits of the SBML a document was read from is another double in the text
-    it writes. A number of at most 15 significant digits is the same double
-    in both: the decimal of at most 15 digits is what the double is written
-    as, and reads back as the same double. The numbers are the ones of the
-    attributes and of the `cn` elements of MathML (a mantissa and an exponent
-    of `e-notation` each); a number of an annotation which is no double of
-    the model, e.g. a coordinate of a layout, may refuse a document whose
-    doubles round trip, never the other way round.
-
-    Args:
-        sbml: the SBML.
-
-    Returns:
-        Whether every number has at most `_WRITTEN_DIGITS` significant digits,
-        leading and trailing zeros not counted.
-    """
-    for match in _NUMBER.finditer(sbml):
-        digits = (match.group(1) + match.group(2)).strip("0")
-        if len(digits) > _WRITTEN_DIGITS:
-            return False
-    return True
-
-
-def to_level3(sbml: str, label: str) -> str:
-    """Get the SBML as level 3 version 2, the text as given when it is level 3.
-
-    A conversion is logged at `DEBUG` with the model and its level, so that a
-    bare failure of the engine afterwards names its cause.
-
-    Args:
-        sbml: the SBML of the model.
-        label: the name of the model in a message.
-
-    Returns:
-        The SBML converted to level 3 version 2 when its level is below 3,
-        else `sbml` unchanged, also when libsbml could not read it, whether it
-        read nothing at all or read a part of it, which the engine then reports
-        with its own read error.
-
-    The converted text of the SBML converted last is kept, so a model loaded
-    again converts nothing, and so is its converted document as the document
-    of the converted text (`keep_document`), which the reads of the model
-    which follow (its symbols, its units, its selections) would otherwise
-    parse again, 0.2 s of the 1.6 s of the load of BIOMD0000000470. It is the
-    document the text was written from, the one a read of the text gives,
-    unless a number of the SBML has more digits than libsbml writes, which a
-    read of the text gives as another double: such a converted document is not
-    kept, see `_round_trips`. Its log is cleared, as a document read from the
-    text libsbml wrote has nothing to report.
-
-    Raises:
-        ValueError: if libsbml cannot convert the model, or converts it and
-            logs an error for what it could not convert, e.g. the `fast`
-            attribute of a reaction, which level 3 version 2 does not have and
-            which the converted model would silently lose. A document which is
-            level 3 already is not converted and so loses nothing, it is
-            returned as it is whatever it contains; the refusal is about what a
-            conversion drops, not about what sbmlsim can simulate.
-    """
-    global _LAST_CONVERTED
-    last = _LAST_CONVERTED
-    if last is not None and last[0] == sbml:
-        _log_conversion(label, last[1], last[2])
-        return last[3]
-    # the document is read once: a document of level 3 is kept for the reads of
-    # the model which follow (`read_document`), one below level 3 is the one
-    # the conversion changes, so it is not kept
-    kept: libsbml.SBMLDocument | None = kept_document(sbml)
-    doc: libsbml.SBMLDocument = (
-        kept if kept is not None else libsbml.readSBMLFromString(sbml)
-    )
-    log: libsbml.SBMLErrorLog = doc.getErrorLog()
-    # a document libsbml could not read is no document below level 3: level 0
-    # is text it read nothing of, and an error of the read is a document it
-    # read a part of, whose conversion would hand the engine an empty or a
-    # truncated model instead of the text and the read error of the engine
-    unread = doc.getLevel() == 0 or any(
-        log.getError(i).isError() or log.getError(i).isFatal()
-        for i in range(log.getNumErrors())
-    )
-    if unread or doc.getLevel() >= 3:
-        if kept is None:
-            keep_document(sbml, doc)
-        return sbml
-    level, version = doc.getLevel(), doc.getVersion()
-    _log_conversion(label, level, version)
-    # a kept document is shared, the conversion changes a document of its own;
-    # reading logs entries of its own, only what the conversion logs counts
-    if kept is not None:
-        doc = libsbml.readSBMLFromString(sbml)
-    log = doc.getErrorLog()
-    log.clearLog()
-    converted = doc.setLevelAndVersion(3, 2, False)
-    problems = [
-        f"{log.getError(i).getMessage().strip()} (id {log.getError(i).getErrorId()})"
-        for i in range(log.getNumErrors())
-        if log.getError(i).isError() or log.getError(i).isFatal()
-    ]
-    if not converted or problems:
-        raise ValueError(
-            f"The model '{label}' of level {level} version {version} cannot be "
-            f"converted to SBML level 3 version 2"
-            + (f": {' '.join(problems)}" if problems else ".")
-        )
-    converted_text = str(libsbml.writeSBMLToString(doc))
-    if _round_trips(sbml):
-        log.clearLog()
-        keep_document(converted_text, doc)
-    _LAST_CONVERTED = (sbml, level, version, converted_text)
-    return converted_text
-
-
-def _log_conversion(label: str, level: int, version: int) -> None:
-    """Log the conversion of a model to level 3 version 2 at `DEBUG`, see `to_level3`."""
-    # a conversion is faithful but not free: it can hand the engine a model
-    # it integrates otherwise, e.g. the cases 01435 to 01443 of the SBML Test
-    # Suite (see `docs/testsuite.md`), and it is the one step between the file
-    # of the user and the engine, so it is named here and a bare failure of
-    # the engine afterwards can be read against it
-    logger.debug(
-        "The model '%s' of SBML level %s version %s is converted to level 3 "
-        "version 2, which the engine compiles; the conversion translates "
-        "what level 3 has no element of, e.g. a stoichiometry math into an "
-        "assignment rule of a non-constant species reference",
-        label,
-        level,
-        version,
-    )
-
-
 def engine_sbml(
     path: Path, label: str, parameters: Mapping[str, float] | None = None
 ) -> str:
@@ -1259,7 +1069,7 @@ def engine_sbml(
     Raises:
         ValueError: if the model cannot be converted or flattened.
     """
-    sbml, _ = _flat_level3(read_sbml_file(path), label, path=path)
+    sbml, _ = _flat(read_sbml_file(path), label, path=path)
     return _with_added_parameters(sbml, parameters)
 
 
@@ -1319,14 +1129,17 @@ def _xml_line_ends(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _flat_level3(
+def _flat(
     sbml: str, label: str, path: Path | None, base_path: Path | None = None
 ) -> tuple[str, bool]:
-    """Get an SBML in level 3 and flat, as the engine compiles it.
+    """Get an SBML flat, as the engine compiles it.
 
-    The engine compiles SBML level 3, a model of a lower level is converted
-    before `comp` is flattened, so the symbols of the model are the ones the
-    engine simulates.
+    A hierarchical model (the package `comp`) is flattened by sbmlsim-core
+    (`sbmlsim_core.flatten_comp`, as the specification of the package and
+    libSBML flatten it), the documents of its external model definitions read
+    relative to the file of the model, else to `base_path`, else to the
+    current directory. A model of any level is compiled as it is, the engine
+    reads every level and version of SBML.
 
     Args:
         sbml: the SBML.
@@ -1339,100 +1152,95 @@ def _flat_level3(
         The SBML and whether the model was hierarchical.
 
     Raises:
-        ValueError: if the model cannot be converted or flattened.
+        UnsupportedModelError: if the model cannot be flattened.
     """
-    sbml = to_level3(sbml, label)
-    hierarchical = _is_hierarchical(sbml)
-    if hierarchical:
-        sbml = _flatten(sbml, path=path, base_path=base_path)
-    return sbml, hierarchical
+    if not _is_hierarchical(sbml):
+        return sbml, False
+    core = import_core()
+    directory = (
+        path.parent if path is not None else (base_path or Path.cwd())
+    ).resolve()
+
+    def source(name: str) -> str:
+        return read_sbml_file(directory / name)
+
+    try:
+        flat = str(core.flatten_comp(sbml, sources=source))
+    except core.CompileError as err:
+        raise UnsupportedModelError(
+            f"The hierarchical model '{label}' cannot be flattened: {err}"
+        ) from err
+    return flat, flat != sbml
 
 
-def _with_added_parameters(sbml: str, parameters: Mapping[str, float] | None) -> str:
-    """Get an SBML with the parameters added to it, see `AbstractModel`."""
-    return _with_parameters(sbml, parameters) if parameters else sbml
+#: the namespace of the package `comp` of hierarchical models
+_COMP_NS: Final = "http://www.sbml.org/sbml/level3/version1/comp/version1"
 
 
 def _is_hierarchical(sbml: str) -> bool:
-    """Check whether a model uses the package `comp` of hierarchical models."""
-    if "comp" not in sbml:
-        return False
-    doc: libsbml.SBMLDocument = read_document(sbml)
-    return bool(doc.isPackageEnabled("comp"))
+    """Check whether an SBML declares the package `comp` of hierarchical models."""
+    return _COMP_NS in sbml
 
 
-def _flatten(sbml: str, path: Path | None, base_path: Path | None = None) -> str:
-    """Flatten a hierarchical model.
+#: what sbmlsim-core read of the SBML read last, by the text, see `model_info`
+_INFO: dict[str, dict[str, Any]] = {}
 
-    The model is read from its file if it has one, so that libsbml resolves
-    its external model definitions relative to the file. Inline SBML resolves
-    external models relative to its base directory.
+#: the number of texts `_INFO` keeps
+_INFO_SIZE: Final = 8
+
+
+def model_info(sbml: str, label: str = "model") -> dict[str, Any]:
+    """Get what sbmlsim-core reads of the model of an SBML, `modelinfo/1`.
+
+    `sbmlsim_core.model_info`: the units, entities, rules, initial
+    assignments, reactions and events of the model, read in Rust from the
+    text, so the load of a model parses its SBML in the engine only. The
+    answer of the texts read last is kept (`_INFO`), a model loaded again
+    reads nothing; it is data, which a caller does not change.
 
     Args:
-        sbml: the SBML of the model.
-        path: the file of the model, `None` for the SBML as a string.
-        base_path: the resource directory of inline SBML, the current working
-            directory by default.
+        sbml: the SBML, flat.
+        label: the name of the model in a message.
 
     Returns:
-        The SBML of the flattened model.
+        The information, see `sbmlsim_core.model_info`.
 
     Raises:
-        ValueError: if the model cannot be flattened.
+        UnsupportedModelError: if the engine cannot read the SBML.
     """
-    doc: libsbml.SBMLDocument = (
-        libsbml.readSBMLFromFile(str(path))
-        if path is not None
-        else libsbml.readSBMLFromString(sbml)
-    )
-    if path is None:
-        # libsbml accepts native absolute paths as location URIs, as used by
-        # readSBMLFromFile. It does not decode escaped spaces in file:// URIs.
-        location = (base_path or Path.cwd()).resolve() / "__sbmlsim_inline__.xml"
-        doc.setLocationURI(str(location))
-    properties = libsbml.ConversionProperties()
-    properties.addOption("flatten comp", True)
-    properties.addOption("performValidation", False)
-    if doc.convert(properties) != libsbml.LIBSBML_OPERATION_SUCCESS:
-        errors = [
-            doc.getError(k).getMessage().strip()
-            for k in range(doc.getNumErrors())
-            if doc.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_ERROR
-        ]
-        raise ValueError(
-            f"The hierarchical model '{path or sbml[:200]}' cannot be flattened: "
-            + "; ".join(errors)
-        )
-    return libsbml.writeSBMLToString(doc)
+    info = _INFO.get(sbml)
+    if info is not None:
+        return info
+    core = import_core()
+    try:
+        info = core.model_info(sbml)
+    except core.CompileError as err:
+        raise UnsupportedModelError(
+            f"The engine 'core' cannot compile the model '{label}': {err}"
+        ) from err
+    if len(_INFO) >= _INFO_SIZE:
+        _INFO.pop(next(iter(_INFO)))
+    _INFO[sbml] = info
+    return info
 
 
-def _with_parameters(sbml: str, parameters: Mapping[str, float]) -> str:
-    """Add constant parameters to a model.
+def _with_added_parameters(sbml: str, parameters: Mapping[str, float] | None) -> str:
+    """Get an SBML with the parameters added to it, see `AbstractModel`.
 
-    Args:
-        sbml: the SBML of the model.
-        parameters: the parameters by their id and value.
-
-    Returns:
-        The SBML with the parameters.
+    The parameters are written into the text as constant parameters of their
+    values, every other byte of the text as it is (`sbmlsim_core.with_parameters`).
 
     Raises:
         ValueError: if the model already has an entity of the id of a
             parameter.
     """
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml)
-    model: libsbml.Model = doc.getModel()
-    for pid, value in parameters.items():
-        if model.getElementBySId(pid) is not None:
-            raise ValueError(
-                f"The parameter '{pid}' which is added to the model is an entity "
-                f"of the model already."
-            )
-        parameter: libsbml.Parameter = model.createParameter()
-        parameter.setId(pid)
-        parameter.setValue(float(value))
-        parameter.setConstant(True)
-    return libsbml.writeSBMLToString(doc)
+    if not parameters:
+        return sbml
+    return str(
+        import_core().with_parameters(
+            sbml, [(pid, float(value)) for pid, value in parameters.items()]
+        )
+    )
 
 
 def check_setting_names(settings: Mapping[str, object]) -> None:

@@ -1194,6 +1194,11 @@ CASES: Final[tuple[Case, ...]] = (
 # --- the record of a case -----------------------------------------------------
 
 
+#: the SBML of the models of the records written in this process by its sha256,
+#: which `compare` compares with a committed model by meaning, see `_same_models`
+_ENGINE_SBML: dict[str, str] = {}
+
+
 def _models(
     problem: OptimizationProblem, models_dir: Path | None
 ) -> dict[str, dict[str, str]]:
@@ -1204,6 +1209,7 @@ def _models(
     for model_id, model in zip(model_ids(problem), models_of(problem), strict=True):
         sbml = model.engine_sbml()
         sha256 = hashlib.sha256(sbml.encode("utf-8")).hexdigest()
+        _ENGINE_SBML[sha256] = sbml
         path = getattr(model.source, "path", None)
         stem = Path(str(path)).stem if path is not None else "inline"
         name = f"{stem}-{sha256[:12]}.xml"
@@ -1717,6 +1723,45 @@ def differences(
     return [] if got == want else [f"{path}: {got!r} != {want!r}"]
 
 
+def _same_models(
+    got: Mapping[str, Mapping[str, str]], want: Mapping[str, Mapping[str, str]]
+) -> bool:
+    """Check whether the models of a record are the committed ones by meaning.
+
+    The SBML is no part of the record (the README), which names its file and
+    its sha256: a model whose text changed, e.g. the added parameters which
+    sbmlsim writes into the text since 0.69 where libsbml wrote the whole
+    document again, is the same model when sbmlsim-core compiles both texts
+    to the same description (`model/2`, without the version of its compiler).
+    """
+    from sbmlsim.engine import import_core
+
+    if set(got) != set(want):
+        return False
+    core = import_core()
+    for model_id, model in got.items():
+        committed = want[model_id]
+        if model["sha256"] == committed["sha256"]:
+            continue
+        text = _ENGINE_SBML.get(model["sha256"])
+        if text is None:
+            return False
+        recorded = (FIXTURES / "models" / committed["file"]).read_text(encoding="utf-8")
+        descriptions = [
+            {
+                k: v
+                for k, v in core.compile_sbml(
+                    t, parameter_jacobian=False
+                ).description.items()
+                if k != "compiler"
+            }
+            for t in (text, recorded)
+        ]
+        if descriptions[0] != descriptions[1]:
+            return False
+    return True
+
+
 def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     """List where the record of a case differs from the committed one by meaning.
 
@@ -1736,9 +1781,13 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     found: list[str] = []
     if list(got) != list(want):
         return [f"other keys {list(got)}"]
-    for key in ("format", "case", "description", "models"):
+    for key in ("format", "case", "description"):
         if got[key] != want[key]:
             found.append(f"{key}: {got[key]!r} != {want[key]!r}")
+    if got["models"] != want["models"] and not _same_models(
+        got["models"], want["models"]
+    ):
+        found.append(f"models: {got['models']!r} != {want['models']!r}")
     if got["problem"] is not None:
         found += _compare_problem(got["problem"], want["problem"], rules, want["case"])
     if got["fits"] is not None:

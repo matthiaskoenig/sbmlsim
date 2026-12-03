@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from sbmlsim import Q
-from sbmlsim.model import SBMLModel, model_sbml, symbols
+from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Scan, Simulation, sampling
 from sbmlsim.simulation.sampling import parameters_of, references
 from sbmlsim.simulator import Simulator
@@ -62,20 +62,16 @@ def test_the_parameters_of_a_model() -> None:
 def test_the_ids_of_the_sbml_are_read_once_per_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The SBML of a model is parsed once for its ids, not per call (#332)."""
+    """The ids of a model are the ones sbmlsim-core read at its load, kept (#332)."""
     model = Simulator().load(sbml())
-    parsed: list[str] = []
-    read = symbols.read_document
 
-    def counted(text: str) -> libsbml.SBMLDocument:
-        parsed.append(text)
-        return read(text)
+    def refused(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a document of libsbml is read")
 
-    monkeypatch.setattr(model_sbml, "read_document", counted)
+    monkeypatch.setattr(libsbml, "readSBMLFromString", refused)
     first = parameters_of(model, species=True)
     for _ in range(3):
         assert parameters_of(model, species=True) == first
-    assert len(parsed) == 1
     assert model.sbml_ids() is model.sbml_ids()
 
 

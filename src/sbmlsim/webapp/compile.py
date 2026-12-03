@@ -1,15 +1,14 @@
 """The SBML of a model compiled to WebAssembly with sbmlsim-core.
 
 The compiler of sbmlsim-core (`sbmlsim_core.compile_sbml`, the python package
-`sbmlsim-core`) reads SBML level 3 core, flat and without a required package.
-`prepare_sbml` brings a model there as sbmlsim simulates it: a hierarchical
-model is flattened (`comp`), the uncertainties of `distrib` (the distributions
+`sbmlsim-core`) reads SBML core of every level, flat and without a required
+package. `prepare_sbml` brings a model there as sbmlsim simulates it: a
+hierarchical model is flattened (`comp`, by sbmlsim-core), the uncertainties of `distrib` (the distributions
 of the fitted parameters which a factory writes into a model) are stripped,
 since they are metadata of the parameters and change no simulation, with the
 DOM of the standard library, which keeps every number of the model as its
 text (`_without_namespaces`), so the page simulates the SBML the service
-simulates to the bit, and a
-model below level 3 is converted to level 3 version 2. A math which uses a
+simulates to the bit. A math which uses a
 distribution function of `distrib` would change a simulation, so such a model
 is refused, naming the element.
 
@@ -30,7 +29,7 @@ from xml.dom import minidom
 
 import libsbml
 
-from sbmlsim.model.model_sbml import _flatten, _is_hierarchical, to_level3
+from sbmlsim.model.model_sbml import _flat
 from sbmlsim.units import sbml_unit_kinds
 
 __all__ = [
@@ -119,17 +118,15 @@ def prepare_sbml(sbml: str, *, base_path: Path | None = None) -> str:
             are relative to, the current directory without.
 
     Returns:
-        The SBML flattened, without `distrib`, in level 3 version 2 if it was
-        below level 3, see the module.
+        The SBML flattened and without `distrib`, in its level and version,
+        see the module.
 
     Raises:
         WebAppError: if libsbml cannot read, flatten or convert the model, or
             if a math uses a distribution function of `distrib`.
     """
     try:
-        if _is_hierarchical(sbml):
-            sbml = _flatten(sbml, None, base_path)
-        sbml = to_level3(sbml, "model")
+        sbml, _ = _flat(sbml, "model", None, base_path)
     except ValueError as err:
         raise WebAppError(str(err)) from err
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml)

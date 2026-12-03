@@ -13,9 +13,11 @@ at all.
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
 import libsbml
 
@@ -144,26 +146,6 @@ def keep_document(sbml: str, doc: libsbml.SBMLDocument) -> None:
     _LAST_READ.value = (sbml, doc)
 
 
-def _read(sbml: str | Path) -> libsbml.SBMLDocument:
-    """Read the document of SBML, a path or the SBML itself.
-
-    The SBML itself is read once for the reads of a model, see
-    `read_document`.
-
-    Raises:
-        ValueError: if the SBML has no model.
-    """
-    text = str(sbml)
-    doc: libsbml.SBMLDocument = (
-        read_document(text)
-        if text.lstrip().startswith("<")
-        else libsbml.readSBMLFromFile(text)
-    )
-    if doc.getModel() is None:
-        raise ValueError(f"The SBML has no model: '{text[:200]}'")
-    return doc
-
-
 @dataclass(frozen=True)
 class ModelSymbols:
     """The entities of a model a simulation refers to.
@@ -220,103 +202,121 @@ class ModelSymbols:
     def from_sbml(cls, sbml: str | Path) -> ModelSymbols:
         """Read the symbols of a model.
 
+        The symbols of what sbmlsim-core reads of the model, see `from_info`;
+        a hierarchical model has the symbols of its flattened SBML.
+
         Args:
             sbml: path of the SBML file or the SBML itself.
 
         Returns:
             The symbols of the model.
         """
-        doc = _read(sbml)
-        model: libsbml.Model = doc.getModel()
-        species: list[libsbml.Species] = list(model.getListOfSpecies())
-        rules: list[libsbml.Rule] = list(model.getListOfRules())
+        # the model package imports this module
+        from sbmlsim.model.model_sbml import _flat, model_info, read_sbml_file
+
+        text = str(sbml)
+        path: Path | None = None
+        if not text.lstrip().startswith("<"):
+            path = Path(text)
+            text = read_sbml_file(path)
+        flat, _ = _flat(text, str(path or "model"), path=path)
+        return cls.from_info(model_info(flat))
+
+    @classmethod
+    def from_info(
+        cls, info: Mapping[str, Any], parameters: Iterable[str] = ()
+    ) -> ModelSymbols:
+        """Get the symbols of a model from what sbmlsim-core reads of it.
+
+        `info` is the answer of `sbmlsim_core.model_info` (`modelinfo/1`), the
+        entities, rules, initial assignments and events of the model in the
+        order of its SBML, from which the symbols are derived as `from_sbml`
+        derives them; the maths of the events are MathML of selections, see
+        `selection_math`.
+
+        Args:
+            info: the information of the model.
+            parameters: the ids of the parameters added to the model, see
+                `sbmlsim.model.AbstractModel`.
+
+        Returns:
+            The symbols of the model.
+        """
+        species: list[Mapping[str, Any]] = info["species"]
+        rules: list[Mapping[str, Any]] = info["rules"]
         rule_symbols = {
-            r.getVariable(): _names(r.getMath()) for r in rules if r.isAssignment()
+            r["variable"]: set(r["reads"]) for r in rules if r["kind"] == "assignment"
         }
         compartment_of = {
-            sp.getId(): sp.getCompartment()
+            sp["id"]: sp["compartment"]
             for sp in species
-            if not sp.getHasOnlySubstanceUnits()
+            if not sp["has_only_substance_units"]
         }
-        assigned = frozenset(a.getSymbol() for a in model.getListOfInitialAssignments())
+        assigned = frozenset(a["symbol"] for a in info["initial_assignments"])
         dependencies: dict[str, frozenset[str]] = {}
-        for assignment in model.getListOfInitialAssignments():
-            reads = _expand(_names(assignment.getMath()), rule_symbols)
+        for assignment in info["initial_assignments"]:
+            reads = _expand(set(assignment["reads"]), rule_symbols)
             # the concentration of a species depends on its compartment
             reads |= {compartment_of[s] for s in reads if s in compartment_of}
-            dependencies[assignment.getSymbol()] = frozenset(reads)
+            dependencies[assignment["symbol"]] = frozenset(reads)
         # the initial value of a concentration species is converted into its
-        # amount with the size of its compartment at the initialization, which
-        # an assignment rule may change; a compartment of an initial assignment
-        # or which is set keeps the concentrations itself (#344)
+        # amount with the size of its compartment at the initialization (#344)
         for sid, compartment in compartment_of.items():
             if compartment in rule_symbols and sid not in rule_symbols:
                 dependencies[sid] = dependencies.get(sid, frozenset()) | frozenset(
                     _expand({compartment}, rule_symbols)
                 )
-        concentration_species = frozenset(compartment_of)
-        maths: list[libsbml.ASTNode | None] = [r.getMath() for r in rules]
-        maths += [
-            reaction.getKineticLaw().getMath()
-            for reaction in model.getListOfReactions()
-            if reaction.isSetKineticLaw()
-        ]
-        maths += [a.getMath() for a in model.getListOfInitialAssignments()]
-        # SBML does not allow the time in a function definition, a model may
-        # still have one
-        maths += [f.getMath() for f in model.getListOfFunctionDefinitions()]
-        for event in model.getListOfEvents():
-            maths.append(event.getTrigger().getMath() if event.isSetTrigger() else None)
-            maths.append(event.getDelay().getMath() if event.isSetDelay() else None)
-            maths.append(
-                event.getPriority().getMath() if event.isSetPriority() else None
+        events = tuple(
+            EventSymbols(
+                eid=event["id"] or f"{EVENT_PREFIX}{k}",
+                trigger=event["trigger"],
+                delayed=event["delayed"],
+                assignments=tuple(
+                    (target, math) for target, math in event["assignments"]
+                ),
+                priority=event["priority"],
+                use_values_from_trigger_time=event["use_values_from_trigger_time"],
+                persistent=event["persistent"],
+                initial_value=event["initial_value"],
             )
-            maths += [a.getMath() for a in event.getListOfEventAssignments()]
+            for k, event in enumerate(info["events"])
+        )
         return cls(
-            time_dependent=(_may_read_time(sbml) and any(_reads_time(m) for m in maths))
-            or any(event.isSetDelay() for event in model.getListOfEvents()),
-            events=tuple(
-                _event_symbols(
-                    event,
-                    k,
-                    concentration_species,
-                    model.getListOfFunctionDefinitions(),
-                )
-                for k, event in enumerate(model.getListOfEvents())
-            ),
+            time_dependent=info["time_dependent"],
+            events=events,
             initial_assignment_order=_order(dependencies),
             initial_assignment_dependencies=dependencies,
             initial_concentration_values={
-                sp.getId(): sp.getInitialConcentration()
+                sp["id"]: sp["initial_concentration"]
                 for sp in species
-                if sp.getId() in dependencies
-                and sp.isSetInitialConcentration()
-                and sp.getId() not in assigned
+                if sp["id"] in dependencies
+                and sp["initial_concentration"] is not None
+                and sp["id"] not in assigned
             },
             initial_concentration=frozenset(
-                sp.getId()
+                sp["id"]
                 for sp in species
                 if (
-                    sp.isSetInitialConcentration()
+                    sp["initial_concentration"] is not None
                     or (
-                        not sp.isSetInitialAmount()
-                        and not sp.getHasOnlySubstanceUnits()
+                        sp["initial_amount"] is None
+                        and not sp["has_only_substance_units"]
                     )
                 )
-                or (sp.getId() in assigned and not sp.getHasOnlySubstanceUnits())
+                or (sp["id"] in assigned and not sp["has_only_substance_units"])
             ),
-            parameters=frozenset(p.getId() for p in model.getListOfParameters()),
-            compartments=frozenset(c.getId() for c in model.getListOfCompartments()),
-            species=frozenset(s.getId() for s in species),
-            species_compartment={s.getId(): s.getCompartment() for s in species},
+            parameters=frozenset([*(p["id"] for p in info["parameters"]), *parameters]),
+            compartments=frozenset(c["id"] for c in info["compartments"]),
+            species=frozenset(sp["id"] for sp in species),
+            species_compartment={sp["id"]: sp["compartment"] for sp in species},
             only_substance=frozenset(
-                s.getId() for s in species if s.getHasOnlySubstanceUnits()
+                sp["id"] for sp in species if sp["has_only_substance_units"]
             ),
             initial_assignments=assigned,
             assignment_rules=frozenset(
-                r.getVariable() for r in rules if r.isAssignment()
+                r["variable"] for r in rules if r["kind"] == "assignment"
             ),
-            rate_rules=frozenset(r.getVariable() for r in rules if r.isRate()),
+            rate_rules=frozenset(r["variable"] for r in rules if r["kind"] == "rate"),
         )
 
     @staticmethod
@@ -363,71 +363,6 @@ class ModelSymbols:
         raise ValueError(
             f"'{target}' is not a parameter, a compartment or a species of the model."
         )
-
-
-def _names(math: libsbml.ASTNode | None) -> set[str]:
-    """Get the identifiers a math reads, without the names of functions."""
-    names: set[str] = set()
-    if math is None:
-        return names
-    stack = [math]
-    while stack:
-        node = stack.pop()
-        # `isName` and not the type: with a second SWIG module of libsbml
-        # loaded, e.g. by `sbmlmath`, `getType` answers a pointer of an enum
-        if node.isName() and node.getName():
-            names.add(node.getName())
-        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
-    return names
-
-
-#: the definition URLs of the csymbols which read the time
-_TIME_CSYMBOLS = frozenset(
-    {
-        "http://www.sbml.org/sbml/symbols/time",
-        "http://www.sbml.org/sbml/symbols/delay",
-    }
-)
-
-
-def _reads_time(math: libsbml.ASTNode | None) -> bool:
-    """Get whether a math reads the time or a delay (the csymbols, not an id).
-
-    The csymbols are found by their definition URL and not by the type of the
-    node, which is not reliable with a second SWIG module of libsbml, see
-    `_names`.
-    """
-    if math is None:
-        return False
-    stack = [math]
-    while stack:
-        node = stack.pop()
-        if node.getDefinitionURLString() in _TIME_CSYMBOLS:
-            return True
-        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
-    return False
-
-
-def _may_read_time(sbml: str | Path) -> bool:
-    """Check whether a math of an SBML may read the time or a delay, see `_reads_time`.
-
-    A csymbol is an element with a `definitionURL`, which names the time or the
-    delay by its URL: SBML text which has no attribute `definitionURL`, or
-    neither URL and no character reference (which could spell one), reads
-    neither, so its maths are not walked (0.1 s of the 4543 nodes of the maths
-    of BIOMD0000000497). A path is read and walked.
-
-    Args:
-        sbml: the SBML itself or the path of its file.
-
-    Returns:
-        False if no math of the SBML reads the time or a delay, else True.
-    """
-    if not isinstance(sbml, str) or not sbml.lstrip().startswith("<"):
-        return True
-    return "definitionURL" in sbml and (
-        "symbols/time" in sbml or "symbols/delay" in sbml or "&#" in sbml
-    )
 
 
 def _expand(names: set[str], rules: dict[str, set[str]]) -> set[str]:
@@ -510,36 +445,3 @@ def selection_math(
         if n.isSetUnits():
             n.unsetUnits()
     return str(libsbml.writeMathMLToString(node))
-
-
-def _event_symbols(
-    event: libsbml.Event,
-    position: int,
-    concentrations: frozenset[str],
-    functions: libsbml.ListOfFunctionDefinitions,
-) -> EventSymbols:
-    """Read an event of a model, an event without an id named `EVENT_PREFIX` and its position."""
-    trigger: libsbml.Trigger | None = event.getTrigger()
-    assignments = []
-    for assignment in event.getListOfEventAssignments():
-        variable = assignment.getVariable()
-        target = f"[{variable}]" if variable in concentrations else variable
-        math = selection_math(assignment.getMath(), concentrations, functions)
-        if math is not None:
-            assignments.append((target, math))
-    return EventSymbols(
-        eid=event.getId() or f"{EVENT_PREFIX}{position}",
-        trigger=None
-        if trigger is None
-        else selection_math(trigger.getMath(), concentrations, functions),
-        delayed=event.isSetDelay(),
-        assignments=tuple(assignments),
-        priority=selection_math(
-            event.getPriority().getMath(), concentrations, functions
-        )
-        if event.isSetPriority()
-        else None,
-        use_values_from_trigger_time=event.getUseValuesFromTriggerTime(),
-        persistent=trigger.getPersistent() if trigger is not None else True,
-        initial_value=trigger.getInitialValue() if trigger is not None else True,
-    )

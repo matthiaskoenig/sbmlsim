@@ -85,7 +85,8 @@ def test_the_math_of_an_event_has_no_units() -> None:
     assert math_formula(symbols.trigger) == "q > 0.5"
     assert math_formula(symbols.priority) == "2"
     ((target, assignment),) = symbols.assignments
-    assert (target, math_formula(assignment)) == ("X", "1e-3 + q")
+    # sbmlsim-core writes the number with its shortest digits
+    assert (target, math_formula(assignment)) == ("X", "0.001 + q")
     assert compile_math(assignment).evaluate([2.0]) == 1e-3 + 2.0
 
 
