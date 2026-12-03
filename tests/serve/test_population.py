@@ -3,6 +3,7 @@
 import re
 import threading
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -362,6 +363,67 @@ def test_the_retention_of_the_toy_spans_the_risk(tmp_path: Path) -> None:
     assert (retention[0] < retention[1]).all() and (retention[1] < retention[2]).all()
 
 
+#: the namespace of distrib, whose uncertainties a factory writes into a model
+DISTRIB_NS = "http://www.sbml.org/sbml/level3/version1/distrib/version1"
+
+
+def _with_distrib(sbml: str) -> str:
+    """Get the SBML of the toy with an uncertainty of distrib of `COBW`."""
+    declared = sbml.replace(
+        'level="3" version="1">',
+        f'level="3" version="1" xmlns:distrib="{DISTRIB_NS}" distrib:required="true">',
+        1,
+    )
+    parameter = re.search(r'<parameter id="COBW"[^>]*/>', declared)
+    assert parameter is not None
+    uncertainty = (
+        parameter.group(0).removesuffix("/>") + "><distrib:listOfUncertainties>"
+        "<distrib:uncertainty><distrib:listOfUncertParameters>"
+        '<distrib:uncertParameter distrib:type="standardDeviation" '
+        'distrib:value="0.1"/></distrib:listOfUncertParameters>'
+        "</distrib:uncertainty></distrib:listOfUncertainties></parameter>"
+    )
+    return declared.replace(parameter.group(0), uncertainty)
+
+
+def test_the_web_app_runs_the_population_of_a_distrib_model_bitwise(
+    tmp_path: Path,
+) -> None:
+    """The web app strips distrib without writing the numbers of the SBML again.
+
+    libsbml writes a double with 15 significant digits, so a population SBML it
+    wrote again would draw other patients than the service; the web app strips
+    the uncertainties with the DOM, so its compiled model is the one of the
+    text the service runs and its patients are the ones of the service.
+    """
+    from sbmlsim.engine import import_core
+    from sbmlsim.webapp.compile import compile_sbml, prepare_sbml
+
+    population = population_sbml(_with_distrib(_sbml()), RISK, "population")
+    assert "distrib:uncertainty" in population.sbml
+    prepared = prepare_sbml(population.sbml)
+    assert "distrib" not in prepared
+    # the compiled model of the web app is the one of the text of the service
+    core = import_core()
+    assert compile_sbml(population.sbml).wasm == core.compile_sbml(population.sbml).wasm
+    selections = [*population.draws.values(), *RISK.population.targets, "C"]
+    knobs = {"bw": 80.0, "age": 60.0, "liver_volume": 1700.0}
+    served, page = (
+        _engine_curves(
+            replace(population, sbml=sbml),
+            RISK,
+            tmp_path / f"{name}.xml",
+            population_scores(RISK),
+            knobs,
+            selections,
+            times=RISK.simulation.times,
+        )
+        for name, sbml in (("served", population.sbml), ("page", prepared))
+    )
+    for selection in selections:
+        np.testing.assert_array_equal(page[selection], served[selection], selection)
+
+
 def test_the_scores_are_the_design_of_the_seed() -> None:
     """The scores are the random design of the seed, the same in every call."""
     scores = population_scores(RISK)
@@ -710,6 +772,17 @@ def _knob_named_fqh() -> PopulationPanel:
     return PopulationPanel.model_validate(dumped)
 
 
+def _with_change(formula: str) -> PopulationPanel:
+    """Get the panel of the toy with a change of a formula of the dose at 5 min."""
+    change = PanelChange(time=5.0, target="DOSE", formula=formula)
+    return PopulationPanel.model_validate(
+        {
+            **RISK.model_dump(),
+            "simulation": RISK.simulation.model_copy(update={"changes": (change,)}),
+        }
+    )
+
+
 @pytest.mark.parametrize(
     ("panel", "match"),
     [
@@ -762,6 +835,15 @@ def _knob_named_fqh() -> PopulationPanel:
             "'kup'.*id of the model",
         ),
         (_knob_named_fqh(), "'FQh'.*id of the model"),
+        (
+            _with_change("nonsense*2"),
+            r"'nonsense\*2' of the change of 'DOSE' at 5\.0.*reads \['nonsense'\], "
+            "which are no knobs of the panel and no entities of the model",
+        ),
+        (
+            _with_change("plasma*plasma"),
+            r"'plasma\*plasma' of the change of 'DOSE'.*no change a page runs",
+        ),
     ],
     ids=[
         "unknown-symbol",
@@ -774,6 +856,8 @@ def _knob_named_fqh() -> PopulationPanel:
         "draw-id",
         "scalar-id",
         "knob-id",
+        "change-symbol",
+        "change-form",
     ],
 )
 def test_the_startup_refuses(panel: PopulationPanel, match: str) -> None:
@@ -825,6 +909,82 @@ def test_a_flag_named_as_a_model_id_is_refused(tmp_path: Path) -> None:
     project = PROJECT.replace(variants={"population": path})
     with pytest.raises(ValueError, match="the flag 'known_liver_volume' takes an id"):
         ModelRegistry.of_projects({"toy": project})
+
+
+def _variable_cobw(path: Path) -> Path:
+    """Write a copy of the toy whose `COBW`, which a target reads, is not constant."""
+    sbml = MODEL_PATH.read_text(encoding="utf-8")
+    cobw = re.search(r'<parameter id="COBW"[^>]*/>', sbml)
+    assert cobw is not None
+    path.write_text(
+        sbml.replace(
+            cobw.group(0), cobw.group(0).replace('constant="true"', 'constant="false"')
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_every_variant_a_request_may_name_is_checked(tmp_path: Path) -> None:
+    """A population of a variant the app does not name is checked at startup.
+
+    A request may name every variant of the project.
+    """
+    other = _variable_cobw(tmp_path / "other.xml")
+    project = PROJECT.replace(variants={"population": MODEL_PATH, "other": other})
+    app = project.load_app()
+    assert app is not None and not app.variants
+    with pytest.raises(
+        ValueError,
+        match=r"population panel 'risk' of the model 'toy' in its variant 'other'.*"
+        r"'COBW', which is no constant parameter",
+    ):
+        ModelRegistry.of_projects({"toy": project})
+
+
+def test_a_population_is_checked_on_the_variant_it_runs_on(tmp_path: Path) -> None:
+    """A request without a variant runs on the variant the panel names."""
+    from sbmlsim.panel_sbml import write_panels
+
+    other = _variable_cobw(tmp_path / "other.xml")
+    panel = RISK.model_copy(
+        update={"simulation": RISK.simulation.model_copy(update={"variant": "other"})}
+    )
+    default = tmp_path / "population.xml"
+    write_panels(MODEL_PATH, default, [PopulationPanel.model_validate(dict(panel))])
+    project = PROJECT.replace(
+        variants={"population": default, "other": other}, populations={}
+    )
+    assert "risk" in project.populations_of("population")
+    assert project.populations_of("other") == {}
+    with pytest.raises(
+        ValueError,
+        match=r"population panel 'risk' of the model 'toy' in its variant 'other'.*"
+        r"'COBW', which is no constant parameter",
+    ):
+        ModelRegistry.of_projects({"toy": project})
+    # a variant the panel names which the project does not have
+    write_panels(
+        MODEL_PATH,
+        default,
+        [
+            PopulationPanel.model_validate(
+                dict(
+                    RISK.model_copy(
+                        update={
+                            "simulation": RISK.simulation.model_copy(
+                                update={"variant": "nope"}
+                            )
+                        }
+                    )
+                )
+            )
+        ],
+    )
+    with pytest.raises(ValueError, match="runs on the variant 'nope', which is none"):
+        ModelRegistry.of_projects(
+            {"toy": project.replace(variants={"population": default})}
+        )
 
 
 def test_a_change_after_the_start_is_two_rows() -> None:

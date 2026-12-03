@@ -5,7 +5,10 @@ The compiler of sbmlsim-core (`sbmlsim_core.compile_sbml`, the python package
 `prepare_sbml` brings a model there as sbmlsim simulates it: a hierarchical
 model is flattened (`comp`), the uncertainties of `distrib` (the distributions
 of the fitted parameters which a factory writes into a model) are stripped,
-since they are metadata of the parameters and change no simulation, and a
+since they are metadata of the parameters and change no simulation, with the
+DOM of the standard library, which keeps every number of the model as its
+text (`_without_namespaces`), so the page simulates the SBML the service
+simulates to the bit, and a
 model below level 3 is converted to level 3 version 2. A math which uses a
 distribution function of `distrib` would change a simulation, so such a model
 is refused, naming the element.
@@ -23,6 +26,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
+from xml.dom import minidom
 
 import libsbml
 
@@ -137,16 +141,51 @@ def prepare_sbml(sbml: str, *, base_path: Path | None = None) -> str:
             "A math of the model uses a distribution function of distrib, which "
             f"would change its simulation: {', '.join(used)}."
         )
-    stripped = False
-    for index in reversed(range(doc.getNumPlugins())):
-        plugin: libsbml.SBasePlugin = doc.getPlugin(index)
-        uri = plugin.getURI()
-        if "/distrib/" in uri:
-            status = doc.enablePackage(uri, plugin.getPrefix(), False)
-            if status != libsbml.LIBSBML_OPERATION_SUCCESS:
-                raise WebAppError(f"The package distrib ({uri}) cannot be stripped.")
-            stripped = True
-    return str(libsbml.writeSBMLToString(doc)) if stripped else sbml
+    uris = {
+        doc.getPlugin(index).getURI()
+        for index in range(doc.getNumPlugins())
+        if "/distrib/" in doc.getPlugin(index).getURI()
+    }
+    return _without_namespaces(sbml, uris) if uris else sbml
+
+
+def _without_namespaces(sbml: str, uris: set[str]) -> str:
+    """Get an SBML without the elements and attributes of the namespaces of packages.
+
+    The text is edited with the DOM of the standard library, which keeps every
+    other text of the SBML as it is, every number its digits: libsbml writes a
+    double with 15 significant digits, so a model it wrote again would not be
+    the model the service simulates, e.g. the 17 digits of the population SBML
+    of a population panel (`sbmlsim.serve.population.population_sbml`).
+
+    Args:
+        sbml: the SBML.
+        uris: the namespaces of the packages to strip, e.g. of `distrib`.
+
+    Returns:
+        The SBML without the elements of these namespaces, their attributes
+        (`distrib:required` among them) and the declarations of their prefixes.
+    """
+    dom = minidom.parseString(sbml)
+    root = dom.documentElement
+    assert root is not None  # a document which parsed has its element
+    stack: list[minidom.Element] = [root]
+    while stack:
+        element = stack.pop()
+        for name, value in list(element.attributes.items()):
+            attribute = element.getAttributeNode(name)
+            namespace = None if attribute is None else attribute.namespaceURI
+            if namespace in uris or (name.startswith("xmlns:") and value in uris):
+                element.removeAttribute(name)
+        for node in list(element.childNodes):
+            if node.nodeType != node.ELEMENT_NODE:
+                continue
+            assert isinstance(node, minidom.Element)
+            if node.namespaceURI in uris:
+                element.removeChild(node).unlink()
+            else:
+                stack.append(node)
+    return dom.toxml(encoding="UTF-8").decode("utf-8")
 
 
 def compile_sbml(sbml: str, *, base_path: Path | None = None) -> CompiledModel:

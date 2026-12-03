@@ -1614,38 +1614,56 @@ def _check_live(entry: ModelEntry) -> None:
 def _check_populations(entry: ModelEntry) -> None:
     """Check the population panels of a model, when a service starts.
 
-    Every population panel of every variant the app of the model is served in
-    (`ModelEntry.app_variants`) is compiled and checked against the model of
-    the variant, so a population which cannot run is a problem of the startup
-    of the service and never of a request (`_check_population`). The model of
-    a variant which declares a population panel is loaded once here, which is
-    not the warm model of a runner. A project without variants has no
+    Every population panel of every variant of the project, which a request
+    may name whether the app of the model names it or not, is compiled and
+    checked against the model of the variant it runs on, so a population
+    which cannot run is a problem of the startup of the service and never of a
+    request (`_check_population`): the variant a request names, and for a
+    request without one, which reads the declaration of the default variant,
+    the variant the panel declares (`PanelRunner.population_variant`). The
+    model of a variant a population panel runs on is loaded once here, which
+    is not the warm model of a runner. A project without variants has no
     population panels.
 
     Args:
         entry: the model of the registry.
 
     Raises:
-        ValueError: naming the population panel, the model, the variant and
-            the reason, see `_check_population`.
+        ValueError: naming the population panel, the model, the variant it
+            runs on and the reason, see `_check_population`.
         FileNotFoundError: if the SBML of a variant is no file.
     """
     if not entry.project.variants:
         return
-    for variant in entry.app_variants():
-        populations = entry.project.populations_of(variant)
-        if not populations:
-            continue
-        model = entry.project.load_model(variant)
-        entities = entry.project.model_entities(variant)
-        for panel in populations.values():
-            try:
-                _check_population(model, panel, entities, str(variant))
-            except ValueError as err:
-                raise ValueError(
-                    f"The population panel '{panel.id}' of the model '{entry.id}' "
-                    f"in its variant '{variant}': {err}"
-                ) from err
+    default = entry.variant_name(None)
+    models: dict[str, tuple[SBMLModel, Set[str] | None]] = {}
+    for variant in entry.project.variants:
+        for panel in entry.project.populations_of(variant).values():
+            runs = {variant}
+            if variant == default:
+                # a request without a variant runs on the one the panel names
+                runs.add(entry.variant_name(panel.simulation.variant) or variant)
+            for run in sorted(runs):
+                if run not in entry.project.variants:
+                    raise ValueError(
+                        f"The population panel '{panel.id}' of the model "
+                        f"'{entry.id}' runs on the variant '{run}', which is none "
+                        f"of the variants {list(entry.project.variants)} of its "
+                        f"project."
+                    )
+                if run not in models:
+                    models[run] = (
+                        entry.project.load_model(run),
+                        entry.project.model_entities(run),
+                    )
+                model, entities = models[run]
+                try:
+                    _check_population(model, panel, entities, run)
+                except ValueError as err:
+                    raise ValueError(
+                        f"The population panel '{panel.id}' of the model "
+                        f"'{entry.id}' in its variant '{run}': {err}"
+                    ) from err
 
 
 def _check_population(
@@ -1731,6 +1749,7 @@ def _check_population(
             )
     if entities is not None:
         _check_entities(panel.run_panel(), entities, "", subject="it")
+    _check_change_formulas(panel.run_panel(), entities, "")
     population_sbml(model.sbml, panel, variant)
     scalar_units(model, panel)
 
