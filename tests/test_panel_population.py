@@ -260,6 +260,39 @@ def test_a_scan_knob_without_a_target_enters_through_the_targets() -> None:
         _with(knobs=knobs, scan=_scan(10.0, 50.0, 90.0))
 
 
+def test_no_draw_reads_the_knob_of_the_scan() -> None:
+    """The patients are the same at every value of the scan."""
+    # a parameter of a distribution
+    draws = (
+        RISK.population.draws[0],
+        LogNormal(name="PVKG", s=0.1, scale="40 + 10*resection"),
+        RISK.population.draws[2],
+    )
+    with pytest.raises(
+        ValidationError,
+        match=r"draw 'PVKG' of the population panel 'risk' reads the knob "
+        r"'resection' of its scan by a parameter of its distribution",
+    ):
+        _with(population=_population(draws=draws))
+    # the lookup of a multivariate normal
+    with pytest.raises(
+        ValidationError,
+        match=r"draw 'LIVVOLKG' of the population panel 'risk' reads the knob "
+        r"'age' of its scan by its lookup",
+    ):
+        _with(scan=_scan(30.0, 60.0, knob="age"))
+    # the known value of a measured quantity
+    with pytest.raises(
+        ValidationError,
+        match=r"draw 'LIVVOLKG' of the population panel 'risk' reads the knob "
+        r"'bw' of its scan by its measured value",
+    ):
+        _with(scan=_scan(60.0, 90.0, knob="bw"))
+    # a target of the population reads it
+    targets = {**RISK.population.targets, "DOSE": "resection"}
+    assert _with(population=_population(targets=targets)).scan.knob == "resection"
+
+
 def test_a_population_simulates_explicit_times() -> None:
     with pytest.raises(ValidationError, match="'times'"):
         _with(simulation=PanelSimulation(end=15.0))

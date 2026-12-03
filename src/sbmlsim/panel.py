@@ -3322,6 +3322,60 @@ class PopulationPanel(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def _check_scan_draws(self) -> Self:
+        """Check that no draw reads the knob of the scan.
+
+        The patients are the same at every value of the scan, which the boxes
+        of a scalar compare and the histogram of a draw shows once, so a draw
+        does not depend on the value of the scan: neither a parameter of its
+        distribution, nor the lookup of a multivariate normal, nor the known
+        value of a measured quantity reads the knob of the scan. A target of
+        the population may read it.
+
+        Raises:
+            ValueError: naming the panel, the draw and the knob, for a draw
+                which reads the knob of the scan.
+        """
+        from sbmlsim.simulator.formula import compile_formula
+
+        knob = self.scan.knob
+
+        def reads(formula: float | str) -> bool:
+            """Check whether a parameter of a draw reads the knob of the scan."""
+            if not isinstance(formula, str):
+                return False
+            symbols = compile_formula(formula).symbols
+            return knob in symbols or f"{KNOWN_PREFIX}{knob}" in symbols
+
+        read: list[tuple[str, str]] = []
+        for draw in self.population.draws:
+            match draw:
+                case Normal():
+                    if reads(draw.mean) or reads(draw.sd):
+                        read.append((draw.name, "a parameter of its distribution"))
+                case LogNormal():
+                    if reads(draw.s) or reads(draw.scale):
+                        read.append((draw.name, "a parameter of its distribution"))
+                case MultivariateNormal():
+                    if draw.by is not None and draw.by.knob == knob:
+                        read.extend((name, "its lookup") for name in draw.names)
+                case _:
+                    assert_never(draw)
+        read.extend(
+            (one.name, "its measured value")
+            for one in self.population.measured
+            if reads(one.value)
+        )
+        if read:
+            name, what = read[0]
+            raise ValueError(
+                f"The draw '{name}' of the population panel '{self.id}' reads the "
+                f"knob '{knob}' of its scan by {what}; the patients are the same "
+                f"at every value of the scan, so no draw reads its knob."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_simulations(self) -> Self:
         """Check the number of simulations of the panel.
 
