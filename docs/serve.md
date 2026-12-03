@@ -475,7 +475,6 @@ from sbmlsim.population import LogNormal, Lookup, Measured, MultivariateNormal
 
 # TIMES (the output times) and LIVER_TABLES (an MvnTable per class of the age)
 # as in examples/panels/population.py
-YEAR = "yr"
 RISK = PopulationPanel(
     id="risk",
     title="Retention of the dye after a resection",
@@ -489,7 +488,7 @@ RISK = PopulationPanel(
             max=140.0,
             default=75.0,
         ),
-        Knob(id="age", label="age", unit=YEAR, min=18.0, max=84.0, default=50.0),
+        Knob(id="age", label="age", min=18.0, max=84.0, default=50.0),
         Knob(
             id="liver_volume",
             label="liver volume",
@@ -550,7 +549,7 @@ RISK = PopulationPanel(
 The parts of the declaration:
 
 - `knobs`: the knobs of the panel, as the knobs of a panel; a knob without a target is read by a formula of the population or of a scalar, or by the lookup of a multivariate normal. A population panel owns its knobs: no scenario, scan or region of a page sets them, and a page shows no control of them above its grid.
-- `Knob(optional=True)`: a quantity a reader may not know, e.g. a liver volume which was not measured. It sets no target, only a population panel declares one (a panel, a map panel and a live figure refuse it), and a formula reads its value, its `default` while it is unknown, and its flag `known_<id>`, 1 for a known value and 0 else. A dump of a knob which is not optional leaves the field out, so the other contracts are as they were.
+- `Knob(optional=True)`: a quantity a reader may not know, e.g. a liver volume which was not measured. It sets no target, only a population panel declares one (a panel, a map panel and a live figure refuse it), and a formula reads its value, its `default` while it is unknown, and a formula of a target or a scalar its flag `known_<id>`, 1 for a known value and 0 else. A dump of a knob which is not optional leaves the field out, so the other contracts are as they were.
 - `simulation`: the simulation of every patient, of the explicit output `times`, which every patient shares and the reductions of the scalars read, without a dosing protocol, an uncertainty or a steady state; its `preinit`, its derived targets and its changes apply as in a panel.
 - `population` (`PanelPopulation`): `n` patients, at most `MAX_DRAWS`, the `seed` of their scores, the `draws`, the `measured` quantities and the `targets`, a target of the model (an `SId`) to a formula over the knobs, the flags, the draws, numbers and the constant parameters and constant compartments of the model which no rule sets, e.g. `"f_bloodflow": "LIVBFKG/(COBW*60*FQh)"`. A target of the population is set by its formula alone: no knob, `preinit` or derived target sets it as well.
 - `scan` (`PanelScanAxis`): a range knob of the panel which is not optional and at most `MAX_SCAN_VALUES` distinct values inside its bounds, the x of the box plots. The patients are the same at every value of the scan, so no draw reads the knob of the scan: neither a parameter of its distribution, nor the lookup of a multivariate normal, nor the measured value of a quantity, which the declaration refuses naming the panel, the draw and the knob; a target of the population may read it.
@@ -561,7 +560,7 @@ The annotation of the SBML holds a population panel as `<population>` next to `<
 
 ### Distributions and the conditional normal
 
-The distributions are the objects of `sbmlsim.population` (pydantic and the standard library, so a declaration loads no numpy and no bindings), every parameter a finite number or a formula of the knobs and their flags:
+The distributions are the objects of `sbmlsim.population` (pydantic and the standard library, so a declaration loads no numpy and no bindings), every parameter a finite number or a formula of the knobs and numbers (no flag, draw or symbol of the model, which the compiler refuses):
 
 - `Normal(name, mean, sd)`, `mean + sd*z`;
 - `LogNormal(name, s, scale)`, `scale*exp(s*z)`, the convention of scipy;
@@ -580,7 +579,7 @@ The service and the bundle simulate the patients on one SBML, the population SBM
 
 ### The routes and the contracts
 
-The service answers `GET /api/models/{model}/populations/{population}[?variant=V]` with the declaration `populationpanel/1` and `POST /api/models/{model}/populations/{population}/simulate` with `{values, scan, variant}` with the answer `populationresult/1` of one value of the scan, so a page sends one request per value and draws every box as its answer arrives. A request is checked before anything is loaded or read from the cache: a 422 for a knob id the panel does not declare, a value its knob does not take, `null` of a knob which is not optional, a value of the knob of the scan in `values` and a value of the scan which is none of its values. `null` and a left-out optional knob are both unknown, and a knob which is not optional and is left out runs at its `default`. An answer is kept under its `spec_hash` and served again by `GET /api/sim/{spec_hash}`, as the answer of a panel; a population run is admitted as the run of a panel (`MAX_WAITING`), and the service checks every population panel of every variant of the app when it starts (`_check_populations`), so a population which cannot run is a problem of the startup and never of a request.
+The service answers `GET /api/models/{model}/populations/{population}[?variant=V]` with the declaration `populationpanel/1` and `POST /api/models/{model}/populations/{population}/simulate` with `{values, scan, variant}` with the answer `populationresult/1` of one value of the scan, so a page sends one request per value and draws every box as its answer arrives. A request is checked before anything is loaded or read from the cache: a 422 for a knob id the panel does not declare, a value its knob does not take, `null` of a knob which is not optional, a value of the knob of the scan in `values` and a value of the scan which is none of its values. `null` and a left-out optional knob are both unknown, and a knob which is not optional and is left out runs at its `default`. An answer is kept under its `spec_hash` and served again by `GET /api/sim/{spec_hash}`, as the answer of a panel; a population run is admitted as the run of a panel (`MAX_WAITING`), and the service checks every population panel of every variant of the project when it starts (`_check_populations`), on the variant it runs on (the variant a request names, else the one the panel names, else the default variant): the population compiles, its scalars, targets and changes read what the model has (a formula of a change is a linear form a page runs, as for a panel), and its population SBML and the units of its scalars are written, so a population the model cannot run is refused when the service starts and not by its requests. A hierarchical model, whose entities are not read, has the symbols of the formulas of its changes checked by its first run, and a patient which does not integrate is a failed patient of the answer (`status.failed`).
 
 `populationpanel/1` (`sbmlsim.panel.population_payload`, `population_from_payload`):
 
@@ -594,7 +593,7 @@ The service answers `GET /api/models/{model}/populations/{population}[?variant=V
 | `scan` | `{knob, values}` |
 | `scalars` | `[{id, formula, unit, label}]`, in their order |
 | `plots` | `[{kind: "box", scalar, y_label, y_min, y_max}]` and `[{kind: "histogram", draw, bins, x_label}]` |
-| `limits` | `{draws, scalars, scan_values, simulations, coordinates, bins, knobs}`, the limits below |
+| `limits` | `{draws, scalars, scan_values, coordinates, bins, knobs}`, the limits below |
 
 `populationresult/1` (`sbmlsim.serve.payload.PopulationResponse`):
 
@@ -632,14 +631,15 @@ The limits of a population panel, which its declaration carries under `limits`:
 | `MAX_DRAWS` | 256 | the patients of a population, `n` |
 | `MAX_SCALARS` | 8 | the scalars of a population panel |
 | `MAX_SCAN_VALUES` | 16 | the values of the scan |
-| `MAX_POPULATION_SIMULATIONS` | 4096 | the simulations of a population panel, its patients times the values of its scan |
 | `MAX_POPULATION_COORDINATES` | 3 | the coordinates of one multivariate normal (2^3 = 8 subsets of measured coordinates) |
 | `MAX_BINS` | 100 | the bins of a histogram of a draw |
 | `MAX_KNOBS` | 16 | the knobs of a population panel, which a request may set |
 
+A population panel runs at most `MAX_DRAWS` times `MAX_SCAN_VALUES`, 4096 simulations, 256 per request, and its `seed` is at most `MAX_SEED`, 2^64 - 1, the largest seed of the designs of sbmlsim-core, refused where it is declared.
+
 ### Parity of the service and the browser
 
-The service is the oracle of a page. Both simulate the population SBML with the scores of the service on the engine of sbmlsim-core, so the draws, the targets and the integration of every patient are the same by their bits. The scalars after the reductions are bitwise for the arithmetic, the comparisons, the logic and `piecewise`, and within 4 units in the last place for the elementary functions and the power (e.g. the `exp` of a risk), which the engine and numpy compute each on their own (`tests/serve/test_population.py`, `FUNCTION_ULPS`). The box and the histogram of a page are `boxStats` and `histogram` of sbmlsim-core (`summary.mjs`, 0.65.0), the numbers of `box_stats` and `histogram` of `sbmlsim.sensitivity.plots` by their bits, which the web app registers with the renderer.
+The service is the oracle of a page. Both simulate the population SBML with the scores of the service on the engine of sbmlsim-core, so the draws, the targets and the integration of every patient are the same by their bits. The scalars after the reductions are bitwise for the arithmetic, the comparisons, the logic, `piecewise`, `at`, `max` and `min`, within 4 units in the last place for the elementary functions and the power (e.g. the `exp` of a risk), which the engine and numpy compute each on their own (`tests/serve/test_population.py`, `FUNCTION_ULPS`), and within the bound of their closed form for the log-linear lines, whose sums cancel and so grow the few units in the last place of the logarithms of JavaScript and numpy by the condition of the line (e.g. `R15`, a ratio of an `at` and a `loglinear_intercept`): an intercept within a relative 1e-12, `|a - b| <= 1e-12 * max(|a|, |b|)`, and a slope within `1e-12 * max(|a|, |b|) + 1e-12 * max(|l|) / (t_last - t_first)`, `l` the logarithms and `t` the times of the rows of its window, the size of the rounding noise of a slope; a scalar which reads an earlier one takes its bound. The box and the histogram of a page are `boxStats` and `histogram` of sbmlsim-core (`summary.mjs`, 0.65.0), the numbers of `box_stats` and `histogram` of `sbmlsim.sensitivity.plots` by their bits, which the web app registers with the renderer.
 
 ## The app of a model
 

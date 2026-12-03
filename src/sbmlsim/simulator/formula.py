@@ -2520,8 +2520,12 @@ def scalar_values(tree: FormulaTree, scope: ScalarScope) -> np.ndarray:
     `intercept = exp((Sl - slope*St) / n)`, so every reader computes them
     with the same operations in the same order. It is the reference of the
     evaluator of the browser: to the bit for the arithmetic, the comparisons,
-    the logic and `piecewise`, the functions and the power within their
-    units in the last place.
+    the logic, `piecewise`, `at`, `max` and `min`, the functions and the
+    power within their units in the last place, and a log-linear line within
+    the bound of its closed form, whose sums cancel: an intercept within a
+    relative 1e-12 and a slope within `1e-12 * max(|a|, |b|) + 1e-12 *
+    max(|l|) / (t_last - t_first)` over the logarithms `l` and the times `t`
+    of the rows of its window.
 
     Args:
         tree: the tree, see `scalar_tree`.

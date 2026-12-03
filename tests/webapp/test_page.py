@@ -204,8 +204,13 @@ def test_the_app_of_a_population_registers_the_summaries(tmp_path: Path) -> None
 
     page = _Scripts()
     page.feed(write_app(POPULATION, tmp_path).read_text(encoding="utf-8"))
-    register = [text for attrs, text in page.scripts if not attrs][2]
-    assert "sbmlsimWeb.registerRenderer(" in register
+    registers = [
+        text
+        for attrs, text in page.scripts
+        if not attrs and "sbmlsimWeb.registerRenderer(" in text
+    ]
+    assert len(registers) == 1
+    register = registers[0]
     assert "attachFigure: sbmlsimCore.attachFigure" in register
     assert "boxStats: sbmlsimCore.boxStats" in register
     assert "histogram: sbmlsimCore.histogram" in register
