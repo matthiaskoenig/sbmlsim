@@ -10,9 +10,43 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+#: a line of the SBML of a model with a date of its model history
+HISTORY_DATE = re.compile(r"<dcterms:(created|modified)\b|<dcterms:W3CDTF>")
+
+
+def without_history_dates(sbml: str) -> list[str]:
+    """Get the lines of an SBML without the dates of its model history.
+
+    A factory writes the dates of its run into the model history, so a rebuild
+    of an unchanged model differs from the model only in these lines. The one
+    rule of `Project.changed_outputs` and of the key of a population model.
+
+    Args:
+        sbml: the text of the SBML.
+
+    Returns:
+        The lines which carry no date of the history.
+    """
+    return [line for line in sbml.splitlines() if not HISTORY_DATE.search(line)]
+
+
+def sbml_content_sha256(sbml: str) -> str:
+    """Get the sha256 of the content of an SBML without its history dates.
+
+    Args:
+        sbml: the text of the SBML.
+
+    Returns:
+        The hexadecimal digest, equal for texts which differ only in the dates
+        of their model history.
+    """
+    text = "\n".join(without_history_dates(sbml))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def canonical_json_sha256(

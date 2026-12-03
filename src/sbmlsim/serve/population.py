@@ -59,6 +59,7 @@ from xml.dom import minidom
 import libsbml
 import numpy as np
 
+from sbmlsim.hashing import sbml_content_sha256
 from sbmlsim.panel import DRAW_PREFIX
 from sbmlsim.panel_sbml import rule_variables
 from sbmlsim.population.symbols import KNOWN_SYMBOL, SCORE_SYMBOL
@@ -113,7 +114,8 @@ class PopulationModel:
     Attributes:
         sbml: the SBML.
         sha256: the sha256 of the text of the SBML in UTF-8.
-        key: the model key, `<variant>-<the first KEY_DIGITS of sha256>`.
+        key: the model key, `<variant>-<the first KEY_DIGITS of the sha256 of the SBML without the
+            dates of its model history>`.
         scores: the parameter of every score, in the order of the scores.
         knobs: the parameter of every knob a formula reads, by the id of the
             knob, in the order of the knobs.
@@ -226,10 +228,12 @@ def population_sbml(
         [(sid, formula_mathml(formula, names)) for sid, formula in assignments],
     )
     sha256 = hashlib.sha256(sbml.encode("utf-8")).hexdigest()
+    # the key names the content, so a rebuild which only dates its history keeps it
+    content = sbml_content_sha256(sbml)
     return PopulationModel(
         sbml=sbml,
         sha256=sha256,
-        key=f"{variant}-{sha256[:KEY_DIGITS]}",
+        key=f"{variant}-{content[:KEY_DIGITS]}",
         scores=scores,
         knobs=MappingProxyType(knobs),
         known=MappingProxyType(known),

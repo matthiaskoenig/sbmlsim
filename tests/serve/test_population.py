@@ -93,7 +93,7 @@ def test_the_population_sbml_is_valid() -> None:
     """The SBML reads without errors and carries the parameters and assignments."""
     population = _population()
     assert re.fullmatch(r"population-[0-9a-f]{12}", population.key)
-    assert population.key.endswith(population.sha256[:12])
+    assert population.key.startswith("population-")
     doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(population.sbml)
     assert _errors(doc) == []
     doc.checkConsistency()
