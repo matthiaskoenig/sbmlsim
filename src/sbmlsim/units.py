@@ -1463,6 +1463,20 @@ _SID_TYPES: Final[frozenset[int]] = frozenset(
 )
 
 
+#: the types of the elements which `Model.getElementBySId` gives as the only
+#: element of their id, see `_ElementsBySId`
+_SID_OWN_TYPES: Final[frozenset[int]] = _SID_TYPES | {
+    libsbml.SBML_FUNCTION_DEFINITION,
+    libsbml.SBML_EVENT,
+}
+
+#: the types of the elements whose id is no SId of the model, which
+#: `Model.getElementBySId` never gives, see `_ElementsBySId`
+_NO_SID_TYPES: Final[frozenset[int]] = frozenset(
+    {libsbml.SBML_LOCAL_PARAMETER, libsbml.SBML_UNIT_DEFINITION}
+)
+
+
 #: the lock of the derivation of the units of math of every units information,
 #: see `UnitsInformation._derive`
 _DERIVING: Final[threading.Lock] = threading.Lock()
@@ -1696,37 +1710,52 @@ class _ElementsBySId:
     looking up every id of a model takes a time quadratic in its size, 0.57 s
     of the units of the 3995 ids of BIOMD0000000470. The elements are read
     once instead: an id which exactly one element of the model has, a
-    compartment, a species, a parameter, a reaction or a species reference
-    (`_SID_TYPES`), is that element, which `Model.getElementBySId` finds as the
-    only one of its id; any other id, e.g. of a local parameter, an id two
-    elements share or an id of an element of a package, is looked up with
-    `Model.getElementBySId` once.
+    compartment, a species, a parameter, a reaction, a species reference, a
+    function definition or an event (`_SID_TYPES`, `_SID_OWN_TYPES`), is that
+    element, which `Model.getElementBySId` finds as the only one of its id; an
+    id which only local parameters or unit definitions have, which are no
+    SIds of the model, is none (`_NO_SID_TYPES`, 0.52 s of the 2028 local
+    parameters of BIOMD0000000497); any other id, e.g. an id two elements
+    share, a parameter of a kinetic law of level 2 or an id of an element of a
+    package, is looked up with `Model.getElementBySId` once.
     """
 
     def __init__(self, model: libsbml.Model) -> None:
         """Read the elements of a model with an id."""
         self._model = model
         unique: dict[str, libsbml.SBase | None] = {}
+        # the ids which only local parameters or unit definitions have
+        absent: set[str] = set()
+        seen: set[str] = set()
         for element in _all_elements(model):
             if not element.isSetId():
                 continue
             sid: str = element.getId()
+            code: int = element.getTypeCode()
+            first = sid not in seen
+            seen.add(sid)
+            if code in _NO_SID_TYPES:
+                if first:
+                    absent.add(sid)
+            else:
+                absent.discard(sid)
             # an id of two elements is looked up, see `__call__`, and so is a
-            # parameter of a kinetic law of level 2, a local parameter
+            # parameter of a kinetic law of level 2
             unique[sid] = (
-                None
-                if sid in unique
-                or element.getTypeCode() not in _SID_TYPES
-                or element.getAncestorOfType(libsbml.SBML_KINETIC_LAW) is not None
-                else element
+                element
+                if first
+                and code in _SID_OWN_TYPES
+                and element.getAncestorOfType(libsbml.SBML_KINETIC_LAW) is None
+                else None
             )
         self._unique = unique
+        self._absent: frozenset[str] = frozenset(absent)
         self._looked_up: dict[str, libsbml.SBase | None] = {}
 
     def __call__(self, sid: str) -> libsbml.SBase | None:
         """Get the element `Model.getElementBySId` gives for an id."""
         element = self._unique.get(sid)
-        if element is not None:
+        if element is not None or sid in self._absent:
             return element
         if sid not in self._looked_up:
             self._looked_up[sid] = self._model.getElementBySId(sid)
