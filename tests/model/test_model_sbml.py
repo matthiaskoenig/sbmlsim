@@ -440,7 +440,7 @@ def _counted_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Count the reads of SBML text by libsbml, with no document kept."""
     from sbmlsim.model import symbols
 
-    monkeypatch.setattr(symbols, "_LAST_READ", None)
+    monkeypatch.setattr(symbols._LAST_READ, "value", None)
     reads: list[str] = []
     read = libsbml.readSBMLFromString
 
@@ -604,3 +604,24 @@ def test_a_document_of_level_3_read_for_its_level_is_kept(
     doc = read_document(text)
     assert reads == [text]
     assert doc.getLevel() == 3
+
+
+def test_a_kept_document_is_not_shared_between_threads() -> None:
+    """A thread reads its own document: libsbml documents crashed shared ones."""
+    import threading
+
+    from sbmlsim.model import symbols
+
+    text = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
+    mine = symbols.read_document(text)
+    seen: list[object] = []
+
+    def other() -> None:
+        assert symbols.kept_document(text) is None
+        seen.append(symbols.read_document(text))
+
+    thread = threading.Thread(target=other)
+    thread.start()
+    thread.join()
+    assert seen and seen[0] is not mine
+    assert symbols.read_document(text) is mine

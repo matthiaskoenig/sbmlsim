@@ -12,6 +12,7 @@ at all.
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -68,8 +69,19 @@ class TargetKind(StrEnum):
     SPECIES_CONCENTRATION = "species concentration"
 
 
-#: the SBML read last and its document, see `read_document`
-_LAST_READ: tuple[str, libsbml.SBMLDocument] | None = None
+class _LastRead(threading.local):
+    """The SBML read last by a thread and its document, see `read_document`.
+
+    A document of libsbml is not safe to share between threads (libsbml frees
+    its elements with it and fills caches on a read), and the service loads
+    models from the threads of its server, so every thread keeps its own.
+    """
+
+    value: tuple[str, libsbml.SBMLDocument] | None = None
+
+
+#: the SBML read last by this thread and its document, see `read_document`
+_LAST_READ = _LastRead()
 
 
 def read_document(sbml: str) -> libsbml.SBMLDocument:
@@ -82,10 +94,10 @@ def read_document(sbml: str) -> libsbml.SBMLDocument:
     load of a model in the engine core. The document of the SBML read last
     is kept, so these reads parse the text once; the text is compared, not
     its path, so a file which changed is read again. One document is kept,
-    so the memory of the documents of the process stays that of one model
+    so the memory of the documents of a thread stays that of one model
     (about twenty times its text).
 
-    The document is shared: a caller reads it and never changes it, e.g. a
+    The document is shared within the thread which read it: a caller reads it and never changes it, e.g. a
     conversion of its level or the parameters added to a model work on a
     document of their own (`libsbml.readSBMLFromString`). A caller keeps the
     document while it uses an element of it, e.g. the model, since libsbml
@@ -113,7 +125,7 @@ def kept_document(sbml: str) -> libsbml.SBMLDocument | None:
     Returns:
         The kept document of the SBML, which a caller must not change.
     """
-    last = _LAST_READ
+    last = _LAST_READ.value
     return last[1] if last is not None and last[0] == sbml else None
 
 
@@ -129,8 +141,7 @@ def keep_document(sbml: str, doc: libsbml.SBMLDocument) -> None:
         sbml: the SBML.
         doc: its document as `libsbml.readSBMLFromString` read it, unchanged.
     """
-    global _LAST_READ
-    _LAST_READ = (sbml, doc)
+    _LAST_READ.value = (sbml, doc)
 
 
 def _read(sbml: str | Path) -> libsbml.SBMLDocument:
