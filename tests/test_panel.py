@@ -5,6 +5,7 @@ import json
 import math
 import pickle
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -1207,9 +1208,14 @@ def test_an_app_is_picklable(app: App) -> None:
 def test_the_module_imports_pydantic_and_the_standard_library_only() -> None:
     """`sbmlsim.project` imports it, so it imports no simulator and no libsbml.
 
-    The one module of sbmlsim it imports is `sbmlsim.engine`, which imports the
-    standard library only, inside the check of the name of a colour map, which
-    reads the maps of the renderer from the bindings (`ColorScaleSpec`).
+    At its module level it imports the distributions of a population and their
+    reserved symbols, which import pydantic and the standard library only. The
+    other modules of sbmlsim it imports are imported inside the functions which
+    need them: `sbmlsim.engine`, which imports the standard library only, in
+    the check of the name of a colour map, which reads the maps of the renderer
+    from the bindings (`ColorScaleSpec`), and the compiler of a population and
+    the parser of the formulas of its scalars (`PopulationPanel.compiled`,
+    `PopulationPanel.selections`), the compiler also under `TYPE_CHECKING`.
     """
     path = Path(__file__).parents[1] / "src" / "sbmlsim" / "panel.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -1222,7 +1228,8 @@ def test_the_module_imports_pydantic_and_the_standard_library_only() -> None:
     module_level = {
         node.module
         for node in tree.body
-        if isinstance(node, ast.ImportFrom) and node.module
+        if isinstance(node, ast.ImportFrom)
+        and (node.module or "").startswith("sbmlsim")
     }
     assert imported <= {*sys.stdlib_module_names, "__future__", "pydantic", "sbmlsim"}
     sbmlsim_modules = {
@@ -1231,8 +1238,25 @@ def test_the_module_imports_pydantic_and_the_standard_library_only() -> None:
         if isinstance(node, ast.ImportFrom)
         and (node.module or "").startswith("sbmlsim")
     }
-    assert sbmlsim_modules == {"sbmlsim.engine"}
-    assert "sbmlsim.engine" not in module_level
+    assert module_level == {
+        "sbmlsim.population.distributions",
+        "sbmlsim.population.symbols",
+    }
+    assert sbmlsim_modules == {
+        *module_level,
+        "sbmlsim.engine",
+        "sbmlsim.population.compiler",
+        "sbmlsim.simulator.formula",
+    }
+    code = (
+        "import sys, sbmlsim.panel; print(sorted(m for m in ('sbmlsim_core', "
+        "'sbmlsim.population.compiler', 'sbmlsim.simulator.formula') "
+        "if m in sys.modules))"
+    )
+    loaded = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert loaded.stdout.strip() == "[]"
 
 
 def test_a_project_declares_the_panels_of_a_model_without_an_annotation(

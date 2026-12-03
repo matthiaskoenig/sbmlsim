@@ -18,6 +18,12 @@ The answer is a `SimulateResponse`, the `PanelResult` of that run with its
 JSON has no `NaN`: a point which did not integrate is `null` in the curves and
 its flat index is in `Status.failed`, which is where a renderer reads it.
 
+A run of a population panel is a `PopulationRequest`: the values of its
+knobs, `null` for an optional knob which is unknown, and one value of its
+scan. Its answer is a `PopulationResponse` of the contract
+`sbmlsim.panel.POPULATION_RESULT_CONTRACT`, the scalars and the draws of every
+patient, a value which is not finite `null`, and a `PopulationStatus`.
+
 The study data behind the curves is a `PanelDataResponse` of the `PanelSeries`
 of `sbmlsim.serve.data`, which carries the contract `DATA_CONTRACT` of its own:
 the series are no part of the declaration of a panel and a renderer which draws
@@ -66,8 +72,10 @@ from sbmlsim.panel import (
     MAX_DRAWS,
     MAX_GRID,
     MAX_KNOBS,
+    POPULATION_RESULT_CONTRACT,
     MapPanel,
     Panel,
+    PopulationPanel,
     app_payload,
 )
 from sbmlsim.serve.jobs import MAX_EXPERIMENTS, JobStatus
@@ -78,6 +86,7 @@ if TYPE_CHECKING:
     from sbmlsim.panel import App, PagePart
     from sbmlsim.serve.data import PanelSeries
     from sbmlsim.serve.jobs import Job
+    from sbmlsim.serve.population import PopulationResult
     from sbmlsim.serve.runner import GridAxis, PanelBand, PanelResult, SharedKnob
 
 __all__ = [
@@ -100,6 +109,9 @@ __all__ = [
     "PanelDataResponse",
     "PanelSummary",
     "PanelsResponse",
+    "PopulationRequest",
+    "PopulationResponse",
+    "PopulationStatus",
     "Provenance",
     "ScenarioPayload",
     "SeriesPayload",
@@ -548,6 +560,127 @@ class LiveSimulateResponse(BaseModel):
     status: LiveStatus
 
 
+class PopulationRequest(BaseModel):
+    """The body of a run of a population panel at one value of its scan.
+
+    A request is one value of the scan (`sbmlsim.panel.PanelScanAxis`), so a
+    page asks for each of its values on its own and draws the ones which have
+    answered, and one request never holds a thread of the server for the
+    whole scan.
+
+    Attributes:
+        values: the value of a knob by its id, in the unit of the knob, at
+            most `MAX_KNOBS` of them and every one a number or `null`. `null`
+            is an optional knob which is unknown
+            (`sbmlsim.panel.Knob.optional`), whose flag a formula of the
+            population reads; an optional knob which a request leaves out is
+            unknown as well, and a knob which is not optional and is left out
+            runs at its `default`. The knob of the scan takes no value.
+        scan: the value of the knob of the scan, one of the values of the
+            scan of the panel.
+        variant: the variant of the model to simulate, as the `variant` of a
+            `SimulateRequest`.
+
+    The ids of the knobs and the variant are at most `MAX_ID` characters.
+    """
+
+    model_config = _CONFIG
+
+    values: dict[_Id, _Value | None] = Field(default_factory=dict, max_length=MAX_KNOBS)
+    scan: _Value
+    variant: _Id | None = None
+
+
+class PopulationStatus(BaseModel):
+    """The outcome of a run of a population panel.
+
+    Attributes:
+        ok: whether every patient integrated.
+        patients: the patients of the run, the `n` of the population.
+        failed: the indices of the patients which did not integrate, whose
+            scalars and draws are `null`.
+    """
+
+    model_config = _CONFIG
+
+    ok: bool
+    patients: int
+    failed: list[int]
+
+
+class PopulationResponse(BaseModel):
+    """The answer of a run of a population panel, the contract `populationresult/1`.
+
+    A scalar or a draw of a patient which is not finite is `null`: every one
+    of a patient in `status.failed`, and a scalar of a patient which
+    integrated whose reduction is undefined, e.g. the slope of a loglinear
+    window without positive values, so `null` alone never means that a
+    patient failed.
+
+    Attributes:
+        contract: the version of the payload,
+            `sbmlsim.panel.POPULATION_RESULT_CONTRACT`.
+        spec_hash: the sha256 of the canonical JSON of the resolved request,
+            which identifies what was simulated.
+        scan: the value of the knob of the scan.
+        scalars: the value of every patient by the id of the scalar, in the
+            unit `units` names.
+        draws: the drawn value of every patient by the name of the draw.
+        units: the unit of every scalar by its id, `null` for a scalar which
+            carries none.
+        provenance: where the values come from; its `panel` is the id of the
+            population panel and its `model_sha256` the sha256 of the
+            population SBML which ran
+            (`sbmlsim.serve.population.population_sbml`).
+        status: the outcome of the run.
+    """
+
+    model_config = _CONFIG
+
+    contract: str = POPULATION_RESULT_CONTRACT
+    spec_hash: str
+    scan: float
+    scalars: dict[str, list[float | None]]
+    draws: dict[str, list[float | None]]
+    units: dict[str, str | None]
+    provenance: Provenance
+    status: PopulationStatus
+
+    @classmethod
+    def of(
+        cls, result: PopulationResult, *, spec_hash: str, provenance: Provenance
+    ) -> PopulationResponse:
+        """Get the payload of the result of a run of a population.
+
+        Args:
+            result: the result of the run.
+            spec_hash: the hash of the resolved request.
+            provenance: where the values come from.
+
+        Returns:
+            The response, the values which are not finite as `null`.
+        """
+        return cls(
+            spec_hash=spec_hash,
+            scan=result.scan,
+            scalars={
+                name: _finite([float(value) for value in values])
+                for name, values in result.scalars.items()
+            },
+            draws={
+                name: _finite([float(value) for value in values])
+                for name, values in result.draws.items()
+            },
+            units={name: unit.text or None for name, unit in result.units.items()},
+            provenance=provenance,
+            status=PopulationStatus(
+                ok=not result.failed,
+                patients=result.patients,
+                failed=list(result.failed),
+            ),
+        )
+
+
 class SeriesPayload(BaseModel):
     """One series of the study data of a panel, the payload of a `PanelSeries`.
 
@@ -661,13 +794,14 @@ class PanelSummary(BaseModel):
         subtitle: the question the panel answers.
         kind: what the id names: `panel`, whose declaration a shell asks for
             with `GET /api/models/{model}/panels/{id}`, `map`, a map panel of
-            `GET .../maps/{id}`, or `figure`, a live figure of
-            `GET .../figures/{id}`.
+            `GET .../maps/{id}`, `figure`, a live figure of
+            `GET .../figures/{id}`, or `population`, a population panel of
+            `GET .../populations/{id}`.
         columns: the columns of plots of a live figure
             (`sbmlsim.panel.LiveFigure.columns`), so a shell gives a figure of
             several columns a row of its own at its first paint, before it
-            reads the declaration; `None` for the head of a panel and a map
-            panel.
+            reads the declaration; `None` for the head of a panel, a map
+            panel and a population panel.
     """
 
     model_config = _CONFIG
@@ -675,26 +809,32 @@ class PanelSummary(BaseModel):
     id: str
     title: str
     subtitle: str
-    kind: Literal["panel", "map", "figure"] = "panel"
+    kind: Literal["panel", "map", "figure", "population"] = "panel"
     columns: int | None = Field(default=None, ge=1)
 
     @classmethod
     def of(cls, part: PagePart, columns: int | None = None) -> PanelSummary:
-        """Get the summary of a panel, a map panel or a live figure.
+        """Get the summary of a panel, a map panel, a live figure or a population panel.
 
         Args:
-            part: the declaration of the panel, the map panel or the live
-                figure (`sbmlsim.panel.ExperimentFigure`).
+            part: the declaration of the panel, the map panel, the live
+                figure (`sbmlsim.panel.ExperimentFigure`) or the population
+                panel.
             columns: the columns of plots of the derived live figure
                 (`sbmlsim.panel.LiveFigure.columns`), which the head of a live
-                figure carries; ignored for a panel and a map panel.
+                figure carries; ignored for a panel, a map panel and a
+                population panel.
 
         Returns:
             The summary.
         """
-        if isinstance(part, Panel | MapPanel):
-            kind: Literal["panel", "map"] = (
-                "panel" if isinstance(part, Panel) else "map"
+        if isinstance(part, Panel | MapPanel | PopulationPanel):
+            kind: Literal["panel", "map", "population"] = (
+                "panel"
+                if isinstance(part, Panel)
+                else "map"
+                if isinstance(part, MapPanel)
+                else "population"
             )
             return cls(id=part.id, title=part.title, subtitle=part.subtitle, kind=kind)
         return cls(

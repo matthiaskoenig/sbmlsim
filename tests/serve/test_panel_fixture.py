@@ -139,7 +139,7 @@ def test_every_committed_fixture_names_a_project_and_its_requests(path: Path) ->
     assert isinstance(getattr(importlib.import_module(module), attribute), Project)
     for route, _body in fixture.requests:
         kind, _part, action = route.split("/")
-        assert kind in {"panels", "maps", "figures"}
+        assert kind in {"panels", "maps", "figures", "populations"}
         assert action == "simulate"
 
 
@@ -149,8 +149,51 @@ def test_the_repository_declares_the_fixtures_of_sbmlsim_core() -> None:
         "equilibrium-bundle",
         "events-bundle",
         "lobule-bundle",
+        "population-bundle",
         "protocols-bundle",
     ]
+
+
+def test_the_fixture_of_a_population_is_its_bundle_and_the_answers(
+    tmp_path: Path,
+) -> None:
+    """The population SBML of each population is a model of the bundle in the directory of its key.
+
+    The fixture holds the demo `risk` and the population `redose`, whose
+    simulation has changes (`tests/serve/population_toy.py`).
+    """
+    script = _script()
+    fixture = script.read_fixture(script.fixture_path("population-bundle"))
+    out = script.write_fixture(fixture, tmp_path / "population-bundle")
+    bundle = json.loads((out / BUNDLE_FILE).read_text(encoding="utf-8"))
+    assert bundle["contract"] == CONTRACT == "panelbundle/5"
+    populations = bundle["answers"][""]["populations"]
+    assert list(populations) == ["risk", "redose"]
+    keys = [populations[one]["run"]["model"] for one in ("risk", "redose")]
+    assert len(set(keys)) == 2
+    assert sorted(bundle["models"]) == sorted(keys)
+    for key in keys:
+        assert bundle["models"][key]["sbml"] == f"{MODELS_DIR}/{key}/{SBML_FILE}"
+        assert (out / MODELS_DIR / key / SBML_FILE).is_file()
+    redose = populations["redose"]["run"]
+    assert redose["changes"] == [[10.0, "kup", 0.15]]
+    assert [form["time"] for form in redose["forms"]] == [5.0]
+    answers = json.loads((out / script.ANSWERS_FILE).read_text(encoding="utf-8"))
+    assert len(answers) == len(fixture.requests) == 9
+    routes = [answer["route"] for answer in answers.values()]
+    assert routes == 6 * ["populations/risk/simulate"] + 3 * [
+        "populations/redose/simulate"
+    ]
+    for answer in answers.values():
+        assert answer["contract"] == "populationresult/1"
+        assert answer["status"]["patients"] == (
+            16 if answer["route"] == "populations/risk/simulate" else 8
+        )
+        assert "provenance" not in answer
+    # the three values of the scan at the defaults, then the known, the
+    # heavy and the explicitly unknown requests and the three of redose
+    scans = [answer["scan"] for answer in answers.values()]
+    assert scans == [0.1, 0.5, 0.9, 0.5, 0.5, 0.5, 0.2, 0.8, 0.8]
 
 
 def test_a_request_the_service_refuses_is_an_error(tmp_path: Path) -> None:

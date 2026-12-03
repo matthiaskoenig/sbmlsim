@@ -1,0 +1,8323 @@
+{
+ "equilibrium": {
+  "app": {
+   "citation": "",
+   "contract": "app/1",
+   "doi": "",
+   "figure": null,
+   "information_figure": null,
+   "licenses": [],
+   "pages": [
+    {
+     "figure": false,
+     "id": "equilibrium",
+     "panels": [
+      "equilibrium"
+     ],
+     "scan": [],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Equilibrium"
+    },
+    {
+     "figure": false,
+     "id": "figures",
+     "panels": [
+      "timecourse",
+      "timecourse_hours",
+      "parametric",
+      "renal"
+     ],
+     "scan": [],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Figures"
+    }
+   ],
+   "subtitle": "",
+   "title": "Drug and marker in steady state",
+   "variants": []
+  },
+  "toy": {
+   "live": {
+    "parametric": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "f_renal",
+       "kind": "range",
+       "label": "renal function",
+       "max": 4.0,
+       "min": 0.0,
+       "steps": 16,
+       "target": "f_renal",
+       "unit": null
+      }
+     ],
+     "bindings": [
+      {
+       "at": null,
+       "element": "e0",
+       "points": [],
+       "reads": [
+        "[C]",
+        "[X]"
+       ],
+       "simulation": "task_shifted",
+       "unit": "millimole / liter",
+       "x": "[C]",
+       "x_unit": "millimole / liter",
+       "y": "[X]",
+       "yerr": null
+      }
+     ],
+     "contract": "livefigure/2",
+     "figure": {
+      "id": "parametric",
+      "title": "Marker over drug"
+     },
+     "limits": {
+      "bindings": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "simulations": 256
+     },
+     "simulations": {
+      "task_shifted": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {},
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": -120.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": null
+      }
+     },
+     "spec": {
+      "contract": "figure/1",
+      "fonts": {
+       "label": 18.0,
+       "label_weight": "bold",
+       "legend": 13.0,
+       "tick": 15.0,
+       "tick_y": 15.0,
+       "title": 25.0,
+       "title_weight": "bold"
+      },
+      "grid": {
+       "columns": 1,
+       "hspace": 0.3,
+       "rows": 1,
+       "wspace": 0.3
+      },
+      "height": 360.0,
+      "legend": {
+       "position": "inside",
+       "scope": "plot"
+      },
+      "plots": [
+       {
+        "column": 0,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e0",
+          "kind": "curve",
+          "label": "marker over drug",
+          "legend": "marker over drug",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p0",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "drug",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        },
+        "y": {
+         "grid": false,
+         "label": "marker",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        }
+       }
+      ],
+      "width": 504.0
+     }
+    },
+    "renal": {
+     "axes": [],
+     "bindings": [
+      {
+       "at": 720.0,
+       "element": "e0",
+       "points": [
+        "task_renal[0]",
+        "task_renal[1]",
+        "task_renal[2]",
+        "task_renal[3]"
+       ],
+       "reads": [],
+       "simulation": null,
+       "unit": "millimole",
+       "x": "f_renal",
+       "x_unit": null,
+       "y": "U",
+       "yerr": null
+      },
+      {
+       "at": 720.0,
+       "element": "e1",
+       "points": [
+        "task_renal[0]",
+        "task_renal[1]",
+        "task_renal[2]",
+        "task_renal[3]"
+       ],
+       "reads": [],
+       "simulation": null,
+       "unit": "millimole / liter",
+       "x": "f_renal",
+       "x_unit": null,
+       "y": "[X]",
+       "yerr": null
+      }
+     ],
+     "contract": "livefigure/2",
+     "figure": {
+      "id": "renal",
+      "title": "Excretion and marker over the renal function"
+     },
+     "limits": {
+      "bindings": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "simulations": 256
+     },
+     "simulations": {
+      "task_renal[0]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "f_renal": 0.25
+       },
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": null
+      },
+      "task_renal[1]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "f_renal": 0.5
+       },
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": null
+      },
+      "task_renal[2]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "f_renal": 1.0
+       },
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": null
+      },
+      "task_renal[3]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "f_renal": 2.0
+       },
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": null
+      }
+     },
+     "spec": {
+      "contract": "figure/1",
+      "fonts": {
+       "label": 18.0,
+       "label_weight": "bold",
+       "legend": 13.0,
+       "tick": 15.0,
+       "tick_y": 15.0,
+       "title": 25.0,
+       "title_weight": "bold"
+      },
+      "grid": {
+       "columns": 2,
+       "hspace": 0.3,
+       "rows": 1,
+       "wspace": 0.3
+      },
+      "height": 360.0,
+      "legend": {
+       "position": "inside",
+       "scope": "plot"
+      },
+      "plots": [
+       {
+        "column": 0,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e0",
+          "kind": "curve",
+          "label": "excreted at the end",
+          "legend": "excreted at the end",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p0",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "renal function",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true
+        },
+        "y": {
+         "grid": false,
+         "label": "excreted",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol"
+        }
+       },
+       {
+        "column": 1,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e1",
+          "kind": "curve",
+          "label": "marker at the end",
+          "legend": "marker at the end",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p1",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "renal function",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true
+        },
+        "y": {
+         "grid": false,
+         "label": "marker",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        }
+       }
+      ],
+      "width": 1008.0
+     }
+    },
+    "timecourse": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "f_renal",
+       "kind": "range",
+       "label": "renal function",
+       "max": 4.0,
+       "min": 0.0,
+       "steps": 16,
+       "target": "f_renal",
+       "unit": null
+      }
+     ],
+     "bindings": [
+      {
+       "at": null,
+       "element": "e0",
+       "points": [],
+       "reads": [],
+       "simulation": "task_shifted",
+       "unit": "millimole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[C]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e1",
+       "points": [],
+       "reads": [],
+       "simulation": "task_shifted",
+       "unit": "millimole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[X]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e2",
+       "points": [],
+       "reads": [],
+       "simulation": "task_shifted",
+       "unit": "millimole",
+       "x": "time",
+       "x_unit": null,
+       "y": "U",
+       "yerr": null
+      }
+     ],
+     "contract": "livefigure/2",
+     "figure": {
+      "id": "timecourse",
+      "title": "Drug, marker and urine"
+     },
+     "limits": {
+      "bindings": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "simulations": 256
+     },
+     "simulations": {
+      "task_shifted": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {},
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": -120.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": null
+      }
+     },
+     "spec": {
+      "contract": "figure/1",
+      "fonts": {
+       "label": 18.0,
+       "label_weight": "bold",
+       "legend": 13.0,
+       "tick": 15.0,
+       "tick_y": 15.0,
+       "title": 25.0,
+       "title_weight": "bold"
+      },
+      "grid": {
+       "columns": 3,
+       "hspace": 0.3,
+       "rows": 1,
+       "wspace": 0.3
+      },
+      "height": 360.0,
+      "legend": {
+       "position": "inside",
+       "scope": "plot"
+      },
+      "plots": [
+       {
+        "column": 0,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e0",
+          "kind": "curve",
+          "label": "drug",
+          "legend": "drug",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p0",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "drug",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        }
+       },
+       {
+        "column": 1,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e1",
+          "kind": "curve",
+          "label": "marker",
+          "legend": "marker",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p1",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "marker",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        }
+       },
+       {
+        "column": 2,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e2",
+          "kind": "curve",
+          "label": "urine",
+          "legend": "urine",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p2",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "urine",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol"
+        }
+       }
+      ],
+      "width": 1512.0
+     }
+    },
+    "timecourse_hours": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "f_renal",
+       "kind": "range",
+       "label": "renal function",
+       "max": 4.0,
+       "min": 0.0,
+       "steps": 16,
+       "target": "f_renal",
+       "unit": null
+      }
+     ],
+     "bindings": [
+      {
+       "at": null,
+       "element": "e0",
+       "points": [],
+       "reads": [],
+       "simulation": "task_shifted",
+       "unit": "millimole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[C]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e1",
+       "points": [],
+       "reads": [],
+       "simulation": "task_shifted",
+       "unit": "millimole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[X]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e2",
+       "points": [],
+       "reads": [],
+       "simulation": "task_shifted",
+       "unit": "millimole",
+       "x": "time",
+       "x_unit": null,
+       "y": "U",
+       "yerr": null
+      }
+     ],
+     "contract": "livefigure/2",
+     "figure": {
+      "id": "timecourse_hours",
+      "title": "Drug, marker and urine in hours"
+     },
+     "limits": {
+      "bindings": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "simulations": 256
+     },
+     "simulations": {
+      "task_shifted": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "A_gut + 10",
+         "target": "A_gut",
+         "time": 120.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 720.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {},
+       "start": 0.0,
+       "steady_state": {
+        "absolute_tolerance": 1e-12,
+        "max_time": 100000000.0,
+        "relative_tolerance": 1e-10
+       },
+       "time_shift": -120.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "toy",
+       "x_unit": "hour"
+      }
+     },
+     "spec": {
+      "contract": "figure/1",
+      "fonts": {
+       "label": 18.0,
+       "label_weight": "bold",
+       "legend": 13.0,
+       "tick": 15.0,
+       "tick_y": 15.0,
+       "title": 25.0,
+       "title_weight": "bold"
+      },
+      "grid": {
+       "columns": 3,
+       "hspace": 0.3,
+       "rows": 1,
+       "wspace": 0.3
+      },
+      "height": 360.0,
+      "legend": {
+       "position": "inside",
+       "scope": "plot"
+      },
+      "plots": [
+       {
+        "column": 0,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e0",
+          "kind": "curve",
+          "label": "drug",
+          "legend": "drug",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p0",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "h"
+        },
+        "y": {
+         "grid": false,
+         "label": "drug",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        }
+       },
+       {
+        "column": 1,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e1",
+          "kind": "curve",
+          "label": "marker",
+          "legend": "marker",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p1",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "h"
+        },
+        "y": {
+         "grid": false,
+         "label": "marker",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol/l"
+        }
+       },
+       {
+        "column": 2,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e2",
+          "kind": "curve",
+          "label": "urine",
+          "legend": "urine",
+          "style": {
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p2",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "h"
+        },
+        "y": {
+         "grid": false,
+         "label": "urine",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "mmol"
+        }
+       }
+      ],
+      "width": 1512.0
+     }
+    }
+   },
+   "maps": {},
+   "panels": {
+    "equilibrium": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "f_renal",
+       "kind": "range",
+       "label": "renal function",
+       "max": 4.0,
+       "min": 0.0,
+       "steps": 16,
+       "target": "f_renal",
+       "unit": null
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[C]",
+       "label": "drug",
+       "scale": "linear",
+       "unit": "mM"
+      },
+      {
+       "conversion": null,
+       "id": "[X]",
+       "label": "marker",
+       "scale": "linear",
+       "unit": "mM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "equilibrium",
+      "pk": false,
+      "subtitle": "Where does the marker start, and how far does the drug push it?",
+      "title": "Drug and marker",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "concentration",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [
+       {
+        "at": null,
+        "formula": "A_gut + 10",
+        "target": "A_gut",
+        "time": 120.0,
+        "value": null
+       }
+      ],
+      "derived": {},
+      "dosing": [],
+      "end": 720.0,
+      "output": "steps",
+      "points": 200,
+      "preinit": {},
+      "start": 0.0,
+      "steady_state": {
+       "absolute_tolerance": 1e-12,
+       "max_time": 100000000.0,
+       "relative_tolerance": 1e-10
+      },
+      "time_shift": -120.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    }
+   }
+  }
+ },
+ "hctz": {
+  "app": {
+   "citation": "Beermann et al. (1976)",
+   "contract": "app/1",
+   "doi": "10.5281/zenodo.0000000",
+   "figure": null,
+   "information_figure": null,
+   "licenses": [
+    "CC BY-SA 4.0"
+   ],
+   "pages": [
+    {
+     "figure": false,
+     "id": "renal",
+     "panels": [
+      "renal_plasma",
+      "renal_urine"
+     ],
+     "scan": [
+      {
+       "knob": "egfr",
+       "on": false,
+       "points": null,
+       "values": []
+      }
+     ],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Renal impairment"
+    },
+    {
+     "figure": false,
+     "id": "dose",
+     "panels": [
+      "dose_plasma",
+      "dose_urine"
+     ],
+     "scan": [
+      {
+       "knob": "dose",
+       "on": false,
+       "points": 4,
+       "values": []
+      }
+     ],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Dose"
+    },
+    {
+     "figure": false,
+     "id": "patient",
+     "panels": [
+      "patient_plasma",
+      "patient_urine"
+     ],
+     "scan": [
+      {
+       "knob": "crcl",
+       "on": false,
+       "points": null,
+       "values": []
+      },
+      {
+       "knob": "dose",
+       "on": false,
+       "points": null,
+       "values": []
+      }
+     ],
+     "scenarios": [
+      {
+       "id": "healthy",
+       "label": "healthy, 25 mg",
+       "values": {
+        "crcl": 110.0,
+        "dose": 25.0
+       }
+      },
+      {
+       "id": "moderate",
+       "label": "moderate impairment, 25 mg",
+       "values": {
+        "crcl": 45.0,
+        "dose": 25.0
+       }
+      },
+      {
+       "id": "severe",
+       "label": "severe impairment, 12.5 mg",
+       "values": {
+        "crcl": 20.0,
+        "dose": 12.5
+       }
+      }
+     ],
+     "shown": [],
+     "size": "regular",
+     "title": "Patient"
+    },
+    {
+     "figure": false,
+     "id": "dosing",
+     "panels": [
+      "dosing_plasma",
+      "dosing_urine"
+     ],
+     "scan": [],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Dosing protocol"
+    }
+   ],
+   "subtitle": "the model of hydrochlorothiazide in renal impairment",
+   "title": "Hydrochlorothiazide",
+   "variants": []
+  },
+  "default": {
+   "live": {},
+   "maps": {},
+   "panels": {
+    "dose_plasma": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "range",
+       "label": "dose",
+       "max": 50.0,
+       "min": 12.5,
+       "steps": 4,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      },
+      {
+       "choices": [
+        {
+         "label": "impaired",
+         "value": 0.4
+        },
+        {
+         "label": "mildly impaired",
+         "value": 0.7
+        },
+        {
+         "label": "normal",
+         "value": 1.0
+        }
+       ],
+       "default": 1.0,
+       "id": "egfr",
+       "kind": "choice",
+       "label": "renal function",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "f_renal_function",
+       "unit": "dimensionless"
+      }
+     ],
+     "bands": [
+      {
+       "high": 0.4,
+       "label": "illustrative range",
+       "low": 0.2
+      }
+     ],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[Cve_hctz]",
+       "label": "plasma",
+       "scale": "linear",
+       "unit": "uM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "dose_plasma",
+      "pk": false,
+      "subtitle": "hydrochlorothiazide in plasma",
+      "title": "Plasma concentration over the dose",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "plasma concentration",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    },
+    "dose_urine": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "range",
+       "label": "dose",
+       "max": 50.0,
+       "min": 12.5,
+       "steps": 4,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      },
+      {
+       "choices": [
+        {
+         "label": "impaired",
+         "value": 0.4
+        },
+        {
+         "label": "mildly impaired",
+         "value": 0.7
+        },
+        {
+         "label": "normal",
+         "value": 1.0
+        }
+       ],
+       "default": 1.0,
+       "id": "egfr",
+       "kind": "choice",
+       "label": "renal function",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "f_renal_function",
+       "unit": "dimensionless"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "Aurine_hctz",
+       "label": "urine",
+       "scale": "linear",
+       "unit": "umol"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "dose_urine",
+      "pk": false,
+      "subtitle": "the cumulative amount of hydrochlorothiazide in the urine",
+      "title": "Urinary excretion over the dose",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "amount excreted",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    },
+    "dosing_plasma": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "range",
+       "label": "dose",
+       "max": 50.0,
+       "min": 12.5,
+       "steps": 4,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      },
+      {
+       "choices": [
+        {
+         "label": "single dose",
+         "value": 0.0
+        },
+        {
+         "label": "once daily",
+         "value": 24.0
+        },
+        {
+         "label": "twice daily",
+         "value": 12.0
+        },
+        {
+         "label": "three times daily",
+         "value": 8.0
+        }
+       ],
+       "default": 24.0,
+       "id": "interval",
+       "kind": "choice",
+       "label": "dosing",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": null,
+       "unit": "hr"
+      },
+      {
+       "choices": [],
+       "default": 3.0,
+       "id": "days",
+       "kind": "range",
+       "label": "days of dosing",
+       "max": 3.0,
+       "min": 1.0,
+       "steps": 3,
+       "target": null,
+       "unit": "day"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[Cve_hctz]",
+       "label": "plasma",
+       "scale": "linear",
+       "unit": "uM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "dosing_plasma",
+      "pk": false,
+      "subtitle": "hydrochlorothiazide in plasma",
+      "title": "Plasma concentration of repeated doses",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "plasma concentration",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [
+       {
+        "dose": "dose",
+        "duration": "days",
+        "interval": "interval",
+        "target": "PODOSE_hctz"
+       }
+      ],
+      "end": 4320.0,
+      "output": "grid",
+      "points": 150,
+      "preinit": {
+       "BW": 75.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    },
+    "dosing_urine": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "range",
+       "label": "dose",
+       "max": 50.0,
+       "min": 12.5,
+       "steps": 4,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      },
+      {
+       "choices": [
+        {
+         "label": "single dose",
+         "value": 0.0
+        },
+        {
+         "label": "once daily",
+         "value": 24.0
+        },
+        {
+         "label": "twice daily",
+         "value": 12.0
+        },
+        {
+         "label": "three times daily",
+         "value": 8.0
+        }
+       ],
+       "default": 24.0,
+       "id": "interval",
+       "kind": "choice",
+       "label": "dosing",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": null,
+       "unit": "hr"
+      },
+      {
+       "choices": [],
+       "default": 3.0,
+       "id": "days",
+       "kind": "range",
+       "label": "days of dosing",
+       "max": 3.0,
+       "min": 1.0,
+       "steps": 3,
+       "target": null,
+       "unit": "day"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "Aurine_hctz",
+       "label": "urine",
+       "scale": "linear",
+       "unit": "umol"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "dosing_urine",
+      "pk": false,
+      "subtitle": "the cumulative amount of hydrochlorothiazide in the urine",
+      "title": "Urinary excretion of repeated doses",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "amount excreted",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [
+       {
+        "dose": "dose",
+        "duration": "days",
+        "interval": "interval",
+        "target": "PODOSE_hctz"
+       }
+      ],
+      "end": 4320.0,
+      "output": "grid",
+      "points": 150,
+      "preinit": {
+       "BW": 75.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    },
+    "patient_plasma": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "normal",
+         "value": 110.0
+        },
+        {
+         "label": "mild impairment",
+         "value": 75.0
+        },
+        {
+         "label": "moderate impairment",
+         "value": 45.0
+        },
+        {
+         "label": "severe impairment",
+         "value": 20.0
+        },
+        {
+         "label": "kidney failure",
+         "value": 10.0
+        }
+       ],
+       "default": 110.0,
+       "id": "crcl",
+       "kind": "range",
+       "label": "creatinine clearance",
+       "max": 150.0,
+       "min": 10.0,
+       "steps": 8,
+       "target": null,
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[Cve_hctz]",
+       "label": "plasma",
+       "scale": "linear",
+       "unit": "uM"
+      },
+      {
+       "conversion": null,
+       "id": "[Cki_plasma_hctz]",
+       "label": "kidney",
+       "scale": "linear",
+       "unit": "uM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "patient_plasma",
+      "pk": true,
+      "subtitle": "hydrochlorothiazide over the creatinine clearance of a patient",
+      "title": "Plasma concentration of a patient",
+      "x_label": "time",
+      "x_max": 24.0,
+      "y_label": "plasma concentration",
+      "y_max": 2.0,
+      "y_min": 0.0
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {
+       "f_renal_function": "min(crcl / 110, 1)"
+      },
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": "hr"
+     }
+    },
+    "patient_urine": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "normal",
+         "value": 110.0
+        },
+        {
+         "label": "mild impairment",
+         "value": 75.0
+        },
+        {
+         "label": "moderate impairment",
+         "value": 45.0
+        },
+        {
+         "label": "severe impairment",
+         "value": 20.0
+        },
+        {
+         "label": "kidney failure",
+         "value": 10.0
+        }
+       ],
+       "default": 110.0,
+       "id": "crcl",
+       "kind": "range",
+       "label": "creatinine clearance",
+       "max": 150.0,
+       "min": 10.0,
+       "steps": 8,
+       "target": null,
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "Aurine_hctz",
+       "label": "urine",
+       "scale": "linear",
+       "unit": "umol"
+      }
+     ],
+     "data": [
+      {
+       "at": {
+        "crcl": 110.0,
+        "dose": 5.0
+       },
+       "conversion": "1/(297.7 g/mole)",
+       "curve": "Aurine_hctz",
+       "dataset": "Beermann1976_Tab1A",
+       "id": "beermann1976_urine",
+       "label": "Beermann 1976 (5 mg, oral)",
+       "sel": {
+        "label": "amount_urine_hctz5po_4"
+       },
+       "unit": null,
+       "x": "time",
+       "y": "value",
+       "yerr": null
+      }
+     ],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "patient_urine",
+      "pk": false,
+      "subtitle": "the cumulative amount over the creatinine clearance of a patient",
+      "title": "Urinary excretion of a patient",
+      "x_label": "time",
+      "x_max": 24.0,
+      "y_label": "amount excreted",
+      "y_max": 100.0,
+      "y_min": 0.0
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {
+       "f_renal_function": "min(crcl / 110, 1)"
+      },
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": "hr"
+     }
+    },
+    "renal_plasma": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "impaired",
+         "value": 0.4
+        },
+        {
+         "label": "mildly impaired",
+         "value": 0.7
+        },
+        {
+         "label": "normal",
+         "value": 1.0
+        }
+       ],
+       "default": 1.0,
+       "id": "egfr",
+       "kind": "choice",
+       "label": "renal function",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "f_renal_function",
+       "unit": "dimensionless"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[Cve_hctz]",
+       "label": "plasma",
+       "scale": "linear",
+       "unit": "uM"
+      },
+      {
+       "conversion": null,
+       "id": "[Cki_plasma_hctz]",
+       "label": "kidney",
+       "scale": "linear",
+       "unit": "uM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "renal_plasma",
+      "pk": false,
+      "subtitle": "hydrochlorothiazide in the venous plasma and in the kidney",
+      "title": "Plasma concentration over the renal function",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "plasma concentration",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    },
+    "renal_urine": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "impaired",
+         "value": 0.4
+        },
+        {
+         "label": "mildly impaired",
+         "value": 0.7
+        },
+        {
+         "label": "normal",
+         "value": 1.0
+        }
+       ],
+       "default": 1.0,
+       "id": "egfr",
+       "kind": "choice",
+       "label": "renal function",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "f_renal_function",
+       "unit": "dimensionless"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "Aurine_hctz",
+       "label": "urine",
+       "scale": "linear",
+       "unit": "umol"
+      }
+     ],
+     "data": [
+      {
+       "at": {
+        "dose": 5.0,
+        "egfr": 1.0
+       },
+       "conversion": "1/(297.7 g/mole)",
+       "curve": "Aurine_hctz",
+       "dataset": "Beermann1976_Tab1A",
+       "id": "beermann1976_urine",
+       "label": "Beermann 1976 (5 mg, oral)",
+       "sel": {
+        "label": "amount_urine_hctz5po_4"
+       },
+       "unit": null,
+       "x": "time",
+       "y": "value",
+       "yerr": null
+      }
+     ],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "renal_urine",
+      "pk": false,
+      "subtitle": "the cumulative amount of hydrochlorothiazide in the urine",
+      "title": "Urinary excretion over the renal function",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "amount excreted",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    }
+   }
+  }
+ },
+ "hctz_variants": {
+  "app": {
+   "citation": "Beermann et al. (1976)",
+   "contract": "app/1",
+   "doi": "10.5281/zenodo.0000000",
+   "figure": null,
+   "information_figure": null,
+   "licenses": [
+    "CC BY-SA 4.0"
+   ],
+   "pages": [
+    {
+     "figure": false,
+     "id": "patient",
+     "panels": [
+      "patient_plasma",
+      "patient_urine"
+     ],
+     "scan": [
+      {
+       "knob": "crcl",
+       "on": false,
+       "points": null,
+       "values": []
+      },
+      {
+       "knob": "dose",
+       "on": false,
+       "points": null,
+       "values": []
+      }
+     ],
+     "scenarios": [
+      {
+       "id": "healthy",
+       "label": "healthy, 25 mg",
+       "values": {
+        "crcl": 110.0,
+        "dose": 25.0
+       }
+      },
+      {
+       "id": "moderate",
+       "label": "moderate impairment, 25 mg",
+       "values": {
+        "crcl": 45.0,
+        "dose": 25.0
+       }
+      },
+      {
+       "id": "severe",
+       "label": "severe impairment, 12.5 mg",
+       "values": {
+        "crcl": 20.0,
+        "dose": 12.5
+       }
+      }
+     ],
+     "shown": [],
+     "size": "regular",
+     "title": "Patient"
+    }
+   ],
+   "subtitle": "a patient of two references of the renal function",
+   "title": "Hydrochlorothiazide",
+   "variants": [
+    {
+     "id": "default",
+     "label": "reference 110 ml/min",
+     "scenarios": {}
+    },
+    {
+     "id": "low_reference",
+     "label": "reference 90 ml/min",
+     "scenarios": {}
+    }
+   ]
+  },
+  "default": {
+   "live": {},
+   "maps": {},
+   "panels": {
+    "patient_plasma": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "normal",
+         "value": 110.0
+        },
+        {
+         "label": "mild impairment",
+         "value": 75.0
+        },
+        {
+         "label": "moderate impairment",
+         "value": 45.0
+        },
+        {
+         "label": "severe impairment",
+         "value": 20.0
+        },
+        {
+         "label": "kidney failure",
+         "value": 10.0
+        }
+       ],
+       "default": 110.0,
+       "id": "crcl",
+       "kind": "range",
+       "label": "creatinine clearance",
+       "max": 150.0,
+       "min": 10.0,
+       "steps": 8,
+       "target": null,
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[Cve_hctz]",
+       "label": "plasma",
+       "scale": "linear",
+       "unit": "uM"
+      },
+      {
+       "conversion": null,
+       "id": "[Cki_plasma_hctz]",
+       "label": "kidney",
+       "scale": "linear",
+       "unit": "uM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "patient_plasma",
+      "pk": true,
+      "subtitle": "hydrochlorothiazide over the creatinine clearance of a patient",
+      "title": "Plasma concentration of a patient",
+      "x_label": "time",
+      "x_max": 24.0,
+      "y_label": "plasma concentration",
+      "y_max": 2.0,
+      "y_min": 0.0
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {
+       "f_renal_function": "min(crcl / 110, 1)"
+      },
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": "hr"
+     }
+    },
+    "patient_urine": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "normal",
+         "value": 110.0
+        },
+        {
+         "label": "mild impairment",
+         "value": 75.0
+        },
+        {
+         "label": "moderate impairment",
+         "value": 45.0
+        },
+        {
+         "label": "severe impairment",
+         "value": 20.0
+        },
+        {
+         "label": "kidney failure",
+         "value": 10.0
+        }
+       ],
+       "default": 110.0,
+       "id": "crcl",
+       "kind": "range",
+       "label": "creatinine clearance",
+       "max": 150.0,
+       "min": 10.0,
+       "steps": 8,
+       "target": null,
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "Aurine_hctz",
+       "label": "urine",
+       "scale": "linear",
+       "unit": "umol"
+      }
+     ],
+     "data": [
+      {
+       "at": {
+        "crcl": 110.0,
+        "dose": 5.0
+       },
+       "conversion": "1/(297.7 g/mole)",
+       "curve": "Aurine_hctz",
+       "dataset": "Beermann1976_Tab1A",
+       "id": "beermann1976_urine",
+       "label": "Beermann 1976 (5 mg, oral)",
+       "sel": {
+        "label": "amount_urine_hctz5po_4"
+       },
+       "unit": null,
+       "x": "time",
+       "y": "value",
+       "yerr": null
+      }
+     ],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "patient_urine",
+      "pk": false,
+      "subtitle": "the cumulative amount over the creatinine clearance of a patient",
+      "title": "Urinary excretion of a patient",
+      "x_label": "time",
+      "x_max": 24.0,
+      "y_label": "amount excreted",
+      "y_max": 100.0,
+      "y_min": 0.0
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {
+       "f_renal_function": "min(crcl / 110, 1)"
+      },
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": "hr"
+     }
+    }
+   }
+  },
+  "low_reference": {
+   "live": {},
+   "maps": {},
+   "panels": {
+    "patient_plasma": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "normal",
+         "value": 110.0
+        },
+        {
+         "label": "mild impairment",
+         "value": 75.0
+        },
+        {
+         "label": "moderate impairment",
+         "value": 45.0
+        },
+        {
+         "label": "severe impairment",
+         "value": 20.0
+        },
+        {
+         "label": "kidney failure",
+         "value": 10.0
+        }
+       ],
+       "default": 110.0,
+       "id": "crcl",
+       "kind": "range",
+       "label": "creatinine clearance",
+       "max": 150.0,
+       "min": 10.0,
+       "steps": 8,
+       "target": null,
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[Cve_hctz]",
+       "label": "plasma",
+       "scale": "linear",
+       "unit": "uM"
+      },
+      {
+       "conversion": null,
+       "id": "[Cki_plasma_hctz]",
+       "label": "kidney",
+       "scale": "linear",
+       "unit": "uM"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "patient_plasma",
+      "pk": true,
+      "subtitle": "hydrochlorothiazide over the creatinine clearance of a patient",
+      "title": "Plasma concentration of a patient (reference 90 ml/min)",
+      "x_label": "time",
+      "x_max": 24.0,
+      "y_label": "plasma concentration",
+      "y_max": 2.0,
+      "y_min": 0.0
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {
+       "f_renal_function": "min(crcl / 90, 1)"
+      },
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": "hr"
+     }
+    },
+    "patient_urine": {
+     "axes": [
+      {
+       "choices": [
+        {
+         "label": "normal",
+         "value": 110.0
+        },
+        {
+         "label": "mild impairment",
+         "value": 75.0
+        },
+        {
+         "label": "moderate impairment",
+         "value": 45.0
+        },
+        {
+         "label": "severe impairment",
+         "value": 20.0
+        },
+        {
+         "label": "kidney failure",
+         "value": 10.0
+        }
+       ],
+       "default": 110.0,
+       "id": "crcl",
+       "kind": "range",
+       "label": "creatinine clearance",
+       "max": 150.0,
+       "min": 10.0,
+       "steps": 8,
+       "target": null,
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "5 mg",
+         "value": 5.0
+        },
+        {
+         "label": "12.5 mg",
+         "value": 12.5
+        },
+        {
+         "label": "25 mg",
+         "value": 25.0
+        },
+        {
+         "label": "50 mg",
+         "value": 50.0
+        }
+       ],
+       "default": 25.0,
+       "id": "dose",
+       "kind": "choice",
+       "label": "dose",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": "PODOSE_hctz",
+       "unit": "mg"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "Aurine_hctz",
+       "label": "urine",
+       "scale": "linear",
+       "unit": "umol"
+      }
+     ],
+     "data": [
+      {
+       "at": {
+        "crcl": 110.0,
+        "dose": 5.0
+       },
+       "conversion": "1/(297.7 g/mole)",
+       "curve": "Aurine_hctz",
+       "dataset": "Beermann1976_Tab1A",
+       "id": "beermann1976_urine",
+       "label": "Beermann 1976 (5 mg, oral)",
+       "sel": {
+        "label": "amount_urine_hctz5po_4"
+       },
+       "unit": null,
+       "x": "time",
+       "y": "value",
+       "yerr": null
+      }
+     ],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "patient_urine",
+      "pk": false,
+      "subtitle": "the cumulative amount over the creatinine clearance of a patient",
+      "title": "Urinary excretion of a patient (reference 90 ml/min)",
+      "x_label": "time",
+      "x_max": 24.0,
+      "y_label": "amount excreted",
+      "y_max": 100.0,
+      "y_min": 0.0
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {
+       "f_renal_function": "min(crcl / 90, 1)"
+      },
+      "dosing": [],
+      "end": 1440.0,
+      "output": "grid",
+      "points": 50,
+      "preinit": {
+       "BW": 75.0,
+       "PODOSE_hctz": 0.0
+      },
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": "hr"
+     }
+    }
+   }
+  }
+ },
+ "lobule": {
+  "app": {
+   "citation": "",
+   "contract": "app/1",
+   "doi": "",
+   "figure": {
+    "credit": "",
+    "knobs": {
+     "oxygenator": [
+      "o2_in"
+     ],
+     "pump": [
+      "flow"
+     ]
+    },
+    "panels": {
+     "liver": [
+      "lobule"
+     ]
+    },
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 120\"><g data-k=\"pump\"><circle cx=\"40\" cy=\"60\" r=\"22\" fill=\"none\" stroke=\"currentColor\"/><text x=\"40\" y=\"100\" text-anchor=\"middle\" font-size=\"11\" fill=\"currentColor\">pump</text></g><g data-k=\"oxygenator\"><rect x=\"110\" y=\"38\" width=\"50\" height=\"44\" fill=\"none\" stroke=\"currentColor\"/><text x=\"135\" y=\"100\" text-anchor=\"middle\" font-size=\"11\" fill=\"currentColor\">oxygenator</text></g><g data-k=\"liver\"><path d=\"M220 40 h60 l10 20 l-10 20 h-60 l-10 -20 z\" fill=\"none\" stroke=\"currentColor\"/><text x=\"250\" y=\"100\" text-anchor=\"middle\" font-size=\"11\" fill=\"currentColor\">liver</text></g><path d=\"M62 60 H110 M160 60 H210\" stroke=\"currentColor\"/></svg>",
+    "title": "Perfusion circuit",
+    "values": {
+     "oxygenator": "o2_in",
+     "pump": "flow"
+    }
+   },
+   "information_figure": null,
+   "licenses": [],
+   "pages": [
+    {
+     "figure": false,
+     "id": "map",
+     "panels": [
+      "lobule",
+      "zones"
+     ],
+     "scan": [
+      {
+       "knob": "flow",
+       "on": false,
+       "points": null,
+       "values": [
+        0.5,
+        1.0,
+        2.0
+       ]
+      },
+      {
+       "knob": "o2_in",
+       "on": false,
+       "points": 12,
+       "values": []
+      }
+     ],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Lobule"
+    },
+    {
+     "figure": true,
+     "id": "setup",
+     "panels": [
+      "lobule",
+      "zones"
+     ],
+     "scan": [],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Perfusion"
+    },
+    {
+     "figure": false,
+     "id": "figures",
+     "panels": [
+      "flow_figure"
+     ],
+     "scan": [],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Figures"
+    }
+   ],
+   "subtitle": "oxygen and ATP along 20 zones of a perfused lobule",
+   "title": "Toy lobule",
+   "variants": []
+  },
+  "lobule": {
+   "live": {
+    "flow_figure": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 0.2,
+       "id": "o2_in",
+       "kind": "range",
+       "label": "inflow oxygen",
+       "max": 0.4,
+       "min": 0.05,
+       "steps": 8,
+       "target": "O2_in",
+       "unit": "mmol/l"
+      }
+     ],
+     "bindings": [
+      {
+       "at": null,
+       "element": "e0",
+       "points": [],
+       "reads": [],
+       "simulation": "task_flows[0]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z1]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e1",
+       "points": [],
+       "reads": [],
+       "simulation": "task_flows[1]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z1]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e2",
+       "points": [],
+       "reads": [],
+       "simulation": "task_flows[2]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z1]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e3",
+       "points": [],
+       "reads": [],
+       "simulation": "task_flows[0]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z20]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e4",
+       "points": [],
+       "reads": [],
+       "simulation": "task_flows[1]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z20]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e5",
+       "points": [],
+       "reads": [],
+       "simulation": "task_flows[2]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z20]",
+       "yerr": null
+      }
+     ],
+     "contract": "livefigure/2",
+     "figure": {
+      "id": "flow_figure",
+      "title": "Flow and oxygen"
+     },
+     "limits": {
+      "bindings": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "simulations": 256
+     },
+     "simulations": {
+      "task_flows[0]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": null,
+         "target": "vmax",
+         "time": 60.0,
+         "value": 2.4e-05
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 120.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "Q": 0.0005
+       },
+       "start": 0.0,
+       "steady_state": null,
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "lobule",
+       "x_unit": null
+      },
+      "task_flows[1]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": null,
+         "target": "vmax",
+         "time": 60.0,
+         "value": 2.4e-05
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 120.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "Q": 0.001
+       },
+       "start": 0.0,
+       "steady_state": null,
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "lobule",
+       "x_unit": null
+      },
+      "task_flows[2]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": null,
+         "target": "vmax",
+         "time": 60.0,
+         "value": 2.4e-05
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 120.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {
+        "Q": 0.002
+       },
+       "start": 0.0,
+       "steady_state": null,
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "lobule",
+       "x_unit": null
+      }
+     },
+     "spec": {
+      "contract": "figure/1",
+      "fonts": {
+       "label": 18.0,
+       "label_weight": "bold",
+       "legend": 13.0,
+       "tick": 15.0,
+       "tick_y": 15.0,
+       "title": 20.0,
+       "title_weight": "bold"
+      },
+      "grid": {
+       "columns": 2,
+       "hspace": 0.3,
+       "rows": 1,
+       "wspace": 0.3
+      },
+      "height": 360.0,
+      "legend": {
+       "position": "inside",
+       "scope": "plot"
+      },
+      "plots": [
+       {
+        "column": 0,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e0",
+          "kind": "curve",
+          "label": "O2_z1, Q = 0.5 ml/min",
+          "legend": "O2_z1, Q = 0.5 ml/min",
+          "style": {
+           "color": "#440154",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e1",
+          "kind": "curve",
+          "label": "O2_z1, Q = 1 ml/min",
+          "legend": "O2_z1, Q = 1 ml/min",
+          "style": {
+           "color": "#375b8d",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e2",
+          "kind": "curve",
+          "label": "O2_z1, Q = 2 ml/min",
+          "legend": "O2_z1, Q = 2 ml/min",
+          "style": {
+           "color": "#9bd93c",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p0",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "title": "zone 1",
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "oxygen",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "\u03bcmol/l"
+        }
+       },
+       {
+        "column": 1,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e3",
+          "kind": "curve",
+          "label": "O2_z20, Q = 0.5 ml/min",
+          "legend": "O2_z20, Q = 0.5 ml/min",
+          "style": {
+           "color": "#440154",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e4",
+          "kind": "curve",
+          "label": "O2_z20, Q = 1 ml/min",
+          "legend": "O2_z20, Q = 1 ml/min",
+          "style": {
+           "color": "#375b8d",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e5",
+          "kind": "curve",
+          "label": "O2_z20, Q = 2 ml/min",
+          "legend": "O2_z20, Q = 2 ml/min",
+          "style": {
+           "color": "#9bd93c",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "error_cap": 3.0,
+          "id": "e6",
+          "kind": "curve",
+          "label": "study",
+          "legend": "study",
+          "style": {
+           "color": "#000000",
+           "line": {
+            "type": "dashed",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "fill": "#000000",
+            "size": 6.0,
+            "type": "square"
+           },
+           "opacity": 1.0
+          },
+          "x": [
+           20.0,
+           60.0,
+           120.0
+          ],
+          "y": [
+           30.0,
+           20.0,
+           20.0
+          ],
+          "yerr": [
+           5.0,
+           4.0,
+           4.0
+          ]
+         }
+        ],
+        "id": "p1",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "title": "zone 20",
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "oxygen",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "\u03bcmol/l"
+        }
+       }
+      ],
+      "width": 1008.0
+     }
+    }
+   },
+   "maps": {
+    "lobule": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "flow",
+       "kind": "range",
+       "label": "perfusate flow",
+       "max": 2.0,
+       "min": 0.25,
+       "steps": 8,
+       "target": "Q",
+       "unit": "ml/min"
+      },
+      {
+       "choices": [],
+       "default": 0.2,
+       "id": "o2_in",
+       "kind": "range",
+       "label": "inflow oxygen",
+       "max": 0.4,
+       "min": 0.05,
+       "steps": 8,
+       "target": "O2_in",
+       "unit": "mmol/l"
+      }
+     ],
+     "contract": "mappanel/1",
+     "curves_of_zone": [
+      {
+       "conversion": null,
+       "id": "{target}",
+       "label": "{readout}, {zone}",
+       "scale": "linear",
+       "unit": "mmol/l"
+      }
+     ],
+     "geometry": {
+      "ids": [
+       "z1",
+       "z2",
+       "z3",
+       "z4",
+       "z5",
+       "z6",
+       "z7",
+       "z8",
+       "z9",
+       "z10",
+       "z11",
+       "z12",
+       "z13",
+       "z14",
+       "z15",
+       "z16",
+       "z17",
+       "z18",
+       "z19",
+       "z20"
+      ],
+      "marks": [
+       {
+        "label": "portal triad",
+        "x": 1.0,
+        "y": 0.0
+       },
+       {
+        "label": "portal triad",
+        "x": 0.5,
+        "y": 0.8660254037844386
+       },
+       {
+        "label": "portal triad",
+        "x": -0.5,
+        "y": 0.8660254037844386
+       },
+       {
+        "label": "portal triad",
+        "x": -1.0,
+        "y": 0.0
+       },
+       {
+        "label": "portal triad",
+        "x": -0.5,
+        "y": -0.8660254037844386
+       },
+       {
+        "label": "portal triad",
+        "x": 0.5,
+        "y": -0.8660254037844386
+       },
+       {
+        "label": "central vein",
+        "x": 0.0,
+        "y": 0.0
+       }
+      ],
+      "outline": [
+       [
+        [
+         1.0,
+         0.0
+        ],
+        [
+         0.5,
+         0.8660254037844386
+        ],
+        [
+         -0.5,
+         0.8660254037844386
+        ],
+        [
+         -1.0,
+         0.0
+        ],
+        [
+         -0.5,
+         -0.8660254037844386
+        ],
+        [
+         0.5,
+         -0.8660254037844386
+        ]
+       ],
+       [
+        [
+         0.12,
+         0.0
+        ],
+        [
+         0.06,
+         0.10392304845413262
+        ],
+        [
+         -0.06,
+         0.10392304845413262
+        ],
+        [
+         -0.12,
+         0.0
+        ],
+        [
+         -0.06,
+         -0.10392304845413262
+        ],
+        [
+         0.06,
+         -0.10392304845413262
+        ]
+       ]
+      ],
+      "rings": [
+       [
+        [
+         [
+          1.0,
+          0.0
+         ],
+         [
+          0.5,
+          0.8660254037844386
+         ],
+         [
+          -0.5,
+          0.8660254037844386
+         ],
+         [
+          -1.0,
+          0.0
+         ],
+         [
+          -0.5,
+          -0.8660254037844386
+         ],
+         [
+          0.5,
+          -0.8660254037844386
+         ]
+        ],
+        [
+         [
+          0.956,
+          0.0
+         ],
+         [
+          0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.956,
+          0.0
+         ],
+         [
+          -0.478,
+          -0.8279202860179232
+         ],
+         [
+          0.478,
+          -0.8279202860179232
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.956,
+          0.0
+         ],
+         [
+          0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.956,
+          0.0
+         ],
+         [
+          -0.478,
+          -0.8279202860179232
+         ],
+         [
+          0.478,
+          -0.8279202860179232
+         ]
+        ],
+        [
+         [
+          0.912,
+          0.0
+         ],
+         [
+          0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.912,
+          0.0
+         ],
+         [
+          -0.456,
+          -0.7898151682514081
+         ],
+         [
+          0.456,
+          -0.7898151682514081
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.912,
+          0.0
+         ],
+         [
+          0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.912,
+          0.0
+         ],
+         [
+          -0.456,
+          -0.7898151682514081
+         ],
+         [
+          0.456,
+          -0.7898151682514081
+         ]
+        ],
+        [
+         [
+          0.868,
+          0.0
+         ],
+         [
+          0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.868,
+          0.0
+         ],
+         [
+          -0.434,
+          -0.7517100504848927
+         ],
+         [
+          0.434,
+          -0.7517100504848927
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.868,
+          0.0
+         ],
+         [
+          0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.868,
+          0.0
+         ],
+         [
+          -0.434,
+          -0.7517100504848927
+         ],
+         [
+          0.434,
+          -0.7517100504848927
+         ]
+        ],
+        [
+         [
+          0.8240000000000001,
+          0.0
+         ],
+         [
+          0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.8240000000000001,
+          0.0
+         ],
+         [
+          -0.41200000000000003,
+          -0.7136049327183774
+         ],
+         [
+          0.41200000000000003,
+          -0.7136049327183774
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.8240000000000001,
+          0.0
+         ],
+         [
+          0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.8240000000000001,
+          0.0
+         ],
+         [
+          -0.41200000000000003,
+          -0.7136049327183774
+         ],
+         [
+          0.41200000000000003,
+          -0.7136049327183774
+         ]
+        ],
+        [
+         [
+          0.78,
+          0.0
+         ],
+         [
+          0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.78,
+          0.0
+         ],
+         [
+          -0.39,
+          -0.6754998149518622
+         ],
+         [
+          0.39,
+          -0.6754998149518622
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.78,
+          0.0
+         ],
+         [
+          0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.78,
+          0.0
+         ],
+         [
+          -0.39,
+          -0.6754998149518622
+         ],
+         [
+          0.39,
+          -0.6754998149518622
+         ]
+        ],
+        [
+         [
+          0.736,
+          0.0
+         ],
+         [
+          0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.736,
+          0.0
+         ],
+         [
+          -0.368,
+          -0.6373946971853468
+         ],
+         [
+          0.368,
+          -0.6373946971853468
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.736,
+          0.0
+         ],
+         [
+          0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.736,
+          0.0
+         ],
+         [
+          -0.368,
+          -0.6373946971853468
+         ],
+         [
+          0.368,
+          -0.6373946971853468
+         ]
+        ],
+        [
+         [
+          0.692,
+          0.0
+         ],
+         [
+          0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.692,
+          0.0
+         ],
+         [
+          -0.346,
+          -0.5992895794188314
+         ],
+         [
+          0.346,
+          -0.5992895794188314
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.692,
+          0.0
+         ],
+         [
+          0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.692,
+          0.0
+         ],
+         [
+          -0.346,
+          -0.5992895794188314
+         ],
+         [
+          0.346,
+          -0.5992895794188314
+         ]
+        ],
+        [
+         [
+          0.648,
+          0.0
+         ],
+         [
+          0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.648,
+          0.0
+         ],
+         [
+          -0.324,
+          -0.5611844616523163
+         ],
+         [
+          0.324,
+          -0.5611844616523163
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.648,
+          0.0
+         ],
+         [
+          0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.648,
+          0.0
+         ],
+         [
+          -0.324,
+          -0.5611844616523163
+         ],
+         [
+          0.324,
+          -0.5611844616523163
+         ]
+        ],
+        [
+         [
+          0.6040000000000001,
+          0.0
+         ],
+         [
+          0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.6040000000000001,
+          0.0
+         ],
+         [
+          -0.30200000000000005,
+          -0.523079343885801
+         ],
+         [
+          0.30200000000000005,
+          -0.523079343885801
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.6040000000000001,
+          0.0
+         ],
+         [
+          0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.6040000000000001,
+          0.0
+         ],
+         [
+          -0.30200000000000005,
+          -0.523079343885801
+         ],
+         [
+          0.30200000000000005,
+          -0.523079343885801
+         ]
+        ],
+        [
+         [
+          0.56,
+          0.0
+         ],
+         [
+          0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.56,
+          0.0
+         ],
+         [
+          -0.28,
+          -0.48497422611928565
+         ],
+         [
+          0.28,
+          -0.48497422611928565
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.56,
+          0.0
+         ],
+         [
+          0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.56,
+          0.0
+         ],
+         [
+          -0.28,
+          -0.48497422611928565
+         ],
+         [
+          0.28,
+          -0.48497422611928565
+         ]
+        ],
+        [
+         [
+          0.516,
+          0.0
+         ],
+         [
+          0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.516,
+          0.0
+         ],
+         [
+          -0.258,
+          -0.44686910835277033
+         ],
+         [
+          0.258,
+          -0.44686910835277033
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.516,
+          0.0
+         ],
+         [
+          0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.516,
+          0.0
+         ],
+         [
+          -0.258,
+          -0.44686910835277033
+         ],
+         [
+          0.258,
+          -0.44686910835277033
+         ]
+        ],
+        [
+         [
+          0.472,
+          0.0
+         ],
+         [
+          0.236,
+          0.408763990586255
+         ],
+         [
+          -0.236,
+          0.408763990586255
+         ],
+         [
+          -0.472,
+          0.0
+         ],
+         [
+          -0.236,
+          -0.408763990586255
+         ],
+         [
+          0.236,
+          -0.408763990586255
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.472,
+          0.0
+         ],
+         [
+          0.236,
+          0.408763990586255
+         ],
+         [
+          -0.236,
+          0.408763990586255
+         ],
+         [
+          -0.472,
+          0.0
+         ],
+         [
+          -0.236,
+          -0.408763990586255
+         ],
+         [
+          0.236,
+          -0.408763990586255
+         ]
+        ],
+        [
+         [
+          0.42800000000000005,
+          0.0
+         ],
+         [
+          0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.42800000000000005,
+          0.0
+         ],
+         [
+          -0.21400000000000002,
+          -0.37065887281973975
+         ],
+         [
+          0.21400000000000002,
+          -0.37065887281973975
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.42800000000000005,
+          0.0
+         ],
+         [
+          0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.42800000000000005,
+          0.0
+         ],
+         [
+          -0.21400000000000002,
+          -0.37065887281973975
+         ],
+         [
+          0.21400000000000002,
+          -0.37065887281973975
+         ]
+        ],
+        [
+         [
+          0.384,
+          0.0
+         ],
+         [
+          0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.384,
+          0.0
+         ],
+         [
+          -0.192,
+          -0.33255375505322443
+         ],
+         [
+          0.192,
+          -0.33255375505322443
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.384,
+          0.0
+         ],
+         [
+          0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.384,
+          0.0
+         ],
+         [
+          -0.192,
+          -0.33255375505322443
+         ],
+         [
+          0.192,
+          -0.33255375505322443
+         ]
+        ],
+        [
+         [
+          0.3400000000000001,
+          0.0
+         ],
+         [
+          0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.3400000000000001,
+          0.0
+         ],
+         [
+          -0.17000000000000004,
+          -0.29444863728670917
+         ],
+         [
+          0.17000000000000004,
+          -0.29444863728670917
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.3400000000000001,
+          0.0
+         ],
+         [
+          0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.3400000000000001,
+          0.0
+         ],
+         [
+          -0.17000000000000004,
+          -0.29444863728670917
+         ],
+         [
+          0.17000000000000004,
+          -0.29444863728670917
+         ]
+        ],
+        [
+         [
+          0.29600000000000004,
+          0.0
+         ],
+         [
+          0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.29600000000000004,
+          0.0
+         ],
+         [
+          -0.14800000000000002,
+          -0.25634351952019385
+         ],
+         [
+          0.14800000000000002,
+          -0.25634351952019385
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.29600000000000004,
+          0.0
+         ],
+         [
+          0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.29600000000000004,
+          0.0
+         ],
+         [
+          -0.14800000000000002,
+          -0.25634351952019385
+         ],
+         [
+          0.14800000000000002,
+          -0.25634351952019385
+         ]
+        ],
+        [
+         [
+          0.252,
+          0.0
+         ],
+         [
+          0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.252,
+          0.0
+         ],
+         [
+          -0.126,
+          -0.21823840175367853
+         ],
+         [
+          0.126,
+          -0.21823840175367853
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.252,
+          0.0
+         ],
+         [
+          0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.252,
+          0.0
+         ],
+         [
+          -0.126,
+          -0.21823840175367853
+         ],
+         [
+          0.126,
+          -0.21823840175367853
+         ]
+        ],
+        [
+         [
+          0.20800000000000007,
+          0.0
+         ],
+         [
+          0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.20800000000000007,
+          0.0
+         ],
+         [
+          -0.10400000000000004,
+          -0.1801332839871633
+         ],
+         [
+          0.10400000000000004,
+          -0.1801332839871633
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.20800000000000007,
+          0.0
+         ],
+         [
+          0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.20800000000000007,
+          0.0
+         ],
+         [
+          -0.10400000000000004,
+          -0.1801332839871633
+         ],
+         [
+          0.10400000000000004,
+          -0.1801332839871633
+         ]
+        ],
+        [
+         [
+          0.16400000000000003,
+          0.0
+         ],
+         [
+          0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.16400000000000003,
+          0.0
+         ],
+         [
+          -0.08200000000000002,
+          -0.14202816622064796
+         ],
+         [
+          0.08200000000000002,
+          -0.14202816622064796
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.16400000000000003,
+          0.0
+         ],
+         [
+          0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.16400000000000003,
+          0.0
+         ],
+         [
+          -0.08200000000000002,
+          -0.14202816622064796
+         ],
+         [
+          0.08200000000000002,
+          -0.14202816622064796
+         ]
+        ],
+        [
+         [
+          0.12,
+          0.0
+         ],
+         [
+          0.06,
+          0.10392304845413262
+         ],
+         [
+          -0.06,
+          0.10392304845413262
+         ],
+         [
+          -0.12,
+          0.0
+         ],
+         [
+          -0.06,
+          -0.10392304845413262
+         ],
+         [
+          0.06,
+          -0.10392304845413262
+         ]
+        ]
+       ]
+      ]
+     },
+     "limits": {
+      "curves": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "polygons": 1024,
+      "readouts": 8
+     },
+     "map": {
+      "id": "lobule",
+      "subtitle": "Where does the oxygen run out?",
+      "time": null,
+      "title": "Oxygen and ATP along the lobule"
+     },
+     "readouts": [
+      {
+       "conversion": null,
+       "id": "o2",
+       "label": "oxygen",
+       "scale": null,
+       "targets": [
+        "[O2_z1]",
+        "[O2_z2]",
+        "[O2_z3]",
+        "[O2_z4]",
+        "[O2_z5]",
+        "[O2_z6]",
+        "[O2_z7]",
+        "[O2_z8]",
+        "[O2_z9]",
+        "[O2_z10]",
+        "[O2_z11]",
+        "[O2_z12]",
+        "[O2_z13]",
+        "[O2_z14]",
+        "[O2_z15]",
+        "[O2_z16]",
+        "[O2_z17]",
+        "[O2_z18]",
+        "[O2_z19]",
+        "[O2_z20]"
+       ],
+       "unit": "mmol/l"
+      },
+      {
+       "conversion": null,
+       "id": "atp",
+       "label": "ATP",
+       "scale": {
+        "center": null,
+        "end": 1.0,
+        "gamma": null,
+        "high": 2.0,
+        "log": false,
+        "low": 0.0,
+        "name": "magma",
+        "start": 0.0,
+        "stops": []
+       },
+       "targets": [
+        "[ATP_z1]",
+        "[ATP_z2]",
+        "[ATP_z3]",
+        "[ATP_z4]",
+        "[ATP_z5]",
+        "[ATP_z6]",
+        "[ATP_z7]",
+        "[ATP_z8]",
+        "[ATP_z9]",
+        "[ATP_z10]",
+        "[ATP_z11]",
+        "[ATP_z12]",
+        "[ATP_z13]",
+        "[ATP_z14]",
+        "[ATP_z15]",
+        "[ATP_z16]",
+        "[ATP_z17]",
+        "[ATP_z18]",
+        "[ATP_z19]",
+        "[ATP_z20]"
+       ],
+       "unit": "mmol/l"
+      }
+     ],
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [],
+      "end": 120.0,
+      "output": "grid",
+      "points": 120,
+      "preinit": {},
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    }
+   },
+   "panels": {
+    "zones": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "flow",
+       "kind": "range",
+       "label": "perfusate flow",
+       "max": 2.0,
+       "min": 0.25,
+       "steps": 8,
+       "target": "Q",
+       "unit": "ml/min"
+      },
+      {
+       "choices": [],
+       "default": 0.2,
+       "id": "o2_in",
+       "kind": "range",
+       "label": "inflow oxygen",
+       "max": 0.4,
+       "min": 0.05,
+       "steps": 8,
+       "target": "O2_in",
+       "unit": "mmol/l"
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[O2_z1]",
+       "label": "zone 1",
+       "scale": "linear",
+       "unit": "mmol/l"
+      },
+      {
+       "conversion": null,
+       "id": "[O2_z10]",
+       "label": "zone 10",
+       "scale": "linear",
+       "unit": "mmol/l"
+      },
+      {
+       "conversion": null,
+       "id": "[O2_z20]",
+       "label": "zone 20",
+       "scale": "linear",
+       "unit": "mmol/l"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "zones",
+      "pk": false,
+      "subtitle": "How fast does each zone settle?",
+      "title": "Oxygen of three zones",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "oxygen",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [],
+      "derived": {},
+      "dosing": [],
+      "end": 120.0,
+      "output": "grid",
+      "points": 120,
+      "preinit": {},
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    }
+   }
+  }
+ },
+ "protocols": {
+  "app": {
+   "citation": "",
+   "contract": "app/1",
+   "doi": "",
+   "figure": null,
+   "information_figure": null,
+   "licenses": [],
+   "pages": [
+    {
+     "figure": false,
+     "id": "medium",
+     "panels": [
+      "medium_map",
+      "medium_zones"
+     ],
+     "scan": [
+      {
+       "knob": "medium",
+       "on": false,
+       "points": null,
+       "values": []
+      }
+     ],
+     "scenarios": [
+      {
+       "id": "none",
+       "label": "no change",
+       "values": {
+        "medium": 0.0
+       }
+      },
+      {
+       "id": "one",
+       "label": "one change",
+       "values": {
+        "medium": 1.0
+       }
+      },
+      {
+       "id": "two",
+       "label": "two changes, all of the perfusate",
+       "values": {
+        "fraction": 1.0,
+        "medium": 2.0
+       }
+      }
+     ],
+     "shown": [],
+     "size": "regular",
+     "title": "Medium changes"
+    },
+    {
+     "figure": false,
+     "id": "figure",
+     "panels": [
+      "medium_figure"
+     ],
+     "scan": [],
+     "scenarios": [],
+     "shown": [],
+     "size": "regular",
+     "title": "Figure"
+    }
+   ],
+   "subtitle": "a protocol of medium changes along 20 zones of a perfused lobule",
+   "title": "Medium changes of a toy lobule",
+   "variants": []
+  },
+  "lobule": {
+   "live": {
+    "medium_figure": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "flow",
+       "kind": "range",
+       "label": "perfusate flow",
+       "max": 2.0,
+       "min": 0.25,
+       "steps": 8,
+       "target": "Q",
+       "unit": "ml/min"
+      }
+     ],
+     "bindings": [
+      {
+       "at": null,
+       "element": "e0",
+       "points": [],
+       "reads": [],
+       "simulation": "task_protocols[0]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z20]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e1",
+       "points": [],
+       "reads": [],
+       "simulation": "task_protocols[1]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z20]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e2",
+       "points": [],
+       "reads": [],
+       "simulation": "task_protocols[2]",
+       "unit": "micromole / liter",
+       "x": "time",
+       "x_unit": null,
+       "y": "[O2_z20]",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e3",
+       "points": [],
+       "reads": [
+        "[O2_z20]",
+        "[O2_z1]"
+       ],
+       "simulation": "task_protocols[0]",
+       "unit": "percent",
+       "x": "time",
+       "x_unit": null,
+       "y": "1 - ([O2_z20]) / ([O2_z1])",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e4",
+       "points": [],
+       "reads": [
+        "[O2_z20]",
+        "[O2_z1]"
+       ],
+       "simulation": "task_protocols[1]",
+       "unit": "percent",
+       "x": "time",
+       "x_unit": null,
+       "y": "1 - ([O2_z20]) / ([O2_z1])",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e5",
+       "points": [],
+       "reads": [
+        "[O2_z20]",
+        "[O2_z1]"
+       ],
+       "simulation": "task_protocols[2]",
+       "unit": "percent",
+       "x": "time",
+       "x_unit": null,
+       "y": "1 - ([O2_z20]) / ([O2_z1])",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e6",
+       "points": [],
+       "reads": [
+        "[O2_z20]",
+        "[O2_z1]"
+       ],
+       "simulation": "task_protocols[0]",
+       "unit": null,
+       "x": "time",
+       "x_unit": null,
+       "y": "log10(([O2_z20]) / ([O2_z1]))",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e7",
+       "points": [],
+       "reads": [
+        "[O2_z20]",
+        "[O2_z1]"
+       ],
+       "simulation": "task_protocols[1]",
+       "unit": null,
+       "x": "time",
+       "x_unit": null,
+       "y": "log10(([O2_z20]) / ([O2_z1]))",
+       "yerr": null
+      },
+      {
+       "at": null,
+       "element": "e8",
+       "points": [],
+       "reads": [
+        "[O2_z20]",
+        "[O2_z1]"
+       ],
+       "simulation": "task_protocols[2]",
+       "unit": null,
+       "x": "time",
+       "x_unit": null,
+       "y": "log10(([O2_z20]) / ([O2_z1]))",
+       "yerr": null
+      }
+     ],
+     "contract": "livefigure/2",
+     "figure": {
+      "id": "medium_figure",
+      "title": "Medium changes"
+     },
+     "limits": {
+      "bindings": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "simulations": 256
+     },
+     "simulations": {
+      "task_protocols[0]": {
+       "changes": [],
+       "derived": {},
+       "dosing": [],
+       "end": 120.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {},
+       "start": 0.0,
+       "steady_state": null,
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "lobule",
+       "x_unit": null
+      },
+      "task_protocols[1]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z1] + 0.5*O2_in",
+         "target": "[O2_z1]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z2] + 0.5*O2_in",
+         "target": "[O2_z2]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z3] + 0.5*O2_in",
+         "target": "[O2_z3]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z4] + 0.5*O2_in",
+         "target": "[O2_z4]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z5] + 0.5*O2_in",
+         "target": "[O2_z5]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z6] + 0.5*O2_in",
+         "target": "[O2_z6]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z7] + 0.5*O2_in",
+         "target": "[O2_z7]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z8] + 0.5*O2_in",
+         "target": "[O2_z8]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z9] + 0.5*O2_in",
+         "target": "[O2_z9]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z10] + 0.5*O2_in",
+         "target": "[O2_z10]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z11] + 0.5*O2_in",
+         "target": "[O2_z11]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z12] + 0.5*O2_in",
+         "target": "[O2_z12]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z13] + 0.5*O2_in",
+         "target": "[O2_z13]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z14] + 0.5*O2_in",
+         "target": "[O2_z14]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z15] + 0.5*O2_in",
+         "target": "[O2_z15]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z16] + 0.5*O2_in",
+         "target": "[O2_z16]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z17] + 0.5*O2_in",
+         "target": "[O2_z17]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z18] + 0.5*O2_in",
+         "target": "[O2_z18]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z19] + 0.5*O2_in",
+         "target": "[O2_z19]",
+         "time": 60.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z20] + 0.5*O2_in",
+         "target": "[O2_z20]",
+         "time": 60.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 120.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {},
+       "start": 0.0,
+       "steady_state": null,
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "lobule",
+       "x_unit": null
+      },
+      "task_protocols[2]": {
+       "changes": [
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z1] + 0.5*O2_in",
+         "target": "[O2_z1]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z2] + 0.5*O2_in",
+         "target": "[O2_z2]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z3] + 0.5*O2_in",
+         "target": "[O2_z3]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z4] + 0.5*O2_in",
+         "target": "[O2_z4]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z5] + 0.5*O2_in",
+         "target": "[O2_z5]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z6] + 0.5*O2_in",
+         "target": "[O2_z6]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z7] + 0.5*O2_in",
+         "target": "[O2_z7]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z8] + 0.5*O2_in",
+         "target": "[O2_z8]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z9] + 0.5*O2_in",
+         "target": "[O2_z9]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z10] + 0.5*O2_in",
+         "target": "[O2_z10]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z11] + 0.5*O2_in",
+         "target": "[O2_z11]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z12] + 0.5*O2_in",
+         "target": "[O2_z12]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z13] + 0.5*O2_in",
+         "target": "[O2_z13]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z14] + 0.5*O2_in",
+         "target": "[O2_z14]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z15] + 0.5*O2_in",
+         "target": "[O2_z15]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z16] + 0.5*O2_in",
+         "target": "[O2_z16]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z17] + 0.5*O2_in",
+         "target": "[O2_z17]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z18] + 0.5*O2_in",
+         "target": "[O2_z18]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z19] + 0.5*O2_in",
+         "target": "[O2_z19]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z20] + 0.5*O2_in",
+         "target": "[O2_z20]",
+         "time": 40.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z1] + 0.5*O2_in",
+         "target": "[O2_z1]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z2] + 0.5*O2_in",
+         "target": "[O2_z2]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z3] + 0.5*O2_in",
+         "target": "[O2_z3]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z4] + 0.5*O2_in",
+         "target": "[O2_z4]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z5] + 0.5*O2_in",
+         "target": "[O2_z5]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z6] + 0.5*O2_in",
+         "target": "[O2_z6]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z7] + 0.5*O2_in",
+         "target": "[O2_z7]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z8] + 0.5*O2_in",
+         "target": "[O2_z8]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z9] + 0.5*O2_in",
+         "target": "[O2_z9]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z10] + 0.5*O2_in",
+         "target": "[O2_z10]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z11] + 0.5*O2_in",
+         "target": "[O2_z11]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z12] + 0.5*O2_in",
+         "target": "[O2_z12]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z13] + 0.5*O2_in",
+         "target": "[O2_z13]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z14] + 0.5*O2_in",
+         "target": "[O2_z14]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z15] + 0.5*O2_in",
+         "target": "[O2_z15]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z16] + 0.5*O2_in",
+         "target": "[O2_z16]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z17] + 0.5*O2_in",
+         "target": "[O2_z17]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z18] + 0.5*O2_in",
+         "target": "[O2_z18]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z19] + 0.5*O2_in",
+         "target": "[O2_z19]",
+         "time": 80.0,
+         "value": null
+        },
+        {
+         "at": null,
+         "formula": "(1 - 0.5)*[O2_z20] + 0.5*O2_in",
+         "target": "[O2_z20]",
+         "time": 80.0,
+         "value": null
+        }
+       ],
+       "derived": {},
+       "dosing": [],
+       "end": 120.0,
+       "output": "steps",
+       "points": 200,
+       "preinit": {},
+       "start": 0.0,
+       "steady_state": null,
+       "time_shift": 0.0,
+       "times": [],
+       "uncertainty": null,
+       "variant": "lobule",
+       "x_unit": null
+      }
+     },
+     "spec": {
+      "contract": "figure/1",
+      "fonts": {
+       "label": 18.0,
+       "label_weight": "bold",
+       "legend": 13.0,
+       "tick": 15.0,
+       "tick_y": 15.0,
+       "title": 20.0,
+       "title_weight": "bold"
+      },
+      "grid": {
+       "columns": 3,
+       "hspace": 0.3,
+       "rows": 1,
+       "wspace": 0.3
+      },
+      "height": 360.0,
+      "legend": {
+       "position": "inside",
+       "scope": "plot"
+      },
+      "plots": [
+       {
+        "column": 0,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e0",
+          "kind": "curve",
+          "label": "O2_z20, protocol = none",
+          "legend": "O2_z20, protocol = none",
+          "style": {
+           "color": "#440154",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e1",
+          "kind": "curve",
+          "label": "O2_z20, protocol = one",
+          "legend": "O2_z20, protocol = one",
+          "style": {
+           "color": "#277e8e",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e2",
+          "kind": "curve",
+          "label": "O2_z20, protocol = two",
+          "legend": "O2_z20, protocol = two",
+          "style": {
+           "color": "#9bd93c",
+           "line": {
+            "type": "solid",
+            "width": 2.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p0",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "title": "zone 20",
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "oxygen",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "\u03bcmol/l"
+        }
+       },
+       {
+        "column": 1,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e3",
+          "kind": "curve",
+          "label": "o2_deficit, protocol = none",
+          "legend": "o2_deficit, protocol = none",
+          "style": {
+           "color": "#440154",
+           "line": {
+            "type": "solid",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e4",
+          "kind": "curve",
+          "label": "o2_deficit, protocol = one",
+          "legend": "o2_deficit, protocol = one",
+          "style": {
+           "color": "#277e8e",
+           "line": {
+            "type": "solid",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e5",
+          "kind": "curve",
+          "label": "o2_deficit, protocol = two",
+          "legend": "o2_deficit, protocol = two",
+          "style": {
+           "color": "#9bd93c",
+           "line": {
+            "type": "solid",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p1",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "title": "oxygen deficit of zone 20 to zone 1",
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "deficit",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "percent"
+        }
+       },
+       {
+        "column": 2,
+        "column_span": 1,
+        "elements": [
+         {
+          "axis": "y",
+          "id": "e6",
+          "kind": "curve",
+          "label": "o2_gradient, protocol = none",
+          "legend": "o2_gradient, protocol = none",
+          "style": {
+           "color": "#440154",
+           "line": {
+            "type": "solid",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e7",
+          "kind": "curve",
+          "label": "o2_gradient, protocol = one",
+          "legend": "o2_gradient, protocol = one",
+          "style": {
+           "color": "#277e8e",
+           "line": {
+            "type": "solid",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         },
+         {
+          "axis": "y",
+          "id": "e8",
+          "kind": "curve",
+          "label": "o2_gradient, protocol = two",
+          "legend": "o2_gradient, protocol = two",
+          "style": {
+           "color": "#9bd93c",
+           "line": {
+            "type": "solid",
+            "width": 1.0
+           },
+           "marker": {
+            "edge_width": 1.0,
+            "size": 6.0,
+            "type": "none"
+           },
+           "opacity": 1.0
+          },
+          "x": [],
+          "y": []
+         }
+        ],
+        "id": "p2",
+        "legend": true,
+        "row": 0,
+        "row_span": 1,
+        "title": "gradient along the lobule",
+        "x": {
+         "grid": false,
+         "label": "time",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true,
+         "unit": "min"
+        },
+        "y": {
+         "grid": false,
+         "label": "log10 of the ratio of the last to the first zone",
+         "label_visible": true,
+         "reverse": false,
+         "scale": "linear",
+         "tick_rotation": 0.0,
+         "ticks_visible": true
+        }
+       }
+      ],
+      "width": 1512.0
+     }
+    }
+   },
+   "maps": {
+    "medium_map": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "flow",
+       "kind": "range",
+       "label": "perfusate flow",
+       "max": 2.0,
+       "min": 0.25,
+       "steps": 8,
+       "target": "Q",
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "none",
+         "value": 0.0
+        },
+        {
+         "label": "at 60 min",
+         "value": 1.0
+        },
+        {
+         "label": "at 40 and 80 min",
+         "value": 2.0
+        }
+       ],
+       "default": 0.0,
+       "id": "medium",
+       "kind": "choice",
+       "label": "medium change",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": null,
+       "unit": null
+      },
+      {
+       "choices": [],
+       "default": 0.5,
+       "id": "fraction",
+       "kind": "range",
+       "label": "replaced fraction",
+       "max": 1.0,
+       "min": 0.25,
+       "steps": 4,
+       "target": null,
+       "unit": null
+      }
+     ],
+     "contract": "mappanel/1",
+     "curves_of_zone": [
+      {
+       "conversion": null,
+       "id": "{target}",
+       "label": "{readout}, {zone}",
+       "scale": "linear",
+       "unit": null
+      }
+     ],
+     "geometry": {
+      "ids": [
+       "z1",
+       "z2",
+       "z3",
+       "z4",
+       "z5",
+       "z6",
+       "z7",
+       "z8",
+       "z9",
+       "z10",
+       "z11",
+       "z12",
+       "z13",
+       "z14",
+       "z15",
+       "z16",
+       "z17",
+       "z18",
+       "z19",
+       "z20"
+      ],
+      "marks": [
+       {
+        "label": "portal triad",
+        "x": 1.0,
+        "y": 0.0
+       },
+       {
+        "label": "portal triad",
+        "x": 0.5,
+        "y": 0.8660254037844386
+       },
+       {
+        "label": "portal triad",
+        "x": -0.5,
+        "y": 0.8660254037844386
+       },
+       {
+        "label": "portal triad",
+        "x": -1.0,
+        "y": 0.0
+       },
+       {
+        "label": "portal triad",
+        "x": -0.5,
+        "y": -0.8660254037844386
+       },
+       {
+        "label": "portal triad",
+        "x": 0.5,
+        "y": -0.8660254037844386
+       },
+       {
+        "label": "central vein",
+        "x": 0.0,
+        "y": 0.0
+       }
+      ],
+      "outline": [
+       [
+        [
+         1.0,
+         0.0
+        ],
+        [
+         0.5,
+         0.8660254037844386
+        ],
+        [
+         -0.5,
+         0.8660254037844386
+        ],
+        [
+         -1.0,
+         0.0
+        ],
+        [
+         -0.5,
+         -0.8660254037844386
+        ],
+        [
+         0.5,
+         -0.8660254037844386
+        ]
+       ],
+       [
+        [
+         0.12,
+         0.0
+        ],
+        [
+         0.06,
+         0.10392304845413262
+        ],
+        [
+         -0.06,
+         0.10392304845413262
+        ],
+        [
+         -0.12,
+         0.0
+        ],
+        [
+         -0.06,
+         -0.10392304845413262
+        ],
+        [
+         0.06,
+         -0.10392304845413262
+        ]
+       ]
+      ],
+      "rings": [
+       [
+        [
+         [
+          1.0,
+          0.0
+         ],
+         [
+          0.5,
+          0.8660254037844386
+         ],
+         [
+          -0.5,
+          0.8660254037844386
+         ],
+         [
+          -1.0,
+          0.0
+         ],
+         [
+          -0.5,
+          -0.8660254037844386
+         ],
+         [
+          0.5,
+          -0.8660254037844386
+         ]
+        ],
+        [
+         [
+          0.956,
+          0.0
+         ],
+         [
+          0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.956,
+          0.0
+         ],
+         [
+          -0.478,
+          -0.8279202860179232
+         ],
+         [
+          0.478,
+          -0.8279202860179232
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.956,
+          0.0
+         ],
+         [
+          0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.478,
+          0.8279202860179232
+         ],
+         [
+          -0.956,
+          0.0
+         ],
+         [
+          -0.478,
+          -0.8279202860179232
+         ],
+         [
+          0.478,
+          -0.8279202860179232
+         ]
+        ],
+        [
+         [
+          0.912,
+          0.0
+         ],
+         [
+          0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.912,
+          0.0
+         ],
+         [
+          -0.456,
+          -0.7898151682514081
+         ],
+         [
+          0.456,
+          -0.7898151682514081
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.912,
+          0.0
+         ],
+         [
+          0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.456,
+          0.7898151682514081
+         ],
+         [
+          -0.912,
+          0.0
+         ],
+         [
+          -0.456,
+          -0.7898151682514081
+         ],
+         [
+          0.456,
+          -0.7898151682514081
+         ]
+        ],
+        [
+         [
+          0.868,
+          0.0
+         ],
+         [
+          0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.868,
+          0.0
+         ],
+         [
+          -0.434,
+          -0.7517100504848927
+         ],
+         [
+          0.434,
+          -0.7517100504848927
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.868,
+          0.0
+         ],
+         [
+          0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.434,
+          0.7517100504848927
+         ],
+         [
+          -0.868,
+          0.0
+         ],
+         [
+          -0.434,
+          -0.7517100504848927
+         ],
+         [
+          0.434,
+          -0.7517100504848927
+         ]
+        ],
+        [
+         [
+          0.8240000000000001,
+          0.0
+         ],
+         [
+          0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.8240000000000001,
+          0.0
+         ],
+         [
+          -0.41200000000000003,
+          -0.7136049327183774
+         ],
+         [
+          0.41200000000000003,
+          -0.7136049327183774
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.8240000000000001,
+          0.0
+         ],
+         [
+          0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.41200000000000003,
+          0.7136049327183774
+         ],
+         [
+          -0.8240000000000001,
+          0.0
+         ],
+         [
+          -0.41200000000000003,
+          -0.7136049327183774
+         ],
+         [
+          0.41200000000000003,
+          -0.7136049327183774
+         ]
+        ],
+        [
+         [
+          0.78,
+          0.0
+         ],
+         [
+          0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.78,
+          0.0
+         ],
+         [
+          -0.39,
+          -0.6754998149518622
+         ],
+         [
+          0.39,
+          -0.6754998149518622
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.78,
+          0.0
+         ],
+         [
+          0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.39,
+          0.6754998149518622
+         ],
+         [
+          -0.78,
+          0.0
+         ],
+         [
+          -0.39,
+          -0.6754998149518622
+         ],
+         [
+          0.39,
+          -0.6754998149518622
+         ]
+        ],
+        [
+         [
+          0.736,
+          0.0
+         ],
+         [
+          0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.736,
+          0.0
+         ],
+         [
+          -0.368,
+          -0.6373946971853468
+         ],
+         [
+          0.368,
+          -0.6373946971853468
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.736,
+          0.0
+         ],
+         [
+          0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.368,
+          0.6373946971853468
+         ],
+         [
+          -0.736,
+          0.0
+         ],
+         [
+          -0.368,
+          -0.6373946971853468
+         ],
+         [
+          0.368,
+          -0.6373946971853468
+         ]
+        ],
+        [
+         [
+          0.692,
+          0.0
+         ],
+         [
+          0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.692,
+          0.0
+         ],
+         [
+          -0.346,
+          -0.5992895794188314
+         ],
+         [
+          0.346,
+          -0.5992895794188314
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.692,
+          0.0
+         ],
+         [
+          0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.346,
+          0.5992895794188314
+         ],
+         [
+          -0.692,
+          0.0
+         ],
+         [
+          -0.346,
+          -0.5992895794188314
+         ],
+         [
+          0.346,
+          -0.5992895794188314
+         ]
+        ],
+        [
+         [
+          0.648,
+          0.0
+         ],
+         [
+          0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.648,
+          0.0
+         ],
+         [
+          -0.324,
+          -0.5611844616523163
+         ],
+         [
+          0.324,
+          -0.5611844616523163
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.648,
+          0.0
+         ],
+         [
+          0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.324,
+          0.5611844616523163
+         ],
+         [
+          -0.648,
+          0.0
+         ],
+         [
+          -0.324,
+          -0.5611844616523163
+         ],
+         [
+          0.324,
+          -0.5611844616523163
+         ]
+        ],
+        [
+         [
+          0.6040000000000001,
+          0.0
+         ],
+         [
+          0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.6040000000000001,
+          0.0
+         ],
+         [
+          -0.30200000000000005,
+          -0.523079343885801
+         ],
+         [
+          0.30200000000000005,
+          -0.523079343885801
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.6040000000000001,
+          0.0
+         ],
+         [
+          0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.30200000000000005,
+          0.523079343885801
+         ],
+         [
+          -0.6040000000000001,
+          0.0
+         ],
+         [
+          -0.30200000000000005,
+          -0.523079343885801
+         ],
+         [
+          0.30200000000000005,
+          -0.523079343885801
+         ]
+        ],
+        [
+         [
+          0.56,
+          0.0
+         ],
+         [
+          0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.56,
+          0.0
+         ],
+         [
+          -0.28,
+          -0.48497422611928565
+         ],
+         [
+          0.28,
+          -0.48497422611928565
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.56,
+          0.0
+         ],
+         [
+          0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.28,
+          0.48497422611928565
+         ],
+         [
+          -0.56,
+          0.0
+         ],
+         [
+          -0.28,
+          -0.48497422611928565
+         ],
+         [
+          0.28,
+          -0.48497422611928565
+         ]
+        ],
+        [
+         [
+          0.516,
+          0.0
+         ],
+         [
+          0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.516,
+          0.0
+         ],
+         [
+          -0.258,
+          -0.44686910835277033
+         ],
+         [
+          0.258,
+          -0.44686910835277033
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.516,
+          0.0
+         ],
+         [
+          0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.258,
+          0.44686910835277033
+         ],
+         [
+          -0.516,
+          0.0
+         ],
+         [
+          -0.258,
+          -0.44686910835277033
+         ],
+         [
+          0.258,
+          -0.44686910835277033
+         ]
+        ],
+        [
+         [
+          0.472,
+          0.0
+         ],
+         [
+          0.236,
+          0.408763990586255
+         ],
+         [
+          -0.236,
+          0.408763990586255
+         ],
+         [
+          -0.472,
+          0.0
+         ],
+         [
+          -0.236,
+          -0.408763990586255
+         ],
+         [
+          0.236,
+          -0.408763990586255
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.472,
+          0.0
+         ],
+         [
+          0.236,
+          0.408763990586255
+         ],
+         [
+          -0.236,
+          0.408763990586255
+         ],
+         [
+          -0.472,
+          0.0
+         ],
+         [
+          -0.236,
+          -0.408763990586255
+         ],
+         [
+          0.236,
+          -0.408763990586255
+         ]
+        ],
+        [
+         [
+          0.42800000000000005,
+          0.0
+         ],
+         [
+          0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.42800000000000005,
+          0.0
+         ],
+         [
+          -0.21400000000000002,
+          -0.37065887281973975
+         ],
+         [
+          0.21400000000000002,
+          -0.37065887281973975
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.42800000000000005,
+          0.0
+         ],
+         [
+          0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.21400000000000002,
+          0.37065887281973975
+         ],
+         [
+          -0.42800000000000005,
+          0.0
+         ],
+         [
+          -0.21400000000000002,
+          -0.37065887281973975
+         ],
+         [
+          0.21400000000000002,
+          -0.37065887281973975
+         ]
+        ],
+        [
+         [
+          0.384,
+          0.0
+         ],
+         [
+          0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.384,
+          0.0
+         ],
+         [
+          -0.192,
+          -0.33255375505322443
+         ],
+         [
+          0.192,
+          -0.33255375505322443
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.384,
+          0.0
+         ],
+         [
+          0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.192,
+          0.33255375505322443
+         ],
+         [
+          -0.384,
+          0.0
+         ],
+         [
+          -0.192,
+          -0.33255375505322443
+         ],
+         [
+          0.192,
+          -0.33255375505322443
+         ]
+        ],
+        [
+         [
+          0.3400000000000001,
+          0.0
+         ],
+         [
+          0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.3400000000000001,
+          0.0
+         ],
+         [
+          -0.17000000000000004,
+          -0.29444863728670917
+         ],
+         [
+          0.17000000000000004,
+          -0.29444863728670917
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.3400000000000001,
+          0.0
+         ],
+         [
+          0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.17000000000000004,
+          0.29444863728670917
+         ],
+         [
+          -0.3400000000000001,
+          0.0
+         ],
+         [
+          -0.17000000000000004,
+          -0.29444863728670917
+         ],
+         [
+          0.17000000000000004,
+          -0.29444863728670917
+         ]
+        ],
+        [
+         [
+          0.29600000000000004,
+          0.0
+         ],
+         [
+          0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.29600000000000004,
+          0.0
+         ],
+         [
+          -0.14800000000000002,
+          -0.25634351952019385
+         ],
+         [
+          0.14800000000000002,
+          -0.25634351952019385
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.29600000000000004,
+          0.0
+         ],
+         [
+          0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.14800000000000002,
+          0.25634351952019385
+         ],
+         [
+          -0.29600000000000004,
+          0.0
+         ],
+         [
+          -0.14800000000000002,
+          -0.25634351952019385
+         ],
+         [
+          0.14800000000000002,
+          -0.25634351952019385
+         ]
+        ],
+        [
+         [
+          0.252,
+          0.0
+         ],
+         [
+          0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.252,
+          0.0
+         ],
+         [
+          -0.126,
+          -0.21823840175367853
+         ],
+         [
+          0.126,
+          -0.21823840175367853
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.252,
+          0.0
+         ],
+         [
+          0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.126,
+          0.21823840175367853
+         ],
+         [
+          -0.252,
+          0.0
+         ],
+         [
+          -0.126,
+          -0.21823840175367853
+         ],
+         [
+          0.126,
+          -0.21823840175367853
+         ]
+        ],
+        [
+         [
+          0.20800000000000007,
+          0.0
+         ],
+         [
+          0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.20800000000000007,
+          0.0
+         ],
+         [
+          -0.10400000000000004,
+          -0.1801332839871633
+         ],
+         [
+          0.10400000000000004,
+          -0.1801332839871633
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.20800000000000007,
+          0.0
+         ],
+         [
+          0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.10400000000000004,
+          0.1801332839871633
+         ],
+         [
+          -0.20800000000000007,
+          0.0
+         ],
+         [
+          -0.10400000000000004,
+          -0.1801332839871633
+         ],
+         [
+          0.10400000000000004,
+          -0.1801332839871633
+         ]
+        ],
+        [
+         [
+          0.16400000000000003,
+          0.0
+         ],
+         [
+          0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.16400000000000003,
+          0.0
+         ],
+         [
+          -0.08200000000000002,
+          -0.14202816622064796
+         ],
+         [
+          0.08200000000000002,
+          -0.14202816622064796
+         ]
+        ]
+       ],
+       [
+        [
+         [
+          0.16400000000000003,
+          0.0
+         ],
+         [
+          0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.08200000000000002,
+          0.14202816622064796
+         ],
+         [
+          -0.16400000000000003,
+          0.0
+         ],
+         [
+          -0.08200000000000002,
+          -0.14202816622064796
+         ],
+         [
+          0.08200000000000002,
+          -0.14202816622064796
+         ]
+        ],
+        [
+         [
+          0.12,
+          0.0
+         ],
+         [
+          0.06,
+          0.10392304845413262
+         ],
+         [
+          -0.06,
+          0.10392304845413262
+         ],
+         [
+          -0.12,
+          0.0
+         ],
+         [
+          -0.06,
+          -0.10392304845413262
+         ],
+         [
+          0.06,
+          -0.10392304845413262
+         ]
+        ]
+       ]
+      ]
+     },
+     "limits": {
+      "curves": 1024,
+      "end": 1000000.0,
+      "knobs": 16,
+      "points": 2000,
+      "polygons": 1024,
+      "readouts": 8
+     },
+     "map": {
+      "id": "medium_map",
+      "subtitle": "How long does a medium change reach the last zone?",
+      "time": null,
+      "title": "Medium changes along the lobule"
+     },
+     "readouts": [
+      {
+       "conversion": null,
+       "id": "o2",
+       "label": "oxygen",
+       "scale": null,
+       "targets": [
+        "[O2_z1]",
+        "[O2_z2]",
+        "[O2_z3]",
+        "[O2_z4]",
+        "[O2_z5]",
+        "[O2_z6]",
+        "[O2_z7]",
+        "[O2_z8]",
+        "[O2_z9]",
+        "[O2_z10]",
+        "[O2_z11]",
+        "[O2_z12]",
+        "[O2_z13]",
+        "[O2_z14]",
+        "[O2_z15]",
+        "[O2_z16]",
+        "[O2_z17]",
+        "[O2_z18]",
+        "[O2_z19]",
+        "[O2_z20]"
+       ],
+       "unit": "mmol/l"
+      },
+      {
+       "conversion": {
+        "factor": -50.0,
+        "offset": 100.0,
+        "unit": "mmol/l"
+       },
+       "id": "atp_loss",
+       "label": "ATP loss",
+       "scale": {
+        "center": null,
+        "end": 1.0,
+        "gamma": null,
+        "high": 30.0,
+        "log": false,
+        "low": 0.0,
+        "name": "magma",
+        "start": 0.0,
+        "stops": []
+       },
+       "targets": [
+        "[ATP_z1]",
+        "[ATP_z2]",
+        "[ATP_z3]",
+        "[ATP_z4]",
+        "[ATP_z5]",
+        "[ATP_z6]",
+        "[ATP_z7]",
+        "[ATP_z8]",
+        "[ATP_z9]",
+        "[ATP_z10]",
+        "[ATP_z11]",
+        "[ATP_z12]",
+        "[ATP_z13]",
+        "[ATP_z14]",
+        "[ATP_z15]",
+        "[ATP_z16]",
+        "[ATP_z17]",
+        "[ATP_z18]",
+        "[ATP_z19]",
+        "[ATP_z20]"
+       ],
+       "unit": "%"
+      }
+     ],
+     "simulation": {
+      "changes": [
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
+        "target": "[O2_z1]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z2] + fraction*O2_in",
+        "target": "[O2_z2]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z3] + fraction*O2_in",
+        "target": "[O2_z3]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z4] + fraction*O2_in",
+        "target": "[O2_z4]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z5] + fraction*O2_in",
+        "target": "[O2_z5]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z6] + fraction*O2_in",
+        "target": "[O2_z6]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z7] + fraction*O2_in",
+        "target": "[O2_z7]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z8] + fraction*O2_in",
+        "target": "[O2_z8]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z9] + fraction*O2_in",
+        "target": "[O2_z9]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z10] + fraction*O2_in",
+        "target": "[O2_z10]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z11] + fraction*O2_in",
+        "target": "[O2_z11]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z12] + fraction*O2_in",
+        "target": "[O2_z12]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z13] + fraction*O2_in",
+        "target": "[O2_z13]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z14] + fraction*O2_in",
+        "target": "[O2_z14]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z15] + fraction*O2_in",
+        "target": "[O2_z15]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z16] + fraction*O2_in",
+        "target": "[O2_z16]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z17] + fraction*O2_in",
+        "target": "[O2_z17]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z18] + fraction*O2_in",
+        "target": "[O2_z18]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z19] + fraction*O2_in",
+        "target": "[O2_z19]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z20] + fraction*O2_in",
+        "target": "[O2_z20]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
+        "target": "[O2_z1]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z2] + fraction*O2_in",
+        "target": "[O2_z2]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z3] + fraction*O2_in",
+        "target": "[O2_z3]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z4] + fraction*O2_in",
+        "target": "[O2_z4]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z5] + fraction*O2_in",
+        "target": "[O2_z5]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z6] + fraction*O2_in",
+        "target": "[O2_z6]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z7] + fraction*O2_in",
+        "target": "[O2_z7]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z8] + fraction*O2_in",
+        "target": "[O2_z8]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z9] + fraction*O2_in",
+        "target": "[O2_z9]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z10] + fraction*O2_in",
+        "target": "[O2_z10]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z11] + fraction*O2_in",
+        "target": "[O2_z11]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z12] + fraction*O2_in",
+        "target": "[O2_z12]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z13] + fraction*O2_in",
+        "target": "[O2_z13]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z14] + fraction*O2_in",
+        "target": "[O2_z14]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z15] + fraction*O2_in",
+        "target": "[O2_z15]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z16] + fraction*O2_in",
+        "target": "[O2_z16]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z17] + fraction*O2_in",
+        "target": "[O2_z17]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z18] + fraction*O2_in",
+        "target": "[O2_z18]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z19] + fraction*O2_in",
+        "target": "[O2_z19]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z20] + fraction*O2_in",
+        "target": "[O2_z20]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
+        "target": "[O2_z1]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z2] + fraction*O2_in",
+        "target": "[O2_z2]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z3] + fraction*O2_in",
+        "target": "[O2_z3]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z4] + fraction*O2_in",
+        "target": "[O2_z4]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z5] + fraction*O2_in",
+        "target": "[O2_z5]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z6] + fraction*O2_in",
+        "target": "[O2_z6]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z7] + fraction*O2_in",
+        "target": "[O2_z7]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z8] + fraction*O2_in",
+        "target": "[O2_z8]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z9] + fraction*O2_in",
+        "target": "[O2_z9]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z10] + fraction*O2_in",
+        "target": "[O2_z10]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z11] + fraction*O2_in",
+        "target": "[O2_z11]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z12] + fraction*O2_in",
+        "target": "[O2_z12]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z13] + fraction*O2_in",
+        "target": "[O2_z13]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z14] + fraction*O2_in",
+        "target": "[O2_z14]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z15] + fraction*O2_in",
+        "target": "[O2_z15]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z16] + fraction*O2_in",
+        "target": "[O2_z16]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z17] + fraction*O2_in",
+        "target": "[O2_z17]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z18] + fraction*O2_in",
+        "target": "[O2_z18]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z19] + fraction*O2_in",
+        "target": "[O2_z19]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z20] + fraction*O2_in",
+        "target": "[O2_z20]",
+        "time": 80.0,
+        "value": null
+       }
+      ],
+      "derived": {},
+      "dosing": [],
+      "end": 120.0,
+      "output": "grid",
+      "points": 120,
+      "preinit": {},
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    }
+   },
+   "panels": {
+    "medium_zones": {
+     "axes": [
+      {
+       "choices": [],
+       "default": 1.0,
+       "id": "flow",
+       "kind": "range",
+       "label": "perfusate flow",
+       "max": 2.0,
+       "min": 0.25,
+       "steps": 8,
+       "target": "Q",
+       "unit": "ml/min"
+      },
+      {
+       "choices": [
+        {
+         "label": "none",
+         "value": 0.0
+        },
+        {
+         "label": "at 60 min",
+         "value": 1.0
+        },
+        {
+         "label": "at 40 and 80 min",
+         "value": 2.0
+        }
+       ],
+       "default": 0.0,
+       "id": "medium",
+       "kind": "choice",
+       "label": "medium change",
+       "max": null,
+       "min": null,
+       "steps": 5,
+       "target": null,
+       "unit": null
+      },
+      {
+       "choices": [],
+       "default": 0.5,
+       "id": "fraction",
+       "kind": "range",
+       "label": "replaced fraction",
+       "max": 1.0,
+       "min": 0.25,
+       "steps": 4,
+       "target": null,
+       "unit": null
+      }
+     ],
+     "bands": [],
+     "contract": "panel/2",
+     "curves": [
+      {
+       "conversion": null,
+       "id": "[O2_z1]",
+       "label": "zone 1",
+       "scale": "linear",
+       "unit": "mmol/l"
+      },
+      {
+       "conversion": null,
+       "id": "[O2_z10]",
+       "label": "zone 10",
+       "scale": "linear",
+       "unit": "mmol/l"
+      },
+      {
+       "conversion": null,
+       "id": "[O2_z20]",
+       "label": "zone 20",
+       "scale": "linear",
+       "unit": "mmol/l"
+      }
+     ],
+     "data": [],
+     "limits": {
+      "curves": 16,
+      "end": 1000000.0,
+      "grid": 64,
+      "knobs": 16,
+      "points": 2000
+     },
+     "panel": {
+      "id": "medium_zones",
+      "pk": false,
+      "subtitle": "How does a medium change move the oxygen?",
+      "title": "Oxygen of three zones",
+      "x_label": "time",
+      "x_max": null,
+      "y_label": "oxygen",
+      "y_max": null,
+      "y_min": null
+     },
+     "simulation": {
+      "changes": [
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
+        "target": "[O2_z1]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z2] + fraction*O2_in",
+        "target": "[O2_z2]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z3] + fraction*O2_in",
+        "target": "[O2_z3]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z4] + fraction*O2_in",
+        "target": "[O2_z4]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z5] + fraction*O2_in",
+        "target": "[O2_z5]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z6] + fraction*O2_in",
+        "target": "[O2_z6]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z7] + fraction*O2_in",
+        "target": "[O2_z7]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z8] + fraction*O2_in",
+        "target": "[O2_z8]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z9] + fraction*O2_in",
+        "target": "[O2_z9]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z10] + fraction*O2_in",
+        "target": "[O2_z10]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z11] + fraction*O2_in",
+        "target": "[O2_z11]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z12] + fraction*O2_in",
+        "target": "[O2_z12]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z13] + fraction*O2_in",
+        "target": "[O2_z13]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z14] + fraction*O2_in",
+        "target": "[O2_z14]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z15] + fraction*O2_in",
+        "target": "[O2_z15]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z16] + fraction*O2_in",
+        "target": "[O2_z16]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z17] + fraction*O2_in",
+        "target": "[O2_z17]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z18] + fraction*O2_in",
+        "target": "[O2_z18]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z19] + fraction*O2_in",
+        "target": "[O2_z19]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 1.0
+        },
+        "formula": "(1 - fraction)*[O2_z20] + fraction*O2_in",
+        "target": "[O2_z20]",
+        "time": 60.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
+        "target": "[O2_z1]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z2] + fraction*O2_in",
+        "target": "[O2_z2]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z3] + fraction*O2_in",
+        "target": "[O2_z3]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z4] + fraction*O2_in",
+        "target": "[O2_z4]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z5] + fraction*O2_in",
+        "target": "[O2_z5]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z6] + fraction*O2_in",
+        "target": "[O2_z6]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z7] + fraction*O2_in",
+        "target": "[O2_z7]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z8] + fraction*O2_in",
+        "target": "[O2_z8]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z9] + fraction*O2_in",
+        "target": "[O2_z9]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z10] + fraction*O2_in",
+        "target": "[O2_z10]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z11] + fraction*O2_in",
+        "target": "[O2_z11]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z12] + fraction*O2_in",
+        "target": "[O2_z12]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z13] + fraction*O2_in",
+        "target": "[O2_z13]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z14] + fraction*O2_in",
+        "target": "[O2_z14]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z15] + fraction*O2_in",
+        "target": "[O2_z15]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z16] + fraction*O2_in",
+        "target": "[O2_z16]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z17] + fraction*O2_in",
+        "target": "[O2_z17]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z18] + fraction*O2_in",
+        "target": "[O2_z18]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z19] + fraction*O2_in",
+        "target": "[O2_z19]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z20] + fraction*O2_in",
+        "target": "[O2_z20]",
+        "time": 40.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z1] + fraction*O2_in",
+        "target": "[O2_z1]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z2] + fraction*O2_in",
+        "target": "[O2_z2]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z3] + fraction*O2_in",
+        "target": "[O2_z3]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z4] + fraction*O2_in",
+        "target": "[O2_z4]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z5] + fraction*O2_in",
+        "target": "[O2_z5]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z6] + fraction*O2_in",
+        "target": "[O2_z6]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z7] + fraction*O2_in",
+        "target": "[O2_z7]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z8] + fraction*O2_in",
+        "target": "[O2_z8]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z9] + fraction*O2_in",
+        "target": "[O2_z9]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z10] + fraction*O2_in",
+        "target": "[O2_z10]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z11] + fraction*O2_in",
+        "target": "[O2_z11]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z12] + fraction*O2_in",
+        "target": "[O2_z12]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z13] + fraction*O2_in",
+        "target": "[O2_z13]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z14] + fraction*O2_in",
+        "target": "[O2_z14]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z15] + fraction*O2_in",
+        "target": "[O2_z15]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z16] + fraction*O2_in",
+        "target": "[O2_z16]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z17] + fraction*O2_in",
+        "target": "[O2_z17]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z18] + fraction*O2_in",
+        "target": "[O2_z18]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z19] + fraction*O2_in",
+        "target": "[O2_z19]",
+        "time": 80.0,
+        "value": null
+       },
+       {
+        "at": {
+         "medium": 2.0
+        },
+        "formula": "(1 - fraction)*[O2_z20] + fraction*O2_in",
+        "target": "[O2_z20]",
+        "time": 80.0,
+        "value": null
+       }
+      ],
+      "derived": {},
+      "dosing": [],
+      "end": 120.0,
+      "output": "grid",
+      "points": 120,
+      "preinit": {},
+      "start": 0.0,
+      "steady_state": null,
+      "time_shift": 0.0,
+      "times": [],
+      "uncertainty": null,
+      "variant": null,
+      "x_unit": null
+     }
+    }
+   }
+  }
+ }
+}

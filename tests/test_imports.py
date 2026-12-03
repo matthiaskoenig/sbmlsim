@@ -10,6 +10,7 @@ imports the light modules (`sbmlsim.licenses`, `sbmlsim.distrib`,
 `sbmlsim.release.settings`, `sbmlsim.release.archive`), which import no engine.
 """
 
+import ast
 import subprocess
 import sys
 from pathlib import Path
@@ -393,3 +394,53 @@ def test_the_figures_import_no_plotting_library(module: str) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+def test_the_population_imports_no_bindings_and_no_compiler() -> None:
+    code = (
+        "import sys, sbmlsim.population, sbmlsim.panel; "
+        "print(sorted(m for m in ('sbmlsim_core', 'sbmlsim.population.compiler') "
+        "if m in sys.modules))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"
+    code = (
+        "import sys, sbmlsim.population.distributions; "
+        "print(sorted(m for m in ('sbmlsim_core', 'sbmlsim.population.compiler') "
+        "if m in sys.modules))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "[]"
+
+
+def _new_modules(before: str, statement: str) -> list[str]:
+    """Get the modules a statement loads after the imports `before`."""
+    code = (
+        f"import sys; {before}; loaded = set(sys.modules); {statement}; "
+        "print(sorted(set(sys.modules) - loaded))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    return ast.literal_eval(result.stdout.strip())
+
+
+def test_the_formulas_import_no_population() -> None:
+    """The formulas read the reserved symbols, not the population."""
+    new = _new_modules("pass", "import sbmlsim.simulator.formula")
+    assert "sbmlsim.population.symbols" in new
+    assert "sbmlsim.population.distributions" not in new
+    assert "sbmlsim.population.compiler" not in new
+
+
+@pytest.mark.parametrize("module", ["sbmlsim.population", "sbmlsim.population.symbols"])
+def test_the_population_package_loads_no_pydantic_and_no_numpy(module: str) -> None:
+    """The package and its symbols load their modules on first use only."""
+    new = _new_modules("import sbmlsim", f"import {module}")
+    assert [m for m in new if m.split(".")[0] in ("pydantic", "numpy")] == []
+    assert "sbmlsim.population.distributions" not in new
+    assert "sbmlsim.population.compiler" not in new

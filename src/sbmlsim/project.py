@@ -69,7 +69,7 @@ from pydantic import (
 from sbmlsim import cgroup
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.figure_formats import figure_formats_of
-from sbmlsim.panel import App, ExperimentFigure, MapPanel, Panel
+from sbmlsim.panel import App, ExperimentFigure, MapPanel, Panel, PopulationPanel
 from sbmlsim.reference import check_reference
 from sbmlsim.release.settings import ReleaseSettings
 from sbmlsim.simulation import Observable, Scan, Simulation
@@ -171,6 +171,7 @@ _PANEL_FIELDS: Final[Mapping[str, TypeAdapter[Any]]] = {
     "variant_panels": TypeAdapter(dict[str, dict[str, Panel]]),
     "maps": TypeAdapter(dict[str, MapPanel]),
     "live_figures": TypeAdapter(dict[str, ExperimentFigure]),
+    "populations": TypeAdapter(dict[str, PopulationPanel]),
     "app": TypeAdapter(App | None),
 }
 
@@ -928,6 +929,10 @@ class Project(BaseModel):
             `id` of its declaration, see `sbmlsim.panel.ExperimentFigure`: the
             override of every variant, laid over the annotated ones
             (`live_figures_of`).
+        populations: the population panels of the model by their id, each
+            key the `id` of its population panel, see
+            `sbmlsim.panel.PopulationPanel`: the override of every variant,
+            laid over the annotated ones (`populations_of`).
         app: the app of the model, the pages of its panels and the variants a
             reader switches between, see `sbmlsim.panel.App`; `None` for a
             model without one. The pages are the project's and no part of the
@@ -979,6 +984,7 @@ class Project(BaseModel):
     variant_panels: dict[str, dict[str, Panel]] | str = {}
     maps: dict[str, MapPanel] | str = {}
     live_figures: dict[str, ExperimentFigure] | str = {}
+    populations: dict[str, PopulationPanel] | str = {}
     app: App | str | None = None
     web_app: bool = True
     uncertainties: Mapping[str, UncertaintyAnalysis] = {}
@@ -1230,7 +1236,7 @@ class Project(BaseModel):
 
         A declaration of a reference is checked where it is resolved, by the
         same checks (`load_panels`, `load_variant_panels`, `load_maps`,
-        `load_live_figures`).
+        `load_live_figures`, `load_populations`).
 
         Raises:
             ValueError: see `_checked`.
@@ -1274,7 +1280,11 @@ class Project(BaseModel):
             ) from err
         if name == "app":
             return declared
-        overrides: list[tuple[str, Mapping[str, Panel | MapPanel | ExperimentFigure]]]
+        overrides: list[
+            tuple[
+                str, Mapping[str, Panel | MapPanel | ExperimentFigure | PopulationPanel]
+            ]
+        ]
         if name == "variant_panels":
             unknown = sorted(set(declared).difference(self.variants))
             if unknown:
@@ -1382,6 +1392,15 @@ class Project(BaseModel):
         """
         figures: dict[str, ExperimentFigure] = self._declaration("live_figures")
         return figures
+
+    def load_populations(self) -> dict[str, PopulationPanel]:
+        """Get the population panels of the project (`populations`), resolved once.
+
+        Raises:
+            ValueError: see `_checked`.
+        """
+        populations: dict[str, PopulationPanel] = self._declaration("populations")
+        return populations
 
     def load_app(self) -> App | None:
         """Get the app of the model (`app`), resolved once, `None` for none.
@@ -1589,6 +1608,27 @@ class Project(BaseModel):
             FileNotFoundError: if the SBML of the variant is no file.
         """
         return {**self._model_panels(variant).figures, **self.load_live_figures()}
+
+    def populations_of(self, variant: str | None = None) -> dict[str, PopulationPanel]:
+        """Get the population panels of a variant of the model.
+
+        They are declared in the annotation of the SBML of the variant
+        (`sbmlsim.panel_sbml`), read with its panels, once, and `populations`
+        is the declaration of the project over them.
+
+        Args:
+            variant: the name of the variant, the first variant without.
+
+        Returns:
+            The population panels by their id, in the order of the annotation.
+
+        Raises:
+            ValueError: if the project has no model variants, or if the SBML
+                of the variant is no model.
+            KeyError: for an unknown variant.
+            FileNotFoundError: if the SBML of the variant is no file.
+        """
+        return {**self._model_panels(variant).populations, **self.load_populations()}
 
     def model_entities(self, variant: str | None = None) -> frozenset[str] | None:
         """Get the ids a pre-initialization of a variant of the model can set.

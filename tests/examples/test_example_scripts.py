@@ -5,6 +5,7 @@ files it writes do not end up in the repository. An example which breaks
 fails the test suite.
 """
 
+import importlib
 import os
 import re
 import subprocess
@@ -153,3 +154,12 @@ def test_neural_ode_example(tmp_path: Path) -> None:
     assert (results / "petab" / "problem.yaml").exists()
     assert (results / "fit" / "neural_ode_start" / "index.html").exists()
     assert (results / "fit" / "neural_ode_multistart" / "index.html").exists()
+
+
+@pytest.mark.parametrize(
+    "module", ["examples.panels.lobule_model", "examples.panels.population_model"]
+)
+def test_a_toy_model_is_the_file_its_module_writes(module: str) -> None:
+    """The committed SBML of a toy model is the one its module writes."""
+    toy = importlib.import_module(module)
+    assert toy.MODEL_PATH.read_text(encoding="utf-8") == toy.model_sbml()

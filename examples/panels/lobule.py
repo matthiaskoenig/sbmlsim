@@ -90,12 +90,23 @@ O2_IN: Final = Knob(
 )
 
 
+#: the corners of the unit hexagon, at the angles k * 60 degrees: exact
+#: halves and the correctly rounded root, since the cosine and sine of the C
+#: library differ in the last bit between platforms, which would give the
+#: payloads of the map panel other numbers on windows than on linux
+_CORNERS: Final = (
+    (1.0, 0.0),
+    (0.5, math.sqrt(3.0) / 2),
+    (-0.5, math.sqrt(3.0) / 2),
+    (-1.0, 0.0),
+    (-0.5, -math.sqrt(3.0) / 2),
+    (0.5, -math.sqrt(3.0) / 2),
+)
+
+
 def _hexagon(radius: float) -> tuple[tuple[float, float], ...]:
     """Get the corners of a hexagon of a radius around the origin."""
-    return tuple(
-        (radius * math.cos(math.pi / 3 * k), radius * math.sin(math.pi / 3 * k))
-        for k in range(6)
-    )
+    return tuple((radius * x, radius * y) for x, y in _CORNERS)
 
 
 def lobule_geometry(zones: int = ZONES) -> MapGeometry:

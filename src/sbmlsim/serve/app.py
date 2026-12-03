@@ -11,7 +11,11 @@ the live figures (`sbmlsim.panel.live_payload`, `livefigure/2`,
 `GET/POST .../figures/{figure}`) of a model alike: a map runs as the panel of
 its targets and a simulation of a live figure as the panel of its bound
 curves, each one state of its knobs, through the run of a panel, its checks
-and its cache.
+and its cache. It serves the population panels
+(`sbmlsim.panel.population_payload`, `populationpanel/1`,
+`GET .../populations/{population}`) and runs their patients at one value of
+their scan per request (`POST .../populations/{population}/simulate`, the
+answer `populationresult/1`), admitted and cached as the run of a panel.
 
 A request names a model id of the registry and a panel id of that model and
 nothing else: no project reference, no module and no path reaches the service,
@@ -94,12 +98,15 @@ from sbmlsim.live import BindingFormula
 from sbmlsim.panel import (
     CONTRACT,
     LIVE_CONTRACT,
+    POPULATION_RESULT_CONTRACT,
     LiveBinding,
     LiveFigure,
     Panel,
+    PopulationPanel,
     live_payload,
     map_payload,
     panel_payload,
+    population_payload,
 )
 from sbmlsim.serve.cache import ResponseCache, encode_response
 from sbmlsim.serve.data import panel_data
@@ -118,11 +125,14 @@ from sbmlsim.serve.payload import (
     PanelDataResponse,
     PanelsResponse,
     PanelSummary,
+    PopulationRequest,
+    PopulationResponse,
     Provenance,
     SeriesPayload,
     SimulateRequest,
     SimulateResponse,
 )
+from sbmlsim.serve.population import population_state
 from sbmlsim.serve.runner import (
     DrawsError,
     ModelBusy,
@@ -926,6 +936,124 @@ def create_app(
             cache.put(spec_hash, body)
         return _body(body)
 
+    @app.get("/api/models/{model}/populations/{population}")
+    def population_of(
+        model: str, population: str, variant: _Variant = None
+    ) -> dict[str, Any]:
+        """Get the declaration of a population panel, the payload `populationpanel/1`.
+
+        Args:
+            model: the id of the model.
+            population: the id of the population panel.
+            variant: the variant whose declaration of the population panel it
+                is; the default variant without.
+
+        Returns:
+            The payload, see `sbmlsim.panel.population_payload`.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a population panel the variant does not declare,
+                a 404.
+            UnknownVariant: a 422 for a variant the project does not have.
+        """
+        return population_payload(registry.population(model, population, variant))
+
+    @app.post(
+        "/api/models/{model}/populations/{population}/simulate",
+        response_model=PopulationResponse,
+    )
+    def simulate_population(
+        model: str, population: str, request: PopulationRequest
+    ) -> Response:
+        """Run the patients of a population panel at one value of its scan.
+
+        A request is one value of the scan, so a page of a population sends
+        one request per value and the runner admits each as the run of a
+        panel (`sbmlsim.serve.runner.PanelRunner.population`). The state of the
+        knobs is checked before anything is loaded or read from the cache
+        (`sbmlsim.serve.population.population_state`), and the answer is kept
+        in the cache of the application under its `spec_hash`
+        (`_population_hash`) and served again by `GET /api/sim/{spec_hash}`,
+        as the answer of a panel is.
+
+        Args:
+            model: the id of the model.
+            population: the id of the population panel.
+            request: the values of the knobs, the value of the scan and the
+                variant.
+
+        Returns:
+            The scalars and the draws of every patient with their provenance
+            and the hash of the resolved request, see `PopulationResponse`;
+            the stored answer of a request which ran already, as it is.
+
+        Raises:
+            UnknownModel: for a model which is not served, a 404.
+            UnknownPanel: for a population panel the variant does not declare,
+                a 404.
+            UnknownVariant: a 422 for a variant the project does not have.
+            HTTPException: a 422 for a knob id the panel does not declare, a
+                value its knob does not take, `null` of a knob which is not
+                optional, a value of the knob of the scan and a value of the
+                scan which is none of its values, checked before the cache is
+                read; a 503 of `OVERLOADED` with a `Retry-After` for a model
+                which has as many requests in the runner as it may, and a 500
+                for every other failure of the run.
+        """
+        entry = registry.entry(model)
+        declaration = registry.population(model, population, request.variant)
+        try:
+            population_state(declaration, request.values, request.scan)
+            # the name of the SBML which runs, resolved once, so a request
+            # which leaves the variant out and one which names the default
+            # are one run, and the hash names the variant which runs
+            variant = runner.population_variant(entry, declaration, request.variant)
+            sha = runner.population_sha256(entry, declaration, variant)
+            spec_hash = _population_hash(entry, declaration, request, sha, variant)
+            cached = cache.get(spec_hash)
+            if cached is not None:
+                return _body(cached)
+            # the slot of the runner is held over the run and over the body
+            # of its answer, as for a panel (#521)
+            with runner.admitted(entry.id):
+                result = runner.population(
+                    entry, declaration, request.values, request.scan, variant
+                )
+                response = PopulationResponse.of(
+                    result,
+                    spec_hash=spec_hash,
+                    provenance=Provenance(
+                        model=entry.id,
+                        panel=declaration.id,
+                        model_sha256=result.model_sha256,
+                        variant=result.variant,
+                        engine=CORE,
+                        sbmlsim=sbmlsim.__version__,
+                        seconds=result.seconds,
+                        created=datetime.now(UTC).isoformat(),
+                    ),
+                )
+                body = encode_response(response)
+        except UnknownKnob as error:
+            # the ids which are no knobs, the values which are no values of
+            # their knobs and the values of the scan which are none of it
+            # (`KnobValueError`), the messages of a request
+            raise HTTPException(status_code=422, detail=str(error)) from None
+        except ModelBusy:
+            raise _overloaded() from None
+        except Exception:
+            logger.exception(
+                "The population panel '%s' of the model '%s' did not run.",
+                declaration.id,
+                entry.id,
+            )
+            raise HTTPException(status_code=500, detail=FAILED) from None
+        # a run whose patients may have failed by the deadline is run again
+        if not result.interrupted:
+            cache.put(spec_hash, body)
+        return _body(body)
+
     @app.get("/api/sim/{spec_hash}", response_model=SimulateResponse)
     def stored(spec_hash: str) -> Response:
         """Get the answer of a simulation by the hash of its request.
@@ -1409,6 +1537,67 @@ def _live_hash(
                 knob.id: float(request.values.get(knob.id, knob.default))
                 for knob in figure.knobs
             },
+            "simulator": entry.project.simulator.model_dump(mode="json"),
+            "versions": VERSIONS,
+        }
+    )
+
+
+def _population_hash(
+    entry: ModelEntry,
+    panel: PopulationPanel,
+    request: PopulationRequest,
+    model_sha256: str,
+    variant: str,
+) -> str:
+    """Get the hash which identifies what a request of a population ran.
+
+    It is the hash of the resolved request as `_spec_hash` is: the declaration
+    of the population panel whole (`population_payload`) and its compiled
+    population (`sbmlsim.panel.PopulationPanel.compiled`), the sha256 of the
+    population SBML which runs, the value of every knob but the knob of the
+    scan, the value of the scan, the settings of the simulator and the
+    versions (`VERSIONS`).
+
+    The value of a knob is the resolved one, so two requests of one run have
+    one hash: a knob the request gives is its value, `null` for an optional
+    knob which is unknown; an optional knob which the request leaves out is
+    unknown and `null` as well, and any other knob left out its `default`.
+
+    Args:
+        entry: the model of the request.
+        panel: the population panel.
+        request: the values of the knobs and the value of the scan.
+        model_sha256: the sha256 of the population SBML which runs
+            (`sbmlsim.serve.runner.PanelRunner.population_sha256`).
+        variant: the name of the variant which runs, the one the request
+            names, else the one the panel declares, else the default variant
+            of the project.
+
+    Returns:
+        The sha256 of the canonical JSON, see
+        `sbmlsim.hashing.canonical_json_sha256`.
+    """
+    values: dict[str, float | None] = {}
+    for knob in panel.knobs:
+        if knob.id == panel.scan.knob:
+            continue
+        if knob.id in request.values:
+            given = request.values[knob.id]
+            values[knob.id] = None if given is None else float(given)
+        else:
+            values[knob.id] = None if knob.optional else float(knob.default)
+    return canonical_json_sha256(
+        {
+            "contract": POPULATION_RESULT_CONTRACT,
+            "model": entry.id,
+            "population": panel.id,
+            "declaration": population_payload(panel),
+            "compiled": panel.compiled().payload(),
+            "variant": variant,
+            "model_sha256": model_sha256,
+            "values": values,
+            "scan": float(request.scan),
             "simulator": entry.project.simulator.model_dump(mode="json"),
             "versions": VERSIONS,
         }

@@ -152,9 +152,14 @@ dependencies = [
 	# the secant of the root finding kept in its bracket at subnormal root
 	# functions, which stalled a grid with a change (sbmlsim-core#277), 0.64.0
 	# the panel endpoint of `panelbundle/4` and `panel/2` (the forms of a
-	# condition of the knobs and the reference bands, sbmlsim-core#285), which
-	# the inline host of a web app reads (`tests/webapp/test_contracts.py`)
-	"sbmlsim-core>=0.64.0",
+	# condition of the knobs and the reference bands, sbmlsim-core#285), 0.65.0
+	# the panel endpoint of `panelbundle/5` with the population panels
+	# (`populationpanel/1`, `populationresult/1`) and the summaries of a sample
+	# (`boxStats`, `histogram`, sbmlsim-core#290), which the inline host of a
+	# web app reads (`tests/webapp/test_contracts.py`), 0.66.0 the room of the tick
+	# labels of an axis (`tick_label_room`, sbmlsim-core#293), which 0.66.1
+	# reserves as a label of its width takes (sbmlsim-core#296)
+	"sbmlsim-core>=0.66.1",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

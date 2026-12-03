@@ -93,6 +93,13 @@ the model which ran it. A run is kept by its last use (`BoundedCache`), and a
 panel whose curves a stored run of its state lacks runs it again with the
 curves of both, so two groups of panels of one state do not evict each other.
 
+A population panel (`sbmlsim.panel.PopulationPanel`) runs its patients at one
+value of its scan (`PanelRunner.population`) on the warm model of its
+population SBML (`sbmlsim.serve.population`), kept by the sha256 of its text
+(`PanelRunner.population_model`), and its declaration is checked against the
+model of every variant its app is served in when the registry is built
+(`_check_populations`).
+
 A run is shared since sharing is bitwise on sbmlsim-core: its integrator takes
 its steps whatever a scan selects, so a curve does not change with the
 selections a scan keeps and an answer read out of a shared run is the answer of
@@ -112,11 +119,12 @@ import re
 import threading
 import xml.etree.ElementTree as ElementTree
 from collections import Counter
-from collections.abc import Generator, Iterable, Mapping, Sequence, Set
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
+from time import perf_counter
 from tokenize import TokenError
 from typing import TYPE_CHECKING, Any, Final
 
@@ -131,6 +139,7 @@ from sbmlsim.model import model_core
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
     MAX_INFORMATION_FIGURE_BYTES,
+    App,
     AppFigure,
     AppPage,
     ContractError,
@@ -144,9 +153,12 @@ from sbmlsim.panel import (
     PanelData,
     PanelSimulation,
     PanelUncertainty,
+    PopulationPanel,
     Scenario,
     dose_times,
+    population_payload,
 )
+from sbmlsim.population.symbols import KNOWN_SYMBOL
 from sbmlsim.project import Project, load_project
 from sbmlsim.result.scan import STATUS, TIME
 from sbmlsim.serve.cache import BoundedCache
@@ -157,6 +169,7 @@ from sbmlsim.units import ureg as package_ureg
 
 if TYPE_CHECKING:
     from sbmlsim.result import ScanResult
+    from sbmlsim.serve.population import PopulationModel, PopulationResult
     from sbmlsim.simulator import Simulator
 
 logger = logging.getLogger(__name__)
@@ -206,6 +219,7 @@ __all__ = [
     "panel_curve_units",
     "point_changes",
     "shown_unit",
+    "simulation_rows",
     "time_factor",
     "time_unit",
     "unit_factor",
@@ -251,6 +265,10 @@ MAX_WAITING: Final = 8
 #: target, selection or observable of a model: a knob of the id of its target,
 #: e.g. `f_renal`, names no dimension, whose id a scan refuses as a target
 _GRID_DIMENSION: Final = "panel-grid"
+
+#: the id of the dimension of the patients of a run of a population panel,
+#: which is no SId and so no target, selection or observable of a model
+_POPULATION_DIMENSION: Final = "panel-patients"
 
 #: the samples of the uncertainties of the models which are kept, one per
 #: model, number of draws and seed; a sample is drawn by reading the SBML and
@@ -649,14 +667,16 @@ class ModelEntry:
             variant: the name of the variant, the default variant without.
 
         Returns:
-            The panels, the map panels and the live figures the variant
-            declares (`sbmlsim.project.Project.panels_of`, `maps_of`,
-            `live_figures_of`), by their id, in that order.
+            The panels, the map panels, the live figures and the population
+            panels the variant declares (`sbmlsim.project.Project.panels_of`,
+            `maps_of`, `live_figures_of`, `populations_of`), by their id, in
+            that order.
         """
         return {
             **self.project.panels_of(variant),
             **self.project.maps_of(variant),
             **self.project.live_figures_of(variant),
+            **self.project.populations_of(variant),
         }
 
     def lives(self, variant: str | None = None) -> dict[str, LiveFigure]:
@@ -866,7 +886,10 @@ class ModelRegistry:
                 `_check_app`; naming the model, the variant, the panel and
                 the target or the knob, for a formula of a derived target
                 which is no math or reads no knob of its panel and for a knob
-                without a target which no formula reads, see `_check_derived`.
+                without a target which no formula reads, see `_check_derived`;
+                naming the population panel, the model, the variant and the
+                reason, for a population panel the model cannot run, see
+                `_check_populations`.
             ImportError: if the module of a reference is not imported.
         """
         return cls.of_projects(
@@ -895,6 +918,7 @@ class ModelRegistry:
             )
             _check_app(entry)
             _check_derived(entry)
+            _check_populations(entry)
             _check_live(entry)
             entries[model_id] = entry
             logger.info("The model '%s' is the project '%s'.", model_id, project.name)
@@ -997,6 +1021,38 @@ class ModelRegistry:
             within = "" if variant is None else f" in its variant '{variant}'"
             raise UnknownPanel(
                 f"'{panel_id}' is no panel of the model '{model_id}'{within}."
+            ) from None
+
+    def population(
+        self, model_id: str, population_id: str, variant: str | None = None
+    ) -> PopulationPanel:
+        """Get a population panel of a served model in a variant.
+
+        Args:
+            model_id: the id of the model.
+            population_id: the id of the population panel.
+            variant: the name of the variant, the default variant without.
+
+        Returns:
+            The population panel of the variant
+            (`sbmlsim.project.Project.populations_of`).
+
+        Raises:
+            UnknownModel: for a model which is not served.
+            UnknownVariant: for a variant the project does not have.
+            UnknownPanel: naming the id, for a population panel the variant
+                does not declare.
+        """
+        entry = self.entry(model_id)
+        check_variant(entry, variant)
+        populations = entry.project.populations_of(variant)
+        try:
+            return populations[population_id]
+        except KeyError:
+            within = "" if variant is None else f" in its variant '{variant}'"
+            raise UnknownPanel(
+                f"'{population_id}' is no population panel of the model "
+                f"'{model_id}'{within}."
             ) from None
 
 
@@ -1126,10 +1182,16 @@ def _check_app(entry: ModelEntry) -> None:
             _check_scenarios(model, page, scenarios[page.id], pages[page.id])
             _check_scans(model, page, pages[page.id])
         if app.figure is not None:
+            _check_figure_population(model, app, pages)
             try:
                 app.check_figure_knobs(
                     {
-                        page_id: {knob.id for part in parts for knob in part.knobs}
+                        page_id: {
+                            knob.id
+                            for part in parts
+                            if not isinstance(part, PopulationPanel)
+                            for knob in part.knobs
+                        }
                         for page_id, parts in pages.items()
                     }
                 )
@@ -1178,7 +1240,7 @@ def _check_figure(
     if not keys:
         return
     path = entry.project.variant_path(variant).resolve()
-    model = _load(entry, path, "").model
+    model = _load(entry, (entry.id, path), path, "").model
     for pid, key in keys.items():
         for curve in selected[pid].curves:
             if not model.has_selection(curve.id):
@@ -1230,10 +1292,12 @@ def _check_scenarios(
             declaring = [
                 (panel, knob)
                 for panel in panels
+                if not isinstance(panel, PopulationPanel)
                 for knob in panel.knobs
                 if knob.id == knob_id
             ]
             if not declaring:
+                _refuse_population_knob(f"{where} sets", knob_id, panels)
                 raise ValueError(
                     f"{where} sets the knob '{knob_id}', which no panel of the page "
                     f"declares; the panels are {[panel.id for panel in panels]}."
@@ -1281,10 +1345,12 @@ def _check_scans(model: str, page: AppPage, panels: Sequence[PagePart]) -> None:
         declaring = [
             (panel, knob)
             for panel in panels
+            if not isinstance(panel, PopulationPanel)
             for knob in panel.knobs
             if knob.id == scan.knob
         ]
         if not declaring:
+            _refuse_population_knob(f"{where} scans", scan.knob, panels)
             raise ValueError(
                 f"{where} scans a knob which no part of the page declares; the "
                 f"parts are {[panel.id for panel in panels]}."
@@ -1306,6 +1372,77 @@ def _check_scans(model: str, page: AppPage, panels: Sequence[PagePart]) -> None:
                         f"{where} scans the value {value}, which is {problem} of "
                         f"the knob in the part '{panel.id}'."
                     )
+
+
+def _refuse_population_knob(what: str, knob_id: str, parts: Sequence[PagePart]) -> None:
+    """Refuse a knob of a page which only population panels of the page declare.
+
+    A population panel (`sbmlsim.panel.PopulationPanel`) owns its knobs: they
+    are the state its patients are drawn under, which it shows controls of
+    itself, an optional one with its unknown state among them, and no shell of
+    a page sets them (`_shared_knobs`). A scenario, a scan or a region of the
+    figure of the page which names such a knob would set nothing a reader
+    sees, so it is refused naming the page, the knob and the population
+    panels.
+
+    Args:
+        what: the scenario, the scan or the region of the page with its verb,
+            e.g. `The scenario 'a' of the page 'p' of the app of the model
+            'm' in its variant 'v' sets`.
+        knob_id: the id of the knob, which no other part of the page declares.
+        parts: the parts of the page, in the order it shows them.
+
+    Raises:
+        ValueError: naming the page, the knob and the population panels, for a
+            knob a population panel of the page declares.
+    """
+    owners = [
+        part.id
+        for part in parts
+        if isinstance(part, PopulationPanel)
+        and any(knob.id == knob_id for knob in part.knobs)
+    ]
+    if owners:
+        raise ValueError(
+            f"{what} the knob '{knob_id}', which only the population panels "
+            f"{owners} of the page declare; a population panel owns its knobs, "
+            "which no scenario, scan or region of a page sets."
+        )
+
+
+def _check_figure_population(
+    model: str, app: App, pages: Mapping[str, Sequence[PagePart]]
+) -> None:
+    """Refuse a region of the figure which names a knob of a population panel alone.
+
+    A region opens and prints knobs of every page which shows the figure
+    (`sbmlsim.panel.App.figure_regions`), which the shell of the page sets, so
+    a knob which only a population panel of such a page declares is refused,
+    see `_refuse_population_knob`.
+
+    Args:
+        model: the model and the variant of the parts, which a problem names.
+        app: the app.
+        pages: the parts of every page by its id.
+
+    Raises:
+        ValueError: naming the region, the page, the knob and the population
+            panels.
+    """
+    for page_id, key, knob_id in app.figure_regions():
+        parts = pages.get(page_id, ())
+        if not any(
+            knob.id == knob_id
+            for part in parts
+            if not isinstance(part, PopulationPanel)
+            for knob in part.knobs
+        ):
+            _refuse_population_knob(
+                f"The region '{key}' of the figure of the app of {model} "
+                f"opens on the page '{page_id}'",
+                knob_id,
+                parts,
+            )
 
 
 def _no_value_of(knob: Knob, value: float) -> str:
@@ -1355,7 +1492,8 @@ def _check_derived(entry: ModelEntry) -> None:
 
     Raises:
         ValueError: naming the model, the variant and the ids, for an id of
-            more than one panel, map panel or live figure; naming the model,
+            more than one panel, map panel, live figure or population panel;
+            naming the model,
             the variant, the panel, the target and the formula, for a formula
             which is no math of PEtab; naming them
             and the symbols, for a formula which reads a symbol which is no
@@ -1383,13 +1521,14 @@ def _check_derived(entry: ModelEntry) -> None:
             *entry.project.panels_of(variant),
             *entry.project.maps_of(variant),
             *entry.project.live_figures_of(variant),
+            *entry.project.populations_of(variant),
         ]
         twice = sorted({one for one in ids if ids.count(one) > 1})
         if twice:
             raise ValueError(
                 f"The model '{entry.id}' in its variant '{variant}' declares the ids "
-                f"{twice} for more than one panel, map panel or live figure; a page "
-                f"names each by its id."
+                f"{twice} for more than one panel, map panel, live figure or "
+                f"population panel; a page names each by its id."
             )
         panels = [
             *entry.project.panels_of(variant).values(),
@@ -1425,7 +1564,7 @@ def _check_derived(entry: ModelEntry) -> None:
             if _limited(panel):
                 if model is None:
                     path = entry.project.variant_path(variant).resolve()
-                    model = _load(entry, path, "").model
+                    model = _load(entry, (entry.id, path), path, "").model
                 try:
                     _check_limits(model, panel)
                 except ValueError as err:
@@ -1470,6 +1609,149 @@ def _check_live(entry: ModelEntry) -> None:
             raise ContractError(
                 f"The model '{entry.id}' in its variant '{variant}': {err}"
             ) from err
+
+
+def _check_populations(entry: ModelEntry) -> None:
+    """Check the population panels of a model, when a service starts.
+
+    Every population panel of every variant of the project, which a request
+    may name whether the app of the model names it or not, is compiled and
+    checked against the model of the variant it runs on, so a population
+    which cannot run is a problem of the startup of the service and never of a
+    request (`_check_population`): the variant a request names, and for a
+    request without one, which reads the declaration of the default variant,
+    the variant the panel declares (`PanelRunner.population_variant`). The
+    model of a variant a population panel runs on is loaded once here, which
+    is not the warm model of a runner. A project without variants has no
+    population panels.
+
+    Args:
+        entry: the model of the registry.
+
+    Raises:
+        ValueError: naming the population panel, the model, the variant it
+            runs on and the reason, see `_check_population`.
+        FileNotFoundError: if the SBML of a variant is no file.
+    """
+    if not entry.project.variants:
+        return
+    default = entry.variant_name(None)
+    models: dict[str, tuple[SBMLModel, Set[str] | None]] = {}
+    for variant in entry.project.variants:
+        for panel in entry.project.populations_of(variant).values():
+            runs = {variant}
+            if variant == default:
+                # a request without a variant runs on the one the panel names
+                runs.add(entry.variant_name(panel.simulation.variant) or variant)
+            for run in sorted(runs):
+                if run not in entry.project.variants:
+                    raise ValueError(
+                        f"The population panel '{panel.id}' of the model "
+                        f"'{entry.id}' runs on the variant '{run}', which is none "
+                        f"of the variants {list(entry.project.variants)} of its "
+                        f"project."
+                    )
+                if run not in models:
+                    models[run] = (
+                        entry.project.load_model(run),
+                        entry.project.model_entities(run),
+                    )
+                model, entities = models[run]
+                try:
+                    _check_population(model, panel, entities, run)
+                except ValueError as err:
+                    raise ValueError(
+                        f"The population panel '{panel.id}' of the model "
+                        f"'{entry.id}' in its variant '{run}': {err}"
+                    ) from err
+
+
+def _check_population(
+    model: SBMLModel,
+    panel: PopulationPanel,
+    entities: Set[str] | None,
+    variant: str,
+) -> None:
+    """Check a population panel against the model of a variant.
+
+    The checks, in their order: a knob, the flag `known_<id>` of an optional
+    knob, a draw or a scalar takes no id of the model, since a scalar reads a name of the panel inside of a reduction
+    where the model would have a selection of that name; the population
+    compiles (`sbmlsim.panel.PopulationPanel.compiled`) and every scalar is
+    read against the knobs, the optional knobs, the draws, the earlier scalars
+    and the output times of the simulation (`PopulationPanel.scalar_trees`);
+    every selection a scalar reads is one of the model; every identifier of a
+    formula of a target which is no knob, flag or draw is a constant
+    parameter or a constant compartment of the model which no rule sets; the
+    targets of the knobs, the
+    derived targets, the `preinit` and the changes are entities of the model
+    (`_check_entities`, not for a hierarchical model); the population SBML is
+    written (`sbmlsim.serve.population.population_sbml`: the ids it adds,
+    its targets and their cycles); and the unit of every scalar is delivered
+    (`sbmlsim.serve.population.scalar_units`).
+
+    Args:
+        model: the model of the variant, as sbmlsim loads it.
+        panel: the population panel.
+        entities: the ids a pre-initialization of the model can set, `None`
+            for a hierarchical model, see
+            `sbmlsim.project.Project.model_entities`.
+        variant: the name of the variant, the start of the model key.
+
+    Raises:
+        ValueError: naming the reason, see above.
+    """
+    import libsbml
+
+    from sbmlsim.panel_sbml import rule_variables
+    from sbmlsim.serve.population import population_sbml, scalar_units
+    from sbmlsim.simulator.formula import tree_selections
+
+    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(model.sbml)
+    sbml_model: libsbml.Model = doc.getModel()
+    named = [
+        *(("knob", knob.id) for knob in panel.knobs),
+        *(
+            ("flag", KNOWN_SYMBOL.format(knob.id))
+            for knob in panel.knobs
+            if knob.optional
+        ),
+        *(("draw", name) for name in panel.population.names),
+        *(("scalar", scalar.id) for scalar in panel.scalars),
+    ]
+    for kind, name in named:
+        if sbml_model.getElementBySId(name) is not None:
+            raise ValueError(
+                f"the {kind} '{name}' takes an id of the model; a scalar reads "
+                f"the {kind} by its name inside of a reduction, where it would "
+                f"hide the selection '{name}' of the model, so it takes another "
+                f"name."
+            )
+    compiled = panel.compiled()
+    for scalar, tree in panel.scalar_trees():
+        for selection in sorted(tree_selections(tree)):
+            if not model.has_selection(selection):
+                raise ValueError(
+                    f"the scalar '{scalar.id}' reads '{selection}', which is no "
+                    f"selection of the model."
+                )
+    ruled = rule_variables(sbml_model)
+    for symbol in sorted(compiled.model_symbols):
+        element = sbml_model.getElementBySId(symbol)
+        constant = isinstance(
+            element, (libsbml.Parameter, libsbml.Compartment)
+        ) and bool(element.getConstant())
+        if not constant or symbol in ruled:
+            raise ValueError(
+                f"a target of the population reads '{symbol}', which is no "
+                f"constant parameter and no constant compartment of the model "
+                f"which no rule sets."
+            )
+    if entities is not None:
+        _check_entities(panel.run_panel(), entities, "", subject="it")
+    _check_change_formulas(panel.run_panel(), entities, "")
+    population_sbml(model.sbml, panel, variant)
+    scalar_units(model, panel)
 
 
 def _dosing_knobs(panel: Panel) -> set[str]:
@@ -1680,7 +1962,9 @@ def _check_ruled(panel: Panel, ruled: Mapping[str, str], where: str) -> None:
             )
 
 
-def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:
+def _check_entities(
+    panel: Panel, entities: Set[str], where: str, *, subject: str | None = None
+) -> None:
     """Check that a panel sets entities of its model and no other ids.
 
     The targets of the knobs, the derived targets and the keys of `preinit`
@@ -1697,11 +1981,14 @@ def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:
         where: the model and the variant of the panel, which a problem names
             after the panel, e.g. ` of the model 'hctz' in its variant
             'default'`.
+        subject: what a problem starts with, the panel and `where` without,
+            e.g. `it` for a caller which names the panel itself.
 
     Raises:
         ValueError: naming the panel, the model, the variant, what sets the id
             and the id, for an id which is no entity of the model.
     """
+    who = f"The panel '{panel.id}'{where}" if subject is None else subject
     targets = [
         *(
             (f"the target of the knob '{knob.id}'", knob.target)
@@ -1722,7 +2009,7 @@ def _check_entities(panel: Panel, entities: Set[str], where: str) -> None:
     for what, target in targets:
         if target not in entities:
             raise ValueError(
-                f"The panel '{panel.id}'{where} sets '{target}', {what}, which is "
+                f"{who} sets '{target}', {what}, which is "
                 f"no entity of the model: a target is a parameter, a species, a "
                 f"compartment or a species reference of the model, or '[S]', the "
                 f"concentration of a species 'S'."
@@ -1749,6 +2036,10 @@ def _shared_knobs(
     one panel declares it or more, since the shell sets it, see
     `ModelEntry.shared`.
 
+    The knobs of a population panel are its own (`sbmlsim.panel.PopulationPanel`):
+    it shows their controls itself, so it shares none with the other panels
+    of its page, and the same id is two knobs, see `_refuse_population_knob`.
+
     The shared knobs are listed in the order the first panel which declares one
     lists them: the panels are walked in the order of the page and the knobs of
     each in the order of its declaration.
@@ -1772,6 +2063,10 @@ def _shared_knobs(
     first: dict[str, tuple[PagePart, Knob]] = {}
     declaring: dict[str, list[PagePart]] = {}
     for panel in panels:
+        if isinstance(panel, PopulationPanel):
+            # the knobs of a population panel are its own, see
+            # `_refuse_population_knob`
+            continue
         for knob in panel.knobs:
             seen = first.setdefault(knob.id, (panel, knob))
             declaring.setdefault(knob.id, []).append(panel)
@@ -1946,18 +2241,20 @@ type _WarmKey = tuple[str, Path]
 
 
 @dataclass(frozen=True)
-class _Warm:
+class _Warm[K]:
     """A loaded model with its simulator and the lock of its runs.
 
     Attributes:
-        key: the model id and the SBML file of the model, see `_WarmKey`.
-        sha256: the sha256 of the SBML file the model was loaded from.
+        key: the key the model is kept under: the model id and the SBML file
+            of the model of a variant (`_WarmKey`), and the sha256 of the
+            text and the settings of the simulator of a population SBML.
+        sha256: the sha256 of the SBML the model was loaded from.
         model: the model, in the engine core.
         simulator: the serial simulator of the settings of the project.
         lock: the lock a run of the model holds, see the module.
     """
 
-    key: _WarmKey
+    key: K
     sha256: str
     model: SBMLModel
     simulator: Simulator
@@ -2062,9 +2359,19 @@ class PanelRunner:
         #: the sha256 of every SBML file by its resolved path, see `sha256`
         self._hashes: dict[Path, str] = {}
         #: the warm model of every model id and SBML file, see `_warm_model`
-        self._warm: dict[_WarmKey, _Warm] = {}
+        self._warm: dict[_WarmKey, _Warm[_WarmKey]] = {}
         #: the lock of the load of one such key, see `_warm_model`
         self._loads: dict[_WarmKey, threading.Lock] = {}
+        #: the population SBML of every population panel and the units of its
+        #: scalars, by the key of `_population_warm`
+        self._population_models: dict[
+            str, tuple[PopulationModel, dict[str, tuple[DeliveredUnit, float]]]
+        ] = {}
+        #: the warm model of every population SBML by the sha256 of its text
+        #: and the settings of its simulator, see `_population_warm`
+        self._population_warms: dict[str, _Warm[str]] = {}
+        #: the lock of the load of one such key, see `_population_warm`
+        self._population_loads: dict[str, threading.Lock] = {}
         #: the runs the panels of a simulation share by `_run_key`, `None` for
         #: a runner which shares none
         self._runs: BoundedCache[_Run] | None = (
@@ -2378,7 +2685,326 @@ class PanelRunner:
         with self.admitted(entry.id):
             return self._warm_model(entry, variant).model
 
-    def _warm_model(self, entry: ModelEntry, variant: str | None) -> _Warm:
+    def population(
+        self,
+        entry: ModelEntry,
+        panel: PopulationPanel,
+        values: Mapping[str, float | None],
+        scan: float,
+        variant: str | None = None,
+    ) -> PopulationResult:
+        """Run the patients of a population panel at one value of its scan.
+
+        The state of the knobs is `sbmlsim.serve.population.population_state`:
+        the knob of the scan at `scan`, a knob of `values` at its value, an
+        optional knob left out or `None` unknown (its flag 0, its value its
+        default) and every other knob at its default. It is the
+        pre-initialization of one `Simulation` of the explicit output times of
+        the panel and the changes of the state (`point_changes`): the target of
+        a knob at `value * factor + offset` (`knob_conversion`), the parameter
+        of a knob a formula reads at its number, the flag of every optional
+        knob and the `preinit` of the simulation, on the population SBML of
+        the panel (`population_model`), whose initial assignments give the
+        draws and the targets of every patient. The patients are one
+        `Dimension` of the scores of the seed of the population
+        (`sbmlsim.serve.population.population_scores`); the scalars are
+        computed from the selections they read at the output rows and the
+        draws at the first row (`sbmlsim.serve.population.population_scalars`)
+        and delivered in their units (`sbmlsim.serve.population.scalar_units`).
+
+        Args:
+            entry: the entry of the model, the one the caller holds.
+            panel: the population panel, e.g. `ModelRegistry.population`.
+            values: the value of a knob by its id, in the unit of the knob,
+                `None` for an optional knob which is unknown.
+            scan: the value of the knob of the scan, one of the values of the
+                scan.
+            variant: the variant of the model to simulate, the one the panel
+                declares without.
+
+        Returns:
+            The result; a patient which did not integrate is `NaN` in every
+            scalar and draw and its index is in `failed`, never an exception.
+            A scalar of a patient which integrated may be `NaN` as well
+            (`null` on the wire) where its reduction is undefined, e.g. no
+            positive value in the window of a loglinear fit; such a patient is
+            not in `failed`.
+
+        Raises:
+            UnknownKnob: naming the ids, for an id of no knob of the panel,
+                before a model is loaded.
+            KnobValueError: for a value the state refuses, see
+                `sbmlsim.serve.population.population_state`, before a model is
+                loaded.
+            UnknownVariant: for a variant the project does not have, also
+                before a model is loaded.
+            ModelBusy: for a model which has as many requests in the runner
+                as it may, see the module; before a model is loaded.
+            ValueError: the errors of `population_model`, which the registry
+                of a service refuses when it starts (`_check_populations`).
+        """
+        from sbmlsim.serve import population as populations
+
+        state = populations.population_state(panel, values, scan)
+        check_variant(entry, variant)
+        with self.admitted(entry.id):
+            start = perf_counter()
+            name = self.population_variant(entry, panel, variant)
+            population, units, warm = self._population_warm(entry, panel, name)
+            run_panel = panel.run_panel()
+            preinit: dict[str, Any] = dict(panel.simulation.preinit)
+            for knob in panel.knobs:
+                if knob.target is not None:
+                    factor, offset = knob_conversion(warm.model, knob)
+                    preinit[knob.target] = state.numbers[knob.id] * factor + offset
+            for knob_id, parameter in population.knobs.items():
+                preinit[parameter] = state.numbers[knob_id]
+            for knob_id in panel.compiled().optional:
+                preinit[population.known[KNOWN_SYMBOL.format(knob_id)]] = state.known[
+                    knob_id
+                ]
+            simulation = Simulation(
+                start=panel.simulation.start,
+                end=panel.simulation.end,
+                preinit_changes=dict(sorted(preinit.items())),
+                changes=_panel_changes(point_changes(run_panel, state.numbers)),
+                times=[float(time) for time in panel.simulation.times],
+                time_shift=panel.simulation.time_shift,
+            )
+            scores = populations.population_scores(panel)
+            patients = Dimension(
+                _POPULATION_DIMENSION,
+                values={
+                    parameter: scores[:, k]
+                    for k, parameter in enumerate(population.scores)
+                },
+            )
+            with warm.lock:
+                result = warm.simulator.run(
+                    warm.model,
+                    Scan(simulation, [patients]),
+                    keep=[curve.id for curve in run_panel.curves],
+                    on_error="flag",
+                    progress=False,
+                )
+            n = scores.shape[0]
+            index = _row_index(run_panel, result)
+            rows = {
+                curve.id: _curve_values(warm.model, curve, result, index).reshape(n, -1)
+                for curve in run_panel.curves
+            }
+            status = result.ds.get(STATUS)
+            failed: tuple[int, ...] = (
+                ()
+                if status is None
+                else tuple(
+                    int(k) for k in np.flatnonzero(np.asarray(status.values).ravel())
+                )
+            )
+            draws = {
+                draw: np.array(rows[parameter][:, 0], dtype=float)
+                for draw, parameter in population.draws.items()
+            }
+            derived = populations.population_scalars(
+                panel, state, {s: rows[s] for s in panel.selections()}, draws
+            )
+            scalars: dict[str, np.ndarray] = {}
+            for scalar_id, numbers in derived.items():
+                factor = units[scalar_id][1]
+                scalars[scalar_id] = numbers * factor if factor != 1.0 else numbers
+            for values_of in (*scalars.values(), *draws.values()):
+                values_of[list(failed)] = np.nan
+            return populations.PopulationResult(
+                scan=float(scan),
+                scalars=scalars,
+                draws=draws,
+                failed=failed,
+                patients=n,
+                units={scalar_id: unit for scalar_id, (unit, _) in units.items()},
+                model_sha256=population.sha256,
+                variant=name,
+                seconds=perf_counter() - start,
+                interrupted=interrupted(result),
+            )
+
+    def population_model(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None = None
+    ) -> tuple[PopulationModel, SBMLModel]:
+        """Get the population SBML of a population panel and its warm model.
+
+        The population SBML is the one of `sbmlsim.serve.population.population_sbml`
+        of the SBML of the variant as sbmlsim loads it, built once per panel
+        and variant, and its model is loaded with `load_model` in the engine
+        core with the integrator settings of the project and kept under the
+        sha256 of its text (and the settings of its simulator), so two
+        population panels of one SBML share it, as `_warm_model` keeps the
+        model of a variant; every run of it holds its lock.
+
+        Args:
+            entry: the entry of the model, the one the caller holds.
+            panel: the population panel.
+            variant: the variant of the model, the one the panel declares
+                without.
+
+        Returns:
+            The population SBML and its warm model, which a caller reads and
+            never simulates.
+
+        Raises:
+            ValueError: the errors of `population_sbml` and of
+                `sbmlsim.serve.population.scalar_units`; if the project of the
+                entry has no model variants.
+            KeyError: for a variant the project does not have.
+            ModelBusy: for a model which has as many requests in the runner
+                as it may, see the module, since a cold model is loaded here.
+        """
+        with self.admitted(entry.id):
+            name = self.population_variant(entry, panel, variant)
+            population, _, warm = self._population_warm(entry, panel, name)
+            return population, warm.model
+
+    def population_variant(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None = None
+    ) -> str:
+        """Get the variant a run of a population panel simulates, the one place it is resolved.
+
+        A route resolves it once per request and passes the name on, so the
+        variant of the hash of the request (`sbmlsim.serve.app`), of the
+        population SBML and of the run are one; a resolved name resolves to
+        itself.
+
+        Args:
+            entry: the entry of the model.
+            panel: the population panel.
+            variant: the variant a request names; without, the one the panel
+                declares, else the default variant of the project.
+
+        Returns:
+            The name of the variant.
+
+        Raises:
+            ValueError: if the project of the entry has no model variants.
+        """
+        name = entry.variant_name(
+            panel.simulation.variant if variant is None else variant
+        )
+        if name is None:
+            raise ValueError(
+                f"The project of the model '{entry.id}' has no model variants."
+            )
+        return name
+
+    def population_sha256(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None = None
+    ) -> str:
+        """Get the sha256 of the population SBML of a population panel.
+
+        The hash of a request of a population reads it before its answer is
+        looked up in the cache of the application (`sbmlsim.serve.app`), so a
+        population SBML which was built is answered from what the runner keeps,
+        without a model and without a slot of the runner, and a request which
+        is answered from the cache costs what the one of a panel costs. One
+        which was not built yet is built as `population_model` builds it,
+        inside the admission of its model.
+
+        Args:
+            entry: the entry of the model, the one the caller holds.
+            panel: the population panel.
+            variant: the variant of the model, the one the panel declares
+                without.
+
+        Returns:
+            The sha256 of the text of the population SBML, the
+            `model_sha256` of the answer of its run.
+
+        Raises:
+            ModelBusy: for a model which has as many requests in the runner
+                as it may, when the population SBML is built here.
+            ValueError: see `population_model`.
+            KeyError: for a variant the project does not have.
+        """
+        name = self.population_variant(entry, panel, variant)
+        built = self._population_models.get(self._population_key(entry, panel, name))
+        if built is not None:
+            return built[0].sha256
+        return self.population_model(entry, panel, variant)[0].sha256
+
+    def _population_key(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None
+    ) -> str:
+        """Get the key the population SBML of a panel is kept under.
+
+        It is the model, the resolved path and the sha256 of the SBML file of
+        the variant, the name of the variant and the payload of the panel,
+        none of which loads a model.
+
+        Args:
+            entry: the entry of the model.
+            panel: the population panel.
+            variant: the variant of the model, its default variant without.
+
+        Returns:
+            The sha256 of the canonical JSON of the key.
+        """
+        path = entry.project.variant_path(variant).resolve()
+        return canonical_json_sha256(
+            {
+                "model": entry.id,
+                "path": str(path),
+                "model_sha256": self.sha256(path),
+                "variant": entry.variant_name(variant),
+                "panel": population_payload(panel),
+            }
+        )
+
+    def _population_warm(
+        self, entry: ModelEntry, panel: PopulationPanel, variant: str | None
+    ) -> tuple[PopulationModel, dict[str, tuple[DeliveredUnit, float]], _Warm[str]]:
+        """Get the population SBML of a panel, the units of its scalars and its warm model.
+
+        See `population_model`. The population SBML and the units are kept by
+        the warm model of the variant, the sha256 of its SBML file and the
+        payload of the panel; the warm model of the population SBML is loaded
+        under the lock of its key alone and only a model which is ready is
+        published, as in `_warm_model`.
+
+        Args:
+            entry: the entry of the model.
+            panel: the population panel.
+            variant: the variant of the model, its default variant without.
+
+        Returns:
+            The population SBML, the delivered unit and the factor of every
+            scalar and the warm model.
+        """
+        from sbmlsim.serve.population import population_sbml, scalar_units
+
+        base = self._warm_model(entry, variant)
+        name = entry.variant_name(variant)
+        key = self._population_key(entry, panel, variant)
+        built = self._population_models.get(key)
+        if built is None:
+            population = population_sbml(base.model.sbml, panel, str(name))
+            built = self._population_models.setdefault(
+                key, (population, scalar_units(base.model, panel))
+            )
+        population, units = built
+        warm_key = canonical_json_sha256(
+            {
+                "sha256": population.sha256,
+                "simulator": entry.project.simulator.model_dump(mode="json"),
+            }
+        )
+        warm = _kept(
+            self._population_warms,
+            self._population_loads,
+            warm_key,
+            lambda: _load(entry, warm_key, population.sbml, population.sha256),
+            f"The population SBML '{population.key}' of the model '{entry.id}'",
+        )
+        return population, units, warm
+
+    def _warm_model(self, entry: ModelEntry, variant: str | None) -> _Warm[_WarmKey]:
         """Get the warm model of a variant of an entry, loaded on its first use.
 
         A model which is warm is answered without any lock, and a model which
@@ -2403,44 +3029,76 @@ class PanelRunner:
         """
         path = entry.project.variant_path(variant).resolve()
         key: _WarmKey = (entry.id, path)
-        warm = self._warm.get(key)
-        if warm is not None:
-            return warm
-        with self._loads.setdefault(key, threading.Lock()):
-            warm = self._warm.get(key)
-            if warm is None:
-                warm = _load(entry, path, self.sha256(path))
-                self._warm[key] = warm
-                logger.info(
-                    "The model '%s' is loaded from '%s' and stays warm.",
-                    entry.id,
-                    path,
-                )
-            return warm
+        return _kept(
+            self._warm,
+            self._loads,
+            key,
+            lambda: _load(entry, key, path, self.sha256(path)),
+            f"The model '{entry.id}' of '{path}'",
+        )
 
 
-def _load(entry: ModelEntry, path: Path, sha256: str) -> _Warm:
-    """Load the model of an entry from an SBML file with its simulator.
+def _kept[K](
+    warms: dict[K, _Warm[K]],
+    loads: dict[K, threading.Lock],
+    key: K,
+    load: Callable[[], _Warm[K]],
+    what: str,
+) -> _Warm[K]:
+    """Get a warm model of a runner, loaded on its first use, see `PanelRunner._warm_model`.
+
+    A model which is warm is answered without any lock, and a model which is
+    not is loaded under the lock of its key alone, read again under that
+    lock, so two threads which ask for one cold model at once load it once;
+    only a model which is ready is published, with the atomic operations of
+    a `dict`.
+
+    Args:
+        warms: the warm models of the runner by their key.
+        loads: the lock of the load of every key.
+        key: the key of the model.
+        load: the load of the model.
+        what: the model in the message of its load.
+
+    Returns:
+        The warm model.
+    """
+    warm = warms.get(key)
+    if warm is not None:
+        return warm
+    with loads.setdefault(key, threading.Lock()):
+        warm = warms.get(key)
+        if warm is None:
+            warm = load()
+            warms[key] = warm
+            logger.info("%s is loaded and stays warm.", what)
+        return warm
+
+
+def _load[K](entry: ModelEntry, key: K, source: Path | str, sha256: str) -> _Warm[K]:
+    """Load the model of an entry from an SBML file or text with its simulator.
 
     The model is loaded in the engine core and the simulator is the serial one
     of the settings of the project, so a project which pins the tolerances of
-    its integrator is honoured. The
-    SBML was hashed before it is loaded (`PanelRunner.sha256`), so a file which
-    is rewritten during the load gives a hash of another model and never the
-    hash of this one to a model of another file.
+    its integrator is honoured. The SBML was hashed before it is loaded
+    (`PanelRunner.sha256`), so a file which is rewritten during the load gives
+    a hash of another model and never the hash of this one to a model of
+    another file.
 
     Args:
         entry: the entry of the model.
-        path: the SBML file of the variant, see `PanelRunner._warm_model`.
-        sha256: the sha256 of the file, see `PanelRunner.sha256`.
+        key: the key the model is kept under, see `_Warm`.
+        source: the SBML file of the variant, see `PanelRunner._warm_model`,
+            or the text of a population SBML.
+        sha256: the sha256 of the SBML, see `PanelRunner.sha256`.
 
     Returns:
         The warm model.
     """
     settings = entry.project.simulator
     simulator = settings.simulator(n_workers=1)
-    model = simulator.load(load_model(path))
-    return _Warm(key=(entry.id, path), sha256=sha256, model=model, simulator=simulator)
+    model = simulator.load(load_model(source))
+    return _Warm(key=key, sha256=sha256, model=model, simulator=simulator)
 
 
 def _run_bytes(run: _Run) -> int:
@@ -2457,7 +3115,7 @@ def _run_bytes(run: _Run) -> int:
 
 
 def _run(
-    warm: _Warm, panel: Panel, scan: Scan, selections: Sequence[str]
+    warm: _Warm[_WarmKey], panel: Panel, scan: Scan, selections: Sequence[str]
 ) -> ScanResult:
     """Run the scan of a panel on a warm model, which the caller holds the lock of.
 
@@ -2514,7 +3172,9 @@ def _selections(model: SBMLModel, panel: Panel, panels: Iterable[Panel]) -> list
     return selections
 
 
-def _run_key(warm: _Warm, entry: ModelEntry, panel: Panel, resolved: _Resolved) -> str:
+def _run_key(
+    warm: _Warm[_WarmKey], entry: ModelEntry, panel: Panel, resolved: _Resolved
+) -> str:
     """Get the key of a run, of what decides its numbers and not of the panel.
 
     It is the warm model, which a stored run is read on under its lock, the
@@ -3887,19 +4547,24 @@ def _unit_factor(
     return factor
 
 
-def delivered_unit(model: SBMLModel, text: str, what: str) -> DeliveredUnit:
+def delivered_unit(
+    model: SBMLModel, text: str, what: str, *, declared: bool = False
+) -> DeliveredUnit:
     """Resolve a unit in the registry of a model, see `DeliveredUnit`.
 
     Args:
         model: the model, whose unit ids the unit may name.
         text: the unit, empty for values which carry none.
         what: the declaration of the unit, which a problem names.
+        declared: whether a panel declares the unit, which a result then names
+            by its declaration (`declared_unit`), else by the short form of
+            pint (`shown_unit`).
 
     Raises:
         ValueError: naming the unit, for a text which is no unit of pint and
             no unit of the model.
     """
-    return _resolved(model, text, what)
+    return _resolved(model, text, what, declared=declared)
 
 
 def unit_factor(
@@ -3967,14 +4632,40 @@ def _run_times(panel: Panel) -> tuple[list[float] | None, np.ndarray | None]:
     return sorted({*(float(time) for time in grid), *changes}), None
 
 
-def output_rows(panel: Panel) -> np.ndarray | None:
-    """Get the times of the rows a run of a panel outputs, in the time unit of the model.
+def simulation_rows(panel: Panel) -> np.ndarray | None:
+    """Get the times of the rows a run of a panel outputs, in the time of its simulation.
 
     They are the output times of its simulation (`_run_times`), a time of a
     change after the start of an exact output twice, the rows of the state
-    before and after the change, which is what a reader of a recipe of a
-    bundle outputs (`sbmlsim.serve.export`), in the time of the result: with
-    the `time_shift` of the simulation added (`_shifted`).
+    before and after the change, without the `time_shift` of the simulation:
+    the times its formulas read, e.g. the output times the scalars of a
+    population are read against (`sbmlsim.serve.population.scalar_times`),
+    and the one place the rows are worked out (`output_rows` shifts them).
+
+    Args:
+        panel: the panel.
+
+    Returns:
+        The times of the rows in the time unit of the model, `None` for the
+        steps of the integrator, whose times the integration decides.
+    """
+    times, grid = _run_times(panel)
+    if times is None:
+        return None
+    if grid is not None:
+        return np.asarray(times, dtype=float)
+    simulation = panel.simulation
+    changes = {c.time for c in simulation.changes if c.time > simulation.start}
+    rows = [row for time in times for row in ([time] * (2 if time in changes else 1))]
+    return np.asarray(rows, dtype=float)
+
+
+def output_rows(panel: Panel) -> np.ndarray | None:
+    """Get the times of the rows a run of a panel outputs, in the time unit of the model.
+
+    They are the rows of `simulation_rows`, which is what a reader of a recipe
+    of a bundle outputs (`sbmlsim.serve.export`), in the time of the result:
+    with the `time_shift` of the simulation added (`_shifted`).
 
     Args:
         panel: the panel.
@@ -3983,15 +4674,8 @@ def output_rows(panel: Panel) -> np.ndarray | None:
         The times of the rows, `None` for the steps of the integrator, whose
         times the integration decides.
     """
-    times, grid = _run_times(panel)
-    if times is None:
-        return None
-    if grid is not None:
-        return grid
-    simulation = panel.simulation
-    changes = {c.time for c in simulation.changes if c.time > simulation.start}
-    rows = [row for time in times for row in ([time] * (2 if time in changes else 1))]
-    return _shifted(panel, np.asarray(rows, dtype=float))
+    rows = simulation_rows(panel)
+    return None if rows is None else _shifted(panel, rows)
 
 
 def _shifted(panel: Panel, times: np.ndarray) -> np.ndarray:

@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/4`.
+"""The static bundle of the panels of a model, `panelbundle/5`.
 
 The bundle carries the bodies the routes of the service answer and the recipe
 of the simulation of every panel (`sbmlsim.serve.export`). The tests export
@@ -13,10 +13,14 @@ with the answer of `POST .../simulate`, see `_recipe_curves`. The demo
 `examples.panels.equilibrium` is run as a page runs it, one request of the
 engine core per point (`tests.serve.recipes.engine_run`): its steady state,
 its shifted steps of the integrator in minutes and in hours and its curve of
-points answer the service by their bits.
+points answer the service by their bits. The population panel of the toy of
+`examples.panels.population` is run from the recipe of its bundle alone
+(`tests.serve.recipes.run_population_recipe`), whose draws and scalars answer
+the service by their bits.
 """
 
 import atexit
+import hashlib
 import itertools
 import json
 import re
@@ -36,23 +40,41 @@ from examples.panels.hctz import CRCL, HCTZ_PATIENT_PLASMA, PROJECT
 from sbmlsim.model import AbstractModel
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
-from sbmlsim.panel import Knob, Panel, PanelSimulation, dose_times, panel_from_payload
+from sbmlsim.panel import (
+    Knob,
+    Panel,
+    PanelPopulation,
+    PanelSimulation,
+    PopulationPanel,
+    dose_times,
+    panel_from_payload,
+    population_payload,
+)
 from sbmlsim.plot import Figure
+from sbmlsim.population import LogNormal
+from sbmlsim.project import SimulatorSettings
 from sbmlsim.serve import cli
+from sbmlsim.serve.augment import KNOB_PREFIX
 from sbmlsim.serve.export import (
     BUNDLE_FILE,
     CONTRACT,
-    KNOB_PREFIX,
     MODELS_DIR,
     SBML_FILE,
     SELECTOR,
     build_bundle,
     export_bundles,
 )
+from sbmlsim.serve.population import population_scores
 from sbmlsim.serve.runner import ModelEntry, ModelRegistry, PanelRunner, grid_values
 from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.simulator import Simulator
-from tests.serve.recipes import binding_values, bundle_model, engine_run, point_values
+from tests.serve.recipes import (
+    binding_values,
+    bundle_model,
+    engine_run,
+    point_values,
+    run_population_recipe,
+)
 
 #: the reference of the HCTZ demo
 HCTZ = "examples.panels.hctz:PROJECT"
@@ -133,7 +155,7 @@ def test_the_files_of_a_bundle_have_lf_line_ends(exported: Path) -> None:
 
 
 def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> None:
-    assert bundle["contract"] == CONTRACT == "panelbundle/4"
+    assert bundle["contract"] == CONTRACT == "panelbundle/5"
     assert bundle["model"] == "hctz"
     assert bundle["title"] == (PROJECT.title or PROJECT.name)
     assert bundle["sbmlsim"] == sbmlsim.__version__
@@ -144,6 +166,7 @@ def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> 
     for answer in bundle["answers"].values():
         assert answer["app"]["contract"] == "app/1"
         assert list(answer["panels"]) == list(PROJECT.panels_of())
+        assert answer["populations"] == {}
     # every model key of the variant runs on the one SBML of the variant
     assert len(bundle["models"]) > 1
     for model in bundle["models"].values():
@@ -570,13 +593,13 @@ def test_the_command_line_refuses_a_model_which_is_no_project(
     assert not any(tmp_path.iterdir())
 
 
-def _client(reference: str) -> Any:
+def _client(reference: str, model_id: str = "hctz") -> Any:
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
     from sbmlsim.serve.app import create_app
 
-    return TestClient(create_app(_model_registry(reference)))
+    return TestClient(create_app(ModelRegistry.of({model_id: reference})))
 
 
 @pytest.mark.parametrize("reference", [HCTZ, VARIANTS])
@@ -1090,3 +1113,260 @@ def _bits(values: Any) -> list[str]:
         "None" if value is None else np.float64(value).tobytes().hex()
         for value in values
     ]
+
+
+def test_every_exported_sbml_reads_without_errors(
+    exported: Path, exported_variants: Path, population_exported: Path
+) -> None:
+    """The SBML of a bundle declares the encoding of its text, which SBML requires.
+
+    The SBML of a variant with derived targets and the population SBML are
+    written with the DOM of the standard library (`sbmlsim.serve.augment`).
+    """
+    for directory in (exported, exported_variants, population_exported):
+        files = sorted((directory / MODELS_DIR).glob(f"*/{SBML_FILE}"))
+        assert files
+        for path in files:
+            text = path.read_text(encoding="utf-8")
+            assert text.startswith('<?xml version="1.0" encoding="UTF-8"?>')
+            doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(text)
+            errors = [
+                doc.getError(k).getMessage()
+                for k in range(doc.getNumErrors())
+                if doc.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_ERROR
+            ]
+            assert errors == [], path
+
+
+#: the reference of the population toy
+POPULATION = "examples.panels.population:PROJECT"
+#: the route of the population toy
+POPULATION_ROUTE = "/api/models/population/populations/risk/simulate"
+
+
+@pytest.fixture(scope="module")
+def population_exported(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The bundle of the population toy, written as the command line writes it."""
+    out = tmp_path_factory.mktemp("population")
+    export_bundles(ModelRegistry.of({"population": POPULATION}), out)
+    return out / "population"
+
+
+@pytest.fixture(scope="module")
+def population_bundle(population_exported: Path) -> dict[str, Any]:
+    return json.loads((population_exported / BUNDLE_FILE).read_text(encoding="utf-8"))
+
+
+def test_the_bundle_carries_the_recipe_of_a_population(
+    population_bundle: dict[str, Any], population_exported: Path
+) -> None:
+    from examples.panels.population import RISK
+
+    assert population_bundle["contract"] == "panelbundle/5"
+    assert list(population_bundle["answers"]) == ["", "population"]
+    for answer in population_bundle["answers"].values():
+        assert answer["panels"] == {}
+        assert list(answer["populations"]) == ["risk"]
+        bundled = answer["populations"]["risk"]
+        assert bundled["declaration"] == population_payload(RISK)
+    run = population_bundle["answers"][""]["populations"]["risk"]["run"]
+    key = run["model"]
+    assert re.fullmatch(r"population-[0-9a-f]{12}", key)
+    # the population SBML has its own directory, named by its model key
+    model = population_bundle["models"][key]
+    assert model["sbml"] == f"{MODELS_DIR}/{key}/{SBML_FILE}"
+    assert model["compiled"] == f"{MODELS_DIR}/{key}"
+    assert model["variant"] == "population"
+    sbml = (population_exported / model["sbml"]).read_bytes()
+    assert run["model_sha256"] == hashlib.sha256(sbml).hexdigest()
+    assert key.endswith(run["model_sha256"][:12])
+    assert list(population_bundle["models"]) == [key]
+    assert [path.name for path in (population_exported / MODELS_DIR).iterdir()] == [key]
+    # the curves are the selections of the scalars and the draws, in the
+    # units of the model
+    draws = {name: f"panel_draw__{name}" for name in RISK.population.names}
+    assert list(run["curves"]) == [*RISK.selections(), *draws.values()]
+    assert {curve["factor"] for curve in run["curves"].values()} == {1.0}
+    assert model["selections"] == sorted(run["curves"])
+    assert run["draws"] == draws
+    assert run["known"] == {"liver_volume": "panel_known__liver_volume"}
+    assert run["scan"] == {"knob": "resection", "values": [0.1, 0.5, 0.9]}
+    knobs = run["knobs"]
+    assert {k: v["parameter"] for k, v in knobs.items()} == {
+        "bw": f"{KNOB_PREFIX}bw",
+        "age": f"{KNOB_PREFIX}age",
+        "liver_volume": f"{KNOB_PREFIX}liver_volume",
+        "resection": None,
+    }
+    assert knobs["resection"]["target"] == "resection_rate"
+    assert knobs["age"]["target"] is None
+    assert run["output"] == "times"
+    assert run["times"] == list(RISK.simulation.times)
+    # the trees, factors and units of the scalars in their order
+    trees = json.loads(json.dumps([tree for _, tree in RISK.scalar_trees()]))
+    assert [one["id"] for one in run["scalars"]] == ["R15", "pdr", "p", "cmax"]
+    assert [one["tree"] for one in run["scalars"]] == trees
+    cmax = run["scalars"][3]
+    assert cmax["unit"] == "ng/ml"
+    # mg/l into ng/ml
+    assert cmax["factor"] == pytest.approx(1000.0, rel=1e-15)
+    assert [one["factor"] for one in run["scalars"][:3]] == [1.0, 1.0, 1.0]
+
+
+def test_the_scores_of_the_bundle_are_the_service_scores(
+    population_bundle: dict[str, Any],
+) -> None:
+    from examples.panels.population import RISK
+
+    run = population_bundle["answers"][""]["populations"]["risk"]["run"]
+    scores = population_scores(RISK)
+    assert scores.shape == (16, 5)
+    assert run["scores"]["parameters"] == [f"panel_score__{k}" for k in range(5)]
+    assert _bits(itertools.chain(*run["scores"]["values"])) == _bits(scores.ravel())
+
+
+#: the requests of a population the recipe reproduces: the three values of
+#: the scan at the defaults, the liver volume known and the heaviest patient
+POPULATION_REQUESTS = [
+    ({}, 0.1),
+    ({}, 0.5),
+    ({}, 0.9),
+    ({"liver_volume": 2000.0}, 0.5),
+    ({"liver_volume": None, "bw": 140.0}, 0.5),
+]
+
+
+@pytest.mark.parametrize(("values", "scan"), POPULATION_REQUESTS)
+def test_the_recipe_reproduces_the_population_of_the_service(
+    values: dict[str, float | None],
+    scan: float,
+    population_bundle: dict[str, Any],
+    population_exported: Path,
+) -> None:
+    """Every draw and scalar of the recipe is the one of the service, by its bits.
+
+    The draws, the targets and the integration run on the same population
+    SBML and the scalars are evaluated by the reference evaluator of both, so
+    they are bitwise equal here; the evaluator of a page reaches the
+    functions of a scalar within their units in the last place.
+    """
+    with _client(POPULATION, "population") as client:
+        response = client.post(POPULATION_ROUTE, json={"values": values, "scan": scan})
+    assert response.status_code == 200
+    expected = response.json()
+    run = population_bundle["answers"][""]["populations"]["risk"]["run"]
+    assert run["model_sha256"] == expected["provenance"]["model_sha256"]
+    assert run["variant"] == expected["provenance"]["variant"]
+    recipe = run_population_recipe(
+        population_bundle, population_exported, "risk", values, scan
+    )
+    assert recipe["failed"] == expected["status"]["failed"]
+    assert recipe["units"] == expected["units"]
+    assert list(recipe["draws"]) == list(expected["draws"])
+    for name, drawn in recipe["draws"].items():
+        assert _bits(drawn) == _bits(expected["draws"][name]), name
+    assert list(recipe["scalars"]) == list(expected["scalars"])
+    for scalar_id, numbers in recipe["scalars"].items():
+        assert _bits(numbers) == _bits(expected["scalars"][scalar_id]), scalar_id
+    # the patients differ, so the comparison is no comparison of constants
+    assert len(set(recipe["scalars"]["R15"])) == 16
+
+
+#: the reference of the population toy with a population of changes
+REDOSE = "tests.serve.population_toy:PROJECT"
+#: the route of the population of changes
+REDOSE_ROUTE = "/api/models/population/populations/redose/simulate"
+
+
+@pytest.fixture(scope="module")
+def redose_exported(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The bundle of the population toy with the population of changes."""
+    out = tmp_path_factory.mktemp("redose")
+    export_bundles(ModelRegistry.of({"population": REDOSE}), out)
+    return out / "population"
+
+
+@pytest.mark.parametrize(
+    ("values", "scan"),
+    [({}, 0.2), ({"redose": 0.0}, 0.8), ({"bw": 140.0}, 0.8)],
+)
+def test_the_recipe_reproduces_a_population_with_changes(
+    values: dict[str, float | None], scan: float, redose_exported: Path
+) -> None:
+    """The rows of the changes of a population are the ones of the service, by their bits.
+
+    The bolus at 5 min belongs to the state of `redose` 1 and the change of
+    `kup` at 10 min to every state, so a run outputs both times twice and a
+    run of `redose` 0 has the row of 5 min twice; `at(C, 5)` reads the row
+    after the bolus.
+    """
+    bundle = json.loads((redose_exported / BUNDLE_FILE).read_text(encoding="utf-8"))
+    with _client(REDOSE, "population") as client:
+        response = client.post(REDOSE_ROUTE, json={"values": values, "scan": scan})
+    assert response.status_code == 200
+    expected = response.json()
+    recipe = run_population_recipe(bundle, redose_exported, "redose", values, scan)
+    assert recipe["failed"] == expected["status"]["failed"] == []
+    assert recipe["units"] == expected["units"]
+    for name, drawn in recipe["draws"].items():
+        assert _bits(drawn) == _bits(expected["draws"][name]), name
+    assert list(recipe["scalars"]) == list(expected["scalars"])
+    for scalar_id, numbers in recipe["scalars"].items():
+        assert _bits(numbers) == _bits(expected["scalars"][scalar_id]), scalar_id
+    # the two rows of 5 min: the state before the bolus and after it, which
+    # is the one before plus 5 (the form `5 + 1*C` of the engine) of the
+    # state redose 1 and the same row of redose 0, whose run has no change
+    # there; at(C, 5) reads the row after it and not the one before
+    times = recipe["rows"]["times"]
+    rows = np.flatnonzero(times == 5.0)
+    assert rows.size == 2 and rows[1] == rows[0] + 1
+    curve = recipe["rows"]["curves"]["C"]
+    before, after = curve[:, rows[0]], curve[:, rows[1]]
+    c5 = np.asarray(expected["scalars"]["c5"], dtype=float)
+    assert _bits(c5) == _bits(after)
+    if values.get("redose", 1.0):
+        assert _bits(after) == _bits(5.0 + 1.0 * before)
+        assert not np.any(c5 == before)
+    else:
+        assert _bits(after) == _bits(before)
+
+
+def test_a_population_model_has_its_own_tolerances(tmp_path: Path) -> None:
+    """The absolute tolerances of a population model are the ones of its warm model.
+
+    With tolerances relative to the initial value of a state, the population
+    SBML, whose drawn plasma volume at the scores 0 differs from the one of
+    the variant, gives the concentration of the dye another tolerance.
+    """
+    from examples.panels.population import PROJECT as TOY
+    from examples.panels.population import RISK
+
+    draws = tuple(
+        LogNormal(name="PVKG", s=0.1, scale=60.0)
+        if getattr(one, "name", None) == "PVKG"
+        else one
+        for one in RISK.population.draws
+    )
+    population = PanelPopulation.model_validate(
+        {**dict(RISK.population), "draws": draws}
+    )
+    panel = PopulationPanel.model_validate({**dict(RISK), "population": population})
+    project = TOY.replace(
+        simulator=SimulatorSettings(
+            absolute_tolerance=AbsoluteTolerance(relative=1e-8)
+        ),
+        populations={panel.id: panel},
+    )
+    registry = ModelRegistry.of_projects({"population": project})
+    runner = PanelRunner(registry)
+    entry = registry.entry("population")
+    content = build_bundle(registry, "population", runner=runner).content
+    run = content["answers"][""]["populations"]["risk"]["run"]
+    bundled = content["models"][run["model"]]["absolute_tolerances"]
+    population_model = runner.population_model(entry, panel)[1]
+    frame = population_model.tolerances()
+    assert bundled == dict(zip(frame["sid"], frame["absolute_tolerance"], strict=True))
+    variant = runner.model(entry).tolerances()
+    of_variant = dict(zip(variant["sid"], variant["absolute_tolerance"], strict=True))
+    assert set(bundled) == set(of_variant)
+    assert bundled["C"] != of_variant["C"]

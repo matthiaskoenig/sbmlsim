@@ -15,14 +15,18 @@ whose name is the name of the directory of the fixture in sbmlsim-core:
 `reference` is the model id of the bundle and of the routes and the project
 which is exported, as `python -m sbmlsim.serve --model` takes it, and every
 request is a `route`, the path of a `POST` route below `/api/models/<ID>/`,
-e.g. `panels/zones/simulate`, and its JSON `body`. `FIXTURE` is the name of
-such a file or its path. The script writes the fixture into the directory
-`OUT`, which it replaces as a whole, and `--all DIR` writes every fixture of
-the repository into `DIR/<name>`:
+e.g. `panels/zones/simulate` or `populations/risk/simulate`, and its JSON
+`body`. `FIXTURE` is the name of such a file or its path. The script writes
+the fixture into the directory `OUT`, which it replaces as a whole, and
+`--all DIR` writes every fixture of the repository into `DIR/<name>`:
 
     OUT/bundle.json
-    OUT/models/<variant>/model.xml
+    OUT/models/<directory>/model.xml
     OUT/service-answers.json
+
+A directory of a model is the one of the SBML of a variant, named after its
+first variant, or the one of the population SBML of a population panel, named
+after its model key (`sbmlsim.serve.export`).
 
 The bundle is the one `python -m sbmlsim.serve --model ID=MODULE:ATTRIBUTE
 --export` writes for the project, without the time of its export

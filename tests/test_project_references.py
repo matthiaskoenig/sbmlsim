@@ -30,6 +30,7 @@ FIELDS = {
     "variant_panels": "load_variant_panels",
     "maps": "load_maps",
     "live_figures": "load_live_figures",
+    "populations": "load_populations",
 }
 
 
@@ -72,6 +73,7 @@ def modules(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
                 variant_panels="refs_broken:NO_VARIANTS",
                 maps="refs_broken:MAPS",
                 live_figures="refs_broken:FIGURES",
+                populations="refs_broken:POPULATIONS",
             )
             """
         ),

@@ -1,5 +1,7 @@
 """The plots of a sensitivity result, charts of the renderer of sbmlsim-core."""
 
+import itertools
+import math
 from pathlib import Path
 from typing import Any
 
@@ -10,8 +12,9 @@ import xarray as xr
 
 from sbmlsim.engine import import_core
 from sbmlsim.plot.chart import Chart
+from sbmlsim.population.distributions import DEFAULT_BINS
 from sbmlsim.sensitivity import local, plot_heatmap, plot_indices, plot_morris, plots
-from sbmlsim.sensitivity.plots import box_stats, color_scale, draw_boxes
+from sbmlsim.sensitivity.plots import box_stats, color_scale, draw_boxes, histogram
 from sbmlsim.sensitivity.result import PARAMETER, SensitivityResult
 from sbmlsim.simulation import Change, Formula, Scan, Simulation, sampling
 from sbmlsim.simulator import Simulator
@@ -609,6 +612,33 @@ def test_the_statistics_of_a_box() -> None:
     assert single is not None and single["outliers"] == []
 
 
+def _numbers(result: dict[str, Any] | None) -> list[float]:
+    """The numbers of a summary in their order, for a comparison by their bits."""
+    assert result is not None
+    return [float(v) for item in result.values() for v in np.ravel(item)]
+
+
+def test_a_negative_zero_is_a_zero() -> None:
+    """A sample mixing zeros of both signs has the summaries of its zeros as +0."""
+    rng = np.random.default_rng(5)
+    mixed = np.round(rng.normal(0.0, 0.3, 300))
+    mixed[rng.random(300) < 0.5] *= -1.0
+    zeros = mixed[mixed == 0.0]
+    assert np.signbit(zeros).any() and (~np.signbit(zeros)).any()
+    positive = np.where(mixed == 0.0, 0.0, mixed)
+    for sample, plain in (
+        (mixed, positive),
+        (np.array([-0.0, 0.0, -0.0]), np.zeros(3)),
+        (np.array([-0.0]), np.zeros(1)),
+    ):
+        summaries = [(box_stats(sample, w), box_stats(plain, w)) for w in (0.0, 1.5)]
+        summaries += [(histogram(sample, b), histogram(plain, b)) for b in (1, 3, 20)]
+        for result, expected in summaries:
+            numbers, plain_numbers = _numbers(result), _numbers(expected)
+            assert numbers == plain_numbers
+            assert np.signbit(numbers).tolist() == np.signbit(plain_numbers).tolist()
+
+
 def test_draw_boxes() -> None:
     chart = Chart()
     plot = chart.plot()
@@ -638,3 +668,96 @@ def test_draw_boxes() -> None:
     ]
     assert all(s["outliers"] == [] for b in boxes for s in b["stats"])
     chart.svg()
+
+
+@pytest.mark.parametrize("bins", [1, 20, 100])
+def test_histogram_is_numpys(bins: int) -> None:
+    """The histogram of the finite values is numpy's, element for element."""
+    rng = np.random.default_rng(2)
+    samples = [
+        rng.lognormal(size=257),
+        np.full(9, 3.25),
+        np.array([7.0]),
+        np.array([0.0]),
+        np.concatenate([rng.normal(size=40), [np.nan, np.inf, -np.inf]]),
+    ]
+    for sample in samples:
+        finite = sample[np.isfinite(sample)]
+        counts, edges = np.histogram(finite, bins=bins)
+        result = histogram(sample, bins=bins)
+        assert result is not None
+        assert set(result) == {"edges", "counts"}
+        assert result["edges"] == edges.tolist()
+        assert result["counts"] == counts.astype(float).tolist()
+        assert all(type(v) is float for v in result["edges"] + result["counts"])
+    assert histogram([np.nan, np.inf]) is None
+    assert histogram([]) is None
+
+
+def test_histogram_takes_the_default_bins() -> None:
+    """Twenty bins of equal width over the range of the draws."""
+    result = histogram(np.arange(100.0))
+    assert result is not None
+    assert len(result["counts"]) == DEFAULT_BINS == 20
+    assert len(result["edges"]) == DEFAULT_BINS + 1
+    assert sum(result["counts"]) == 100.0
+    # a constant sample: one range of 0 widened by 0.5 on both sides
+    constant = histogram([2.0, 2.0, 2.0], bins=4)
+    assert constant is not None
+    assert constant["edges"] == [1.5, 1.75, 2.0, 2.25, 2.5]
+    assert constant["counts"] == [0.0, 0.0, 3.0, 0.0]
+
+
+@pytest.mark.parametrize(
+    ("values", "bins"),
+    [
+        ([1.0, 1.0 + 2.2e-16], 20),
+        ([0.0, 5e-324], 2),
+        ([0.0, 1e-322], 100),
+        ([-1e308, 1e308], 1),
+        ([-1e308, 1e308], 20),
+        ([-1e308, 0.0, 3.0, 1e308], 3),
+    ],
+)
+def test_too_many_bins_widen_the_range(values: list[float], bins: int) -> None:
+    """A range numpy cannot cut into the bins takes the rule of a range of 0."""
+    with pytest.raises((ValueError, IndexError)), np.errstate(all="ignore"):
+        np.histogram(values, bins=bins)
+    result = histogram(values, bins)
+    assert result is not None
+    edges, counts = result["edges"], result["counts"]
+    assert len(edges) == bins + 1 and len(counts) == bins
+    assert np.isfinite(edges).all()
+    assert all(a < b for a, b in itertools.pairwise(edges))
+    assert sum(counts) == len(values)
+    lo, hi = min(values) - 0.5, max(values) + 0.5
+    assert (edges[0], edges[-1]) == (lo, hi)
+    if math.isfinite(hi - lo):
+        assert edges == np.linspace(lo, hi, bins + 1).tolist()
+    # every value in the bin of the last edge it reaches, the last bin closed
+    expected = np.zeros(bins)
+    for v in values:
+        expected[min(int(np.sum(np.asarray(edges[1:-1]) <= v)), bins - 1)] += 1
+    assert counts == expected.tolist()
+
+
+def test_a_range_numpy_cuts_is_numpys() -> None:
+    """A denormal range which holds enough doubles is cut by numpy."""
+    counts, edges = np.histogram([0.0, 5e-324], bins=1)
+    assert histogram([0.0, 5e-324], 1) == {
+        "edges": edges.tolist(),
+        "counts": counts.astype(float).tolist(),
+    }
+
+
+def test_box_stats_of_a_constant_sample() -> None:
+    """A constant sample has its whiskers at the quartiles and no outliers."""
+    stats = box_stats([4.0] * 7 + [np.nan])
+    assert stats == {
+        "low_whisker": 4.0,
+        "q1": 4.0,
+        "median": 4.0,
+        "q3": 4.0,
+        "high_whisker": 4.0,
+        "outliers": [],
+    }

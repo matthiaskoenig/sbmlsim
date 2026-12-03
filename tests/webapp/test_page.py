@@ -169,6 +169,70 @@ def test_an_app_of_maps_and_live_figures_registers_the_renderer(
     assert "attachFigure: sbmlsimCore.attachFigure" in register
 
 
+def test_the_app_of_a_population_compiles_its_models(tmp_path: Path) -> None:
+    """The population SBML of a population panel is compiled in its own directory.
+
+    The boxes and histograms of a population are drawn by the renderer of
+    sbmlsim-core, which the page embeds.
+    """
+    from examples.panels.population import PROJECT as POPULATION
+
+    page = _Scripts()
+    page.feed(write_app(POPULATION, tmp_path).read_text(encoding="utf-8"))
+    bundle = json.loads(_script(page, "sbmlsim-bundle"))
+    files = json.loads(_script(page, "sbmlsim-files"))
+    run = bundle["answers"]["population"]["populations"]["risk"]["run"]
+    key = run["model"]
+    assert bundle["models"][key]["compiled"] == f"models/{key}"
+    assert sorted(files) == [f"models/{key}/model.json", f"models/{key}/model.wasm"]
+    assert base64.b64decode(files[f"models/{key}/model.wasm"])[:4] == b"\0asm"
+    description = json.loads(base64.b64decode(files[f"models/{key}/model.json"]))
+    assert description["contract"] == "model/2"
+    # the parameters of the population are parameters of its compiled model
+    names = json.dumps(description)
+    for parameter in (*run["scores"]["parameters"], *run["known"].values()):
+        assert f'"{parameter}"' in names
+    assert base64.b64decode(_script(page, "sbmlsim-plot")) == sbmlsim_core.plot_wasm()
+
+
+def test_the_app_of_a_population_registers_the_summaries(tmp_path: Path) -> None:
+    """A population is drawn with the box and the histogram of sbmlsim-core.
+
+    sbmlsim-web draws no population with a renderer registered without them.
+    """
+    from examples.panels.population import PROJECT as POPULATION
+
+    page = _Scripts()
+    page.feed(write_app(POPULATION, tmp_path).read_text(encoding="utf-8"))
+    registers = [
+        text
+        for attrs, text in page.scripts
+        if not attrs and "sbmlsimWeb.registerRenderer(" in text
+    ]
+    assert len(registers) == 1
+    register = registers[0]
+    assert "attachFigure: sbmlsimCore.attachFigure" in register
+    assert "boxStats: sbmlsimCore.boxStats" in register
+    assert "histogram: sbmlsimCore.histogram" in register
+
+
+def test_a_page_without_an_app_shows_every_population_panel(tmp_path: Path) -> None:
+    """A page without an app shows a `<sbmlsim-population>` per population panel.
+
+    As it shows a `<sbmlsim-panel>` per panel.
+    """
+    from examples.panels.population import PROJECT as POPULATION
+
+    text = write_app(POPULATION.replace(app=None), tmp_path).read_text(encoding="utf-8")
+    elements = re.findall(r"<sbmlsim-population [^>]*>", text)
+    assert elements == [
+        '<sbmlsim-population endpoint="local:population" model="population" '
+        'panel="risk" auto>'
+    ]
+    assert "<sbmlsim-app" not in text
+    assert "boxStats: sbmlsimCore.boxStats" in text
+
+
 def test_the_page_names_the_versions_and_carries_the_licenses(app: Path) -> None:
     text = app.read_text(encoding="utf-8")
     assert f"sbmlsim</a> {sbmlsim.__version__}" in text

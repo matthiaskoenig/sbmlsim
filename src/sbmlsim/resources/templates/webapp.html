@@ -49,7 +49,7 @@ main > h1 {
   gap: 16px;
   padding: 0 16px;
 }
-sbmlsim-app, sbmlsim-panel {
+sbmlsim-app, sbmlsim-panel, sbmlsim-population {
   --sbmlsim-bg: var(--page-bg);
 }
 /* the footer of a page of panels, below the grid; the app takes the footer of the page into its
@@ -111,6 +111,9 @@ a { color: inherit; }
 {% for panel in panels %}
 <sbmlsim-panel endpoint="local:{{ model }}" model="{{ model }}" panel="{{ panel }}" auto></sbmlsim-panel>
 {% endfor %}
+{% for population in populations %}
+<sbmlsim-population endpoint="local:{{ model }}" model="{{ model }}" panel="{{ population }}" auto></sbmlsim-population>
+{% endfor %}
 </div>
 <footer>
 {{ about }}
@@ -148,9 +151,15 @@ a { color: inherit; }
   });
   sbmlsimWeb.registerEndpoint({{ ('local:' ~ model) | tojson }}, endpoint);
 {%- if plot %}
-  // the renderer of sbmlsim-core, which draws the map panels and the live figures of the app
+  // the renderer of sbmlsim-core, which draws the map panels, the live figures and the
+  // population panels of the app, with the summaries of a sample of a population
   sbmlsimWeb.registerRenderer(
-    sbmlsimCore.loadPlot(bytes(text("sbmlsim-plot"))).then((plot) => ({ plot, attachFigure: sbmlsimCore.attachFigure })),
+    sbmlsimCore.loadPlot(bytes(text("sbmlsim-plot"))).then((plot) => ({
+      plot,
+      attachFigure: sbmlsimCore.attachFigure,
+      boxStats: sbmlsimCore.boxStats,
+      histogram: sbmlsimCore.histogram,
+    })),
   );
 {%- endif %}
 })();

@@ -17,6 +17,7 @@ from importlib import resources
 
 from sbmlsim.engine import core_module
 from sbmlsim.panel import CONTRACT as PANEL_CONTRACT
+from sbmlsim.panel import POPULATION_CONTRACT, POPULATION_RESULT_CONTRACT
 from sbmlsim.serve.export import CONTRACT as BUNDLE_CONTRACT
 
 
@@ -33,8 +34,12 @@ def test_the_inline_host_reads_the_bundle_and_answers_the_panels_sbmlsim_writes(
     script = core_module("web").script()
     bundle = _found(r'\bBUNDLE_CONTRACT\s*=\s*"([^"]+)"', script)
     panel = _found(r'\bPANEL_CONTRACT\s*=\s*"([^"]+)"', script)
+    population = _found(r'\bPOPULATION_CONTRACT\s*=\s*"([^"]+)"', script)
+    result = _found(r'\bPOPULATION_RESULT_CONTRACT\s*=\s*"([^"]+)"', script)
     assert bundle == BUNDLE_CONTRACT
     assert panel == PANEL_CONTRACT
+    assert population == POPULATION_CONTRACT
+    assert result == POPULATION_RESULT_CONTRACT
 
 
 def test_the_vendored_renderer_reads_the_panels_sbmlsim_writes() -> None:
@@ -42,5 +47,10 @@ def test_the_vendored_renderer_reads_the_panels_sbmlsim_writes() -> None:
     script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
     panel = _found(r"\bpanel:`([^`]+)`,data:`paneldata/1`", script)
     assert panel == PANEL_CONTRACT
+    population, result = _found(
+        r"\bpopulation:`([^`]+)`,populationResult:`([^`]+)`", script
+    )
+    assert population == POPULATION_CONTRACT
+    assert result == POPULATION_RESULT_CONTRACT
     version = json.loads((web / "VERSION.json").read_text(encoding="utf-8"))
     assert version["package"] == "sbmlsim-web"

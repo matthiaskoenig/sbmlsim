@@ -1,0 +1,14 @@
+{
+ "time": "min",
+ "plasma": "litre",
+ "BW": "kg",
+ "FVli": "l/kg",
+ "f_bloodflow": "dimensionless",
+ "f_uptake": "dimensionless",
+ "COBW": "ml/(kg * s)",
+ "FQh": "dimensionless",
+ "DOSE": "mg",
+ "resection_rate": "dimensionless",
+ "kup": "1/min",
+ "C": "mg/l"
+}
