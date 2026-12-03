@@ -6,6 +6,7 @@ Used for model and data unit conversions.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import logging
 import math
@@ -14,6 +15,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from pathlib import Path
@@ -843,7 +845,10 @@ class UnitsInformation(MutableMapping):
         their expressions, which are named here as `model_uid_dict` names them
         (a unit with a factor which is no prefix defined in the registry as
         `<id>_<hash>`, see `_define`), so the units are the ones of the
-        registry. The unit of a reaction is the unit libsbml derives for its
+        registry; such a name is recorded with its expression and the name
+        the SBML gives its unit definition (`unit_names` of the information,
+        see `unit_definition_names`), which a reader sees instead of it
+        (`short_unit`). The unit of a reaction is the unit libsbml derives for its
         kinetic law, which sbmlsim-core derives as its port of libsbml does
         (`derived`, the first unit definition of the same unit or the
         expression of the derived unit, the empty unit for a unit libsbml
@@ -863,9 +868,13 @@ class UnitsInformation(MutableMapping):
         if ureg is None:
             ureg = _package_registry()
         uid_dict: dict[str, str] = dict(_static_unit_ids(ureg))
+        names: Mapping[str, str] = info.get("unit_names", {})
         for uid, unit_str in info["unit_definitions"]:
             if not UnitsInformation._is_unit(unit_str, ureg):
-                unit_str = UnitsInformation._define(uid, unit_str, ureg)
+                defined = UnitsInformation._define(uid, unit_str, ureg)
+                if defined != uid:
+                    _record_model_unit(defined, unit_str, names.get(uid))
+                unit_str = defined
             uid_dict[uid] = unit_str
 
         def expression(uid: str) -> str:
@@ -1069,28 +1078,148 @@ def _enclosed(expression: str) -> bool:
     return True
 
 
-def short_unit(unit: str | None) -> str:
-    """Get a unit in the short form of pint, e.g. `ng/ml` for `nanogram / milliliter`.
+#: the units of the unit definitions of the models which the registry has under
+#: a name of their own (`<id>_<hash>`, `UnitsInformation._define`): the name ->
+#: the expression of the unit definition, see `short_unit`
+_MODEL_UNITS: dict[str, str] = {}
 
-    A result keeps its units in the long form of pint; the labels of plots and
-    of probability statements show the short form.
+#: the name of a unit of `_MODEL_UNITS` -> the names the SBML gives its unit
+#: definitions (the attribute `name`), see `short_unit`
+_MODEL_UNIT_NAMES: dict[str, frozenset[str]] = {}
+
+_MODEL_UNITS_LOCK = threading.Lock()
+
+
+def _record_model_unit(name: str, expression: str, sbml_name: str | None) -> None:
+    """Record a unit of a model which the registry has under a name of its own.
 
     Args:
-        unit: the unit as a result keeps it.
+        name: the name of the unit in the registry, `<id>_<hash>`.
+        expression: the expression of its unit definition, with its factor.
+        sbml_name: the name the SBML gives the unit definition, `None` for none.
+    """
+    with _MODEL_UNITS_LOCK:
+        _MODEL_UNITS[name] = expression
+        if sbml_name:
+            known = _MODEL_UNIT_NAMES.get(name, frozenset())
+            _MODEL_UNIT_NAMES[name] = known | {sbml_name}
+
+
+#: the list of the unit definitions of an SBML, see `unit_definition_names`
+_UNIT_DEFINITIONS = re.compile(
+    r"<(?:[\w.-]+:)?listOfUnitDefinitions\b.*?</(?:[\w.-]+:)?listOfUnitDefinitions\s*>",
+    re.DOTALL,
+)
+
+#: the start tag of a unit definition and its attributes
+_UNIT_DEFINITION = re.compile(r"<(?:[\w.-]+:)?unitDefinition\b([^>]*)>")
+
+#: an attribute of a start tag, its value in double or single quotes
+_ATTRIBUTE = re.compile(r"""([\w.:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+def unit_definition_names(sbml: str) -> dict[str, str]:
+    """Get the names of the unit definitions of an SBML by their ids.
+
+    The attribute `name` of every unit definition which has one, read from the
+    start tags of its list of unit definitions (the load of a model parses its
+    SBML in sbmlsim-core, whose information of a model has no names of its unit
+    definitions), the references of characters resolved and the whitespace
+    collapsed. A name of another namespace (an attribute with a prefix) is
+    none.
+
+    Args:
+        sbml: the SBML.
 
     Returns:
-        The short form, empty for no unit and for a dimensionless one, and the
-        unit as given if pint does not parse it as a unit, e.g. one with a
-        factor or a unit of a model only.
+        The id of every unit definition which has a name -> its name.
     """
-    if not unit:
+    names: dict[str, str] = {}
+    for section in _UNIT_DEFINITIONS.finditer(sbml):
+        for tag in _UNIT_DEFINITION.finditer(section.group()):
+            attributes = {
+                m.group(1): html.unescape(
+                    m.group(2) if m.group(2) is not None else m.group(3)
+                )
+                for m in _ATTRIBUTE.finditer(tag.group(1))
+            }
+            uid = attributes.get("id", "").strip()
+            name = " ".join(attributes.get("name", "").split())
+            if uid and name:
+                names[uid] = name
+    return names
+
+
+#: the significant digits of the factor of a unit of a model which `short_unit`
+#: writes as a number
+FACTOR_DIGITS: Final = 6
+
+
+def short_unit(unit: str | PlainUnit | None) -> str:
+    """Get the text a reader sees for a unit: the short form of pint, e.g. `ng/ml`.
+
+    It is the one rule of the text of a unit in a label, an axis, a payload of
+    a panel, a report or a figure; the unit itself (its name in the registry)
+    stays what is computed with. A unit of pint is its short form
+    (`nanogram / milliliter` is `ng/ml`, `hr` is `h`), a unit id of a model
+    with a prefix of pint its expression (`mg/min`). A unit definition of a
+    model whose factor is no prefix is a unit of the registry of the name
+    `<id>_<hash>` (`UnitsInformation._define`), which no reader sees:
+
+    - the unit alone is the name the SBML gives its unit definition, e.g.
+      `ml/min/1.73 m2`, when it has one and every model of the process which
+      defines it gives it the same name;
+    - else, and in a product with other units, its expression: the factor of
+      the unit definition as a number of `FACTOR_DIGITS` significant digits
+      before the short form of pint of its units, e.g. `0.000578035 l/m²/min`,
+      the definition as the model states it, with the symbols of pint and
+      without a prefix chosen for the factor, so the text is the unit and
+      reads the same everywhere.
+
+    Args:
+        unit: the unit as a result keeps it, a text or a unit of pint.
+
+    Returns:
+        The text, empty for no unit and for a dimensionless one, and the unit
+        as given if pint does not parse it as a unit, e.g. one with a factor
+        or a unit of a model only.
+    """
+    if unit is None:
         return ""
+    text = str(unit)
+    if not text.strip():
+        return ""
+    if _MODEL_UNITS:
+        model_units = [n for n in unit_identifiers(text) if n in _MODEL_UNITS]
+        if model_units:
+            return _model_unit_text(text.strip(), model_units)
     try:
-        parsed = ureg.Unit(unit)
+        parsed = unit if isinstance(unit, PlainUnit) else ureg.Unit(text)
+        # the short form of dimensionless is empty
+        return f"{parsed:~P}"
     except PintError, ValueError, TypeError, AttributeError, TokenError:
-        return unit
-    # the short form of dimensionless is empty
-    return f"{parsed:~P}"
+        return text
+
+
+def _model_unit_text(text: str, model_units: list[str]) -> str:
+    """Get the text of a unit which names units of models, see `short_unit`."""
+    if model_units == [text]:
+        names = _MODEL_UNIT_NAMES.get(text, frozenset())
+        if len(names) == 1:
+            return next(iter(names))
+    expanded = replace_unit_ids(text, {n: _MODEL_UNITS[n] for n in model_units})
+    try:
+        quantity = ureg(expanded)
+        if isinstance(quantity, PlainQuantity):
+            magnitude, units = float(quantity.magnitude), f"{quantity.units:~P}"
+        else:
+            magnitude, units = float(quantity), ""
+    except PintError, ValueError, TypeError, AttributeError, TokenError:
+        return text
+    if magnitude == 1.0:
+        return units
+    number = f"{magnitude:.{FACTOR_DIGITS}g}"
+    return f"{number} {units}" if units else number
 
 
 def unit_label(name: str, unit: str | None) -> str:

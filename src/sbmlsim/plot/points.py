@@ -39,7 +39,7 @@ from sbmlsim.plot.padding import without_padding
 from sbmlsim.result.scan import POINT, TIME
 from sbmlsim.result.timecourse import PLOT_POINTS, plot_times
 from sbmlsim.simulation import Dimension
-from sbmlsim.units import Quantity
+from sbmlsim.units import Quantity, short_unit
 
 #: the line styles of the points of a second `over` dimension
 LINE_STYLES: tuple[str, ...] = ("-", "--", ":", "-.")
@@ -508,10 +508,11 @@ def point_values(
     if isinstance(values, Quantity):
         magnitudes, unit = (
             np.asarray(values.magnitude, dtype=float),
-            f"{values.units:~P}",
+            short_unit(values.units),
         )
     else:
-        magnitudes, unit = np.asarray(values, dtype=float), units.get(target, "") or ""
+        magnitudes = np.asarray(values, dtype=float)
+        unit = short_unit(units.get(target, "") or "")
     if labels is not None:
         positions = _positions(dimension, labels)
         if positions is None:
