@@ -128,9 +128,13 @@ def test_the_payload_round_trips() -> None:
 
 
 def _without_icons(value: Any) -> Any:
-    """Get a JSON value without the `icon` of every knob of it."""
+    """Get a JSON value without the `icon` of every knob and the `controls` of every page."""
     if isinstance(value, dict):
-        return {k: _without_icons(v) for k, v in value.items() if k != "icon"}
+        return {
+            k: _without_icons(v)
+            for k, v in value.items()
+            if k not in ("icon", "controls")
+        }
     if isinstance(value, list):
         return [_without_icons(v) for v in value]
     return value
@@ -139,8 +143,10 @@ def _without_icons(value: Any) -> Any:
 def test_an_optional_knob_is_left_out_of_panel_2() -> None:
     # the payloads of the example panels are the ones recorded before the
     # population panels, byte for byte, without the key of an optional knob;
-    # the examples name icons since (`Knob.icon`, sbmlsim 0.68), the one key
-    # the payloads gained, which a knob without an icon leaves out
+    # the examples name icons since (`Knob.icon`, sbmlsim 0.68), which a knob
+    # without an icon leaves out, and every page of an app carries where it
+    # draws the controls of its figure (`AppPage.controls`, sbmlsim 0.69), the
+    # two keys the payloads gained
     recorded = RECORD.read_text(encoding="utf-8")
     assert '"optional"' not in recorded
     assert '"icon"' not in recorded

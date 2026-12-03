@@ -699,7 +699,7 @@ AppPage(
 
 When it registers its models the service checks every scan in every variant the app is served in: its knob is a knob some part of the page declares, its values resolve from the knob (a scan of the stops of a knob without two of them, or of points over a choice knob, is refused), every value is a value of the knob in every part which declares it, and no panel which declares it outputs the steps of the integrator, which run no grid. The message names the model, the variant, the page, the knob and the part. The shell owns a scanned knob as it owns the knobs of a scenario, so it is in `shared` even when one panel declares it, and the app route answers every scan with the values it runs (`pages[].scan`, `{"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0], "on": false}`, `"on": true` for the scan the page opens with), so a shell reads the values and never the rule which gave them. A page without a scan carries an empty `scan`.
 
-A panel runs a scan as one request, a grid of the values of the scan over its knob (`"grid": {"crcl": [110.0, 75.0, 45.0, 20.0, 10.0]}`, see the routes below), so the curves of a value are the ones of a run at that value alone, and the panels of a page which run one simulation share one run of the scan, as they share a run of one state. A map panel runs the scan as one request as well, a grid of the values over the knob of its run panel, and shows one state at a time: its maps are coloured by one value of the scan, which a reader picks without a new request, while the curves of its zones draw every value; a live figure, which runs one state, draws the value the maps show. The scan ships in sbmlsim 0.62. A panel draws no band while a scan is on, since a band per value would hide the curves it is around. Scans are of the app and not of the SBML, so they have no annotation.
+A panel runs a scan as one request, a grid of the values of the scan over its knob (`"grid": {"crcl": [110.0, 75.0, 45.0, 20.0, 10.0]}`, see the routes below), so the curves of a value are the ones of a run at that value alone, and the panels of a page which run one simulation share one run of the scan, as they share a run of one state. A map panel runs the scan as one request as well, a grid of the values over the knob of its run panel, and draws its maps as small multiples, one map of every readout per value on one colour scale per readout (sbmlsim-web 0.14), while the curves of its zones draw every value; a live figure, which runs one state, draws one value, which a reader picks. The scan ships in sbmlsim 0.62. A panel draws no band while a scan is on, since a band per value would hide the curves it is around. Scans are of the app and not of the SBML, so they have no annotation.
 
 ```py
 AppFigure(
@@ -710,6 +710,45 @@ AppFigure(
     values={"pump": "flow", "oxygenator": "o2_in"},
 )
 ```
+
+### Explorer pages
+
+A page which shows the figure of its app is an explorer: the drawing, whose regions open knobs, and a card of the controls of every knob the shell of the page owns, beside the drawing where both fit and under it below, one state, so a value set on the drawing or in the card shows on both (`AppPage.controls`, `"both"` by default). `"figure"` keeps the controls of the knobs of the regions on the drawing alone, the card holding the knobs no region opens, and `"knobs"` keeps them in the card alone, the drawing printing the values of its regions and opening no knob; a page without the figure keeps the default, and `controls` other than `"both"` without `figure` is refused. The app answers the field on every page (`pages[].controls`); a reader of `app/1` which predates it ignores it, and sbmlsim-web reads its absence as `"both"`, so `app/1` keeps its version.
+
+Every knob a page scans (`AppPage.scan`) has a scan button beside its control, in the card and on the region which opens it: one press scans the knob, every panel and map of the page which declares it drawing one curve per value, the legend of a panel naming the values with their unit, the slider marking the values in their colours; a second press switches the scan off, and the button of another knob moves the scan, one at a time. A scan of a choice knob runs its choices, all of them or the subset `values` names, so a choice knob without a target which selects a protocol of changes (`PanelChange.at`) draws a curve per protocol. `examples.panels.explorer:PROJECT` is the demo, its page `explorer` the drawing of a perfusion with its reservoir and the panels of `examples.panels.protocols`, a scan of the flow over three values and of the protocol of the medium changes over its choices:
+
+```py
+AppPage(
+    id="explorer",
+    title="Explorer",
+    panels=("medium_map", "medium_zones"),
+    figure=True,
+    shown=("medium_map", "medium_zones"),
+    scan=(PageScan(knob="flow", values=(0.5, 1.0, 2.0)), PageScan(knob="medium")),
+)
+```
+
+The elements of a drawing may follow the knobs (`sbmlsim.panel_drawing`): an element with an `id` names its knob, `data-bind="<knob id>"`, and exactly one effect, which sbmlsim-web applies whenever the knobs of the page change, by setting style properties of the element alone, no script in the drawing:
+
+| attribute | value | effect |
+| --- | --- | --- |
+| `data-bind-fill`, `data-bind-stroke` | two or three stops `value:colour;value:colour`, ascending, in the declared unit of the knob | the fill or the stroke on the ramp, interpolated in OKLab and clamped to its ends |
+| `data-bind-speed` | `value:seconds`, the period of a turn at one value | a rotation whose period is inversely proportional to the value, stopped at 0 and under reduced motion; its centre `data-bind-origin="x y"`, else the centre of the box of the element |
+| `data-bind-level` | empty, or `low:high` | the element drawn up to the share of the value in the range of the knob (of a range knob) or in `low:high`, from the bottom of its box |
+| `data-bind-opacity` | `low:high` | the opacity from 0 at `low` to 1 at `high`, linear and clamped |
+| `data-bind-map`, `data-bind-map-stroke` | `value:colour;value:colour` by the value of a choice | the fill or the stroke of each choice of a choice knob or named stop of a range knob; another value keeps the colour of the drawing |
+| `data-bind-show` | values of choices separated by spaces, `1 2` | the element shown at these values (`display: inline`, so an element the drawing hides at the defaults, `display="none"`, is shown) and hidden at any other |
+
+A colour is a colour of CSS (`#rrggbb`, a named colour, `currentColor`, `rgb()`, `hsl()`, `oklch()`, ...), and a ramp or a map may have a variant for a dark scheme of the page, `data-bind-fill-dark`, `data-bind-stroke-dark`, `data-bind-map-dark` and `data-bind-map-stroke-dark`, with the values of its light one. The demo turns the impeller of the pump with the flow, colours the tube to the liver by it, fills the reservoir to the replaced fraction, colours its outline by the protocol and shows the mark of a medium change for a protocol of changes:
+
+```xml
+<path id="pump-impeller" d="M132 44 V76 M116 60 H148" data-bind="flow" data-bind-speed="1:2" data-bind-origin="132 60"/>
+<path id="tube" d="M154 60 H240" data-bind="flow" data-bind-stroke="0.25:#c6dbef;2:#08519c" data-bind-stroke-dark="0.25:#4a6a8a;2:#9ecae1"/>
+<rect id="reservoir-level" x="15" y="36" width="54" height="45" data-bind="fraction" data-bind-level=""/>
+<circle id="medium-mark" cx="60" cy="44" r="4" fill="#e6550d" display="none" data-bind="medium" data-bind-show="1 2"/>
+```
+
+The drawing is drawn by its author at the defaults of its knobs: that is what it shows as a file, in the documentation and the release of a model, and a page applies the state of the knobs from the first frame it draws; sbmlsim writes nothing into it. The figure refuses an attribute which starts with `data-bind` and is none of `DRAWING_BINDINGS`, a bound element without an id, a binding of no or of two effects and a value which does not parse, naming the element, the attribute and the reason, where it is declared; the service refuses, when it registers the model, a knob which is no knob the shell of every page which shows the figure owns and a value of a map or a show which is no value of a choice of it, naming the element, the knob, the page and the model in its variant; and an information figure which binds an element, an image which follows no knob. A binding to a readout of a simulation, `data-bind="readout:<part id>.<readout id>"`, is reserved and refused as not supported yet.
 
 ## The service
 
@@ -980,7 +1019,7 @@ The app of the model is `app/1`:
   "contract": "app/1",
   "title": "Hydrochlorothiazide",
   "subtitle": "a physiologically based model of hydrochlorothiazide",
-  "pages": [{"id": "renal", "title": "Renal impairment", "panels": ["renal_plasma", "renal_urine"], "scenarios": [], "size": "regular", "figure": false, "shown": [], "scan": []}],
+  "pages": [{"id": "renal", "title": "Renal impairment", "panels": ["renal_plasma", "renal_urine"], "scenarios": [], "size": "regular", "figure": false, "shown": [], "scan": [], "controls": "both"}],
   "variants": [],
   "citation": "Koenig et al. (2026)",
   "doi": "10.5281/zenodo.0000000",
@@ -1188,7 +1227,7 @@ What a renderer must not rely on:
 | the derivation of the live figures of an experiment | `sbmlsim.live`, `sbmlsim.plot.resolve.figure_elements` |
 | the annotation of the SBML, its reader and its writer | `sbmlsim.panel_sbml` |
 | the panels of a model, the overrides of a project and its app | `Project.panels_of`, `Project.maps_of`, `Project.live_figures_of`, `Project.panels`, `Project.variant_panels`, `Project.maps`, `Project.live_figures`, `Project.app`, see [Projects](project.md) |
-| the demo of every feature, which the end to end tests of the renderer serve | `examples.panels.hctz:PROJECT`; for the map panels, the regions of knobs and the live figures `examples.panels.lobule:PROJECT`; for the changes of formulas, the protocols of changes and the converted readouts `examples.panels.protocols:PROJECT`; for the variants `examples.panels.hctz_variants:PROJECT_VARIANTS`, a device of the demo and no pattern to follow |
+| the demo of every feature, which the end to end tests of the renderer serve | `examples.panels.hctz:PROJECT`; for the map panels, the regions of knobs and the live figures `examples.panels.lobule:PROJECT`; for the changes of formulas, the protocols of changes and the converted readouts `examples.panels.protocols:PROJECT`; for an explorer page, its scans and a drawing which follows its knobs `examples.panels.explorer:PROJECT`; for the variants `examples.panels.hctz_variants:PROJECT_VARIANTS`, a device of the demo and no pattern to follow |
 | the registry of the models and the runner of their panels | `sbmlsim.serve.runner` |
 | the HTTP API, its bodies and the cache of the answers | `sbmlsim.serve.app`, `sbmlsim.serve.payload`, `sbmlsim.serve.cache` |
 | the study data behind the curves | `sbmlsim.serve.data` |

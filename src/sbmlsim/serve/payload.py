@@ -945,6 +945,12 @@ class AppPagePayload(BaseModel):
         scan: the knobs of the page a reader may scan, with the values each
             runs over; an empty list for a page without a scan, see
             `sbmlsim.panel.AppPage.scan`.
+        controls: where the page draws the controls of the knobs of the
+            regions of the figure, `both` (the regions and a card beside the
+            drawing), `figure` (the regions alone) or `knobs` (the card
+            alone), see `sbmlsim.panel.AppPage.controls`; a reader of `app/1`
+            which predates it ignores it, and a shell reads its absence as
+            `both`.
     """
 
     model_config = _CONFIG
@@ -957,6 +963,7 @@ class AppPagePayload(BaseModel):
     figure: bool = False
     shown: list[str] = Field(default_factory=list)
     scan: list[PageScanPayload] = Field(default_factory=list)
+    controls: Literal["both", "figure", "knobs"] = "both"
 
 
 class AppVariantPayload(BaseModel):

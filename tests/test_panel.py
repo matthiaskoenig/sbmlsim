@@ -1298,6 +1298,7 @@ def test_the_module_imports_pydantic_and_the_standard_library_only() -> None:
         and (node.module or "").startswith("sbmlsim")
     }
     assert module_level == {
+        "sbmlsim.panel_drawing",
         "sbmlsim.population.distributions",
         "sbmlsim.population.symbols",
     }
