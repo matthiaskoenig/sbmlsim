@@ -177,6 +177,36 @@ def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> 
     assert (exported / MODELS_DIR / "default" / SBML_FILE).is_file()
 
 
+def test_the_bundle_carries_the_icons_of_the_knobs(bundle: dict[str, Any]) -> None:
+    """The declarations of a bundle name the icon of a knob which names one.
+
+    The icon is presentational, which an endpoint passes on as it reads it; a
+    knob without one has no key, and the shell of an app reads it with the
+    knobs its pages share.
+    """
+    for answer in bundle["answers"].values():
+        knobs = {
+            axis["id"]: axis.get("icon")
+            for panel in answer["panels"].values()
+            for axis in panel["declaration"]["axes"]
+        }
+        assert knobs["dose"] == "pill"
+        assert knobs["crcl"] == "kidney"
+        assert knobs["egfr"] == "kidney"
+        assert knobs["interval"] == "clock"
+        assert knobs["days"] is None
+        assert all(
+            "icon" not in axis
+            for panel in answer["panels"].values()
+            for axis in panel["declaration"]["axes"]
+            if axis["id"] == "days"
+        )
+        shared = [
+            one["knob"] for knobs_ in answer["app"]["shared"].values() for one in knobs_
+        ]
+        assert {knob["id"]: knob.get("icon") for knob in shared}["dose"] == "pill"
+
+
 def test_a_panel_without_derived_targets_runs_on_its_variant(
     bundle: dict[str, Any], exported: Path, hctz_model: SBMLModel
 ) -> None:

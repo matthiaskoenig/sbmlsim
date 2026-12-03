@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from sbmlsim.panel import (
     APP_CONTRACT,
     CONTRACT,
+    KNOB_ICONS,
     MAX_BANDS,
     MAX_CURVES,
     MAX_DRAWS,
@@ -873,6 +874,63 @@ def test_the_payload_round_trips_a_panel_exactly(panel: Panel) -> None:
 
 def test_the_payload_round_trips_a_minimal_panel_exactly(minimal: Panel) -> None:
     assert panel_from_payload(panel_payload(minimal)) == minimal
+
+
+def test_the_icons_of_a_knob_are_a_fixed_set_of_names() -> None:
+    """sbmlsim-web draws one drawing per name, so the list is part of the contract."""
+    assert KNOB_ICONS == (
+        "liver",
+        "kidney",
+        "heart",
+        "blood-flow",
+        "scalpel",
+        "body-weight",
+        "age",
+        "sex",
+        "pill",
+        "clock",
+        "food",
+        "drug-interaction",
+        "gene",
+        "temperature",
+        "pump",
+        "oxygen",
+    )
+    for name in KNOB_ICONS:
+        knob = Knob(id="k", label="k", min=0.0, max=1.0, default=0.5, icon=name)
+        assert knob.icon == name
+
+
+@pytest.mark.parametrize("icon", ["lung", "Liver", "blood_flow", "", " liver"])
+def test_a_knob_refuses_an_icon_which_is_no_name_of_the_set(icon: str) -> None:
+    with pytest.raises(ValidationError) as error:
+        Knob(id="flow", label="flow", min=0.0, max=1.0, default=0.5, icon=icon)
+    message = str(error.value)
+    assert f"The knob 'flow' names the icon '{icon}'" in message
+    # the message lists every name a knob may name
+    assert str(list(KNOB_ICONS)) in message
+    assert "KNOB_ICONS" in message
+
+
+def test_the_icon_of_a_knob_round_trips_and_a_knob_without_one_leaves_it_out(
+    panel: Panel,
+) -> None:
+    """A knob with an icon carries it in `panel/2`; a knob without one has no key."""
+    egfr, dose, *rest = panel.knobs
+    iconed = panel.model_copy(
+        update={"knobs": (egfr.model_copy(update={"icon": "kidney"}), dose, *rest)}
+    )
+    payload = panel_payload(iconed)
+    assert payload["axes"][0]["icon"] == "kidney"
+    assert all("icon" not in axis for axis in payload["axes"][1:])
+    assert panel_from_payload(payload) == iconed
+    assert panel_from_payload(payload).knobs[0].icon == "kidney"
+    # a declaration without icons is the payload it was, without the key
+    assert all("icon" not in axis for axis in panel_payload(panel)["axes"])
+    # the reader of the payload is strict: an icon no knob names is refused
+    payload["axes"][0]["icon"] = "lung"
+    with pytest.raises(ValidationError, match="names the icon 'lung'"):
+        panel_from_payload(payload)
 
 
 def test_the_bands_are_a_field_of_the_payload(panel: Panel, minimal: Panel) -> None:
