@@ -55,6 +55,7 @@ from sbmlsim.units import (
     Quantity,
     UnitRegistry,
     UnitsInformation,
+    unit_definition_names,
 )
 from sbmlsim.units import ureg as package_ureg
 
@@ -1203,7 +1204,8 @@ def model_info(sbml: str, label: str = "model") -> dict[str, Any]:
         label: the name of the model in a message.
 
     Returns:
-        The information, see `sbmlsim_core.model_info`.
+        The information, see `sbmlsim_core.model_info`, and `unit_names`, the
+        names of the unit definitions by their ids (`unit_definition_names`).
 
     Raises:
         UnsupportedModelError: if the engine cannot read the SBML.
@@ -1218,6 +1220,9 @@ def model_info(sbml: str, label: str = "model") -> dict[str, Any]:
         raise UnsupportedModelError(
             f"The engine 'core' cannot compile the model '{label}': {err}"
         ) from err
+    # the names of the unit definitions, which a reader sees for a unit whose
+    # factor is no prefix (`sbmlsim.units.short_unit`)
+    info["unit_names"] = unit_definition_names(sbml)
     if len(_INFO) >= _INFO_SIZE:
         _INFO.pop(next(iter(_INFO)))
     _INFO[sbml] = info

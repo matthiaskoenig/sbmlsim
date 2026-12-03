@@ -165,7 +165,7 @@ from sbmlsim.result.scan import STATUS, TIME
 from sbmlsim.serve.cache import BoundedCache
 from sbmlsim.simulation import Change, Dimension, Scan, Simulation, SteadyState
 from sbmlsim.simulator.formula import CompiledFormula, compile_formula, linear_forms
-from sbmlsim.units import Quantity, UnitsInformation
+from sbmlsim.units import Quantity, UnitsInformation, short_unit
 from sbmlsim.units import ureg as package_ureg
 
 if TYPE_CHECKING:
@@ -3951,15 +3951,12 @@ def shown_unit(unit: PlainUnit, text: str) -> str:
         text: the unit as it is declared or as the model gives it.
 
     Returns:
-        The short form of the unit, `text` where it has none, i.e. for a
-        dimensionless unit, whose short form is empty, and for one pint does
-        not format.
+        The text of the unit of `sbmlsim.units.short_unit` (the name the SBML
+        gives a unit definition whose factor is no prefix, else its
+        expression), `text` where it has none, i.e. for a dimensionless unit,
+        whose short form is empty, and for one pint does not format.
     """
-    try:
-        short = f"{unit:~P}"
-    except _UNIT_ERRORS:
-        return text
-    return short or text
+    return short_unit(unit) or text
 
 
 def _checked(

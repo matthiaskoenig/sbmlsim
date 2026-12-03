@@ -279,9 +279,10 @@ def test_point_labels_name_the_values_of_a_changed_target() -> None:
     target, values, unit = point_values(dose, {}) or ("", np.array([]), "")
     assert target == "PODOSE" and unit == "mg" and values.tolist() == [50.0, 100.0]
     plain = Dimension("ke", values={"ke": np.array([0.1, 0.2])})
+    # the unit of the model in the short form of pint, as the axes name it
     assert point_labels("ke", [0, 1], plain, {"ke": "1/hr"}) == [
-        "ke = 0.1 1/hr",
-        "ke = 0.2 1/hr",
+        "ke = 0.1 1/h",
+        "ke = 0.2 1/h",
     ]
     two = Dimension(
         "both",
@@ -331,7 +332,7 @@ def test_point_styles_of_two_dimensions() -> None:
     ]
     style = point_styles(lines, ["dose", "rate"], None, [dose, rate], {"ke": "1/hr"})
     assert style.linestyles == ["-", "--"]
-    assert style.labels[1] == ["ke = 0.1 1/hr", "ke = 0.3 1/hr"]
+    assert style.labels[1] == ["ke = 0.1 1/h", "ke = 0.3 1/h"]
 
 
 def test_point_styles_without_a_target_use_the_positions() -> None:
@@ -370,7 +371,7 @@ def test_point_styles_of_selected_points_of_two_dimensions() -> None:
     style = point_styles(lines, ["dose", "rate"], None, [dose, rate], {"ke": "1/hr"})
     assert style.labels == [
         ["PODOSE = 200 mg", "PODOSE = 100 mg"],
-        ["ke = 0.4 1/hr", "ke = 0.2 1/hr"],
+        ["ke = 0.4 1/h", "ke = 0.2 1/h"],
     ]
     assert style.linestyles == ["-", "--"]
     np.testing.assert_allclose(style.values, [200.0, 100.0])

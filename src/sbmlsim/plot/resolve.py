@@ -98,6 +98,7 @@ from sbmlsim.plot.points import (
     curve_lines,
     point_styles,
 )
+from sbmlsim.units import short_unit
 
 if TYPE_CHECKING:
     import xarray as xr
@@ -437,7 +438,7 @@ def _unit(experiment: SimulationExperiment, unit: str | None) -> _Unit:
         units = experiment.Q(1.0, unit).units
     except _UNIT_ERRORS:
         return _Unit(unit, unit)
-    return _Unit(str(units), f"{units:~P}" or "-")
+    return _Unit(str(units), short_unit(units) or "-")
 
 
 @dataclass(frozen=True)

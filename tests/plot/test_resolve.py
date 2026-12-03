@@ -35,6 +35,7 @@ from sbmlsim.plot.plotting import (
 from sbmlsim.plot.points import Grids, _grid, nan_quantile
 from sbmlsim.plot.resolve import AREA_Z, MEDIAN_Z, _PlotBuilder, figure_chart
 from sbmlsim.simulator import Simulator
+from sbmlsim.units import short_unit
 from tests.plot.scan_experiment import ScanFigures
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -324,8 +325,8 @@ def test_two_dimensions_colour_and_line_style(experiment: SimulationExperiment) 
         "C, PODOSE = 50 mg",
         "C, PODOSE = 100 mg",
         "C, PODOSE = 200 mg",
-        "ke = 0.1 1/hr",
-        "ke = 0.3 1/hr",
+        "ke = 0.1 1/h",
+        "ke = 0.3 1/h",
     ]
 
 
@@ -824,7 +825,7 @@ def test_a_selected_second_dimension_draws_with_its_own_labels(
 
     chart, spec = _chart_of(experiment, draw)
     assert len([e for e in spec["elements"] if e["x"]]) == 6
-    unit = experiment.model_units("task_grid5").get("ke", "")
+    unit = short_unit(experiment.model_units("task_grid5").get("ke", ""))
     assert _legend(chart.svg())[3:] == [
         f"ke = 0.4 {unit}".rstrip(),
         f"ke = 0.2 {unit}".rstrip(),

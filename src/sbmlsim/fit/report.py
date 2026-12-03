@@ -40,12 +40,10 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from functools import cached_property
 from pathlib import Path
-from tokenize import TokenError
 from typing import Any, ClassVar, Literal
 
 import numpy as np
 import pandas as pd
-from pint.errors import PintError
 
 from sbmlsim import __version__
 from sbmlsim.atomic import write_text_atomic
@@ -116,7 +114,7 @@ from sbmlsim.report.render import (
     compile_pdf,
 )
 from sbmlsim.report.templates import template_environment
-from sbmlsim.units import ureg
+from sbmlsim.units import unit_label
 from sbmlsim.utils import paths_text
 
 logger = logging.getLogger(__name__)
@@ -2442,13 +2440,7 @@ class FitReport:
         The label stands alone without a unit and for a dimensionless one; a
         unit which the registry does not parse is written as it is.
         """
-        if not unit:
-            return label
-        try:
-            text = f"{ureg.Unit(unit):~P}"
-        except PintError, TokenError, ValueError:
-            text = unit
-        return f"{label} [{text}]" if text else label
+        return unit_label(label, unit)
 
     def _x_label(self, k: int) -> str:
         """Get the label of the x axis of mapping `k`.
