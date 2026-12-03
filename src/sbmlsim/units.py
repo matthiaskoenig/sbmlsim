@@ -1762,9 +1762,20 @@ class _ElementsBySId:
         return self._looked_up[sid]
 
 
-#: the document whose copy without function calls was made last and the copy,
-#: see `_without_function_calls`
-_EXPANDED: tuple[libsbml.SBMLDocument, libsbml.SBMLDocument] | None = None
+class _Expanded(threading.local):
+    """The document whose copy without function calls a thread made last and the copy.
+
+    See `_without_function_calls`. A document of libsbml is not safe to share
+    between threads, as the kept document of `symbols.read_document` is not,
+    so every thread keeps its own copy and never reads the copy of another.
+    """
+
+    value: tuple[libsbml.SBMLDocument, libsbml.SBMLDocument] | None = None
+
+
+#: the document whose copy without function calls this thread made last and
+#: the copy, see `_without_function_calls`
+_EXPANDED = _Expanded()
 
 
 def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument | None:
@@ -1786,9 +1797,9 @@ def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument |
     computed already carries over. The document itself is not changed, since
     it may be the one `symbols.read_document` shares.
 
-    The copy of the document read last is kept with it (`_EXPANDED`), so the
-    reads of a model whose document `symbols.read_document` keeps derive its
-    units once, as libsbml derives the units of a document once and keeps them
+    The copy of the document read last is kept with it per thread
+    (`_EXPANDED`), so the reads of a model whose document
+    `symbols.read_document` keeps derive its units once, as libsbml derives the units of a document once and keeps them
     with it: a document is not changed between two reads of its units.
 
     Args:
@@ -1797,11 +1808,10 @@ def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument |
     Returns:
         The copy, `None` for a model without function definitions.
     """
-    global _EXPANDED
     model: libsbml.Model = doc.getModel()
     if model.getNumFunctionDefinitions() == 0:
         return None
-    kept = _EXPANDED
+    kept = _EXPANDED.value
     if kept is not None and kept[0] is doc:
         return kept[1]
     copy: libsbml.SBMLDocument = doc.clone()
@@ -1826,7 +1836,7 @@ def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument |
         libsbml.UnitDefinition.reorder(udef)
     copied.populateListFormulaUnitsData()
     # the document is held with its copy, so no other document gets its id
-    _EXPANDED = (doc, copy)
+    _EXPANDED.value = (doc, copy)
     return copy
 
 

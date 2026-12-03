@@ -1493,7 +1493,7 @@ def test_a_derived_unit_does_not_depend_on_the_unit_ids_read_before(
         doc = libsbml.readSBMLFromString(text)
         if read_ids:
             UnitsInformation.model_uid_dict(doc.getModel(), ureg=ureg)
-        units_module._EXPANDED = None
+        units_module._EXPANDED.value = None
         derived.append(UnitsInformation.from_sbml_doc(doc)["src"])
     lazy = UnitsInformation.from_sbml_doc(libsbml.readSBMLFromString(text), sbml=text)
     assert derived == ["uitem/s", "uitem/s"]
@@ -1590,3 +1590,83 @@ def test_an_id_no_sid_of_the_model_has_is_looked_up_never() -> None:
     # looked up are the global parameter which a local parameter shadows and
     # the species of an event assignment, whose id libsbml gives as its own
     assert set(element_of._looked_up) == {"k", "S"}
+
+
+def test_a_copy_without_function_calls_is_kept_per_thread() -> None:
+    """A thread never reads the copy without function calls of another thread.
+
+    A document of libsbml is not safe to share between threads (0.67.1); the
+    copy is made and kept by the thread which derives the units.
+    """
+    import threading
+
+    from sbmlsim.units import _without_function_calls
+
+    text = _rate_model([(libsbml.UNIT_KIND_SECOND, -1, 0)])
+    doc = libsbml.readSBMLFromString(text)
+    mine = _without_function_calls(doc)
+    assert mine is not None
+    assert _without_function_calls(doc) is mine
+    theirs: list[object] = []
+    thread = threading.Thread(
+        target=lambda: theirs.append(_without_function_calls(doc))
+    )
+    thread.start()
+    thread.join()
+    assert theirs[0] is not None and theirs[0] is not mine
+    assert _without_function_calls(doc) is mine
+
+
+def test_the_units_of_models_read_on_threads_at_once_are_the_ones_of_one_thread() -> (
+    None
+):
+    """Eight threads read the derived units of different models and of the same one.
+
+    Every thread reads its own documents and copies; the units are the ones
+    read on one thread.
+    """
+    import random
+    import threading
+
+    from sbmlsim.model import load_model
+
+    texts = [
+        _rate_model(
+            [
+                (libsbml.UNIT_KIND_SECOND, -1, scale),
+                (libsbml.UNIT_KIND_LITRE, -1, 3),
+                (libsbml.UNIT_KIND_ITEM, 1, 0),
+            ]
+        )
+        for scale in range(4)
+    ]
+    expected = [
+        dict(UnitsInformation.from_sbml_doc(libsbml.readSBMLFromString(t)))
+        for t in texts
+    ]
+    shared = load_model(texts[0])
+    problems: list[str] = []
+
+    def read(seed: int) -> None:
+        rng = random.Random(seed)
+        try:
+            for _ in range(15):
+                k = rng.randrange(len(texts)) if seed % 2 else 0
+                if dict(load_model(texts[k]).uinfo) != expected[k]:
+                    problems.append(f"model {k}")
+                eager = UnitsInformation.from_sbml_doc(
+                    libsbml.readSBMLFromString(texts[k])
+                )
+                if dict(eager) != expected[k]:
+                    problems.append(f"eager {k}")
+                if dict(shared.uinfo.copy()) != expected[0]:
+                    problems.append("shared")
+        except Exception as err:
+            problems.append(repr(err))
+
+    threads = [threading.Thread(target=read, args=(seed,)) for seed in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert problems == []
