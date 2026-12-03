@@ -293,9 +293,6 @@ def run_core(
                     f"The engine 'core' refused the batches of the scan on "
                     f"{threads} threads, the 'n_workers' of the run: {err}"
                 ) from err
-    # the units of the first model, which give the selections of the run
-    first = next(iter(models.values())) if models else model
-    answer["units"] = first.core_units(dict(answer["units"]))
     return scan_result(
         answer,
         scan=scan,

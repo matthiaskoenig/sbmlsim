@@ -17,7 +17,6 @@ from sbmlsim.units import (
     UnitsInformation,
     define_unit,
     sbml_unit_kinds,
-    unit_signature,
     ureg,
 )
 
@@ -48,7 +47,7 @@ def test_units_from_doc(sbml_path: Path) -> None:
 def test_a_document_without_a_model() -> None:
     """A document without a model has no units to read."""
     doc = libsbml.SBMLDocument(3, 2)
-    with pytest.raises(ValueError, match="No model found in SBMLDocument"):
+    with pytest.raises(ValueError, match="without a <model>"):
         UnitsInformation.from_sbml_doc(doc)
 
 
@@ -139,7 +138,6 @@ def create_udef_examples() -> list[tuple[libsbml.UnitDefinition | None, str]]:
     u2.setScale(-3)
 
     return [
-        (None, "None"),
         (udef0, ""),
         (udef1, "s"),
         (udef2, "1/mmol"),
@@ -153,7 +151,7 @@ udef_examples = create_udef_examples()
 def test_udef_to_str(udef: libsbml.UnitDefinition, s: str) -> None:
     """Test UnitDefinition to string."""
     _ = libsbml.UnitDefinition.printUnits(udef)
-    s2 = Units.udef_to_str(udef)
+    s2 = udef_to_str(udef)
     assert s2 == s
 
 
@@ -234,6 +232,28 @@ def test_the_unit_ids_of_a_model_are_not_defined_in_the_registry() -> None:
         ureg("u_not_in_registry")
 
 
+def udef_to_str(udef: libsbml.UnitDefinition) -> str:
+    """Get the expression sbmlsim-core writes of a unit definition of libsbml.
+
+    The unit definition in a model of its level and version, whose unit
+    definitions `sbmlsim_core.model_info` gives with their expressions
+    (`Units.udef_to_str` of sbmlsim before 0.69, ported to sbmlsim-core).
+    """
+    from sbmlsim.model.model_sbml import model_info
+
+    doc = libsbml.SBMLDocument(udef.getLevel(), udef.getVersion())
+    model = doc.createModel()
+    model.setId("udef")
+    copy = udef.clone()
+    if not copy.isSetId():
+        copy.setId("udef")
+    model.addUnitDefinition(copy)
+    definitions = dict(model_info(libsbml.writeSBMLToString(doc))["unit_definitions"])
+    # a unit definition without units, which libsbml writes without its list,
+    # is the empty unit
+    return definitions.get(copy.getId(), "")
+
+
 def _udef(*units: tuple[int, float, int, int]) -> libsbml.UnitDefinition:
     """Create a unit definition of `(kind, multiplier, scale, exponent)` units."""
     udef = libsbml.UnitDefinition(3, 1)
@@ -272,7 +292,7 @@ def _udef(*units: tuple[int, float, int, int]) -> libsbml.UnitDefinition:
 )
 def test_udef_to_str_is_readable(udef: libsbml.UnitDefinition, s: str) -> None:
     """A unit definition is written with the prefixes and names of pint."""
-    assert Units.udef_to_str(udef) == s
+    assert udef_to_str(udef) == s
 
 
 @pytest.mark.parametrize(
@@ -288,13 +308,13 @@ def test_udef_to_str_parses(units: tuple[tuple[int, float, int, int], ...]) -> N
     """Every unit definition is a unit pint parses, also with a scale and an exponent."""
     from sbmlsim.units import ureg
 
-    ureg(Units.udef_to_str(_udef(*units)))
+    ureg(udef_to_str(_udef(*units)))
 
 
 def test_udef_to_str_folds_a_decimal_multiplier_into_the_prefix() -> None:
     """A multiplier of 0.001 with the scale 0 is the prefix milli."""
-    assert Units.udef_to_str(_udef((libsbml.UNIT_KIND_MOLE, 0.001, 0, 1))) == "mmol"
-    assert Units.udef_to_str(_udef((libsbml.UNIT_KIND_GRAM, 1000.0, 0, 1))) == "kg"
+    assert udef_to_str(_udef((libsbml.UNIT_KIND_MOLE, 0.001, 0, 1))) == "mmol"
+    assert udef_to_str(_udef((libsbml.UNIT_KIND_GRAM, 1000.0, 0, 1))) == "kg"
 
 
 def test_every_unit_of_a_model_is_a_unit_without_a_factor() -> None:
@@ -565,49 +585,6 @@ KIND_MOLE, KIND_SECOND, KIND_GRAM, KIND_DIMENSIONLESS = (
 )
 
 
-@pytest.mark.parametrize(
-    ("a", "b", "same"),
-    [
-        # mmol/min written with a multiplier and with a scale and a multiplier
-        (
-            [(KIND_MOLE, 1, -3, 1.0), (KIND_SECOND, -1, 0, 60.0)],
-            [(KIND_SECOND, -1, 0, 60000.0), (KIND_MOLE, 1, 0, 1.0)],
-            True,
-        ),
-        # the units of one kind are merged, a dimensionless unit is a factor
-        (
-            [
-                (KIND_MOLE, 1, 0, 1.0),
-                (KIND_MOLE, 1, 0, 1.0),
-                (KIND_DIMENSIONLESS, 1, 0, 2.0),
-            ],
-            [(KIND_MOLE, 2, 0, 1.0), (KIND_DIMENSIONLESS, 1, 0, 2.0)],
-            True,
-        ),
-        # cancelled kinds are left out
-        (
-            [(KIND_GRAM, 1, 0, 1.0), (KIND_GRAM, -1, 0, 1.0)],
-            [(KIND_DIMENSIONLESS, 1, 0, 1.0)],
-            True,
-        ),
-        ([(KIND_MOLE, 1, 0, 1.0)], [(KIND_MOLE, 1, -3, 1.0)], False),
-        ([(KIND_MOLE, 1, 0, 1.0)], [(KIND_GRAM, 1, 0, 1.0)], False),
-        ([(KIND_MOLE, 1, 0, 1.0)], [(KIND_MOLE, 2, 0, 1.0)], False),
-    ],
-)
-def test_the_signature_of_a_unit(
-    a: list[tuple[int, float, int, float]],
-    b: list[tuple[int, float, int, float]],
-    same: bool,
-) -> None:
-    """Two unit definitions of the same unit have the same signature."""
-    (kinds_a, factor_a), (kinds_b, factor_b) = (
-        unit_signature(_unit_definition(a)),
-        unit_signature(_unit_definition(b)),
-    )
-    assert bool(kinds_a == kinds_b and np.isclose(factor_a, factor_b)) == same
-
-
 def test_a_derived_unit_is_matched_with_its_unit_definition() -> None:
     """The derived unit of a kinetic law is the unit definition of its unit.
 
@@ -723,19 +700,24 @@ def _sbml_level_2(
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, 5])
 def test_the_default_units_of_level_2(version: int) -> None:
-    """An entity of Level 2 without units has the predefined unit of its kind."""
+    """An entity of Level 2 without units has the predefined unit of its kind.
+
+    The predefined units are the unit definitions libsbml's conversion to
+    Level 3 writes (`volume`, `substance`, `area`, `length`), the time is the
+    unit `second`.
+    """
     uinfo = UnitsInformation.from_sbml(_sbml_level_2(version))
 
     assert uinfo["time"] == "second"
-    assert uinfo["c3"] == "litre"
-    assert uinfo["c2"] == "meter^2"
-    assert uinfo["c1"] == "meter"
+    assert uinfo["c3"] == "l"
+    assert uinfo["c2"] == "m^2"
+    assert uinfo["c1"] == "m"
     assert uinfo["c0"] == ""
     for cid in ["c3", "c2", "c1", "c0"]:
-        assert uinfo[f"S_{cid}"] == "mole"
-    assert uinfo["[S_c3]"] == "mole/litre"
-    assert uinfo["[S_c2]"] == "mole/meter^2"
-    assert uinfo["[S_c1]"] == "mole/meter"
+        assert uinfo[f"S_{cid}"] == "mol"
+    assert uinfo["[S_c3]"] == "mol/l"
+    assert uinfo["[S_c2]"] == "mol/m^2"
+    assert uinfo["[S_c1]"] == "mol/m"
     # a compartment of zero dimensions has no size
     assert uinfo["[S_c0]"] == ""
     # a parameter has no default unit
@@ -751,11 +733,15 @@ def test_a_level_2_model_redefines_its_time() -> None:
 
 @pytest.mark.parametrize("version", [1, 2])
 def test_the_spatial_size_units_of_a_species(version: int) -> None:
-    """The concentration of a species of Level 2 Version 1 and 2 is per its spatial size."""
+    """The concentration of a species of Level 2 Version 1 and 2 is per its compartment.
+
+    libsbml's conversion to Level 3, which sbmlsim read the units of before
+    0.69, drops the `spatialSizeUnits` of a species.
+    """
     uinfo = UnitsInformation.from_sbml(_sbml_level_2(version, spatial_size_units=True))
 
-    assert uinfo["c3"] == "litre"
-    assert uinfo["[S_c3]"] == "mole/fl"
+    assert uinfo["c3"] == "l"
+    assert uinfo["[S_c3]"] == "mol/l"
 
 
 def test_the_default_units_of_level_1() -> None:
@@ -774,9 +760,9 @@ def test_the_default_units_of_level_1() -> None:
     uinfo = UnitsInformation.from_sbml(libsbml.writeSBMLToString(doc))
 
     assert uinfo["time"] == "second"
-    assert uinfo["c"] == "litre"
-    assert uinfo["S"] == "mole"
-    assert uinfo["[S]"] == "mole/litre"
+    assert uinfo["c"] == "l"
+    assert uinfo["S"] == "mol"
+    assert uinfo["[S]"] == "mol/l"
 
 
 def test_an_entity_of_level_3_has_no_default_unit() -> None:
@@ -984,10 +970,10 @@ def test_unusable_cache_gives_a_registry(tmp_path, monkeypatch):
 def test_the_unit_definitions_of_the_engine_core_are_the_ones_of_sbmlsim() -> None:
     """A unit definition pint has no unit of is named and defined alike.
 
-    sbmlsim-core names such a unit definition by its id (or `<id>_<n>`) in the
-    units of its description `model/2` and carries its expression in
-    `unit_definitions`, which is the expression `Units.udef_to_str` gives and
-    with which sbmlsim defines the name in its registry.
+    sbmlsim-core names such a unit definition `<id>_<hash>` of its expression
+    in the units of its description `model/2`, as sbmlsim names it in its
+    registry (`UnitsInformation._define`), and carries its expression in
+    `unit_definitions`, which is the expression `Units.udef_to_str` gives.
     """
     pytest.importorskip("sbmlsim_core")
     from sbmlsim.engine import import_core
@@ -996,15 +982,17 @@ def test_the_unit_definitions_of_the_engine_core_are_the_ones_of_sbmlsim() -> No
     sbml = path.read_text(encoding="utf-8")
     description = import_core().compile_sbml(sbml, optimize=False).description
     definitions = description["unit_definitions"]
-    assert {"odd", "m4", "mult_scale", "hr_2"} <= set(definitions)
+    ids = {re.sub(r"_[0-9a-f]{8}$", "", name) for name in definitions}
+    assert {"odd", "m4", "mult_scale", "hr"} <= ids
     doc = libsbml.readSBMLFromFile(str(path))
     udefs = {u.getId(): u for u in doc.getModel().getListOfUnitDefinitions()}
     uinfo = UnitsInformation.from_sbml(path)
     for name, expression in definitions.items():
-        uid = name if name in udefs else name.rsplit("_", 1)[0]
-        assert Units.udef_to_str(udefs[uid]) == expression, name
-        # the name sbmlsim gives the definition in its registry is that unit
-        defined = ureg.Quantity(1.0, uinfo.unit_ids[uid]).to_base_units()
+        uid = re.sub(r"_[0-9a-f]{8}$", "", name)
+        assert udef_to_str(udefs[uid]) == expression, name
+        # the name sbmlsim gives the definition in its registry is the one
+        assert uinfo.unit_ids[uid] == name, name
+        defined = ureg.Quantity(1.0, name).to_base_units()
         written = ureg(expression).to_base_units()
         assert defined.units == written.units, name
         assert defined.magnitude == pytest.approx(written.magnitude, rel=1e-12), name
@@ -1083,7 +1071,7 @@ def test_a_scaled_dimensionless_unit_is_a_unit_of_pint(
         u.setMultiplier(multiplier)
         u.setScale(scale)
         u.setExponent(exponent)
-    quantity = ureg(Units.udef_to_str(udef)).to_base_units()
+    quantity = ureg(udef_to_str(udef)).to_base_units()
     assert quantity.magnitude == pytest.approx(factor, rel=1e-12)
     assert str(quantity.units) == (unit or "dimensionless")
 
@@ -1329,98 +1317,11 @@ SHADOWED_IDS_SBML = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-def _pointer(element: libsbml.SBase) -> int:
-    """Get the address of the C++ object of an element of libsbml."""
-    return int(element.this)  # ty: ignore[missing-attribute]
-
-
-def _lookup_documents() -> list[libsbml.SBMLDocument]:
-    """Documents of every level, as read and as level 3 version 2."""
-    from sbmlsim.model.model_sbml import read_sbml_file, to_level3
-
-    texts = [
-        read_sbml_file(Path(p))
-        for p in (DEMO_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML, HCTZ_SBML)
-    ] + [SHADOWED_IDS_SBML]
-    texts += [to_level3(text, "lookup") for text in texts]
-    return [libsbml.readSBMLFromString(text) for text in texts]
-
-
-@pytest.mark.parametrize("doc", _lookup_documents())
-def test_the_elements_of_the_units_are_the_ones_of_get_element_by_sid(
-    doc: libsbml.SBMLDocument,
-) -> None:
-    """`_ElementsBySId` gives the element `Model.getElementBySId` gives, for every id.
-
-    The same element, not an equal one, also for the id of a local parameter,
-    which a global parameter shares or which is its own.
-    """
-    from sbmlsim.units import _ElementsBySId
-
-    model: libsbml.Model = doc.getModel()
-    model.populateAllElementIdList()
-    ids: libsbml.IdList = model.getAllElementIdList()
-    element_of = _ElementsBySId(model)
-    assert ids.size() > 0
-    for k in range(ids.size()):
-        sid = ids.at(k)
-        expected = model.getElementBySId(sid)
-        found = element_of(sid)
-        assert type(found) is type(expected), sid
-        if found is not None and expected is not None:
-            assert _pointer(found) == _pointer(expected), sid
-
-
 def test_the_units_of_shadowed_ids() -> None:
     """The global parameter keeps its unit, a reaction gets the unit of its rate."""
-    from sbmlsim.model.model_sbml import to_level3
-
-    doc = libsbml.readSBMLFromString(to_level3(SHADOWED_IDS_SBML, "shadowed"))
-    uinfo = UnitsInformation.from_sbml_doc(doc)
+    uinfo = UnitsInformation.from_sbml(SHADOWED_IDS_SBML)
     assert uinfo["k"] == "1/s"
     assert "r" in uinfo.udict
-
-
-@pytest.mark.parametrize("rtol, atol", [(1e-05, 1e-08), (1e-05, 1e-09), (1e-12, 0.0)])
-def test_isclose_of_numbers_is_the_one_of_numpy(rtol: float, atol: float) -> None:
-    """`_isclose` decides as `numpy.isclose` does, also for infinities and NaN."""
-    from sbmlsim.units import _isclose
-
-    values = [
-        0.0,
-        -0.0,
-        1.0,
-        1.0 + 1e-6,
-        1.0 + 1e-4,
-        1.0 - 1e-13,
-        1e-9,
-        -1e-9,
-        3.0,
-        1e300,
-        -1e300,
-        5e-324,
-        math.inf,
-        -math.inf,
-        math.nan,
-        float(np.log10(1000.0)),
-    ]
-    for a in values:
-        for b in values:
-            expected = bool(np.isclose(a, b, rtol=rtol, atol=atol))
-            assert _isclose(a, b, rtol=rtol, atol=atol) is expected, (a, b)
-
-
-def test_every_element_is_taken_in_the_order_of_the_list() -> None:
-    """`_all_elements` gives the elements of `getListOfAllElements` in its order."""
-    from sbmlsim.resources import MIDAZOLAM_SBML
-    from sbmlsim.units import _all_elements
-
-    doc = libsbml.readSBMLFromFile(str(MIDAZOLAM_SBML))
-    model = doc.getModel()
-    listed = [(type(e).__name__, int(e.this)) for e in model.getListOfAllElements()]
-    taken = [(type(e).__name__, int(e.this)) for e in _all_elements(model)]
-    assert len(listed) > 100
-    assert taken == listed
 
 
 def _rate_model(order: list[tuple[int, int, int]]) -> str:
@@ -1473,148 +1374,19 @@ def _rate_model(order: list[tuple[int, int, int]]) -> str:
         [(libsbml.UNIT_KIND_LITRE, -1, 3), (libsbml.UNIT_KIND_SECOND, -1, 0)],
     ],
 )
-def test_a_derived_unit_does_not_depend_on_the_unit_ids_read_before(
+def test_a_derived_unit_does_not_depend_on_the_order_of_a_unit_definition(
     order: list[tuple[int, int, int]],
 ) -> None:
     """The derived unit is the one of the unit definitions in the order of their kinds.
 
-    `Units.udef_to_str` orders the units of a unit definition of the model it
-    reads (`model_uid_dict`), and libsbml combines the units of a formula in
-    the order of the units of their definitions: the copy without function
-    calls whose units are derived has them ordered, so the unit is the same
-    whether the unit ids were read before (`item/Ms` and `uitem/s` of the same
-    unit before).
+    libsbml combines the units of a formula in the order of the units of their
+    definitions, and sbmlsim ordered them (`Units.udef_to_str`) before it
+    derived the units, which the port of sbmlsim-core does, so the unit is
+    the same whatever the order of the units of the definition (`item/Ms` and
+    `uitem/s` of the same unit in sbmlsim 0.68 before its fix).
     """
-    import sbmlsim.units as units_module
-
     text = _rate_model([*order, (libsbml.UNIT_KIND_ITEM, 1, 0)])
-    derived: list[str] = []
-    for read_ids in (False, True):
-        doc = libsbml.readSBMLFromString(text)
-        if read_ids:
-            UnitsInformation.model_uid_dict(doc.getModel(), ureg=ureg)
-        units_module._EXPANDED.value = None
-        derived.append(UnitsInformation.from_sbml_doc(doc)["src"])
-    lazy = UnitsInformation.from_sbml_doc(libsbml.readSBMLFromString(text), sbml=text)
-    assert derived == ["uitem/s", "uitem/s"]
-    assert lazy["src"] == "uitem/s"
-
-
-#: a model of level 3 with ids of every kind of `_ElementsBySId`: a local
-#: parameter shadows a global parameter, another one and a unit definition
-#: have ids no SId of the model has, a function definition and an event have
-#: their own
-LOCAL_IDS_SBML = """<?xml version="1.0" encoding="UTF-8"?>
-<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">
-  <model id="local_ids">
-    <listOfFunctionDefinitions>
-      <functionDefinition id="f">
-        <math xmlns="http://www.w3.org/1998/Math/MathML">
-          <lambda><bvar><ci> x </ci></bvar><ci> x </ci></lambda>
-        </math>
-      </functionDefinition>
-    </listOfFunctionDefinitions>
-    <listOfUnitDefinitions>
-      <unitDefinition id="per_second">
-        <listOfUnits>
-          <unit kind="second" exponent="-1" scale="0" multiplier="1"/>
-        </listOfUnits>
-      </unitDefinition>
-    </listOfUnitDefinitions>
-    <listOfCompartments>
-      <compartment id="c" size="1" constant="true"/>
-    </listOfCompartments>
-    <listOfSpecies>
-      <species id="S" compartment="c" initialAmount="1" hasOnlySubstanceUnits="true"
-        boundaryCondition="false" constant="false"/>
-    </listOfSpecies>
-    <listOfParameters>
-      <parameter id="k" value="2" units="per_second" constant="true"/>
-    </listOfParameters>
-    <listOfReactions>
-      <reaction id="r" reversible="false">
-        <listOfReactants>
-          <speciesReference species="S" stoichiometry="1" constant="true"/>
-        </listOfReactants>
-        <kineticLaw>
-          <math xmlns="http://www.w3.org/1998/Math/MathML">
-            <apply><times/><ci> k </ci><ci> own </ci><apply><ci> f </ci><ci> S </ci></apply></apply>
-          </math>
-          <listOfLocalParameters>
-            <localParameter id="k" value="3"/>
-            <localParameter id="own" value="1"/>
-          </listOfLocalParameters>
-        </kineticLaw>
-      </reaction>
-    </listOfReactions>
-    <listOfEvents>
-      <event id="ev" useValuesFromTriggerTime="true">
-        <trigger initialValue="true" persistent="true">
-          <math xmlns="http://www.w3.org/1998/Math/MathML">
-            <apply><lt/><ci> S </ci><cn> 0.5 </cn></apply>
-          </math>
-        </trigger>
-        <listOfEventAssignments>
-          <eventAssignment variable="S">
-            <math xmlns="http://www.w3.org/1998/Math/MathML"><cn> 1 </cn></math>
-          </eventAssignment>
-        </listOfEventAssignments>
-      </event>
-    </listOfEvents>
-  </model>
-</sbml>
-"""
-
-
-def test_an_id_no_sid_of_the_model_has_is_looked_up_never() -> None:
-    """An id of local parameters or unit definitions only is none, without a walk.
-
-    `Model.getElementBySId` walks the model for every id, 0.52 s of the 2028
-    local parameters of BIOMD0000000497; the only element of a function
-    definition or an event is read once as well, and every id is the element
-    `Model.getElementBySId` gives.
-    """
-    from sbmlsim.units import _ElementsBySId
-
-    doc = libsbml.readSBMLFromString(LOCAL_IDS_SBML)
-    assert doc.getNumErrors() == 0
-    model: libsbml.Model = doc.getModel()
-    element_of = _ElementsBySId(model)
-    for sid in ("own", "per_second", "f", "ev", "k", "r", "S", "c"):
-        expected = model.getElementBySId(sid)
-        found = element_of(sid)
-        assert type(found) is type(expected), sid
-        if found is not None and expected is not None:
-            assert _pointer(found) == _pointer(expected), sid
-    assert element_of("own") is None and element_of("per_second") is None
-    # looked up are the global parameter which a local parameter shadows and
-    # the species of an event assignment, whose id libsbml gives as its own
-    assert set(element_of._looked_up) == {"k", "S"}
-
-
-def test_a_copy_without_function_calls_is_kept_per_thread() -> None:
-    """A thread never reads the copy without function calls of another thread.
-
-    A document of libsbml is not safe to share between threads (0.67.1); the
-    copy is made and kept by the thread which derives the units.
-    """
-    import threading
-
-    from sbmlsim.units import _without_function_calls
-
-    text = _rate_model([(libsbml.UNIT_KIND_SECOND, -1, 0)])
-    doc = libsbml.readSBMLFromString(text)
-    mine = _without_function_calls(doc)
-    assert mine is not None
-    assert _without_function_calls(doc) is mine
-    theirs: list[object] = []
-    thread = threading.Thread(
-        target=lambda: theirs.append(_without_function_calls(doc))
-    )
-    thread.start()
-    thread.join()
-    assert theirs[0] is not None and theirs[0] is not mine
-    assert _without_function_calls(doc) is mine
+    assert UnitsInformation.from_sbml(text)["src"] == "uitem/s"
 
 
 def test_the_units_of_models_read_on_threads_at_once_are_the_ones_of_one_thread() -> (

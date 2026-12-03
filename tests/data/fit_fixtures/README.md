@@ -183,7 +183,7 @@ The files end with a newline and carry no time and no absolute path: a text of a
 | `format` | `"fit-fixtures/1"` |
 | `case`, `description` | the name of the case (the stem of the file) and what it covers |
 | `core_version` | the version of the bindings of sbmlsim-core which wrote it (not compared) |
-| `models` | model id to `{"file", "sha256"}` |
+| `models` | model id to `{"file", "sha256"}`; a model whose text changed is compared by meaning, the description `model/2` sbmlsim-core compiles of both texts (since sbmlsim 0.69 the added parameters are written into the text, where libsbml wrote the document again) |
 | `problem` | the section of the problem, below |
 | `fits` | the seeded optimizations, or `null` |
 | `analyses` | the analyses at a recorded parameter set, or `null` |

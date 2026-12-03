@@ -45,17 +45,8 @@ def test_an_event_with_a_delay_is_time_dependent() -> None:
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_a_time_spelled_with_a_character_reference_is_the_time(case: str) -> None:
-    """The text decides whether the maths are walked, never that they read no time.
-
-    Without the URL of the time in the text the maths are not walked, unless
-    a character reference could spell it.
-    """
-    from sbmlsim.model.symbols import _may_read_time
-
+    """The csymbol of the time is read whatever characters spell its URL."""
     text = sbml(CASES[case])
-    assert "symbols/time" in text and _may_read_time(text)
     spelled = text.replace("symbols/time", "symbols/&#116;ime")
     assert "symbols/time" not in spelled
-    assert _may_read_time(spelled)
     assert ModelSymbols.from_sbml(spelled).time_dependent
-    assert not _may_read_time(sbml(PROBE))

@@ -99,19 +99,12 @@ def references(
         found = scan.references(request, _engine_model(loaded))
     except scan.ScanError as err:
         raise scan_error(err) from err
-    units = loaded.core_units(
-        {
-            target: value.get("unit") or ""
-            for target, value in found.items()
-            if isinstance(value, dict)
-        }
-    )
     values: dict[str, Number] = {}
     for target in targets:
         # the unit of the target in the model, as sbmlsim-core reads it of the SBML
         value = found[target]
         if isinstance(value, dict):
-            magnitude, unit = float(value["value"]), units[target]
+            magnitude, unit = float(value["value"]), value.get("unit") or ""
         else:
             magnitude, unit = float(value), ""
         values[target] = ureg.Quantity(magnitude, unit) if unit else magnitude

@@ -25,13 +25,12 @@ The cases are cached in `~/.cache/sbmlsim/test-suite/<commit>/` (or under `XDG_C
 
 ## What is run
 
-The cases come from the branch `develop` of the suite, pinned to a commit (`SUITE_COMMIT` in `sbmlsim.testsuite.cases`), and not from a release: the releases of the suite are rare, and a case fixed upstream would wait for the next one. Case 01511, whose output grid stepped across the window of its trigger in release 3.5.0, was fixed in [d6dcd2c](https://github.com/sbmlteam/sbml-test-suite/commit/d6dcd2cc6408d5eb881638ac6ce7a05fd7d2e4d1) and passes since. The pinned commit has 1789 timecourse cases, and **1754 of them pass on sbmlsim-core**. The 35 that do not are the 35 cases of a fast reaction, which the compiler of the engine does not support: 33 are refused when the model is read and 2 when it is converted (see [cases which are refused or cannot be integrated](#cases-which-are-refused-or-cannot-be-integrated)). There is no case the engine reads and then simulates outside the tolerances of the suite.
+The cases come from the branch `develop` of the suite, pinned to a commit (`SUITE_COMMIT` in `sbmlsim.testsuite.cases`), and not from a release: the releases of the suite are rare, and a case fixed upstream would wait for the next one. Case 01511, whose output grid stepped across the window of its trigger in release 3.5.0, was fixed in [d6dcd2c](https://github.com/sbmlteam/sbml-test-suite/commit/d6dcd2cc6408d5eb881638ac6ce7a05fd7d2e4d1) and passes since. The pinned commit has 1789 timecourse cases, and **1754 of them pass on sbmlsim-core**. The 35 that do not are the 35 cases of a fast reaction, which the compiler of the engine does not support and refuses when the model is read (see [cases which are refused or cannot be integrated](#cases-which-are-refused-or-cannot-be-integrated)). There is no case the engine reads and then simulates outside the tolerances of the suite.
 
 Only the timecourse cases run, each in SBML level 3, which is the only level `sbmlsim` simulates:
 
 - The stochastic cases need many replicates and a comparison of distributions, and the flux balance cases are no timecourses (they have no duration). Neither is run.
-- The older encodings of a case (SBML L1V2 up to L3V2) contain the same model. They test the SBML reader, which [sbmlutils](https://github.com/matthiaskoenig/sbmlutils) covers, so only one is simulated: the newest encoding the case ships. When that is level 3 (`l3v2`, or `l3v1` for 46 cases) it runs as shipped. A level 2 encoding is converted to level 3 version 2 with libsbml.
-- A conversion is written once into the directory of the case as `NNNNN-sbml-l3v2-converted.xml`, next to a sidecar `NNNNN-sbml-l3v2-converted.json` that names the version of libsbml which wrote it, the format of the conversion (`CONVERSION_FORMAT` in `sbmlsim.testsuite.cases`, raised whenever the conversion changes what it produces) and the encoding it was converted from. A pair is reused only when its libsbml and its format are the running ones, else it is written again, so a cache of an older conversion is never served. A level 3 case has no converted file.
+- The older encodings of a case (SBML L1V2 up to L3V2) contain the same model, so only one is simulated: the newest encoding the case ships, as it ships it (`l3v2`, `l3v1` for 46 cases, and a level 2 encoding for the cases without a level 3 one): sbmlsim-core reads every level and version of SBML. Every encoding of every case gives the same result as the newest one (a run of all 9554 encodings, sbmlsim 0.69), and the 13 cases of an algebraic rule of level 1 version 2 which libsbml's conversion could not translate pass.
 - A case is simulated from its `NNNNN-settings.txt` file, which has the start, the duration, the number of steps, the variables and the tolerances. The SED-ML file that also ships with a case is not used.
 
 A case passes when every point of every compared variable is within the tolerances of the case:
@@ -50,7 +49,6 @@ A case that does not pass gets one of six outcomes. The report shows them separa
 | --- | --- |
 | `tolerance` | the case was simulated and the results are wrong |
 | `not_read` | the model could not be loaded, e.g. because it has a fast reaction |
-| `not_converted` | the newest encoding of the case is below level 3 and libsbml could not convert it to level 3 version 2 without dropping something, so `sbmlsim` refuses it instead of simulating a different model |
 | `simulation_error` | the model was loaded and the integration failed |
 | `missing_variable` | the simulation ran but did not produce a variable the case compares |
 | `repeat` | the results are right, but simulating the case again after a shorter simulation gives different results |
@@ -59,9 +57,9 @@ A case that does not pass gets one of six outcomes. The report shows them separa
 
 ## Cases which are refused or cannot be integrated
 
-`not_converted` is a refusal and no failure of the simulation. libsbml records what it cannot convert in its error log and still returns success, so `sbmlsim` refuses a conversion for which libsbml logged an error. The two cases are 01397 and 01572, whose only encodings are SBML level 2 and whose reaction is a fast reaction: level 3 version 2 has no `fast` attribute, so the converted model would simulate the reaction as a slow one and give wrong results at the start. The other 33 of the 35 cases with a fast reaction have `l3v1` as their newest encoding, which is level 3 and so is not converted and keeps the attribute; the compiler of the engine refuses them (`not_read`).
+The 35 cases with a fast reaction are refused when the model is read (`not_read`), also the cases 01397 and 01572, whose only encodings are SBML level 2 (before sbmlsim 0.69 libsbml's conversion to level 3 version 2 refused them, `not_converted`, since that level has no `fast` attribute).
 
-The cases 01435, 01437, 01439, 01441 and 01443 are level 2 models with a `stoichiometryMath`, which level 3 does not have. libsbml converts it into an assignment rule of the species reference, marks the reference as non-constant and leaves its stoichiometry unset. That is a correct level 3 translation, it logs nothing, so the conversion is not refused, and the engine integrates the converted models: all five pass.
+The cases 01435, 01437, 01439, 01441 and 01443 are level 2 models with a `stoichiometryMath`, which level 3 does not have. The reader of sbmlsim-core reads it as libsbml converts it, an assignment rule of the species reference (of its id, else `generatedId_<n>`), and all five pass.
 
 ## Part of the tests of sbmlsim
 

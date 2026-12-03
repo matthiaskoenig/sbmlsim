@@ -109,11 +109,12 @@ def test_a_hierarchical_model_is_flattened() -> None:
     assert doc.getModel().getNumParameters() == 1
 
 
-def test_a_model_below_level_3_is_converted_to_level_3_version_2() -> None:
+def test_a_model_below_level_3_is_compiled_as_it_is() -> None:
+    """sbmlsim-core reads every level, as a load of sbmlsim does."""
     doc = _document(prepare_sbml(DISTRIB))
     assert doc.setLevelAndVersion(2, 4, False)
     prepared = _document(prepare_sbml(libsbml.writeSBMLToString(doc)))
-    assert (prepared.getLevel(), prepared.getVersion()) == (3, 2)
+    assert (prepared.getLevel(), prepared.getVersion()) == (2, 4)
 
 
 def test_a_distribution_function_in_a_math_is_refused_naming_the_element() -> None:
