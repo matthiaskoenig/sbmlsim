@@ -220,15 +220,17 @@ def test_embed_fbc_model_is_readable(tmp_path: Path) -> None:
     comp = tmp_path / "driven.xml"
     _interpolation("f").drive_comp(path, filepath=comp, embed=True)
     doc = read_sbml(comp)
-    # libsbml cannot write `fbc:strict` on a model definition, see `_embed`
+    # libsbml writes `fbc:strict` once on a model definition since 5.22.0
     doc.checkConsistency()
     errors = {
         doc.getError(k).getErrorId()
         for k in range(doc.getNumErrors())
         if doc.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_ERROR
     }
-    assert errors <= {2020209}
+    assert errors == set()
     definition = doc.getPlugin("comp").getModelDefinition("uptake")
+    assert definition.getPlugin("fbc").isSetStrict()
+    assert doc.getModel().getPlugin("fbc").isSetStrict()
     assert definition.getPlugin("fbc").getNumObjectives() == 1
     assert definition.getNumReactions() == 2
 

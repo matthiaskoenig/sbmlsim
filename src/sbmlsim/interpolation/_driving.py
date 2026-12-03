@@ -420,11 +420,9 @@ def _embed(
     are copied here. The copy constructor `libsbml.ModelDefinition(model)`
     crashes the validation for a model without the comp plugin.
 
-    `fbc:strict` is not copied, `appendFrom` does not copy it either:
-    libsbml 5.21.2 writes it twice on a `<comp:modelDefinition>`, into a file
-    which cannot be read back, see `ModelDefinition` of `sbmlutils.factory`.
-    A model definition with fbc content therefore carries the libsbml error
-    2020209, as one written by the factory does.
+    `fbc:strict`, which `appendFrom` does not copy, is copied here too;
+    libsbml writes it once on a `<comp:modelDefinition>` since 5.22.0
+    (sbmlteam/libsbml#495), before which the file could not be read back.
     """
     definition: libsbml.ModelDefinition = doc_plugin.createModelDefinition()
     check(definition.setId(mid), f"Set the id of the model definition '{mid}'")
@@ -437,12 +435,21 @@ def _embed(
         check(definition.setNotes(model.getNotes()), "Copy the notes")
     if model.isSetAnnotation():
         check(definition.setAnnotation(model.getAnnotation()), "Copy the annotation")
+    _copy_fbc_strict(definition, model)
     source_comp: libsbml.CompModelPlugin | None = model.getPlugin("comp")
     if source_comp is not None:
         target_comp: libsbml.CompModelPlugin = definition.getPlugin("comp")
         port: libsbml.Port
         for port in source_comp.getListOfPorts():
             check(target_comp.addPort(port), f"Copy the port '{port.getId()}'")
+
+
+def _copy_fbc_strict(target: libsbml.Model, model: libsbml.Model) -> None:
+    """Copy `fbc:strict` of a model, which fbc requires on every model of the document."""
+    source: libsbml.FbcModelPlugin | None = model.getPlugin("fbc")
+    if source is not None and source.isSetStrict():
+        plugin: libsbml.FbcModelPlugin = target.getPlugin("fbc")
+        check(plugin.setStrict(source.getStrict()), "Copy fbc:strict")
 
 
 def drive_comp(
@@ -515,6 +522,8 @@ def drive_comp(
     top: libsbml.Model = doc.createModel()
     top_id = _free_id(f"{mid}_driven", taken)
     check(top.setId(top_id), f"Set the id of the top model '{top_id}'")
+    if embed:
+        _copy_fbc_strict(top, model)
     top_plugin: libsbml.CompModelPlugin = top.getPlugin("comp")
     submodel: libsbml.Submodel = top_plugin.createSubmodel()
     check(submodel.setId(mid), f"Set the submodel '{mid}'")
