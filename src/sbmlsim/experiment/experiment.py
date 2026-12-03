@@ -1129,10 +1129,14 @@ class SimulationExperiment:
         return next((d for d in simulation.dimensions if d.id == dim), None)
 
     def model_units(self, task: str) -> Mapping[str, str]:
-        """Get the units of the symbols of the model of a task, `{}` for a model which is not loaded."""
+        """Get the units of the symbols of the model of a task, `{}` for a model which is not loaded.
+
+        The units information of the model itself, a mapping which derives the
+        units of its reactions only when one of them is read.
+        """
         model = self._models.get(self._tasks[task].model_id)
         uinfo = getattr(model, "uinfo", None)
-        return dict(uinfo) if uinfo is not None else {}
+        return uinfo if uinfo is not None else {}
 
     def _index_kind(self, d: Data) -> str:
         """Classify the index of task data.

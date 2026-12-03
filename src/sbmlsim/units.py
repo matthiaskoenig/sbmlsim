@@ -14,8 +14,10 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
+from dataclasses import dataclass
 from pathlib import Path
 from tokenize import TokenError
 from typing import Any, ClassVar, Final
@@ -662,6 +664,7 @@ class UnitsInformation(MutableMapping):
         *args: Any,
         unit_ids: Mapping[str, str] | None = None,
         declared: Mapping[str, str] | None = None,
+        derived: frozenset[str] = frozenset(),
         **kwargs: str,
     ) -> None:
         """Initialize UnitsInformation.
@@ -677,9 +680,18 @@ class UnitsInformation(MutableMapping):
                 see `model_uid_dict`; none for the units of a dataset.
             declared: the unit id a parameter or a compartment of the model
                 declares by its id, see `declared`; none for a dataset.
+            derived: the ids whose unit is derived from math, see `derived`;
+                none for a dataset.
             **kwargs: further units, as the arguments of a dict.
         """
-        self.udict: UdictType = udict
+        self._udict: UdictType = udict
+        #: the units derived from the math of the model which are not derived
+        #: yet, see `from_sbml_doc` and `_derive`
+        self._pending: _PendingUnits | None = None
+        #: the ids whose unit is derived from math (a reaction or a kinetic law
+        #: by its kinetic law), which the contract of the units of a plan
+        #: leaves out, see `entity_items`
+        self.derived: frozenset[str] = derived
         self.ureg: UnitRegistry = ureg if ureg is not None else _package_registry()
         #: unit id of the model -> expression of pint, see `quantity`
         self.unit_ids: dict[str, str] = dict(unit_ids) if unit_ids else {}
@@ -691,6 +703,45 @@ class UnitsInformation(MutableMapping):
         self.declared: dict[str, str] = dict(declared) if declared else {}
         self.update(dict(*args, **kwargs))
 
+    @property
+    def udict(self) -> UdictType:
+        """Get the unit of every identifier, an expression of pint.
+
+        The units derived from the math of a model are derived at the first
+        read of all of them, see `from_sbml_doc`.
+        """
+        self._derive()
+        return self._udict
+
+    @udict.setter
+    def udict(self, udict: UdictType) -> None:
+        """Set the unit of every identifier."""
+        self._pending = None
+        self._udict = udict
+
+    def _derive(self) -> None:
+        """Derive the units of the math of the model which are not derived yet."""
+        if self._pending is None:
+            return
+        with _DERIVING:
+            pending = self._pending
+            if pending is not None:
+                self._udict = pending.derived()
+                self._pending = None
+
+    def entity_items(self) -> list[tuple[str, str]]:
+        """Get the units of every identifier but the ones derived from math.
+
+        The units of the entities, of the concentrations and of the time,
+        without deriving the units of the reactions and kinetic laws
+        (`derived`), which a change of a simulation never sets and the
+        contract of the units of a plan therefore leaves out.
+
+        Returns:
+            The identifiers and their units, in the order of `udict`.
+        """
+        return [(k, v) for k, v in self._udict.items() if k not in self.derived]
+
     def copy(self) -> UnitsInformation:
         """Get a copy with its own dicts and the registry of the original."""
         return UnitsInformation(
@@ -698,6 +749,7 @@ class UnitsInformation(MutableMapping):
             self.ureg,
             unit_ids=self.unit_ids,
             declared=self.declared,
+            derived=self.derived,
         )
 
     def __copy__(self) -> UnitsInformation:
@@ -715,8 +767,11 @@ class UnitsInformation(MutableMapping):
         return clone
 
     def __getitem__(self, key: str) -> str:
-        """Get item."""
-        return self.udict[self._keytransform(key)]
+        """Get item, deriving the units of math for an id whose unit is derived."""
+        key = self._keytransform(key)
+        if self._pending is not None and key in self.derived:
+            self._derive()
+        return self._udict[key]
 
     def __setitem__(self, key: str, value: str) -> None:
         """Set item."""
@@ -967,7 +1022,10 @@ class UnitsInformation(MutableMapping):
 
     @staticmethod
     def from_sbml_doc(
-        doc: libsbml.SBMLDocument, ureg: UnitRegistry | None = None
+        doc: libsbml.SBMLDocument,
+        ureg: UnitRegistry | None = None,
+        *,
+        sbml: str | None = None,
     ) -> UnitsInformation:
         """Get pint UnitsInformation for model in document.
 
@@ -982,10 +1040,30 @@ class UnitsInformation(MutableMapping):
         species (Level 2 Version 1 and 2) or the units of its compartment.
         Level 3 has no predefined units, its entities have the units they set.
 
+        The unit of a reaction is the unit libsbml derives for its kinetic
+        law (`derived`), read from a copy of the document with every call of a
+        function definition expanded (`_without_function_calls`). With the
+        text of the document, `sbml`, these units are derived at their first
+        read (`udict`, the item of such an id, an iteration): libsbml derives
+        the units of every math of a model at once (0.5 s of the 1.6 s of the
+        load of BIOMD0000000470, 3.6 s of 4.4 s of the perfusion model of
+        pkdb_models), which a model whose reactions no selection reads never
+        needs. The document they are derived from is the one
+        `sbmlsim.model.symbols.read_document` gives for the text in the thread
+        which reads them, so a document is never shared between threads, and
+        the units are the ones of the document given.
+
         An entity without units, i.e. the time without time units, a species
         without the units of its substance or its compartment, or an entity
         whose derived unit is no unit definition of the model, is logged at
-        the level `DEBUG`, and the model once at `INFO` with their number.
+        the level `DEBUG`, and the model once at `INFO` with their number
+        (the derived ones when they are derived).
+
+        Args:
+            doc: the document.
+            ureg: the registry of the units, the one of the package by default.
+            sbml: the text the document was read from, which defers the units
+                derived from math to their first read.
 
         Raises:
             ValueError: if the document has no model.
@@ -997,137 +1075,50 @@ class UnitsInformation(MutableMapping):
         model: libsbml.Model = doc.getModel()
         if not model:
             raise ValueError(f"No model found in SBMLDocument: {doc}")
-        # the derived units are read from a copy without function calls, which
-        # is kept while its elements are used
-        expanded = _without_function_calls(doc)
-        if expanded is not None:
-            doc = expanded
-            model = doc.getModel()
+        if sbml is None:
+            # the derived units are read from a copy without function calls,
+            # which is kept while its elements are used
+            expanded = _without_function_calls(doc)
+            if expanded is not None:
+                doc = expanded
+                model = doc.getModel()
 
         uid_dict: dict[str, str] = UnitsInformation.model_uid_dict(model, ureg=ureg)
         # the unit definitions of the model, which a derived unit is matched with
-        signatures = [
+        signatures = tuple(
             (udef.getId(), unit_signature(udef))
             for udef in model.getListOfUnitDefinitions()
-        ]
-
-        # add additional units
-        udict: dict[str, str] = {}
-        # the unit ids the parameters and compartments declare
-        declared: dict[str, str] = {}
-        # the entities without units
-        missing: list[str] = []
-
-        # add time unit
-        def expression(uid: str) -> str:
-            """Get the expression of a unit id, the id if the model lacks it."""
-            return uid_dict.get(uid, uid)
-
-        time_uid: str = _time_units(model)
-        if time_uid:
-            udict["time"] = expression(time_uid)
-        if not time_uid:
-            logger.debug("No time units defined for 'time', falling back to 'second'")
-            missing.append("time")
-            udict["time"] = "second"
-
-        # get all objects in model
-        if not model.isPopulatedAllElementIdList():
-            model.populateAllElementIdList()
-        sid_list: libsbml.IdList = model.getAllElementIdList()
-        element_of = _ElementsBySId(model)
-
-        for k in range(sid_list.size()):
-            sid = sid_list.at(k)
-            element: libsbml.SBase | None = element_of(sid)
-            if element:
-                # in case of reactions we have to derive units from the kinetic law
-                if isinstance(element, libsbml.Reaction):
-                    if element.isSetKineticLaw():
-                        element = element.getKineticLaw()
-                    else:
-                        continue
-
-                # for species the amount and concentration units have to be added
-                if isinstance(element, libsbml.Species):
-                    # amount units
-                    substance_uid = _substance_units(element)
-                    udict[sid] = expression(substance_uid) if substance_uid else ""
-
-                    compartment: libsbml.Compartment = model.getCompartment(
-                        element.getCompartment()
-                    )
-                    volume_uid = _spatial_size_units(element, compartment)
-
-                    # store concentration
-                    if substance_uid and volume_uid:
-                        udict[f"[{sid}]"] = Units.quotient(
-                            expression(substance_uid), expression(volume_uid)
-                        )
-                    elif not substance_uid:
-                        logger.debug(
-                            "Substance unit missing, undefined concentration unit "
-                            "for '[%s]'",
-                            sid,
-                        )
-                        missing.append(f"[{sid}]")
-                        udict[f"[{sid}]"] = ""
-                    elif not volume_uid:
-                        logger.debug(
-                            "Volume unit missing, undefined concentration unit "
-                            "for '[%s]'",
-                            sid,
-                        )
-                        missing.append(f"[{sid}]")
-                        udict[f"[{sid}]"] = ""
-
-                elif isinstance(element, libsbml.Compartment):
-                    uid_element = _compartment_units(element)
-                    udict[sid] = expression(uid_element) if uid_element else ""
-                    if uid_element:
-                        declared[sid] = uid_element
-                elif isinstance(element, libsbml.Parameter):
-                    uid_element = element.getUnits()
-                    udict[sid] = expression(uid_element) if uid_element else ""
-                    if uid_element:
-                        declared[sid] = uid_element
-                else:
-                    udef: libsbml.UnitDefinition = element.getDerivedUnitDefinition()
-                    if udef is None:
-                        continue
-
-                    # find the correct unit definition
-                    uid = _matching_unit_definition(udef, signatures)
-
-                    if uid:
-                        udict[sid] = expression(uid)
-                    else:
-                        udict[sid] = Units.udef_to_str(udef)
-                        logger.debug(
-                            "DerivedUnit of '%s' not in UnitDefinitions: '%s'",
-                            sid,
-                            udict[sid],
-                        )
-                        missing.append(sid)
-
-            else:
-                # check if sid is a unit
-                udef = model.getUnitDefinition(sid)
-                if udef is None:
-                    # elements in packages
-                    logger.debug("No element found for id '%s'", sid)
-
-        if missing:
-            logger.info(
-                "The model '%s' has %s entities without units or with a derived "
-                "unit which is no unit definition, they are logged at DEBUG",
-                model.getId(),
-                len(missing),
-            )
-
-        return UnitsInformation(
-            udict=udict, ureg=ureg, unit_ids=uid_dict, declared=declared
         )
+        entries, declared, missing = _unit_entries(model, uid_dict)
+        pending = _PendingUnits(
+            sbml=sbml,
+            entries=tuple(entries),
+            unit_ids=uid_dict,
+            signatures=signatures,
+            model_id=model.getId(),
+        )
+        derived = frozenset(sid for sid, unit in entries if unit is None)
+        if sbml is None:
+            udict, missing_derived = pending.units(model)
+            _log_missing(model.getId(), [*missing, *missing_derived])
+            return UnitsInformation(
+                udict=udict,
+                ureg=ureg,
+                unit_ids=uid_dict,
+                declared=declared,
+                derived=derived,
+            )
+        _log_missing(model.getId(), missing)
+        uinfo = UnitsInformation(
+            udict={sid: unit for sid, unit in entries if unit is not None},
+            ureg=ureg,
+            unit_ids=uid_dict,
+            declared=declared,
+            derived=derived,
+        )
+        if derived:
+            uinfo._pending = pending
+        return uinfo
 
     @staticmethod
     def normalize_changes(
@@ -1472,6 +1463,232 @@ _SID_TYPES: Final[frozenset[int]] = frozenset(
 )
 
 
+#: the lock of the derivation of the units of math of every units information,
+#: see `UnitsInformation._derive`
+_DERIVING: Final[threading.Lock] = threading.Lock()
+
+
+def _log_missing(model_id: str, missing: list[str]) -> None:
+    """Log the number of the entities of a model without units at `INFO`."""
+    if missing:
+        logger.info(
+            "The model '%s' has %s entities without units or with a derived "
+            "unit which is no unit definition, they are logged at DEBUG",
+            model_id,
+            len(missing),
+        )
+
+
+def _unit_entries(
+    model: libsbml.Model, uid_dict: Mapping[str, str]
+) -> tuple[list[tuple[str, str | None]], dict[str, str], list[str]]:
+    """Get the units of the entities of a model, the derived ones as `None`.
+
+    The units of `UnitsInformation.from_sbml_doc` in the order it sets them:
+    the time, then the ids of the model in the order of
+    `getAllElementIdList`, a species with its concentration, a compartment, a
+    parameter, and a reaction with a kinetic law or another element with a
+    derived unit, whose unit is derived from math by `_PendingUnits`.
+
+    Args:
+        model: the model.
+        uid_dict: the unit ids of the model, see
+            `UnitsInformation.model_uid_dict`.
+
+    Returns:
+        The id and its unit, `None` for a unit derived from math, in their
+        order; the unit ids the parameters and compartments declare; the ids
+        without units.
+    """
+
+    def expression(uid: str) -> str:
+        """Get the expression of a unit id, the id if the model lacks it."""
+        return uid_dict.get(uid, uid)
+
+    entries: list[tuple[str, str | None]] = []
+    declared: dict[str, str] = {}
+    missing: list[str] = []
+    time_uid: str = _time_units(model)
+    if time_uid:
+        entries.append(("time", expression(time_uid)))
+    if not time_uid:
+        logger.debug("No time units defined for 'time', falling back to 'second'")
+        missing.append("time")
+        entries.append(("time", "second"))
+
+    # get all objects in model
+    if not model.isPopulatedAllElementIdList():
+        model.populateAllElementIdList()
+    sid_list: libsbml.IdList = model.getAllElementIdList()
+    element_of = _ElementsBySId(model)
+
+    for k in range(sid_list.size()):
+        sid = sid_list.at(k)
+        element: libsbml.SBase | None = element_of(sid)
+        if element:
+            # in case of reactions we have to derive units from the kinetic law
+            if isinstance(element, libsbml.Reaction):
+                if element.isSetKineticLaw():
+                    element = element.getKineticLaw()
+                else:
+                    continue
+
+            # for species the amount and concentration units have to be added
+            if isinstance(element, libsbml.Species):
+                # amount units
+                substance_uid = _substance_units(element)
+                entries.append(
+                    (sid, expression(substance_uid) if substance_uid else "")
+                )
+
+                compartment: libsbml.Compartment = model.getCompartment(
+                    element.getCompartment()
+                )
+                volume_uid = _spatial_size_units(element, compartment)
+
+                # store concentration
+                if substance_uid and volume_uid:
+                    entries.append(
+                        (
+                            f"[{sid}]",
+                            Units.quotient(
+                                expression(substance_uid), expression(volume_uid)
+                            ),
+                        )
+                    )
+                elif not substance_uid:
+                    logger.debug(
+                        "Substance unit missing, undefined concentration unit "
+                        "for '[%s]'",
+                        sid,
+                    )
+                    missing.append(f"[{sid}]")
+                    entries.append((f"[{sid}]", ""))
+                elif not volume_uid:
+                    logger.debug(
+                        "Volume unit missing, undefined concentration unit for '[%s]'",
+                        sid,
+                    )
+                    missing.append(f"[{sid}]")
+                    entries.append((f"[{sid}]", ""))
+
+            elif isinstance(element, libsbml.Compartment):
+                uid_element = _compartment_units(element)
+                entries.append((sid, expression(uid_element) if uid_element else ""))
+                if uid_element:
+                    declared[sid] = uid_element
+            elif isinstance(element, libsbml.Parameter):
+                uid_element = element.getUnits()
+                entries.append((sid, expression(uid_element) if uid_element else ""))
+                if uid_element:
+                    declared[sid] = uid_element
+            else:
+                # derived from math, see `_PendingUnits`
+                entries.append((sid, None))
+
+        else:
+            # check if sid is a unit
+            udef = model.getUnitDefinition(sid)
+            if udef is None:
+                # elements in packages
+                logger.debug("No element found for id '%s'", sid)
+    return entries, declared, missing
+
+
+@dataclass(frozen=True)
+class _PendingUnits:
+    """The units of a model with the ones derived from math still to derive.
+
+    See `UnitsInformation.from_sbml_doc`.
+
+    Attributes:
+        sbml: the text of the document, which the units are derived from;
+            `None` for units derived at once.
+        entries: the id and its unit in their order, `None` for a unit
+            derived from math, see `_unit_entries`.
+        unit_ids: the unit ids of the model and their expressions.
+        signatures: the unit definitions of the model, which a derived unit
+            is matched with, see `unit_signature`.
+        model_id: the id of the model, which a message names.
+    """
+
+    sbml: str | None
+    entries: tuple[tuple[str, str | None], ...]
+    unit_ids: Mapping[str, str]
+    signatures: tuple[tuple[str, UnitSignature], ...]
+    model_id: str
+
+    def units(self, model: libsbml.Model) -> tuple[UdictType, list[str]]:
+        """Get the units with the ones derived from the math of a model.
+
+        Args:
+            model: the model the units are derived from, of a copy of the
+                document without calls of function definitions.
+
+        Returns:
+            The units in their order and the ids whose derived unit is no unit
+            definition of the model.
+        """
+        element_of = _ElementsBySId(model)
+        udict: UdictType = {}
+        missing: list[str] = []
+        for sid, unit in self.entries:
+            if unit is not None:
+                udict[sid] = unit
+                continue
+            element: libsbml.SBase | None = element_of(sid)
+            if isinstance(element, libsbml.Reaction):
+                element = element.getKineticLaw()
+            if element is None:
+                continue
+            udef: libsbml.UnitDefinition = element.getDerivedUnitDefinition()
+            if udef is None:
+                continue
+            # find the correct unit definition
+            uid = _matching_unit_definition(udef, list(self.signatures))
+            if uid:
+                udict[sid] = self.unit_ids.get(uid, uid)
+            else:
+                udict[sid] = Units.udef_to_str(udef)
+                logger.debug(
+                    "DerivedUnit of '%s' not in UnitDefinitions: '%s'",
+                    sid,
+                    udict[sid],
+                )
+                missing.append(sid)
+        return udict, missing
+
+    def derived(self) -> UdictType:
+        """Get the units with the ones derived from math, from the text of the document.
+
+        The document is the one `sbmlsim.model.symbols.read_document` gives
+        for the text in this thread, its units derived from its copy without
+        calls of function definitions.
+        """
+        # the model package imports this module
+        from sbmlsim.model.symbols import read_document
+
+        doc: libsbml.SBMLDocument = read_document(str(self.sbml))
+        expanded = _without_function_calls(doc)
+        model: libsbml.Model = (expanded if expanded is not None else doc).getModel()
+        udict, missing = self.units(model)
+        _log_missing(self.model_id, missing)
+        return udict
+
+
+def _all_elements(model: libsbml.Model) -> Iterator[Any]:
+    """Get every element of a model, in the order of `getListOfAllElements`.
+
+    The list is a linked list, whose item `k` python reads by walking `k`
+    links, so iterating it takes a time quadratic in its length (0.12 s of
+    the 9669 elements of BIOMD0000000470); its first item is taken off it
+    instead, which gives the same elements in the same order.
+    """
+    elements: libsbml.SBaseList = model.getListOfAllElements()
+    while elements.getSize():
+        yield elements.remove(0)
+
+
 class _ElementsBySId:
     """The elements of a model by their SId, what `Model.getElementBySId` gives.
 
@@ -1490,7 +1707,7 @@ class _ElementsBySId:
         """Read the elements of a model with an id."""
         self._model = model
         unique: dict[str, libsbml.SBase | None] = {}
-        for element in model.getListOfAllElements():
+        for element in _all_elements(model):
             if not element.isSetId():
                 continue
             sid: str = element.getId()
@@ -1561,7 +1778,7 @@ def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument |
     copy: libsbml.SBMLDocument = doc.clone()
     copied: libsbml.Model = copy.getModel()
     functions: libsbml.ListOfFunctionDefinitions = copied.getListOfFunctionDefinitions()
-    for element in copied.getListOfAllElements():
+    for element in _all_elements(copied):
         if isinstance(element, libsbml.FunctionDefinition):
             continue
         get_math = getattr(element, "getMath", None)
@@ -1570,6 +1787,14 @@ def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument |
         math: libsbml.ASTNode = get_math().deepCopy()
         libsbml.SBMLTransforms.replaceFD(math, functions)
         element.setMath(math)
+    # the units of the unit definitions in the order of their kinds, as
+    # `Units.udef_to_str` leaves them in the model it reads the unit ids of
+    # (`model_uid_dict`), so the derived units do not depend on whether the
+    # unit ids were read before; libsbml combines the units of a formula in
+    # the order of the units of their definitions, e.g. `mitem/s` or `item/ks`
+    # for the kinetic law `T_cell_source` of BIOMD0000000875
+    for udef in copied.getListOfUnitDefinitions():
+        libsbml.UnitDefinition.reorder(udef)
     copied.populateListFormulaUnitsData()
     # the document is held with its copy, so no other document gets its id
     _EXPANDED = (doc, copy)
