@@ -147,7 +147,6 @@ __all__ = [
     "MAX_POINTS",
     "MAX_POLYGONS",
     "MAX_POPULATION_COORDINATES",
-    "MAX_POPULATION_SIMULATIONS",
     "MAX_READOUTS",
     "MAX_SCALARS",
     "MAX_SCAN_VALUES",
@@ -276,9 +275,9 @@ MAX_SCAN_VALUES: Final = 16
 MAX_BANDS: Final = 4
 #: the most scalars of a population panel, see `PopulationPanel.scalars`
 MAX_SCALARS: Final = 8
-#: the most simulations of a population panel, its patients times the values
-#: of its scan, see `PopulationPanel`
-MAX_POPULATION_SIMULATIONS: Final = 4096
+#: the largest seed of a population, the largest seed of 64 bits the designs
+#: of sbmlsim-core draw the scores of its patients with, see `PanelPopulation`
+MAX_SEED: Final = 2**64 - 1
 #: the most bins of a histogram of a draw of a population, see `DrawHistogram`
 MAX_BINS: Final = 100
 #: the prefix of the curve of a draw in the run of a population panel, the
@@ -2791,7 +2790,7 @@ class PanelPopulation(BaseModel):
     Attributes:
         n: the patients, at most `MAX_DRAWS`.
         seed: the seed of the scores of the patients, so every reader draws
-            the same patients.
+            the same patients, at most `MAX_SEED`.
         draws: the distributions the patients are drawn from, at least one;
             the names of their quantities are distinct.
         measured: the quantities which are known with an error when the
@@ -2806,7 +2805,7 @@ class PanelPopulation(BaseModel):
     model_config = _CONFIG
 
     n: int = Field(ge=1, le=MAX_DRAWS)
-    seed: int = Field(ge=0)
+    seed: int = Field(ge=0, le=MAX_SEED)
     draws: tuple[Draw, ...] = Field(min_length=1)
     measured: tuple[Measured, ...] = ()
     targets: Mapping[str, str] = {}
@@ -3147,7 +3146,7 @@ class PopulationPanel(BaseModel):
         population: the virtual patients, see `PanelPopulation`.
         scan: the scan of a range knob of the panel, see `PanelScanAxis`;
             the patients times the values of the scan are at most
-            `MAX_POPULATION_SIMULATIONS` simulations.
+            `MAX_DRAWS` times `MAX_SCAN_VALUES` simulations.
         scalars: the scalars of every patient, at least one and at most
             `MAX_SCALARS`, in their order, each of which may read the ones
             before it.
@@ -3372,25 +3371,6 @@ class PopulationPanel(BaseModel):
                 f"The draw '{name}' of the population panel '{self.id}' reads the "
                 f"knob '{knob}' of its scan by {what}; the patients are the same "
                 f"at every value of the scan, so no draw reads its knob."
-            )
-        return self
-
-    @model_validator(mode="after")
-    def _check_simulations(self) -> Self:
-        """Check the number of simulations of the panel.
-
-        Raises:
-            ValueError: naming the panel and the numbers, for more patients
-                times values of the scan than `MAX_POPULATION_SIMULATIONS`.
-        """
-        simulations = self.population.n * len(self.scan.values)
-        if simulations > MAX_POPULATION_SIMULATIONS:
-            raise ValueError(
-                f"The population panel '{self.id}' runs {self.population.n} "
-                f"patients at {len(self.scan.values)} values of its scan, "
-                f"{simulations} simulations, more than the "
-                f"{MAX_POPULATION_SIMULATIONS} of a population "
-                f"(`MAX_POPULATION_SIMULATIONS`)."
             )
         return self
 
@@ -3675,7 +3655,6 @@ def population_payload(panel: PopulationPanel) -> dict[str, Any]:
             "draws": MAX_DRAWS,
             "scalars": MAX_SCALARS,
             "scan_values": MAX_SCAN_VALUES,
-            "simulations": MAX_POPULATION_SIMULATIONS,
             "coordinates": MAX_POPULATION_COORDINATES,
             "bins": MAX_BINS,
             "knobs": MAX_KNOBS,

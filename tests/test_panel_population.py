@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
-import sbmlsim.panel as panel_module
 from examples.panels.population import LIVER_TABLES, RISK
 from sbmlsim.panel import (
     DEFAULT_BINS,
@@ -17,9 +16,9 @@ from sbmlsim.panel import (
     MAX_BINS,
     MAX_DRAWS,
     MAX_POPULATION_COORDINATES,
-    MAX_POPULATION_SIMULATIONS,
     MAX_SCALARS,
     MAX_SCAN_VALUES,
+    MAX_SEED,
     POPULATION_CONTRACT,
     POPULATION_RESULT_CONTRACT,
     Choice,
@@ -78,7 +77,7 @@ def _scan(*values: float, knob: str = "resection") -> PanelScanAxis:
 def test_the_constants() -> None:
     assert POPULATION_CONTRACT == "populationpanel/1"
     assert POPULATION_RESULT_CONTRACT == "populationresult/1"
-    assert (MAX_SCALARS, MAX_POPULATION_SIMULATIONS, MAX_BINS) == (8, 4096, 100)
+    assert (MAX_SCALARS, MAX_BINS) == (8, 100)
     assert DRAW_PREFIX == "panel_draw__"
     assert (MAX_POPULATION_COORDINATES, DEFAULT_BINS) == (3, 20)
 
@@ -112,7 +111,6 @@ def test_the_payload_round_trips() -> None:
         "draws": MAX_DRAWS,
         "scalars": MAX_SCALARS,
         "scan_values": MAX_SCAN_VALUES,
-        "simulations": MAX_POPULATION_SIMULATIONS,
         "coordinates": MAX_POPULATION_COORDINATES,
         "bins": MAX_BINS,
         "knobs": 16,
@@ -197,7 +195,7 @@ def test_an_optional_knob_is_refused_by_a_live_figure() -> None:
         )
 
 
-def test_the_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_limits() -> None:
     with pytest.raises(ValidationError, match=str(MAX_DRAWS)):
         _population(n=257)
     many = tuple(
@@ -208,18 +206,15 @@ def test_the_limits(monkeypatch: pytest.MonkeyPatch) -> None:
     values = tuple(0.1 + 0.8 * k / 16 for k in range(17))
     with pytest.raises(ValidationError, match="16"):
         _scan(*values)
-    # n=256 with 17 values over 16 refuses on the scan, before the product
+    # n=256 with 17 values over 16 refuses on the scan
     with pytest.raises(ValidationError, match="values"):
         _with(
             population=_population(n=256), scan={"knob": "resection", "values": values}
         )
+    # the most simulations of a population, its most patients times its most
+    # values of the scan
     largest = _with(population=_population(n=256), scan=_scan(*values[:16]))
     assert largest.population.n * len(largest.scan.values) == 4096
-    # the bound of the product holds whatever the two other bounds let through,
-    # which today is at most 256 * 16 = 4096 simulations
-    monkeypatch.setattr(panel_module, "MAX_POPULATION_SIMULATIONS", 47)
-    with pytest.raises(ValidationError, match="48 simulations, more than the 47"):
-        _with()
 
 
 def test_the_scan_is_a_range_knob_of_the_panel() -> None:
@@ -258,6 +253,17 @@ def test_a_scan_knob_without_a_target_enters_through_the_targets() -> None:
     # a knob without a target which nothing reads is refused
     with pytest.raises(ValidationError, match=r"'resection'.*reads"):
         _with(knobs=knobs, scan=_scan(10.0, 50.0, 90.0))
+
+
+def test_the_seed_is_one_the_designs_of_the_core_take() -> None:
+    """A seed above 64 bits is refused where it is declared, not by a request."""
+    from sbmlsim.serve.population import population_scores
+
+    assert MAX_SEED == 2**64 - 1
+    largest = _with(population=_population(seed=MAX_SEED))
+    assert population_scores(largest).shape == (RISK.population.n, 5)
+    with pytest.raises(ValidationError, match="less than or equal to 1844674407"):
+        _population(seed=2**64)
 
 
 def test_no_draw_reads_the_knob_of_the_scan() -> None:
