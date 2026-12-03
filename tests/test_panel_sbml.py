@@ -1168,9 +1168,9 @@ def test_the_seed_of_a_band_round_trips_at_its_largest_and_no_further(
     assert panels == {largest.id: largest}
     assert panel_from_payload(panel_payload(largest)) == largest
     # a text of the annotation above it is a problem of its panel
-    text = (tmp_path / "m.xml").read_text()
+    text = (tmp_path / "m.xml").read_text(encoding="utf-8")
     (tmp_path / "over.xml").write_text(
-        text.replace(f'seed="{MAX_SEED}"', f'seed="{MAX_SEED + 1}"')
+        text.replace(f'seed="{MAX_SEED}"', f'seed="{MAX_SEED + 1}"'), encoding="utf-8"
     )
     panels, problems = panels_from_sbml(tmp_path / "over.xml")
     assert panels == {}
