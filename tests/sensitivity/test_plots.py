@@ -721,8 +721,11 @@ def test_histogram_takes_the_default_bins() -> None:
 )
 def test_too_many_bins_widen_the_range(values: list[float], bins: int) -> None:
     """A range numpy cannot cut into the bins takes the rule of a range of 0."""
-    with pytest.raises((ValueError, IndexError)), np.errstate(all="ignore"):
-        np.histogram(values, bins=bins)
+    if bins > 1:
+        # numpy's edges of a single bin are the two ends on some platforms
+        # (macOS) and a refusal on others, the result below holds on both
+        with pytest.raises((ValueError, IndexError)), np.errstate(all="ignore"):
+            np.histogram(values, bins=bins)
     result = histogram(values, bins)
     assert result is not None
     edges, counts = result["edges"], result["counts"]
