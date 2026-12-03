@@ -485,8 +485,18 @@ def test_the_load_of_a_model_reads_no_document_of_libsbml(
         assert model.uinfo["time"]
         assert model.sbml_ids().species
     assert len(reads) == 3
-    load_model(AbstractModel(source=HCTZ_SBML))
+    model = load_model(AbstractModel(source=HCTZ_SBML))
     assert len(reads) == 3
+    # a simulation and a scan of it read none either
+    from sbmlsim.simulation import Dimension, Scan, Simulation
+    from sbmlsim.simulator import Simulator
+
+    simulation = Simulation(end=60, steps=10)
+    Simulator(n_workers=1).simulate(model, simulation)
+    parameter = model.sbml_ids().constant_parameters[0]
+    value = model.loaded_value(parameter)
+    scan = Scan(simulation, [Dimension("p", values={parameter: [value, 2 * value]})])
+    Simulator(n_workers=1).run(model, scan)
 
 
 def test_a_model_with_a_fast_reaction_is_refused() -> None:
