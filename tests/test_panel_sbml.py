@@ -1150,3 +1150,30 @@ def test_a_numeric_formula_is_the_number(tmp_path: Path) -> None:
     )
     out = _lobule_with(tmp_path, changed)
     assert read_panels(out).populations["risk"] == changed
+
+
+def test_the_seed_of_a_band_round_trips_at_its_largest_and_no_further(
+    tmp_path: Path, minimal: Panel
+) -> None:
+    """The annotation and the payload agree with the 64 bits of `MAX_SEED`."""
+    from sbmlsim.panel import MAX_SEED, panel_from_payload, panel_payload
+
+    simulation = minimal.simulation.model_copy(
+        update={"uncertainty": PanelUncertainty(seed=MAX_SEED)}
+    )
+    largest = minimal.model_copy(update={"simulation": simulation})
+    write_panels(SBML_IN, tmp_path / "m.xml", [largest])
+    panels, problems = panels_from_sbml(tmp_path / "m.xml")
+    assert problems == ()
+    assert panels == {largest.id: largest}
+    assert panel_from_payload(panel_payload(largest)) == largest
+    # a text of the annotation above it is a problem of its panel
+    text = (tmp_path / "m.xml").read_text()
+    (tmp_path / "over.xml").write_text(
+        text.replace(f'seed="{MAX_SEED}"', f'seed="{MAX_SEED + 1}"')
+    )
+    panels, problems = panels_from_sbml(tmp_path / "over.xml")
+    assert panels == {}
+    assert len(problems) == 1
+    assert problems[0].panel_id == largest.id
+    assert "less than or equal to" in problems[0].reason

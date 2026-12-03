@@ -937,7 +937,8 @@ class PanelUncertainty(BaseModel):
         level: the level of the band, e.g. `0.9` for the 5th and the 95th
             percentile of the draws of every output time.
         seed: the seed the sample is drawn with, so the band of a bundle and
-            the band of the service are the same band on every machine.
+            the band of the service are the same band on every machine, at most
+            `MAX_SEED`.
     """
 
     model_config = _CONFIG
@@ -945,7 +946,7 @@ class PanelUncertainty(BaseModel):
     draws: int = Field(default=16, ge=1, le=MAX_DRAWS)
     max_draws: int = Field(default=64, ge=1, le=MAX_DRAWS)
     level: float = Field(default=0.9, gt=0.0, lt=1.0)
-    seed: int = Field(default=0, ge=0)
+    seed: int = Field(default=0, ge=0, le=MAX_SEED)
 
     @model_validator(mode="after")
     def _check_draws(self) -> Self:

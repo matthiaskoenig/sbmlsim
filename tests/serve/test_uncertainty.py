@@ -396,3 +396,39 @@ def test_a_bundle_reads_the_distributions_of_a_model_once(
     assert one == two
     assert one["draws"] is not two["draws"]
     assert one["draws"][0] is not two["draws"][0]
+
+
+def _app_with_seed(project: Project, panel: Panel, seed: int) -> Any:
+    """The service of the plasma panel with a band of the given seed."""
+    from sbmlsim.serve.app import create_app
+
+    declared = UNCERTAINTY.model_copy(update={"seed": seed})
+    simulation = panel.simulation.model_copy(update={"uncertainty": declared})
+    seeded = panel.model_copy(update={"simulation": simulation})
+    registry = ModelRegistry(
+        {
+            "hctz": ModelEntry(
+                id="hctz",
+                project=project.replace(
+                    panels={**dict(project.load_panels()), seeded.id: seeded}
+                ),
+                title="Hydrochlorothiazide",
+            )
+        }
+    )
+    return create_app(registry)
+
+
+def test_the_largest_seed_of_a_band_runs(project: Project, panel: Panel) -> None:
+    """A seed of 64 bits is the largest the sample of sbmlsim-core takes."""
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from sbmlsim.panel import MAX_SEED
+
+    declared = PanelUncertainty(draws=2, max_draws=4, level=0.8, seed=MAX_SEED)
+    assert declared.seed == 2**64 - 1
+    with TestClient(_app_with_seed(project, panel, MAX_SEED)) as client:
+        answer = client.post(SIMULATE, json={"draws": 2})
+        assert answer.status_code == 200
+        assert answer.json()["uncertainty"] is not None
