@@ -34,10 +34,10 @@ keywords = [
 	"computational modeling",
 ]
 dependencies = [
-	# SBML, its formulas and COMBINE archives; sbmlutils 0.19.1 gives no
+	# SBML, its formulas and COMBINE archives; sbmlutils 0.20.0 gives no
 	# authoring hints a model cannot act on (the sboTerm of an Uncertainty),
 	# pymetadata 0.9.2 overwrites a COMBINE archive without a warning
-	"sbmlutils>=0.19.1",
+	"sbmlutils>=0.20.0",
 	"pymetadata>=0.9.2",
 	# python-libsbml 5.22.0 writes `fbc:strict` once on a comp:modelDefinition
 	# (sbmlteam/libsbml#495), so a model with fbc is embedded with it into the

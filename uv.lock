@@ -2139,7 +2139,7 @@ requires-dist = [
     { name = "salib", marker = "extra == 'dev'", specifier = ">=1.6.0" },
     { name = "sbmlmath", specifier = ">=0.4.1,<0.5" },
     { name = "sbmlsim-core", specifier = ">=0.66.1" },
-    { name = "sbmlutils", specifier = ">=0.19.1" },
+    { name = "sbmlutils", specifier = ">=0.20.0" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "simrun", marker = "sys_platform != 'win32' and extra == 'dev'", specifier = ">=0.6.2" },
     { name = "simrun", marker = "sys_platform != 'win32' and extra == 'simrun'", specifier = ">=0.6.2" },
@@ -2176,7 +2176,7 @@ wheels = [
 
 [[package]]
 name = "sbmlutils"
-version = "0.19.1"
+version = "0.20.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "antimony" },
@@ -2195,9 +2195,9 @@ dependencies = [
     { name = "sbmlsim-core" },
     { name = "xmltodict" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/92/35/6f47e6e6d3a3e5f8df567081f57ba7c4e94a3fe9142bc581c3ac48a60f04/sbmlutils-0.19.1.tar.gz", hash = "sha256:edb4f326c430810479368292bfbac8ab0059da84d31bfb8df45c7726081a92ad", size = 3673054, upload-time = "2026-11-28T14:58:30.724Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f9/d6/9d220f3a5665e3f2325e6ea93a73e96f1201e13301dc06d6ffca59deb885/sbmlutils-0.20.0.tar.gz", hash = "sha256:b803ca2bd51bd1a81b7662bdd738e718c77da6f86f79ea90b8c4447f1f47958d", size = 3671690, upload-time = "2026-12-03T10:18:33.27Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6e/c7/05da3980a3a41936209306adfdc4e0e080eda5e390844ab1909504908502/sbmlutils-0.19.1-py3-none-any.whl", hash = "sha256:030f78c010c9bf05e1a2f627f32d1856651f98f2ecef4a99be80e795762a7e2c", size = 3562108, upload-time = "2026-11-28T14:58:28.681Z" },
+    { url = "https://files.pythonhosted.org/packages/37/3c/8b0b33843452de09e8b3fc0a88d2732cad4edf9990aff0746346bc26deee/sbmlutils-0.20.0-py3-none-any.whl", hash = "sha256:438f2b56ab51446aa72ad48901ed13933b1fd14e7675f9a1b515927714740eb6", size = 3560847, upload-time = "2026-12-03T10:18:31.567Z" },
 ]
 
 [[package]]
