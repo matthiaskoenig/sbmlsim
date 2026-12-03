@@ -448,8 +448,7 @@ class Interpolation:
         `model_1`, ... if one of its elements is `model`. The data is in the
         units of the element it drives, the top model takes over the units of
         the original. With `embed=True` a model with fbc content is copied
-        without its `fbc:strict`, which libsbml cannot write on a model
-        definition.
+        with its `fbc:strict`, which the top model takes over.
 
         Args:
             source: the model, an SBML Level 3 file, or with `embed=True` also
