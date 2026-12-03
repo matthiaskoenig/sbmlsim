@@ -92,3 +92,19 @@ def test_the_vendored_renderer_applies_every_binding_a_drawing_may_name() -> Non
         r"=\[(`data-bind-fill`,`data-bind-stroke`(?:,`data-bind-[a-z-]+`)*)\]", script
     )
     assert tuple(re.findall(r"`([a-z-]+)`", effects)) == DRAWING_EFFECTS
+
+
+def test_the_vendored_renderer_draws_the_thumb_of_a_slider_at_one_size() -> None:
+    """The thumb of a slider of sbmlsim-web is `--_thumb` wide in every browser.
+
+    The ticks of the named stops and the marks of a scan are placed on the
+    travel of the thumb, which a native slider draws at the size of its browser
+    (16 px in Chrome and Firefox, about 19 px in Safari); sbmlsim-web 0.14.1
+    draws the thumb itself at the size the ticks are placed for, in WebKit and
+    in Gecko, so a web app places its ticks right in every browser.
+    """
+    web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
+    script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    assert ":host{--_thumb:16px}" in script
+    for thumb in ("::-webkit-slider-thumb", "::-moz-range-thumb"):
+        assert re.search(rf"{thumb}\{{[^}}]*width:var\(--_thumb\)", script), thumb
