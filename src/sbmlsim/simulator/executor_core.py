@@ -344,7 +344,7 @@ def execute_sensitivities(
     request = _folded(plan, model, columns, chain=False).planned()
     request["sensitivities"] = ids
     try:
-        output = model.instance().simulate(request)
+        output = model.sensitivity_instance().simulate(request)
     except core.SimulationError as err:
         raise _failed(err, model, core) from err
     sensitivities = output.sensitivities

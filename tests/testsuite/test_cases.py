@@ -10,6 +10,7 @@ import libsbml
 import numpy as np
 import pytest
 
+from sbmlsim.model import model_sbml
 from sbmlsim.result import TimecourseResult
 from sbmlsim.testsuite.cases import (
     API_URL,
@@ -498,6 +499,8 @@ def test_a_case_libsbml_refuses_is_not_converted(
     monkeypatch.setattr(
         libsbml.SBMLDocument, "setLevelAndVersion", lambda *args, **kwargs: False
     )
+    # the conversion of the text a test before converted is kept
+    monkeypatch.setattr(model_sbml, "_LAST_CONVERTED", None)
     source = _l2_source(tmp_path)
     xml, error = converted_l3v2(tmp_path, "00001", source, "l2v4")
     assert "level 2 version 4" in error
@@ -512,6 +515,8 @@ def test_a_case_libsbml_refuses_has_the_status_not_converted(
     monkeypatch.setattr(
         libsbml.SBMLDocument, "setLevelAndVersion", lambda *args, **kwargs: False
     )
+    # the conversion of the text a test before converted is kept
+    monkeypatch.setattr(model_sbml, "_LAST_CONVERTED", None)
     directory = _case(tmp_path, "00002")
     (directory / "00002-sbml-l3v2.xml").unlink()
     _l2_source(directory).rename(directory / "00002-sbml-l2v4.xml")

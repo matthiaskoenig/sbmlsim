@@ -128,7 +128,9 @@ class SBMLModel(AbstractModel):
             the default selections, see `default_selections`.
         loaded: the compiled model of the engine, a `LoadedModel` of the
             bindings, shared by every model of the same SBML, see
-            `sbmlsim.model.model_core.COMPILED`.
+            `sbmlsim.model.model_core.COMPILED`; it is compiled without the
+            derivatives in the parameters, which the forward sensitivities
+            read from `sensitivity_model`.
         description: the description of the compiled model, `model/2`.
         absolute_tolerance: the absolute tolerance set last, see
             `set_integrator_settings`.
@@ -236,6 +238,11 @@ class SBMLModel(AbstractModel):
         #: the instance of the engine the simulations of this model run on,
         #: made at the first one and kept, see `instance`
         self._instance: Any = None
+        #: the compiled model with the derivatives in the parameters and its
+        #: instance, which the forward sensitivities run on, made at the first
+        #: simulation of sensitivities, see `sensitivity_model`
+        self._sensitivity_model: Any = None
+        self._sensitivity_instance: Any = None
         #: the executors of the batches of this model by their threads, see
         #: `batch_executor`
         self._executors: dict[int, Any] = {}
@@ -846,18 +853,68 @@ class SBMLModel(AbstractModel):
                 to make it.
         """
         if self._instance is None:
-            core = import_core()
-            try:
-                self._instance = self.loaded.instance()
-            except core.LoadError as err:
-                interrupted = deadline_error(self.label, str(err))
-                if interrupted is not None:
-                    raise interrupted from err
-                raise RuntimeError(
-                    f"The engine 'core' failed to make an instance of the model "
-                    f"'{self.label}': {err}"
-                ) from err
+            self._instance = self._instance_of(self.loaded)
         return self._instance
+
+    def sensitivity_model(self) -> Any:
+        """Get the compiled model the forward sensitivities of this model run on.
+
+        `loaded` is compiled without the derivatives of the right hand side
+        in the parameters (`model_jac_p`), which only the forward
+        sensitivities read and which were up to two thirds of a compile, see
+        `sbmlsim.model.model_core.PARAMETER_JACOBIAN`; the model with them is
+        compiled from the SBML of the engine at the first simulation of
+        sensitivities and kept, shared by every model of the same SBML as
+        `loaded` is. Its states, parameters and selections are the ones of
+        `loaded`, so a request of this model runs on either.
+
+        Returns:
+            The `LoadedModel` of the bindings.
+
+        Raises:
+            UnsupportedModelError: if the engine cannot compile or load it.
+            RuntimeError: if the wall clock deadline of the runtime
+                interrupted the load, see `load_error`.
+        """
+        if self._sensitivity_model is None:
+            self._sensitivity_model = compiled_model(
+                self.engine_sbml(), parameter_jacobian=True, label=self.label
+            )
+        return self._sensitivity_model
+
+    def sensitivity_instance(self) -> Any:
+        """Get the instance of the engine the forward sensitivities of this model run on.
+
+        `instance` of `sensitivity_model`, made at the first simulation of
+        sensitivities and kept.
+
+        Returns:
+            The instance.
+
+        Raises:
+            UnsupportedModelError: if the engine cannot compile or load the
+                model, see `sensitivity_model`.
+            RuntimeError: if the wall clock deadline of the runtime interrupted
+                making the instance, see `deadline_error`, or the engine failed
+                to make it.
+        """
+        if self._sensitivity_instance is None:
+            self._sensitivity_instance = self._instance_of(self.sensitivity_model())
+        return self._sensitivity_instance
+
+    def _instance_of(self, loaded: Any) -> Any:
+        """Make an instance of a compiled model of this model, see `instance`."""
+        core = import_core()
+        try:
+            return loaded.instance()
+        except core.LoadError as err:
+            interrupted = deadline_error(self.label, str(err))
+            if interrupted is not None:
+                raise interrupted from err
+            raise RuntimeError(
+                f"The engine 'core' failed to make an instance of the model "
+                f"'{self.label}': {err}"
+            ) from err
 
     def batch_executor(self, threads: int) -> Any:
         """Get the executor the batches of `threads` threads of this model run on.
@@ -1034,6 +1091,47 @@ def load_model(
     return SBMLModel(source=model, ureg=ureg)
 
 
+#: the SBML below level 3 converted last, its level and version and its
+#: converted text, see `to_level3`
+_LAST_CONVERTED: tuple[str, int, int, str] | None = None
+
+#: a number of an attribute or of a `cn` element of MathML, the text of a
+#: double libsbml reads, see `_round_trips`
+_NUMBER = re.compile(
+    r"""(?:=\s*["']|<cn\b[^>]*>|<sep\s*/>)\s*[-+]?(\d*)\.?(\d*)(?:[eE][-+]?\d+)?\s*["'<]"""
+)
+
+#: the significant digits of a double libsbml writes, see `_round_trips`
+_WRITTEN_DIGITS = 15
+
+
+def _round_trips(sbml: str) -> bool:
+    """Check whether every number of an SBML has at most the digits libsbml writes.
+
+    libsbml writes a double with 15 significant digits, so a number of more
+    digits of the SBML a document was read from is another double in the text
+    it writes. A number of at most 15 significant digits is the same double
+    in both: the decimal of at most 15 digits is what the double is written
+    as, and reads back as the same double. The numbers are the ones of the
+    attributes and of the `cn` elements of MathML (a mantissa and an exponent
+    of `e-notation` each); a number of an annotation which is no double of
+    the model, e.g. a coordinate of a layout, may refuse a document whose
+    doubles round trip, never the other way round.
+
+    Args:
+        sbml: the SBML.
+
+    Returns:
+        Whether every number has at most `_WRITTEN_DIGITS` significant digits,
+        leading and trailing zeros not counted.
+    """
+    for match in _NUMBER.finditer(sbml):
+        digits = (match.group(1) + match.group(2)).strip("0")
+        if len(digits) > _WRITTEN_DIGITS:
+            return False
+    return True
+
+
 def to_level3(sbml: str, label: str) -> str:
     """Get the SBML as level 3 version 2, the text as given when it is level 3.
 
@@ -1050,6 +1148,17 @@ def to_level3(sbml: str, label: str) -> str:
         read nothing at all or read a part of it, which the engine then reports
         with its own read error.
 
+    The converted text of the SBML converted last is kept, so a model loaded
+    again converts nothing, and so is its converted document as the document
+    of the converted text (`keep_document`), which the reads of the model
+    which follow (its symbols, its units, its selections) would otherwise
+    parse again, 0.2 s of the 1.6 s of the load of BIOMD0000000470. It is the
+    document the text was written from, the one a read of the text gives,
+    unless a number of the SBML has more digits than libsbml writes, which a
+    read of the text gives as another double: such a converted document is not
+    kept, see `_round_trips`. Its log is cleared, as a document read from the
+    text libsbml wrote has nothing to report.
+
     Raises:
         ValueError: if libsbml cannot convert the model, or converts it and
             logs an error for what it could not convert, e.g. the `fast`
@@ -1059,6 +1168,11 @@ def to_level3(sbml: str, label: str) -> str:
             returned as it is whatever it contains; the refusal is about what a
             conversion drops, not about what sbmlsim can simulate.
     """
+    global _LAST_CONVERTED
+    last = _LAST_CONVERTED
+    if last is not None and last[0] == sbml:
+        _log_conversion(label, last[1], last[2])
+        return last[3]
     # the document is read once: a document of level 3 is kept for the reads of
     # the model which follow (`read_document`), one below level 3 is the one
     # the conversion changes, so it is not kept
@@ -1080,20 +1194,7 @@ def to_level3(sbml: str, label: str) -> str:
             keep_document(sbml, doc)
         return sbml
     level, version = doc.getLevel(), doc.getVersion()
-    # a conversion is faithful but not free: it can hand the engine a model
-    # it integrates otherwise, e.g. the cases 01435 to 01443 of the SBML Test
-    # Suite (see `docs/testsuite.md`), and it is the one step between the file
-    # of the user and the engine, so it is named here and a bare failure of
-    # the engine afterwards can be read against it
-    logger.debug(
-        "The model '%s' of SBML level %s version %s is converted to level 3 "
-        "version 2, which the engine compiles; the conversion translates "
-        "what level 3 has no element of, e.g. a stoichiometry math into an "
-        "assignment rule of a non-constant species reference",
-        label,
-        level,
-        version,
-    )
+    _log_conversion(label, level, version)
     # a kept document is shared, the conversion changes a document of its own;
     # reading logs entries of its own, only what the conversion logs counts
     if kept is not None:
@@ -1112,7 +1213,30 @@ def to_level3(sbml: str, label: str) -> str:
             f"converted to SBML level 3 version 2"
             + (f": {' '.join(problems)}" if problems else ".")
         )
-    return str(libsbml.writeSBMLToString(doc))
+    converted_text = str(libsbml.writeSBMLToString(doc))
+    if _round_trips(sbml):
+        log.clearLog()
+        keep_document(converted_text, doc)
+    _LAST_CONVERTED = (sbml, level, version, converted_text)
+    return converted_text
+
+
+def _log_conversion(label: str, level: int, version: int) -> None:
+    """Log the conversion of a model to level 3 version 2 at `DEBUG`, see `to_level3`."""
+    # a conversion is faithful but not free: it can hand the engine a model
+    # it integrates otherwise, e.g. the cases 01435 to 01443 of the SBML Test
+    # Suite (see `docs/testsuite.md`), and it is the one step between the file
+    # of the user and the engine, so it is named here and a bare failure of
+    # the engine afterwards can be read against it
+    logger.debug(
+        "The model '%s' of SBML level %s version %s is converted to level 3 "
+        "version 2, which the engine compiles; the conversion translates "
+        "what level 3 has no element of, e.g. a stoichiometry math into an "
+        "assignment rule of a non-constant species reference",
+        label,
+        level,
+        version,
+    )
 
 
 def engine_sbml(

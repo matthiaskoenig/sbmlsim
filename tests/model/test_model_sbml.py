@@ -310,6 +310,7 @@ def test_a_document_which_cannot_be_converted_raises(
     monkeypatch.setattr(
         libsbml.SBMLDocument, "setLevelAndVersion", lambda *args, **kwargs: False
     )
+    _no_conversion_kept(monkeypatch)
     sbml = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
     with pytest.raises(ValueError, match=r"'toy' of level 2 version 3"):
         to_level3(sbml, "toy")
@@ -398,6 +399,7 @@ def test_a_conversion_which_logs_only_a_warning_succeeds(
         return done
 
     monkeypatch.setattr(libsbml.SBMLDocument, "setLevelAndVersion", warn)
+    _no_conversion_kept(monkeypatch)
     text = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
     assert "level3/version2" in to_level3(text, "toy")
     # the warning is in the log, so the success is the threshold's doing
@@ -436,11 +438,19 @@ def test_a_partially_read_document_is_returned_unchanged() -> None:
     assert to_level3(broken, "toy") == broken
 
 
+def _no_conversion_kept(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Forget the conversion `to_level3` keeps, so the next one converts."""
+    from sbmlsim.model import model_sbml
+
+    monkeypatch.setattr(model_sbml, "_LAST_CONVERTED", None)
+
+
 def _counted_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Count the reads of SBML text by libsbml, with no document kept."""
+    """Count the reads of SBML text by libsbml, with no document or conversion kept."""
     from sbmlsim.model import symbols
 
     monkeypatch.setattr(symbols._LAST_READ, "value", None)
+    _no_conversion_kept(monkeypatch)
     reads: list[str] = []
     read = libsbml.readSBMLFromString
 
@@ -476,7 +486,7 @@ def test_the_load_of_a_model_reads_its_sbml_once(
 def test_the_document_read_once_is_the_one_of_the_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Another text is read again, the same text is not; a conversion reads its own."""
+    """Another text is read again, the same text is not; a conversion converts its own."""
     from sbmlsim.model.symbols import read_document
 
     reads = _counted_reads(monkeypatch)
@@ -490,9 +500,14 @@ def test_the_document_read_once_is_the_one_of_the_text(
     level2 = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
     shared = read_document(level2)
     assert shared.getLevel() == 2
-    assert "level3/version2" in to_level3(level2, "repressilator")
-    assert read_document(level2) is shared
+    converted = to_level3(level2, "repressilator")
+    assert "level3/version2" in converted
     assert shared.getLevel() == 2
+    # the converted document is the one kept now
+    assert read_document(converted) is not shared
+    assert read_document(converted).getLevel() == 3
+    # the conversion read a document of its own, the converted one is not read
+    assert reads[2:] == [level2, level2]
 
 
 def test_the_units_of_a_model_read_once_are_the_ones_read_again() -> None:
@@ -575,21 +590,99 @@ def test_a_url_is_no_source(tmp_path: Path) -> None:
 def test_a_model_below_level_3_is_read_once_and_converted_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The text of a model of level 2 is read once, its conversion once.
+    """The text of a model of level 2 is read once, its converted text never.
 
     The conversion changes the document it reads for the level, which it
     read itself; before, the text was read for the level and again for the
-    conversion, 0.35 s each for BIOMD0000000470 (2.7 MB).
+    conversion, 0.35 s each for BIOMD0000000470 (2.7 MB), and the converted
+    text once more for the reads of the model, which take the converted
+    document now.
     """
     reads = _counted_reads(monkeypatch)
     model = load_model(AbstractModel(source=REPRESSILATOR_SBML))
     original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
-    assert reads == [original, model.sbml]
-    # a second model reads the text for the conversion, the converted text is
-    # the one kept
-    reads.clear()
-    load_model(AbstractModel(source=REPRESSILATOR_SBML), reload=True)
     assert reads == [original]
+    assert model.symbols.species and model.uinfo["time"] and model.label
+    # a second model of the same text converts nothing and reads nothing
+    reads.clear()
+    load_model(AbstractModel(source=REPRESSILATOR_SBML))
+    assert reads == []
+
+
+def test_a_conversion_is_kept_with_its_document(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The converted text of the last conversion is kept, its document is the kept one."""
+    from sbmlsim.model import model_sbml
+    from sbmlsim.model.symbols import read_document
+
+    reads = _counted_reads(monkeypatch)
+    original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
+    converted = to_level3(original, "repressilator")
+    doc = read_document(converted)
+    assert reads == [original]
+    assert doc.getLevel() == 3
+    assert doc.getNumErrors() == 0
+    # it is the document a read of the converted text gives
+    assert libsbml.writeSBMLToString(doc) == converted
+    converts: list[str] = []
+    real = libsbml.SBMLDocument.setLevelAndVersion
+
+    def counted(self: libsbml.SBMLDocument, *args: Any, **kwargs: Any) -> bool:
+        converts.append(self.getModel().getId())
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(libsbml.SBMLDocument, "setLevelAndVersion", counted)
+    assert to_level3(original, "repressilator") is converted
+    assert converts == []
+    assert model_sbml._LAST_CONVERTED is not None
+
+
+def test_a_conversion_of_a_number_libsbml_writes_otherwise_reads_the_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A number of more digits than libsbml writes keeps no converted document.
+
+    libsbml writes 15 significant digits, so the converted text has another
+    double than the document it was written from, and the reads of the model
+    take the double of the text the engine compiles.
+    """
+    from sbmlsim.model.symbols import read_document
+
+    reads = _counted_reads(monkeypatch)
+    original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
+    assert 'value="0.5"' in original
+    precise = original.replace('value="0.5"', 'value="0.50000000000000011"', 1)
+    converted = to_level3(precise, "repressilator")
+    assert reads == [precise]
+    doc = read_document(converted)
+    assert reads == [precise, converted]
+    values = [p.getValue() for p in doc.getModel().getListOfParameters()]
+    assert 0.500000000000000 in values and 0.50000000000000011 not in values
+
+
+@pytest.mark.parametrize(
+    ("text", "round_trips"),
+    [
+        ('<p value="0.3"/>', True),
+        ("<p value='0.000277777777777778'/>", True),
+        ('<p value="0.30000000000000004"/>', False),
+        ('<p value="1.0000000000000000000" n="12300000000000000000000"/>', True),
+        ("<cn> 1.2345678901234567 </cn>", False),
+        ('<cn type="integer"> 12 </cn>', True),
+        ('<cn type="e-notation"> 1 <sep/> -3 </cn>', True),
+        ('<cn type="e-notation"> 1.23456789012345678 <sep/> 2 </cn>', False),
+        ('<p id="_1234567890123456789" value="NaN"/>', True),
+        ('<p value="-1.5e-300"/>', True),
+    ],
+)
+def test_a_number_round_trips_with_the_digits_libsbml_writes(
+    text: str, round_trips: bool
+) -> None:
+    """A number of at most 15 significant digits reads back as the same double."""
+    from sbmlsim.model.model_sbml import _round_trips
+
+    assert _round_trips(text) is round_trips
 
 
 def test_a_document_of_level_3_read_for_its_level_is_kept(

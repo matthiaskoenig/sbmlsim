@@ -57,6 +57,17 @@ OPTIMIZE: Final[bool] = True
 #: differentiate, the compile option of `COMPILED` with the optimization
 JACOBIAN: Final[str] = "auto"
 
+#: whether the compiler writes the derivatives of the right hand side in the
+#: parameters (`model_jac_p`), the compile option of `COMPILED` which only the
+#: forward sensitivities read: a model is loaded without them and compiled with
+#: them at its first simulation of sensitivities, see
+#: `sbmlsim.model.SBMLModel.sensitivity_model`. Deriving and planning them was
+#: 35 to 64 % of the compile of BIOMD0000000505, BIOMD0000000835 and of the
+#: perfusion model of pkdb_models, and the module without them integrates every
+#: simulation as the one with them does, the other functions of the module
+#: being the same
+PARAMETER_JACOBIAN: Final[bool] = False
+
 #: the kind of a compartment in the description of a model, `model/2`
 COMPARTMENT: Final[str] = "compartment"
 
@@ -117,9 +128,10 @@ ENGINE_SETTINGS: Final[dict[str, str]] = {
 }
 
 #: the models which were compiled and loaded in this process, by the SBML and
-#: the compile options, see `compiled_model`; the values are `LoadedModel`s of
-#: the bindings, which are not imported statically
-COMPILED: dict[tuple[str, bool, str], Any] = {}
+#: the compile options (the optimization, the Jacobian and the parameter
+#: Jacobian), see `compiled_model`; the values are `LoadedModel`s of the
+#: bindings, which are not imported statically
+COMPILED: dict[tuple[str, bool, str, bool], Any] = {}
 
 #: the lock of the compilations, which guards `_COMPILING` and nothing else,
 #: see `compiled_model`
@@ -128,7 +140,7 @@ _LOCK: Final[threading.Lock] = threading.Lock()
 #: the lock of every key of `COMPILED` which is being compiled, created under
 #: `_LOCK`, so two threads which ask for one SBML compile it once while two
 #: which ask for different SBML compile at the same time, see `compiled_model`
-_COMPILING: dict[tuple[str, bool, str], threading.Lock] = {}
+_COMPILING: dict[tuple[str, bool, str, bool], threading.Lock] = {}
 
 
 def runtime_timeout_ms() -> int:
@@ -292,6 +304,7 @@ def compiled_model(
     *,
     optimize: bool = OPTIMIZE,
     jacobian: str = JACOBIAN,
+    parameter_jacobian: bool = PARAMETER_JACOBIAN,
     label: str = "model",
 ) -> Any:
     """Compile an SBML with the engine and load it, once per SBML in this process.
@@ -306,6 +319,9 @@ def compiled_model(
             `SBMLModel.engine_sbml`.
         optimize: whether the compiler optimizes the module.
         jacobian: the Jacobian the compiler writes.
+        parameter_jacobian: whether the compiler writes the derivatives of the
+            right hand side in the parameters, which the forward
+            sensitivities read and nothing else, see `PARAMETER_JACOBIAN`.
         label: the name of the model in a message.
 
     Returns:
@@ -319,7 +335,7 @@ def compiled_model(
             the load, see `load_error`.
         ImportError: if the bindings of sbmlsim-core are not installed.
     """
-    key = (sbml, optimize, jacobian)
+    key = (sbml, optimize, jacobian, parameter_jacobian)
     loaded = COMPILED.get(key)
     if loaded is not None:
         return loaded
@@ -333,7 +349,10 @@ def compiled_model(
         core = import_core()
         try:
             compiled = core.compile_sbml(
-                sbml_unit_kinds(sbml), optimize=optimize, jacobian=jacobian
+                sbml_unit_kinds(sbml),
+                optimize=optimize,
+                jacobian=jacobian,
+                parameter_jacobian=parameter_jacobian,
             )
         except core.CompileError as err:
             raise UnsupportedModelError(

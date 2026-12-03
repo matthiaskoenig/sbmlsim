@@ -91,7 +91,9 @@ def jsonable(value: Any) -> Any:
 @functools.lru_cache(maxsize=32)
 def _compiled(sbml: str) -> Any:
     """Compile an SBML with sbmlsim-core for its plans, once per SBML."""
-    return import_core().compile_sbml(sbml_unit_kinds(sbml), optimize=False)
+    return import_core().compile_sbml(
+        sbml_unit_kinds(sbml), optimize=False, parameter_jacobian=False
+    )
 
 
 def planning_model(sbml: str, label: str, engine: str | None = None) -> Any:
