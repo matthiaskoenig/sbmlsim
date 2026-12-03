@@ -97,13 +97,40 @@ def read_document(sbml: str) -> libsbml.SBMLDocument:
     Returns:
         The document of the SBML, with the errors libsbml reported reading it.
     """
-    global _LAST_READ
-    last = _LAST_READ
-    if last is not None and last[0] == sbml:
-        return last[1]
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml)
-    _LAST_READ = (sbml, doc)
+    doc = kept_document(sbml)
+    if doc is None:
+        doc = libsbml.readSBMLFromString(sbml)
+        keep_document(sbml, doc)
     return doc
+
+
+def kept_document(sbml: str) -> libsbml.SBMLDocument | None:
+    """Get the document `read_document` keeps for SBML text, `None` if it keeps another.
+
+    Args:
+        sbml: the SBML.
+
+    Returns:
+        The kept document of the SBML, which a caller must not change.
+    """
+    last = _LAST_READ
+    return last[1] if last is not None and last[0] == sbml else None
+
+
+def keep_document(sbml: str, doc: libsbml.SBMLDocument) -> None:
+    """Keep the document of SBML text as `read_document` keeps the one it read.
+
+    A caller which read a document with `libsbml.readSBMLFromString` and did
+    not change it hands it over, so the next read of the same text does not
+    parse it again, e.g. `sbmlsim.model.model_sbml.to_level3` for a document of
+    level 3, which it reads for its level and does not convert.
+
+    Args:
+        sbml: the SBML.
+        doc: its document as `libsbml.readSBMLFromString` read it, unchanged.
+    """
+    global _LAST_READ
+    _LAST_READ = (sbml, doc)
 
 
 def _read(sbml: str | Path) -> libsbml.SBMLDocument:

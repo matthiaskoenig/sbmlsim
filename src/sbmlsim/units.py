@@ -17,7 +17,7 @@ import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from pathlib import Path
 from tokenize import TokenError
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Final
 
 import libsbml
 import numpy as np
@@ -958,10 +958,11 @@ class UnitsInformation(MutableMapping):
         if not model.isPopulatedAllElementIdList():
             model.populateAllElementIdList()
         sid_list: libsbml.IdList = model.getAllElementIdList()
+        element_of = _ElementsBySId(model)
 
         for k in range(sid_list.size()):
             sid = sid_list.at(k)
-            element: libsbml.SBase = model.getElementBySId(sid)
+            element: libsbml.SBase | None = element_of(sid)
             if element:
                 # in case of reactions we have to derive units from the kinetic law
                 if isinstance(element, libsbml.Reaction):
@@ -1024,13 +1025,13 @@ class UnitsInformation(MutableMapping):
                     if uid:
                         udict[sid] = expression(uid)
                     else:
+                        udict[sid] = Units.udef_to_str(udef)
                         logger.debug(
                             "DerivedUnit of '%s' not in UnitDefinitions: '%s'",
                             sid,
-                            Units.udef_to_str(udef),
+                            udict[sid],
                         )
                         missing.append(sid)
-                        udict[sid] = Units.udef_to_str(udef)
 
             else:
                 # check if sid is a unit
@@ -1203,13 +1204,13 @@ class Units:
         scale = u.getScale()
         exponent = abs(u.getExponentAsDouble())
 
-        if not symbol and np.isclose(multiplier, 1.0) and scale == 0:
+        if not symbol and _isclose(multiplier, 1.0) and scale == 0:
             return ""
 
         # a multiplier which is a power of ten is a scale, e.g. 0.001 * mole
         value = multiplier * 10.0**scale
         power = np.log10(value) if value > 0 else np.nan
-        if np.isfinite(power) and np.isclose(power, round(power), atol=1e-9):
+        if np.isfinite(power) and _isclose(power, round(power), atol=1e-9):
             scale, multiplier = round(power), 1.0
 
         name: str
@@ -1235,12 +1236,12 @@ class Units:
                 name = f"{cls._prefixes[scale + 3]}g" if scale + 3 else "g"
             else:
                 name = f"10^{scale}*{symbol}" if symbol else f"10^{scale}"
-            if not np.isclose(multiplier, 1.0):
+            if not _isclose(multiplier, 1.0):
                 factor = f"{multiplier}*"
 
         term = f"{factor}{name}"
         compound = "*" in term
-        if np.isclose(exponent, 1.0):
+        if _isclose(exponent, 1.0):
             return f"({term})" if compound else term
         exponent_str = f"{exponent:g}"
         return f"({term})^{exponent_str}" if compound else f"{term}^{exponent_str}"
@@ -1356,13 +1357,84 @@ def unit_signature(udef: libsbml.UnitDefinition) -> UnitSignature:
     return kinds, factor
 
 
+def _isclose(a: float, b: float, rtol: float = 1e-05, atol: float = 1e-08) -> bool:
+    """Get `numpy.isclose` of two numbers, computed with the floats of python.
+
+    The same comparison in binary64, `|a - b| <= atol + rtol * |b|` for a
+    finite `b`, or `a == b`, without the arrays numpy makes of two numbers,
+    which took a fifth of the units of a large model (4836 calls for
+    BIOMD0000000470).
+    """
+    return (abs(a - b) <= atol + rtol * abs(b) and math.isfinite(b)) or a == b
+
+
+#: the type codes of the elements which `Model.getElementBySId` finds by their
+#: id, the elements of the namespace of the SIds of a model which
+#: `UnitsInformation.from_sbml_doc` reads: a local parameter or a unit
+#: definition has an id of its own namespace, which it does not find
+_SID_TYPES: Final[frozenset[int]] = frozenset(
+    {
+        libsbml.SBML_COMPARTMENT,
+        libsbml.SBML_SPECIES,
+        libsbml.SBML_PARAMETER,
+        libsbml.SBML_REACTION,
+        libsbml.SBML_SPECIES_REFERENCE,
+        libsbml.SBML_MODIFIER_SPECIES_REFERENCE,
+    }
+)
+
+
+class _ElementsBySId:
+    """The elements of a model by their SId, what `Model.getElementBySId` gives.
+
+    `Model.getElementBySId` walks the elements of the model for every id, so
+    looking up every id of a model takes a time quadratic in its size, 0.57 s
+    of the units of the 3995 ids of BIOMD0000000470. The elements are read
+    once instead: an id which exactly one element of the model has, a
+    compartment, a species, a parameter, a reaction or a species reference
+    (`_SID_TYPES`), is that element, which `Model.getElementBySId` finds as the
+    only one of its id; any other id, e.g. of a local parameter, an id two
+    elements share or an id of an element of a package, is looked up with
+    `Model.getElementBySId` once.
+    """
+
+    def __init__(self, model: libsbml.Model) -> None:
+        """Read the elements of a model with an id."""
+        self._model = model
+        unique: dict[str, libsbml.SBase | None] = {}
+        for element in model.getListOfAllElements():
+            if not element.isSetId():
+                continue
+            sid: str = element.getId()
+            # an id of two elements is looked up, see `__call__`, and so is a
+            # parameter of a kinetic law of level 2, a local parameter
+            unique[sid] = (
+                None
+                if sid in unique
+                or element.getTypeCode() not in _SID_TYPES
+                or element.getAncestorOfType(libsbml.SBML_KINETIC_LAW) is not None
+                else element
+            )
+        self._unique = unique
+        self._looked_up: dict[str, libsbml.SBase | None] = {}
+
+    def __call__(self, sid: str) -> libsbml.SBase | None:
+        """Get the element `Model.getElementBySId` gives for an id."""
+        element = self._unique.get(sid)
+        if element is not None:
+            return element
+        if sid not in self._looked_up:
+            self._looked_up[sid] = self._model.getElementBySId(sid)
+        return self._looked_up[sid]
+
+
 def _matching_unit_definition(
     udef: libsbml.UnitDefinition, signatures: list[tuple[str, UnitSignature]]
 ) -> str | None:
     """Get the id of the first unit definition of the same unit, see `unit_signature`."""
     kinds, factor = unit_signature(udef)
     for uid, (other_kinds, other_factor) in signatures:
-        if other_kinds == kinds and np.isclose(
+        if other_kinds == kinds and _isclose(
             other_factor, factor, rtol=UNIT_FACTOR_RTOL, atol=0.0
         ):
             return uid

@@ -570,3 +570,37 @@ def test_a_url_is_no_source(tmp_path: Path) -> None:
         Source.from_source(
             "https://www.ebi.ac.uk/biomodels/BIOMD0000000012", base_dir=tmp_path
         )
+
+
+def test_a_model_below_level_3_is_read_once_and_converted_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The text of a model of level 2 is read once, its conversion once.
+
+    The conversion changes the document it reads for the level, which it
+    read itself; before, the text was read for the level and again for the
+    conversion, 0.35 s each for BIOMD0000000470 (2.7 MB).
+    """
+    reads = _counted_reads(monkeypatch)
+    model = load_model(AbstractModel(source=REPRESSILATOR_SBML))
+    original = Path(REPRESSILATOR_SBML).read_text(encoding="utf-8")
+    assert reads == [original, model.sbml]
+    # a second model reads the text for the conversion, the converted text is
+    # the one kept
+    reads.clear()
+    load_model(AbstractModel(source=REPRESSILATOR_SBML), reload=True)
+    assert reads == [original]
+
+
+def test_a_document_of_level_3_read_for_its_level_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`to_level3` keeps the document of level 3 it read, `read_document` gives it."""
+    from sbmlsim.model.symbols import read_document
+
+    reads = _counted_reads(monkeypatch)
+    text = Path(HCTZ_SBML).read_text(encoding="utf-8")
+    assert to_level3(text, "hctz") == text
+    doc = read_document(text)
+    assert reads == [text]
+    assert doc.getLevel() == 3
