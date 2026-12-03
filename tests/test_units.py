@@ -1498,3 +1498,95 @@ def test_a_derived_unit_does_not_depend_on_the_unit_ids_read_before(
     lazy = UnitsInformation.from_sbml_doc(libsbml.readSBMLFromString(text), sbml=text)
     assert derived == ["uitem/s", "uitem/s"]
     assert lazy["src"] == "uitem/s"
+
+
+#: a model of level 3 with ids of every kind of `_ElementsBySId`: a local
+#: parameter shadows a global parameter, another one and a unit definition
+#: have ids no SId of the model has, a function definition and an event have
+#: their own
+LOCAL_IDS_SBML = """<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">
+  <model id="local_ids">
+    <listOfFunctionDefinitions>
+      <functionDefinition id="f">
+        <math xmlns="http://www.w3.org/1998/Math/MathML">
+          <lambda><bvar><ci> x </ci></bvar><ci> x </ci></lambda>
+        </math>
+      </functionDefinition>
+    </listOfFunctionDefinitions>
+    <listOfUnitDefinitions>
+      <unitDefinition id="per_second">
+        <listOfUnits>
+          <unit kind="second" exponent="-1" scale="0" multiplier="1"/>
+        </listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+    <listOfCompartments>
+      <compartment id="c" size="1" constant="true"/>
+    </listOfCompartments>
+    <listOfSpecies>
+      <species id="S" compartment="c" initialAmount="1" hasOnlySubstanceUnits="true"
+        boundaryCondition="false" constant="false"/>
+    </listOfSpecies>
+    <listOfParameters>
+      <parameter id="k" value="2" units="per_second" constant="true"/>
+    </listOfParameters>
+    <listOfReactions>
+      <reaction id="r" reversible="false">
+        <listOfReactants>
+          <speciesReference species="S" stoichiometry="1" constant="true"/>
+        </listOfReactants>
+        <kineticLaw>
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply><times/><ci> k </ci><ci> own </ci><apply><ci> f </ci><ci> S </ci></apply></apply>
+          </math>
+          <listOfLocalParameters>
+            <localParameter id="k" value="3"/>
+            <localParameter id="own" value="1"/>
+          </listOfLocalParameters>
+        </kineticLaw>
+      </reaction>
+    </listOfReactions>
+    <listOfEvents>
+      <event id="ev" useValuesFromTriggerTime="true">
+        <trigger initialValue="true" persistent="true">
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply><lt/><ci> S </ci><cn> 0.5 </cn></apply>
+          </math>
+        </trigger>
+        <listOfEventAssignments>
+          <eventAssignment variable="S">
+            <math xmlns="http://www.w3.org/1998/Math/MathML"><cn> 1 </cn></math>
+          </eventAssignment>
+        </listOfEventAssignments>
+      </event>
+    </listOfEvents>
+  </model>
+</sbml>
+"""
+
+
+def test_an_id_no_sid_of_the_model_has_is_looked_up_never() -> None:
+    """An id of local parameters or unit definitions only is none, without a walk.
+
+    `Model.getElementBySId` walks the model for every id, 0.52 s of the 2028
+    local parameters of BIOMD0000000497; the only element of a function
+    definition or an event is read once as well, and every id is the element
+    `Model.getElementBySId` gives.
+    """
+    from sbmlsim.units import _ElementsBySId
+
+    doc = libsbml.readSBMLFromString(LOCAL_IDS_SBML)
+    assert doc.getNumErrors() == 0
+    model: libsbml.Model = doc.getModel()
+    element_of = _ElementsBySId(model)
+    for sid in ("own", "per_second", "f", "ev", "k", "r", "S", "c"):
+        expected = model.getElementBySId(sid)
+        found = element_of(sid)
+        assert type(found) is type(expected), sid
+        if found is not None and expected is not None:
+            assert _pointer(found) == _pointer(expected), sid
+    assert element_of("own") is None and element_of("per_second") is None
+    # looked up are the global parameter which a local parameter shadows and
+    # the species of an event assignment, whose id libsbml gives as its own
+    assert set(element_of._looked_up) == {"k", "S"}
