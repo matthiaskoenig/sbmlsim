@@ -255,6 +255,13 @@ def test_the_licenses_of_an_app_are_in_its_information(app: Path) -> None:
     assert "Third-party notices\n===================" in notices
     assert "```" not in notices
     assert "|---" not in notices
+    # the notices of sbmlsim-web name the source and the license of every icon of a knob
+    assert (
+        "Third-party notices\n==================="
+        in notices.split("sbmlsim-web, the icons")[1]
+    )
+    assert "Lucide" in notices
+    assert "ISC License" in notices
 
 
 def test_the_footer_of_an_app_is_in_its_column(app: Path) -> None:

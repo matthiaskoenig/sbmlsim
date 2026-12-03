@@ -17,7 +17,7 @@ from importlib import resources
 
 from sbmlsim.engine import core_module
 from sbmlsim.panel import CONTRACT as PANEL_CONTRACT
-from sbmlsim.panel import POPULATION_CONTRACT, POPULATION_RESULT_CONTRACT
+from sbmlsim.panel import KNOB_ICONS, POPULATION_CONTRACT, POPULATION_RESULT_CONTRACT
 from sbmlsim.serve.export import CONTRACT as BUNDLE_CONTRACT
 
 
@@ -54,3 +54,21 @@ def test_the_vendored_renderer_reads_the_panels_sbmlsim_writes() -> None:
     assert result == POPULATION_RESULT_CONTRACT
     version = json.loads((web / "VERSION.json").read_text(encoding="utf-8"))
     assert version["package"] == "sbmlsim-web"
+
+
+def test_the_vendored_renderer_draws_every_icon_a_knob_may_name() -> None:
+    """The list of the icons of sbmlsim-web is `KNOB_ICONS`, name for name.
+
+    sbmlsim refuses an icon which is no name of `KNOB_ICONS` and sbmlsim-web
+    draws one drawing per name of its own list (`KNOB_ICONS` of its contract,
+    which a unit test of it checks against its drawings), so the two lists are
+    one: a name sbmlsim allows and the vendored renderer does not know would be
+    a knob drawn without its icon.
+    """
+    web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
+    script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    listed = _found(r"=\[((?:`[a-z-]+`,)*`liver`(?:,`[a-z-]+`)*)\]", script)
+    assert tuple(re.findall(r"`([a-z-]+)`", listed)) == KNOB_ICONS
+    for name in KNOB_ICONS:
+        # every name is a key of the drawings as well, quoted where it has a hyphen
+        assert re.search(rf'[{{,]"?{re.escape(name)}"?:\[', script), name

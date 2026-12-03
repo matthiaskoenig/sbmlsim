@@ -5,8 +5,9 @@
 
 The web app of a model (`sbmlsim.webapp`) is one HTML file which runs without
 the network, so it embeds the components of sbmlsim-web: the IIFE build of
-the package of npm (`dist/sbmlsim-web.iife.js`, the global `sbmlsimWeb`) and
-its license. They are downloaded from the registry of npm at the pinned
+the package of npm (`dist/sbmlsim-web.iife.js`, the global `sbmlsimWeb`), its
+license and its third-party notices (the icons of the knobs, sbmlsim-web
+0.13.0 and newer). They are downloaded from the registry of npm at the pinned
 version, the tarball checked against the integrity the registry gives it
 (the sha512 which npm and the provenance of its release record), and written
 into `src/sbmlsim/resources/web/sbmlsim-web/` with `VERSION.json`, the version,
@@ -29,11 +30,12 @@ import urllib.request
 from pathlib import Path
 
 #: the version of sbmlsim-web which is vendored
-VERSION = "0.12.4"
+VERSION = "0.13.0"
 #: the files of the package which are vendored, by their path in its tarball
 FILES = {
     "package/dist/sbmlsim-web.iife.js": "sbmlsim-web.iife.js",
     "package/LICENSE": "LICENSE",
+    "package/THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
 }
 REGISTRY = "https://registry.npmjs.org/sbmlsim-web"
 TARGET = (

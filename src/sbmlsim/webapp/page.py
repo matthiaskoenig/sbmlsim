@@ -78,16 +78,21 @@ def app_file(project: Project, directory: Path) -> Path:
 
 @cache
 def web_components() -> dict[str, Any]:
-    """Get the vendored components of sbmlsim-web: script, license and version.
+    """Get the vendored components of sbmlsim-web: script, license, notices and version.
 
     Returns:
-        `script` (the IIFE build), `license` (its text) and `version`.
+        `script` (the IIFE build), `license` (its text), `notices` (the text of
+        its third-party notices, the sources and licenses of the icons of the
+        knobs) and `version`.
     """
     folder = resources.files("sbmlsim.resources").joinpath(_WEB)
     record = json.loads(folder.joinpath("VERSION.json").read_text(encoding="utf-8"))
     return {
         "script": folder.joinpath("sbmlsim-web.iife.js").read_text(encoding="utf-8"),
         "license": folder.joinpath("LICENSE").read_text(encoding="utf-8"),
+        "notices": folder.joinpath("THIRD_PARTY_NOTICES.md").read_text(
+            encoding="utf-8"
+        ),
         "version": record["version"],
     }
 
@@ -239,6 +244,7 @@ def render_app(
             plot=_base64(sbmlsim_core.plot_wasm()) if figured else "",
             third_party=plain_notices(sbmlsim_core.THIRD_PARTY),
             web_license=components["license"],
+            web_notices=plain_notices(components["notices"]),
         )
     )
 
