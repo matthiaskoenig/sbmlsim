@@ -45,7 +45,12 @@ from sbmlsim.model.model_core import (
     load_error,
 )
 from sbmlsim.model.model_resources import Source
-from sbmlsim.model.symbols import ModelSymbols, read_document
+from sbmlsim.model.symbols import (
+    ModelSymbols,
+    keep_document,
+    kept_document,
+    read_document,
+)
 from sbmlsim.model.tolerances import (
     AbsoluteTolerance,
     StateTolerance,
@@ -1027,7 +1032,13 @@ def to_level3(sbml: str, label: str) -> str:
             returned as it is whatever it contains; the refusal is about what a
             conversion drops, not about what sbmlsim can simulate.
     """
-    doc: libsbml.SBMLDocument = read_document(sbml)
+    # the document is read once: a document of level 3 is kept for the reads of
+    # the model which follow (`read_document`), one below level 3 is the one
+    # the conversion changes, so it is not kept
+    kept: libsbml.SBMLDocument | None = kept_document(sbml)
+    doc: libsbml.SBMLDocument = (
+        kept if kept is not None else libsbml.readSBMLFromString(sbml)
+    )
     log: libsbml.SBMLErrorLog = doc.getErrorLog()
     # a document libsbml could not read is no document below level 3: level 0
     # is text it read nothing of, and an error of the read is a document it
@@ -1038,6 +1049,8 @@ def to_level3(sbml: str, label: str) -> str:
         for i in range(log.getNumErrors())
     )
     if unread or doc.getLevel() >= 3:
+        if kept is None:
+            keep_document(sbml, doc)
         return sbml
     level, version = doc.getLevel(), doc.getVersion()
     # a conversion is faithful but not free: it can hand the engine a model
@@ -1054,10 +1067,10 @@ def to_level3(sbml: str, label: str) -> str:
         level,
         version,
     )
-    # the document read once is shared, the conversion changes a document of
-    # its own; reading logs entries of its own, only what the conversion logs
-    # counts
-    doc = libsbml.readSBMLFromString(sbml)
+    # a kept document is shared, the conversion changes a document of its own;
+    # reading logs entries of its own, only what the conversion logs counts
+    if kept is not None:
+        doc = libsbml.readSBMLFromString(sbml)
     log = doc.getErrorLog()
     log.clearLog()
     converted = doc.setLevelAndVersion(3, 2, False)

@@ -1284,3 +1284,125 @@ def test_the_unit_kind_celsius_is_spelled_as_sbml_spells_it() -> None:
     assert sbml_unit_kinds(DEMO_SBML.read_text(encoding="utf-8")) == (
         DEMO_SBML.read_text(encoding="utf-8")
     )
+
+
+#: a model of level 2 whose ids exercise the lookup of the elements of the
+#: units: a parameter of a kinetic law shares the id of a global parameter,
+#: another one is its own, a reaction and a species reference have ids
+SHADOWED_IDS_SBML = """<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level2/version4" level="2" version="4">
+  <model id="shadowed">
+    <listOfCompartments>
+      <compartment id="c" size="1"/>
+    </listOfCompartments>
+    <listOfSpecies>
+      <species id="S" compartment="c" initialAmount="1"/>
+      <species id="P" compartment="c" initialAmount="0"/>
+    </listOfSpecies>
+    <listOfParameters>
+      <parameter id="k" value="2" units="per_second"/>
+    </listOfParameters>
+    <listOfUnitDefinitions>
+      <unitDefinition id="per_second">
+        <listOfUnits><unit kind="second" exponent="-1"/></listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+    <listOfReactions>
+      <reaction id="r" reversible="false">
+        <listOfReactants><speciesReference id="sr" species="S"/></listOfReactants>
+        <listOfProducts><speciesReference species="P"/></listOfProducts>
+        <kineticLaw>
+          <math xmlns="http://www.w3.org/1998/Math/MathML">
+            <apply><times/><ci> k </ci><ci> own </ci><ci> S </ci></apply>
+          </math>
+          <listOfParameters>
+            <parameter id="k" value="3"/>
+            <parameter id="own" value="1"/>
+          </listOfParameters>
+        </kineticLaw>
+      </reaction>
+    </listOfReactions>
+  </model>
+</sbml>
+"""
+
+
+def _pointer(element: libsbml.SBase) -> int:
+    """Get the address of the C++ object of an element of libsbml."""
+    return int(element.this)  # ty: ignore[missing-attribute]
+
+
+def _lookup_documents() -> list[libsbml.SBMLDocument]:
+    """Documents of every level, as read and as level 3 version 2."""
+    from sbmlsim.model.model_sbml import read_sbml_file, to_level3
+
+    texts = [
+        read_sbml_file(Path(p))
+        for p in (DEMO_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML, HCTZ_SBML)
+    ] + [SHADOWED_IDS_SBML]
+    texts += [to_level3(text, "lookup") for text in texts]
+    return [libsbml.readSBMLFromString(text) for text in texts]
+
+
+@pytest.mark.parametrize("doc", _lookup_documents())
+def test_the_elements_of_the_units_are_the_ones_of_get_element_by_sid(
+    doc: libsbml.SBMLDocument,
+) -> None:
+    """`_ElementsBySId` gives the element `Model.getElementBySId` gives, for every id.
+
+    The same element, not an equal one, also for the id of a local parameter,
+    which a global parameter shares or which is its own.
+    """
+    from sbmlsim.units import _ElementsBySId
+
+    model: libsbml.Model = doc.getModel()
+    model.populateAllElementIdList()
+    ids: libsbml.IdList = model.getAllElementIdList()
+    element_of = _ElementsBySId(model)
+    assert ids.size() > 0
+    for k in range(ids.size()):
+        sid = ids.at(k)
+        expected = model.getElementBySId(sid)
+        found = element_of(sid)
+        assert type(found) is type(expected), sid
+        if found is not None and expected is not None:
+            assert _pointer(found) == _pointer(expected), sid
+
+
+def test_the_units_of_shadowed_ids() -> None:
+    """The global parameter keeps its unit, a reaction gets the unit of its rate."""
+    from sbmlsim.model.model_sbml import to_level3
+
+    doc = libsbml.readSBMLFromString(to_level3(SHADOWED_IDS_SBML, "shadowed"))
+    uinfo = UnitsInformation.from_sbml_doc(doc)
+    assert uinfo["k"] == "1/s"
+    assert "r" in uinfo.udict
+
+
+@pytest.mark.parametrize("rtol, atol", [(1e-05, 1e-08), (1e-05, 1e-09), (1e-12, 0.0)])
+def test_isclose_of_numbers_is_the_one_of_numpy(rtol: float, atol: float) -> None:
+    """`_isclose` decides as `numpy.isclose` does, also for infinities and NaN."""
+    from sbmlsim.units import _isclose
+
+    values = [
+        0.0,
+        -0.0,
+        1.0,
+        1.0 + 1e-6,
+        1.0 + 1e-4,
+        1.0 - 1e-13,
+        1e-9,
+        -1e-9,
+        3.0,
+        1e300,
+        -1e300,
+        5e-324,
+        math.inf,
+        -math.inf,
+        math.nan,
+        float(np.log10(1000.0)),
+    ]
+    for a in values:
+        for b in values:
+            expected = bool(np.isclose(a, b, rtol=rtol, atol=atol))
+            assert _isclose(a, b, rtol=rtol, atol=atol) is expected, (a, b)
