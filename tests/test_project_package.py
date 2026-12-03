@@ -320,7 +320,7 @@ def test_the_changed_outputs_of_a_rebuild(tmp_path: Path) -> None:
     # a date of the model history is no change
     text = toy.read_text(encoding="utf-8")
     dated = text.replace(
-        "</model>", "</model>\n<!-- <dcterms:created>2026</dcterms:created> -->"
+        "</model>", "</model>\n<dcterms:created>2026</dcterms:created>"
     )
     toy.write_text(dated, encoding="utf-8")
     assert same_sbml(text, dated)

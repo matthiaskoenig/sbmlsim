@@ -195,7 +195,7 @@ def same_sbml(a: str, b: str) -> bool:
     """Compare the SBML of two models without the dates of their model history.
 
     A factory writes the dates of its run into the model history, so a rebuild
-    of an unchanged model differs from the model only in the lines of these
+    of an unchanged model differs from the model only in the elements of these
     dates.
 
     Args:
@@ -203,7 +203,7 @@ def same_sbml(a: str, b: str) -> bool:
         b: the content of the other.
 
     Returns:
-        Whether they are equal but for the lines with a date.
+        Whether they are equal but for the dates of the history.
     """
     return without_history_dates(a) == without_history_dates(b)
 

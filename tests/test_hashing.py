@@ -12,7 +12,13 @@ from pathlib import Path
 import numpy as np
 
 from sbmlsim.fit.provenance import file_checksums
-from sbmlsim.hashing import canonical_json_sha256, file_sha256
+from sbmlsim.hashing import (
+    canonical_json_sha256,
+    file_sha256,
+    sbml_content_sha256,
+    without_history_dates,
+)
+from sbmlsim.project import same_sbml
 from sbmlsim.run.context import spec_hash
 from sbmlsim.run.kinds import SplitSpec
 from sbmlsim.run.scan_kinds import _digest
@@ -73,3 +79,58 @@ def test_file_sha256(tmp_path: Path) -> None:
     digest = "e656baeefb9b3007691b3f5899d8a09eb41870164fba5d15df503de964db701e"
     assert file_sha256(path) == digest
     assert file_checksums([path], root=tmp_path) == {"model.xml": digest}
+
+
+def _history(date: str, pretty: bool) -> str:
+    """Write a model history of a date, indented or on one line."""
+    nl, ind = ("\n", "  ") if pretty else ("", "")
+    return (
+        f'<annotation>{nl}{ind}<rdf:RDF xmlns:rdf="r" xmlns:dcterms="d">{nl}'
+        f'{ind}<dcterms:created rdf:parseType="Resource">{nl}{ind}{ind}'
+        f"<dcterms:W3CDTF>{date}</dcterms:W3CDTF>{nl}{ind}</dcterms:created>{nl}"
+        f'{ind}<dcterms:modified rdf:parseType="Resource">{nl}{ind}{ind}'
+        f"<dcterms:W3CDTF>{date}</dcterms:W3CDTF>{nl}{ind}</dcterms:modified>{nl}"
+        f"{ind}</rdf:RDF>{nl}</annotation>"
+    )
+
+
+def _model(date: str, pretty: bool, value: str = "1.0") -> str:
+    """Write an SBML of a history and a parameter, in a layout."""
+    nl = "\n" if pretty else ""
+    return (
+        f'<sbml><model id="m">{nl}{_history(date, pretty)}{nl}'
+        f'<parameter id="p" value="{value}"/>{nl}</model></sbml>'
+    )
+
+
+def test_the_content_hash_ignores_the_dates_whatever_the_layout() -> None:
+    """Dates never matter, a layout is one key, a content change is another."""
+    keys = {}
+    for pretty in (False, True):
+        a = sbml_content_sha256(_model("2026-12-01T10:00:00Z", pretty))
+        b = sbml_content_sha256(_model("2026-12-02T11:30:00Z", pretty))
+        assert a == b
+        assert sbml_content_sha256(_model("2026-12-01T10:00:00Z", pretty, "2.0")) != a
+        keys[pretty] = a
+    assert len(set(keys.values())) == 2
+
+
+def test_same_sbml_ignores_the_dates_whatever_the_layout() -> None:
+    """Two texts of one layout which differ in dates are the same SBML."""
+    for pretty in (False, True):
+        assert same_sbml(
+            _model("2026-12-01T10:00:00Z", pretty),
+            _model("2027-01-01T00:00:00Z", pretty),
+        )
+        assert not same_sbml(
+            _model("2026-12-01T10:00:00Z", pretty),
+            _model("2026-12-01T10:00:00Z", pretty, "2"),
+        )
+
+
+def test_an_sbml_without_a_history_passes_through() -> None:
+    """A text without the elements of a history is returned as it is."""
+    text = (
+        '<sbml>\n <model id="m">\n  <parameter id="p" value="1"/>\n </model>\n</sbml>\n'
+    )
+    assert without_history_dates(text) == text
