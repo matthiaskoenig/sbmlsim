@@ -1421,3 +1421,80 @@ def test_every_element_is_taken_in_the_order_of_the_list() -> None:
     taken = [(type(e).__name__, int(e.this)) for e in _all_elements(model)]
     assert len(listed) > 100
     assert taken == listed
+
+
+def _rate_model(order: list[tuple[int, int, int]]) -> str:
+    """A model whose kinetic law calls a function of a parameter of a unit of three kinds."""
+    doc = libsbml.SBMLDocument(3, 2)
+    model = doc.createModel()
+    model.setId("m")
+    model.setTimeUnits("second")
+    model.setSubstanceUnits("item")
+    model.setExtentUnits("item")
+    ml = model.createUnitDefinition()
+    ml.setId("ml")
+    unit = ml.createUnit()
+    unit.setKind(libsbml.UNIT_KIND_LITRE)
+    unit.setExponent(1)
+    unit.setScale(-3)
+    unit.setMultiplier(1)
+    rate = model.createUnitDefinition()
+    rate.setId("rate")
+    for kind, exponent, scale in order:
+        unit = rate.createUnit()
+        unit.setKind(kind)
+        unit.setExponent(exponent)
+        unit.setScale(scale)
+        unit.setMultiplier(1)
+    compartment = model.createCompartment()
+    compartment.setId("plasma")
+    compartment.setSize(1)
+    compartment.setUnits("ml")
+    compartment.setConstant(True)
+    parameter = model.createParameter()
+    parameter.setId("lam")
+    parameter.setValue(1)
+    parameter.setUnits("rate")
+    parameter.setConstant(True)
+    function = model.createFunctionDefinition()
+    function.setId("f")
+    function.setMath(libsbml.parseL3Formula("lambda(v, v)"))
+    reaction = model.createReaction()
+    reaction.setId("src")
+    reaction.setReversible(False)
+    reaction.createKineticLaw().setMath(libsbml.parseL3Formula("plasma * f(lam)"))
+    return libsbml.writeSBMLToString(doc)
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        [(libsbml.UNIT_KIND_SECOND, -1, 0), (libsbml.UNIT_KIND_LITRE, -1, 3)],
+        [(libsbml.UNIT_KIND_LITRE, -1, 3), (libsbml.UNIT_KIND_SECOND, -1, 0)],
+    ],
+)
+def test_a_derived_unit_does_not_depend_on_the_unit_ids_read_before(
+    order: list[tuple[int, int, int]],
+) -> None:
+    """The derived unit is the one of the unit definitions in the order of their kinds.
+
+    `Units.udef_to_str` orders the units of a unit definition of the model it
+    reads (`model_uid_dict`), and libsbml combines the units of a formula in
+    the order of the units of their definitions: the copy without function
+    calls whose units are derived has them ordered, so the unit is the same
+    whether the unit ids were read before (`item/Ms` and `uitem/s` of the same
+    unit before).
+    """
+    import sbmlsim.units as units_module
+
+    text = _rate_model([*order, (libsbml.UNIT_KIND_ITEM, 1, 0)])
+    derived: list[str] = []
+    for read_ids in (False, True):
+        doc = libsbml.readSBMLFromString(text)
+        if read_ids:
+            UnitsInformation.model_uid_dict(doc.getModel(), ureg=ureg)
+        units_module._EXPANDED = None
+        derived.append(UnitsInformation.from_sbml_doc(doc)["src"])
+    lazy = UnitsInformation.from_sbml_doc(libsbml.readSBMLFromString(text), sbml=text)
+    assert derived == ["uitem/s", "uitem/s"]
+    assert lazy["src"] == "uitem/s"

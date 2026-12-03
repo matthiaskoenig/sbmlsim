@@ -1787,6 +1787,14 @@ def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument |
         math: libsbml.ASTNode = get_math().deepCopy()
         libsbml.SBMLTransforms.replaceFD(math, functions)
         element.setMath(math)
+    # the units of the unit definitions in the order of their kinds, as
+    # `Units.udef_to_str` leaves them in the model it reads the unit ids of
+    # (`model_uid_dict`), so the derived units do not depend on whether the
+    # unit ids were read before; libsbml combines the units of a formula in
+    # the order of the units of their definitions, e.g. `mitem/s` or `item/ks`
+    # for the kinetic law `T_cell_source` of BIOMD0000000875
+    for udef in copied.getListOfUnitDefinitions():
+        libsbml.UnitDefinition.reorder(udef)
     copied.populateListFormulaUnitsData()
     # the document is held with its copy, so no other document gets its id
     _EXPANDED = (doc, copy)
