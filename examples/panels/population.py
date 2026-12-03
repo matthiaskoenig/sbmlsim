@@ -116,11 +116,11 @@ RISK: Final = PopulationPanel(
         PanelScalar(id="cmax", formula="max(C)", unit="ng/ml", label="peak"),
     ),
     plots=(
-        ScalarBoxPlot(scalar="R15"),
-        ScalarBoxPlot(scalar="p", y_min=0.0, y_max=1.0),
-        DrawHistogram(draw="FUPTAKE"),
-        DrawHistogram(draw="LIVVOLKG"),
-        DrawHistogram(draw="LIVBFKG"),
+        ScalarBoxPlot(scalar="R15", y_label="retention after 15 min"),
+        ScalarBoxPlot(scalar="p", y_label="risk of an outcome", y_min=0.0, y_max=1.0),
+        DrawHistogram(draw="FUPTAKE", x_label="uptake factor"),
+        DrawHistogram(draw="LIVVOLKG", x_label="liver volume [ml/kg]"),
+        DrawHistogram(draw="LIVBFKG", x_label="hepatic blood flow [ml/min/kg]"),
     ),
 )
 
