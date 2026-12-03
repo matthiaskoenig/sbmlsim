@@ -127,6 +127,7 @@ __all__ = [
     "CONTRACT",
     "DEFAULT_BINS",
     "DRAW_PREFIX",
+    "KNOB_ICONS",
     "LIVE_CONTRACT",
     "MAP_CONTRACT",
     "MAX_BANDS",
@@ -245,6 +246,27 @@ MAX_KNOBS: Final = 16
 MAX_GRID: Final = 64
 #: the most curves of a panel
 MAX_CURVES: Final = 16
+#: the names of the icons a knob may name (`Knob.icon`), which sbmlsim-web draws
+#: left of the label of the knob, one drawing of its own per name; a renderer
+#: which does not know a name draws no icon, and a declaration names no other
+KNOB_ICONS: Final = (
+    "liver",
+    "kidney",
+    "heart",
+    "blood-flow",
+    "scalpel",
+    "body-weight",
+    "age",
+    "sex",
+    "pill",
+    "clock",
+    "food",
+    "drug-interaction",
+    "gene",
+    "temperature",
+    "pump",
+    "oxygen",
+)
 #: the most doses a dosing protocol of a panel gives after its first one, see
 #: `dose_times`
 MAX_DOSES: Final = 1000
@@ -424,6 +446,12 @@ class Knob(BaseModel):
             live figure have no optional knob. A dump of a knob which is not
             optional leaves the field out, so the payloads of the contracts
             before it are the ones they were.
+        icon: the icon a renderer draws left of the label, which says what
+            the knob changes, e.g. `"liver"` or `"pump"`: one of `KNOB_ICONS`,
+            none without. It is presentational, a renderer which ignores it
+            draws the same curves, so it is no field of a contract version of
+            its own; a dump of a knob without an icon leaves the field out, so
+            the payloads of such knobs are the ones they were.
     """
 
     model_config = _CONFIG
@@ -439,6 +467,23 @@ class Knob(BaseModel):
     choices: tuple[Choice, ...] = ()
     default: _Number
     optional: bool = Field(default=False, exclude_if=lambda optional: not optional)
+    icon: str | None = Field(default=None, exclude_if=lambda icon: icon is None)
+
+    @model_validator(mode="after")
+    def _check_icon(self) -> Self:
+        """Check that the icon of the knob is one of `KNOB_ICONS`.
+
+        Raises:
+            ValueError: naming the knob, its icon and every name of
+                `KNOB_ICONS`, for an icon which is none of them, which no
+                renderer draws.
+        """
+        if self.icon is not None and self.icon not in KNOB_ICONS:
+            raise ValueError(
+                f"The knob '{self.id}' names the icon '{self.icon}', which is no "
+                f"icon of a knob; the icons are {list(KNOB_ICONS)} (`KNOB_ICONS`)."
+            )
+        return self
 
     @model_validator(mode="after")
     def _check_optional(self) -> Self:

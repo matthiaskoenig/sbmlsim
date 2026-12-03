@@ -51,7 +51,9 @@ a `value` or of a `column` and `missing="true"`, the rows whose column has no
 value (a `None` of `sel`, `SELECT_MISSING`), and its `at` children are its
 `at`, the state of the knobs it was measured under, each of them of a `knob`
 and a `value`. The `band` children of a panel are its `bands`, each of a
-`low`, a `high` and a `label`. The `dataset` of a series is the
+`low`, a `high` and a `label`. The `icon` of a knob is the icon a renderer
+draws left of its label, one of `KNOB_ICONS`, not written for a knob without
+one; a name which is none of them is a problem of the part of the knob. The `dataset` of a series is the
 id of a figure or a table of a study and no path, its `curve` is the curve of
 the panel it belongs under, whose unit it is delivered in, and its `conversion`
 is a quantity its values are multiplied by, the molecular weight of a substance
@@ -334,6 +336,7 @@ _KNOB_ATTRIBUTES: Final = {
         "max",
         "steps",
         "default",
+        "icon",
     )
 }
 #: the attributes of a knob the reader reads: `optional` is written as `true`

@@ -221,6 +221,33 @@ def test_the_bands_of_a_panel_are_children_of_its_element(tmp_path: Path) -> Non
     assert [problem.panel_id for problem in problems] == ["decay"]
 
 
+def test_the_icon_of_a_knob_is_an_attribute_of_its_element(
+    tmp_path: Path, panel: Panel
+) -> None:
+    """A knob writes `icon="liver"` and reads it back; one without writes none."""
+    beta, n = panel.knobs
+    iconed = panel.model_copy(
+        update={"knobs": (beta.model_copy(update={"icon": "liver"}), n)}
+    )
+    annotation = panels_to_annotation([iconed])
+    assert 'default="0.2" icon="liver"/>' in annotation
+    assert annotation.count("icon=") == 1
+    assert "icon=" not in panels_to_annotation([panel])
+    write_panels(SBML_IN, tmp_path / "m.xml", [iconed])
+    assert panels_from_sbml(tmp_path / "m.xml") == ({iconed.id: iconed}, ())
+    # an icon which is no name of `KNOB_ICONS` is a problem of its panel, which
+    # names the icon and the names, and never a knob without an icon
+    text = (tmp_path / "m.xml").read_text(encoding="utf-8")
+    (tmp_path / "o.xml").write_text(
+        text.replace('icon="liver"', 'icon="lung"'), encoding="utf-8"
+    )
+    panels, problems = panels_from_sbml(tmp_path / "o.xml")
+    assert panels == {}
+    assert [problem.panel_id for problem in problems] == [panel.id]
+    assert "names the icon 'lung'" in problems[0].reason
+    assert "KNOB_ICONS" in problems[0].reason
+
+
 def test_the_uncertainty_of_a_simulation_is_a_child_of_its_element(
     tmp_path: Path, panel: Panel, minimal: Panel
 ) -> None:
