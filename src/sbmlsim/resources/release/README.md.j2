@@ -5,8 +5,8 @@
 # {{ settings.title }}
 
 {{ settings.description }}
-
 {% if app %}
+
 Open the app of the model in your browser, every simulation runs there: <{{ settings.site_url }}{{ app }}> (one file, also [`models/{{ app }}`](models/{{ app }}))
 {% endif %}
 
@@ -51,6 +51,10 @@ uv run --group simrun simrun submit {{ workflow_file }} --source model=. --local
 ## How to cite
 
 > {{ citation }}
+{% if doi_note %}
+
+{{ doi_note }}
+{% endif %}
 
 ## License
 

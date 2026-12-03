@@ -142,6 +142,41 @@ def release_settings(project: Project) -> ReleaseSettings:
     return settings
 
 
+def check_doi(
+    project: Project, settings: ReleaseSettings, target: ReleaseRepo, version: str
+) -> None:
+    """Check that a release without a DOI is the first release of its repository.
+
+    The GitHub integration of Zenodo assigns the concept DOI of a repository
+    with its first GitHub release, so the first release is made without one
+    (its citation and docs leave the DOI out and say that it follows with
+    the Zenodo record of the release). Every later release cites the DOI, so
+    one which lacks it was forgotten.
+
+    Args:
+        project: the project which is released.
+        settings: the release settings of the project.
+        target: the checkout of the release repository.
+        version: the version of the release; its own tag, e.g. of a resumed
+            publishing, is no earlier release.
+
+    Raises:
+        ReleaseError: if the settings have no DOI and the repository has a
+            release before the version; the message names that release.
+    """
+    if settings.has_doi:
+        return
+    previous = target.released_before(version)
+    if previous is not None:
+        raise ReleaseError(
+            f"The release settings of the project '{project.name}' have no doi, "
+            f"but the release repository {settings.repository} has the release "
+            f"{previous} already: set `doi` to the concept DOI of its Zenodo "
+            "record (only the first release of a repository is made without "
+            "one, Zenodo assigns it with that release)."
+        )
+
+
 def _archive_name(settings: ReleaseSettings, project: Project) -> str:
     """Get the name of the COMBINE archive which the GitHub release attaches."""
     if settings.archive is None:
@@ -265,6 +300,8 @@ def prepare_release(
     (`check_source_lock`), the release repository in `out/repository` (cloned when
     missing, see `release_repo`) is on `main`, up to date and without local
     commits, the version is greater than the last release (`check_version`),
+    settings without a DOI are the ones of the first release of the
+    repository (`check_doi`),
     every adopted fit has its record, the app of the model cites this release
     (`_check_app_citation`) and names its data license
     (`_check_app_licenses`), and the release repository is clean or
@@ -298,6 +335,7 @@ def prepare_release(
         )
     _check_ahead(target, resume=False)
     check_version(version, target.last_tag)
+    check_doi(project, settings, target, version)
     _check_fits(project)
     _check_app_citation(project, settings)
     _check_app_licenses(project, settings)
@@ -492,6 +530,7 @@ def check_build(
     target = release_repo(settings, path, runner)
     resume = _resumable(path, version, runner)
     _check_ahead(target, resume)
+    check_doi(project, settings, target, version)
     if not resume:
         check_version(version, target.last_tag)
         framework_version = source_framework(source, settings.framework)

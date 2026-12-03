@@ -31,7 +31,15 @@ _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 _PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 #: the fields a release may leave empty, see `ReleaseSettings.missing`
 _OPTIONAL = frozenset(
-    {"exclude", "first_year", "archive", "hook", "core_libraries", "data_license"}
+    {
+        "exclude",
+        "first_year",
+        "archive",
+        "hook",
+        "core_libraries",
+        "data_license",
+        "doi",
+    }
 )
 #: the licenses the data of a model package may have: a license of data, not of
 #: software, see `ReleaseSettings.data_license`
@@ -110,10 +118,14 @@ class ReleaseSettings:
         title: the title of the release: the Zenodo record, the citation, the
             README and the docs site.
         repository: the GitHub repository as `owner/name`.
-        doi: the concept DOI of Zenodo, e.g. `"10.5281/zenodo.1"`; `None` or
-            an empty text for a model which has none yet, whose citation and
-            docs then leave the DOI out, while a release lacks it
-            (`missing`).
+        doi: the concept DOI of Zenodo, e.g. `"10.5281/zenodo.1"`; `None`, an
+            empty or a blank text for a model which has none yet, whose
+            citation and docs then leave the DOI out and say that it follows
+            with the Zenodo record of the release. Zenodo assigns the concept
+            DOI with the first GitHub release of the repository, so only the
+            first release is made without one: a release into a repository
+            which has a release already refuses settings without a DOI
+            (`sbmlsim.release.workflow.check_doi`).
         authors: the authors of the citation, in order.
         keywords: the keywords of the Zenodo record.
         docker_image: the Docker image of the model.
@@ -250,6 +262,11 @@ class ReleaseSettings:
         return ", ".join(names[:-1]) + " and " + names[-1]
 
     @property
+    def has_doi(self) -> bool:
+        """Tell whether the release has a DOI, a text which is not blank."""
+        return bool((self.doi or "").strip())
+
+    @property
     def doi_url(self) -> str | None:
         """The URL of the DOI, `https://doi.org/<doi>`; `None` without a DOI."""
         doi = (self.doi or "").strip()
@@ -294,18 +311,18 @@ class ReleaseSettings:
     def missing(self) -> list[str]:
         """Get the names of the fields a release lacks, sorted.
 
-        A field is missing if it is empty, the DOI also when it is blank;
-        `exclude` (everything is released), `core_libraries`, `archive`,
-        `data_license` (no separately licensed data) and `hook` may be empty,
-        `first_year` is missing unless it is a positive int.
+        A field is missing if it is empty; `exclude` (everything is
+        released), `core_libraries`, `archive`, `data_license` (no separately
+        licensed data), `hook` and `doi` may be empty, `first_year` is missing
+        unless it is a positive int. Whether a release may lack the DOI depends
+        on its repository, which only the first release may, see
+        `sbmlsim.release.workflow.check_doi`.
         """
         names = [
             f.name
             for f in fields(self)
             if f.name not in _OPTIONAL and not getattr(self, f.name)
         ]
-        if self.doi and self.doi_url is None:
-            names.append("doi")
         year = self.first_year
         if isinstance(year, bool) or not isinstance(year, int) or year < 1:
             names.append("first_year")
