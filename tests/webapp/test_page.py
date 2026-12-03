@@ -195,6 +195,39 @@ def test_the_app_of_a_population_compiles_its_models(tmp_path: Path) -> None:
     assert base64.b64decode(_script(page, "sbmlsim-plot")) == sbmlsim_core.plot_wasm()
 
 
+def test_the_app_of_a_population_registers_the_summaries(tmp_path: Path) -> None:
+    """A population is drawn with the box and the histogram of sbmlsim-core.
+
+    sbmlsim-web draws no population with a renderer registered without them.
+    """
+    from examples.panels.population import PROJECT as POPULATION
+
+    page = _Scripts()
+    page.feed(write_app(POPULATION, tmp_path).read_text(encoding="utf-8"))
+    register = [text for attrs, text in page.scripts if not attrs][2]
+    assert "sbmlsimWeb.registerRenderer(" in register
+    assert "attachFigure: sbmlsimCore.attachFigure" in register
+    assert "boxStats: sbmlsimCore.boxStats" in register
+    assert "histogram: sbmlsimCore.histogram" in register
+
+
+def test_a_page_without_an_app_shows_every_population_panel(tmp_path: Path) -> None:
+    """A page without an app shows a `<sbmlsim-population>` per population panel.
+
+    As it shows a `<sbmlsim-panel>` per panel.
+    """
+    from examples.panels.population import PROJECT as POPULATION
+
+    text = write_app(POPULATION.replace(app=None), tmp_path).read_text(encoding="utf-8")
+    elements = re.findall(r"<sbmlsim-population [^>]*>", text)
+    assert elements == [
+        '<sbmlsim-population endpoint="local:population" model="population" '
+        'panel="risk" auto>'
+    ]
+    assert "<sbmlsim-app" not in text
+    assert "boxStats: sbmlsimCore.boxStats" in text
+
+
 def test_the_page_names_the_versions_and_carries_the_licenses(app: Path) -> None:
     text = app.read_text(encoding="utf-8")
     assert f"sbmlsim</a> {sbmlsim.__version__}" in text

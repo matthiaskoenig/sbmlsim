@@ -452,6 +452,195 @@ ExperimentFigure(
 )
 ```
 
+## Population panels
+
+A population panel (`sbmlsim.panel.PopulationPanel`, the contract `populationpanel/1`) asks how a population of virtual patients answers a knob: it draws `n` patients from distributions which may read its knobs, simulates every patient at every value of the scan of one of its range knobs and summarizes every run by its scalars, which it shows as a box per value of the scan, beside the histograms of the drawn quantities. A page names it as it names a panel, a map panel or a live figure (one namespace of part ids), and the web element `<sbmlsim-population>` of sbmlsim-web draws it. The demo is the toy clearance of a dye by the liver, `examples.panels.population:PROJECT`:
+
+```bash
+python -m sbmlsim.serve --model population=examples.panels.population:PROJECT --open
+```
+
+```py
+from sbmlsim.panel import (
+    DrawHistogram,
+    Knob,
+    PanelPopulation,
+    PanelScalar,
+    PanelScanAxis,
+    PanelSimulation,
+    PopulationPanel,
+    ScalarBoxPlot,
+)
+from sbmlsim.population import LogNormal, Lookup, Measured, MultivariateNormal
+
+# TIMES (the output times) and LIVER_TABLES (an MvnTable per class of the age)
+# as in examples/panels/population.py
+YEAR = "yr"
+RISK = PopulationPanel(
+    id="risk",
+    title="Retention of the dye after a resection",
+    knobs=(
+        Knob(
+            id="bw",
+            label="body weight",
+            target="BW",
+            unit="kg",
+            min=30.0,
+            max=140.0,
+            default=75.0,
+        ),
+        Knob(id="age", label="age", unit=YEAR, min=18.0, max=84.0, default=50.0),
+        Knob(
+            id="liver_volume",
+            label="liver volume",
+            unit="ml",
+            min=500.0,
+            max=3000.0,
+            default=1500.0,
+            optional=True,
+        ),
+        Knob(
+            id="resection",
+            label="resection",
+            target="resection_rate",
+            min=0.1,
+            max=0.9,
+            default=0.5,
+        ),
+    ),
+    simulation=PanelSimulation(end=15.0, output="times", times=TIMES),
+    population=PanelPopulation(
+        n=16,
+        seed=36,
+        draws=(
+            LogNormal(name="FUPTAKE", s=0.25, scale=1.0),
+            LogNormal(name="PVKG", s=0.1, scale=40.0),
+            MultivariateNormal(
+                names=("LIVVOLKG", "LIVBFKG"),
+                by=Lookup(knob="age", edges=(50.0,), tables=LIVER_TABLES),
+            ),
+        ),
+        measured=(Measured(name="LIVVOLKG", value="liver_volume / bw", cv=0.05),),
+        targets={
+            "f_uptake": "FUPTAKE",
+            "FVli": "LIVVOLKG/1000",
+            "f_bloodflow": "LIVBFKG/(COBW*60*FQh)",
+            "plasma": "PVKG*bw/1000",
+        },
+    ),
+    scan=PanelScanAxis(knob="resection", values=(0.1, 0.5, 0.9)),
+    scalars=(
+        PanelScalar(
+            id="R15", formula="at(C, 15) / loglinear_intercept(C, 2, 15)", label="R15"
+        ),
+        PanelScalar(id="pdr", formula="-loglinear_slope(C, 2, 15)", label="PDR"),
+        PanelScalar(id="p", formula="1/(1 + exp(-4*(R15 - 0.3)))", label="risk"),
+        PanelScalar(id="cmax", formula="max(C)", unit="ng/ml", label="peak"),
+    ),
+    plots=(
+        ScalarBoxPlot(scalar="R15", y_label="retention after 15 min"),
+        ScalarBoxPlot(scalar="p", y_label="risk of an outcome", y_min=0.0, y_max=1.0),
+        DrawHistogram(draw="FUPTAKE", x_label="uptake factor"),
+        DrawHistogram(draw="LIVVOLKG", x_label="liver volume [ml/kg]"),
+        DrawHistogram(draw="LIVBFKG", x_label="hepatic blood flow [ml/min/kg]"),
+    ),
+)
+```
+
+The parts of the declaration:
+
+- `knobs`: the knobs of the panel, as the knobs of a panel; a knob without a target is read by a formula of the population or of a scalar, or by the lookup of a multivariate normal. A population panel owns its knobs: no scenario, scan or region of a page sets them, and a page shows no control of them above its grid.
+- `Knob(optional=True)`: a quantity a reader may not know, e.g. a liver volume which was not measured. It sets no target, only a population panel declares one (a panel, a map panel and a live figure refuse it), and a formula reads its value, its `default` while it is unknown, and its flag `known_<id>`, 1 for a known value and 0 else. A dump of a knob which is not optional leaves the field out, so the other contracts are as they were.
+- `simulation`: the simulation of every patient, of the explicit output `times`, which every patient shares and the reductions of the scalars read, without a dosing protocol, an uncertainty or a steady state; its `preinit`, its derived targets and its changes apply as in a panel.
+- `population` (`PanelPopulation`): `n` patients, at most `MAX_DRAWS`, the `seed` of their scores, the `draws`, the `measured` quantities and the `targets`, a target of the model (an `SId`) to a formula over the knobs, the flags, the draws, numbers and the constant parameters and constant compartments of the model which no rule sets, e.g. `"f_bloodflow": "LIVBFKG/(COBW*60*FQh)"`. A target of the population is set by its formula alone: no knob, `preinit` or derived target sets it as well.
+- `scan` (`PanelScanAxis`): a range knob of the panel which is not optional and at most `MAX_SCAN_VALUES` distinct values inside its bounds, the x of the box plots. The patients are the same at every value of the scan, so no draw reads the knob of the scan: neither a parameter of its distribution, nor the lookup of a multivariate normal, nor the measured value of a quantity, which the declaration refuses naming the panel, the draw and the knob; a target of the population may read it.
+- `scalars` (`PanelScalar`): at most `MAX_SCALARS` values per patient in their order, each a formula of the math of PEtab over the knobs, the flags, the draws, the earlier scalars and the reductions of the curves of the run of the patient (`sbmlsim.simulator.formula.scalar_tree`): `at(x, t)` the value at the last output row of the time `t`, the state after a change, `t` an output time; `max(x)` and `min(x)` over the output rows, ignoring `NaN`; `loglinear_intercept(x, t0, t1)` and `loglinear_slope(x, t0, t1)`, the least squares line of `log(x)` over the rows of `t0 <= time <= t1` whose values are positive and finite, `NaN` with fewer than 3 of them. A reduction does not nest, and a selection is read only inside a reduction. `unit` is the unit the scalar is delivered in, which its derived unit must convert to (`sbmlsim.simulator.observables.derive_unit`, public now), the derived unit without; `label` the scalar as it is shown.
+- `plots`: `ScalarBoxPlot(scalar, y_label, y_min, y_max)`, a box per value of the scan, the box of `sbmlsim.sensitivity.plots.box_stats` (the median, the quartiles, the whiskers at 1.5 times the interquartile range and the outliers beyond them), and `DrawHistogram(draw, bins, x_label)`, the histogram of a draw over the patients, `bins` of equal width over the range of the drawn values (`sbmlsim.sensitivity.plots.histogram`), 20 by default (`DEFAULT_BINS`) and at most `MAX_BINS`. A panel author declares readable labels, since an axis without one shows the id of the scalar or the name of the draw, and the limits of a box plot whose labels are wider than five characters, so the room of its tick labels holds from the first frame.
+
+The annotation of the SBML holds a population panel as `<population>` next to `<panel>`, `<map>` and `<figure>` (`ModelPanels.populations`), with the children `knob`, `simulation`, `sample` (of `normal`, `lognormal`, `multivariateNormal` of `table`, `measured` and `target`), `scan`, `scalar`, `boxPlot` and `histogram`, and the project overrides them by `Project.populations` (`populations_of`).
+
+### Distributions and the conditional normal
+
+The distributions are the objects of `sbmlsim.population` (pydantic and the standard library, so a declaration loads no numpy and no bindings), every parameter a finite number or a formula of the knobs and their flags:
+
+- `Normal(name, mean, sd)`, `mean + sd*z`;
+- `LogNormal(name, s, scale)`, `scale*exp(s*z)`, the convention of scipy;
+- `MultivariateNormal(names, by=Lookup(knob, edges, tables))` or `MultivariateNormal(names, table=MvnTable(mean, covariance))`: a joint normal of at most `MAX_POPULATION_COORDINATES` named coordinates whose mean vector and covariance matrix (`MvnTable`) a class of a knob chooses, `edges` the upper bounds of the classes, closed on the right (`knob <= edge` in order, the last table the otherwise), compiled as `mean_c + L_c z` with `L_c` the Cholesky factor of the covariance of the class;
+- `Measured(name, value, cv)`: the coordinate `name` of a draw is known with an error when the optional knob its `value` reads is known, `value*(1 + cv*z)`, e.g. `liver_volume / bw`.
+
+The other coordinates of a multivariate normal with a measured one are drawn from the conditional normal given the measured coordinates, `mu_u + B (x_m - mu_m) + L_cond z_u` with `B = S_um S_mm^-1` and `L_cond` the Cholesky factor of `S_uu - B S_mu`, compiled per subset of measured coordinates (at most 8) and per class and selected by `piecewise` on the flags of the knobs. A measured value is written out as its expression of knobs and scores, so no draw reads another. This is the one change against a population which sets a measured coordinate and draws the others from their marginals: the coordinates keep their correlation with the one a reader knows.
+
+`sbmlsim.population.compiler.compile_population` writes every drawn quantity as a formula of the math of PEtab over the knobs, the flags and independent standard normal scores `score_<k>`, every number the double of its text, so whoever evaluates the formulas needs the scores and no sampler.
+
+### The scores and the population SBML
+
+The population draws `k` independent standard normal scores per patient, one per univariate draw, one per coordinate of a multivariate normal in the order of its names, then one per `Measured` in its order. The scores are the design `random` of `design/1` of sbmlsim-core with `k` standard normal marginals and the `seed` of the population (`sbmlsim.serve.population.population_scores`), so every reader on every platform has the same patients.
+
+The service and the bundle simulate the patients on one SBML, the population SBML of the panel (`sbmlsim.serve.population.population_sbml`): the SBML of the variant with a constant parameter per score (`panel_score__<k>`), per knob a formula reads (`panel_knob__<id>`), per flag of an optional knob (`panel_known__<id>`) and per draw (`panel_draw__<name>`), and an initial assignment of every draw, every target of the population and every derived target to its formula, written as MathML from the parse tree of the formula. Its model key is `<variant>-<12 hex digits>` of its sha256, its warm model is the one of that key, and a patient is that model with its scores, the numbers of its knobs and its flags set before the initialization, so the engine computes the draws and the targets. The draw of a patient is the first row of the curve `panel_draw__<name>` of its run, so a histogram reads the values the engine computed.
+
+### The routes and the contracts
+
+The service answers `GET /api/models/{model}/populations/{population}[?variant=V]` with the declaration `populationpanel/1` and `POST /api/models/{model}/populations/{population}/simulate` with `{values, scan, variant}` with the answer `populationresult/1` of one value of the scan, so a page sends one request per value and draws every box as its answer arrives. A request is checked before anything is loaded or read from the cache: a 422 for a knob id the panel does not declare, a value its knob does not take, `null` of a knob which is not optional, a value of the knob of the scan in `values` and a value of the scan which is none of its values. `null` and a left-out optional knob are both unknown, and a knob which is not optional and is left out runs at its `default`. An answer is kept under its `spec_hash` and served again by `GET /api/sim/{spec_hash}`, as the answer of a panel; a population run is admitted as the run of a panel (`MAX_WAITING`), and the service checks every population panel of every variant of the app when it starts (`_check_populations`), so a population which cannot run is a problem of the startup and never of a request.
+
+`populationpanel/1` (`sbmlsim.panel.population_payload`, `population_from_payload`):
+
+| field | what it is |
+| --- | --- |
+| `contract` | `populationpanel/1` |
+| `panel` | `{id, title, subtitle}` |
+| `axes` | the knobs, each as a knob of `panel/2`, an optional knob with `optional: true` |
+| `simulation` | the `PanelSimulation` of every patient |
+| `population` | `{n, seed, draws, measured, targets}`, every draw with its `kind` (`normal`, `lognormal`, `multivariate_normal`) |
+| `scan` | `{knob, values}` |
+| `scalars` | `[{id, formula, unit, label}]`, in their order |
+| `plots` | `[{kind: "box", scalar, y_label, y_min, y_max}]` and `[{kind: "histogram", draw, bins, x_label}]` |
+| `limits` | `{draws, scalars, scan_values, simulations, coordinates, bins, knobs}`, the limits below |
+
+`populationresult/1` (`sbmlsim.serve.payload.PopulationResponse`):
+
+| field | what it is |
+| --- | --- |
+| `contract` | `populationresult/1` |
+| `spec_hash` | the sha256 of the canonical JSON of the resolved request, an optional knob as given |
+| `scan` | the value of the knob of the scan |
+| `scalars` | per scalar id the value of every patient, in the unit of `units` |
+| `draws` | per draw name the drawn value of every patient |
+| `units` | per scalar id its unit, `null` for none |
+| `provenance` | as the provenance of a panel, its `panel` the id of the population panel and its `model_sha256` the sha256 of the population SBML which ran |
+| `status` | `{ok, patients, failed}`: whether every patient integrated, the `n` of the population and the indices of the patients which did not, whose scalars and draws are `null` |
+
+A value which is not finite is `null`: every scalar and draw of a patient in `status.failed`, and a scalar of a patient which integrated whose reduction has no value, e.g. a log-linear window without three positive values, so `null` alone never means that a patient failed. No answer carries a timecourse.
+
+`panelbundle/5` (the static bundle, `sbmlsim.serve.export`) is `panelbundle/4` with `populations` in every answer, empty for a model without one: per population panel its `declaration` (`populationpanel/1`) and its `run`, the recipe of its run panel (the selections its scalars read and the curve `panel_draw__<name>` of every draw, in the units of the model) on the model key of its population SBML, a directory of its own under `models/`, whose absolute tolerances are the ones of the warm population model. The run carries the fields of the run of a panel, its `knobs` with the parameters of the population SBML, and adds:
+
+| field of `run` | what it is |
+| --- | --- |
+| `known` | per optional knob a formula reads the parameter of its flag, which a reader sets to 1 for a knob a request gives a value and to 0 for an unknown one |
+| `scores` | the `parameters` of the scores in their order and their `values`, one row of `k` doubles per patient, the patients of the service |
+| `draws` | per draw name the selection of its curve, whose value is its first row |
+| `scalars` | per scalar in its order its `id`, its `tree` (`sbmlsim.simulator.formula.scalar_tree`: the nodes of a constant with `["known", id]`, `["draw", name]`, `["scalar", id]`, `["sel", s]` inside `["at", x, t]`, `["max", x]`, `["min", x]`, `["loglinear_intercept", x, t0, t1]` and `["loglinear_slope", x, t0, t1]`), the `factor` from its derived unit to its delivered `unit`, and that `unit` |
+| `scan` | the `knob` of the scan and its `values`, one request per value |
+
+A reader evaluates a tree on the rows of the run of every patient, the output times with a time of a change after the start twice, an earlier scalar in its derived unit, and multiplies the result by the factor where it is not 1. `panelbundle/5` is a clean cut: an endpoint of sbmlsim-core 0.65.0 and later reads `panelbundle/5` only and refuses `panelbundle/4`, and an older endpoint refuses `panelbundle/5`.
+
+### The limits of a population
+
+The limits of a population panel, which its declaration carries under `limits`:
+
+| limit | value | what it bounds |
+| --- | --- | --- |
+| `MAX_DRAWS` | 256 | the patients of a population, `n` |
+| `MAX_SCALARS` | 8 | the scalars of a population panel |
+| `MAX_SCAN_VALUES` | 16 | the values of the scan |
+| `MAX_POPULATION_SIMULATIONS` | 4096 | the simulations of a population panel, its patients times the values of its scan |
+| `MAX_POPULATION_COORDINATES` | 3 | the coordinates of one multivariate normal (2^3 = 8 subsets of measured coordinates) |
+| `MAX_BINS` | 100 | the bins of a histogram of a draw |
+| `MAX_KNOBS` | 16 | the knobs of a population panel, which a request may set |
+
+### Parity of the service and the browser
+
+The service is the oracle of a page. Both simulate the population SBML with the scores of the service on the engine of sbmlsim-core, so the draws, the targets and the integration of every patient are the same by their bits. The scalars after the reductions are bitwise for the arithmetic, the comparisons, the logic and `piecewise`, and within 4 units in the last place for the elementary functions and the power (e.g. the `exp` of a risk), which the engine and numpy compute each on their own (`tests/serve/test_population.py`, `FUNCTION_ULPS`). The box and the histogram of a page are `boxStats` and `histogram` of sbmlsim-core (`summary.mjs`, 0.65.0), the numbers of `box_stats` and `histogram` of `sbmlsim.sensitivity.plots` by their bits, which the web app registers with the renderer.
+
 ## The app of a model
 
 The pages above the panels are the declaration of the project of the model (`Project.app`, `sbmlsim.panel.App`) and no part of the SBML, because navigation is no model semantics: an app is a title, a subtitle, its pages, each a list of panel ids with the scenarios a reader picks from, the variants of the model a reader switches between and the citation, the DOI and the licenses of the provenance footer. A model app is therefore configuration and not code of its own.
@@ -577,6 +766,8 @@ A page which is served from another origin, a deck on GitHub Pages or a course i
 | `POST /api/models/{model}/maps/{map}/simulate` | the curves of a run of the map at the values of its knobs or over a grid of them (since sbmlsim 0.62), the `SimulateResponse` of the panel of its targets and zones; draws are a 422 |
 | `GET /api/models/{model}/figures/{figure}?variant=` | a live figure, the contract `livefigure/2`, derived from a run of its experiment when the service registers the model |
 | `POST /api/models/{model}/figures/{figure}/simulate` | the curve of every bound element of a live figure at the values of its knobs (`LiveSimulateResponse`: `elements` by the id of the element, each its `simulation`, `x`, `y`, `x_unit` and `unit`); a grid or draws are a 422 |
+| `GET /api/models/{model}/populations/{population}?variant=` | the declaration of a population panel in a variant, the contract `populationpanel/1`, see [Population panels](#population-panels) |
+| `POST /api/models/{model}/populations/{population}/simulate` | the scalars and the draws of every patient of a population panel at one value of its scan, the contract `populationresult/1` |
 | `GET /api/sim/{spec_hash}` | the stored answer of a simulation by its hash, as immutable |
 | `POST /api/models/{model}/experiments` | a 202 with the job of a run of the simulation experiments of the model; with `--experiments` only |
 | `GET /api/jobs/{job_id}` | that job as it is now, with the figures of a finished one; with `--experiments` only |
@@ -952,7 +1143,7 @@ The recipe leaves nothing of the semantics of a simulation to the page:
 | `bindings` | of a live figure, beside its `declaration` and its `runs`: per bound element its `x` (`null` for the time of the run), its `y` and its `yerr` (`null` for none), each `{tree, factor, unit}`, the tree of its formula over the selections and the knobs (`sbmlsim.simulator.formula.formula_tree`: numbers, `["sel", selection]`, `["knob", id]`, `+ - * / ^`, `["neg", a]`, `["fn", name, ...]` of a function of numpy), which a page evaluates row by row on the curves of the run, the selections in the units of the model, the factor into the unit of its axis and that unit (sbmlsim 0.63); a binding of points (its `points` and `at` in the declaration) is evaluated on one row of the run of every point, the last row whose time with the shift is `at`, its formulas compiled against the model of its first point, every point of one variant |
 | `uncertainty` | the sample of the band of a panel which declares one, `null` without: the `fit` it comes from, the `level`, the `seed`, the `default_draws` a client asks for, the `max_draws` it may ask for, the `parameters` of the model and the `draws`, one vector per draw in the order of the parameters and in the units of the model |
 
-A value `v` of a knob sets its target to `v * factor + offset` and its parameter to `v`, and the pre-initialization of a point is these together with `preinit`. Every run of a variant, of a panel, a map panel or a live figure, runs on one SBML of the bundle, so a variant is compiled once (`models/<variant>/`, shared by variants of the same SBML): the SBML of the variant, and for a variant whose panels derive targets that SBML with a constant parameter `panel_knob__<knob id>` per knob a formula reads, the selector `panel_derived` (0) and an initial assignment of every derived target to the piecewise of the formula of each set of derived targets which derives it, where the selector is the number of the set, and else its value in the model (its own initial assignment or its value). A model key names the runs of one set of derived targets with their selections, the variant for the runs without one and `<variant>-<12 hex digits>` for a set, whose runs carry the selector at the number of the set in their `preinit` (sbmlsim 0.64); the keys of a variant name its one SBML and compiled model, so in sbmlsim 0.64 a reader of `panelbundle/3` read such a bundle as before (a bundle is of `panelbundle/4` since sbmlsim 0.66, which a reader of `panelbundle/3` refuses). A target which a knob sets before the initialization keeps the value of the knob, which no initial assignment overrides. The MathML of a formula is written from the same parse tree the service evaluates it from, with the operations as written and the numbers as their doubles (`sbmlsim.simulator.formula.formula_mathml`), into the text of the SBML of the variant, whose numbers keep their texts (libsbml would write a double with 15 significant digits), so the model computes the derived targets the service computes. A derived target which is no parameter or compartment, or whose value an assignment or an algebraic rule gives, is refused, by the service when it starts and by the export alike (`sbmlsim.panel_sbml.rule_variables`); the variable of a rate rule, e.g. the bolus of an injection, is a derived target, since its initial value is the start of its integration, which the initial assignment sets as the service sets it before the initialization (sbmlsim 0.65.1). Every unit conversion of a curve, a dose and a time is a factor, a unit with an offset is refused there; a knob of a temperature in a unit with an offset converts by its factor and its offset, see [Units](#units). A dosing protocol (`PanelDosing`) adds the dose `v * factor` of its knob of the dose to its target again at the times `k * interval`, `k = 1, 2, ...`, while they are before the duration and the end (`sbmlsim.panel.dose_times`, at most `MAX_DOSES`), as a change of each time which increments the target in the state before it (the `increments` of a change of sbmlsim-core 0.6.0); at a time which is an output time the curve is the state after the dose.
+A value `v` of a knob sets its target to `v * factor + offset` and its parameter to `v`, and the pre-initialization of a point is these together with `preinit`. Every run of a variant, of a panel, a map panel or a live figure, runs on one SBML of the bundle, so a variant is compiled once (`models/<variant>/`, shared by variants of the same SBML): the SBML of the variant, and for a variant whose panels derive targets that SBML with a constant parameter `panel_knob__<knob id>` per knob a formula reads, the selector `panel_derived` (0) and an initial assignment of every derived target to the piecewise of the formula of each set of derived targets which derives it, where the selector is the number of the set, and else its value in the model (its own initial assignment or its value). A model key names the runs of one set of derived targets with their selections, the variant for the runs without one and `<variant>-<12 hex digits>` for a set, whose runs carry the selector at the number of the set in their `preinit` (sbmlsim 0.64); the keys of a variant name its one SBML and compiled model, so in sbmlsim 0.64 a reader of `panelbundle/3` read such a bundle as before (a bundle is of `panelbundle/4` since sbmlsim 0.66, which a reader of `panelbundle/3` refuses, and of `panelbundle/5` since sbmlsim 0.67). A target which a knob sets before the initialization keeps the value of the knob, which no initial assignment overrides. The MathML of a formula is written from the same parse tree the service evaluates it from, with the operations as written and the numbers as their doubles (`sbmlsim.simulator.formula.formula_mathml`), into the text of the SBML of the variant, whose numbers keep their texts (libsbml would write a double with 15 significant digits), so the model computes the derived targets the service computes. A derived target which is no parameter or compartment, or whose value an assignment or an algebraic rule gives, is refused, by the service when it starts and by the export alike (`sbmlsim.panel_sbml.rule_variables`); the variable of a rate rule, e.g. the bolus of an injection, is a derived target, since its initial value is the start of its integration, which the initial assignment sets as the service sets it before the initialization (sbmlsim 0.65.1). Every unit conversion of a curve, a dose and a time is a factor, a unit with an offset is refused there; a knob of a temperature in a unit with an offset converts by its factor and its offset, see [Units](#units). A dosing protocol (`PanelDosing`) adds the dose `v * factor` of its knob of the dose to its target again at the times `k * interval`, `k = 1, 2, ...`, while they are before the duration and the end (`sbmlsim.panel.dose_times`, at most `MAX_DOSES`), as a change of each time which increments the target in the state before it (the `increments` of a change of sbmlsim-core 0.6.0); at a time which is an output time the curve is the state after the dose.
 
 A page runs the draws it was asked for, the first vectors of the sample, and reduces them to the band itself, so its band is the band of the service: both sides take the same sample, the Latin hypercube of the `seed` and the `max_draws` of the declaration, and the same percentiles of it. A page which asks for a band is a run per point of the grid and per draw, so a declaration keeps `max_draws` to what the reader of that page should wait for.
 
@@ -964,7 +1155,7 @@ The web app of a model ([Web app](webapp.md)) is this bundle embedded into one H
 
 ## The contracts
 
-`panel/2` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model) and `panelbundle/4` (the static bundle) are the exchange point of this feature. `panel/2` (sbmlsim 0.66) adds the reference bands of a panel (`bands`, `[{low, high, label}]`, empty without) to `panel/1`, since a renderer which ignored them would hide the range a reader judges the curves by. One key of `app/1` names two things by where it is read: `information_figure` of the declaration (`app_payload`, the annotation of a project) is the path of the SVG file below the root of the project, and `information_figure` of the answer of `GET /api/models/{model}/app` and of the bundle is the image itself, a `data:image/svg+xml;base64,` URL of that file, or `null`, which a shell shows as an image. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), and `panelbundle/3` (sbmlsim 0.64) adds the steady state and the shift of a run (`steady_state`, `x_shift`), the curves of points of a live figure and one SBML per variant, which an endpoint of `panelbundle/2` would run without its steady states and its shifts, and `panelbundle/4` (sbmlsim 0.66) adds the forms of a condition of the knobs (`when`) and the constants of every operation of the knobs, whose forms of one `piecewise` an endpoint of `panelbundle/3` would run all at once, and its declarations are of `panel/2`: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
+`panel/2` (the declaration and the answer of a simulation), `mappanel/1` (a map panel), `livefigure/2` (a live figure and the answer of its simulation), `paneldata/1` (the study data), `app/1` (the pages of a model), `populationpanel/1` and `populationresult/1` (a population panel and the answer of a run of its patients, see [Population panels](#population-panels)) and `panelbundle/5` (the static bundle) are the exchange point of this feature. `panel/2` (sbmlsim 0.66) adds the reference bands of a panel (`bands`, `[{low, high, label}]`, empty without) to `panel/1`, since a renderer which ignored them would hide the range a reader judges the curves by. One key of `app/1` names two things by where it is read: `information_figure` of the declaration (`app_payload`, the annotation of a project) is the path of the SVG file below the root of the project, and `information_figure` of the answer of `GET /api/models/{model}/app` and of the bundle is the image itself, a `data:image/svg+xml;base64,` URL of that file, or `null`, which a shell shows as an image. `panelbundle/2` (sbmlsim 0.63) is the bundle of the changes of formulas and of states (`forms`), the converted curves (`conversion`) and the formulas of the bindings of a live figure (`bindings`, the runs of a figure in the units of the model), and `panelbundle/3` (sbmlsim 0.64) adds the steady state and the shift of a run (`steady_state`, `x_shift`), the curves of points of a live figure and one SBML per variant, which an endpoint of `panelbundle/2` would run without its steady states and its shifts, and `panelbundle/4` (sbmlsim 0.66) adds the forms of a condition of the knobs (`when`) and the constants of every operation of the knobs, whose forms of one `piecewise` an endpoint of `panelbundle/3` would run all at once, and its declarations are of `panel/2`, and `panelbundle/5` (sbmlsim 0.67) adds the population panels (`populations`, [Population panels](#population-panels)), which an endpoint of `panelbundle/4` would not see: an endpoint reads one contract and refuses the other, so a page never draws a bundle it does not understand: the python side writes them and a renderer reads them, and neither knows anything else of the other.
 
 What a renderer may rely on:
 
@@ -1001,3 +1192,4 @@ What a renderer must not rely on:
 | the runs of the simulation experiments as jobs | `sbmlsim.serve.jobs` |
 | the command line | `sbmlsim.serve.cli`, `python -m sbmlsim.serve` |
 | the static bundle and the MathML of a formula | `sbmlsim.serve.export`, `sbmlsim.simulator.formula.formula_mathml` |
+| the population panels: the distributions and their compiler, the population SBML and the scores, the scalars | `sbmlsim.population`, `sbmlsim.population.compiler`, `sbmlsim.serve.population`, `sbmlsim.simulator.formula.scalar_tree`, `scalar_values`; the demo `examples.panels.population:PROJECT` |
