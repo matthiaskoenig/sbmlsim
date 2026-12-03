@@ -159,6 +159,58 @@ def test_two_models_of_one_sbml_share_the_compiled_model() -> None:
     assert any(loaded is a.loaded for loaded in COMPILED.values())
 
 
+def test_a_model_is_loaded_without_the_derivatives_in_its_parameters() -> None:
+    """`model_jac_p` is compiled for the forward sensitivities only, at their first run.
+
+    The model with it simulates every timecourse bitwise as the one without
+    it, and its sensitivities are the ones of a model compiled with it.
+    """
+    import numpy as np
+
+    from sbmlsim.simulation import Simulation
+    from sbmlsim.simulator import Simulator
+
+    model = load_model(AbstractModel(source=REPRESSILATOR_SBML, parameters={"jp": 1.0}))
+    assert isinstance(model, SBMLModel)
+    assert model.loaded.description.get("jacobian_p") is None
+    assert model._sensitivity_model is None
+    simulator = Simulator()
+    simulation = Simulation(end=50, steps=25)
+    without = simulator.simulate(model, simulation).values
+    sensitivities = simulator.sensitivities(model, simulation, parameters=["KM"])
+    with_p = model.sensitivity_model()
+    assert with_p is not model.loaded
+    assert with_p.description.get("jacobian_p") is not None
+    again = load_model(AbstractModel(source=REPRESSILATOR_SBML, parameters={"jp": 1.0}))
+    assert isinstance(again, SBMLModel)
+    assert again.sensitivity_model() is with_p
+
+    # the descriptions are the same but for the derivatives in the parameters
+    def without_p(description: dict[str, Any]) -> dict[str, Any]:
+        return {
+            k: v
+            for k, v in description.items()
+            if k not in ("jacobian_p", "n_constants")
+        }
+
+    # the descriptions are the same but for the derivatives in the parameters
+    # and the constants of the module they read
+    assert without_p(with_p.description) == without_p(model.loaded.description)
+    # a timecourse of the model with them is the one of the model without them
+    model.loaded, loaded = with_p, model.loaded
+    model._instance = None
+    try:
+        with_jacobian = simulator.simulate(model, simulation).values
+    finally:
+        model.loaded = loaded
+        model._instance = None
+    assert np.array_equal(with_jacobian.view(np.uint64), without.view(np.uint64))
+    assert np.array_equal(
+        sensitivities.result.values.view(np.uint64), without.view(np.uint64)
+    )
+    assert np.isfinite(sensitivities.values).all()
+
+
 def test_a_model_with_added_parameters_is_compiled_on_its_own() -> None:
     """The compiled model is the SBML with the added parameters, see `COMPILED`."""
     plain = load_model(AbstractModel(source=REPRESSILATOR_SBML))
@@ -213,7 +265,7 @@ def test_a_model_the_engine_cannot_load_is_refused(
     model = AbstractModel(source=REPRESSILATOR_SBML, parameters={"refused_load": 1.0})
     with pytest.raises(UnsupportedModelError, match="cannot load"):
         load_model(model)
-    assert not any("refused_load" in sbml for sbml, _optimize, _jacobian in COMPILED), (
+    assert not any("refused_load" in key[0] for key in COMPILED), (
         "a model which was not loaded is no entry of the cache"
     )
 
