@@ -342,3 +342,51 @@ def test_the_vendored_components_are_the_ones_of_their_record() -> None:
         script.read_text(encoding="utf-8"),
         re.MULTILINE,
     )
+
+
+def _dated_variant(tmp_path: Path, name: str, date: str, value: str = "75.0") -> Path:
+    """Write the SBML of the population toy with a model history of a date."""
+    from examples.panels.population_model import MODEL_PATH
+
+    history = (
+        '<annotation>\n<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" '
+        'xmlns:dcterms="http://purl.org/dc/terms/">\n'
+        '<rdf:Description rdf:about="#population">\n'
+        f'<dcterms:created rdf:parseType="Resource">\n<dcterms:W3CDTF>{date}</dcterms:W3CDTF>\n'
+        "</dcterms:created>\n"
+        f'<dcterms:modified rdf:parseType="Resource">\n<dcterms:W3CDTF>{date}</dcterms:W3CDTF>\n'
+        "</dcterms:modified>\n</rdf:Description>\n</rdf:RDF>\n</annotation>"
+    )
+    text = Path(MODEL_PATH).read_text(encoding="utf-8")
+    text = text.replace('timeUnits="min">', f'timeUnits="min">{history}', 1)
+    text = text.replace('value="75.0"', f'value="{value}"', 1)
+    path = tmp_path / f"{name}.xml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _population_app(tmp_path: Path, name: str, date: str, value: str = "75.0") -> str:
+    """Write the app of the population toy on an SBML of a date and read it."""
+    from examples.panels.population import PROJECT as POPULATION
+
+    sbml = _dated_variant(tmp_path, name, date, value)
+    project = POPULATION.replace(variants={"population": sbml})
+    out = tmp_path / name
+    out.mkdir()
+    return write_app(project, out).read_text(encoding="utf-8")
+
+
+def test_the_key_of_a_population_ignores_the_dates_of_its_history(
+    tmp_path: Path,
+) -> None:
+    """A rebuild which only dates the model history keeps the key and the app."""
+    from sbmlsim.project import same_app
+
+    first = _population_app(tmp_path, "first", "2026-12-01T10:00:00Z")
+    second = _population_app(tmp_path, "second", "2026-12-02T11:30:00Z")
+    keys = [re.findall(r"population-[0-9a-f]{12}", t) for t in (first, second)]
+    assert keys[0] and set(keys[0]) == set(keys[1])
+    assert same_app(first, second)
+    # a change of the content is a new key
+    changed = _population_app(tmp_path, "changed", "2026-12-01T10:00:00Z", "80.0")
+    assert set(re.findall(r"population-[0-9a-f]{12}", changed)) != set(keys[0])

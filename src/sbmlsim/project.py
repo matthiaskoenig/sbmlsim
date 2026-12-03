@@ -69,6 +69,7 @@ from pydantic import (
 from sbmlsim import cgroup
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.figure_formats import figure_formats_of
+from sbmlsim.hashing import without_history_dates
 from sbmlsim.panel import App, ExperimentFigure, MapPanel, Panel, PopulationPanel
 from sbmlsim.reference import check_reference
 from sbmlsim.release.settings import ReleaseSettings
@@ -175,9 +176,6 @@ _PANEL_FIELDS: Final[Mapping[str, TypeAdapter[Any]]] = {
     "app": TypeAdapter(App | None),
 }
 
-#: a line of the SBML of a model with a date of its model history
-_HISTORY_DATE = re.compile(r"<dcterms:(created|modified)\b|<dcterms:W3CDTF>")
-
 #: a line of the antimony of a model with a date of its history, e.g.
 #: `  model created "2026-10-17T19:35:15Z"`
 _ANTIMONY_DATE = re.compile(r'^\s*model (created|modified) "')
@@ -207,11 +205,7 @@ def same_sbml(a: str, b: str) -> bool:
     Returns:
         Whether they are equal but for the lines with a date.
     """
-
-    def lines(text: str) -> list[str]:
-        return [line for line in text.splitlines() if not _HISTORY_DATE.search(line)]
-
-    return lines(a) == lines(b)
+    return without_history_dates(a) == without_history_dates(b)
 
 
 def same_antimony(a: str, b: str) -> bool:
