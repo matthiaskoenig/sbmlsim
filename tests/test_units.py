@@ -2,6 +2,7 @@
 
 import logging
 import math
+import re
 from pathlib import Path
 
 import libsbml
@@ -461,7 +462,7 @@ def test_a_unit_id_with_a_factor_is_a_quantity() -> None:
 
 
 def test_a_unit_id_with_a_factor_of_two_models_is_a_quantity_of_each() -> None:
-    """A second model's factor unit of the same id, defined as `<id>_<n>`, resolves."""
+    """The factor units of one id in two models, `<id>_<hash>` each, resolve."""
     from sbmlsim.model import SBMLModel
 
     a = SBMLModel(
@@ -471,7 +472,8 @@ def test_a_unit_id_with_a_factor_of_two_models_is_a_quantity_of_each() -> None:
         source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 11.0, 0, 1),))
     )
     names = {a.uinfo.unit_ids["u_collision"], b.uinfo.unit_ids["u_collision"]}
-    assert names == {"u_collision", "u_collision_2"}
+    assert len(names) == 2
+    assert all(re.fullmatch(r"u_collision_[0-9a-f]{8}", name) for name in names)
     assert a.Q(1.0, "u_collision").to("g").magnitude == pytest.approx(5.0)
     assert b.Q(1.0, "u_collision").to("g").magnitude == pytest.approx(11.0)
     assert b.Q(2.0, "u_collision/ml").to("g/ml").magnitude == pytest.approx(22.0)

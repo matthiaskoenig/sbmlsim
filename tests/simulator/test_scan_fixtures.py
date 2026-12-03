@@ -24,6 +24,7 @@ part of it, every expression with the same factor and dimensions.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -292,15 +293,40 @@ def test_the_units_corpus_is_a_part_of_the_record(regenerated: Path) -> None:
         )
 
 
+#: the name of a unit with a factor of a model as the record has it, the id of
+#: its unit definition or `<id>_<n>`, which depended on the units the registry
+#: had before, and as the code gives it, `<id>_<hash>`, a function of the unit
+#: definition alone (`UnitsInformation._define`)
+RECORDED_NAME = re.compile(r"(?P<id>[A-Za-z_]\w*?)(_\d+)?")
+HASHED_NAME = re.compile(r"(?P<id>[A-Za-z_]\w*)_[0-9a-f]{8}")
+
+
+def same_unit_name(recorded: str, current: str) -> bool:
+    """Check whether a unit of the record is the one the code names otherwise."""
+    if recorded == current:
+        return True
+    hashed = HASHED_NAME.fullmatch(current)
+    named = RECORDED_NAME.fullmatch(recorded)
+    return bool(hashed and named and hashed["id"] == named["id"])
+
+
 def test_the_model_units_are_current(regenerated: Path) -> None:
     committed_dir = FIXTURES.parent / "model_units"
     committed = sorted(p.name for p in committed_dir.iterdir())
     again = sorted(p.name for p in (regenerated / "model_units").iterdir())
     assert again == committed, f"the model units differ: {STALE}"
     for name in committed:
-        assert (regenerated / "model_units" / name).read_text(encoding="utf-8") == (
-            committed_dir / name
-        ).read_text(encoding="utf-8"), f"the model units '{name}' differ: {STALE}"
+        current = json.loads(
+            (regenerated / "model_units" / name).read_text(encoding="utf-8")
+        )
+        recorded = json.loads((committed_dir / name).read_text(encoding="utf-8"))
+        assert list(current) == list(recorded), f"the model units '{name}': {STALE}"
+        changed = {
+            sid: (unit, current[sid])
+            for sid, unit in recorded.items()
+            if not same_unit_name(unit, current[sid])
+        }
+        assert not changed, f"the model units '{name}' differ {changed}: {STALE}"
 
 
 def test_a_fixture_round_trips_every_float() -> None:

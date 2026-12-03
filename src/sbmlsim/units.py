@@ -5,6 +5,7 @@ Used for model and data unit conversions.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
@@ -535,6 +536,58 @@ def replace_unit_ids(unit: str, unit_ids: Mapping[str, str]) -> str:
     return _UNIT_TOKEN.sub(replace, unit)
 
 
+def core_unit_names(
+    unit_definitions: Mapping[str, str],
+    unit_ids: Mapping[str, str],
+    ureg: UnitRegistry | None = None,
+) -> dict[str, str]:
+    """Get the names sbmlsim gives the units sbmlsim-core names otherwise.
+
+    The description `model/2` of sbmlsim-core names a unit definition with a
+    factor which is no prefix by its id, or `<id>_<n>` where pint has the id
+    as another unit, and carries its expression (`unit_definitions`), which
+    holds for that model alone. sbmlsim defines such a unit in the registry
+    of the package, shared by the models of the process, under the name
+    `<id>_<hash>` (`UnitsInformation._define`), so the units of an answer of
+    sbmlsim-core, e.g. of a scan or of the references, are renamed with these
+    names before they are read with the registry.
+
+    Args:
+        unit_definitions: the `unit_definitions` of the description, the name
+            of sbmlsim-core to the expression of the unit.
+        unit_ids: the unit ids of the model to their expression in sbmlsim,
+            `UnitsInformation.unit_ids`.
+        ureg: the registry of the units, the one of the package by default.
+
+    Returns:
+        The name of sbmlsim-core to the name of sbmlsim, for every unit they
+        name otherwise; a unit of no unit id of the same unit is left out.
+    """
+    if ureg is None:
+        ureg = _package_registry()
+    names: dict[str, str] = {}
+    for name, expression in unit_definitions.items():
+        candidates = [name] if name in unit_ids else []
+        candidates += [
+            uid for uid in unit_ids if re.fullmatch(rf"{re.escape(uid)}_\d+", name)
+        ]
+        try:
+            quantity = ureg(expression)
+        except Exception:  # pint raises many types
+            continue
+        for uid in candidates:
+            renamed = unit_ids[uid]
+            try:
+                same = _same_unit(ureg(renamed), quantity)
+            except Exception:  # pint raises many types
+                same = False
+            if same:
+                if renamed != name:
+                    names[name] = renamed
+                break
+    return names
+
+
 def _package_registry() -> UnitRegistry:
     """Get the unit registry of the package, for a function with a `ureg` argument."""
     return ureg
@@ -798,8 +851,9 @@ class UnitsInformation(MutableMapping):
         same unit, the expression of the unit definition (`Units.udef_to_str`)
         otherwise. The registry gets a definition only for a unit definition
         with a factor which is no prefix, e.g. the 133.322 of a mmHg, which
-        pint cannot parse: `_define` defines it under its id, or under a
-        collision free name when the registry has the id as another unit, and
+        pint cannot parse: `_define` defines it under the name `<id>_<hash>`
+        of the id and its expression, unless pint knows the id as the same
+        unit, so the name does not depend on the models loaded before, and
         the definition holds for the whole process, also for `sbmlsim.Q`.
 
         Args:
@@ -858,41 +912,58 @@ class UnitsInformation(MutableMapping):
 
     @staticmethod
     def _define(uid: str, expression: str, ureg: UnitRegistry) -> str:
-        """Define a unit with a factor in the registry under a free name.
+        """Define a unit with a factor in the registry under a name of its own.
+
+        The registry is shared by the models of the process, so the name of a
+        unit is a function of the unit definition alone, never of the models
+        loaded before, which a unit id of two models with different units
+        made `uid` or `uid_<n>` by the order of their loads.
 
         Args:
-            uid: the id of the unit definition, the name if it is free.
+            uid: the id of the unit definition.
             expression: the expression of the unit, with its factor.
             ureg: the registry.
 
         Returns:
-            The name of the unit: `uid` if the registry does not know it or
-            knows it as the same unit (`_same_unit`), `uid_<n>` with the first
-            `n` which is free or the same unit otherwise. A unit this defines in the
+            The name of the unit: `uid` if the registry knows it as the same
+            unit (`_same_unit`), a unit of pint or one defined with
+            `define_unit`, else `uid_<hash>`, the first `UNIT_HASH_LENGTH`
+            hexadecimal digits of the SHA-256 of the expression, defined in the
+            registry when it does not know it. A unit this defines in the
             registry of the package is recorded as a unit of the host, which
             the requests of sbmlsim-core (`scan/1`, `references/1`,
             `design/1`, `fitproblem/1`, the distributions) carry, see
             `host_units`: the description `model/2` of the compiler has no such
-            name, which may also be `uid_<n>`. A name the registry knows as the
-            same unit is not recorded: the registry converts with its own
-            definition, e.g. the `mmHg` of pint for a model which defines it as
-            `133.32239 N/m^2`, which sbmlsim-core has as well and would refuse
-            to define again as another number.
+            name. A name the registry knows as the same unit is not recorded:
+            the registry converts with its own definition, e.g. the `mmHg` of
+            pint for a model which defines it as `133.32239 N/m^2`, which
+            sbmlsim-core has as well and would refuse to define again as
+            another number.
+
+        Raises:
+            ValueError: if the registry knows `uid_<hash>` as another unit.
         """
         quantity = ureg(expression)
-        name = uid
-        n = 1
-        while True:
-            try:
-                defined = ureg(name)
-            except Exception:  # pint raises many types
-                ureg.define(f"{name} = {expression}")
-                _record_host_unit(name, expression, ureg)
-                return name
-            if _same_unit(defined, quantity):
-                return name
-            n += 1
-            name = f"{uid}_{n}"
+        try:
+            defined = ureg(uid)
+        except Exception:  # pint raises many types
+            defined = None
+        if defined is not None and _same_unit(defined, quantity):
+            return uid
+        digest = hashlib.sha256(expression.encode("utf-8")).hexdigest()
+        name = f"{uid}_{digest[:UNIT_HASH_LENGTH]}"
+        try:
+            defined = ureg(name)
+        except Exception:  # pint raises many types
+            ureg.define(f"{name} = {expression}")
+            _record_host_unit(name, expression, ureg)
+            return name
+        if not _same_unit(defined, quantity):
+            raise ValueError(
+                f"The unit '{uid}' = '{expression}' cannot be defined as '{name}', "
+                f"which is defined as {defined} already."
+            )
+        return name
 
     @staticmethod
     def from_sbml_doc(
@@ -926,6 +997,12 @@ class UnitsInformation(MutableMapping):
         model: libsbml.Model = doc.getModel()
         if not model:
             raise ValueError(f"No model found in SBMLDocument: {doc}")
+        # the derived units are read from a copy without function calls, which
+        # is kept while its elements are used
+        expanded = _without_function_calls(doc)
+        if expanded is not None:
+            doc = expanded
+            model = doc.getModel()
 
         uid_dict: dict[str, str] = UnitsInformation.model_uid_dict(model, ureg=ureg)
         # the unit definitions of the model, which a derived unit is matched with
@@ -1316,6 +1393,10 @@ class Units:
         return f"{group(numerator)}/{group(denominator)}"
 
 
+#: the number of hexadecimal digits of the SHA-256 of its expression which the
+#: name of a unit with a factor of a model carries, see `UnitsInformation._define`
+UNIT_HASH_LENGTH: Final = 8
+
 #: the relative tolerance of the factors of two units which `unit_signature`
 #: counts as equal
 UNIT_FACTOR_RTOL = 1e-12
@@ -1348,7 +1429,14 @@ def unit_signature(udef: libsbml.UnitDefinition) -> UnitSignature:
     for k in range(udef.getNumUnits()):
         unit: libsbml.Unit = udef.getUnit(k)
         exponent = unit.getExponentAsDouble()
-        factor *= (unit.getMultiplier() * 10.0 ** unit.getScale()) ** exponent
+        try:
+            factor *= (unit.getMultiplier() * 10.0 ** unit.getScale()) ** exponent
+        except ArithmeticError:
+            # a unit libsbml cannot determine, e.g. `S^n` of a parameter `n` of
+            # a kinetic law of level 2, has the exponent `-2^31` and the
+            # multiplier 0 (libsbml 5.21.2), whose factor is no number and
+            # matches no unit definition
+            factor = math.nan
         kind = unit.getKind()
         if kind == libsbml.UNIT_KIND_DIMENSIONLESS:
             continue
@@ -1426,6 +1514,66 @@ class _ElementsBySId:
         if sid not in self._looked_up:
             self._looked_up[sid] = self._model.getElementBySId(sid)
         return self._looked_up[sid]
+
+
+#: the document whose copy without function calls was made last and the copy,
+#: see `_without_function_calls`
+_EXPANDED: tuple[libsbml.SBMLDocument, libsbml.SBMLDocument] | None = None
+
+
+def _without_function_calls(doc: libsbml.SBMLDocument) -> libsbml.SBMLDocument | None:
+    """Get a copy of a document whose math calls no function definition.
+
+    libsbml derives the unit of a call of a function definition from a
+    temporary copy of the body of the function, which it deletes, while it
+    keeps the units of the nodes of the formula it derives by their address
+    (`UnitFormulaFormatter::unitDefinitionMap`, libsbml 5.21.2): a node
+    allocated later at the address of a deleted one gets the unit of that one,
+    so the derived unit of a formula with several calls depended on the state
+    of the heap of the process, e.g. `mol/l` instead of `mol*s` for a kinetic
+    law of the SBML Test Suite case 00856 in some processes. In the copy every
+    call is replaced by the body of its function with the arguments
+    substituted (`SBMLTransforms.replaceFD`, also for calls within the bodies),
+    so libsbml derives the units of nodes which live as long as the copy, the
+    units of the math as written with the functions expanded, and computes
+    them again for the copy, which a copy of a document whose units libsbml
+    computed already carries over. The document itself is not changed, since
+    it may be the one `symbols.read_document` shares.
+
+    The copy of the document read last is kept with it (`_EXPANDED`), so the
+    reads of a model whose document `symbols.read_document` keeps derive its
+    units once, as libsbml derives the units of a document once and keeps them
+    with it: a document is not changed between two reads of its units.
+
+    Args:
+        doc: the document.
+
+    Returns:
+        The copy, `None` for a model without function definitions.
+    """
+    global _EXPANDED
+    model: libsbml.Model = doc.getModel()
+    if model.getNumFunctionDefinitions() == 0:
+        return None
+    kept = _EXPANDED
+    if kept is not None and kept[0] is doc:
+        return kept[1]
+    copy: libsbml.SBMLDocument = doc.clone()
+    copied: libsbml.Model = copy.getModel()
+    functions: libsbml.ListOfFunctionDefinitions = copied.getListOfFunctionDefinitions()
+    for element in copied.getListOfAllElements():
+        if isinstance(element, libsbml.FunctionDefinition):
+            continue
+        get_math = getattr(element, "getMath", None)
+        if get_math is None or not element.isSetMath():
+            continue
+        math: libsbml.ASTNode = get_math().deepCopy()
+        libsbml.SBMLTransforms.replaceFD(math, functions)
+        element.setMath(math)
+    copied.populateListFormulaUnitsData()
+    # the document is held with its copy, so no other document gets its id
+    _EXPANDED = (doc, copy)
+    return copy
 
 
 def _matching_unit_definition(

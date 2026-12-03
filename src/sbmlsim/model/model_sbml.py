@@ -57,7 +57,13 @@ from sbmlsim.model.tolerances import (
     state_tolerances,
     tolerance_frame,
 )
-from sbmlsim.units import Quantity, UnitRegistry, UnitsInformation
+from sbmlsim.units import (
+    Quantity,
+    UnitRegistry,
+    UnitsInformation,
+    core_unit_names,
+    replace_unit_ids,
+)
 from sbmlsim.units import ureg as package_ureg
 
 if TYPE_CHECKING:
@@ -359,6 +365,27 @@ class SBMLModel(AbstractModel):
                 a unit id of the model.
         """
         return self.uinfo.quantity(value, unit)
+
+    def core_units(self, units: Mapping[str, str]) -> dict[str, str]:
+        """Get the units of an answer of sbmlsim-core with the names of sbmlsim.
+
+        sbmlsim-core names a unit definition with a factor which is no prefix
+        by its id (`unit_definitions` of the description `model/2`), sbmlsim
+        by `<id>_<hash>` in the registry the models of the process share, see
+        `sbmlsim.units.core_unit_names`.
+
+        Args:
+            units: the units of an answer of sbmlsim-core for this model by
+                their key, e.g. of the variables of a scan or of references.
+
+        Returns:
+            The units with the names of the units of sbmlsim.
+        """
+        definitions = self.description.get("unit_definitions") or {}
+        if not definitions:
+            return dict(units)
+        names = core_unit_names(definitions, self.uinfo.unit_ids, self.uinfo.ureg)
+        return {key: replace_unit_ids(unit, names) for key, unit in units.items()}
 
     def parse_units(self, ureg: UnitRegistry) -> UnitsInformation:
         """Parse the units of the model from its SBML, see `sbml`.
