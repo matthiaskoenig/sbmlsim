@@ -158,6 +158,7 @@ from sbmlsim.panel import (
     dose_times,
     population_payload,
 )
+from sbmlsim.panel_drawing import check_drawing_knobs, drawing_bindings
 from sbmlsim.population.symbols import KNOWN_SYMBOL
 from sbmlsim.project import Project, load_project
 from sbmlsim.result.scan import STATUS, TIME
@@ -1075,7 +1076,9 @@ def information_figure_url(root: Path, path: str, of: str) -> str:
         ValueError: naming the path and the model, for a file which leaves the
             root of the project (a link), which is no file, which is larger
             than `MAX_INFORMATION_FIGURE_BYTES` and which is no SVG, an XML
-            document whose root is no `svg` of the namespace of SVG.
+            document whose root is no `svg` of the namespace of SVG, and
+            naming the element, for a drawing which binds an element to a knob
+            (`sbmlsim.panel_drawing`), which an image does not follow.
     """
     what = f"The information figure '{path}' of {of}"
     file = (root / path).resolve()
@@ -1100,6 +1103,17 @@ def information_figure_url(root: Path, path: str, of: str) -> str:
         raise ValueError(
             f"{what} is no SVG: its root is '{tag}' and not an 'svg' of the "
             f"namespace '{SVG_NS}'."
+        )
+    try:
+        bindings = drawing_bindings(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as err:
+        raise ValueError(f"{what}: {err}") from err
+    if bindings:
+        raise ValueError(
+            f"{what} binds the element '{bindings[0].element}' to the knob "
+            f"'{bindings[0].knob}'; the information figure is an image, which "
+            "follows no knob, so a drawing which follows the knobs is the figure "
+            "of a page (`App.figure`)."
         )
     return "data:image/svg+xml;base64," + base64.b64encode(data).decode("ascii")
 
@@ -1198,6 +1212,7 @@ def _check_app(entry: ModelEntry) -> None:
             except ValueError as err:
                 raise ValueError(f"The app of {model}: {err}") from err
             _check_figure(entry, variant, model, app.figure, pages)
+            _check_drawing(model, app, entry.shared(variant))
 
 
 def _check_figure(
@@ -1372,6 +1387,41 @@ def _check_scans(model: str, page: AppPage, panels: Sequence[PagePart]) -> None:
                         f"{where} scans the value {value}, which is {problem} of "
                         f"the knob in the part '{panel.id}'."
                     )
+
+
+def _check_drawing(
+    model: str, app: App, shared: Mapping[str, Sequence[SharedKnob]]
+) -> None:
+    """Check the bindings of the drawing of an app against the knobs of its pages.
+
+    An element of the figure of an app may follow a knob of the pages which
+    show it (`sbmlsim.panel_drawing`), which the shell of the page sets, so its
+    knob is a knob the shell of every such page owns and a value of a map or a
+    show is a value of a choice of it, which the declaration cannot check,
+    since the knobs are read from the SBML.
+
+    Args:
+        model: the model and the variant, which a problem names.
+        app: the app, whose figure is not `None`.
+        shared: the knobs the shell of every page owns, by the id of the page
+            (`ModelEntry.shared`).
+
+    Raises:
+        ValueError: naming the page, the element, the attribute and the knob,
+            see `sbmlsim.panel_drawing.check_drawing_knobs`.
+    """
+    if app.figure is None:
+        return
+    bindings = drawing_bindings(app.figure.svg)
+    if not bindings:
+        return
+    for page in app.pages:
+        if page.figure:
+            check_drawing_knobs(
+                bindings,
+                {one.knob.id: one.knob for one in shared.get(page.id, ())},
+                f"the page '{page.id}' of the app of {model}",
+            )
 
 
 def _refuse_population_knob(what: str, knob_id: str, parts: Sequence[PagePart]) -> None:

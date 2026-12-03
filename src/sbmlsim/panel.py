@@ -108,6 +108,7 @@ from pydantic import (
     model_validator,
 )
 
+from sbmlsim.panel_drawing import check_drawing
 from sbmlsim.population.distributions import (
     DEFAULT_BINS,
     MAX_POPULATION_COORDINATES,
@@ -3805,7 +3806,10 @@ class AppFigure(BaseModel):
 
     Attributes:
         svg: the drawing as inline svg text, not blank, at most `MAX_FIGURE_BYTES`
-            bytes in UTF-8; its `data-k` attributes name the parts a reader clicks.
+            bytes in UTF-8; its `data-k` attributes name the parts a reader clicks,
+            and its `data-bind` attributes bind elements to the knobs of the
+            pages which show it, which the drawing follows, see
+            `sbmlsim.panel_drawing`.
             It is trusted markup from the model package which assembles the
             app, the origin of the panels and the model itself, and not user
             input, so it is inserted as it is and not sanitized.
@@ -3843,8 +3847,11 @@ class AppFigure(BaseModel):
 
         Raises:
             ValueError: naming the limit, for a drawing above
-                `MAX_FIGURE_BYTES`, and naming the key, for a key which
-                selects a panel twice.
+                `MAX_FIGURE_BYTES`, naming the key, for a key which selects a
+                panel twice, and naming the element, the attribute and the
+                reason, for a binding of the drawing to a knob which is no
+                binding of `sbmlsim.panel_drawing.DRAWING_BINDINGS` or whose
+                value does not parse (`sbmlsim.panel_drawing.check_drawing`).
         """
         size = len(self.svg.encode("utf-8"))
         if size > MAX_FIGURE_BYTES:
@@ -3853,6 +3860,7 @@ class AppFigure(BaseModel):
                 f"figure is {MAX_FIGURE_BYTES // 1024} KiB ({MAX_FIGURE_BYTES} "
                 f"bytes), so an app draws a simplified figure."
             )
+        check_drawing(self.svg)
         for key, selected in self.panels.items():
             twice = sorted({id_ for id_ in selected if selected.count(id_) > 1})
             if twice:
@@ -4040,6 +4048,16 @@ class AppPage(BaseModel):
             order a shell offers them, each knob once and at most `MAX_KNOBS`,
             at most one of them `on`; an empty one for a page without a
             scan, see `PageScan`.
+        controls: where a page which shows the figure draws the controls of
+            the knobs of its regions (`AppFigure.knobs`): `both`, the default,
+            on the regions of the drawing and in a card of the controls of
+            every knob the shell of the page owns beside the drawing, one
+            state, so a page is an explorer whose settings are in view;
+            `figure` on the regions alone, the card keeping the knobs no
+            region opens; `knobs` in the card alone, the drawing opening no
+            knob. How a renderer lays the card out is its own, see
+            sbmlsim-web. A page without the figure keeps the default, since
+            it has no regions.
     """
 
     model_config = _CONFIG
@@ -4052,6 +4070,7 @@ class AppPage(BaseModel):
     figure: bool = False
     shown: tuple[str, ...] = ()
     scan: tuple[PageScan, ...] = Field(default=(), max_length=MAX_KNOBS)
+    controls: Literal["both", "figure", "knobs"] = "both"
 
     @model_validator(mode="after")
     def _check_page(self) -> Self:
@@ -4062,7 +4081,8 @@ class AppPage(BaseModel):
                 page, for an empty title and for a page without a panel;
                 naming the ids, for a panel the page lists or shows twice,
                 for two scenarios of one id and for two scans of one knob;
-                naming the page, for `shown` without `figure` and for more
+                naming the page, for `shown` without `figure`, for
+                `controls` other than `both` without `figure` and for more
                 than one scan `on`.
         """
         if _SID.fullmatch(self.id) is None:
@@ -4100,6 +4120,12 @@ class AppPage(BaseModel):
             raise ValueError(
                 f"The page '{self.id}' of an app sets `shown` without `figure`; "
                 "`shown` is the panels picked from the figure of the page."
+            )
+        if self.controls != "both" and not self.figure:
+            raise ValueError(
+                f"The page '{self.id}' of an app sets `controls` to "
+                f"'{self.controls}' without `figure`; `controls` places the "
+                "controls of the knobs of the regions of the figure of the page."
             )
         unlisted = sorted(set(self.shown) - set(self.panels))
         if unlisted:
