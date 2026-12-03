@@ -718,3 +718,53 @@ def test_a_kept_document_is_not_shared_between_threads() -> None:
     thread.join()
     assert seen and seen[0] is not mine
     assert symbols.read_document(text) is mine
+
+
+def test_the_units_of_reactions_are_derived_at_their_first_read() -> None:
+    """The units of the kinetic laws are derived when one of them is read.
+
+    They are the units derived at once, in the same order, and a plan is
+    compiled and checked without them.
+    """
+    import copy
+    import threading
+
+    from sbmlsim.simulation import Simulation
+    from sbmlsim.simulator import Simulator
+    from sbmlsim.units import UnitsInformation
+
+    model = load_model(AbstractModel(source=MIDAZOLAM_SBML, sid="lazy_units"))
+    uinfo = model.uinfo
+    reactions = {r for r in model.default_selections() if r in uinfo.derived}
+    assert reactions
+    eager = UnitsInformation.from_sbml(sbml=model.sbml, ureg=uinfo.ureg)
+    assert eager.derived == uinfo.derived
+    assert uinfo._pending is not None
+    # the entities, a plan and its check read no derived unit
+    assert uinfo["time"] == eager["time"]
+    species = next(iter(model.symbols.species))
+    assert uinfo[species] == eager[species]
+    assert species in uinfo
+    Simulator().simulate(model, Simulation(end=1, steps=2))
+    assert uinfo._pending is not None
+    # a reaction derives them all, the units derived at once in their order
+    reaction = next(iter(reactions))
+    assert uinfo[reaction] == eager[reaction]
+    assert uinfo._pending is None
+    assert list(uinfo.udict.items()) == list(eager.udict.items())
+
+    # in another thread, from a document of its own, and for a copy
+    other = load_model(
+        AbstractModel(source=MIDAZOLAM_SBML, sid="lazy_units"), reload=False
+    ).uinfo
+    derived: list[dict[str, str]] = []
+    thread = threading.Thread(target=lambda: derived.append(dict(other)))
+    thread.start()
+    thread.join()
+    assert derived == [dict(eager)]
+    for clone in (
+        load_model(AbstractModel(source=MIDAZOLAM_SBML)).uinfo.copy(),
+        copy.deepcopy(load_model(AbstractModel(source=MIDAZOLAM_SBML)).uinfo),
+    ):
+        assert clone._pending is None
+        assert dict(clone) == dict(eager)

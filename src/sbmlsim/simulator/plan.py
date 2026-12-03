@@ -87,7 +87,9 @@ _CONTRACTS: dict[int, _Contract] = {}
 def model_units(uinfo: UnitsInformation) -> UnitsContract:
     """Get the base unit and the scale of the unit of every entity of a model.
 
-    The contract keeps no registry, so a plan which carries it pickles. It is
+    The units derived from math, of the reactions, are no part of it (see
+    `UnitsInformation.entity_items`): a change never sets them, and the
+    contract is computed without deriving them. The contract keeps no registry, so a plan which carries it pickles. It is
     computed once per units information and again when its units or its
     registry changed, since every compile and every check of a plan asks for
     it (0.1 ms for the 270 entities of a model of the size of midazolam,
@@ -99,23 +101,20 @@ def model_units(uinfo: UnitsInformation) -> UnitsContract:
     Returns:
         The units of the model, see `UnitsContract`.
     """
+    units = dict(uinfo.entity_items())
     uid = id(uinfo)
     cached = _CONTRACTS.get(uid)
-    if (
-        cached is not None
-        and cached.registry is uinfo.ureg
-        and cached.udict == uinfo.udict
-    ):
+    if cached is not None and cached.registry is uinfo.ureg and cached.udict == units:
         return cached.contract
     contract = tuple(
         (str(key), None, None)
         if unit is None
         else (str(key), *_base_unit(uinfo.ureg, unit))
-        for key, unit in sorted(uinfo.items())
+        for key, unit in sorted(units.items())
     )
     if cached is None:
         weakref.finalize(uinfo, _CONTRACTS.pop, uid, None).atexit = False
-    _CONTRACTS[uid] = _Contract(uinfo.ureg, dict(uinfo.udict), contract)
+    _CONTRACTS[uid] = _Contract(uinfo.ureg, units, contract)
     return contract
 
 

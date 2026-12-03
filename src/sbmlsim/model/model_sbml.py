@@ -405,7 +405,7 @@ class SBMLModel(AbstractModel):
         """
         doc: libsbml.SBMLDocument = read_document(self.sbml)
         if doc.getNumErrors() == 0:
-            return UnitsInformation.from_sbml_doc(doc, ureg=ureg)
+            return UnitsInformation.from_sbml_doc(doc, ureg=ureg, sbml=self.sbml)
         return UnitsInformation.from_sbml(sbml=self.sbml, ureg=ureg)
 
     def default_selections(self) -> list[str]:

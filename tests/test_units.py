@@ -1408,3 +1408,16 @@ def test_isclose_of_numbers_is_the_one_of_numpy(rtol: float, atol: float) -> Non
         for b in values:
             expected = bool(np.isclose(a, b, rtol=rtol, atol=atol))
             assert _isclose(a, b, rtol=rtol, atol=atol) is expected, (a, b)
+
+
+def test_every_element_is_taken_in_the_order_of_the_list() -> None:
+    """`_all_elements` gives the elements of `getListOfAllElements` in its order."""
+    from sbmlsim.resources import MIDAZOLAM_SBML
+    from sbmlsim.units import _all_elements
+
+    doc = libsbml.readSBMLFromFile(str(MIDAZOLAM_SBML))
+    model = doc.getModel()
+    listed = [(type(e).__name__, int(e.this)) for e in model.getListOfAllElements()]
+    taken = [(type(e).__name__, int(e.this)) for e in _all_elements(model)]
+    assert len(listed) > 100
+    assert taken == listed

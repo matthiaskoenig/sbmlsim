@@ -131,7 +131,10 @@ def test_a_unit_with_a_factor_has_the_factor_in_its_scale() -> None:
     assert plan.units is not None
     units = {key: (unit, scale) for key, unit, scale in plan.units}
     assert units["S"] == ("count", 1.0)
-    assert units["v"] == ("count / second", pytest.approx(1 / 31557600))
+    # the unit of a reaction is derived from math and no part of the contract
+    assert "v" in model.uinfo.derived and "v" not in units
+    (contract,) = model_units(UnitsInformation({"v": model.uinfo["v"]}, ureg))
+    assert contract == ("v", "count / second", pytest.approx(1 / 31557600))
     result = simulator.simulate(model, plan)
     assert result["S"][-1] == pytest.approx(10 * np.exp(-0.5), rel=1e-4)
 
