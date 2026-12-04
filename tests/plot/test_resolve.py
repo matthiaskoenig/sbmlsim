@@ -1716,3 +1716,102 @@ def test_a_rule_over_the_lines_of_a_colour_bar(
     assert len({e["legend"] for e in lines}) == 1
     assert spec["colorbar"]["label"] == "PODOSE [mg]"
     assert _legend(chart.svg()) == ["C", "change"]
+
+
+def _below_zero(plot: Plot, **kwargs: Any) -> None:
+    """A curve of one dose whose errors, twice its values, reach below 0."""
+    c = Data("[C]", task="task_doses", sel={"dose": 1})
+    plot.curve(
+        x=Data("time", task="task_doses", sel={"dose": 1}),
+        y=c,
+        yerr=Data("err", function="2 * c", variables={"c": c}),
+        marker="o",
+        **kwargs,
+    )
+
+
+def _y_limits(experiment: SimulationExperiment, figure: Figure) -> tuple[float, float]:
+    """The limits of the y axis of the one plot of a figure as the renderer draws it."""
+    chart = figure_chart(experiment, figure)
+    geometry = import_core().figure_geometry(chart.to_json())
+    y = geometry["plots"][0]["y"]
+    return y["low"], y["high"]
+
+
+def test_a_linear_axis_of_a_quantity_which_is_not_negative_starts_at_0(
+    experiment: SimulationExperiment,
+) -> None:
+    # every value is at 0 or above it, the error bars reach below 0: the axis
+    # starts at 0, where the renderer cuts the bars, and not at -1.0 * max
+    plot = _plot(experiment, _below_zero)
+    assert plot["y"]["min"] == 0.0
+    low, high = _y_limits(experiment, _figure(experiment, _below_zero))
+    assert low == 0.0
+    (element,) = plot["elements"]
+    largest = max(y + 2 * y for y in element["y"])
+    assert high == pytest.approx(largest * (1 + 0.05))
+
+    # a curve which starts at 0 without errors keeps the margin of the renderer,
+    # which clips a marker at the edge of its plot
+    def bare(p: Plot) -> None:
+        p.curve(
+            x=Data("time", task="task_doses", sel={"dose": 1}),
+            y=Data("[C]", task="task_doses", sel={"dose": 1}),
+            marker="o",
+        )
+
+    assert "min" not in _plot(experiment, bare)["y"]
+    low, _ = _y_limits(experiment, _figure(experiment, bare))
+    assert low < 0.0
+
+
+def test_an_axis_below_0_or_declared_keeps_its_lower_limit(
+    experiment: SimulationExperiment,
+) -> None:
+    # a value below 0, here a rule, is no quantity which is not negative
+    def with_rule(p: Plot) -> None:
+        _below_zero(p)
+        p.rule(-1.0, orientation="horizontal")
+
+    assert "min" not in _plot(experiment, with_rule)["y"]
+    low, _ = _y_limits(experiment, _figure(experiment, with_rule))
+    assert low < -1.0
+    # a declared lower end wins, and a log axis keeps the rule of its decades
+    declared = _plot(experiment, _below_zero, yaxis=Axis("C", unit="mg/l", min=-5.0))
+    assert declared["y"]["min"] == -5.0
+    log = _plot(experiment, _below_zero, yaxis=Axis("C", unit="mg/l", scale="log"))
+    assert "min" not in log["y"]
+
+
+def test_values_above_0_keep_the_margin_of_the_renderer() -> None:
+    from sbmlsim.plot.resolve import _Mark, floored_axis
+
+    def curve(y: list[float], yerr: Any = None) -> _Mark:
+        return _Mark("curve", {"x": [0.0, 1.0, 2.0], "y": y, "yerr": yerr, "axis": "y"})
+
+    # 68 to 71, and a curve which starts at 0: no bar below 0, nothing changes
+    assert not floored_axis([curve([68.0, 71.0, 70.0])], "y", None)
+    assert not floored_axis([curve([0.0, 8.0, 2.0])], "y", None)
+    # a bar which reaches below 0, as a mean - SD does
+    assert floored_axis([curve([1.0, 8.0, 2.0], [0.0, 4.0, 5.0])], "y", None)
+    assert floored_axis(
+        [curve([0.0, 8.0, 2.0], [[0.0, 0.0, 3.0], [1.0, 1.0, 1.0]])], "y", None
+    )
+    # what an integrator leaves below 0 is 0, a value below 0 is no quantity
+    # which is not negative
+    assert floored_axis([curve([-1e-12, 8.0, 2.0], [0.0, 0.0, 5.0])], "y", None)
+    assert not floored_axis([curve([-0.1, 8.0, 2.0], [0.0, 0.0, 5.0])], "y", None)
+    # the bars of the other axis, a vertical rule and nothing at all
+    below = curve([1.0, 8.0, 2.0], [0.0, 0.0, 5.0])
+    assert not floored_axis([below], "y2", None)
+    rule = _Mark("rule", {"value": -3.0, "orientation": "vertical", "axis": "y"})
+    assert floored_axis([below, rule], "y", None)
+    horizontal = _Mark(
+        "rule", {"value": -3.0, "orientation": "horizontal", "axis": "y"}
+    )
+    assert not floored_axis([below, horizontal], "y", None)
+    assert not floored_axis([], "y", None)
+    # a point beyond a declared end of the x axis is no value of it
+    beyond = curve([1.0, 8.0, -4.0], [3.0, 0.0, 0.0])
+    assert floored_axis([beyond], "y", Axis("time", max=1.5))
+    assert not floored_axis([beyond], "y", Axis("time"))
