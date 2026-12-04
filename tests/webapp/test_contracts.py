@@ -108,3 +108,36 @@ def test_the_vendored_renderer_draws_the_thumb_of_a_slider_at_one_size() -> None
     assert ":host{--_thumb:16px}" in script
     for thumb in ("::-webkit-slider-thumb", "::-moz-range-thumb"):
         assert re.search(rf"{thumb}\{{[^}}]*width:var\(--_thumb\)", script), thumb
+
+
+def test_the_vendored_renderer_starts_an_axis_of_a_quantity_at_0() -> None:
+    """The panels of sbmlsim-web 0.14.2 start a value axis which is not negative at 0.
+
+    A linear value axis whose curves and study means are all at 0 or above it,
+    a value an integrator leaves a millionth of the span below 0 counted as 0,
+    starts at 0 and cuts an error bar which reaches below 0 at the axis, as
+    `sbmlsim.plot.resolve.floored_axis` starts the axis of a static figure whose
+    bars reach below 0; the test of a quantity which is not negative is in the
+    script once.
+    """
+    web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
+    script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    _found(
+        r"return (\w+)>=-1e-6\*Math\.max\(Math\.abs\(\1\),Math\.abs\(\w+\)\)", script
+    )
+
+
+def test_the_vendored_renderer_keeps_the_tick_labels_inside_the_track() -> None:
+    """The tick labels of a slider of sbmlsim-web 0.14.2 stay inside its track.
+
+    Every label is centred on its tick and shifted inside the track where it
+    would reach past an end (`tickLabelBoxes`), and labels are thinned with a
+    gap of 8 px, so the wide labels of the dose stops of a web app never start
+    left of its slider.
+    """
+    web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
+    script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    _found(
+        r"Math\.max\(\w+,Math\.min\((\w+),\w+-\w+\)\);return\[\w+,\w+\+\w+\]", script
+    )
+    _found(r"function \w+\(\w+,\w+,\w+=8\)\{let \w+=Math\.min\(", script)
