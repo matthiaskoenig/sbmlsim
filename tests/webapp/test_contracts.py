@@ -115,10 +115,9 @@ def test_the_vendored_renderer_starts_an_axis_of_a_quantity_at_0() -> None:
 
     A linear value axis whose curves and study means are all at 0 or above it,
     a value an integrator leaves a millionth of the span below 0 counted as 0,
-    starts at 0 and cuts an error bar which reaches below 0 at the axis, as
-    `sbmlsim.plot.resolve.floored_axis` starts the axis of a static figure whose
-    bars reach below 0; the test of a quantity which is not negative is in the
-    script once.
+    starts at 0 and cuts an error bar which reaches below 0 at the axis, as the
+    renderer of sbmlsim-core 0.67.1 starts the axis of a static figure; the test
+    of a quantity which is not negative is in the script once.
     """
     web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
     script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
@@ -141,3 +140,17 @@ def test_the_vendored_renderer_keeps_the_tick_labels_inside_the_track() -> None:
         r"Math\.max\(\w+,Math\.min\((\w+),\w+-\w+\)\);return\[\w+,\w+\+\w+\]", script
     )
     _found(r"function \w+\(\w+,\w+,\w+=8\)\{let \w+=Math\.min\(", script)
+
+
+def test_the_vendored_shell_keeps_every_tab_title_on_one_line() -> None:
+    """The tabs of the app of sbmlsim-web 0.14.3 are one row of one height.
+
+    A title of a tab never breaks onto a second line of its tab, which made a
+    row of tabs of one and of two lines on a phone (the creatinine app of
+    pkdb_models at 390 px): the tab is one line (`white-space:nowrap`) and the
+    row scrolls between its buttons where the tabs are wider than the app.
+    """
+    web = resources.files("sbmlsim") / "resources" / "web" / "sbmlsim-web"
+    script = (web / "sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    _found(r"\.tab\{[^}]*(white-space:nowrap)[^}]*padding:8px 12px\}", script)
+    assert ".nav.wrap .tab" not in script
