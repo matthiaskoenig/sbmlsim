@@ -130,7 +130,7 @@ jobs:
     - name: Install the package without extras
       run: |
         uv venv "$RUNNER_TEMP/plain"
-        uv pip install --python "$RUNNER_TEMP/plain/bin/python" --no-sources .
+        uv pip install --python "$RUNNER_TEMP/plain/bin/python" --no-sources --refresh .
     - name: Run a scan and write its result as netCDF
       # isolated (-I) and outside of the repository, so the package is the
       # installed one and not the sources
