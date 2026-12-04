@@ -58,8 +58,10 @@ dependencies = [
 	"sympy>=1.14.0",
 	# the formulas of a model and of a network as sympy expressions;
 	# `sbmlsim.sciml.formula` overrides `handle_apply` of its parser for `rem` and
-	# `quotient`, the test of both is the tripwire when the bound is raised
-	"sbmlmath>=0.4.1,<0.5",
+	# `quotient`, the test of both is the tripwire of a new release; 0.6.0, which
+	# AMICI from 1.2.0 on its default branch requires (`sbmlmath>=0.5.0`), so an
+	# AMICI built from it installs next to sbmlsim
+	"sbmlmath>=0.6.0",
 	"pint>=0.26.1",
 	"pydantic>=2.14.1",
 	# parameter fitting; 0.10.0 converts an observable on the scale `log10` of
