@@ -84,7 +84,11 @@ def jsonable(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {str(key): jsonable(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
-        return [jsonable(item) for item in value]
+        # Most entries in an output grid are already finite JSON numbers.
+        return [
+            item if type(item) is float and math.isfinite(item) else jsonable(item)
+            for item in value
+        ]
     raise TypeError(f"No JSON type for {type(value).__name__}: {value!r}")
 
 
@@ -206,6 +210,7 @@ def compile_scan(
     keys: Sequence[str] | None = None,
     *,
     model_changes: bool = True,
+    include_unit_contract: bool = True,
 ) -> CompiledScan:
     """Compile every simulation of a scan against every one of its models.
 
@@ -220,6 +225,8 @@ def compile_scan(
         keys: the keys of the dimension of models (`Dimension.models`) of
             `models`, `None` for the model of the run.
         model_changes: whether the changes of the models apply.
+        include_unit_contract: record the units for checking a plan reused on
+            another model. The planner converts input quantities in either case.
 
     Returns:
         The plans, the values and the times.
@@ -234,12 +241,12 @@ def compile_scan(
     request: dict[str, Any] = {"contract": CONTRACT, "scan": jsonable(scan.to_dict())}
     if model_changes:
         request.update(changes_of_models(models, keys))
-    with_host_units(request)
+    text = json.dumps(with_host_units(request), allow_nan=False)
     if keys is None:
-        answer = _compile(request, models[0].planning_model(), None)
+        answer = _compile(text, models[0].planning_model(), None)
     else:
         answer = _compile(
-            request,
+            text,
             None,
             {key: m.planning_model() for key, m in zip(keys, models, strict=True)},
         )
@@ -252,7 +259,9 @@ def compile_scan(
         key = (int(entry["simulation"]), m)
         model = models[m]
         plans[key] = Plan.from_dict(
-            entry["plan"], model.symbols, model_units(model.uinfo)
+            entry["plan"],
+            model.symbols,
+            model_units(model.uinfo) if include_unit_contract else None,
         )
         at_times[key] = [None if t is None else number(t) for t in entry["at"]]
         if vectors[m] is None:
@@ -314,7 +323,7 @@ def with_host_units(request: dict[str, Any]) -> dict[str, Any]:
     Returns:
         The request.
     """
-    units = host_units(json.dumps(request))
+    units = host_units(request)
     if units:
         request["units"] = units
     return request
@@ -326,7 +335,11 @@ def _encoded(changes: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def simulation_plan(
-    model: PlannedModel, simulation: Simulation, *, model_changes: bool = True
+    model: PlannedModel,
+    simulation: Simulation,
+    *,
+    model_changes: bool = True,
+    include_unit_contract: bool = True,
 ) -> Plan:
     """Compile a simulation against a model, see `compile_scan`.
 
@@ -338,7 +351,12 @@ def simulation_plan(
         UnsupportedModelError: for a model sbmlsim-core cannot compile.
     """
     try:
-        compiled = compile_scan(simulation, [model], model_changes=model_changes)
+        compiled = compile_scan(
+            simulation,
+            [model],
+            model_changes=model_changes,
+            include_unit_contract=include_unit_contract,
+        )
     except ValueError as err:
         message = str(err)
         if not message.startswith(_OF_THE_SIMULATION):
@@ -378,7 +396,7 @@ def scan_error(err: Exception) -> Exception:
 
 
 def _compile(
-    request: dict[str, Any], model: Any, models: Mapping[str, Any] | None
+    request: str | dict[str, Any], model: Any, models: Mapping[str, Any] | None
 ) -> list[dict[str, Any]]:
     """Get the plans of a request from sbmlsim-core, its errors the ones of sbmlsim."""
     scan = planner()

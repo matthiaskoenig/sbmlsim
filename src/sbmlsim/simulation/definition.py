@@ -567,6 +567,8 @@ class Simulation:
 
 def _encode(value: Any) -> Any:
     """Encode a number, a quantity, a formula or an uncertain value as a JSON type."""
+    if type(value) is float:
+        return value
     if _is_uncertain(value):
         return {"uncertain": value.to_dict()}
     if isinstance(value, Quantity):

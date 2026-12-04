@@ -24,7 +24,7 @@ from sbmlsim.simulator.plan import (
     merge_times,
     time_tolerance,
 )
-from sbmlsim.simulator.plans import SBMLPlanned, simulation_plan
+from sbmlsim.simulator.plans import SBMLPlanned, planner, simulation_plan
 from sbmlsim.units import UnitsInformation
 from tests.simulator.models import sbml, sbml_minutes
 
@@ -187,6 +187,45 @@ def test_a_unit_of_define_unit_converts_as_it_is_defined(minutes) -> None:
     assert plan.events[0].assignments[0].value == pytest.approx(1.0)
 
 
+def test_planner_receives_encoded_times_and_host_units(
+    minutes: SBMLPlanned, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sbmlsim.units import define_unit
+
+    unit = define_unit("U_sbmlsim_plan_time = 30 * second")
+    bindings = planner()
+    compile_plans = bindings.compile_plans
+    seen = []
+
+    def record(text: str, *args: Any, **kwargs: Any) -> Any:
+        assert isinstance(text, str)
+        seen.append(json.loads(text))
+        return compile_plans(text, *args, **kwargs)
+
+    monkeypatch.setattr(bindings, "compile_plans", record)
+    for end_time in (1.0, np.inf):
+        simulation_plan(minutes, Simulation(end=1, times=[0.0, Q(1, unit), end_time]))
+
+    assert [r["scan"]["simulation"]["times"][-1] for r in seen] == [1.0, "inf"]
+    assert all(r["units"][unit] == "30 * second" for r in seen)
+
+
+def test_planner_normalizes_numpy_units_and_mapping_keys() -> None:
+    from sbmlsim.units import define_unit
+
+    unit = define_unit("U_sbmlsim_plan_numpy = 3 * second")
+    simulator = Simulator(n_workers=1)
+    model = simulator.load(sbml_minutes().replace("k1", "True").replace("k2", "None"))
+    model.set_selections(["time", "True", "None"])
+    # The historic planner input converts NumPy scalars and stringifies keys.
+    options: dict[str, Any] = {
+        "time_unit": np.array(unit),
+        "preinit_changes": {True: 0.13, None: 0.27},
+    }
+    result = simulator.simulate(model, Simulation(end=2, steps=1, **options))
+    np.testing.assert_allclose(result.values, [[0, 0.13, 0.27], [0.1, 0.13, 0.27]])
+
+
 def test_a_request_carries_the_units_it_names_and_no_other() -> None:
     """`host_units` matches whole identifiers, prefixed ones and dependencies."""
     from sbmlsim.units import define_unit, host_units
@@ -221,7 +260,7 @@ def test_a_request_carries_the_units_of_its_units_and_not_of_its_ids() -> None:
         "selections": [name, f"[{name}]"],
         "observables": [{"id": "o", "formula": f"{name} * 2", "unit": "mg"}],
     }
-    assert host_units(json.dumps(request)) == {}
+    assert host_units(json.dumps(request)) == host_units(request) == {}
     # the keys of units: `unit`, `units` and `*_unit(s)`, at any depth below
     for used in (
         {"unit": f"m{name}"},
@@ -230,7 +269,9 @@ def test_a_request_carries_the_units_of_its_units_and_not_of_its_ids() -> None:
         {"units": {"cp": f"{name}/l"}},
         {"units": {"cp": {"expression": name}}},
     ):
-        assert host_units(json.dumps(used)) == {name: "7 * mg"}, used
+        assert host_units(json.dumps(used)) == host_units(used) == {name: "7 * mg"}, (
+            used
+        )
     # a unit given as it is, also as the argument of a call
     assert host_units(json.dumps([{"low": 1}, name])) == {name: "7 * mg"}
     assert host_units(json.dumps(name)) == {name: "7 * mg"}

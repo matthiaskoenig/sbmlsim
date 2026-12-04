@@ -169,7 +169,9 @@ dependencies = [
 	# 0.67.1 a linear value axis of a quantity which is not negative from 0 with
 	# its error bars cut there and the markers at an edge drawn whole
 	# (sbmlsim-core#306), which replaces the floor of `plot/resolve.py`
-	"sbmlsim-core>=0.67.1",
+	# 0.69.1 reuses native PEtab instances and exposes immutable measurement
+	# metadata, so evaluations construct their tables without a TSV round trip.
+	"sbmlsim-core>=0.69.1",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

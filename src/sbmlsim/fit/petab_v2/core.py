@@ -177,14 +177,19 @@ def evaluate(
             "`read_problem`."
         )
     point = _point(problem, parameters)
-    evaluation = problem.evaluate(point)
-    simulations = pd.read_csv(
-        io.StringIO(evaluation["simulation_table"]),
-        sep="\t",
-        dtype={"observableId": str, "experimentId": str, "modelId": str},
-        keep_default_na=False,
-        na_values={"time": ["NaN", "nan"], "simulation": ["NaN", "nan"]},
-    )
+    metadata = getattr(problem, "simulation_metadata", None)
+    if metadata is None:
+        evaluation = problem.evaluate(point)
+        simulations = pd.read_csv(
+            io.StringIO(evaluation["simulation_table"]),
+            sep="\t",
+            dtype={"observableId": str, "experimentId": str, "modelId": str},
+            keep_default_na=False,
+            na_values={"time": ["NaN", "nan"], "simulation": ["NaN", "nan"]},
+        )
+    else:
+        evaluation = problem.evaluate(point, simulation_table=False)
+        simulations = pd.DataFrame({**metadata, "simulation": evaluation["simulated"]})
     return PetabEvaluation(
         parameters=dict(zip(problem.parameters, point, strict=True)),
         llh=float(evaluation["llh"]),

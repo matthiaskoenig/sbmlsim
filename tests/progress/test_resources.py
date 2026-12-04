@@ -115,9 +115,10 @@ def test_the_event_carries_the_resources(tmp_path, clock, monkeypatch):
     assert records[-1]["resources"]["workers"] == 2
 
 
-def test_the_bar_of_the_outermost_activity_names_the_resources():
+def test_the_bar_of_the_outermost_activity_names_the_resources(monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
     out = io.StringIO()
-    console = Console(file=out, force_terminal=True, width=160)
+    console = Console(file=out, force_terminal=True, force_interactive=True, width=160)
     with (
         progress.reporter(progress.BarReporter(console=console)),
         progress.activity("fit", "NMP", total=2, workers=2) as run,

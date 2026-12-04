@@ -150,9 +150,11 @@ def test_event_reporter_throttles_to_one_event_per_second(tmp_path, ticking):
     assert records[-1]["label"] == "hctz"
 
 
-def test_bar_reporter_draws_an_activity_and_its_child():
+def test_bar_reporter_draws_an_activity_and_its_child(monkeypatch):
+    # Rich suppresses live frames on a dumb terminal, even with force_terminal.
+    monkeypatch.setenv("TERM", "xterm")
     out = io.StringIO()
-    console = Console(file=out, force_terminal=True, width=120)
+    console = Console(file=out, force_terminal=True, force_interactive=True, width=120)
     with (
         progress.reporter(progress.BarReporter(console=console)),
         progress.activity("fit", "NMP", total=2) as run,
