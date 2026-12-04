@@ -163,8 +163,11 @@ dependencies = [
 	# labels of an axis (`tick_label_room`, sbmlsim-core#293), which 0.66.1
 	# reserves as a label of its width takes (sbmlsim-core#296), 0.67.0 the
 	# information of a model its reader reads (`model_info`, `flatten_comp`,
-	# `with_parameters`, sbmlsim-core#303), so a load reads no document of libsbml
-	"sbmlsim-core>=0.67.0",
+	# `with_parameters`, sbmlsim-core#303), so a load reads no document of libsbml,
+	# 0.67.1 a linear value axis of a quantity which is not negative from 0 with
+	# its error bars cut there and the markers at an edge drawn whole
+	# (sbmlsim-core#306), which replaces the floor of `plot/resolve.py`
+	"sbmlsim-core>=0.67.1",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

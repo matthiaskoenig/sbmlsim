@@ -21,13 +21,11 @@ the spec `figure/1` which the renderer of sbmlsim-core draws:
   `ShadedArea` is an area at `AREA_Z`;
 - the error bars of a curve and of bars have caps of the `capsize` of their
   curve, else of `FigureSettings.errorbar_capsize`;
-- a linear y axis without a declared lower end whose curves, bands, areas,
-  bars and rules are all at 0 or above it (a value an integrator leaves
-  `ZERO_NOISE` of their largest magnitude below 0 counted as 0), and whose
-  error bars reach below 0, starts at 0 (`floored_axis`): the renderer would
-  run it below 0 to hold the bars, while no curve and no mean is drawn there,
-  and it cuts a bar which reaches below 0 at the axis, as the panels of
-  sbmlsim-web draw such an axis;
+- a linear y axis without a declared lower end whose values are all at 0 or
+  above it starts at 0, cuts the error bars which reach below 0 at the axis and
+  draws a marker at an edge of the plot whole: the rule of the renderer of
+  sbmlsim-core 0.67.1, as the panels of sbmlsim-web draw such an axis, which
+  sbmlsim leaves to it;
 - a `Rule` of the plot and then of its figure is a rule at `RULE_Z`, beneath
   the lines and over the areas, or with `above` at `RULE_ABOVE_Z`, over the
   lines and markers, at its value in the unit of its axis, in the colour of
@@ -221,12 +219,6 @@ _UNIT_ERRORS: Final = (PintError, ValueError, TokenError)
 
 type AxisKey = Literal["x", "y", "y2"]
 
-#: the share of the largest magnitude of the values of a y axis which a value
-#: below 0 may reach and still count as 0: what an integrator leaves of a
-#: quantity which starts at 0 or decays to it, a thousandth of a pixel of the
-#: tallest plot (`ZERO_NOISE` of sbmlsim-web)
-ZERO_NOISE: Final = 1e-6
-
 
 def figure_chart(
     experiment: SimulationExperiment,
@@ -343,16 +335,8 @@ def figure_elements(
             column_span=subplot.col_span,
             title=plot.name if plot.name and plot.title_visible else None,
             x=builder.axis("x", plot.xaxis),
-            y=builder.axis(
-                "y", plot.yaxis, floor=floored_axis(builder.marks, "y", plot.xaxis)
-            ),
-            y2=(
-                builder.axis(
-                    "y2", y2, floor=floored_axis(builder.marks, "y2", plot.xaxis)
-                )
-                if y2 is not None
-                else None
-            ),
+            y=builder.axis("y", plot.yaxis),
+            y2=builder.axis("y2", y2) if y2 is not None else None,
             legend=plot.legend,
             legend_swatches=builder.swatches or None,
         )
@@ -372,108 +356,6 @@ def figure_elements(
         for colorbar in builder.colorbars:
             chart_plot.colorbar(**colorbar)
     return chart, origins
-
-
-def _numbers(values: Any) -> np.ndarray:
-    """Get the numbers of the data of an element, flat, `[]` for none."""
-    if values is None:
-        return np.empty(0)
-    values = getattr(values, "magnitude", values)
-    values = getattr(values, "values", values)
-    return np.asarray(values, dtype=float).ravel()
-
-
-def _lower_errors(errors: Any, count: int) -> np.ndarray:
-    """Get the lower error of every point, `NaN` without one.
-
-    Args:
-        errors: the errors, one per point or a pair of rows of the lower and
-            the upper errors.
-        count: the points.
-    """
-    numbers = getattr(errors, "magnitude", errors)
-    numbers = getattr(numbers, "values", numbers)
-    if numbers is None:
-        return np.full(count, np.nan)
-    array = np.abs(np.asarray(numbers, dtype=float))
-    if array.ndim == 2 and array.shape[0] == 2:
-        array = array[0]
-    array = array.ravel()
-    return array if array.size == count else np.full(count, np.nan)
-
-
-def floored_axis(marks: Sequence[_Mark], key: AxisKey, xaxis: Axis | None) -> bool:
-    """Get whether a y axis of a plot starts at 0 instead of the lower limit the renderer derives.
-
-    It does where every value its elements draw on it - the y of a curve, the
-    quantiles of a band, the ends of an area, the height of a bar and the value
-    of a rule - is at 0 or above it, a value an integrator left `ZERO_NOISE` of
-    their largest magnitude below 0 counted as 0, and an error bar reaches
-    below 0: the renderer holds the reach of the bars, so it would run the
-    axis below 0, where no curve and no mean is drawn. The axis then starts at
-    0 and the renderer cuts the bar at it. A point beyond a declared end of the
-    x axis is no value of it, as the renderer has it.
-
-    An axis whose values alone reach 0, a curve which starts at 0, keeps the
-    margin the renderer gives it below 0 (5 % of the span, matplotlib's): the renderer clips a
-    marker at the edge of its plot, and a point at 0 would be cut in half on
-    an axis which starts at 0. The panels of sbmlsim-web, which draw such a
-    marker whole, start that axis at 0 as well.
-
-    Args:
-        marks: the elements of the plot.
-        key: the y axis, `y` or `y2`.
-        xaxis: the x axis of the plot, whose declared ends cut the points.
-
-    Returns:
-        Whether the axis starts at 0; false for an axis which draws nothing.
-    """
-    lowest = xaxis.min if xaxis is not None else None
-    highest = xaxis.max if xaxis is not None else None
-    values: list[np.ndarray] = []
-    reach: list[np.ndarray] = []
-    for mark in marks:
-        arguments = mark.arguments
-        if arguments.get("axis", "y") != key:
-            continue
-        if mark.method == "rule":
-            if arguments.get("orientation") != "vertical":
-                values.append(_numbers(arguments.get("value")))
-            continue
-        if mark.method == "bar" and arguments.get("horizontal"):
-            continue
-        names = {
-            "curve": ("y",),
-            "band": ("low", "high", "median"),
-            "area": ("low", "high"),
-            "bar": ("height",),
-        }.get(mark.method)
-        if names is None:
-            continue
-        x = _numbers(arguments.get("x"))
-        inside = np.ones(x.size, dtype=bool)
-        if lowest is not None:
-            inside &= x >= lowest
-        if highest is not None:
-            inside &= x <= highest
-        for name in names:
-            numbers = _numbers(arguments.get(name))
-            if numbers.size == x.size:
-                values.append(numbers[inside])
-        errors = arguments.get("err" if mark.method == "bar" else "yerr")
-        drawn = _numbers(arguments.get("height" if mark.method == "bar" else "y"))
-        if errors is not None and drawn.size == x.size:
-            reach.append((drawn - _lower_errors(errors, drawn.size))[inside])
-    finite = np.concatenate(values) if values else np.empty(0)
-    finite = finite[np.isfinite(finite)]
-    if finite.size == 0:
-        return False
-    low, high = float(finite.min()), float(finite.max())
-    if low < -ZERO_NOISE * max(abs(low), abs(high)):
-        return False
-    lows = np.concatenate(reach) if reach else np.empty(0)
-    lows = lows[np.isfinite(lows)]
-    return lows.size > 0 and float(lows.min()) < -ZERO_NOISE * max(abs(low), abs(high))
 
 
 def _weight(*weights: str | float) -> Literal["normal", "bold"]:
@@ -849,7 +731,7 @@ class _PlotBuilder:
         self._cycled_groups()
         return right
 
-    def axis(self, key: AxisKey, axis: Axis | None, floor: bool = False) -> ChartAxis:
+    def axis(self, key: AxisKey, axis: Axis | None) -> ChartAxis:
         """Get an axis of the chart of an axis of the figure model.
 
         A plot without the axis hides its label and ticks.
@@ -857,8 +739,6 @@ class _PlotBuilder:
         Args:
             key: the axis of the plot.
             axis: the axis of the figure model, `None` for a plot without it.
-            floor: whether a linear axis without a declared lower end starts
-                at 0 (`floored_axis`).
 
         Raises:
             ValueError: for an axis of names of categories which is logarithmic.
@@ -880,8 +760,6 @@ class _PlotBuilder:
                 )
             scale = "category"
         low, high, reverse = axis.min, axis.max, axis.reverse
-        if floor and low is None and scale == "linear":
-            low = 0.0
         if log:
             if low is not None and low <= 0.0:
                 logger.warning(
