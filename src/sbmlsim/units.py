@@ -267,7 +267,7 @@ def sbml_unit_kinds(sbml: str) -> str:
 _HOST_UNITS: dict[str, str] = {}
 
 
-def host_units(text: str) -> dict[str, str]:
+def host_units(text: str | Mapping[str, Any]) -> dict[str, str]:
     """Get the units of `define_unit` and of the models which a request of sbmlsim-core needs.
 
     The registry of sbmlsim-core has the builtin units of pint which sbmlsim
@@ -286,7 +286,7 @@ def host_units(text: str) -> dict[str, str]:
     sbmlsim-core does not read fails only the requests which use it.
 
     Args:
-        text: the request as JSON text, or the text of a unit.
+        text: a request mapping, a request as JSON text, or the text of a unit.
 
     Returns:
         The name and the expression of every unit it needs.
@@ -294,7 +294,8 @@ def host_units(text: str) -> dict[str, str]:
     if not _HOST_UNITS:
         return {}
     prefixes = _package_registry()._prefixes
-    named = _named_units(" ".join(_unit_texts_of(text)), prefixes)
+    units = _unit_texts_of(text) if isinstance(text, str) else _unit_texts(text, False)
+    named = _named_units(" ".join(units), prefixes)
     needed: set[str] = set()
     # the later definitions may name the earlier ones, never the other way
     for name in reversed(_HOST_UNITS):
@@ -351,9 +352,11 @@ def _unit_texts(value: Any, under: bool) -> Iterator[str]:
     elif isinstance(value, Mapping):
         for key, item in value.items():
             yield from _unit_texts(item, under or _is_unit_key(key))
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
         for item in value:
-            yield from _unit_texts(item, under)
+            # Numeric output times and scan values cannot name units.
+            if type(item) is not float and type(item) is not int:
+                yield from _unit_texts(item, under)
 
 
 def _named_units(text: str, prefixes: Mapping[str, object]) -> set[str]:

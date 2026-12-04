@@ -17,6 +17,7 @@ def _terminal(monkeypatch: pytest.MonkeyPatch, width: int) -> StringIO:
     Windows Terminal or VS Code rather than the legacy console, which rich
     assumes on a windows runner and which has no hyperlinks.
     """
+    monkeypatch.setenv("TERM", "xterm")
     buffer = StringIO()
     console = Console(
         file=buffer, force_terminal=True, width=width, legacy_windows=False

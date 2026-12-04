@@ -5,6 +5,7 @@ of the integrator, where the two integrators agree.
 """
 
 from pathlib import Path
+from typing import ClassVar
 
 import numpy as np
 import pandas as pd
@@ -124,3 +125,57 @@ def test_a_problem_is_read_once_for_many_points(tmp_path: Path) -> None:
 def test_a_parameter_the_problem_does_not_estimate_is_refused(tmp_path: Path) -> None:
     with pytest.raises(KeyError, match="gamma"):
         core.evaluate(_problem(tmp_path), {"gamma": 1.0})
+
+
+def test_legacy_and_structured_simulation_tables_agree() -> None:
+    """Both core APIs preserve identifiers, missing times and measurement order."""
+
+    class LegacyProblem:
+        nominal = (float(np.nextafter(1.0, 2.0)),)
+        parameters = ("rate",)
+
+        def evaluate(self, point: list[float]) -> dict:
+            return {
+                "llh": 0.0,
+                "chi2": 0.0,
+                "log_prior": 0.0,
+                "log_priors": {},
+                "unnorm_log_posterior": 0.0,
+                "sigma": [1.0, 1.0],
+                "failures": [],
+                "simulation_table": (
+                    "modelId\tobservableId\texperimentId\ttime\tsimulation\n"
+                    f"002\t007\t\tNaN\t{point[0]}\n001\tNA\t001\t0.5\tNaN\n"
+                ),
+            }
+
+    class StructuredProblem(LegacyProblem):
+        simulation_metadata: ClassVar = {
+            "modelId": ("002", "001"),
+            "observableId": ("007", "NA"),
+            "experimentId": ("", "001"),
+            "time": (np.nan, 0.5),
+        }
+
+        def evaluate(
+            self, point: list[float], *, simulation_table: bool = True
+        ) -> dict:
+            assert not simulation_table
+            result = super().evaluate(point)
+            del result["simulation_table"]
+            result["simulated"] = np.array([point[0], np.nan])
+            return result
+
+    problem = StructuredProblem()
+    first = core.evaluate(problem)
+    expected = core.evaluate(LegacyProblem())
+    pd.testing.assert_frame_equal(
+        first.simulations, expected.simulations, check_exact=False, rtol=1e-15, atol=0
+    )
+    # The structured path keeps the original float without a decimal round trip.
+    np.testing.assert_array_equal(
+        first.simulations["simulation"], [problem.nominal[0], np.nan]
+    )
+    second = core.evaluate(problem, {"rate": 2.0})
+    assert second.simulations.loc[0, "simulation"] == 2.0
+    assert first.simulations.loc[0, "simulation"] == problem.nominal[0]

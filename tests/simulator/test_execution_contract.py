@@ -10,10 +10,11 @@ import numpy as np
 import pytest
 
 import sbmlsim.simulator.plan as plan_module
+import sbmlsim.simulator.plans as plans_module
 from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
-from sbmlsim.simulator.plan import model_units
+from sbmlsim.simulator.plan import Plan, model_units
 from sbmlsim.units import UnitsInformation, ureg
 from tests.simulator.models import PROBE, sbml, sbml_minutes
 
@@ -49,9 +50,53 @@ def test_a_plan_cannot_change_time_units_when_reused() -> None:
     minutes = simulator.load(sbml_minutes())
     definition = Simulation(end=ureg.Quantity(60, "second"), steps=1)
     plan = simulator.compile(seconds, definition)
+    assert plan.units is not None
     with pytest.raises(ValueError, match="different model units"):
         simulator.simulate(minutes, plan)
     np.testing.assert_array_equal(simulator.simulate(minutes, definition).time, [0, 1])
+
+
+def test_immediate_simulation_converts_units_without_building_a_plan_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    simulator = Simulator(n_workers=1)
+    model = simulator.load(sbml_minutes())
+
+    def unexpected_contract(uinfo: UnitsInformation) -> None:
+        pytest.fail("An immediately executed simulation built a reusable unit contract")
+
+    monkeypatch.setattr(plans_module, "model_units", unexpected_contract)
+    monkeypatch.setattr(plan_module, "model_units", unexpected_contract)
+    result = simulator.simulate(model, Simulation(end=ureg.Quantity(60, "s"), steps=1))
+    np.testing.assert_array_equal(result.time, [0, 1])
+
+
+@pytest.mark.parametrize("override", ["instance", "base_class", "subclass"])
+def test_immediate_simulation_uses_the_compile_override(
+    override: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    simulator = Simulator(n_workers=1)
+    model = simulator.load(sbml())
+    definition = Simulation(end=1, steps=1)
+    replacement = simulator.compile(model, Simulation(end=3, steps=1))
+
+    def custom_compile(
+        self: Simulator, model: SBMLModel, simulation: Simulation
+    ) -> Plan:
+        return replacement
+
+    if override == "instance":
+        monkeypatch.setattr(simulator, "compile", custom_compile.__get__(simulator))
+    elif override == "base_class":
+        monkeypatch.setattr(Simulator, "compile", custom_compile)
+    else:
+
+        class CustomSimulator(Simulator):
+            compile = custom_compile
+
+        simulator = CustomSimulator(n_workers=1)
+
+    np.testing.assert_array_equal(simulator.simulate(model, definition).time, [0, 3])
 
 
 def test_a_plan_cannot_change_target_kinds_when_reused() -> None:

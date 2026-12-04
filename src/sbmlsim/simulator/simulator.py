@@ -161,6 +161,8 @@ class Simulator:
         """
         return simulation_plan(model, simulation)
 
+    _default_compile = compile
+
     def output_units(
         self,
         model: ModelLike | None,
@@ -235,11 +237,13 @@ class Simulator:
             NotImplementedError: for a feature the engine does not simulate.
         """
         loaded = self.load(model)
-        plan = (
-            simulation
-            if isinstance(simulation, Plan)
-            else self.compile(loaded, simulation)
-        )
+        if isinstance(simulation, Plan):
+            plan = simulation
+        elif getattr(self.compile, "__func__", None) is Simulator._default_compile:
+            # This plan is consumed here on the model used to compile it.
+            plan = simulation_plan(loaded, simulation, include_unit_contract=False)
+        else:
+            plan = self.compile(loaded, simulation)
         plan.check_model(loaded.symbols, loaded.uinfo)
         from sbmlsim.simulator.executor_core import execute
 
