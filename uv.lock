@@ -2020,7 +2020,7 @@ wheels = [
 
 [[package]]
 name = "sbmlmath"
-version = "0.4.1"
+version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "lxml" },
@@ -2028,7 +2028,10 @@ dependencies = [
     { name = "python-libsbml" },
     { name = "sympy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6d/2a/ac44ff69317579485332d60a1261914864c5dd0a8cc4496dd5b59dbc40db/sbmlmath-0.4.1.tar.gz", hash = "sha256:43f535a74e9d0a135173c35aa7fe3d9376d4d6d6fe292fb435a98f9d8a778b8f", size = 24087, upload-time = "2025-10-14T14:38:57.643Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0e/c7/1ff39a282f48cfc0f44a77c213813d96e4553bbfd156837613031b57c105/sbmlmath-0.6.0.tar.gz", hash = "sha256:9a5f8376ecf448ff7686686d6cddfc7dc22ba7066a21b441c39eadef843e8965", size = 38502, upload-time = "2026-11-23T10:07:13.094Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e4/42/d34577a0352e6715952e9870f76963adc4e56aefb3774842a33851795c87/sbmlmath-0.6.0-py3-none-any.whl", hash = "sha256:7bf6cc992461feba29909590e16755792ff1f996db97188cae4056ebf81bce1c", size = 21541, upload-time = "2026-11-23T10:07:12.069Z" },
+]
 
 [[package]]
 name = "sbmlsim"
@@ -2137,7 +2140,7 @@ requires-dist = [
     { name = "rich", specifier = ">=15.0.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.10" },
     { name = "salib", marker = "extra == 'dev'", specifier = ">=1.6.0" },
-    { name = "sbmlmath", specifier = ">=0.4.1,<0.5" },
+    { name = "sbmlmath", specifier = ">=0.6.0" },
     { name = "sbmlsim-core", specifier = ">=0.67.1" },
     { name = "sbmlutils", specifier = ">=0.20.0" },
     { name = "scipy", specifier = ">=1.18.1" },
