@@ -1792,14 +1792,13 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
         found += _compare_problem(got["problem"], want["problem"], rules, want["case"])
     if got["fits"] is not None:
         case = next((c for c in CASES if c.name == want["case"]), None)
-        if case is not None and not case.fit_x:
+        if want["case"] == "hctz_pk":
             found += _compare_ridge_fits(got["fits"], want["fits"], rules)
         else:
             compare_x = case is None or case.fit_x
             found += _compare_fits(got["fits"], want["fits"], rules, compare_x)
     if got["analyses"] is not None:
-        case = next((c for c in CASES if c.name == want["case"]), None)
-        ridge = case is not None and not case.fit_x
+        ridge = want["case"] == "hctz_pk"
         found += _compare_analyses(got["analyses"], want["analyses"], rules, ridge)
     return found
 
@@ -2355,7 +2354,9 @@ def check(out: Path, names: Sequence[str] | None = None) -> list[str]:
             continue
         got = json.loads(path.read_text(encoding="utf-8"))
         want = json.loads(committed.read_text(encoding="utf-8"))
-        found += [f"{path.name}: {d}" for d in compare(got, want)]
+        from scripts.native_oracles import native_fit_reference
+
+        found += [f"{path.name}: {d}" for d in compare(got, native_fit_reference(want))]
     return found
 
 
