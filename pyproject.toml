@@ -171,7 +171,9 @@ dependencies = [
 	# (sbmlsim-core#306), which replaces the floor of `plot/resolve.py`
 	# 0.69.1 reuses native PEtab instances and exposes immutable measurement
 	# metadata, so evaluations construct their tables without a TSV round trip.
-	"sbmlsim-core>=0.69.1",
+	# 0.69.2 records exact autonomous equilibria without integration and
+	# specializes serial vector operations for small systems
+	"sbmlsim-core>=0.69.2",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
