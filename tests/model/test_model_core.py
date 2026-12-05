@@ -27,7 +27,7 @@ from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, REPRESSILATOR_SBML
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
-from tests.simulator.models import ALGEBRAIC
+from tests.simulator.models import ALGEBRAIC, sbml
 
 #: a model with a cycle of assignment rules, which the compiler of the engine
 #: refuses: `x` reads `y` and `y` reads `x`
@@ -328,20 +328,28 @@ def test_the_absolute_tolerance_is_a_vector_in_the_state_order(
     ("tolerance", "expected"),
     [
         (AbsoluteTolerance(), [1e-10, 1e-10, 1e-9]),
-        (AbsoluteTolerance(ids={"A": 1e-8}), [1e-10, 1e-6, 1e-9]),
-        (AbsoluteTolerance(relative=1e-7), [1e-9, 2e-7, 3e-6]),
-        (AbsoluteTolerance(relative=1e-7, scales={"A": 5}), [1e-9, 5e-5, 3e-6]),
+        (AbsoluteTolerance(ids={"A": 1e-8}), [1e-6, 1e-10, 1e-9]),
+        (AbsoluteTolerance(relative=1e-7), [2e-7, 1e-9, 3e-6]),
+        (AbsoluteTolerance(relative=1e-7, scales={"A": 5}), [5e-5, 1e-9, 3e-6]),
     ],
 )
 def test_a_concentration_rate_rule_gets_a_concentration_weight(
     tolerance: AbsoluteTolerance, expected: list[float]
 ) -> None:
     """A is integrated as a concentration in a growing compartment, B as an amount."""
-    path = Path(__file__).parents[1] / "data" / "models" / "concentration_rate_rule.xml"
+    source = sbml("""
+        model varying
+          compartment V0 = 0.01, V1 = 10
+          species A in V0 = 2, B in V1 = 3
+          V0' = 0.01
+          A' = -0.2 * A
+          decay: B -> ; 0.2 * B * V1
+        end
+    """)
     simulator = Simulator(absolute_tolerance=tolerance)
-    model = simulator.load(path)
+    model = simulator.load(source)
     result = simulator.run(model, Simulation(end=1, steps=4))
-    assert model.state_ids() == ["V0", "A", "B"]
+    assert model.state_ids() == ["A", "V0", "B"]
     assert model.stored_concentrations() == {"A"}
     assert per_state(model) == pytest.approx(expected, rel=1e-14, abs=0)
     assert model.tolerances()["absolute_tolerance"].tolist() == pytest.approx(
