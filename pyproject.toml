@@ -173,8 +173,8 @@ dependencies = [
 	# metadata, so evaluations construct their tables without a TSV round trip.
 	# 0.69.2 records exact autonomous equilibria without integration and
 	# specializes serial vector operations for small systems
-	# 0.69.3 avoids redundant assignment evaluation on explicit output grids
-	"sbmlsim-core>=0.69.3",
+	# 0.69.4 batches eligible native time-course readouts
+	"sbmlsim-core>=0.69.4",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
