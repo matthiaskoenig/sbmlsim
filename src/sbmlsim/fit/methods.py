@@ -1070,7 +1070,11 @@ def _least_squares(
     if isinstance(jac, str):
         parts.append(f"finite {_text(JACOBIAN_TEXT, jac, 'Jacobian')}")
         diff_step = kwargs.get("diff_step")
-        if diff_step is None:
+        if "diff_step" not in kwargs:
+            parts.append(
+                " with an automatic integration-noise-aware step scaled by the coordinate magnitude, with a unit floor"
+            )
+        elif diff_step is None:
             parts.append(" with the default relative step of SciPy")
         else:
             parts.extend([" with the relative step ", _number(diff_step)])
@@ -1493,9 +1497,18 @@ def _profiles(result: IdentifiabilityResult) -> list[Block]:
         # the step of a fit, the square root of the relative tolerance of the
         # integrator, unless the analysis gives one
         diff_step = ps.optimizer_kwargs.get("diff_step")
-        if diff_step is None:
-            diff_step = default_diff_step(result.fit_settings.relative_tolerance)
-        scan.extend([" with the relative step ", _number(diff_step)])
+        if "diff_step" not in ps.optimizer_kwargs:
+            scan.extend(
+                [
+                    " with an automatic integration-noise-aware step of ",
+                    _number(default_diff_step(result.fit_settings.relative_tolerance)),
+                    " times the coordinate magnitude, with a unit floor",
+                ]
+            )
+        elif diff_step is None:
+            scan.append(" with the default relative step of SciPy")
+        else:
+            scan.extend([" with the relative step ", _number(diff_step)])
         scan.append(".")
     else:
         scan = [

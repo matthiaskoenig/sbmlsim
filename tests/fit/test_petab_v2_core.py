@@ -179,3 +179,26 @@ def test_legacy_and_structured_simulation_tables_agree() -> None:
     second = core.evaluate(problem, {"rate": 2.0})
     assert second.simulations.loc[0, "simulation"] == 2.0
     assert first.simulations.loc[0, "simulation"] == problem.nominal[0]
+
+
+def test_native_c_evaluates_edited_petab_model(tmp_path: Path) -> None:
+    """A condition edit compiles into the selected native backend."""
+    path = _problem(tmp_path)
+    loaded = core.read_problem(path, TIGHT, backend="native-c")
+    assert loaded.model_provenance
+    for provenance in loaded.model_provenance.values():
+        assert provenance["backend"] == "native-c"
+        assert Path(provenance["native_c"]["library_path"]).is_file()
+    expected = core.evaluate(path, settings=TIGHT)
+    for result in (
+        core.evaluate(loaded),
+        core.evaluate(path, settings=TIGHT, backend="native-c"),
+    ):
+        assert result.llh == pytest.approx(expected.llh, rel=RTOL)
+        np.testing.assert_allclose(
+            result.simulations["simulation"],
+            expected.simulations["simulation"],
+            rtol=RTOL,
+        )
+    with pytest.raises(ValueError, match="when loading"):
+        core.evaluate(loaded, backend="wasmtime-jit")

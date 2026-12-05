@@ -377,3 +377,29 @@ def test_a_problem_of_equal_bounds_evaluates_and_refuses_an_optimization(
         run_optimization(
             problem, settings, size=1, algorithm=OptimizationAlgorithmType.LEAST_SQUARE
         )
+
+
+def test_fit_recompiles_edited_models_with_their_actual_backend() -> None:
+    """Cost and evaluation models use the loaded model's backend."""
+    from sbmlsim.fit import core_problem
+    from sbmlsim.model import model_core
+
+    problem = _toy()
+    problem.initialize(FitSettings())
+    point = problem.to_scale(problem.xmodel)
+    expected, _ = problem.core.residuals(point)
+    for model in {id(m): m for m in problem.models}.values():
+        model.loaded = model_core.runtime("native-c").load_sbml(model.engine_sbml())
+    assert core_problem.model_runtime(problem).backend == "native-c"
+    handle = core_problem.document_problem(problem)
+    actual, _ = handle.residuals(point)
+    np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=1e-12)
+
+    from types import SimpleNamespace
+
+    problem.models.append(
+        SimpleNamespace(loaded=SimpleNamespace(backend="wasmtime-jit"))
+    )
+    with pytest.raises(ValueError, match="mixed model backends"):
+        core_problem.model_runtime(problem)
+    assert core_problem.model_runtime(problem, "native-c").backend == "native-c"
