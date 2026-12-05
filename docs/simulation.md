@@ -262,10 +262,10 @@ simulator.set_integrator_settings(stiff=True)
 The absolute tolerance is one value per state, which `sbmlsim` sets from the kind of the state:
 
 - `amount`: a species with `hasOnlySubstanceUnits=true`.
-- `concentration`: any other species. The integrator works with its amount, so the tolerance is the concentration tolerance times the initial volume of its compartment in the model as loaded. A volume that is zero, negative or not finite is replaced by `1e-6` times the largest initial volume, with a log message.
+- `concentration`: any other species. When the integrator stores its amount, the tolerance is the concentration tolerance times the reference volume of its compartment. A species stored as a concentration uses the concentration tolerance directly. A volume that is zero, negative or not finite is replaced by `1e-6` times the largest initial volume, with a log message.
 - `other`: a parameter or compartment with a rate rule.
 
-A float gives every kind the same tolerance. An `AbsoluteTolerance` gives one per kind and overrides single states by their id; an override applies to the integrated value, i.e. the amount of a concentration species. The default is `1e-10` for every kind. `tolerances()` of a model lists the result:
+A float gives every kind the same tolerance. An `AbsoluteTolerance` gives one per kind and overrides single states by their id. Species overrides and relative scales are given in amount units. For a concentration-stored species the integrator divides the resulting amount tolerance by the reference volume. The default is `1e-10` for every kind. `tolerances()` of a model lists the result:
 
 ```python
 from sbmlsim.model.tolerances import AbsoluteTolerance
@@ -286,7 +286,7 @@ print(tolerances[tolerances["sid"].isin(["ECF", "Cve_hctz", "Aurine_hctz"])])
 25  Aurine_hctz         amount      Vurine     NaN        1.000000e-10    NaN
 ```
 
-The reference volumes come from the model as loaded. A pre-initialization change of a volume, e.g. through the body weight, does not change the tolerances, so a simulation never depends on the one that ran before it.
+The reference volumes come from the model as loaded. The solver uses a fixed tolerance vector. A pre-initialization change or a change in volume during integration leaves this reference volume unchanged.
 
 #### Tolerances relative to the scale of a state
 

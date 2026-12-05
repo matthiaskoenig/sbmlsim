@@ -69,6 +69,37 @@ def test_no_finite_volume(symbols: ModelSymbols) -> None:
     assert by_id["A"].volume_raised
 
 
+@pytest.mark.parametrize("volume", [0.0, math.nan, 1e-12])
+def test_stored_concentration_override_uses_a_floored_volume(
+    symbols: ModelSymbols, volume: float
+) -> None:
+    """An amount override uses the positive reference volume of the loaded model."""
+    (state,) = state_tolerances(
+        ["S"],
+        symbols,
+        {"C": 2.0, "U": volume},
+        AbsoluteTolerance(ids={"S": 2e-8}),
+        stored_concentrations=frozenset({"S"}),
+    )
+    assert state.volume_raised
+    assert state.absolute_tolerance == pytest.approx(0.01)
+
+
+def test_a_subnormal_volume_keeps_a_positive_reference(symbols: ModelSymbols) -> None:
+    """The relative volume floor itself may underflow when all volumes are tiny."""
+    smallest = math.ulp(0.0)
+    (state,) = state_tolerances(
+        ["S"],
+        symbols,
+        {"C": smallest, "U": 0.0},
+        AbsoluteTolerance(ids={"S": smallest}),
+        stored_concentrations=frozenset({"S"}),
+    )
+    assert state.volume == smallest
+    assert state.volume_raised
+    assert state.absolute_tolerance == 1.0
+
+
 def test_override_by_id(symbols: ModelSymbols) -> None:
     """An override is the tolerance of the state, not multiplied by a volume."""
     tolerance = AbsoluteTolerance(ids={"A": 1e-14})

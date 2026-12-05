@@ -7,7 +7,8 @@ which would not scale with the initial value or the volume of a state:
 | kind | states | absolute tolerance |
 | --- | --- | --- |
 | `AMOUNT` | species with `hasOnlySubstanceUnits=true` | `amount` |
-| `CONCENTRATION` | other species, integrated as amounts | `concentration * V` |
+| `CONCENTRATION` | species stored as concentrations | `concentration` |
+| `CONCENTRATION` | other concentration species, stored as amounts | `concentration * V` |
 | `OTHER` | every other state, i.e. the targets of rate rules | `other` |
 
 The numbers are in the units of the model of the state, so they need no units.
@@ -82,7 +83,7 @@ class AbsoluteTolerance:
     Attributes:
         amount: tolerance of a species with `hasOnlySubstanceUnits=true`.
         concentration: tolerance of the concentration of a species, which is
-            multiplied by the reference volume of its compartment.
+            multiplied by the reference volume for an amount-stored state.
         other: tolerance of every other state, i.e. the target of a rate rule.
         ids: tolerances of single states by id, in the unit of the model of the
             state; an override of a concentration species is an amount. Any
@@ -230,7 +231,7 @@ class StateTolerance:
             species, else `None`.
         volume_raised: whether the initial volume was raised to the floor.
         absolute_tolerance: the tolerance in the unit of the model of the
-            state, an amount for a species.
+            state, in the coordinates the integrator stores.
         scale: the scale of the state which the tolerance is relative to,
             `None` for the tolerance of its kind or of an override.
     """
@@ -270,7 +271,7 @@ def _reference_volumes(
 ) -> tuple[dict[str, float], set[str]]:
     """Get the reference volume of every compartment and the raised ones."""
     finite = [v for v in initial_volumes.values() if math.isfinite(v) and v > 0]
-    floor = VOLUME_FLOOR * max(finite, default=1.0)
+    floor = max(math.ulp(0.0), VOLUME_FLOOR * max(finite, default=1.0))
     volumes: dict[str, float] = {}
     raised: set[str] = set()
     for cid, volume in initial_volumes.items():
@@ -295,6 +296,8 @@ def state_tolerances(
     initial_volumes: Mapping[str, float],
     tolerance: AbsoluteTolerance,
     initial_values: Mapping[str, float] | None = None,
+    *,
+    stored_concentrations: frozenset[str] = frozenset(),
 ) -> list[StateTolerance]:
     """Get the absolute tolerance of every state, see the module.
 
@@ -306,6 +309,9 @@ def state_tolerances(
         initial_values: the initial value of every state in the model as
             loaded, an amount for a species, which scales its tolerance with
             `relative` when it has no scale of its own.
+        stored_concentrations: species the integrator stores in concentration
+            coordinates. Amount-based overrides and scales for these species
+            use the same reference volume as the per-kind tolerance.
 
     Returns:
         The tolerance of every state, in the order of `states`.
@@ -332,12 +338,18 @@ def state_tolerances(
         if kind is StateKind.CONCENTRATION:
             compartment = symbols.species_compartment[sid]
             volume = volumes.get(compartment, VOLUME_FLOOR)
-            value *= volume
+            if sid not in stored_concentrations:
+                value *= volume
         scale: float | None = None
         if tolerance.relative is not None and sid not in overrides:
             scale = scales.get(sid, _scale(initial_values.get(sid)))
             if scale is not None:
                 value = tolerance.relative * scale
+        if sid in overrides:
+            value = overrides[sid]
+        if sid in stored_concentrations and (sid in overrides or scale is not None):
+            assert volume is not None
+            value = _checked(sid, value / volume)
         result.append(
             StateTolerance(
                 sid=sid,
@@ -345,7 +357,7 @@ def state_tolerances(
                 compartment=compartment,
                 volume=volume,
                 volume_raised=compartment in raised,
-                absolute_tolerance=overrides.get(sid, value),
+                absolute_tolerance=value,
                 scale=scale,
             )
         )
