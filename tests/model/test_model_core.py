@@ -6,6 +6,7 @@ roadrunner on the HCTZ model, recorded before the switch to the engine core
 """
 
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -24,7 +25,9 @@ from sbmlsim.model.model_core import (
 )
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, REPRESSILATOR_SBML
-from tests.simulator.models import ALGEBRAIC
+from sbmlsim.simulation import Simulation
+from sbmlsim.simulator import Simulator
+from tests.simulator.models import ALGEBRAIC, sbml
 
 #: a model with a cycle of assignment rules, which the compiler of the engine
 #: refuses: `x` reads `y` and `y` reads `x`
@@ -319,6 +322,64 @@ def test_the_absolute_tolerance_is_a_vector_in_the_state_order(
     assert len(tolerances) == len(hctz_core.state_ids())
     assert tolerances == pytest.approx(tolerance_vector("per_kind"), rel=1e-12)
     assert len(set(tolerances)) > 1
+
+
+@pytest.mark.parametrize(
+    ("tolerance", "expected"),
+    [
+        (AbsoluteTolerance(), [1e-10, 1e-10, 1e-9]),
+        (AbsoluteTolerance(ids={"A": 1e-8}), [1e-6, 1e-10, 1e-9]),
+        (AbsoluteTolerance(relative=1e-7), [2e-7, 1e-9, 3e-6]),
+        (AbsoluteTolerance(relative=1e-7, scales={"A": 5}), [5e-5, 1e-9, 3e-6]),
+    ],
+)
+def test_a_concentration_rate_rule_gets_a_concentration_weight(
+    tolerance: AbsoluteTolerance, expected: list[float]
+) -> None:
+    """A is integrated as a concentration in a growing compartment, B as an amount."""
+    source = sbml("""
+        model varying
+          compartment V0 = 0.01, V1 = 10
+          species A in V0 = 2, B in V1 = 3
+          V0' = 0.01
+          A' = -0.2 * A
+          decay: B -> ; 0.2 * B * V1
+        end
+    """)
+    simulator = Simulator(absolute_tolerance=tolerance)
+    model = simulator.load(source)
+    result = simulator.run(model, Simulation(end=1, steps=4))
+    assert model.state_ids() == ["A", "V0", "B"]
+    assert model.stored_concentrations() == {"A"}
+    assert per_state(model) == pytest.approx(expected, rel=1e-14, abs=0)
+    assert model.tolerances()["absolute_tolerance"].tolist() == pytest.approx(
+        expected, rel=1e-14, abs=0
+    )
+    assert result["[A]"].values.ravel()[-1] == pytest.approx(
+        2 * math.exp(-0.2), rel=5e-5
+    )
+
+
+def test_zero_initial_concentration_uses_the_per_kind_tolerance() -> None:
+    """A fixed non-unit volume leaves the concentration fallback unchanged."""
+    xml = """<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core"
+                   level="3" version="2">
+      <model id="fixed"><listOfCompartments>
+        <compartment id="V" size="10" spatialDimensions="3" constant="true"/>
+      </listOfCompartments><listOfSpecies>
+        <species id="S" compartment="V" initialConcentration="0"
+          hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"/>
+      </listOfSpecies><listOfRules><rateRule variable="S">
+        <math xmlns="http://www.w3.org/1998/Math/MathML"><cn>1</cn></math>
+      </rateRule></listOfRules></model></sbml>"""
+    simulator = Simulator(
+        absolute_tolerance=AbsoluteTolerance(concentration=3e-9, relative=1e-4)
+    )
+    model = simulator.load(xml)
+    assert model.stored_concentrations() == {"S"}
+    assert per_state(model) == [3e-9]
+    result = simulator.run(model, Simulation(end=1, steps=4))
+    assert result["[S]"].values.ravel()[-1] == pytest.approx(1.0)
 
 
 def test_a_relative_tolerance_scales_every_state_as_in_roadrunner(

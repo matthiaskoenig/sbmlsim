@@ -644,6 +644,7 @@ class SBMLModel(AbstractModel):
             self._initial_volumes(),
             tolerance,
             initial_values=self._loaded_values,
+            stored_concentrations=self.stored_concentrations(),
         )
 
     def _set_state_tolerances(
