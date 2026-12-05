@@ -121,6 +121,17 @@ def generate(directory: Path) -> None:
 
 
 def _record(save: Callable[[str, Path, Any], None], reset: Callable[[], None]) -> None:
+    from sbmlsim.resources import HCTZ_SBML
+    from tests.simulator.test_fold_chain import MACHINE_PERFUSION, record_case
+
+    for name, source in (
+        ("hctz_doses", HCTZ_SBML),
+        ("mp_q3_mc1", MACHINE_PERFUSION),
+        ("mp_q3_mc2", MACHINE_PERFUSION),
+    ):
+        reset()
+        save(f"fold_{name}", source, record_case(name))
+
     for case in scan_fixtures.cases():
         if case.name not in {
             "failing_point",
