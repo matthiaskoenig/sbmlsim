@@ -169,3 +169,18 @@ def test_a_point_of_a_ragged_result_drops_its_padding() -> None:
         assert got.magnitude.tobytes() == want.magnitude.tobytes()
         assert len(got.magnitude) == 2
     assert lazy.materialized is False
+
+
+def test_the_dataset_of_a_result_is_set_by_a_caller() -> None:
+    """A caller replaces the dataset and every reader reads it (pkpdsim)."""
+    result = _lazy()
+    assert result.materialized is False
+    labelled = result.ds.assign_coords(d=["slow", "fast"])
+    result.ds = labelled
+    assert result.materialized is True
+    assert result.ds is labelled
+    assert list(result.ds.coords["d"].values) == ["slow", "fast"]
+    # the readers of the result read the dataset which was set
+    assert result.dims == ("d",)
+    assert "y" in result.variables
+    np.testing.assert_array_equal(result.array("y"), labelled["y"].values)
