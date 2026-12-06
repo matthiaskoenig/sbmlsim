@@ -199,6 +199,11 @@ class Simulator:
         self._plans: WeakKeyDictionary[SBMLModel, dict[tuple[Any, ...], Plan]] = (
             WeakKeyDictionary()
         )
+        #: the request texts per model with the objects of their keys, see
+        #: `_request_of`
+        self._requests: WeakKeyDictionary[
+            SBMLModel, dict[tuple[Any, ...], tuple[str, Any]]
+        ] = WeakKeyDictionary()
 
     def __repr__(self) -> str:
         """Get the representation."""
@@ -565,7 +570,101 @@ class Simulator:
             progress=progress,
             integrator_settings=settings_record(self.integrator_settings),
             models=keyed,
+            request=self._request_of(
+                models[0],
+                scan,
+                observables,
+                time=time,
+                keep=keep,
+                on_error=on_error,
+                points=points,
+                models=keyed,
+            ),
         )
+
+    def _request_of(
+        self,
+        model: SBMLModel,
+        scan: Scan,
+        observables: Sequence[Observable] | None,
+        *,
+        time: ArrayLike | Quantity | None,
+        keep: Sequence[str] | None,
+        on_error: str,
+        points: range | None,
+        models: Mapping[str, SBMLModel] | None,
+    ) -> str:
+        """Get the text of the request of a run, kept per simulator.
+
+        Writing the request `scan/1` of a run is the record of its scan, the
+        observables and the settings as JSON types and then their text, which
+        is most of the time of a short run. The text is a function of the model
+        and of the arguments of the run alone, so the simulator keeps it under
+        `request_key`, per model (held weakly) and at most `REQUEST_CACHE` of
+        them, the least recently used dropped; a run `request_key` cannot key
+        writes its request every time.
+
+        The text is immutable and the planner takes it in place of the request,
+        so the request of a run is the one a fresh run writes, character for
+        character.
+
+        Args:
+            model: the model of the run, the first of a dimension of models.
+            scan: the scan.
+            observables: the observables of the run.
+            time: the grid of times of the run.
+            keep: the outputs of the result.
+            on_error: `"raise"` or `"flag"`.
+            points: the block of the run.
+            models: the model of every key of a dimension of models.
+
+        Returns:
+            The text of the request.
+        """
+        from sbmlsim.simulator.scan_core import (
+            REQUEST_CACHE,
+            request_key,
+            request_text,
+            scan_request,
+        )
+
+        def written() -> str:
+            return request_text(
+                scan_request(
+                    model,
+                    scan,
+                    observables,
+                    time=time,
+                    keep=keep,
+                    on_error=on_error,
+                    points=points,
+                    models=models,
+                )
+            )
+
+        key = request_key(
+            model,
+            scan,
+            observables,
+            time=time,
+            keep=keep,
+            on_error=on_error,
+            points=points,
+            models=models,
+        )
+        if key is None:
+            return written()
+        kept = self._requests.setdefault(model, {})
+        entry = kept.pop(key, None)
+        if entry is None:
+            while len(kept) >= REQUEST_CACHE:
+                del kept[next(iter(kept))]
+            # the objects of the key are held, so no later object takes their
+            # identity while the text is kept
+            entry = (written(), (scan, observables, models))
+        # the newest entry is the last one, so the first is the least recent
+        kept[key] = entry
+        return entry[0]
 
     def _models(
         self, model: ModelLike | None, scan: Scan

@@ -150,18 +150,31 @@ Parts = Mapping[str, tuple[tuple[str, ...], Any]]
 class _Source:
     """The parts of a result whose dataset was not built yet, see `ScanResult.of_parts`."""
 
-    __slots__ = ("attrs", "coords", "data_vars", "sizes")
+    __slots__ = ("_sizes", "attrs", "coords", "data_vars")
 
     def __init__(self, data_vars: Parts, coords: Parts, attrs: Mapping[str, Any]):
-        """Keep the parts, and the size of every dimension they span."""
+        """Keep the parts of the result."""
         self.data_vars = dict(data_vars)
         self.coords = dict(coords)
         self.attrs = dict(attrs)
-        sizes: dict[str, int] = {}
-        for dims, values in (*self.data_vars.values(), *self.coords.values()):
-            for axis, dim in enumerate(dims):
-                sizes.setdefault(dim, np.shape(values)[axis])
-        self.sizes = sizes
+        self._sizes: dict[str, int] | None = None
+
+    @property
+    def sizes(self) -> dict[str, int]:
+        """Get the size of every dimension the parts span, read once.
+
+        Walking every variable is most of the cost of keeping the parts of a
+        model of hundreds of selections, and only the readers of the dimensions
+        need it (`dims`, `ragged`, the representation).
+        """
+        if self._sizes is None:
+            sizes: dict[str, int] = {}
+            for dims, values in (*self.data_vars.values(), *self.coords.values()):
+                for axis, dim in enumerate(dims):
+                    if dim not in sizes:
+                        sizes[dim] = np.shape(values)[axis]
+            self._sizes = sizes
+        return self._sizes
 
     def get(self, key: str) -> tuple[tuple[str, ...], Any] | None:
         """Get the dimensions and values of a variable or coordinate, `None` without."""
