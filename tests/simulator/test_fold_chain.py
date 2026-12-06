@@ -426,7 +426,9 @@ def _check_record(name: str, columns: list[str], values: np.ndarray) -> None:
         assert _sha256(values) == recorded["sha256"]
     index = [columns.index(c) for c in recorded["columns"]]
     if not GLIBC and name == "hctz_doses":
-        hctz = json.loads((DATA / "scan_fixtures/multiple_dosing.json").read_text())
+        hctz = json.loads(
+            (DATA / "scan_fixtures/multiple_dosing.json").read_text(encoding="utf-8")
+        )
         model = _simulator(name).load(AbstractModel(HCTZ_SBML))
         assert isinstance(model, SBMLModel)
         assert (

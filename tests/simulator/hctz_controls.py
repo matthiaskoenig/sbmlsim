@@ -173,7 +173,9 @@ def interior(case, result, fixture):
 
 def fixed(result, fixture):
     record = json.loads(
-        (native_hctz_controls.DIRECTORY / f"{fixture['case']}_fixed.json").read_text()
+        (native_hctz_controls.DIRECTORY / f"{fixture['case']}_fixed.json").read_text(
+            encoding="utf-8"
+        )
     )
     assert record["backend"] == "native-c" and record["core"] == "0.70.1"
     expected = record["variables"]
