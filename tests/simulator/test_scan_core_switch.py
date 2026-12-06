@@ -103,6 +103,10 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
     if not GLIBC and name in native_hctz_controls.CASES:
         hctz_controls.adaptive(scan_fixtures.result_dict(result), expected)
         return
+    if not GLIBC and name == "time_unit_hr_quantities":
+        hctz_controls.prescribed(scan_fixtures.result_dict(result), expected)
+        assert repr(result) == expected["repr"]
+        return
     assert [[str(d), int(n)] for d, n in ds.sizes.items()] == want["sizes"]
     assert list(result.dims) == want["dims"]
     assert [str(n) for n in ds.coords] == want["order"]["coords"]
@@ -200,6 +204,17 @@ def test_native_and_historical_trajectories_agree_at_shared_times(
         np.testing.assert_allclose(
             observed, reference, rtol=0, atol=1e-8 * np.max(np.abs(reference))
         )
+
+
+def test_all_hctz_fixtures_have_physical_grid_controls() -> None:
+    from sbmlsim.resources import HCTZ_SBML
+
+    names = {case.name for case in CASES.values() if case.model == HCTZ_SBML}
+    assert names == {*native_hctz_controls.CASES, "time_unit_hr_quantities"}
+    _, _, _, run = _run("time_unit_hr_quantities")
+    hctz_controls.prescribed(
+        scan_fixtures.result_dict(run()), fixture("time_unit_hr_quantities")
+    )
 
 
 @pytest.mark.parametrize("name", native_hctz_controls.CASES)

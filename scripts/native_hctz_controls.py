@@ -13,7 +13,7 @@ from sbmlsim.model import model_sbml
 from sbmlsim.simulation import Scan
 from scripts import scan_fixtures
 
-CASES = ("multiple_dosing", "tutorial_scan")
+CASES = ("multiple_dosing", "pk_oral", "tutorial_scan")
 DIRECTORY = Path(__file__).resolve().parents[1] / "tests/data/native_oracles/0.70.1"
 
 

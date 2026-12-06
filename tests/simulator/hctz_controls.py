@@ -5,6 +5,7 @@ import json
 import numpy as np
 import pkpdutils as pk
 
+from sbmlsim import Q
 from scripts import native_hctz_controls
 from tests.native import NATIVE_RTOL
 
@@ -13,11 +14,26 @@ def array(variable):
     return np.asarray(variable["values"], dtype=float).reshape(variable["shape"])
 
 
+def plasma_scale(fixture):
+    """Convert the HCTZ model concentration to the declared mass concentration."""
+    description = fixture["description"]
+    mr = next(p["initial"] for p in description["parameters"] if p["id"] == "Mr_hctz")
+    return (
+        (
+            Q(description["units"]["[Cve_hctz]"])
+            * mr
+            * Q(description["units"]["Mr_hctz"])
+        )
+        .to(fixture["result"]["variables"]["cp"]["unit"])
+        .magnitude
+    )
+
+
 def state_atol(fixture, name):
     """Translate the configured native state weight to the selected physical coordinate."""
     params = {p["id"]: p for p in fixture["description"]["parameters"]}
     if name == "cp":
-        return params["Mr_hctz"]["initial"] * state_atol(fixture, "[Cve_hctz]")
+        return plasma_scale(fixture) * state_atol(fixture, "[Cve_hctz]")
     identifier = name.strip("[]")
     for idx, state in enumerate(fixture["description"]["states"]):
         if identifier == state["id"]:
@@ -77,35 +93,62 @@ def adaptive(result, fixture):
                     atol=state_atol(fixture, name),
                 )
         if "cp" in actual:
-            dose = result["coords"]["PODOSE_hctz"]["values"][index[0]]
-            curve = pk.Timecourses.from_arrays(
-                t[None, :],
-                array(actual["cp"])[index][valid][None, :],
-                dims=("_sim",),
-                time_unit=actual["time"]["unit"],
-                unit=actual["cp"]["unit"],
-                route="oral",
-                dose={
-                    "time": np.array([[t[0]]]),
-                    "amount": np.array([[dose]]),
-                    "unit": result["coords"]["PODOSE_hctz"]["unit"],
-                },
-            )
-            nca = pk.nca(curve)
-            for parameter in (*nca.parameters, "flags"):
-                observed = array(actual["pk." + parameter])[index]
-                independent = float(nca[parameter].values.item())
-                if parameter in ("flags", "lambda_z_n_points"):
-                    assert observed == independent
+            concentration = array(actual["cp"])[index][valid]
+            for observable in fixture["request"]["observables"]:
+                if observable["type"] != "PK":
+                    continue
+                identifier = observable["id"]
+                if observable["selection"] == "cp":
+                    values = concentration
+                    unit = actual["cp"]["unit"]
                 else:
-                    np.testing.assert_allclose(
-                        observed, independent, rtol=NATIVE_RTOL, atol=0, equal_nan=True
-                    )
+                    assert observable["selection"] == "[Cve_hctz]"
+                    values = concentration / plasma_scale(fixture)
+                    unit = actual[f"{identifier}.cmax"]["unit"]
+                dose = observable["dose"]
+                if isinstance(dose, str):
+                    coord = result["coords"][dose]
+                    dose = {"value": coord["values"][index[0]], "unit": coord["unit"]}
+                curve = pk.Timecourses.from_arrays(
+                    t[None, :],
+                    values[None, :],
+                    dims=("_sim",),
+                    time_unit=actual["time"]["unit"],
+                    unit=unit,
+                    route=observable["route"],
+                    dose={
+                        "time": np.array([[t[0]]]),
+                        "amount": np.array([[dose["value"]]]),
+                        "unit": dose["unit"],
+                    },
+                )
+                nca = pk.nca(curve)
+                for parameter in (
+                    *(observable["parameters"] or nca.parameters),
+                    "flags",
+                ):
+                    observed = array(actual[f"{identifier}.{parameter}"])[index]
+                    independent = float(nca[parameter].values.item())
+                    if parameter in ("flags", "lambda_z_n_points"):
+                        assert observed == independent
+                    else:
+                        # The uncertainty is an absolute error in terminal slope.
+                        atol = (
+                            NATIVE_RTOL * abs(float(nca["lambda_z"].values.item()))
+                            if parameter == "lambda_z_stderr"
+                            else 0
+                        )
+                        np.testing.assert_allclose(
+                            observed,
+                            independent,
+                            rtol=NATIVE_RTOL,
+                            atol=atol,
+                            equal_nan=True,
+                        )
 
 
 def interior(case, result, fixture):
     """Replay interior samples from each adaptive curve at exactly the same physical times."""
-    from sbmlsim import Q
     from scripts import scan_fixtures
 
     variables = result["variables"]
@@ -178,7 +221,11 @@ def fixed(result, fixture):
         )
     )
     assert record["backend"] == "native-c" and record["core"] == "0.70.1"
-    expected = record["variables"]
+    fixed_variables(result, fixture, record["variables"])
+
+
+def fixed_variables(result, fixture, expected):
+    """Check all variables at prescribed times under their actual state weights."""
     assert list(result["variables"]) == list(expected)
     for name, spec in result["variables"].items():
         other = expected[name]
@@ -186,7 +233,7 @@ def fixed(result, fixture):
             k: v for k, v in other.items() if k != "values"
         }
         values, reference = array(spec), array(other)
-        if name == "time" or name in ("pk.flags", "pk.lambda_z_n_points"):
+        if name == "time" or name.endswith((".flags", ".lambda_z_n_points")):
             np.testing.assert_array_equal(values, reference)
         else:
             atol = state_atol(fixture, name)
@@ -195,3 +242,11 @@ def fixed(result, fixture):
             assert np.allclose(
                 values, reference, rtol=NATIVE_RTOL, atol=atol, equal_nan=True
             ), name
+
+
+def prescribed(result, fixture):
+    """The time-unit case has prescribed times, including both sides of its change."""
+    expected = fixture["result"]
+    for key in ("dims", "sizes", "coords", "order", "attrs"):
+        assert result[key] == expected[key], key
+    fixed_variables(result, fixture, expected["variables"])
