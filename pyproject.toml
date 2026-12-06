@@ -177,7 +177,7 @@ dependencies = [
 	# 0.70.0 routes Python through native model libraries without Wasmtime
 	# and preserves automatic integration-noise-aware fitting steps
 	# 0.70.1 coordinates concurrent native cache builds on Windows
-	"sbmlsim-core>=0.70.2",
+	"sbmlsim-core>=0.71.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
