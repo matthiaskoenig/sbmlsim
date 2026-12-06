@@ -247,6 +247,11 @@ def test_a_failing_point_raises_the_error_of_the_fixture() -> None:
     assert info.value.__class__ is ScanError
 
 
+def _as_mapping(request: Any) -> dict[str, Any]:
+    """The request a run handed the planner; a run hands it the text it keeps."""
+    return json.loads(request) if isinstance(request, str) else request
+
+
 def test_the_run_goes_through_the_planner(monkeypatch: pytest.MonkeyPatch) -> None:
     from sbmlsim.simulator import plans
 
@@ -255,7 +260,7 @@ def test_the_run_goes_through_the_planner(monkeypatch: pytest.MonkeyPatch) -> No
     calls: list[dict[str, Any]] = []
 
     def recorded(request: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
-        calls.append(request)
+        calls.append(_as_mapping(request))
         return run(request, *args, **kwargs)
 
     monkeypatch.setattr(planner, "run", recorded)
@@ -289,7 +294,7 @@ def test_the_request_carries_the_changes_of_the_model(
     requests: list[dict[str, Any]] = []
 
     def recorded(request: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
-        requests.append(request)
+        requests.append(_as_mapping(request))
         return run(request, *args, **kwargs)
 
     monkeypatch.setattr(planner, "run", recorded)
