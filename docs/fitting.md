@@ -70,10 +70,10 @@ workers             1 (threads of sbmlsim-core)
 converged           4/4 runs
 best cost           0.0496035
    run      cost  Ka_dis_hctz  KI__HCTZEX_k
-0    1  0.049603     0.304806      0.005028
-1    3  0.049603     0.304811      0.005028
-2    2  0.049603     0.304793      0.005028
-3    0  0.049603     0.304832      0.005028
+0    3  0.049603     0.304811      0.005028
+1    2  0.049603     0.304811      0.005028
+2    1  0.049603     0.304811      0.005028
+3    0  0.049603     0.304785      0.005028
 ```
 
 `show_progress` says whether the fit reports what it does: on a terminal a bar per activity (the runs of the fit and the points of their jacobians), without one a line every 30 seconds, each with the count, the elapsed time, the estimate of the time which is left and the cores, the CPU and the memory of the run, see [Progress](run.md#progress-and-provenance). The setting is the same everywhere, `--progress` of `python -m sbmlsim.run` or `SBMLSIM_PROGRESS`.
@@ -437,7 +437,7 @@ print(ParameterSets.from_json(Path("parameters.json")).to_df())
 
 ```text title="Output"
       parameter  unit  hctz_patel_0  hctz_patel_1
-0   Ka_dis_hctz  1/hr      0.304806      0.304811
+0   Ka_dis_hctz  1/hr      0.304811      0.304811
 1  KI__HCTZEX_k  1/ml      0.005028      0.005028
 ```
 
@@ -524,7 +524,7 @@ print(check.coverage_by_mapping().round(2))
      mapping      x   N        DV        q5       q50       q95  inside
 0  fm_25_tab   30.0  12  0.000077  0.000118  0.000150  0.000193   False
 1  fm_25_tab   60.0  12  0.000241  0.000223  0.000288  0.000368    True
-2  fm_25_tab   90.0  12  0.000329  0.000268  0.000351  0.000441    True
+2  fm_25_tab   90.0  12  0.000329  0.000268  0.000351  0.000442    True
 3  fm_25_tab  120.0  12  0.000359  0.000277  0.000366  0.000453    True
   experiment          mapping   n  coverage
 0  Patel1984        fm_25_tab  11      0.91

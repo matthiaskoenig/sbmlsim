@@ -178,7 +178,7 @@ for m, label in [(model, "75 kg"), (heavy, "100 kg")]:
     plot.curve(res.q["time"], res.q["[Cve_hctz]"], label=f"body weight {label}")
 ```
 
-![Output figure](images/outputs/models-06.svg)
+![Output figure](images/outputs/models-07.svg)
 
 The heavier patient has a larger body, so the same dose gives a lower concentration in the plasma.
 
