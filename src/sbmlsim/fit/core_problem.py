@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 from sbmlsim import cgroup, parallel
-from sbmlsim.engine import core_module
+from sbmlsim.engine import core_module, import_core
 from sbmlsim.fit.derived import derived_values
 from sbmlsim.fit.problem_contract import (
     group_customs,
@@ -192,12 +192,34 @@ def model_sources(problem: OptimizationProblem) -> dict[str, Any]:
     return sources
 
 
-def document_problem(problem: OptimizationProblem) -> Any:
+def model_runtime(problem: OptimizationProblem, backend: str | None = None) -> Any:
+    """Select the runtime for planning and compiling the fit's edited models."""
+    if backend is None:
+        backends = {
+            getattr(
+                getattr(model, "loaded", None),
+                "backend",
+                getattr(model, "backend", "native-c"),
+            )
+            for model in models_of(problem)
+        }
+        if len(backends) > 1:
+            raise ValueError(
+                "A fit with mixed model backends requires an explicit backend."
+            )
+        backend = next(iter(backends), "native-c")
+    return model_core.runtime(backend)
+
+
+def document_problem(
+    problem: OptimizationProblem, *, backend: str | None = None
+) -> Any:
     """Build the problem of the engine of an initialized problem.
 
     Args:
         problem: the initialized problem, whose document
             (`OptimizationProblem.document`) is built.
+        backend: runtime for the fit, inferred from its loaded models by default.
 
     Returns:
         The `sbmlsim_core.fitproblem.DocumentProblem` of the problem.
@@ -206,7 +228,7 @@ def document_problem(problem: OptimizationProblem) -> Any:
         CoreProblemError: if sbmlsim-core does not fit the problem, naming
             what it refuses.
     """
-    handle = build(problem, problem.document)
+    handle = build(problem, problem.document, backend=backend)
     _check_hooks(problem)
     return handle
 
@@ -232,6 +254,8 @@ def build(
     problem: OptimizationProblem,
     document: Mapping[str, Any],
     n_threads: int | None = None,
+    *,
+    backend: str | None = None,
 ) -> Any:
     """Build the problem of the engine of a document of a problem.
 
@@ -243,6 +267,7 @@ def build(
         problem: the initialized problem, whose models and hosts the document
             reads.
         document: the document.
+        backend: runtime for the fit, inferred from its loaded models by default.
         n_threads: the threads of the problem of the engine, `threads()`
             without.
 
@@ -255,6 +280,7 @@ def build(
             runtime interrupted the start of the fit, see `deadline_error`.
     """
     fitproblem = core_module("fitproblem")
+    core = import_core()
     derive = derive_of(problem)
     if n_threads is None:
         n_threads = threads()
@@ -265,7 +291,7 @@ def build(
             # the runtime of the simulations: without one the bindings load
             # the models of the fit into a runtime of their own, whose wall
             # clock deadline of 30 s interrupted a long evaluation of a fit
-            runtime=model_core.runtime(),
+            runtime=model_runtime(problem, backend),
             threads=n_threads,
             observe=observe_of(problem),
             derive=derive,
@@ -282,6 +308,17 @@ def build(
         refusal.document = document
         refusal.problem = problem
         raise refusal from err
+    except (core.CompileError, core.UnsupportedError, core.LoadError) as err:
+        interrupted = deadline_error(problem.opid, str(err))
+        if interrupted is not None:
+            raise interrupted from err
+        raise CoreProblemError(
+            f"'{problem.opid}': {REFUSED_PROBLEM}: {err}",
+            kind="model",
+            gaps=[],
+            document=document,
+            problem=problem,
+        ) from err
     setattr(handle, DERIVE, derive)
     return handle
 

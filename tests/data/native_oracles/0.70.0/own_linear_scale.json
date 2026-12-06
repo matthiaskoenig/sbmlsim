@@ -1,0 +1,27 @@
+{
+ "core": "0.70.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "f4f088b042f3881f9b033668663a186bd6eeed8faa2a572886f97e87a129acad",
+   "library_sha256": "4c0f1aa46c315d75c5c47d351cca24bd74e8e85e84c9759ca33f7ee0a993c315",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "127df29798f6a448997c49cb1bb2a3d139ad8e9e10e0d8245113450e6f4dd445",
+ "expected": {
+  "scipy": "1.18.1",
+  "scipy_costs": [
+   1.8835672758213463e-06,
+   1.8835659774089164e-06
+  ]
+ }
+}

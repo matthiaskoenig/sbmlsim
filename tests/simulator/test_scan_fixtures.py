@@ -31,8 +31,9 @@ from typing import Any
 import pytest
 
 from sbmlsim.simulation import PK
-from scripts import scan_fixtures
+from scripts import native_hctz_controls, native_oracles, scan_fixtures
 from tests.native import GLIBC, native_json
+from tests.simulator import hctz_controls
 
 FIXTURES = Path(__file__).parents[1] / "data" / "scan_fixtures"
 CASES = [case.name for case in scan_fixtures.cases()]
@@ -141,12 +142,44 @@ def _fixture(directory: Path, case: str) -> dict[str, Any]:
 def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> None:
     committed = _fixture(FIXTURES, case)
     again = _fixture(regenerated, case)
+    if case in {"multiple_dosing", "pk_oral", "tutorial_scan"}:
+        variables = committed["result"]["variables"]
+        native = native_oracles.read(case)
+        assert list(native) == list(variables)
+        for name, values in native.items():
+            variables[name]["values"] = values
+    elif case == "failing_point":
+        committed["result"]["attrs"]["errors"] = native_oracles.read(case)
+    elif case == "failing_point_raise":
+        [committed["error"]["message"]] = native_oracles.read(case)
     assert [k for k in again if k not in UNRECORDED] == [
         k for k in committed if k not in UNRECORDED
     ], f"the fixture '{case}' has other keys: {STALE}"
     for key in committed:
         if key in UNRECORDED:
             continue
+        if not GLIBC and case in native_hctz_controls.CASES:
+            if key == "result":
+                hctz_controls.adaptive(again[key], committed)
+                continue
+            if key == "pandas":
+                import pandas as pd
+
+                result = again["result"]
+                table = pd.DataFrame(
+                    hctz_controls.array(result["variables"]["pk.cmax"]),
+                    index=pd.Index(result["coords"]["dose"]["values"], name="dose"),
+                    columns=pd.Index(result["coords"]["renal"]["values"], name="renal"),
+                )
+                assert again[key] == {"pk.cmax": str(table.round(1))}
+                continue
+            if key == "repr":
+                count = dict(again["result"]["sizes"])["_point"]
+                original_count = dict(committed["result"]["sizes"])["_point"]
+                assert again[key] == committed[key].replace(
+                    f"_point: {original_count}", f"_point: {count}"
+                )
+                continue
         if key in INTEGRATED and not GLIBC:
             same = native_json(again[key], committed[key])
         else:

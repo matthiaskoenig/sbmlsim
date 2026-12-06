@@ -39,6 +39,7 @@ from numpy.typing import ArrayLike
 from sbmlsim import parallel
 from sbmlsim.engine import CORE, import_core
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
+from sbmlsim.model.model_core import BACKENDS
 from sbmlsim.model.model_sbml import (
     IntegratorSetting,
     IntegratorSettings,
@@ -82,6 +83,9 @@ class Simulator:
     def __init__(
         self,
         n_workers: int | None = None,
+        *,
+        backend: str | None = None,
+        parameter_jacobian: bool | None = None,
         **integrator_settings: Unpack[IntegratorSettings],
     ) -> None:
         """Create a simulator.
@@ -90,6 +94,9 @@ class Simulator:
             n_workers: the threads of the engine core which run the points of
                 a scan in this process, `1` one thread, `None` every CPU, see
                 `sbmlsim.simulator.scan_core.core_threads`.
+            backend: `native-c` for native compiled model callbacks.
+            parameter_jacobian: generate parameter derivatives at load time;
+                when omitted, loaded models keep their compile options.
             **integrator_settings: the settings of the integrator by their
                 names, see `IntegratorSettings`, e.g. `relative_tolerance`;
                 `absolute_tolerance` is a float or an `AbsoluteTolerance`. A
@@ -105,6 +112,10 @@ class Simulator:
                 `sbmlsim.engine.import_core`.
         """
         parallel.check_workers(n_workers)
+        if backend is not None and backend not in BACKENDS:
+            raise ValueError(f"Unknown core model backend '{backend}'")
+        self.backend = backend
+        self.parameter_jacobian = parameter_jacobian
         check_setting_names(integrator_settings)
         self.n_workers = n_workers
         import_core()
@@ -140,7 +151,19 @@ class Simulator:
         """
         if not isinstance(model, (AbstractModel, str, Path)):
             raise ValueError(f"Unsupported model type: {type(model)}")
-        loaded = load_model(model)
+        if isinstance(model, SBMLModel) and (
+            (self.backend is not None and model.backend != self.backend)
+            or (
+                self.parameter_jacobian is not None
+                and model.parameter_jacobian != self.parameter_jacobian
+            )
+        ):
+            raise ValueError(
+                "Loaded model backend or compile options differ from this simulator"
+            )
+        loaded = load_model(
+            model, backend=self.backend, parameter_jacobian=self.parameter_jacobian
+        )
         loaded.set_integrator_settings(**self.integrator_settings)
         return loaded
 

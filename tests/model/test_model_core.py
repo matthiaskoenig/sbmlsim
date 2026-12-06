@@ -260,10 +260,10 @@ def test_a_model_the_engine_cannot_load_is_refused(
     core = import_core()
 
     class _Runtime:
-        def load(self, wasm: bytes, description: dict[str, Any]) -> Any:
+        def load_compiled(self, compiled: Any) -> Any:
             raise core.LoadError("the module does not match its description")
 
-    monkeypatch.setattr(model_core, "runtime", _Runtime)
+    monkeypatch.setattr(model_core, "runtime", lambda *args, **kwargs: _Runtime())
     # an SBML of its own, so that the compiled model of another test is not read
     model = AbstractModel(source=REPRESSILATOR_SBML, parameters={"refused_load": 1.0})
     with pytest.raises(UnsupportedModelError, match="cannot load"):
@@ -300,7 +300,7 @@ def test_an_interrupted_read_of_the_loaded_values_names_the_deadline(
             raise core.LoadError(self.message)
 
     def compiled(message: str) -> Any:
-        return lambda sbml, label: _Loaded(message)
+        return lambda sbml, label, **kwargs: _Loaded(message)
 
     monkeypatch.setattr(model_sbml, "compiled_model", compiled("wasm trap: interrupt"))
     with pytest.raises(RuntimeError, match="wall clock deadline") as caught:

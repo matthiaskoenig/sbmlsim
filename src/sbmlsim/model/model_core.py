@@ -1,14 +1,13 @@
 """The engine core of sbmlsim: the runtime of sbmlsim-core and its compiled models.
 
 `sbmlsim.model.SBMLModel` compiles the SBML of a model with the bindings of
-sbmlsim-core (`sbmlsim.engine.import_core`): the compiler writes it as a
-WebAssembly module with a description of the contract `model/2` (its states,
-parameters and selections), which the runtime of the engine loads into a
-`LoadedModel`. The compiled model of an SBML is kept per process and shared by
+sbmlsim-core (`sbmlsim.engine.import_core`): Rust compiles its model functions
+into a native library with a description of the contract `model/2` (its states,
+parameters and selections). The native runtime loads it into a `LoadedModel`.
+The compiled model of an SBML is kept per process and shared by
 every model of that SBML (`COMPILED`, compiled once however many threads ask
-for it, see `compiled_model`), and the runtime, which compiles the engine
-itself, is created once (`runtime`): the HCTZ model compiles in 3 ms and loads
-in 4 ms, while the runtime takes 51 ms.
+for it, see `compiled_model`). The Rust/PyO3 runtime is created once (`runtime`)
+and executes model callbacks directly against native solver buffers.
 
 The engine is stateless: a simulation is a request of the contract
 `simulation/1` which carries the values set before the initialization, the
@@ -67,6 +66,10 @@ JACOBIAN: Final[str] = "auto"
 #: simulation as the one with them does, the other functions of the module
 #: being the same
 PARAMETER_JACOBIAN: Final[bool] = False
+
+#: The model implementation loaded by a runtime. Native C is an explicit choice:
+#: a refused model is never retried with another backend.
+BACKENDS: Final[frozenset[str]] = frozenset({"native-c"})
 
 #: the kind of a compartment in the description of a model, `model/2`
 COMPARTMENT: Final[str] = "compartment"
@@ -131,7 +134,7 @@ ENGINE_SETTINGS: Final[dict[str, str]] = {
 #: the compile options (the optimization, the Jacobian and the parameter
 #: Jacobian), see `compiled_model`; the values are `LoadedModel`s of the
 #: bindings, which are not imported statically
-COMPILED: dict[tuple[str, bool, str, bool], Any] = {}
+COMPILED: dict[tuple[str, bool, str, bool, str], Any] = {}
 
 #: the lock of the compilations, which guards `_COMPILING` and nothing else,
 #: see `compiled_model`
@@ -140,7 +143,7 @@ _LOCK: Final[threading.Lock] = threading.Lock()
 #: the lock of every key of `COMPILED` which is being compiled, created under
 #: `_LOCK`, so two threads which ask for one SBML compile it once while two
 #: which ask for different SBML compile at the same time, see `compiled_model`
-_COMPILING: dict[tuple[str, bool, str, bool], threading.Lock] = {}
+_COMPILING: dict[tuple[str, bool, str, bool, str], threading.Lock] = {}
 
 
 def runtime_timeout_ms() -> int:
@@ -173,7 +176,7 @@ def runtime_timeout_ms() -> int:
 
 #: what the message of an error of the engine carries when the wall clock
 #: deadline of the runtime interrupted an execution, see `deadline_error`
-INTERRUPT: Final[str] = "wasm trap: interrupt"
+INTERRUPT: Final[str] = "native execution interrupted: wall clock deadline exceeded"
 
 
 def deadline_error(label: str, message: str) -> RuntimeError | None:
@@ -216,7 +219,11 @@ def is_deadline_message(message: str) -> bool:
         Whether it is the message of `deadline_message` or the trap of the
         engine it names.
     """
-    return DEADLINE_TEXT in message or INTERRUPT in message
+    return (
+        DEADLINE_TEXT in message
+        or INTERRUPT in message
+        or "wasm trap: interrupt" in message
+    )
 
 
 def deadline_message(subject: str, message: str) -> str | None:
@@ -234,7 +241,7 @@ def deadline_message(subject: str, message: str) -> str | None:
         The message naming the deadline, its length and what to do, `None`
         for a message the deadline did not cause.
     """
-    if INTERRUPT not in message:
+    if INTERRUPT not in message and "wasm trap: interrupt" not in message:
         return None
     return (
         f"The engine 'core' was interrupted on {subject} {DEADLINE_TEXT}, "
@@ -270,12 +277,11 @@ def load_error(label: str, err: Exception) -> RuntimeError | UnsupportedModelErr
     )
 
 
-@cache
-def runtime() -> Any:
-    """Get the runtime of the engine of this process, created once.
+def _create_runtime(backend: str) -> Any:
+    """Get one runtime per model backend in this process.
 
-    The runtime compiles the engine and its math library, 51 ms, and loads
-    the models of the process, see `compiled_model`. It is created behind
+    The runtime loads native compiled models, see `compiled_model`.
+    It is created behind
     `_LOCK`, so one runtime is created however many threads ask for it at
     once; the bindings themselves are imported on a thread which lives as
     long as the process, see `sbmlsim.engine.import_core`.
@@ -295,8 +301,33 @@ def runtime() -> Any:
         ValueError: if `TIMEOUT_VARIABLE` is set to something which is no
             number of milliseconds that is not negative.
     """
-    with _LOCK:
-        return import_core().Runtime(timeout_ms=runtime_timeout_ms())
+    if backend not in BACKENDS:
+        raise ValueError(
+            f"Unknown core model backend '{backend}'; choose {sorted(BACKENDS)}"
+        )
+    return import_core().Runtime(backend=backend, timeout_ms=runtime_timeout_ms())
+
+
+class _RuntimeCache:
+    """Canonicalize the default backend and serialize initial runtime creation."""
+
+    def __init__(self) -> None:
+        self._cached = cache(_create_runtime)
+
+    def __call__(self, backend: str = "native-c") -> Any:
+        with _LOCK:
+            return self._cached(backend)
+
+    def cache_clear(self) -> None:
+        with _LOCK:
+            self._cached.cache_clear()
+
+    def cache_info(self) -> Any:
+        with _LOCK:
+            return self._cached.cache_info()
+
+
+runtime = _RuntimeCache()
 
 
 def compiled_model(
@@ -306,6 +337,7 @@ def compiled_model(
     jacobian: str = JACOBIAN,
     parameter_jacobian: bool = PARAMETER_JACOBIAN,
     label: str = "model",
+    backend: str = "native-c",
 ) -> Any:
     """Compile an SBML with the engine and load it, once per SBML in this process.
 
@@ -323,6 +355,7 @@ def compiled_model(
             right hand side in the parameters, which the forward
             sensitivities read and nothing else, see `PARAMETER_JACOBIAN`.
         label: the name of the model in a message.
+        backend: `native-c`, the native Rust/PyO3 execution route.
 
     Returns:
         The `LoadedModel` of the bindings.
@@ -335,7 +368,11 @@ def compiled_model(
             the load, see `load_error`.
         ImportError: if the bindings of sbmlsim-core are not installed.
     """
-    key = (sbml, optimize, jacobian, parameter_jacobian)
+    if backend not in BACKENDS:
+        raise ValueError(
+            f"Unknown core model backend '{backend}'; choose {sorted(BACKENDS)}"
+        )
+    key = (sbml, optimize, jacobian, parameter_jacobian, backend)
     loaded = COMPILED.get(key)
     if loaded is not None:
         return loaded
@@ -354,12 +391,12 @@ def compiled_model(
                 jacobian=jacobian,
                 parameter_jacobian=parameter_jacobian,
             )
-        except core.CompileError as err:
+        except (core.CompileError, core.UnsupportedError) as err:
             raise UnsupportedModelError(
-                f"The engine 'core' cannot compile the model '{label}': {err}"
+                f"The engine 'core' cannot compile the model '{label}' natively: {err}"
             ) from err
         try:
-            loaded = runtime().load(compiled.wasm, compiled.description)
+            loaded = runtime(backend).load_compiled(compiled)
         except core.LoadError as err:
             raise load_error(label, err) from err
         COMPILED[key] = loaded

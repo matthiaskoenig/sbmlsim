@@ -11,18 +11,23 @@ compares its record with the committed one by meaning
 (`fit_fixtures.compare`, the rules of the README), so a change of the code
 which changes a number, a gap or a request shows here and is fixed in the
 code. The seeded fits and the analyses are `slow`.
+
+The stored native 0.70.0 references cover backend-sensitive numerical outputs.
+The original requests, discrete outcomes and comparison rules remain in force.
 """
 
 import hashlib
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
-from scripts import fit_fixtures
+from scripts import fit_fixtures, native_oracles
 from tests.native import GLIBC
 
 FIXTURES = fit_fixtures.FIXTURES
@@ -58,7 +63,58 @@ def _committed(name: str) -> dict[str, Any]:
 def _check(got: dict[str, Any], name: str) -> None:
     # the record of the current code is JSON as the committed one is
     got = json.loads(fit_fixtures.dumps(got))
-    found = fit_fixtures.compare(got, _committed(name))
+    expected = _committed(name)
+    if name in {"hctz_pk", "gap_parameter_versions"} and got.get("problem"):
+        for point, native in zip(
+            expected["problem"]["points"],
+            native_oracles.read(name),
+            strict=True,
+        ):
+            # Compare integrations across backends as an independent accuracy check,
+            # then apply the original fit fixture rules to the native replay.
+            for field in ("residuals", "cost"):
+                np.testing.assert_allclose(
+                    native[field], point[field], rtol=1e-10, atol=1e-11
+                )
+            np.testing.assert_allclose(
+                native["jacobian"], point["jacobian"], rtol=1e-7, atol=1e-10
+            )
+            assert native["cost"] == pytest.approx(
+                sum(r * r for r in native["residuals"]) / 2, rel=1e-14
+            )
+    if name == "hctz_pk" and got.get("analyses"):
+        fields = native_oracles.read("hctz_uncertainty")
+        fisher = fields["fisher"]
+        matrix, inverse = np.array(fisher["matrix"]), np.array(fisher["inverse"])
+        np.testing.assert_allclose(matrix @ inverse, np.eye(len(matrix)), atol=1e-12)
+        np.testing.assert_allclose(
+            np.linalg.eigvalsh(matrix)[::-1], fisher["spectrum"], rtol=1e-12
+        )
+        sigma2 = expected["analyses"]["posterior"]["sigma2"]
+        np.testing.assert_allclose(
+            inverse * sigma2, fields["posterior"]["covariance"], rtol=1e-7
+        )
+        for group, values in fields.items():
+            for field, numeric in values.items():
+                np.testing.assert_allclose(
+                    numeric, expected["analyses"][group][field], rtol=1e-7
+                )
+    if name == "own_linear_scale" and got.get("fits"):
+        reference_costs = native_oracles.read(name)["scipy_costs"]
+        # Keep the original spread of the frozen SciPy runs as a second,
+        # tighter gate. Volume is unidentifiable from concentration alone.
+        tolerance = fit_fixtures.ridge_tolerance(expected["fits"])
+        curve = expected["problem"]["request"]["curves"][0]
+        times, data = np.array(curve["times"]), np.array(curve["values"])
+        for run, scipy_cost in zip(
+            got["fits"][0]["runs"], reference_costs, strict=True
+        ):
+            assert run["cost"] == pytest.approx(scipy_cost, rel=tolerance, abs=0)
+            # d[A]/dt=-k[A], [A](0)=1, independently of Vc.
+            residuals = np.exp(-run["x"][0] * times) - data
+            exact = np.dot(residuals, residuals) / 2
+            assert abs(run["cost"] - exact) < 1e-9
+    found = fit_fixtures.compare(got, native_oracles.native_fit_reference(expected))
     assert not found, f"{name}: {STALE}:\n" + "\n".join(found[:20])
 
 
@@ -113,6 +169,21 @@ def test_the_fits_and_the_analyses_of_a_case_are_the_record(name: str) -> None:
     got = fit_fixtures.record(CASES[name], sections=("fits", "analyses"))
 
     _check(got, name)
+
+
+def test_explicit_relative_step_replays_the_original_decay_fit() -> None:
+    """The frozen SciPy record remains the control for an explicit relative step."""
+    case = CASES["own_linear_scale"]
+    historical = _committed(case.name)
+    [spec] = case.fits
+    step = historical["fits"][0]["runs"][0]["arguments"]["diff_step"]
+    explicit = replace(
+        case, fits=(replace(spec, arguments={**spec.arguments, "diff_step": step}),)
+    )
+    actual = fit_fixtures.record(explicit, sections=("fits",), recorded=historical)
+    assert fit_fixtures.compare(actual, historical) == []
+    for run in actual["fits"][0]["runs"]:
+        assert run["arguments"]["diff_step"] == step
 
 
 def test_a_difference_of_a_number_is_found(tmp_path: Path) -> None:

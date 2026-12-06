@@ -39,7 +39,9 @@ from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulation import Change, Scan, Simulation, SteadyState
 from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
 from sbmlsim.simulator.plans import simulation_plan
-from tests.native import GLIBC, native_close
+from scripts import native_oracles
+from tests.native import GLIBC, NATIVE_RTOL, native_close
+from tests.simulator import hctz_controls
 from tests.simulator.models import sbml
 
 DATA: Final[Path] = Path(__file__).parents[1] / "data"
@@ -322,6 +324,12 @@ def _recorded(name: str, columns: list[str], values: np.ndarray) -> dict[str, An
     }
 
 
+def record_case(name: str) -> dict[str, Any]:
+    """Record the independent integration from the start for one fold."""
+    result = simulate(name, "start")
+    return _recorded(name, list(result.columns), np.asarray(result.values))
+
+
 def record() -> dict[str, Any]:
     """Get the record of the cases from the start, see `_recorded`.
 
@@ -329,11 +337,7 @@ def record() -> dict[str, Any]:
     integrated from the start of the plan and none resumed, so it never holds
     what a chain or a resume gives (`simulate(name, "start")`).
     """
-    out: dict[str, Any] = {}
-    for name in CASES:
-        result = simulate(name, "start")
-        out[name] = _recorded(name, list(result.columns), np.asarray(result.values))
-    return out
+    return {name: record_case(name) for name in CASES}
 
 
 def _folded(name: str) -> Any:
@@ -399,10 +403,50 @@ def test_the_counterexample_of_the_review_is_the_simulation_from_the_start(
 def _check_record(name: str, columns: list[str], values: np.ndarray) -> None:
     """Check a result against the record of its case, see `tests/native.py`."""
     recorded = json.loads(RECORD.read_text(encoding="utf-8"))[name]
+    if name in {"hctz_doses", "mp_q3_mc1", "mp_q3_mc2"}:
+        native = native_oracles.read(f"fold_{name}")
+        assert native["shape"] == recorded["shape"]
+        assert native["columns"] == recorded["columns"]
+        historical = np.asarray(recorded["values"])
+        expected = np.asarray(native["values"])
+        assert np.array_equal(
+            expected[:, native["columns"].index("time")],
+            historical[:, recorded["columns"].index("time")],
+        )
+        # A depleted oral dose approaches zero. Compare the
+        # archives with one ULP of each column's scale at zero, while the
+        # native hash below still checks every bit of every integrated value.
+        floor = np.spacing(np.max(np.abs(historical), axis=0))
+        assert np.all(
+            np.abs(expected - historical) <= floor + NATIVE_RTOL * np.abs(historical)
+        )
+        recorded = native
     assert list(values.shape) == recorded["shape"]
     if GLIBC:
         assert _sha256(values) == recorded["sha256"]
     index = [columns.index(c) for c in recorded["columns"]]
+    if not GLIBC and name == "hctz_doses":
+        hctz = json.loads(
+            (DATA / "scan_fixtures/multiple_dosing.json").read_text(encoding="utf-8")
+        )
+        model = _simulator(name).load(AbstractModel(HCTZ_SBML))
+        assert isinstance(model, SBMLModel)
+        assert (
+            model._request_tolerance()
+            == hctz["request"]["settings"]["absolute_tolerance"]
+        )
+        expected = np.asarray(recorded["values"])
+        for j, column in enumerate(recorded["columns"]):
+            if column == "time":
+                np.testing.assert_array_equal(values[:, index[j]], expected[:, j])
+            else:
+                np.testing.assert_allclose(
+                    values[:, index[j]],
+                    expected[:, j],
+                    rtol=NATIVE_RTOL,
+                    atol=hctz_controls.state_atol(hctz, column),
+                )
+        return
     assert native_close(values[:, index], np.asarray(recorded["values"], dtype=float))
 
 

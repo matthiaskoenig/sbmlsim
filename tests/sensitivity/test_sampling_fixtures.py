@@ -33,6 +33,9 @@ draws of a covariance of log-normal marginals by 5 units in the last place on
 windows). A case whose numbers come from a simulation (`integrated`) has every
 number compared within the relative tolerance of `tests/native.py` and its
 messages by `native_text` there.
+
+The stored native 0.70.0 references cover backend-sensitive numerical outputs.
+The original requests, discrete outcomes and comparison rules remain in force.
 """
 
 import json
@@ -43,7 +46,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from scripts import sampling_fixtures
+from scripts import native_oracles, sampling_fixtures
 from tests.native import GLIBC, NATIVE_RTOL, native_text, ulps
 
 FIXTURES = Path(__file__).parents[1] / "data" / "sampling_fixtures"
@@ -265,6 +268,32 @@ def test_a_double_round_trips_through_its_bits() -> None:
     assert sampling_fixtures.bits(-0.0) != sampling_fixtures.bits(0.0)
 
 
+def _check_one_compartment(output: dict[str, Any]) -> None:
+    """Check c24 against first-order absorption and elimination for every draw."""
+    for block in output["blocks"]:
+        samples = output["outputs"][block["scenario"]].get("c24")
+        if samples is None:
+            continue
+        for offset in range(block["stop"] - block["start"]):
+            dose, ka, ke, volume, kb = (
+                sampling_fixtures.from_bits(block["draws"][key][offset])
+                for key in ("dose", "ka", "ke", "V", "kb")
+            )
+            observed = sampling_fixtures.from_bits(samples[block["start"] + offset])
+            # B'=kb*B² with B(0)=1 diverges before the end of the run.
+            if kb * 48 >= 1:
+                assert math.isnan(observed)
+                continue
+            exact = (
+                dose
+                / volume
+                * ka
+                / (ka - ke)
+                * (math.exp(-24 * ke) - math.exp(-24 * ka))
+            )
+            assert observed == pytest.approx(exact, rel=1e-8, abs=1e-8)
+
+
 @pytest.mark.parametrize("name", FILES)
 def test_a_fixture_file_is_the_one_of_the_record(regenerated: Path, name: str) -> None:
     committed = _load(FIXTURES / name)
@@ -274,7 +303,19 @@ def test_a_fixture_file_is_the_one_of_the_record(regenerated: Path, name: str) -
     assert [case["case"] for case in again["cases"]] == names, (
         f"the cases of {name}: {STALE}"
     )
+    native = native_oracles.read("propagation") if name == "propagation.json" else {}
     for ours, theirs in zip(again["cases"], committed["cases"], strict=True):
+        if native:
+            fields = native[theirs["case"]]
+            for key, value in fields.items():
+                # This second, cross-backend check keeps discrete decisions, failure
+                # masks and historical numerical scale. The native replay below
+                # still has to meet the original four-ULP or bitwise rule.
+                rule = {"rule": "rtol", "rtol": 1e-12, "relative_to": "field"}
+                old = theirs["output"][key]
+                assert not differences(value, old, rule, max(1.0, _scale(old)), key)
+            theirs["output"].update(fields)
+            _check_one_compartment(theirs["output"])
         found = case_differences(ours, theirs)
         assert not found, f"the case '{theirs['case']}' of {name}: {found[:5]}: {STALE}"
 

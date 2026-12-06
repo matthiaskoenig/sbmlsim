@@ -1244,6 +1244,8 @@ def test_a_model_of_the_unit_kind_celsius_simulates_with_its_temperatures(
     path.write_text(celsius_model(units), encoding="utf-8")
     simulator = Simulator(n_workers=1)
     model = simulator.load(path)
+    assert model.engine_sbml() == sbml_unit_kinds(model.sbml)
+    assert 'kind="Celsius"' not in model.engine_sbml()
 
     result = simulator.simulate(model, Simulation(end=1.0))
     assert result["T"][-1] == 37.0
