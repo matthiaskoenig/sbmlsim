@@ -400,6 +400,13 @@ def run_core(
                     threads=threads,
                     observe=observe,
                     on_batch=on_batch,
+                    # the executor of the model, kept per number of threads
+                    # (`SBMLModel.batch_executor`): its workers keep their
+                    # instances of the engine across the runs, which a run
+                    # that makes its own executor builds again, most of the
+                    # time of a short run; a scan of a dimension of models
+                    # runs on an executor of every one of its models
+                    executor=None if models else model.batch_executor(threads),
                 )
             except scan_planner.ScanError as err:
                 raise scan_error(err) from err
