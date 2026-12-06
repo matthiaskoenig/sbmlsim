@@ -158,6 +158,9 @@ def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> Non
     for key in committed:
         if key in UNRECORDED:
             continue
+        if not GLIBC and case == "time_unit_hr_quantities" and key == "result":
+            hctz_controls.prescribed(again[key], committed)
+            continue
         if not GLIBC and case in native_hctz_controls.CASES:
             if key == "result":
                 hctz_controls.adaptive(again[key], committed)
