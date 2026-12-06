@@ -242,6 +242,22 @@ class ScanResult:
             self._ds = source.dataset()
         return self._ds
 
+    @ds.setter
+    def ds(self, dataset: xr.Dataset) -> None:
+        """Set the dataset of the result, which every reader then reads.
+
+        The dataset was an attribute of the result until 0.71.0, where it
+        became the lazy property above, and a caller which replaces it, e.g.
+        with coordinates it assigned, writes it here; the arrays of the engine
+        are released with it, so the readers of the result read the dataset
+        from now on.
+
+        Args:
+            dataset: the dataset of the result.
+        """
+        self._ds = dataset
+        self._source = None
+
     @property
     def _attrs(self) -> Mapping[str, Any]:
         """Get the attributes of the result without building its dataset."""
