@@ -41,6 +41,7 @@ from sbmlsim.simulator import IntegratorSettings, Simulator, executor_core
 from sbmlsim.simulator.plans import simulation_plan
 from scripts import native_oracles
 from tests.native import GLIBC, NATIVE_RTOL, native_close
+from tests.simulator import hctz_controls
 from tests.simulator.models import sbml
 
 DATA: Final[Path] = Path(__file__).parents[1] / "data"
@@ -424,6 +425,26 @@ def _check_record(name: str, columns: list[str], values: np.ndarray) -> None:
     if GLIBC:
         assert _sha256(values) == recorded["sha256"]
     index = [columns.index(c) for c in recorded["columns"]]
+    if not GLIBC and name == "hctz_doses":
+        hctz = json.loads((DATA / "scan_fixtures/multiple_dosing.json").read_text())
+        model = _simulator(name).load(AbstractModel(HCTZ_SBML))
+        assert isinstance(model, SBMLModel)
+        assert (
+            model._request_tolerance()
+            == hctz["request"]["settings"]["absolute_tolerance"]
+        )
+        expected = np.asarray(recorded["values"])
+        for j, column in enumerate(recorded["columns"]):
+            if column == "time":
+                np.testing.assert_array_equal(values[:, index[j]], expected[:, j])
+            else:
+                np.testing.assert_allclose(
+                    values[:, index[j]],
+                    expected[:, j],
+                    rtol=NATIVE_RTOL,
+                    atol=hctz_controls.state_atol(hctz, column),
+                )
+        return
     assert native_close(values[:, index], np.asarray(recorded["values"], dtype=float))
 
 

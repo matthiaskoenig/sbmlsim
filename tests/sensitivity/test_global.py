@@ -81,9 +81,14 @@ def test_sobol_equals_salib_on_the_same_values() -> None:
 def test_fast_and_morris_rank_the_ishigami_parameters() -> None:
     f = sensitivity.fast(_run(sampling.fast(BOUNDS, 1025, seed=3)))
     np.testing.assert_allclose(f["y_max.S1"].values, [0.314, 0.442, 0.0], atol=0.06)
-    m = sensitivity.morris(_run(sampling.morris(BOUNDS, 100, seed=4)))
+    # The centred four-level grid on [-pi, pi] has sin(x2)**2 == 1/2
+    # at every level. Use a half-period domain to avoid that exact alias.
+    bounds = {**BOUNDS, "x2": Uniform(-PI / 2, PI / 2)}
+    m = sensitivity.morris(_run(sampling.morris(bounds, 100, seed=4)))
     mu_star = m["y_max.mu_star"].values
     assert mu_star[0] > mu_star[2] > 0.0 and mu_star[1] > 0.0
+    # Every x2 step changes sin(x2)**2 by sqrt(1/2); the unit step is 2/3.
+    assert mu_star[1] == pytest.approx(7 * np.sqrt(0.5) / (2 / 3), rel=1e-12)
     assert set(m.observables) == {"y_max"}
     assert {"y_max.mu", "y_max.sigma", "y_max.mu_star_conf"} <= set(m.ds.data_vars)
 

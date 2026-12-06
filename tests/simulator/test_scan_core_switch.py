@@ -26,8 +26,9 @@ from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Scan
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.simulator import ScanError
-from scripts import native_oracles, scan_fixtures
-from tests.native import native_close, native_text, ulps
+from scripts import native_hctz_controls, native_oracles, scan_fixtures
+from tests.native import GLIBC, native_close, native_text, ulps
+from tests.simulator import hctz_controls
 
 pytest.importorskip("sbmlsim_core")
 
@@ -99,6 +100,9 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
     model, _, observables, run = _run(name)
     result = run()
     ds = result.ds
+    if not GLIBC and name in native_hctz_controls.CASES:
+        hctz_controls.adaptive(scan_fixtures.result_dict(result), expected)
+        return
     assert [[str(d), int(n)] for d, n in ds.sizes.items()] == want["sizes"]
     assert list(result.dims) == want["dims"]
     assert [str(n) for n in ds.coords] == want["order"]["coords"]
@@ -196,6 +200,21 @@ def test_native_and_historical_trajectories_agree_at_shared_times(
         np.testing.assert_allclose(
             observed, reference, rtol=0, atol=1e-8 * np.max(np.abs(reference))
         )
+
+
+@pytest.mark.parametrize("name", native_hctz_controls.CASES)
+def test_hctz_scans_at_shared_physical_times(name: str) -> None:
+    expected = fixture(name)
+    fixed, _ = scan_fixtures.run_case(native_hctz_controls.fixed(CASES[name]))
+    simulation = fixed["request"]["scan"]["simulation"]
+    assert simulation["steps"] == 288
+    simulation["steps"] = None
+    assert fixed["request"] == expected["request"]
+    hctz_controls.fixed(fixed["result"], expected)
+    _, _, _, run = _run(name)
+    adaptive = scan_fixtures.result_dict(run())
+    hctz_controls.adaptive(adaptive, expected)
+    hctz_controls.interior(CASES[name], adaptive, expected)
 
 
 def test_a_failing_point_raises_the_error_of_the_fixture() -> None:
