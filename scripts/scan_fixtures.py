@@ -98,6 +98,7 @@ planner, which the fixtures of the python path it replaced pinned.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import math
@@ -568,16 +569,24 @@ def recording() -> Generator[list[list[Any]]]:
         threads: int | None = None,
         observe: Callable[[dict[str, Any]], Any] | None = None,
         on_batch: Callable[[int, int], None] | None = None,
+        executor: Any | None = None,
     ) -> Any:
         if models:
             raise ValueError("The fixtures record no dimension of models.")
         scan = planner.Scan(request, model)
-        with model.batch_executor(threads=threads) as executor:
+        # the executor of the caller, which it keeps, is used as it is and not
+        # closed, as the run of the planner does
+        with contextlib.ExitStack() as stack:
+            batches = (
+                stack.enter_context(model.batch_executor(threads=threads))
+                if executor is None
+                else executor
+            )
             while True:
                 kind, question = scan.ask()
                 if kind == "simulate":
                     rounds.append(jsonable(list(question)))
-                    scan.tell(executor.simulate_many(question))
+                    scan.tell(batches.simulate_many(question))
                     if on_batch is not None:
                         on_batch(*scan.progress)
                 elif kind == "observe":
