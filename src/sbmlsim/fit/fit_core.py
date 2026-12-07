@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from sbmlsim.engine import core_module
-from sbmlsim.fit.core_problem import core_call, model_sources
+from sbmlsim.fit.core_problem import core_call, model_runtime, model_sources
 from sbmlsim.fit.options import ObjectiveType
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -55,7 +55,9 @@ def _rows(problem: OptimizationProblem) -> list[int]:
     fitproblem = core_module("fitproblem")
     cost = core_call(
         problem.opid,
-        lambda: fitproblem.build(problem.document, model_sources(problem))["cost"],
+        lambda: fitproblem.build(
+            problem.document, model_sources(problem), runtime=model_runtime(problem)
+        )["cost"],
     )
     rows = [int(row) for row in cost["rows"]]
     _ROWS[problem] = (core, rows)

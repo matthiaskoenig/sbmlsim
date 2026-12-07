@@ -55,6 +55,7 @@ from sbmlsim.units import (
     Quantity,
     UnitRegistry,
     UnitsInformation,
+    sbml_unit_kinds,
     unit_definition_names,
 )
 from sbmlsim.units import ureg as package_ureg
@@ -142,6 +143,8 @@ class SBMLModel(AbstractModel):
         ureg: UnitRegistry | None = None,
         settings: dict | None = None,
         parameters: dict[str, float] | None = None,
+        backend: str = "native-c",
+        parameter_jacobian: bool = False,
     ):
         """Read the SBML of the model and compile it with the engine core.
 
@@ -151,6 +154,11 @@ class SBMLModel(AbstractModel):
         default. The changes are normalized to the units of the model. The
         compiled model is shared by every model of the same SBML, see
         `sbmlsim.model.model_core.compiled_model`.
+
+        Native Rust/PyO3 execution loads host-compiled C model callbacks.
+        `parameter_jacobian=True` generates parameter
+        derivatives at load time; otherwise they are loaded at the first
+        forward-sensitivity simulation.
 
         Raises:
             UnsupportedModelError: for a model the compiler of the engine
@@ -204,7 +212,14 @@ class SBMLModel(AbstractModel):
 
         # the model of the engine, compiled from the SBML with the added
         # parameters, against which the plans of the model are compiled too
-        self.loaded: Any = compiled_model(sbml, label=self.label)
+        self.backend = backend
+        self.parameter_jacobian = parameter_jacobian
+        self.loaded: Any = compiled_model(
+            sbml,
+            label=self.label,
+            backend=backend,
+            parameter_jacobian=parameter_jacobian,
+        )
         self.description: dict[str, Any] = self.loaded.description
         #: the states which the integrator integrates, in the order of the
         #: state vector of the engine, see `state_ids`
@@ -268,6 +283,8 @@ class SBMLModel(AbstractModel):
         selections: list[str] | None = None,
         ureg: UnitRegistry | None = None,
         settings: dict | None = None,
+        backend: str = "native-c",
+        parameter_jacobian: bool = False,
     ) -> SBMLModel:
         """Create from AbstractModel, see `SBMLModel`."""
         return SBMLModel(
@@ -280,6 +297,8 @@ class SBMLModel(AbstractModel):
             selections=abstract_model.selections if selections is None else selections,
             ureg=ureg,
             settings=settings,
+            backend=backend,
+            parameter_jacobian=parameter_jacobian,
         )
 
     def planning_model(self) -> Any:
@@ -294,12 +313,13 @@ class SBMLModel(AbstractModel):
         return self.loaded
 
     def engine_sbml(self) -> str:
-        """Get the SBML the engine compiles: `sbml` with the added parameters.
+        """Get the exact SBML the engine compiles, including added parameters.
 
         The model does not keep it, so it is built again from `sbml`; a model
-        without added parameters gives `sbml` itself.
+        without added parameters gives `sbml` itself, except for the standard
+        spelling of the Celsius unit kind emitted by libsbml.
         """
-        return _with_added_parameters(self.sbml, self.parameters)
+        return sbml_unit_kinds(_with_added_parameters(self.sbml, self.parameters))
 
     def sbml_ids(self) -> SBMLIds:
         """Get the constant parameters and the species of the SBML of the model.
@@ -838,7 +858,10 @@ class SBMLModel(AbstractModel):
         """
         if self._sensitivity_model is None:
             self._sensitivity_model = compiled_model(
-                self.engine_sbml(), parameter_jacobian=True, label=self.label
+                self.engine_sbml(),
+                parameter_jacobian=True,
+                label=self.label,
+                backend=self.backend,
             )
         return self._sensitivity_model
 
@@ -1020,6 +1043,8 @@ def load_model(
     *,
     ureg: UnitRegistry | None = None,
     reload: bool = False,
+    backend: str | None = None,
+    parameter_jacobian: bool | None = None,
 ) -> SBMLModel:
     """Load a model in the engine core.
 
@@ -1033,6 +1058,9 @@ def load_model(
             keeps its own without one.
         reload: load a loaded model again as well, e.g. with another unit
             registry.
+        backend: `native-c` for native compiled model callbacks.
+        parameter_jacobian: generate parameter derivatives at load time. A
+            loaded model keeps its choice when omitted.
 
     Returns:
         The model.
@@ -1041,14 +1069,41 @@ def load_model(
         ImportError: without the bindings of sbmlsim-core.
     """
     if isinstance(model, SBMLModel):
-        if not reload:
+        if model.loaded.backend != "native-c":
+            raise ValueError(
+                "sbmlsim requires a native model; reload its SBML natively"
+            )
+        if (
+            not reload
+            and (backend is None or backend == model.backend)
+            and (
+                parameter_jacobian is None
+                or parameter_jacobian == model.parameter_jacobian
+            )
+        ):
             return model
+        if backend is None:
+            backend = model.backend
+        if parameter_jacobian is None:
+            parameter_jacobian = model.parameter_jacobian
         if ureg is None:
             ureg = model.uinfo.ureg
         model = description(model)
+    chosen_backend = "native-c" if backend is None else backend
+    chosen_jacobian = False if parameter_jacobian is None else parameter_jacobian
     if isinstance(model, AbstractModel):
-        return SBMLModel.from_abstract_model(abstract_model=model, ureg=ureg)
-    return SBMLModel(source=model, ureg=ureg)
+        return SBMLModel.from_abstract_model(
+            abstract_model=model,
+            ureg=ureg,
+            backend=chosen_backend,
+            parameter_jacobian=chosen_jacobian,
+        )
+    return SBMLModel(
+        source=model,
+        ureg=ureg,
+        backend=chosen_backend,
+        parameter_jacobian=chosen_jacobian,
+    )
 
 
 def engine_sbml(

@@ -1,6 +1,18 @@
 """The result of a scan, see `sbmlsim.simulator.Simulator.run`.
 
-A `ScanResult` wraps one `xarray.Dataset`:
+A `ScanResult` holds one `xarray.Dataset` (`ScanResult.ds`). The result of a
+run holds the arrays of the engine and builds that dataset when one is asked
+for (`ScanResult.of_parts`, `ScanResult.materialized`): a dataset of a model
+of hundreds of selections is one `xarray.Variable` per selection, two thirds
+of the time of a short result, which a reader that wants the numbers of a few
+variables does not need. `ScanResult.array` is those numbers, the array of the
+engine without a copy and without a labelled array around it, and `q`,
+`quantity`, `units`, `dims`, `variables`, `ragged`, `is_block`, `in` and the
+representation read the arrays directly as well; every other method builds the
+dataset, once and kept. The dataset is the one sbmlsim 0.70 built at
+construction, variable for variable and bit for bit.
+
+The dataset:
 
 - dimensions: the dimensions of the scan in their order, then `time` when
   every simulation has the same output times and `_point` otherwise, i.e.
@@ -130,20 +142,135 @@ class LostErrors(ValueError):
     """
 
 
+#: the arrays of a variable or coordinate of the parts of a result: its
+#: dimensions and its values, as `xarray.Dataset` takes them
+Parts = Mapping[str, tuple[tuple[str, ...], Any]]
+
+
+class _Source:
+    """The parts of a result whose dataset was not built yet, see `ScanResult.of_parts`."""
+
+    __slots__ = ("_sizes", "attrs", "coords", "data_vars")
+
+    def __init__(self, data_vars: Parts, coords: Parts, attrs: Mapping[str, Any]):
+        """Keep the parts of the result."""
+        self.data_vars = dict(data_vars)
+        self.coords = dict(coords)
+        self.attrs = dict(attrs)
+        self._sizes: dict[str, int] | None = None
+
+    @property
+    def sizes(self) -> dict[str, int]:
+        """Get the size of every dimension the parts span, read once.
+
+        Walking every variable is most of the cost of keeping the parts of a
+        model of hundreds of selections, and only the readers of the dimensions
+        need it (`dims`, `ragged`, the representation).
+        """
+        if self._sizes is None:
+            sizes: dict[str, int] = {}
+            for dims, values in (*self.data_vars.values(), *self.coords.values()):
+                for axis, dim in enumerate(dims):
+                    if dim not in sizes:
+                        sizes[dim] = np.shape(values)[axis]
+            self._sizes = sizes
+        return self._sizes
+
+    def get(self, key: str) -> tuple[tuple[str, ...], Any] | None:
+        """Get the dimensions and values of a variable or coordinate, `None` without."""
+        found = self.data_vars.get(key)
+        return self.coords.get(key) if found is None else found
+
+    def dataset(self) -> xr.Dataset:
+        """Build the dataset of the parts."""
+        return xr.Dataset(self.data_vars, coords=self.coords, attrs=self.attrs)
+
+
 class ScanResult:
     """The result of a scan, see the module.
 
+    The result of a run holds the arrays of the engine and builds its
+    `xarray.Dataset` when one is asked for (`of_parts`, `materialized`):
+    building a dataset is one `xarray.Variable` per selection and two thirds
+    of the time of a short result, while the readers of the fast path
+    (`array`, `q`, `quantity`, `units`, `dims`, `variables`, `in`) read the
+    arrays of the engine as they are. The dataset is built once and kept, and
+    it is the dataset the result of sbmlsim 0.70 was built with, variable for
+    variable and bit for bit.
+
     Attributes:
-        ds: the dataset.
+        ds: the dataset, built on the first access for a result of parts.
     """
 
     def __init__(self, ds: xr.Dataset) -> None:
         """Wrap a dataset which follows the layout of the module."""
-        self.ds = ds
+        self._ds: xr.Dataset | None = ds
+        self._source: _Source | None = None
+
+    @classmethod
+    def of_parts(
+        cls, data_vars: Parts, coords: Parts, attrs: Mapping[str, Any]
+    ) -> ScanResult:
+        """Get a result of the arrays of a run, without building its dataset.
+
+        Args:
+            data_vars: the variables, their dimensions and values, as
+                `xarray.Dataset` takes them.
+            coords: the coordinates in the same form.
+            attrs: the attributes of the result.
+
+        Returns:
+            The result; its dataset is built when one is asked for.
+        """
+        result = cls.__new__(cls)
+        result._ds = None
+        result._source = _Source(data_vars, coords, attrs)
+        return result
+
+    @property
+    def materialized(self) -> bool:
+        """Check whether the dataset of the result was built, see the class."""
+        return self._ds is not None
+
+    @property
+    def ds(self) -> xr.Dataset:
+        """Get the dataset of the result, built on the first access."""
+        if self._ds is None:
+            # the source is there whenever the dataset is not
+            source = self._source
+            assert source is not None
+            self._ds = source.dataset()
+        return self._ds
+
+    @ds.setter
+    def ds(self, dataset: xr.Dataset) -> None:
+        """Set the dataset of the result, which every reader then reads.
+
+        The dataset was an attribute of the result until 0.71.0, where it
+        became the lazy property above, and a caller which replaces it, e.g.
+        with coordinates it assigned, writes it here; the arrays of the engine
+        are released with it, so the readers of the result read the dataset
+        from now on.
+
+        Args:
+            dataset: the dataset of the result.
+        """
+        self._ds = dataset
+        self._source = None
+
+    @property
+    def _attrs(self) -> Mapping[str, Any]:
+        """Get the attributes of the result without building its dataset."""
+        return self.ds.attrs if self._source is None else self._source.attrs
+
+    @property
+    def _sizes(self) -> Mapping[Any, int]:
+        """Get the size of every dimension without building the dataset."""
+        return self.ds.sizes if self._source is None else self._source.sizes
 
     def __repr__(self) -> str:
         """Get the representation."""
-        sizes = ", ".join(f"{dim}: {size}" for dim, size in self.ds.sizes.items())
+        sizes = ", ".join(f"{dim}: {size}" for dim, size in self._sizes.items())
         names = self.variables
         shown = ", ".join(names[:REPR_VARIABLES])
         if len(names) > REPR_VARIABLES:
@@ -153,17 +280,47 @@ class ScanResult:
     @property
     def units(self) -> dict[str, str]:
         """Get the unit of every variable and coordinate."""
-        return self.ds.attrs.get("units", {})
+        return self._attrs.get("units", {})
 
     @property
     def dims(self) -> tuple[str, ...]:
         """Get the dimensions of the scan which the result has, in their order."""
-        return tuple(d for d in self.ds.attrs.get("dims", []) if d in self.ds.dims)
+        sizes = self._sizes
+        return tuple(d for d in self._attrs.get("dims", []) if d in sizes)
 
     @property
     def is_block(self) -> bool:
         """Check whether the result is a block of a scan, see `combine`."""
-        return BLOCK in self.ds.attrs
+        return BLOCK in self._attrs
+
+    def array(self, key: str) -> Any:
+        """Get the values of a variable or coordinate as the engine gave them.
+
+        The fast path of a reader which wants numbers and no labelled array:
+        the numpy array of the result, which is a view of the memory of the
+        engine and is never copied, without the `xarray.DataArray` of
+        `result[key]`. The array is read-only in the sense that a caller must
+        not write to it: it is the array of the result and of its dataset.
+
+        Args:
+            key: the variable or coordinate.
+
+        Returns:
+            The values.
+
+        Raises:
+            KeyError: if the result has no variable or coordinate of the name.
+        """
+        source = self._source
+        if source is not None:
+            found = source.get(key)
+            if found is not None:
+                return found[1]
+            raise KeyError(
+                f"'{key}' is no variable or coordinate of the result, its "
+                f"variables are {self.variables}."
+            )
+        return self[key].values
 
     def _check_whole(self, method: str) -> None:
         """Check that the result is no block of a scan, for a method.
@@ -181,12 +338,13 @@ class ScanResult:
     @property
     def ragged(self) -> bool:
         """Check whether every simulation keeps its own time points."""
-        return POINT in self.ds.dims
+        return POINT in self._sizes
 
     @property
     def variables(self) -> list[str]:
         """Get the variables of the selections, without `time` and `status`."""
-        return [str(name) for name in self.ds.data_vars if name not in (TIME, STATUS)]
+        names = self.ds.data_vars if self._source is None else self._source.data_vars
+        return [str(name) for name in names if name not in (TIME, STATUS)]
 
     def __getitem__(self, key: str) -> xr.DataArray:
         """Get a variable or a coordinate.
@@ -204,6 +362,9 @@ class ScanResult:
 
     def __contains__(self, key: object) -> bool:
         """Check whether the result has a variable or coordinate."""
+        source = self._source
+        if source is not None:
+            return key in source.data_vars or key in source.coords
         return key in self.ds.variables
 
     @property
@@ -233,6 +394,33 @@ class ScanResult:
         Raises:
             ValueError: if the key holds labels, has no unit, or mixes units.
         """
+        source = self._source
+        if source is not None and not self._attrs.get("statistic_units"):
+            # the fast path: the arrays of the engine, no labelled array. A
+            # result with statistics of their own units needs its coordinates
+            # and takes the path below
+            found = source.get(key)
+            if found is None:
+                raise KeyError(
+                    f"'{key}' is no variable or coordinate of the result, its "
+                    f"variables are {self.variables}."
+                )
+            dims, values = found
+            values = np.asarray(values)
+            if values.dtype.kind not in "fiub":
+                raise ValueError(
+                    f"'{key}' holds labels, not values, so it is no quantity."
+                )
+            if key not in self.units:
+                raise ValueError(f"'{key}' has no unit in the units of the result.")
+            numbers = np.asarray(values, dtype=float)
+            if dims == (POINT,):
+                times = source.get(TIME)
+                if times is not None and times[0] == (POINT,):
+                    # one point of a ragged result: its time points, not the padding
+                    numbers = numbers[~np.isnan(np.asarray(times[1], dtype=float))]
+            registry = ureg if ureg is not None else package_ureg
+            return registry.Quantity(numbers, self.units[key])
         array = self[key]
         if array.dtype.kind not in "fiub":
             raise ValueError(f"'{key}' holds labels, not values, so it is no quantity.")

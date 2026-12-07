@@ -70,10 +70,10 @@ workers             1 (threads of sbmlsim-core)
 converged           4/4 runs
 best cost           0.0496035
    run      cost  Ka_dis_hctz  KI__HCTZEX_k
-0    1  0.049603     0.304806      0.005028
-1    3  0.049603     0.304811      0.005028
-2    2  0.049603     0.304793      0.005028
-3    0  0.049603     0.304832      0.005028
+0    3  0.049603     0.304811      0.005028
+1    2  0.049603     0.304811      0.005028
+2    1  0.049603     0.304811      0.005028
+3    0  0.049603     0.304785      0.005028
 ```
 
 `show_progress` says whether the fit reports what it does: on a terminal a bar per activity (the runs of the fit and the points of their jacobians), without one a line every 30 seconds, each with the count, the elapsed time, the estimate of the time which is left and the cores, the CPU and the memory of the run, see [Progress](run.md#progress-and-provenance). The setting is the same everywhere, `--progress` of `python -m sbmlsim.run` or `SBMLSIM_PROGRESS`.
@@ -437,7 +437,7 @@ print(ParameterSets.from_json(Path("parameters.json")).to_df())
 
 ```text title="Output"
       parameter  unit  hctz_patel_0  hctz_patel_1
-0   Ka_dis_hctz  1/hr      0.304806      0.304811
+0   Ka_dis_hctz  1/hr      0.304811      0.304811
 1  KI__HCTZEX_k  1/ml      0.005028      0.005028
 ```
 
@@ -453,9 +453,9 @@ report = FitReport(problem, settings, ParameterSets.from_json(Path("parameters.j
 
 `FitReport.from_optimization_result(problem, fit)` is the shortcut for a finished fit: it takes the settings from the result and adds the figures of the runs. `with_model=True` adds the values of the model as a reference set, so the report shows what the fit changed. `report.create(output_dir, name)` writes a folder with:
 
-- `index.html`, an interactive page with the methods, the results and the figures of the fit, with search, filters by kind of data, sortable tables and figures whose legend entries toggle their curves and whose points are read out under the pointer (the script `figures.js` beside it). It works offline and can be archived or sent with `figures.js`; without it the figures are static.
+- `index.html`, an interactive page with the methods, the results and the figures of the fit, with search, filters by kind of data, sortable tables and figures whose legend entries toggle their curves and whose points are read out under the pointer (the script `figures.js` beside it). It works offline and can be archived or sent with `figures.js` and the specs in `plots/`; without them the figures are static.
 - `report.pdf` with its sources `report.typ` and LaTeX (`report.tex` for `\input` in a manuscript, `report_standalone.tex`), and `references.bib`. Typst compiles the PDF, no LaTeX installation is needed; if it fails, the page says why and everything else is written.
-- the figures in `plots/`: the optimization runs (the waterfall of their costs, and the traces of the cost of their steps for a record whose optimizer ran in python), goodness of fit, Bland-Altman plot, and a figure per fit mapping with the data and the simulation, linear and logarithmic. Every figure is a chart of the renderer of sbmlsim-core, saved as `svg` (or `png` with `image_format="png"`) with its spec as `json` beside it, and `index.html` shows the SVG with its spec inline, which `figures.js` draws as an interactive figure; the figures of the report document are written as `png` as well, which LaTeX includes, at `create(png_dpi=300)`.
+- the figures in `plots/`: the optimization runs (the waterfall of their costs, and the traces of the cost of their steps for a record whose optimizer ran in python), goodness of fit, Bland-Altman plot, and a figure per fit mapping with the data and the simulation, linear and logarithmic. Every figure is a chart of the renderer of sbmlsim-core, saved as `svg` (or `png` with `image_format="png"`) with its spec as `json` and the script of its spec as `<name>.spec.js` beside it, and `index.html` shows the SVG, whose spec `figures.js` loads when the figure comes near the viewport and draws as an interactive figure; the figures of the report document are written as `png` as well, which LaTeX includes, at `create(png_dpi=300)`.
 - `report.txt`, `parameters.json`, the metrics as TSV (`metrics.tsv`, `metrics_mappings.tsv`, `metrics_observables.tsv`, `datapoints.tsv`), and the records of the fit (`optimization_result.json`, `fisher.json`, `fisher.tsv`, `identifiability.json`, `posterior.json`, `posterior.tsv`) where the report has them.
 
 The methods describe only what the fit used: the parameters, the data per kind, the objective (the weighted least squares, or the negative log-likelihood with the noise models of the data and, for the posterior, the priors and their correlation), the optimizer and its options, the identifiability analysis, the posterior and the provenance. The references are those it cites, see [References](references.md).
@@ -524,7 +524,7 @@ print(check.coverage_by_mapping().round(2))
      mapping      x   N        DV        q5       q50       q95  inside
 0  fm_25_tab   30.0  12  0.000077  0.000118  0.000150  0.000193   False
 1  fm_25_tab   60.0  12  0.000241  0.000223  0.000288  0.000368    True
-2  fm_25_tab   90.0  12  0.000329  0.000268  0.000351  0.000441    True
+2  fm_25_tab   90.0  12  0.000329  0.000268  0.000351  0.000442    True
 3  fm_25_tab  120.0  12  0.000359  0.000277  0.000366  0.000453    True
   experiment          mapping   n  coverage
 0  Patel1984        fm_25_tab  11      0.91

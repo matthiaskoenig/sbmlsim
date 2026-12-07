@@ -3022,8 +3022,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         """Get the arguments of the optimizer with the defaults of the problem.
 
         The defaults which follow the relative tolerance of the integrator of
-        the settings, as sbmlsim-core applies them: a least squares
-        optimization gets the step `default_diff_step` and the tolerances
+        the settings, as sbmlsim-core applies them: an omitted derivative step
+        retains the automatic integration-noise rule, and the tolerances
         `ftol`, `xtol` and `gtol` of `default_tolerance`, unless given, and
         differential evolution its population of `DE_POPSIZE` members per
         parameter, updated once per generation (`updating="deferred"`), and
@@ -3042,7 +3042,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         arguments = dict(kwargs)
         relative_tolerance = self.settings_initialized.relative_tolerance
         if algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
-            arguments.setdefault("diff_step", default_diff_step(relative_tolerance))
             for name in ("ftol", "xtol", "gtol"):
                 arguments.setdefault(name, default_tolerance(relative_tolerance))
         if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
@@ -3054,16 +3053,21 @@ class OptimizationProblem(ObjectJSONEncoder):
     def optimizer_metadata(
         self, algorithm: OptimizationAlgorithmType, kwargs: Mapping[str, Any]
     ) -> dict[str, Any]:
-        """Get the arguments of the optimizer a run records, every default included.
+        """Get the arguments of the optimizer a run records, preserving step omission.
 
         `optimizer_arguments` with the defaults of the optimizers of
         sbmlsim-core for the arguments it does not set (`OPTIMIZER_DEFAULTS`,
         of least squares `max_nfev` 100 per parameter), which the methods of a
-        report describe the optimizer by.
+        report describe the optimizer by. An automatic `diff_step` stays
+        omitted so replay cannot turn it into an explicit relative step.
         """
         defaults = dict(OPTIMIZER_DEFAULTS[algorithm])
         if algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
             defaults["max_nfev"] = 100 * len(self.parameters)
+            if "diff_step" not in kwargs:
+                # Omission selects the ODE-noise-aware automatic step. Explicit
+                # None is SciPy's machine-precision rule and must stay distinct.
+                defaults.pop("diff_step", None)
         return {**defaults, **self.optimizer_arguments(algorithm, kwargs)}
 
     def predictions(

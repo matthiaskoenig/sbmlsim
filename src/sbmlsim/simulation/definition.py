@@ -134,7 +134,14 @@ def _times(times: Times) -> tuple[Time, ...]:
     if isinstance(times, int | float | np.integer | np.floating):
         return (float(times) if isinstance(times, np.generic) else times,)
     sequence: Sequence[Time] = times
-    return tuple(sequence)
+    if isinstance(sequence, np.ndarray) and sequence.dtype.kind == "f":
+        # the floats of python of the doubles of the array, which are the same
+        # numbers; `to_dict` and the key of a plan then need no conversion per
+        # time, which is most of the record of a simulation of many times
+        return tuple(sequence.tolist())
+    return tuple(
+        float(time) if isinstance(time, np.generic) else time for time in sequence
+    )
 
 
 @dataclass(frozen=True, init=False)

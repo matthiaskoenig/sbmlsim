@@ -17,7 +17,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
-import xarray as xr
 
 from sbmlsim.result.scan import BLOCK, CHANGES, STATUS, ScanResult, warn_failed
 from sbmlsim.simulation.observables import Observable
@@ -87,10 +86,14 @@ def scan_result(
             "dims": list(block["dims"]),
             "coords": dict(block["coords"]),
         }
-    result = ScanResult(xr.Dataset(data_vars, coords=coords, attrs=attrs))
+    # the dataset is built when one is asked for, see `ScanResult.of_parts`:
+    # a reader which wants the numbers of a few variables, e.g. a panel, a
+    # curve of a fit or a point of a scan, needs no `xarray.Variable` per
+    # selection
+    result = ScanResult.of_parts(data_vars, coords, attrs)
     if errors:
         warn_failed(
-            result.ds[STATUS].values,
+            result.array(STATUS),
             result.ds.attrs["errors"][0],
             None if block is None else (int(block["start"]), int(block["stop"])),
             scan.size,

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import html
 import unicodedata
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import override
 
 import latex2mathml.converter
@@ -34,6 +34,7 @@ from sbmlsim.report.document import (
     Table,
     Text,
 )
+from sbmlsim.report.figures import page_figure
 from sbmlsim.report.references import BIBLIOGRAPHY_FILE, STYLE_FILE
 
 __all__ = [
@@ -335,12 +336,24 @@ class HTMLRenderer(_Renderer):
 
     `render` writes a page of its own, `fragment` the content of a document to
     embed into another page, e.g. the report of a fit.
+
+    A renderer of a page in a folder makes the figures of the document
+    interactive: a figure whose image is an SVG of the renderer of
+    sbmlsim-core, saved with its spec, gets the markup which the script of
+    the figures of a report reads (`sbmlsim.report.figures`, `figures.js`).
     """
 
-    def __init__(self) -> None:
-        """Create a renderer."""
+    def __init__(self, folder: Path | None = None) -> None:
+        """Create a renderer.
+
+        Args:
+            folder: the directory of the page, which the paths of the figures
+                of the document are relative to; without it a figure of the
+                document is an image and nothing more.
+        """
         super().__init__()
         self._cites: dict[str, int] = {}
+        self._folder = folder
 
     @override
     def render(self, document: Document) -> str:
@@ -404,8 +417,9 @@ class HTMLRenderer(_Renderer):
             case Table():
                 return self._table(block, number)
             case Figure():
+                spec = self._figure_spec(block)
                 return (
-                    f'<figure id="{escape_html(block.label)}">'
+                    f'<figure id="{escape_html(block.label)}"{spec}>'
                     f'<img src="{escape_html(block.path)}" alt="Figure {number}">'
                     f"<figcaption>Figure {number}. "
                     f"{self._inlines(block.caption)}</figcaption></figure>"
@@ -419,6 +433,30 @@ class HTMLRenderer(_Renderer):
                     f"</h{level}>\n{inner}\n</section>"
                 )
         raise TypeError(f"unknown block {block!r}")
+
+    def _figure_spec(self, block: Figure) -> str:
+        """Get the attributes which make a figure of the document interactive.
+
+        Args:
+            block: the figure, whose path is relative to the folder of the
+                page.
+
+        Returns:
+            `data-figure` and `data-figure-spec-src` of an SVG of the
+            renderer of sbmlsim-core which was saved with its spec, whose
+            script this writes beside it (`page_figure`); the empty text for
+            every other figure and for a renderer of no folder.
+        """
+        if self._folder is None:
+            return ""
+        path = PurePosixPath(block.path)
+        folder = "" if str(path.parent) == "." else f"{path.parent}/"
+        fields = page_figure(self._folder / path, prefix=folder)
+        if "spec_src" not in fields:
+            return ""
+        key = escape_html(path.stem)
+        src = escape_html(str(fields["spec_src"]))
+        return f' data-figure="{key}" data-figure-spec-src="{src}"'
 
     def _table(self, table: Table, number: int) -> str:
         styles = {"l": "left", "r": "right", "c": "center"}

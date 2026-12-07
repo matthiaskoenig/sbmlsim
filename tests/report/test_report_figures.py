@@ -1,4 +1,4 @@
-"""Test the figures of the reports: saved with their spec and inlined."""
+"""Test the figures of the reports: saved with their spec, shown with it."""
 
 import json
 import math
@@ -13,11 +13,26 @@ import pytest
 from sbmlsim.plot import Chart, ChartAxis
 from sbmlsim.report.figures import (
     FIGURE_SCRIPT,
-    inline_figure,
+    SPEC_SCRIPT_SUFFIX,
+    page_figure,
     page_spec,
     save_figure,
+    spec_script_path,
     write_figure_script,
 )
+
+
+def _spec_text(path: Path) -> str:
+    """Get the JSON of the spec in the script of a figure beside it."""
+    text = spec_script_path(path).read_text(encoding="utf-8")
+    assert text.startswith("sbmlsimCore.figureSpec(document.currentScript,")
+    inner = text.removeprefix("sbmlsimCore.figureSpec(document.currentScript,")
+    return inner.rstrip("\n").removesuffix(");")
+
+
+def _spec_of(path: Path) -> dict[str, Any]:
+    """Get the spec of the script of a figure beside it."""
+    return json.loads(_spec_text(path))
 
 
 def _chart() -> Chart:
@@ -48,19 +63,34 @@ def test_another_format_is_refused(tmp_path: Path) -> None:
         save_figure(_chart(), tmp_path / "f.pdf")
 
 
-def test_an_inline_figure_is_its_spec(tmp_path: Path) -> None:
-    """A page carries the spec of an SVG, the SVG is the file beside it."""
+def test_a_figure_of_a_page_is_its_spec_beside_it(tmp_path: Path) -> None:
+    """A page loads the spec of an SVG, both are files beside it."""
     pytest.importorskip("sbmlsim_core")
     save_figure(_chart(), tmp_path / "f.svg", png_dpi=72.0)
-    inline = inline_figure(tmp_path / "f.svg")
-    assert sorted(inline) == ["height", "spec_text", "width"]
-    assert (inline["width"], inline["height"]) == (504, 360)
-    assert "</script>" not in inline["spec_text"]
-    assert json.loads(inline["spec_text"].replace("<\\/", "</"))["title"]
+    fields = page_figure(tmp_path / "f.svg")
+    assert sorted(fields) == ["height", "spec_src", "width"]
+    assert (fields["width"], fields["height"]) == (504, 360)
+    assert fields["spec_src"] == f"f{SPEC_SCRIPT_SUFFIX}"
+    assert _spec_of(tmp_path / "f.svg")["title"] == "a </script> title"
+    # the figure of a page in another directory names the one of the figure
+    assert page_figure(tmp_path / "f.svg", "exp/")["spec_src"] == (
+        f"exp/f{SPEC_SCRIPT_SUFFIX}"
+    )
     # a PNG and a figure without its spec are shown as images
-    assert inline_figure(tmp_path / "f.png") == {}
+    assert page_figure(tmp_path / "f.png") == {}
     (tmp_path / "f.json").unlink()
-    assert inline_figure(tmp_path / "f.svg") == {}
+    assert page_figure(tmp_path / "f.svg") == {}
+
+
+def test_the_script_of_a_spec_is_written_once(tmp_path: Path) -> None:
+    """The script of a figure which is there with the same text is kept."""
+    pytest.importorskip("sbmlsim_core")
+    save_figure(_chart(), tmp_path / "f.svg")
+    page_figure(tmp_path / "f.svg")
+    path = spec_script_path(tmp_path / "f.svg")
+    before = path.stat().st_mtime_ns
+    page_figure(tmp_path / "f.svg", "exp/")
+    assert path.stat().st_mtime_ns == before
 
 
 def test_the_figure_script_is_written_once(tmp_path: Path) -> None:
@@ -153,7 +183,8 @@ def test_the_spec_of_a_page_is_compact(tmp_path: Path) -> None:
     pytest.importorskip("sbmlsim_core")
     save_figure(_lines_chart(), tmp_path / "f.svg")
     on_disk = (tmp_path / "f.json").read_text(encoding="utf-8")
-    text = inline_figure(tmp_path / "f.svg")["spec_text"]
+    page_figure(tmp_path / "f.svg")
+    text = _spec_text(tmp_path / "f.svg")
     assert "\n" not in text and ": " not in text and ", " not in text
     assert len(text) < 0.45 * len(on_disk)
     # a number of a line has at most the digits of the page and of its axis
@@ -173,7 +204,8 @@ def test_the_spec_of_a_page_draws_the_figure(tmp_path: Path) -> None:
     core = pytest.importorskip("sbmlsim_core")
     save_figure(_lines_chart(), tmp_path / "f.svg")
     full = json.loads((tmp_path / "f.json").read_text(encoding="utf-8"))
-    page = json.loads(inline_figure(tmp_path / "f.svg")["spec_text"])
+    page_figure(tmp_path / "f.svg")
+    page = _spec_of(tmp_path / "f.svg")
     static = _without_ids((tmp_path / "f.svg").read_text(encoding="utf-8"))
     assert _without_ids(core.render_svg(json.dumps(full))) == static
     drawn = _without_ids(core.render_svg(json.dumps(page)))

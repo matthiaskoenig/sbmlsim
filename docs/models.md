@@ -1,6 +1,6 @@
 # Models
 
-`sbmlsim` simulates models written in the [Systems Biology Markup Language](https://sbml.org) (SBML). It compiles a model with its engine, [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core), the Rust SBML engine compiled to WebAssembly which every install brings, reads the units of the model and keeps a few settings with it: values to change before every simulation, the variables to record and the settings of the integrator. This page uses the HCTZ model of the [Tutorial](tutorial.md), a whole body model of the diuretic hydrochlorothiazide.
+`sbmlsim` simulates models written in the [Systems Biology Markup Language](https://sbml.org) (SBML). Its [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core) engine uses native Rust/PyO3 integration with SUNDIALS and native compiled model callbacks. It reads the units of the model and keeps values to change before every simulation, variables to record and integrator settings. This page uses the HCTZ model of the [Tutorial](tutorial.md), a whole body model of the diuretic hydrochlorothiazide.
 
 ## Loading a model
 
@@ -22,6 +22,18 @@ hctz_body
 ```
 
 The model is an `SBMLModel`, compiled by the engine core. `load_model(source)` of `sbmlsim.model` loads a model without a simulator, and `Project.load_model(variant)` loads a variant of a [project](project.md) with the integrator settings of the project. A hierarchical model (SBML `comp`) is flattened when it is loaded.
+
+Python simulations use native model evaluation:
+
+```python
+native_simulator = Simulator(backend="native-c")
+native_model = native_simulator.load(HCTZ_SBML)
+assert native_model.loaded.backend == "native-c"
+```
+
+The model is compiled with the host C compiler and evaluated directly by the Rust/PyO3 engine. The compiler must be available on the host. A model the compiler cannot support raises `UnsupportedModelError`; there is no automatic backend fallback. `SBMLModel(source)` and `load_model(source)` use the same native path. WebAssembly execution is confined to the JavaScript/browser part.
+
+Loaded models keep their backend when passed to a simulator without an explicit backend. A simulator with an explicit backend rejects a loaded model of another backend. Parameter derivatives are loaded lazily for forward sensitivities; `parameter_jacobian=True` on the simulator or model loads them eagerly.
 
 `sbmlsim.resources` ships four models, which the documentation, the examples and the tests use:
 
@@ -166,7 +178,7 @@ for m, label in [(model, "75 kg"), (heavy, "100 kg")]:
     plot.curve(res.q["time"], res.q["[Cve_hctz]"], label=f"body weight {label}")
 ```
 
-![Output figure](images/outputs/models-06.svg)
+![Output figure](images/outputs/models-07.svg)
 
 The heavier patient has a larger body, so the same dose gives a lower concentration in the plasma.
 

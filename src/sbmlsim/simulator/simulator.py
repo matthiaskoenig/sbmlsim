@@ -32,6 +32,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, Unpack
+from weakref import WeakKeyDictionary
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -39,6 +40,7 @@ from numpy.typing import ArrayLike
 from sbmlsim import parallel
 from sbmlsim.engine import CORE, import_core
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
+from sbmlsim.model.model_core import BACKENDS
 from sbmlsim.model.model_sbml import (
     IntegratorSetting,
     IntegratorSettings,
@@ -47,7 +49,7 @@ from sbmlsim.model.model_sbml import (
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.result.scan import TIME, ScanResult
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
-from sbmlsim.simulation.definition import Simulation
+from sbmlsim.simulation.definition import Change, Simulation, SteadyState
 from sbmlsim.simulation.observables import Observable
 from sbmlsim.simulation.scan import DimensionKind, Scan
 from sbmlsim.simulator.observables import compile_observables
@@ -61,9 +63,78 @@ OnError = Literal["raise", "flag"]
 #: a model the simulator runs: a loaded model, its description or its path
 ModelLike = SBMLModel | AbstractModel | str | Path
 
+#: the compiled plans a simulator keeps per model, see `Simulator._plan_of`
+PLAN_CACHE = 32
+
 
 class ScanError(RuntimeError):
     """A point of a scan failed; the message names its labels and values."""
+
+
+def _hashable(value: Any) -> Any:
+    """Get a hashable form of a value of a simulation, by its content.
+
+    A mapping becomes the tuple of its items in the order of its keys, a
+    sequence the tuple of its items, a `Change` and a `SteadyState` the tuple
+    of their fields; every other value stands for itself, so a number, a text
+    and a quantity of a number are themselves and an object without a value
+    hashes by its identity.
+
+    Args:
+        value: the value.
+
+    Returns:
+        The hashable form.
+    """
+    if isinstance(value, Mapping):
+        return tuple((key, _hashable(value[key])) for key in sorted(value))
+    if isinstance(value, Change):
+        return (value.times, _hashable(value.declared()))
+    if isinstance(value, SteadyState):
+        return (
+            _hashable(value.declared()),
+            value.absolute_tolerance,
+            value.relative_tolerance,
+            value.max_time,
+        )
+    if isinstance(value, (list, tuple)):
+        return tuple(_hashable(item) for item in value)
+    return value
+
+
+def plan_key(simulation: Simulation) -> tuple[Any, ...] | None:
+    """Get the key a compiled plan of a simulation is kept under, see `PLAN_CACHE`.
+
+    The key is the content of every field the plan is compiled from, so two
+    simulations share a plan exactly when they compile to the same one, and a
+    field changed in place is a key of its own. `times` is the tuple of the
+    simulation, whose hash python computes once, so the key of a simulation of
+    many output times costs no more than one of a few.
+
+    Args:
+        simulation: the simulation.
+
+    Returns:
+        The key, or `None` for a simulation which holds a value that is not
+        hashable, e.g. an array; such a simulation is compiled every time
+        rather than refused.
+    """
+    try:
+        key = (
+            simulation.time_unit,
+            simulation.start,
+            simulation.end,
+            simulation.steps,
+            simulation.time_shift,
+            simulation.times,
+            _hashable(simulation._declared_preinit()),
+            _hashable(simulation.changes),
+            _hashable(simulation.presimulation),
+        )
+        hash(key)
+    except TypeError:
+        return None
+    return key
 
 
 class Simulator:
@@ -82,6 +153,9 @@ class Simulator:
     def __init__(
         self,
         n_workers: int | None = None,
+        *,
+        backend: str | None = None,
+        parameter_jacobian: bool | None = None,
         **integrator_settings: Unpack[IntegratorSettings],
     ) -> None:
         """Create a simulator.
@@ -90,6 +164,9 @@ class Simulator:
             n_workers: the threads of the engine core which run the points of
                 a scan in this process, `1` one thread, `None` every CPU, see
                 `sbmlsim.simulator.scan_core.core_threads`.
+            backend: `native-c` for native compiled model callbacks.
+            parameter_jacobian: generate parameter derivatives at load time;
+                when omitted, loaded models keep their compile options.
             **integrator_settings: the settings of the integrator by their
                 names, see `IntegratorSettings`, e.g. `relative_tolerance`;
                 `absolute_tolerance` is a float or an `AbsoluteTolerance`. A
@@ -105,6 +182,10 @@ class Simulator:
                 `sbmlsim.engine.import_core`.
         """
         parallel.check_workers(n_workers)
+        if backend is not None and backend not in BACKENDS:
+            raise ValueError(f"Unknown core model backend '{backend}'")
+        self.backend = backend
+        self.parameter_jacobian = parameter_jacobian
         check_setting_names(integrator_settings)
         self.n_workers = n_workers
         import_core()
@@ -113,6 +194,16 @@ class Simulator:
             "relative_tolerance": 1e-10,
             **integrator_settings,
         }
+        #: the compiled plans per model, see `_plan_of`; the models are held
+        #: weakly, so a plan is dropped with the model it was compiled against
+        self._plans: WeakKeyDictionary[SBMLModel, dict[tuple[Any, ...], Plan]] = (
+            WeakKeyDictionary()
+        )
+        #: the request texts per model with the objects of their keys, see
+        #: `_request_of`
+        self._requests: WeakKeyDictionary[
+            SBMLModel, dict[tuple[Any, ...], tuple[str, Any]]
+        ] = WeakKeyDictionary()
 
     def __repr__(self) -> str:
         """Get the representation."""
@@ -140,7 +231,19 @@ class Simulator:
         """
         if not isinstance(model, (AbstractModel, str, Path)):
             raise ValueError(f"Unsupported model type: {type(model)}")
-        loaded = load_model(model)
+        if isinstance(model, SBMLModel) and (
+            (self.backend is not None and model.backend != self.backend)
+            or (
+                self.parameter_jacobian is not None
+                and model.parameter_jacobian != self.parameter_jacobian
+            )
+        ):
+            raise ValueError(
+                "Loaded model backend or compile options differ from this simulator"
+            )
+        loaded = load_model(
+            model, backend=self.backend, parameter_jacobian=self.parameter_jacobian
+        )
         loaded.set_integrator_settings(**self.integrator_settings)
         return loaded
 
@@ -218,6 +321,46 @@ class Simulator:
         )
         return {name: graph.units[name] for name in graph.keep}
 
+    def _plan_of(self, model: SBMLModel, simulation: Simulation) -> Plan:
+        """Get the compiled plan of a simulation against a model, kept per simulator.
+
+        Compiling a plan is most of the time of a short simulation (the
+        request of the planner of sbmlsim-core, its answer and the `Plan` of
+        it), and a caller which simulates the same simulation again, e.g. an
+        experiment of a scan, a check of a fit or a request of a panel, would
+        compile it again. The plan is a function of the model and the content
+        of the simulation alone, so it is kept under `plan_key` of the
+        simulation, per model and at most `PLAN_CACHE` of them, the least
+        recently used dropped; a simulation `plan_key` cannot key is compiled
+        every time.
+
+        The plan is frozen and a run never changes it, so the plan a caller
+        gets is the one a fresh compilation gives, number for number.
+
+        Args:
+            model: the loaded model.
+            simulation: the simulation.
+
+        Returns:
+            The plan.
+        """
+        key = plan_key(simulation)
+        if key is None:
+            return simulation_plan(model, simulation, include_unit_contract=False)
+        plans = self._plans.setdefault(model, {})
+        plan = plans.pop(key, None)
+        if plan is None:
+            plan = simulation_plan(model, simulation, include_unit_contract=False)
+            while len(plans) >= PLAN_CACHE:
+                del plans[next(iter(plans))]
+        # the newest entry is the last one, so the first is the least recent
+        plans[key] = plan
+        return plan
+
+    def plans(self, model: SBMLModel) -> int:
+        """Get how many compiled plans the simulator keeps for a model, see `_plan_of`."""
+        return len(self._plans.get(model, {}))
+
     def simulate(
         self, model: ModelLike, simulation: Simulation | Plan
     ) -> TimecourseResult:
@@ -241,7 +384,7 @@ class Simulator:
             plan = simulation
         elif getattr(self.compile, "__func__", None) is Simulator._default_compile:
             # This plan is consumed here on the model used to compile it.
-            plan = simulation_plan(loaded, simulation, include_unit_contract=False)
+            plan = self._plan_of(loaded, simulation)
         else:
             plan = self.compile(loaded, simulation)
         plan.check_model(loaded.symbols, loaded.uinfo)
@@ -427,7 +570,101 @@ class Simulator:
             progress=progress,
             integrator_settings=settings_record(self.integrator_settings),
             models=keyed,
+            request=self._request_of(
+                models[0],
+                scan,
+                observables,
+                time=time,
+                keep=keep,
+                on_error=on_error,
+                points=points,
+                models=keyed,
+            ),
         )
+
+    def _request_of(
+        self,
+        model: SBMLModel,
+        scan: Scan,
+        observables: Sequence[Observable] | None,
+        *,
+        time: ArrayLike | Quantity | None,
+        keep: Sequence[str] | None,
+        on_error: str,
+        points: range | None,
+        models: Mapping[str, SBMLModel] | None,
+    ) -> str:
+        """Get the text of the request of a run, kept per simulator.
+
+        Writing the request `scan/1` of a run is the record of its scan, the
+        observables and the settings as JSON types and then their text, which
+        is most of the time of a short run. The text is a function of the model
+        and of the arguments of the run alone, so the simulator keeps it under
+        `request_key`, per model (held weakly) and at most `REQUEST_CACHE` of
+        them, the least recently used dropped; a run `request_key` cannot key
+        writes its request every time.
+
+        The text is immutable and the planner takes it in place of the request,
+        so the request of a run is the one a fresh run writes, character for
+        character.
+
+        Args:
+            model: the model of the run, the first of a dimension of models.
+            scan: the scan.
+            observables: the observables of the run.
+            time: the grid of times of the run.
+            keep: the outputs of the result.
+            on_error: `"raise"` or `"flag"`.
+            points: the block of the run.
+            models: the model of every key of a dimension of models.
+
+        Returns:
+            The text of the request.
+        """
+        from sbmlsim.simulator.scan_core import (
+            REQUEST_CACHE,
+            request_key,
+            request_text,
+            scan_request,
+        )
+
+        def written() -> str:
+            return request_text(
+                scan_request(
+                    model,
+                    scan,
+                    observables,
+                    time=time,
+                    keep=keep,
+                    on_error=on_error,
+                    points=points,
+                    models=models,
+                )
+            )
+
+        key = request_key(
+            model,
+            scan,
+            observables,
+            time=time,
+            keep=keep,
+            on_error=on_error,
+            points=points,
+            models=models,
+        )
+        if key is None:
+            return written()
+        kept = self._requests.setdefault(model, {})
+        entry = kept.pop(key, None)
+        if entry is None:
+            while len(kept) >= REQUEST_CACHE:
+                del kept[next(iter(kept))]
+            # the objects of the key are held, so no later object takes their
+            # identity while the text is kept
+            entry = (written(), (scan, observables, models))
+        # the newest entry is the last one, so the first is the least recent
+        kept[key] = entry
+        return entry[0]
 
     def _models(
         self, model: ModelLike | None, scan: Scan

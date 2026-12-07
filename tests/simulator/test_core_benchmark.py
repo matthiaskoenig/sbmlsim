@@ -36,7 +36,7 @@ def _core_batch(n_points: int, n_times: int = 101) -> tuple[Any, list[Any]]:
     from sbmlsim.simulator import executor_core
     from sbmlsim.simulator.plans import simulation_plan
 
-    model = load_model(HCTZ_SBML)
+    model = load_model(HCTZ_SBML, backend="native-c")
     # load_model gives the model of the engine, whose requests the executor
     # of sbmlsim-core builds; the bindings are Any, so is the model here
     core_model: Any = model

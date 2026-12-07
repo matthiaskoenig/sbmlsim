@@ -102,7 +102,7 @@ from sbmlsim.report.document import Document
 from sbmlsim.report.figures import (
     FIGURE_SCRIPT,
     IMAGE_FORMATS,
-    inline_figure,
+    page_figure,
     save_figure,
     write_figure_script,
 )
@@ -1417,8 +1417,8 @@ class FitReport:
 
         Returns:
             `key`, `src` and `spec`, the file of its spec where it exists,
-            the fields, and `spec_text` of an SVG with its spec, which the
-            page carries inline, see `inline_figure`.
+            the fields, and `spec_src` of an SVG with its spec, the script of
+            the spec which the page loads, see `page_figure`.
         """
         path = plots_dir / f"{name}.{self.image_format}"
         spec = path.with_suffix(".json")
@@ -1427,7 +1427,7 @@ class FitReport:
             "src": f"plots/{path.name}",
             "spec": f"plots/{spec.name}" if spec.exists() else None,
             **fields,
-            **inline_figure(path),
+            **page_figure(path, prefix="plots/"),
         }
 
     def html_context(
@@ -1642,7 +1642,9 @@ class FitReport:
         return {
             # the HTML of the document is marked safe in the template; its
             # renderer escapes every text of the document
-            "report_html": HTMLRenderer().fragment(document),
+            # the figures of the document are beside the page, which makes
+            # them interactive as the figures of the fit mappings are
+            "report_html": HTMLRenderer(results_dir).fragment(document),
             "document_title": document.title,
             "pdf_error": pdf_error,
             "downloads": [
@@ -2228,9 +2230,10 @@ class FitReport:
         figures of the cost and weight and of the residuals of every fit
         mapping, the table of the metrics of every fit mapping and a card per
         fit mapping. It is rendered from the `fit_report.html`
-        template and needs no network access; its inline figures are
-        interactive with the script `figures.js` beside it, see
-        `write_figure_script`.
+        template and needs no network access; its figures are interactive
+        with the script `figures.js` beside it, which loads the spec of a
+        figure beside the page when it comes near the viewport, see
+        `write_figure_script` and `page_figure`.
 
         Args:
             path: file to write.
@@ -2247,7 +2250,7 @@ class FitReport:
         template = template_environment().get_template("fit_report.html")
         text = template.render(context)
         if 'data-figure="' in text:
-            # the inline figures are interactive with the script beside the page
+            # the figures are interactive with the script beside the page
             write_figure_script(path.parent)
             text = template.render({**context, "figure_script": FIGURE_SCRIPT})
         with open(path, "w", encoding="utf-8") as f_html:

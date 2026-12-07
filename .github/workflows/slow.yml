@@ -1,0 +1,80 @@
+# The tests a run of continuous integration leaves out, on the fixed machine of the benchmarks,
+# on demand (`gh-axi workflow run slow.yml --ref develop`), never for a pull request: the tests
+# marked `slow` (the long end-to-end runs of the examples, which `pytest --skip-slow` of every
+# job of ci-cd.yml deselects) and the semantic cases of the SBML Test Suite, which only a tag
+# runs there. A hosted runner has two cores and half an hour, this machine has the cores the
+# examples parallelize over, so the suite which runs locally before a pull request
+# (`tox run-parallel`, docs/development.md) is reachable from a branch as well.
+#
+# The job runs on the self-hosted runner of the machine, whose hook admits only a job of this
+# workflow of develop started by hand, as the runners of sbmlsim-compare do
+# (scripts/benchmark/runner/job-started.sh there); the runner is registered with the single
+# label `hu-gpu-sbmlsim` and no default labels, so no other job of this repository is ever
+# queued for it:
+#
+#   gh-axi api /repos/matthiaskoenig/sbmlsim/actions/runners/registration-token -X POST --jq .token \
+#     | ssh hu-gpu /data/sbmlsim/runner/register.sh
+#
+# The suite without `--skip-slow` is about an hour, the test suite minutes, so the job has two.
+name: slow
+
+on:
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: which tests run
+        required: false
+        type: choice
+        options:
+          - all
+          - slow
+          - testsuite
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  # one run at a time: the tests take the cores of the machine
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  slow:
+    name: slow (hu-gpu)
+    # the runner refuses every other job as well, this keeps them from being queued for it
+    if: ${{ github.ref == 'refs/heads/develop' && github.event_name == 'workflow_dispatch' }}
+    # the one label of the runner of the machine (register.sh, without the default labels)
+    runs-on: hu-gpu-sbmlsim
+    timeout-minutes: 120
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - name: Set up the environment
+      # the versions of uv.lock, the package as a wheel as the test matrix installs it, so the
+      # tests run against what is published; the cache stays with the runs of the hosted matrix
+      uses: ./.github/actions/setup
+      with:
+        python-version: "3.14"
+        sync: --extra dev --no-editable
+        save-cache: false
+    - name: Run the whole suite, the tests marked slow included
+      if: ${{ inputs.scope != 'testsuite' }}
+      run: uv run --no-sync pytest --durations=25
+    - name: Download the pinned commit of the SBML Test Suite
+      if: ${{ inputs.scope != 'slow' }}
+      run: uv run --no-sync python scripts/testsuite.py download
+    - name: Run the semantic cases against the pinned commit
+      if: ${{ inputs.scope != 'slow' }}
+      run: uv run --no-sync pytest -m testsuite --durations=25
+    - name: Summary
+      if: ${{ !cancelled() }}
+      run: |
+        {
+          echo '## slow'
+          echo
+          echo "scope: ${{ inputs.scope || 'all' }}"
+          echo
+          uv run --no-sync python -c 'import sbmlsim, sbmlsim_core; print(f"sbmlsim {sbmlsim.__version__}, sbmlsim-core {sbmlsim_core.__version__}")'
+        } >> "$GITHUB_STEP_SUMMARY"

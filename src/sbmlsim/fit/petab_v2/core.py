@@ -55,6 +55,7 @@ def read_problem(
     settings: FitSettings | None = None,
     *,
     extension: str = "read",
+    backend: str = "native-c",
 ) -> Any:
     """Read a problem with sbmlsim-core.
 
@@ -65,6 +66,7 @@ def read_problem(
             extension `sbmlsim` (PEtab's without it) by default. The smallest
             tolerance of the kinds of an `AbsoluteTolerance` is the absolute
             tolerance, the core has one for every state.
+        backend: `native-c`, the native Rust/PyO3 model backend.
         extension: `read` reads the settings of the simulation of the
             extension `sbmlsim`, `ignore` reads the problem as a tool which
             does not know it.
@@ -79,7 +81,10 @@ def read_problem(
     """
     from sbmlsim_core import petab
 
-    options: dict[str, Any] = {"extension": extension, "runtime": model_core.runtime()}
+    options: dict[str, Any] = {
+        "extension": extension,
+        "runtime": model_core.runtime(backend),
+    }
     if settings is not None:
         options["relative_tolerance"] = float(settings.relative_tolerance)
         options["absolute_tolerance"] = AbsoluteTolerance.of(
@@ -150,6 +155,8 @@ def evaluate(
     problem: str | os.PathLike[str] | Any,
     parameters: Mapping[str, float] | ParameterSet | None = None,
     settings: FitSettings | None = None,
+    *,
+    backend: str | None = None,
 ) -> PetabEvaluation:
     """Evaluate a problem of PEtab in sbmlsim-core.
 
@@ -160,6 +167,7 @@ def evaluate(
             of the parameter table, e.g. a `ParameterSet` of a fit of the
             problem; a parameter which is not given keeps its nominal value.
         settings: see `read_problem`, only for a file.
+        backend: model backend for a file, selected at load time.
 
     Returns:
         The evaluation.
@@ -170,7 +178,13 @@ def evaluate(
             given with a problem which is read already.
     """
     if isinstance(problem, (str, os.PathLike)):
-        problem = read_problem(problem, settings)
+        problem = read_problem(
+            problem, settings, backend="native-c" if backend is None else backend
+        )
+    elif backend is not None:
+        raise ValueError(
+            "Choose the backend when loading the problem with read_problem."
+        )
     elif settings is not None:
         raise ValueError(
             "The settings of a problem are the ones it was read with, see "

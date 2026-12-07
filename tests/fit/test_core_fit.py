@@ -487,7 +487,18 @@ def test_the_recorded_defaults_are_the_ones_the_engine_applies(
     recorded = problem.optimizer_metadata(lsq, {})
     engine = applied(lsq)
     assert engine["algorithm"] == "trust_region" and recorded["method"] == "trf"
-    assert engine["diff_step"] == recorded["diff_step"]
+    assert "diff_step" not in recorded and "diff_step" not in engine
+    assert engine["automatic_diff_step"] == pytest.approx(
+        fit_settings.relative_tolerance**0.5
+    )
+    for step in (None, 0.1):
+        explicit = applied(lsq, {"diff_step": step})
+        metadata = problem.optimizer_metadata(lsq, {"diff_step": step})
+        assert "automatic_diff_step" not in explicit
+        assert metadata["diff_step"] == step
+        # Core normalizes explicit null to its zero sentinel for sqrt(eps).
+        assert explicit["diff_step"] == (0.0 if step is None else step)
+        assert applied(lsq, metadata) == explicit
     assert engine["gradient_tolerance"] == recorded["gtol"]
     assert engine["step_tolerance"] == recorded["xtol"]
     assert engine["cost_tolerance"] == recorded["ftol"]
@@ -503,7 +514,7 @@ def test_the_recorded_defaults_are_the_ones_the_engine_applies(
     assert recorded["updating"] == "deferred"
     # the polish is the least squares of the defaults above
     polish = applied(lsq)
-    assert engine["diff_step"] == polish["diff_step"]
+    assert engine["automatic_diff_step"] == polish["automatic_diff_step"]
     assert engine["max_evaluations"] == polish["max_evaluations"]
 
     # every recorded default given as an argument is the optimizer of no argument: the

@@ -4,6 +4,7 @@ import pickle
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -306,7 +307,7 @@ def test_the_step_of_the_jacobian_is_the_root_of_the_tolerance() -> None:
     assert default_diff_step(1e-10) == pytest.approx(1e-5)
 
 
-def test_a_least_squares_fit_gets_the_step_of_its_tolerance(
+def test_a_least_squares_fit_preserves_automatic_and_explicit_steps(
     op_hctz_pk: OptimizationProblem,
 ) -> None:
     """A given step or tolerance and the arguments of the global optimizer are kept.
@@ -321,11 +322,14 @@ def test_a_least_squares_fit_gets_the_step_of_its_tolerance(
         "xtol": 1e-6,
         "ftol": 1e-8,
         "gtol": 1e-8,
-        "diff_step": pytest.approx(1e-4),
     }
     tolerances = {"ftol": 1e-8, "xtol": 1e-8, "gtol": 1e-8}
     assert op_hctz_pk.optimizer_arguments(lsq, {"diff_step": 0.1}) == {
         "diff_step": 0.1,
+        **tolerances,
+    }
+    assert op_hctz_pk.optimizer_arguments(lsq, {"diff_step": None}) == {
+        "diff_step": None,
         **tolerances,
     }
     de = OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION
@@ -385,10 +389,17 @@ def test_differential_evolution_is_polished_by_least_squares(
     assert polished.nfev > best.nfev
 
 
+@pytest.mark.parametrize("step", [{}, {"diff_step": None}, {"diff_step": 0.1}])
 def test_a_fit_records_the_step_of_its_jacobian(
     op_hctz_pk: OptimizationProblem,
+    step: dict[str, Any],
 ) -> None:
     """The methods of a report state the step the optimizer used."""
     op_hctz_pk.initialize(FitSettings())
-    (fit,), _ = op_hctz_pk.optimize(size=1, sampling=SamplingType.START, max_nfev=2)
-    assert fit.optimizer_kwargs["diff_step"] == pytest.approx(1e-3)
+    (fit,), _ = op_hctz_pk.optimize(
+        size=1, sampling=SamplingType.START, max_nfev=2, **step
+    )
+    if step:
+        assert fit.optimizer_kwargs["diff_step"] == step["diff_step"]
+    else:
+        assert "diff_step" not in fit.optimizer_kwargs

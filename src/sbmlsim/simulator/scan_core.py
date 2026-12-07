@@ -61,7 +61,7 @@ from sbmlsim.simulator.plans import (
     scan_error,
     with_host_units,
 )
-from sbmlsim.units import Quantity
+from sbmlsim.units import _HOST_UNITS, Quantity
 
 if TYPE_CHECKING:
     from sbmlsim.model.model_sbml import SBMLModel
@@ -69,6 +69,118 @@ if TYPE_CHECKING:
 #: the start of the error of a batch executor of sbmlsim-core which refuses
 #: its number of threads
 THREADS_REFUSED = "threads must be"
+
+#: the request texts a simulator keeps per model, see `Simulator._request_of`
+REQUEST_CACHE = 8
+
+
+def request_text(request: Mapping[str, Any]) -> str:
+    """Get the JSON text of a request `scan/1`, as the planner writes it.
+
+    The text the planner would write of the request itself
+    (`sbmlsim_core.scan.request_text`): its mappings in their order, arrays and
+    numbers of numpy as their lists and numbers, and a number which is not
+    finite as `"NaN"`, `"inf"` or `"-inf"`. The planner takes the text in place
+    of the request, so a run which writes it keeps it (`Simulator._request_of`)
+    and the planner writes it no second time.
+
+    Args:
+        request: the request.
+
+    Returns:
+        The text.
+    """
+    return planner().request_text(request)
+
+
+def _time_key(time: ArrayLike | Quantity | None) -> Any:
+    """Get the hashable content of the grid of a run, see `request_key`."""
+    if time is None:
+        return None
+    if isinstance(time, Quantity):
+        magnitude = np.asarray(time.magnitude)
+        return (str(time.units), magnitude.shape, magnitude.tobytes())
+    values = np.asarray(time, dtype=float)
+    return (values.shape, values.tobytes())
+
+
+def request_key(
+    model: SBMLModel,
+    scan: Scan | Simulation,
+    observables: Sequence[Observable] | None = None,
+    *,
+    time: ArrayLike | Quantity | None = None,
+    keep: Sequence[str] | None = None,
+    on_error: str = "raise",
+    points: range | None = None,
+    models: Mapping[str, SBMLModel] | None = None,
+) -> tuple[Any, ...] | None:
+    """Get the key the request text of a run is kept under, see `REQUEST_CACHE`.
+
+    Writing the request of a run is the record of its scan, the observables and
+    the settings as JSON types and then their text, which is most of the time
+    of a short run: a caller which runs the same scan again, e.g. an experiment,
+    a check of a fit or a request of a panel, would write it again. The key is
+    every argument of `scan_request` which the text depends on: the content of
+    the arguments of the run, the settings of the integrator of the model
+    (`SBMLModel.integrator_state`, which `request_settings` is derived from) and
+    its changes, and the simulations of the scan by `plan_key`, their content,
+    so a simulation changed in place is a key of its own. The scan itself and
+    the observables and models are kept by their identity, which the cache holds
+    a reference to, so no later object takes the key of one of them.
+
+    Args:
+        model: the model of the run, which the key is kept per.
+        scan: the scan, a simulation is a scan without dimensions.
+        observables: the observables of the run.
+        time: the grid of times of the run.
+        keep: the outputs of the result.
+        on_error: `"raise"` or `"flag"`.
+        points: the block of the run.
+        models: the model of every key of a dimension of models.
+
+    Returns:
+        The key, or `None` for a run which holds a value that is not hashable,
+        e.g. a simulation of an array; such a run writes its request every
+        time rather than being refused.
+    """
+    from sbmlsim.simulator.simulator import plan_key
+
+    try:
+        simulations = Scan.of(scan).simulations()
+        keys = [plan_key(simulation) for simulation in simulations]
+        if any(one is None for one in keys):
+            # a simulation which cannot be keyed, e.g. one which holds an array
+            return None
+        key = (
+            id(scan),
+            tuple(keys),
+            tuple(id(observable) for observable in observables or ()),
+            None if keep is None else tuple(keep),
+            _time_key(time),
+            on_error,
+            None if points is None else (points.start, points.stop, points.step),
+            model.integrator_state(),
+            tuple(model.changes.items()),
+            tuple(model.selections or ()),
+            len(_HOST_UNITS),
+            None
+            if models is None
+            else tuple(
+                (
+                    name,
+                    id(other),
+                    other.integrator_state(),
+                    tuple(other.changes.items()),
+                    tuple(other.selections or ()),
+                )
+                for name, other in models.items()
+            ),
+        )
+        hash(key)
+    except TypeError:
+        return None
+    return key
 
 
 def encoded_time(time: ArrayLike | Quantity | None) -> Any:
@@ -194,6 +306,7 @@ def run_core(
     progress: bool | None,
     integrator_settings: Mapping[str, Any],
     models: Mapping[str, SBMLModel] | None = None,
+    request: str | None = None,
 ) -> ScanResult:
     """Run a scan of the engine core through the planner of sbmlsim-core.
 
@@ -222,6 +335,9 @@ def run_core(
         models: the model of every key of a dimension of models, whose first
             one is `model`, `None` without one; the planner runs the points
             of a model on a batch executor of its own.
+        request: the text of the request of the run, which the caller wrote
+            and keeps (`Simulator._request_of`); the run writes it from its
+            arguments without one.
 
     Returns:
         The result.
@@ -233,16 +349,19 @@ def run_core(
         ScanError: for the first point which fails, with `on_error="raise"`.
     """
     scan_planner = planner()
-    request = scan_request(
-        model,
-        scan,
-        observables,
-        time=time,
-        keep=keep,
-        on_error=on_error,
-        points=points,
-        models=models,
-    )
+    if request is None:
+        request = request_text(
+            scan_request(
+                model,
+                scan,
+                observables,
+                time=time,
+                keep=keep,
+                on_error=on_error,
+                points=points,
+                models=models,
+            )
+        )
     observe = observer(observables or ())
     with parallel.threads():
         threads = core_threads(n_workers, n_points)
@@ -281,6 +400,13 @@ def run_core(
                     threads=threads,
                     observe=observe,
                     on_batch=on_batch,
+                    # the executor of the model, kept per number of threads
+                    # (`SBMLModel.batch_executor`): its workers keep their
+                    # instances of the engine across the runs, which a run
+                    # that makes its own executor builds again, most of the
+                    # time of a short run; a scan of a dimension of models
+                    # runs on an executor of every one of its models
+                    executor=None if models else model.batch_executor(threads),
                 )
             except scan_planner.ScanError as err:
                 raise scan_error(err) from err
