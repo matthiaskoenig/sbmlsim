@@ -198,7 +198,8 @@ A run can repeat the experiments over draws of the fitted parameters of the mode
 - a parameter which a simulation, or a dimension of its scan, sets itself is not drawn, nor is one which its model does not have; a simulation without a drawn parameter runs once and keeps its curves,
 - a curve over the time, or over the values of a dimension of its scan, becomes the band of the quantiles with the median, in the name, the colour and the order of the curve; the areas of the bands are drawn beneath every line of the plot, at the opacity `FigureSettings.band_alpha` (0.2) in the colour of the curve, which the `BandStyle` of the curve changes (see [Bands](plotting.md#bands)),
 - a curve over another variable (e.g. an effect over a concentration) has no common x across the draws: it draws the simulation with the fitted values (`<simulation>_fitted`) over a thin line of every draw,
-- the curves of the data stay.
+- the curves of the data stay,
+- a draw which the engine cannot simulate is `NaN` and does not end the experiment: the quantiles of a band ignore it, so the band is the one of the draws which ran, and the run logs how many draws of which task failed (`UncertaintySettings(on_error="raise")` ends the experiment at the first draw which fails instead; a task every draw of which fails is an error either way). The draws reach the tails of the distributions of the fitted parameters, where a model is not always integrable.
 
 The bands of several doses with a shared baseline overlap there. A placebo with a black median over a light grey area, beneath the bands of the doses, is a style of its curve:
 

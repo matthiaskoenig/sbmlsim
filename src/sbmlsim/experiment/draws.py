@@ -54,6 +54,7 @@ from sbmlsim.data import Data
 from sbmlsim.distrib import check_band
 from sbmlsim.plot.plotting import BandStyle, Curve
 from sbmlsim.simulation import Dimension, Scan, Simulation
+from sbmlsim.simulator import OnError
 from sbmlsim.task import Task
 
 if TYPE_CHECKING:
@@ -96,11 +97,21 @@ class UncertaintySettings:
         draws: the number of draws.
         seed: the seed of the draws.
         quantiles: the lower and the upper quantile of the bands.
+        on_error: what a draw which the engine cannot simulate does. `flag`
+            (the default) gives it `NaN` and keeps the run: the band is the
+            quantiles of the draws which ran, which it is drawn from (the
+            quantiles ignore `NaN`), and the run logs how many draws of which
+            task failed; a task every draw of which fails ends its experiment.
+            `raise` ends the experiment at the first draw which fails. The
+            draws reach the tails of the distributions of the fitted
+            parameters, where a model is not always integrable, so one draw of
+            a hundred should not cost the band of an experiment.
     """
 
     draws: int = 100
     seed: int = 1234
     quantiles: tuple[float, float] = (0.05, 0.95)
+    on_error: OnError = "flag"
 
     def __post_init__(self) -> None:
         """Check the settings.

@@ -153,6 +153,7 @@ def test_the_resources_of_simulations_with_and_without_draws_are_learned_apart()
         "draws": 100,
         "seed": 1,
         "quantiles": [0.05, 0.95],
+        "on_error": "flag",
     }
     other = plugin.SIMULATE.settings.model_validate(plain).model_dump(mode="json")
     assert other["uncertainty"] is None
