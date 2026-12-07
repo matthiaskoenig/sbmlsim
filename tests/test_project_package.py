@@ -741,6 +741,8 @@ def test_run_experiments_writes_into_out(
         "ToyDecay_fig_decay.svg",
         "ToyDecay_fig_decay.png",
         "ToyDecay_fig_decay.json",
+        # the script of the spec, which the pages of the report load
+        "ToyDecay_fig_decay.spec.js",
     }
     # the static images have the resolution of the project, 30 dpi, and not
     # the 72 dpi of the figure settings
@@ -757,7 +759,12 @@ def test_run_experiments_with_classes_and_formats(tmp_path: Path) -> None:
         ToyDecaySlow, tmp_path, n_workers=1, progress=False, figure_formats=["SVG"]
     )
     assert [r.experiment.sid for r in results] == ["ToyDecaySlow"]
-    assert {p.suffix for p in tmp_path.rglob("*_fig_decay.*")} == {".svg", ".json"}
+    assert {p.suffix for p in tmp_path.rglob("*_fig_decay.*")} == {
+        ".svg",
+        ".json",
+        # the script of the spec of the figure, next to its SVG
+        ".js",
+    }
     with pytest.raises(TypeError, match="names of groups"):
         PROJECT.run_experiments(["ToyDecay", ToyDecaySlow], tmp_path)  # ty: ignore[invalid-argument-type]
 

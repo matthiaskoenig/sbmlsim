@@ -495,13 +495,17 @@ def test_the_goodness_of_fit_and_altman_plots(
     assert "plots/goodness_of_fit.svg" in html
     assert "plots/bland_altman.svg" in html
     assert "residual_scatter" not in html
-    # the figures are their files with the spec inline, as in the report of
-    # experiments, which figures.js draws as interactive SVG
+    # the figures are their files with the script of their spec beside the
+    # page, as in the report of experiments, which figures.js draws as
+    # interactive SVG
     for name in ["goodness_of_fit", "bland_altman", "cost_bar"]:
-        assert f'<figure data-figure="{name}">' in html, name
-        assert f'<img loading="lazy" src="plots/{name}.svg"' in html, name
-        assert f'data-figure-spec="{name}"' in html, name
+        assert f'data-figure="{name}" data-figure-spec-src="plots/{name}.spec.js"' in (
+            html
+        ), name
+        assert f'src="plots/{name}.svg"' in html, name
         assert (results_dir / "plots" / f"{name}.json").exists(), name
+        assert (results_dir / "plots" / f"{name}.spec.js").exists(), name
+    assert '<img loading="lazy" src="plots/cost_bar.svg"' in html
     assert "<svg" not in html
     # the script of the report beside its page makes the figures interactive
     assert html.count('<script src="figures.js" defer></script>') == 1
