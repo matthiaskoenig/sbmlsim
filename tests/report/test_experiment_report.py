@@ -339,31 +339,35 @@ def test_an_experiment_without_a_source_file_has_a_report(tmp_path: Path) -> Non
 
 
 def test_experiment_page_shows_the_svg_with_its_spec(report_dir: Path) -> None:
-    """Every figure is its SVG file with its spec inline, as hydrateFigures reads it.
+    """Every figure is its SVG file with the script of its spec beside it.
 
-    The page carries the spec with the digits the figure shows, see
-    `page_spec`, and not a copy of the SVG, which is the file beside it.
+    The script carries the spec with the digits the figure shows, see
+    `page_spec`; neither it nor the SVG is a copy inside the page.
     """
-    html = _html(report_dir / "Beermann1976" / "Beermann1976.html")
+    folder = report_dir / "Beermann1976"
+    html = _html(folder / "Beermann1976.html")
     assert "<svg" not in html
     for fig in FIGURES:
+        name = f"Beermann1976_{fig}"
         block = re.search(
-            rf'<figure data-figure="{fig}">(.*?)</figure>', html, re.DOTALL
+            rf'<figure data-figure="{fig}" '
+            rf'data-figure-spec-src="{name}\.spec\.js">(.*?)</figure>',
+            html,
+            re.DOTALL,
         )
         assert block, fig
-        assert (
-            f'<img loading="lazy" src="Beermann1976_{fig}.svg" alt="{fig}" width='
-            in (block.group(1))
+        assert f'<img loading="lazy" src="{name}.svg" alt="{fig}" width=' in (
+            block.group(1)
         )
-        spec = re.search(
-            rf'<script type="application/json" data-figure-spec="{fig}">(.*?)</script>',
-            block.group(1),
+        assert "<script" not in block.group(1)
+        text = (folder / f"{name}.spec.js").read_text(encoding="utf-8")
+        spec = re.fullmatch(
+            r"sbmlsimCore\.figureSpec\(document\.currentScript,(.*)\);\n",
+            text,
             re.DOTALL,
         )
         assert spec, fig
-        on_disk = (report_dir / "Beermann1976" / f"Beermann1976_{fig}.json").read_text(
-            encoding="utf-8"
-        )
+        on_disk = (folder / f"{name}.json").read_text(encoding="utf-8")
         assert "\n" not in spec.group(1)
         assert json.loads(spec.group(1)) == page_spec(json.loads(on_disk))
     assert "<iframe" not in html
@@ -372,10 +376,11 @@ def test_experiment_page_shows_the_svg_with_its_spec(report_dir: Path) -> None:
 def test_the_figures_of_the_pages_are_interactive(
     report_and_dir: tuple[ExperimentReport, Path], tmp_path: Path
 ) -> None:
-    """The report writes the script of its figures once, which the pages include.
+    """The report writes the script of its figures once, which every page includes.
 
-    The experiment pages include `figures.js` of the report directory, which
-    hydrates their inline figures; the index, which shows images, does not.
+    The pages of the experiments and the index include `figures.js` of the
+    report directory, which loads the spec of a figure when it comes near the
+    viewport and makes it interactive.
     """
     pytest.importorskip("sbmlsim_core")
     report, output_path = report_and_dir
@@ -384,7 +389,8 @@ def test_the_figures_of_the_pages_are_interactive(
     assert "hydrateFigures" in script.read_text(encoding="utf-8")
     html = _html(output_path / "Beermann1976" / "Beermann1976.html")
     assert html.count('<script src="../figures.js" defer></script>') == 1
-    assert 'figures.js" defer' not in _html(output_path / "index.html")
+    index = _html(output_path / "index.html")
+    assert index.count('<script src="figures.js" defer></script>') == 1
     assert not (output_path / "Beermann1976" / FIGURE_SCRIPT).exists()
 
     # written once: a second report into the directory keeps the file
@@ -392,16 +398,16 @@ def test_the_figures_of_the_pages_are_interactive(
     report.create_report(output_path)
     assert script.stat().st_mtime_ns == before
 
-    # a report without inline figures writes none
+    # a report of no figure of the renderer writes none
     shutil.copytree(output_path / "Beermann1976", tmp_path / "Beermann1976")
     report.create_report(tmp_path, report_type=ExperimentReport.ReportType.MARKDOWN)
     assert not (tmp_path / FIGURE_SCRIPT).exists()
 
 
-def test_spec_script_is_escaped(
+def test_a_label_with_a_script_tag_stays_in_its_script(
     report_and_dir: tuple[ExperimentReport, Path], tmp_path: Path
 ) -> None:
-    """A label with a closing script tag cannot end the script of the spec."""
+    """A label with a closing script tag is in the script beside the page."""
     report, output_path = report_and_dir
     folder = tmp_path / "Beermann1976"
     shutil.copytree(output_path / "Beermann1976", folder)
@@ -411,19 +417,23 @@ def test_spec_script_is_escaped(
     spec_file.write_text(json.dumps(spec), encoding="utf-8")
     report.create_report(tmp_path)
     html = _html(tmp_path / "Beermann1976" / "Beermann1976.html")
-    match = re.search(r'data-figure-spec="Fig2">(.*?)</script>', html, re.DOTALL)
-    assert match
-    assert "</" not in match.group(1) and "<!--" not in match.group(1)
-    assert json.loads(match.group(1))["evil"] == spec["evil"]
+    assert "evil" not in html
+    text = (folder / "Beermann1976_Fig2.spec.js").read_text(encoding="utf-8")
+    assert (
+        json.loads(text[text.index(",") + 1 : text.rindex(");")])["evil"]
+        == (spec["evil"])
+    )
     _assert_balanced(html)
 
 
 def test_index_thumbnails(report_dir: Path) -> None:
-    """The index keeps lazy thumbnails of the svg files and no inline figure."""
+    """The index keeps lazy thumbnails of the svg files, with their specs beside it."""
     html = _html(report_dir / "index.html")
     assert "<svg" not in html
     for fig in FIGURES:
-        assert f'<img loading="lazy" src="Beermann1976/Beermann1976_{fig}.svg"' in html
+        name = f"Beermann1976/Beermann1976_{fig}"
+        assert f'<img loading="lazy" src="{name}.svg"' in html
+        assert f'data-figure-spec-src="{name}.spec.js"' in html
 
 
 def test_latex_report_uses_png(report_dir: Path) -> None:
@@ -487,8 +497,8 @@ def test_a_png_only_figure_is_an_image(tmp_path: Path) -> None:
     assert "svg</a>" not in html
 
 
-def test_a_chart_of_the_hook_is_inline_with_its_spec(tmp_path: Path) -> None:
+def test_a_chart_of_the_hook_is_shown_with_its_spec(tmp_path: Path) -> None:
     """A chart of the hook is shown as the other figures, its SVG with its spec."""
     html = _hooked_page(tmp_path, ["svg", "png"])
-    assert 'data-figure-spec="custom"' in html
+    assert 'data-figure-spec-src="Hooked_custom.spec.js"' in html
     assert 'href="Hooked_custom.png"' in html

@@ -2,23 +2,27 @@
 
 A figure of a report is a `Chart` of the renderer of sbmlsim-core, saved as
 its image (`svg` or `png`) and its spec (`json`), see `save_figure`. A page
-shows the image of a figure, and of an SVG with its spec the spec inline in a
-script next to it, see `inline_figure`: `<figure data-figure="<key>">` holds
-the image and `<script type="application/json" data-figure-spec="<key>">` the
-spec, so a page can read what a figure draws. The script `figures.js` beside
-the pages of a report (`write_figure_script`, the script of sbmlsim-core,
-which carries its renderer) draws every such figure again from its spec as an
-SVG in place of the image and makes it interactive: a click on a legend entry
-hides its group, a click on a curve selects it and the point under the
-pointer is read out. It loads nothing from the network, and a page without it
-shows the images.
+shows the image of a figure, and of an SVG with its spec the script of its
+spec beside it, see `page_figure`: `<figure data-figure="<key>"
+data-figure-spec-src="<key>.spec.js">` holds the image, and the script, which
+`write_spec_script` writes next to the SVG, carries the spec. The script
+`figures.js` beside the pages of a report (`write_figure_script`, the script
+of sbmlsim-core, which carries its renderer) loads the spec of a figure when
+it comes near the viewport, draws it again as an SVG in place of the image
+and makes it interactive: a click on a legend entry hides its group, a click
+on a curve selects it and the point under the pointer is read out. It loads
+nothing but the specs beside the pages, so a report is read from `file://`
+as well, and a page without the script shows the images.
 
-The spec a page carries is the one of the file with the digits its figure
-shows, see `page_spec`, written without whitespace, and the SVG is the file
-beside the page and not a copy inline: a line of an uncertainty run is drawn
-once per draw, and the numbers of the spec with the 17 digits of a double and
-its indentation, together with the copy of the SVG, made the page of the HCTZ
-experiment over its draws 53 MB.
+The spec a page loads is the one of the file with the digits its figure
+shows, see `page_spec`, written without whitespace, and neither it nor the
+SVG is a copy inside the page: a line of an uncertainty run is drawn once per
+draw, and the numbers of the spec with the 17 digits of a double and its
+indentation, together with the copy of the SVG, made the page of the HCTZ
+experiment over its draws 53 MB. The page of an experiment of the lenvatinib
+model shrank from 160 kB to 46 kB when its spec moved beside it, and the
+index of its report, which shows the figures of every experiment, carries the
+numbers of none of them.
 """
 
 from __future__ import annotations
@@ -42,33 +46,26 @@ if TYPE_CHECKING:
 __all__ = [
     "FIGURE_SCRIPT",
     "IMAGE_FORMATS",
+    "SPEC_SCRIPT_SUFFIX",
     "figure_script",
-    "inline_figure",
+    "page_figure",
     "page_spec",
     "save_figure",
-    "script_json",
+    "spec_script_path",
     "write_figure_script",
+    "write_spec_script",
 ]
 
 #: the formats a figure of a report is saved in
 IMAGE_FORMATS: tuple[str, ...] = ("svg", "png")
 
-#: the script which makes the inline figures of the pages of a report
-#: interactive, beside the pages, see `write_figure_script`
+#: the script which makes the figures of the pages of a report interactive,
+#: beside the pages, see `write_figure_script`
 FIGURE_SCRIPT: Final = "figures.js"
 
-
-def script_json(text: str) -> str:
-    r"""Get JSON text which can sit in a script element of an HTML page.
-
-    Args:
-        text: the JSON text.
-
-    Returns:
-        The text with `</` as `<\/` (a JSON parser reads it back unchanged),
-        so `</script>` and `<!--` in a label cannot end the script.
-    """
-    return text.replace("</", "<\\/").replace("<!--", "<\\u0021--")
+#: the suffix of the script of the spec of a figure, beside its image, which
+#: `FIGURE_SCRIPT` loads when the figure comes near the viewport
+SPEC_SCRIPT_SUFFIX: Final = ".spec.js"
 
 
 #: the resolution of a PNG which is the one of the figure itself
@@ -396,27 +393,68 @@ def _rounded(
     return out
 
 
-def inline_figure(path: Path) -> dict[str, Any]:
-    """Get the spec of a saved figure for a page.
+def spec_script_path(path: Path) -> Path:
+    """Get the path of the script of the spec of a figure.
 
     Args:
         path: the image of the figure, see `save_figure`.
 
     Returns:
-        `spec_text`, the spec with the digits its figure shows (`page_spec`)
-        as compact JSON for a script element, and `width` and `height`, the
-        size of the figure in pixels, which the image of the page reserves
-        before it is loaded, for an SVG with its spec next to it, which
-        `figures.js` draws; empty otherwise, e.g. for a PNG, which a page
-        shows as an image only.
+        The path of its script, the image with `SPEC_SCRIPT_SUFFIX`.
+    """
+    return path.with_name(path.stem + SPEC_SCRIPT_SUFFIX)
+
+
+def write_spec_script(path: Path) -> Path:
+    """Write the spec of a saved figure as the script of a page beside it.
+
+    The script calls `sbmlsimCore.figureSpec` with itself and the spec with
+    the digits its figure shows (`page_spec`), which `figures.js` loads when
+    the figure comes near the viewport (`figureSpec` of sbmlsim-core).
+
+    Args:
+        path: the image of the figure, see `save_figure`; its spec is the
+            file with the suffix `.json`.
+
+    Returns:
+        The path of the script, see `spec_script_path`.
+    """
+    spec = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    text = json.dumps(page_spec(spec), allow_nan=False, separators=(",", ":"))
+    script = f"sbmlsimCore.figureSpec(document.currentScript,{text});\n"
+    out = spec_script_path(path)
+    # a script which is there with the same text is kept, so a page which is
+    # written again, e.g. the index of a report next to the page of every
+    # experiment, reads the file it read before
+    if out.is_file() and out.read_text(encoding="utf-8") == script:
+        return out
+    write_text_atomic(out, script)
+    return out
+
+
+def page_figure(path: Path, prefix: str = "") -> dict[str, Any]:
+    """Write the script of the spec of a saved figure and get it for a page.
+
+    Args:
+        path: the image of the figure, see `save_figure`.
+        prefix: the path of the directory of the figure on the page, e.g.
+            `"<experiment>/"` on the index of a report, empty for a page in
+            the directory of the figure itself.
+
+    Returns:
+        `spec_src`, the script of its spec on the page (`write_spec_script`),
+        and `width` and `height`, the size of the figure in pixels, which the
+        image of the page reserves before it is loaded, for an SVG with its
+        spec next to it, which `figures.js` draws; empty otherwise, e.g. for
+        a PNG, which a page shows as an image only.
     """
     path_spec = path.with_suffix(".json")
     if path.suffix.lower() != ".svg" or not path.is_file() or not path_spec.is_file():
         return {}
     spec = json.loads(path_spec.read_text(encoding="utf-8"))
-    text = json.dumps(page_spec(spec), allow_nan=False, separators=(",", ":"))
+    script = write_spec_script(path)
     size = {k: round(spec[k]) for k in ("width", "height") if spec.get(k)}
-    return {"spec_text": script_json(text), **size}
+    return {"spec_src": f"{prefix}{script.name}", **size}
 
 
 @cache

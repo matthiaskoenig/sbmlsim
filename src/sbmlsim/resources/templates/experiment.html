@@ -87,7 +87,7 @@
       </span>
     </header>
     {% if fig.static or fig.png %}
-    {{ figure(fig_id, fig.spec_text, fig.path ~ (".svg" if fig.static else ".png"), fig_id, fig.width, fig.height) }}
+    {{ figure(fig_id, fig.spec_src, fig.path ~ (".svg" if fig.static else ".png"), fig_id, fig.width, fig.height) }}
     {% endif %}
   </div>
   {% endfor %}

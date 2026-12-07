@@ -1,4 +1,5 @@
 {% extends "report_base.html" %}
+{% from "figure.html" import figure %}
 
 {% block title %}Simulation experiments | sbmlsim{% endblock %}
 {% block items %}experiments{% endblock %}
@@ -27,9 +28,12 @@
 
 {% block head %}
 <style>
-  /* the figures of an experiment are thumbnails of one height, a click opens
-     a figure in full size */
-  #experiments figure img { height: 220px; object-fit: contain; }
+  /* the figures of an experiment are thumbnails of one height, which the
+     legend entries of an interactive figure are read and hit at; a click
+     opens a figure in full size, a double click one which figures.js made
+     interactive */
+  #experiments figure img { height: 380px; object-fit: contain; }
+  #experiments figure svg { height: 380px; }
   .chip[data-kind="passed"][aria-pressed="true"] { background: var(--training); }
   .chip[data-kind="failed"][aria-pressed="true"] { background: var(--outlier); }
 </style>
@@ -54,14 +58,12 @@
     {% if context.figures %}
     <div class="grid">
       {% for fig_id, fig in context.figures.items() %}
-      <figure>
-        {% if fig.static %}
-        <img loading="lazy" src="{{ exp_id }}/{{ fig.path }}.svg" alt="{{ fig_id }}">
-        {% elif fig.png %}
-        <img loading="lazy" src="{{ exp_id }}/{{ fig.path }}.png" alt="{{ fig_id }}">
-        {% endif %}
+      {% if fig.static or fig.png %}
+      {% set src = exp_id ~ "/" ~ fig.path ~ (".svg" if fig.static else ".png") %}
+      {% call figure(fig_id, fig.spec_src, src, fig_id) %}
         <figcaption>{{ fig_id }}</figcaption>
-      </figure>
+      {%- endcall %}
+      {% endif %}
       {% endfor %}
     </div>
     {% endif %}
