@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 import xarray as xr
 from pydantic import ValidationError
+from sbmlutils.factory import Parameter, Reaction, create_model
 from scipy.stats import spearmanr
 
 from sbmlsim import Q, run
@@ -48,6 +49,7 @@ from tests.project_toy.experiments import (
     ToyDecayHalf,
     ToyExperiment,
 )
+from tests.project_toy.factory import U, toy_model
 from tests.project_toy.records import adopt_toy_fit, toy_model_file
 
 
@@ -672,3 +674,174 @@ def test_a_spec_of_draws_is_checked_without_the_experiments() -> None:
         "assert 'sbmlsim.experiment' not in sys.modules\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+# ----------------------------------------------------------------------------
+# the draws which the engine cannot simulate
+# ----------------------------------------------------------------------------
+def growth_model_file(path: Path, records: AdoptedRecords) -> Path:
+    """Write a toy model whose A grows as `k A^2`, which fails at `t = 1 / k`.
+
+    The rate is the one of the adopted fit with its uncertainty, so the draws
+    of the fit are rates of the growth: a draw fails when the end of the
+    simulation is past `1 / k` of its own rate.
+
+    Args:
+        path: the SBML file.
+        records: the records of the adopted fits.
+
+    Returns:
+        The SBML file.
+    """
+    model = toy_model(0.2)
+    model.parameters = [
+        Parameter("k", **records.parameter("k", unit=U.per_min), name="rate"),
+        Parameter("Aref", 1.0, unit=U.mM, name="reference concentration"),
+    ]
+    model.reactions = [
+        Reaction(
+            "GROWTH",
+            equation="-> A",
+            formula=("k * A * A * Vc / Aref", U.mmole_per_min),
+            compartment="Vc",
+        )
+    ]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    create_model(
+        model=model,
+        filepath=path,
+        sbml_level=3,
+        sbml_version=2,
+        validate=False,
+        create_markdown=False,
+        create_antimony=False,
+    )
+    return path
+
+
+def growth_experiment(path: Path, end: float) -> type[ToyExperiment]:
+    """Get an experiment of the growth model which simulates up to a time."""
+
+    class ToyGrowth(ToyExperiment):
+        """The growth of A, which fails for the draws of a large rate."""
+
+        @override
+        def models(self) -> dict[str, AbstractModel | Path]:
+            return {"model": AbstractModel(path)}
+
+        @override
+        def simulations(self) -> dict[str, Simulation]:
+            return {"decay": Simulation(end=end, steps=50)}
+
+    return ToyGrowth
+
+
+@pytest.fixture(scope="module")
+def growth(records: AdoptedRecords, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Get the toy model whose A grows with the drawn rate."""
+    return growth_model_file(tmp_path_factory.mktemp("growth") / "growth.xml", records)
+
+
+def growth_rates(path: Path, draws: int, seed: int) -> list[float]:
+    """Get the drawn rates of the growth model, in the order of the draws."""
+    dimension = uncertainty_dimension(path, draws, seed)
+    return [float(v) for v in dimension.values["k"]]
+
+
+def test_a_draw_the_engine_cannot_simulate_is_flagged(
+    toy_out: Path,
+    growth: Path,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """The draws which fail are NaN and counted, the band is the ones which ran."""
+    draws, seed = 6, 2
+    rates = growth_rates(growth, draws, seed)
+    # the end is past the blowup of the three largest rates and before the
+    # blowup of the three smallest ones
+    order = sorted(rates)
+    end = 2 / (order[2] + order[3])
+    failed = [1 if 1 / rate < end else 0 for rate in rates]
+    assert sum(failed) == 3
+    project = adopted(toy_out, {"default": growth})
+    out = tmp_path / "flagged"
+    with caplog.at_level(logging.WARNING):
+        (result,) = project.run_experiments(
+            [growth_experiment(growth, end)],
+            out,
+            n_workers=1,
+            progress=False,
+            figure_formats=["svg"],
+            save_results=True,
+            uncertainty=UncertaintySettings(draws=draws, seed=seed),
+        )
+    capfd.readouterr()
+    assert not result.failed
+    assert "3 of the 6 draws of the task 'task_decay'" in caplog.text
+    assert "quantiles of the 3 draws which ran" in caplog.text
+    assert (out / "ToyGrowth" / "ToyGrowth_fig_decay.svg").exists()
+    drawn = ScanResult.from_netcdf(out / "ToyGrowth" / "ToyGrowth_task_decay.nc")
+    assert drawn.ds["status"].values.tolist() == failed
+    values = drawn.ds["[A]"].values
+    assert np.isnan(values[np.array(failed) == 1]).all()
+    assert np.isfinite(values[np.array(failed) == 0]).all()
+
+
+def test_the_draws_of_a_run_which_raises_end_their_experiment(
+    toy_out: Path, growth: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """`on_error="raise"` keeps the strict behaviour: the experiment fails."""
+    draws, seed = 6, 2
+    order = sorted(growth_rates(growth, draws, seed))
+    end = 2 / (order[2] + order[3])
+    project = adopted(toy_out, {"default": growth})
+    with pytest.raises(ExperimentRunError, match="of the scan failed"):
+        project.run_experiments(
+            [growth_experiment(growth, end)],
+            tmp_path / "raised",
+            n_workers=1,
+            progress=False,
+            figure_formats=["svg"],
+            uncertainty=UncertaintySettings(draws=draws, seed=seed, on_error="raise"),
+        )
+    capfd.readouterr()
+
+
+def test_an_experiment_whose_draws_all_fail_is_an_error(
+    toy_out: Path, growth: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A band of no draw is no band: the experiment fails with its own error."""
+    draws, seed = 6, 2
+    order = sorted(growth_rates(growth, draws, seed))
+    project = adopted(toy_out, {"default": growth})
+    with pytest.raises(ExperimentRunError, match="Every one of the 6 draws"):
+        project.run_experiments(
+            # past the blowup of every rate, the smallest one included
+            [growth_experiment(growth, 2 / order[0])],
+            tmp_path / "all_failed",
+            n_workers=1,
+            progress=False,
+            figure_formats=["svg"],
+            uncertainty=UncertaintySettings(draws=draws, seed=seed),
+        )
+    capfd.readouterr()
+
+
+def test_the_simulations_which_are_not_over_the_draws_raise(
+    toy_with_uncertainty: Path,
+) -> None:
+    """Only the scan over the draws flags, every other simulation raises."""
+    run_ = draws_run(toy_with_uncertainty)
+    exp = initialized(ToyDecay, run_)
+    assert exp._on_error(exp._simulations["decay"]) == "flag"
+    assert exp._on_error(Simulation(end=1)) == "raise"
+    assert (
+        exp._on_error(Scan(Simulation(end=1), [Dimension("d", values={"k": [0.1]})]))
+        == "raise"
+    )
+    strict = UncertaintyRun(
+        UncertaintySettings(draws=3, on_error="raise"), run_.dimension
+    )
+    assert initialized(ToyDecay, strict)._on_error(exp._simulations["decay"]) == "raise"
+    assert initialized(ToyDecay, None)._on_error(exp._simulations["decay"]) == "raise"

@@ -30,11 +30,11 @@ from sbmlsim.model import AbstractModel, SBMLModel
 from sbmlsim.plot import Figure, FigureSettings
 from sbmlsim.plot.points import point_linestyles
 from sbmlsim.result import ScanResult
-from sbmlsim.result.scan import POINT, TIME
+from sbmlsim.result.scan import POINT, STATUS, TIME
 from sbmlsim.serialization import ObjectJSONEncoder
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulation.observables import PK, Observable
-from sbmlsim.simulator import Simulator
+from sbmlsim.simulator import OnError, Simulator
 from sbmlsim.task import Task
 from sbmlsim.units import (
     Quantity,
@@ -924,7 +924,10 @@ class SimulationExperiment:
                     # the other tasks of the model
                     model.set_selections(sorted({TIME, *selections}))
                     self._results[task_key] = simulator.run(
-                        model, scan, progress=progress.scan_progress()
+                        model,
+                        scan,
+                        on_error=self._on_error(scan),
+                        progress=progress.scan_progress(),
                     )
                 else:
                     self._results[task_key] = simulator.run(
@@ -932,9 +935,70 @@ class SimulationExperiment:
                         scan,
                         self._needed_observables(observed),
                         keep=[*observed, *selections],
+                        on_error=self._on_error(scan),
                         progress=progress.scan_progress(),
                     )
+                self._report_failed_draws(task_key)
                 progress.advance()
+
+    def _on_error(self, simulation: Simulation | Scan) -> OnError:
+        """Get what a point of a simulation which the engine cannot simulate does.
+
+        A run over the draws of the fitted parameters reaches the tails of
+        their distributions, where a model is not always integrable: the scan
+        over the draws flags such a draw instead of ending the experiment, see
+        `sbmlsim.experiment.draws.UncertaintySettings`. A simulation which
+        does not run over the draws, and every other run, raises.
+
+        Args:
+            simulation: the simulation or the scan of the task.
+
+        Returns:
+            `"flag"` or `"raise"`.
+        """
+        run = self.uncertainty
+        if run is None or not isinstance(simulation, Scan):
+            return "raise"
+        over = any(dimension.id == run.id for dimension in simulation.dimensions)
+        return run.settings.on_error if over else "raise"
+
+    def _report_failed_draws(self, task_key: str) -> None:
+        """Log the draws of a task which the engine could not simulate.
+
+        The values of such a draw are `NaN`, which the quantiles of a band
+        ignore, so the band of the task is the band of the draws which ran.
+
+        Args:
+            task_key: the key of the task which ran.
+
+        Raises:
+            ValueError: if no draw of the task ran, which leaves no band.
+        """
+        run = self.uncertainty
+        if run is None or self._results is None:
+            return
+        status = self._results[task_key].ds.get(STATUS)
+        if status is None:
+            return
+        failed = int(np.sum(np.asarray(status.values)))
+        total = int(np.size(status.values))
+        if not failed:
+            return
+        where = f"the task '{task_key}' of the experiment '{self.sid}'"
+        if failed == total:
+            raise ValueError(
+                f"Every one of the {total} draws of {where} failed to "
+                f"simulate, which leaves no band: see the errors of the "
+                f"points above."
+            )
+        logger.warning(
+            "%s of the %s draws of %s failed to simulate: its bands are the "
+            "quantiles of the %s draws which ran.",
+            failed,
+            total,
+            where,
+            total - failed,
+        )
 
     def _figure_data(self) -> Iterator[Data]:
         """Iterate the data the curves and areas of the figures read."""

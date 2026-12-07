@@ -53,7 +53,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -181,6 +181,8 @@ class DrawsSpec(BaseModel):
         draws: the number of draws, at least two.
         seed: the seed of the draws, drawn by the plan without.
         quantiles: the lower and the upper quantile of the bands.
+        on_error: `flag` keeps a draw which the engine cannot simulate out of
+            the bands, `raise` ends its experiment.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -188,6 +190,7 @@ class DrawsSpec(BaseModel):
     draws: int = 100
     seed: int | None = None
     quantiles: tuple[float, float] = (0.05, 0.95)
+    on_error: Literal["raise", "flag"] = "flag"
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -216,7 +219,10 @@ class DrawsSpec(BaseModel):
         if seed is None:
             raise ValueError("The draws have no seed: plan the spec first.")
         return UncertaintySettings(
-            draws=self.draws, seed=seed, quantiles=self.quantiles
+            draws=self.draws,
+            seed=seed,
+            quantiles=self.quantiles,
+            on_error=self.on_error,
         )
 
 
