@@ -83,7 +83,15 @@
         if (Object.keys(files).length === 0) {
           throw new Error("the upload has no table, model or YAML file of a PEtab problem");
         }
-        return { files, title: `${upload.length} uploaded files`, reference: null, kind: "none" };
+        // the count is the files which were read, not the files which were chosen: a reader
+        // who selects a whole directory hands over its README and its notes as well
+        const read = Object.keys(files).length;
+        return {
+          files,
+          title: `${read} uploaded ${read === 1 ? "file" : "files"}`,
+          reference: null,
+          kind: "none",
+        };
       }
       const entry = ui.examples.value;
       const answer = await fetch(`${BASE}examples/${entry}.json`);
