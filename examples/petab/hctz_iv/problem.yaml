@@ -1,0 +1,196 @@
+format_version: 2.0.0
+parameter_files:
+- parameters.tsv
+model_files:
+  model:
+    location: hctz_body_flat.xml
+    language: sbml
+measurement_files:
+- measurements.tsv
+condition_files:
+- conditions.tsv
+experiment_files:
+- experiments.tsv
+observable_files:
+- observables.tsv
+extensions:
+  sbmlsim:
+    version: 0.8.0
+    required: true
+    opid: IV
+    settings:
+      residual: NORMALIZED
+      parameter_scale: LOG10
+      loss_function: LINEAR
+      weighting_curves:
+      - MAPPING
+      - POINTS
+      weighting_points: ERROR_WEIGHTING
+      relative_tolerance: 1.0e-06
+      absolute_tolerance:
+        amount: 1.0e-06
+        concentration: 1.0e-06
+        other: 1.0e-06
+        ids: {}
+        relative: null
+        scales: {}
+      initial_time_step: 0.0
+      data_at_change: before
+      objective: least_squares
+      count_weighting: row
+    parameters:
+      Ka_dis_hctz:
+        unit: 1/hr
+        start_value: 1.0
+      GU__HCTZABS_k:
+        unit: 1/min
+        start_value: 0.02
+      KI__HCTZEX_k:
+        unit: 1/ml
+        start_value: 1.0e-06
+    observables:
+      fm_hctz_iv1_5_feces:
+        observable: fm_hctz_iv1_5_feces
+        experiment: Beermann1976
+        mapping: fm_hctz_iv1_5_feces
+        kind: training
+        collection: Beermann1976_training
+        xid_observable: time
+        yid_observable: Afeces_hctz
+        x_unit: min
+        y_unit: mmol
+        error_type: null
+        weight_curve: 0.5
+        weight_mapping: 1.0
+        model: model
+      fm_hctz_iv35_4_feces:
+        observable: fm_hctz_iv35_4_feces
+        experiment: Beermann1976
+        mapping: fm_hctz_iv35_4_feces
+        kind: training
+        collection: Beermann1976_training
+        xid_observable: time
+        yid_observable: Afeces_hctz
+        x_unit: min
+        y_unit: mmol
+        error_type: null
+        weight_curve: 0.5
+        weight_mapping: 1.0
+        model: model
+      fm_hctz_iv1_5_urine:
+        observable: fm_hctz_iv1_5_urine
+        experiment: Beermann1976
+        mapping: fm_hctz_iv1_5_urine
+        kind: training
+        collection: Beermann1976_training
+        xid_observable: time
+        yid_observable: Aurine_hctz
+        x_unit: min
+        y_unit: mmol
+        error_type: null
+        weight_curve: 0.3333333333333333
+        weight_mapping: 1.0
+        model: model
+      fm_hctz_iv35_4_urine:
+        observable: fm_hctz_iv35_4_urine
+        experiment: Beermann1976
+        mapping: fm_hctz_iv35_4_urine
+        kind: training
+        collection: Beermann1976_training
+        xid_observable: time
+        yid_observable: Aurine_hctz
+        x_unit: min
+        y_unit: mmol
+        error_type: null
+        weight_curve: 0.25
+        weight_mapping: 1.0
+        model: model
+    experiments:
+      Beermann1976_training__sim0:
+        collection: Beermann1976_training
+        simulation:
+          type: Simulation
+          time_unit: hr
+          start: 0.0
+          end: 180
+          preinit_changes:
+            IVDOSE_hctz:
+              value: 1
+              unit: milligram
+          changes: []
+          presimulation: null
+          times: null
+          steps: 1000
+          time_shift: 0.0
+      Beermann1976_training__sim1:
+        collection: Beermann1976_training
+        simulation:
+          type: Simulation
+          time_unit: hr
+          start: 0.0
+          end: 180
+          preinit_changes:
+            IVDOSE_hctz:
+              value: 35
+              unit: milligram
+          changes: []
+          presimulation: null
+          times: null
+          steps: 1000
+          time_shift: 0.0
+    collections:
+      Beermann1976_training:
+        experiment_class: Beermann1976
+        kind: training
+        use_mapping_weights: true
+    models:
+      model:
+        sid: null
+        changes: {}
+        units: {}
+    inputs: {}
+    gaps:
+    - id: units
+      kind: extension
+      sbmlsim: pint units on the parameters, the observables and the data
+      petab: '-'
+      detail: the data is converted to the units of the model, which is what the objective
+        uses, and the units are written to the extension. A tool which reads the problem
+        without the extension gets the numbers in model units, which is what PEtab
+        assumes anyway
+    - id: fit-settings
+      kind: extension
+      sbmlsim: '`FitSettings`, i.e. the residual type, the parameter scale the optimizer
+        searches in, the loss function, the weighting of curves and points and the
+        tolerances of the integrator'
+      petab: '`noiseDistribution` per observable, the objective is the negative log
+        likelihood. The `parameterScale` column of v1 is gone in v2, which says the
+        scale is a property of the optimization and not of the problem'
+      detail: 'the settings go to the extension, which is required because of them:
+        a tool which reads the problem without the settings optimizes a different
+        objective on the same data. The bounds and the start values are written on
+        the linear scale, i.e. in the units of the model, which is what they are in
+        `sbmlsim` as well'
+    - id: weights
+      kind: lossy
+      sbmlsim: a weight per curve and a weight per point, `ERROR_WEIGHTING` weights
+        a point with `|y/sd|`, i.e. the inverse coefficient of variation, and a count
+        which differs per row weights a point with the count of its row (`count_weighting`)
+      petab: '`noiseParameters` per measurement, i.e. the standard deviation'
+      detail: the standard deviation of the data is written as the noise parameter,
+        which is the closest PEtab has. The weights of `sbmlsim` are not a standard
+        deviation, so the objective of a tool which reads the problem differs from
+        the objective of the fit; the weights themselves are in the extension, the
+        count of every measurement of a mapping weighted by the counts of its rows
+        included
+    - id: output-times
+      kind: lossy
+      sbmlsim: the output of a `Simulation`, i.e. the steps of the integrator, exact
+        `times` or a grid of `steps`
+      petab: the simulation is evaluated at the times of the measurements
+      detail: the grid goes to the extension so that `sbmlsim` simulates as before;
+        another tool simulates the measurement times, which is the same fit with fewer
+        output points
+    role: fit
+    skipped: {}
+    prior_correlation: null
