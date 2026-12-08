@@ -388,8 +388,9 @@
     /** Builds the controls and fills the examples. */
     async function build() {
       const cores = navigator.hardwareConcurrency || 4;
-      ui.examples = h("select", {});
+      ui.examples = h("select", { id: "petab-problem" });
       ui.upload = h("input", {
+        id: "petab-upload",
         type: "file",
         multiple: true,
         accept: ".yaml,.yml,.tsv,.xml,.sbml",
@@ -397,9 +398,10 @@
           ui.examples.disabled = ui.upload.files.length > 0;
         },
       });
-      ui.starts = h("input", { type: "number", min: "1", max: "200", step: "1", value: "10" });
-      ui.seed = h("input", { type: "number", min: "0", max: "999999", step: "1", value: "0" });
+      ui.starts = h("input", { id: "petab-starts", type: "number", min: "1", max: "200", step: "1", value: "10" });
+      ui.seed = h("input", { id: "petab-seed", type: "number", min: "0", max: "999999", step: "1", value: "0" });
       ui.workers = h("input", {
+        id: "petab-workers",
         type: "number",
         min: "1",
         max: "32",
