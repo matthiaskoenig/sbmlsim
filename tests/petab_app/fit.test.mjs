@@ -16,7 +16,9 @@ import { before, describe, it } from "node:test";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..", "..");
-const ASSETS = path.join(ROOT, "docs", "petab_app");
+// the files of the app, written by `scripts/petab_app.py`: the ones of the documentation, or
+// the ones a run of the test suite wrote into a directory of its own (`tests/petab_app/test_js.py`)
+const ASSETS = process.env.SBMLSIM_PETAB_APP_ASSETS || path.join(ROOT, "docs", "petab_app");
 const SOURCE = path.join(ROOT, "src", "sbmlsim", "resources", "web", "petab_app");
 
 const ready = existsSync(path.join(ASSETS, "host.js")) && existsSync(path.join(SOURCE, "fit.mjs"));
