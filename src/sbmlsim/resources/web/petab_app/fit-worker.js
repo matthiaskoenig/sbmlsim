@@ -10,6 +10,7 @@
 
 let core = null;
 let fit = null;
+let wasm = null;
 let opened = null;
 let controller = null;
 
@@ -36,7 +37,7 @@ async function load() {
     wasmOf("mathlib.wasm"),
     wasmOf("compiler.wasm"),
   ]);
-  core.wasm = { engine, mathlib, compiler };
+  wasm = { engine, mathlib, compiler };
 }
 
 /** Opens a problem and answers with its summary. */
@@ -50,7 +51,7 @@ async function open({ files, yaml, workers }) {
   post("stage", { text: "reading the problem and compiling its model" });
   opened = await fit.openProblem({
     core,
-    wasm: core.wasm,
+    wasm,
     files,
     yaml,
     ...(workers === undefined ? {} : { workers }),
