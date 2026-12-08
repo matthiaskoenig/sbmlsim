@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { Worker } from "node:worker_threads";
 import { before, describe, it } from "node:test";
@@ -58,7 +58,9 @@ describe("the fit core of the PEtab app", { skip: ready ? false : why }, () => {
     vm.createContext(context);
     new vm.Script(script).runInContext(context);
     core = context.sbmlsimCore;
-    fit = await import(path.join(SOURCE, "fit.mjs"));
+    // an absolute path of windows is no URL for the loader of modules of node,
+    // whose drive letter it reads as a scheme ("protocol 'd:'")
+    fit = await import(pathToFileURL(path.join(SOURCE, "fit.mjs")).href);
     wasm = {
       engine: readFileSync(path.join(ASSETS, "engine.wasm")),
       mathlib: readFileSync(path.join(ASSETS, "mathlib.wasm")),
