@@ -192,7 +192,7 @@ def check_assets(out: Path | str = OUT) -> list[str]:
     recorded = directory / VERSION_FILE
     if not recorded.is_file():
         return [f"{recorded} is missing: run `uv run python scripts/petab_app.py`"]
-    version = json.loads(recorded.read_text())
+    version = json.loads(recorded.read_text(encoding="utf-8"))
     problems: list[str] = []
     for name in asset_names():
         path = directory / name

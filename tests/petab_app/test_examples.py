@@ -61,7 +61,8 @@ def test_the_hctz_example_is_the_export_of_the_hctz_iv_fit(tmp_path: Path) -> No
                 "subset": "IV",
                 "split": False,
             }
-        )
+        ),
+        encoding="utf-8",
     )
     out = tmp_path / "out"
     done = subprocess.run(
@@ -79,7 +80,7 @@ def test_the_hctz_example_is_the_export_of_the_hctz_iv_fit(tmp_path: Path) -> No
             continue
         beside = committed / path.name
         assert beside.is_file(), f"the export has {path.name}, the example does not"
-        assert beside.read_text() == path.read_text(), (
+        assert beside.read_text(encoding="utf-8") == path.read_text(encoding="utf-8"), (
             f"{path.name} of the example is not what the export writes;"
             " run the petab kind again and commit it"
         )

@@ -33,8 +33,10 @@
 }
 
 .petab-field {
+  /* the numbers keep their width and do not take the slack of a row they wrapped onto: the
+     problem is the field which grows */
   display: flex;
-  flex: 1 1 5rem;
+  flex: 0 1 7rem;
   flex-direction: column;
   gap: 0.25rem;
   min-width: 0;
