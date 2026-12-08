@@ -19,10 +19,13 @@
 }
 
 .petab-controls {
-  display: grid;
-  grid-template-columns: minmax(15rem, 2fr) repeat(3, minmax(4.5rem, 0.5fr)) auto auto;
+  /* the controls wrap by the width of the column they sit in and not by the width of the
+     screen: this app is as wide as the body of a documentation page, which is narrow while
+     the window is wide, and a grid of fixed columns pushed its buttons into each other */
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.6rem 0.8rem;
-  align-items: end;
+  align-items: flex-end;
   padding: 0.9rem 1rem;
   border: 1px solid var(--petab-border);
   border-radius: 0.3rem;
@@ -31,9 +34,22 @@
 
 .petab-field {
   display: flex;
+  flex: 1 1 5rem;
   flex-direction: column;
   gap: 0.25rem;
   min-width: 0;
+}
+
+.petab-field-problem {
+  flex: 4 1 15rem;
+}
+
+.petab-field-button {
+  flex: 0 0 auto;
+}
+
+.petab-field-upload {
+  flex: 1 1 100%;
 }
 
 .petab-field > span {
@@ -242,14 +258,4 @@
 .petab-figures svg {
   max-width: 100%;
   height: auto;
-}
-
-@media screen and (max-width: 56rem) {
-  .petab-controls {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .petab-controls .petab-field:first-child {
-    grid-column: 1 / -1;
-  }
 }

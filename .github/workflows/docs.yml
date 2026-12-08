@@ -41,6 +41,11 @@ jobs:
         # from even when the committed ones fell behind, e.g. the version
         # (#447); half a minute
         run: uv run --no-sync python scripts/docs_outputs.py
+      - name: Write the files of the PEtab app
+        # the app of `docs/petab_app.md` fits a PEtab problem in the reader's
+        # browser; its engine, runtime and renderer are a function of the
+        # installed sbmlsim-core and are git-ignored, so they are written here
+        run: uv run --no-sync python scripts/petab_app.py
       - name: Build the documentation
         # the API reference is rendered from the docstrings by mkdocstrings,
         # so the package has to be importable

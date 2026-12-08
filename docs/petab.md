@@ -4,6 +4,8 @@
 
 Problems that combine a model with neural networks use the extension PEtab SciML, see [PEtab SciML](petab_sciml.md). The [PEtab Test Suite](petab_testsuite.md) checks that the reader follows the standard.
 
+You can fit a PEtab v2 problem without installing anything: [Fit a PEtab problem in the browser](fit_in_the_browser.md) runs the engine of `sbmlsim` in this documentation, on one of three example problems or on a problem of your own.
+
 ## Writing a fit as PEtab
 
 `to_petab` writes the YAML file of the problem, its tables and its models into a directory and returns the path of the YAML file:
