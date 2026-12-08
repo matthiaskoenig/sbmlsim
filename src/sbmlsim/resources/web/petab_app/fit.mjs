@@ -205,3 +205,160 @@ export async function fitProblem({ problem, starts = 10, seed = 0, maxSeconds, s
   }
   return { best, runs, stopped, seconds: (performance.now() - began) / 1000 };
 }
+
+// The figures of a fit. The app draws with the renderer of sbmlsim-core, as every other figure
+// of sbmlsim does, so what is built here is a `figure/1` spec and nothing is drawn by hand.
+
+/** The colours of the figures, the cycle of the renderer. */
+const COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f"];
+
+/** A table of tab separated text as rows of objects. */
+function table(text) {
+  const lines = text.trim().split(/\r?\n/);
+  const head = lines[0].split("\t").map((name) => name.trim());
+  return lines.slice(1).map((line) => {
+    const cells = line.split("\t");
+    const row = {};
+    head.forEach((name, k) => {
+      row[name] = cells[k];
+    });
+    return row;
+  });
+}
+
+/** The measurements of a problem, in the order the engine reports its simulations in. */
+function measurements(files) {
+  const name = Object.keys(files).find((key) => /(^|\/)measurements?[\w-]*\.tsv$/i.test(key));
+  if (!name) throw new Error("the problem has no measurement table");
+  return table(files[name]).map((row) => ({
+    observable: row.observableId,
+    experiment: row.experimentId,
+    time: Number(row.time),
+    value: Number(row.measurement),
+  }));
+}
+
+/** Whether every value of a series is above zero, which a log axis needs. */
+function positive(values) {
+  return values.length > 0 && values.every((value) => Number.isFinite(value) && value > 0);
+}
+
+/**
+ * The figures of an evaluated fit: the data with its prediction over time, and the goodness of fit.
+ *
+ * The predictions come from the simulation table of the evaluation, whose rows are the rows of
+ * the measurement table in their order, so measured and predicted are read off together.
+ *
+ * @param {object} options
+ * @param {Record<string, string>} options.files the problem, by file name
+ * @param {object} options.evaluation the answer of `problem.evaluate(x)`
+ * @param {object} [options.summary] the summary of `openProblem`
+ * @returns {{key: string, title: string, spec: object}[]} the figures, timecourse first
+ */
+export function fitFigures({ files, evaluation, summary }) {
+  const rows = measurements(files);
+  const predicted = Array.from(evaluation.simulated);
+  if (predicted.length !== rows.length) {
+    throw new Error(
+      `the evaluation has ${predicted.length} values and the measurement table ${rows.length} rows`,
+    );
+  }
+  const observables = [...new Set(rows.map((row) => row.observable))];
+  const byObservable = observables.map((id) => {
+    const index = rows.map((row, k) => [row, k]).filter(([row]) => row.observable === id);
+    return {
+      id,
+      time: index.map(([row]) => row.time),
+      measured: index.map(([row]) => row.value),
+      predicted: index.map(([, k]) => predicted[k]),
+    };
+  });
+
+  const columns = Math.min(3, observables.length);
+  const course = {
+    contract: "figure/1",
+    width: 320 * columns,
+    height: 260 * Math.ceil(observables.length / columns),
+    grid: { rows: Math.ceil(observables.length / columns), columns },
+    plots: byObservable.map((series, k) => ({
+      id: series.id,
+      row: Math.floor(k / columns),
+      column: k % columns,
+      title: series.id,
+      x: { label: "time" },
+      y: {
+        label: series.id,
+        scale: positive([...series.measured, ...series.predicted]) ? "log" : "linear",
+      },
+      elements: [
+        {
+          id: `${series.id}.data`,
+          kind: "curve",
+          label: "measured",
+          x: series.time,
+          y: series.measured,
+          style: { color: "#000000", line: { type: "none" }, marker: { type: "circle" } },
+        },
+        {
+          id: `${series.id}.fit`,
+          kind: "curve",
+          label: "predicted",
+          x: series.time,
+          y: series.predicted,
+          style: { color: COLORS[k % COLORS.length], marker: { type: "none" } },
+        },
+      ],
+    })),
+    title: "The data of the problem and its prediction at the fitted parameters",
+  };
+
+  const finite = rows
+    .map((row, k) => [row.value, predicted[k]])
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+  const all = finite.flat();
+  const span = all.length > 0 ? [Math.min(...all), Math.max(...all)] : [0, 1];
+  const log = positive(all);
+  const goodness = {
+    contract: "figure/1",
+    width: 460,
+    height: 420,
+    grid: { rows: 1, columns: 1 },
+    plots: [
+      {
+        id: "goodness",
+        row: 0,
+        column: 0,
+        x: { label: "measured", scale: log ? "log" : "linear" },
+        y: { label: "predicted", scale: log ? "log" : "linear" },
+        elements: [
+          {
+            id: "identity",
+            kind: "curve",
+            label: "identity",
+            x: span,
+            y: span,
+            style: { color: "#444444", line: { type: "dashed", width: 1 }, marker: { type: "none" } },
+          },
+          ...byObservable.map((series, k) => ({
+            id: `${series.id}.goodness`,
+            kind: "curve",
+            label: series.id,
+            x: series.measured,
+            y: series.predicted,
+            style: {
+              color: COLORS[k % COLORS.length],
+              line: { type: "none" },
+              marker: { type: "circle" },
+            },
+          })),
+        ],
+      },
+    ],
+    title: `Goodness of fit${summary ? ` of ${summary.measurements} measurements` : ""}`,
+  };
+
+  return [
+    { key: "timecourse", title: "Data and prediction", spec: course },
+    { key: "goodness", title: "Goodness of fit", spec: goodness },
+  ];
+}

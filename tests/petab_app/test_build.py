@@ -56,6 +56,17 @@ def test_every_example_is_written_with_its_files_and_its_reference(built: Path) 
         )
 
 
+def test_the_index_of_the_examples_is_the_list_the_page_offers(built: Path) -> None:
+    """The dropdown is filled from one small file, and the problems load when they are chosen."""
+    index = json.loads((built / "examples" / "index.json").read_text())
+    assert [entry["id"] for entry in index] == [example.id for example in EXAMPLES]
+    for entry, example in zip(index, EXAMPLES, strict=True):
+        assert entry["title"] == example.title
+        assert entry["citation"] == example.citation
+        assert entry["reference_kind"] == example.reference_kind
+        assert "files" not in entry, "the index carries no problem, only the choices"
+
+
 def test_the_wasm_of_the_runtime_is_written_whole(built: Path) -> None:
     """The three modules of the runtime are the bytes of the installed engine."""
     from sbmlsim.engine import import_core
@@ -67,6 +78,15 @@ def test_the_wasm_of_the_runtime_is_written_whole(built: Path) -> None:
         ("compiler", "compiler.wasm"),
     ):
         assert (built / name).read_bytes() == bytes(runtime[key]), name
+
+
+def test_the_renderer_is_written_so_the_app_draws_the_figures_of_the_house(
+    built: Path,
+) -> None:
+    """The figures of the app are drawn by the renderer of sbmlsim-core, as every other one."""
+    from sbmlsim.engine import import_core
+
+    assert (built / "plot.wasm").read_bytes() == bytes(import_core().plot_wasm())
 
 
 def test_the_version_names_the_engine_and_the_digest_of_every_file(built: Path) -> None:

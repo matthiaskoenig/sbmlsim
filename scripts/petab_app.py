@@ -46,19 +46,34 @@ RUNTIME: Final[tuple[tuple[str, str], ...]] = (
 VERSION_FILE: Final = "VERSION.json"
 """The version of the engine and the digest of every file, compared by `--check`."""
 
+PLOT: Final = "plot.wasm"
+"""The renderer of sbmlsim-core, with which the app draws its figures.
+
+Every figure of sbmlsim is drawn by this renderer, so the app draws its own with it rather
+than carrying a second plotting implementation: the page loads it, makes one `Plot` and
+attaches a `figure/1` spec per figure. `sbmlsim_core.web.figure_script()` carries the same
+renderer with the host in one 2.88 MB script, which is the asset of a report page; a page
+which already loads the host alone takes the module beside it instead.
+"""
+
 GENERATED: Final[tuple[str, ...]] = (
     "host.js",
     *(name for _, name in RUNTIME),
+    PLOT,
     VERSION_FILE,
 )
 """The files this script writes which are not copied from the sources."""
 
 
+EXAMPLE_INDEX: Final = "examples/index.json"
+"""The choices of the dropdown, without the problems, which load when one is chosen."""
+
+
 def _examples() -> tuple[str, ...]:
-    """The served names of the example problems."""
+    """The served names of the example problems and of their index."""
     from sbmlsim.petab_app.examples import EXAMPLES
 
-    return tuple(f"examples/{example.id}.json" for example in EXAMPLES)
+    return (EXAMPLE_INDEX, *(f"examples/{example.id}.json" for example in EXAMPLES))
 
 
 def _sources() -> tuple[str, ...]:
@@ -119,6 +134,7 @@ def write_assets(out: Path | str = OUT) -> list[Path]:
     runtime = core.runtime_wasm()
     for key, name in RUNTIME:
         (directory / name).write_bytes(bytes(runtime[key]))
+    (directory / PLOT).write_bytes(bytes(core.plot_wasm()))
 
     for example in EXAMPLES:
         content = {
@@ -132,6 +148,21 @@ def write_assets(out: Path | str = OUT) -> list[Path]:
         }
         path = directory / "examples" / f"{example.id}.json"
         path.write_text(json.dumps(content, indent=1, sort_keys=True), encoding="utf-8")
+
+    index = [
+        {
+            "id": example.id,
+            "title": example.title,
+            "citation": example.citation,
+            "note": example.note,
+            "reference": example.reference,
+            "reference_kind": example.reference_kind,
+        }
+        for example in EXAMPLES
+    ]
+    (directory / EXAMPLE_INDEX).write_text(
+        json.dumps(index, indent=1), encoding="utf-8"
+    )
 
     for name in _sources():
         shutil.copyfile(WEB_SOURCE / name, directory / name)
