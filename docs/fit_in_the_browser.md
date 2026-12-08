@@ -6,8 +6,8 @@ Choose one of the example problems, or upload the files of a problem of your own
 
 <div id="sbmlsim-petab-app"></div>
 
-<link rel="stylesheet" href="../petab_app/app.css">
-<script src="../petab_app/app.js"></script>
+<link rel="stylesheet" href="petab_app/app.css">
+<script src="petab_app/app.js"></script>
 
 ## What it runs
 
