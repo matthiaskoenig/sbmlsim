@@ -186,7 +186,10 @@ export async function fitProblem({ problem, starts = 10, seed = 0, maxSeconds, s
       seed,
       ...(left === undefined ? {} : { maxSeconds: left }),
       ...(signal === undefined ? {} : { signal }),
-      onStep: (step) => onProgress?.({ kind: "step", start: k, of: points.length, ...step }),
+      // the step of the host carries a `start` of its own, the index within the starts of its
+      // own call, which is always 0 here: one start is one call. It is spread first, so the
+      // start of the event is the one of this fit and the page counts up to the last.
+      onStep: (step) => onProgress?.({ ...step, kind: "step", start: k, of: points.length }),
     });
     const run = { ...done, index: k, converged: isConverged(done.status) };
     runs.push(run);

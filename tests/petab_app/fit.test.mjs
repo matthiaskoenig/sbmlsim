@@ -106,7 +106,12 @@ describe("the fit core of the PEtab app", { skip: ready ? false : why }, () => {
       // every run is reported before the fit resolves, and the llh beats the nominal -10.1238
       const landed = progress.filter((event) => event.kind === "run");
       assert.equal(landed.length, 2);
-      assert.ok(progress.some((event) => event.kind === "step"));
+      const steps = progress.filter((event) => event.kind === "step");
+      assert.ok(steps.length > 0);
+      // the start of a step is the start of this fit and not the index within the one start
+      // the call was given, which is always 0: a page which reads it counts up to the last
+      assert.deepEqual([...new Set(steps.map((event) => event.start))].toSorted(), [0, 1]);
+      assert.ok(steps.every((event) => event.of === 2));
       assert.ok(-done.best.objective > -10.1238, `llh ${-done.best.objective}`);
       for (const run of done.runs) assert.ok(fit.CONVERGED.has(run.status), run.status);
     } finally {
