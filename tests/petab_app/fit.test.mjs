@@ -84,10 +84,13 @@ describe("the fit core of the PEtab app", { skip: ready ? false : why }, () => {
       assert.equal(opened.workers, 2);
       assert.equal(opened.summary.parameters.length, 3);
       assert.equal(opened.summary.measurements, 11);
-      assert.deepEqual(
-        opened.summary.parameters.map((p) => p.id),
-        ["Ka_dis_hctz", "GU__HCTZABS_k", "KI__HCTZEX_k"],
-      );
+      // `Array.from` of this realm: the values come from the host, whose arrays have the
+      // prototype of its own realm, which a strict deep equality compares
+      assert.deepEqual(Array.from(opened.summary.parameters, (p) => p.id), [
+        "Ka_dis_hctz",
+        "GU__HCTZABS_k",
+        "KI__HCTZEX_k",
+      ]);
     } finally {
       await opened.close();
     }

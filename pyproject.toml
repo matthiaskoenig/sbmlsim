@@ -177,7 +177,12 @@ dependencies = [
 	# 0.70.0 routes Python through native model libraries without Wasmtime
 	# and preserves automatic integration-noise-aware fitting steps
 	# 0.70.1 coordinates concurrent native cache builds on Windows
-	"sbmlsim-core>=0.71.0",
+	# 0.75.0 exports `createPool` from the inline build of its JavaScript host,
+	# with which the PEtab app of the documentation (`docs/fit_in_the_browser.md`)
+	# fits a problem across web workers, and lets the tasks of its host through
+	# while a fit runs, so the message which stops a fit in a worker is not
+	# starved by the fit's own yields
+	"sbmlsim-core>=0.75.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",

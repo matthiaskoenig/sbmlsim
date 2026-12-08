@@ -123,15 +123,27 @@ export async function openProblem({ core, wasm, files, yaml, workers, createWork
   const name = yamlName(files, yaml);
   checkProblem(files, name);
   const compiler = await core.createCompiler({ compiler: wasm.compiler });
+  // the workers of the pool come from the source the inline build embeds, so the page serves
+  // no worker file of the engine's own
+  const spawn = createWorker ?? core.blobWorkers();
   let pool = null;
   let runtime = null;
   let fallback = null;
   try {
+    // one worker is made here and stopped again, before the pool: a pool makes its workers at
+    // the first simulation it runs, so a browser which does not let a worker start a worker
+    // would answer a pool of eight and then fail in the middle of the fit
+    const probe = spawn();
+    try {
+      await Promise.resolve(probe.terminate?.());
+    } catch {
+      // a worker which will not stop is no reason to refuse the pool
+    }
     pool = await core.createPool({
       engine: wasm.engine,
       mathlib: wasm.mathlib,
+      createWorker: spawn,
       ...(workers === undefined ? {} : { workers }),
-      ...(createWorker === undefined ? {} : { createWorker }),
     });
   } catch (error) {
     // a browser which does not let a worker start a worker: the problem then simulates on this
