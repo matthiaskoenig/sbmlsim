@@ -385,6 +385,20 @@
       workerOf().postMessage({ kind: "cancel" });
     }
 
+    /** Says which problem the next fit runs on, under the controls. */
+    function describe() {
+      const chosenFiles = ui.upload.files;
+      if (chosenFiles && chosenFiles.length > 0) {
+        const many = chosenFiles.length === 1 ? "file" : "files";
+        ui.note.textContent =
+          `the fit runs on the ${chosenFiles.length} uploaded ${many}; ` +
+          "choosing a problem above drops them";
+        return;
+      }
+      const entry = (ui.index || []).find((one) => one.id === ui.examples.value);
+      ui.note.textContent = entry ? entry.note : "";
+    }
+
     /** Builds the controls and fills the examples. */
     async function build() {
       const cores = navigator.hardwareConcurrency || 4;
@@ -394,9 +408,7 @@
         type: "file",
         multiple: true,
         accept: ".yaml,.yml,.tsv,.xml,.sbml",
-        onchange: () => {
-          ui.examples.disabled = ui.upload.files.length > 0;
-        },
+        onchange: () => describe(),
       });
       ui.starts = h("input", { id: "petab-starts", type: "number", min: "1", max: "200", step: "1", value: "10" });
       ui.seed = h("input", { id: "petab-seed", type: "number", min: "0", max: "999999", step: "1", value: "0" });
@@ -440,14 +452,17 @@
         const answer = await fetch(`${BASE}examples/index.json`);
         if (!answer.ok) throw new Error(`the examples did not load (${answer.status})`);
         const index = await answer.json();
+        ui.index = index;
         for (const entry of index) {
           ui.examples.append(h("option", { value: entry.id, text: `${entry.title} (${entry.citation})` }));
         }
-        const describe = () => {
-          const entry = index.find((one) => one.id === ui.examples.value);
-          ui.note.textContent = entry ? entry.note : "";
-        };
-        ui.examples.addEventListener("change", describe);
+        ui.examples.addEventListener("change", () => {
+          // choosing a problem drops an upload, which is the only way back to the examples:
+          // a file input cannot be cleared by a reader, and disabling the dropdown instead
+          // would leave a reader who uploaded once with no way back short of reloading
+          ui.upload.value = "";
+          describe();
+        });
         describe();
       } catch (error) {
         ui.note.textContent = `${error.message}. Run \`uv run python scripts/petab_app.py\` to write the assets of the app.`;
