@@ -47,7 +47,7 @@ async function open({ files, yaml, workers }) {
     await opened.close();
     opened = null;
   }
-  post("stage", { text: "compiling the model" });
+  post("stage", { text: "reading the problem and compiling its model" });
   opened = await fit.openProblem({
     core,
     wasm: core.wasm,

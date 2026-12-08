@@ -72,11 +72,17 @@ function checkProblem(files, yaml) {
         " (petab.v2.petab1to2, or `python -m petab.v2.petab1to2`), then upload the converted problem",
     );
   }
-  const quoted = /["']?([\w./-]+\.(?:tsv|xml|sbml|ya?ml))["']?/g;
-  for (const key of FILE_KEYS) {
-    const block = new RegExp(`^\\s*${key}\\s*:([\\s\\S]*?)(?=^\\S|$)`, "m").exec(text);
-    if (!block) continue;
-    for (const match of block[1].matchAll(quoted)) {
+  // the files of the YAML are read by walking its lines and not with one regular expression
+  // over the block of a key: a key holds a list (`parameter_files:` and its `- parameters.tsv`)
+  // or a mapping (`model_files:` and the `location:` of every model), and both belong to the
+  // last key which began at the left margin
+  const named = /["']?([\w./-]+\.(?:tsv|xml|sbml|ya?ml))["']?/g;
+  let key = null;
+  for (const line of text.split(/\r?\n/)) {
+    const begins = /^([A-Za-z_]\w*)\s*:/.exec(line);
+    if (begins) key = FILE_KEYS.includes(begins[1]) ? begins[1] : null;
+    if (!key) continue;
+    for (const match of line.matchAll(named)) {
       const name = match[1].split("/").pop();
       if (!(name in files) && !(match[1] in files)) {
         throw new Error(`the problem names ${match[1]} in ${key}, and the upload has no such file`);

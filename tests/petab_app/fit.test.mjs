@@ -163,14 +163,27 @@ describe("the fit core of the PEtab app", { skip: ready ? false : why }, () => {
     );
   });
 
-  it("names the file a problem is missing", async () => {
+  it("names every file a problem is missing, before anything is compiled", async () => {
+    // the mistake an upload makes most often is selecting the YAML alone, so the files it
+    // names are checked here and not left to the message of the engine, which stops at the
+    // first one and only after it has read and compiled what it could
     const { files } = example("perelson");
-    const short = { ...files };
-    const table = Object.keys(short).find((key) => key.startsWith("measurements"));
-    delete short[table];
+    for (const name of ["measurements.tsv", "model.xml", "parameters.tsv", "observables.tsv"]) {
+      const short = { ...files };
+      assert.ok(name in short, name);
+      delete short[name];
+      await assert.rejects(
+        fit.openProblem({ core, wasm, files: short, workers: 1, createWorker: () => new Worker(core.WORKER_SOURCE, { eval: true }) }),
+        (error) =>
+          error.message.includes(name) && error.message.includes("the upload has no such file"),
+        `${name} is not reported by the check of the files`,
+      );
+    }
+    // the YAML alone names all four of them
+    const alone = { "problem.yaml": files["problem.yaml"] };
     await assert.rejects(
-      fit.openProblem({ core, wasm, files: short, workers: 1, createWorker: () => new Worker(core.WORKER_SOURCE, { eval: true }) }),
-      new RegExp(table.replace(".", "\\.")),
+      fit.openProblem({ core, wasm, files: alone, workers: 1, createWorker: () => new Worker(core.WORKER_SOURCE, { eval: true }) }),
+      /the upload has no such file/,
     );
   });
 
