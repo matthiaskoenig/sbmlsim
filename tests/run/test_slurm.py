@@ -68,7 +68,7 @@ def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _calls(db: Path) -> list[dict[str, Any]]:
-    return json.loads(db.read_text())["calls"] if db.exists() else []
+    return json.loads(db.read_text(encoding="utf-8"))["calls"] if db.exists() else []
 
 
 def _option(call: dict[str, Any], name: str) -> str | None:
@@ -145,7 +145,7 @@ def test_a_failed_unit_cancels_the_merge_and_wait_names_it(
     task = f"{submission.jobs['units']}_1"
     assert failed[task][0] == "FAILED"
     assert failed[task][1].exists()
-    assert "the dummy unit fails" in failed[task][1].read_text()
+    assert "the dummy unit fails" in failed[task][1].read_text(encoding="utf-8")
     assert failed[submission.jobs["merge"]][0] == "CANCELLED"
     assert task in str(info.value)
 
@@ -217,7 +217,7 @@ def test_execute_goes_to_slurm_with_the_environment(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = tmp_path / "slurm.toml"
-    config.write_text("poll_seconds = 0.01\n")
+    config.write_text("poll_seconds = 0.01\n", encoding="utf-8")
     monkeypatch.setenv("SBMLSIM_EXECUTOR", "slurm")
     monkeypatch.setenv("SBMLSIM_SLURM_CONFIG", str(config))
     summary = run.execute(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out")
@@ -242,7 +242,7 @@ def test_a_job_with_other_versions_is_refused(slurm: Path, tmp_path: Path) -> No
     path = tmp_path / "out" / "slurm" / "jobs.json"
     jobs = _json(path)
     jobs["versions"]["sbmlsim"] = "0.0.1"
-    path.write_text(json.dumps(jobs))
+    path.write_text(json.dumps(jobs), encoding="utf-8")
     with pytest.raises(ConfigurationError, match=r"0\.0\.1"):
         check_versions(tmp_path / "out")
 
@@ -259,7 +259,7 @@ def test_submit_command_sets_the_executor(slurm: Path, tmp_path: Path) -> None:
     assert call["job"] == job
     assert _option(call, "partition") == "long"
     assert _option(call, "cpus-per-task") == "2"
-    assert marker.read_text().strip() == "slurm"
+    assert marker.read_text(encoding="utf-8").strip() == "slurm"
 
 
 def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
@@ -280,13 +280,13 @@ def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
 
 def _config(tmp_path: Path) -> Path:
     path = tmp_path / "slurm.toml"
-    path.write_text('poll_seconds = 0.01\npartition = "part"\n')
+    path.write_text('poll_seconds = 0.01\npartition = "part"\n', encoding="utf-8")
     return path
 
 
 def _spec_file(tmp_path: Path, content: dict[str, Any]) -> Path:
     path = tmp_path / "spec.json"
-    path.write_text(json.dumps(content))
+    path.write_text(json.dumps(content), encoding="utf-8")
     return path
 
 
@@ -358,7 +358,7 @@ def test_the_jobs_are_appended_to_the_jobs_file(
     monkeypatch.setenv("SBMLSIM_SLURM_JOBS_FILE", str(jobs_file))
     submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
     wait(submission, SETTINGS)
-    assert jobs_file.read_text().split() == [
+    assert jobs_file.read_text(encoding="utf-8").split() == [
         submission.jobs["units"],
         submission.jobs["merge"],
     ]

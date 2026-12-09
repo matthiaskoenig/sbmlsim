@@ -21,12 +21,12 @@ DB = Path(os.environ["FAKE_SLURM_DB"])
 
 def _load() -> dict:
     if DB.exists():
-        return json.loads(DB.read_text())
+        return json.loads(DB.read_text(encoding="utf-8"))
     return {"next": 1000, "jobs": {}, "calls": [], "sacct_calls": 0}
 
 
 def _save(db: dict) -> None:
-    DB.write_text(json.dumps(db, indent=1))
+    DB.write_text(json.dumps(db, indent=1), encoding="utf-8")
 
 
 def _option(args: list[str], name: str) -> str | None:
@@ -82,7 +82,7 @@ def sbatch(args: list[str]) -> int:
         values = {"%A": job, "%a": str(index), "%j": job, "%x": name}
         log = re.sub(r"%[Aajx]", lambda m, values=values: values[m.group(0)], output)
         Path(log).parent.mkdir(parents=True, exist_ok=True)
-        with open(log, "w") as handle:
+        with open(log, "w", encoding="utf-8") as handle:
             code = subprocess.run(
                 ["bash", "-s"],
                 input=script,
