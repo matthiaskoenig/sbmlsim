@@ -4,7 +4,7 @@
 and splits the numbers into `unit_blocks(n)`, a unit writes the squares of its
 block into `parts/<index>.json` and the merge sums the parts into `total.json`.
 The summary carries the thread variable `OMP_NUM_THREADS`, which the command
-line sets. The kind is referenced as `tests.run.kinds_dummy:DUMMY`.
+line sets. The unit whose index `DUMMY_FAIL_UNIT` names fails. The kind is referenced as `tests.run.kinds_dummy:DUMMY`.
 """
 
 import json
@@ -40,6 +40,8 @@ def _part(ctx: RunContext, index: int) -> Path:
 
 def compute_unit(spec: DummySpec, index: int, ctx: RunContext) -> None:
     assert spec.seed is not None
+    if os.environ.get("DUMMY_FAIL_UNIT") == str(index):
+        raise RuntimeError("the dummy unit fails")
     block = unit_blocks(spec.n)[index]
     ctx.write_json(f"parts/{index}.json", [(spec.seed + i) ** 2 for i in block])
     events.emit("dummy.unit", index=index)

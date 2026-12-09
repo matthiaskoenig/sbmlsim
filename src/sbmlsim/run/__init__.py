@@ -31,21 +31,24 @@ from pathlib import Path
 from typing import Any
 
 from sbmlsim import events
-from sbmlsim.atomic import write_text_atomic
 from sbmlsim.progress import reporter
 from sbmlsim.progress import resolve as resolve_progress
 from sbmlsim.run.context import (
-    SUMMARY_FILE,
     RunContext,
     check_out_of,
     check_plan,
     load_spec,
-    prepare_out,
     read_provenance,
     record_run,
     resolved_workers,
     spec_hash,
-    with_inputs,
+)
+from sbmlsim.run.executors import (
+    Executor,
+    LocalExecutor,
+    planned,
+    resolve_executor,
+    write_summary,
 )
 from sbmlsim.run.kinds import (
     ConfigurationError,
@@ -63,7 +66,9 @@ from sbmlsim.run.units import MissingUnits, unit_blocks
 
 __all__ = [
     "ConfigurationError",
+    "Executor",
     "Kind",
+    "LocalExecutor",
     "MissingUnits",
     "OutInUse",
     "PlanMismatch",
@@ -88,17 +93,6 @@ __all__ = [
 type SpecLike = Spec | Mapping[str, Any] | Path | str
 
 
-def _planned[S: Spec](kind: Kind[S], spec: S) -> S:
-    """Plan a spec with the plan of its kind."""
-    planned = kind.plan(spec)
-    if not isinstance(planned, kind.spec):
-        raise TypeError(
-            f"The plan of the kind '{kind.name}' returned a "
-            f"'{type(planned).__name__}', not a '{kind.spec.__name__}'."
-        )
-    return planned
-
-
 def _n_units(kind: Kind[Any], spec: Spec) -> int:
     """Count the units of a planned spec of a splittable kind."""
     if not kind.splittable:
@@ -115,21 +109,6 @@ def _n_units(kind: Kind[Any], spec: Spec) -> int:
     return spec.units
 
 
-def _write_summary(out: Path, summary: Path | None) -> None:
-    """Copy the summary of a run in `out` to the file `summary`, atomically."""
-    if summary is None:
-        return
-    text = (out / SUMMARY_FILE).read_text(encoding="utf-8")
-    summary.parent.mkdir(parents=True, exist_ok=True)
-    write_text_atomic(summary, text)
-
-
-def _check_workers(workers: int | None) -> None:
-    """Refuse a number of workers below 1."""
-    if workers is not None and workers < 1:
-        raise ConfigurationError(f"A run needs at least one worker, not {workers}.")
-
-
 def execute(
     kind: str,
     spec: SpecLike,
@@ -141,6 +120,7 @@ def execute(
     inputs: Mapping[str, Path] | None = None,
     summary: Path | None = None,
     progress: str | None = None,
+    executor: Executor | None = None,
 ) -> dict[str, Any]:
     """Run an analysis whole into an output directory.
 
@@ -173,6 +153,9 @@ def execute(
             e.g. the summary of a task of simrun outside of `out`.
         progress: how the progress of the run is rendered, `auto`, `bar`,
             `log` or `none`, see `sbmlsim.progress.resolve`.
+        executor: where the run runs, the executor `SBMLSIM_EXECUTOR` names
+            without (`local` by default, or `slurm`), see
+            `sbmlsim.run.executors`.
 
     Returns:
         The summary of the run.
@@ -182,30 +165,17 @@ def execute(
             invalid, an output which is not empty without `resume`, a resume
             of another spec and a provenance which is not read.
     """
-    the_kind = get_kind(kind)
-    given = load_spec(the_kind, spec, inputs)
-    given_hash = spec_hash(given, the_kind.inputs)
-    _check_workers(workers)
-    sources = read_provenance(provenance)
-    out = Path(out)
-    stored = prepare_out(the_kind, given_hash, out, resume)
-    planned = (
-        _planned(the_kind, given)
-        if stored is None
-        else with_inputs(the_kind, stored, given)
-    )
-    ctx = RunContext(
-        out=out,
-        workers=resolved_workers(the_kind, workers),
+    return resolve_executor(executor).execute(
+        kind,
+        spec,
+        out,
+        workers=workers,
         resume=resume,
-        provenance=sources,
+        provenance=provenance,
+        inputs=inputs,
+        summary=summary,
         progress=progress,
     )
-    result = record_run(
-        the_kind, planned, given_hash, ctx, lambda: the_kind.run(planned, ctx)
-    )
-    _write_summary(out, summary)
-    return result
 
 
 def check_out(
@@ -252,7 +222,7 @@ def plan(kind: str, spec: SpecLike) -> Spec:
         The planned spec, e.g. with its seed and its `units`.
     """
     the_kind = get_kind(kind)
-    return _planned(the_kind, load_spec(the_kind, spec))
+    return planned(the_kind, load_spec(the_kind, spec))
 
 
 def count_units(kind: str, spec: SpecLike) -> int:
@@ -388,7 +358,7 @@ def merge(
         ctx,
         lambda: merge_units(given, ctx),
     )
-    _write_summary(out, summary)
+    write_summary(out, summary)
     return result
 
 

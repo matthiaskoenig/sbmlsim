@@ -246,6 +246,16 @@ def _parser() -> argparse.ArgumentParser:
     migrate.add_argument(
         "--dry-run", action="store_true", help="write nothing, list what changes"
     )
+    slurm = commands.add_parser(
+        "slurm", help="run an analysis on Slurm (python -m sbmlsim.run slurm -h)"
+    )
+    slurm_commands = slurm.add_subparsers(dest="slurm_command", required=True)
+    check = slurm_commands.add_parser(
+        "check",
+        help="refuse an environment with other versions than the run in OUT was "
+        "submitted with (the first command of its jobs)",
+    )
+    check.add_argument("out", type=Path, help="the output directory of the run")
     commands.add_parser(
         "verify",
         help="compare the results of checkouts: dump, compare, ranges, fits, "
@@ -309,12 +319,22 @@ def _command(args: argparse.Namespace) -> None:
         )
     elif args.command == "migrate":
         _migrate(args)
+    elif args.command == "slurm":
+        _slurm(args)
     else:
         entries = api.list_analyses(args.project, experiments=args.experiments)
         if args.json:
             sys.stdout.write(json.dumps(entries, indent=2) + "\n")
         else:
             sys.stdout.write(_table(entries))
+
+
+def _slurm(args: argparse.Namespace) -> None:
+    """Run a command of `slurm`, see `sbmlsim.run.slurm`."""
+    from sbmlsim.run import slurm
+
+    if args.slurm_command == "check":
+        slurm.check_versions(args.out)
 
 
 def _migrate(args: argparse.Namespace) -> None:

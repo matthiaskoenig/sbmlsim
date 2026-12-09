@@ -1,0 +1,587 @@
+"""The Slurm executor of the run layer: an analysis as jobs of a Slurm cluster.
+
+A splittable kind runs as an array job of its units, one task per unit on
+`unit_cpus` CPUs (a unit runs serially), and its merge as a job which depends
+on the array (`afterok`, with `--kill-on-invalid-dep=yes`, so a failed unit
+cancels the merge instead of leaving it pending). A kind which runs whole is
+one job of `workers` CPUs, `whole_cpus` without. The jobs run the commands of
+`python -m sbmlsim.run` (`unit`, `merge`, `run`) with the python of the caller,
+so they need its environment and the output on a file system which the nodes
+share. The result is the one of `sbmlsim.run.execute` on one machine, bitwise
+but for the times (the guarantee of the units and merges of the run layer).
+
+The merge of a fit which profiles its parameters computes the profiles in the
+pool of the merge, so it gets one CPU per profiled parameter (at most
+`MAX_MERGE_CPUS`), the parallelism of an array of the profiles without a
+second plan of the run.
+
+The executor keeps its records in `slurm/` of the output, which the run layer
+does not count as output (`sbmlsim.run.context.EXECUTOR_DIR`): `jobs.json`
+(the kind, the spec, the inputs, the jobs and the versions of sbmlsim and
+sbmlsim-core the jobs must run with) and the logs of the jobs. A job checks the
+versions first (`python -m sbmlsim.run slurm check OUT`), so the units of one
+run never mix two environments.
+
+`submit` submits and returns, `wait` polls `sacct` until the final job ended
+and returns the summary of the run or raises `SlurmRunFailed`, naming the jobs
+which failed with their logs. `SlurmExecutor` is both, the executor of
+`execute` (`SBMLSIM_EXECUTOR=slurm`). `resume` submits a run again into its
+output: the units which have their files skip themselves. `submit_command`
+submits a command line as a job with `SBMLSIM_EXECUTOR=slurm`, so the
+analyses the command runs go to Slurm from there.
+"""
+
+from __future__ import annotations
+
+import json
+import shlex
+import subprocess
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from importlib.metadata import version
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from sbmlsim.atomic import write_text_atomic
+from sbmlsim.run.context import (
+    EXECUTOR_DIR,
+    SPEC_FILE,
+    SUMMARY_FILE,
+    check_plan,
+    load_spec,
+    to_json,
+)
+from sbmlsim.run.executors import (
+    LocalExecutor,
+    check_workers,
+    planned,
+    write_summary,
+)
+from sbmlsim.run.kinds import ConfigurationError, Kind, Spec, get_kind
+
+if TYPE_CHECKING:
+    from sbmlsim.run.executors import SpecLike
+    from sbmlsim.run.slurm_settings import SlurmSettings
+
+#: the records of the executor in its directory of the output
+JOBS_FILE = "jobs.json"
+#: the spec of a kind which runs whole, in the directory of the executor
+WHOLE_SPEC_FILE = "spec.json"
+#: the most CPUs of the merge of a fit which profiles its parameters
+MAX_MERGE_CPUS = 64
+#: the state of a job which succeeded
+COMPLETED = "COMPLETED"
+#: the states of a job which ended without success
+FAILED_STATES = frozenset(
+    {
+        "BOOT_FAIL",
+        "CANCELLED",
+        "DEADLINE",
+        "FAILED",
+        "NODE_FAIL",
+        "OUT_OF_MEMORY",
+        "PREEMPTED",
+        "TIMEOUT",
+    }
+)
+#: the variables of the threads of the numerical libraries, one per process
+THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+#: the placeholder of the index of an array task in a command
+TASK_INDEX = '"$SLURM_ARRAY_TASK_ID"'
+
+
+class SlurmRunFailed(Exception):
+    """A run on Slurm whose jobs failed.
+
+    Attributes:
+        failed: the jobs or array tasks which failed, `(id, state, log)`.
+    """
+
+    def __init__(self, message: str, failed: list[tuple[str, str, Path]]) -> None:
+        """Keep the message and the failed jobs."""
+        super().__init__(message)
+        self.failed = failed
+
+
+@dataclass(frozen=True)
+class Submission:
+    """The jobs of a run submitted to Slurm.
+
+    Attributes:
+        out: the output directory, absolute.
+        kind: the kind of the run.
+        jobs: the ids of the jobs by their role, `units` and `merge` of a
+            split kind, `whole` of a kind which runs whole.
+        final: the id of the job whose success is the success of the run.
+        logs: the log file of every role, with the placeholders of Slurm.
+    """
+
+    out: Path
+    kind: str
+    jobs: dict[str, str]
+    final: str
+    logs: dict[str, str] = field(default_factory=dict)
+
+
+def versions() -> dict[str, str]:
+    """Get the versions of sbmlsim and sbmlsim-core of this environment."""
+    return {name: version(name) for name in ("sbmlsim", "sbmlsim-core")}
+
+
+def _records_dir(out: Path) -> Path:
+    return out / EXECUTOR_DIR
+
+
+def _read_jobs(out: Path) -> dict[str, Any]:
+    path = _records_dir(out) / JOBS_FILE
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigurationError(
+            f"The output '{out}' has no run submitted to Slurm ({path})."
+        ) from None
+
+
+def check_versions(out: Path) -> None:
+    """Refuse an environment with other versions than the run in `out` was submitted with.
+
+    Raises:
+        ConfigurationError: naming the versions which differ.
+    """
+    recorded = _read_jobs(out)["versions"]
+    current = versions()
+    differ = {
+        name: (value, current.get(name))
+        for name, value in recorded.items()
+        if current.get(name) != value
+    }
+    if differ:
+        text = ", ".join(f"{n} {a} submitted, {b} here" for n, (a, b) in differ.items())
+        raise ConfigurationError(
+            f"The run in '{out}' was submitted with other versions: {text}. Submit "
+            "it again from this environment or run its jobs in the one it was "
+            "submitted from."
+        )
+
+
+def _quoted(command: Sequence[str]) -> str:
+    return " ".join(
+        part if part == TASK_INDEX else shlex.quote(part) for part in command
+    )
+
+
+def _script(settings: SlurmSettings, out: Path | None, command: Sequence[str]) -> str:
+    """Write the batch script of a job: its environment, the check, the command."""
+    lines = ["#!/bin/bash", "set -euo pipefail"]
+    lines += [f"export {name}=1" for name in THREAD_VARIABLES]
+    lines += [
+        f"export {name}={shlex.quote(value)}" for name, value in settings.env.items()
+    ]
+    if out is not None:
+        python = settings.python or sys.executable
+        lines.append(_quoted([python, "-m", "sbmlsim.run", "slurm", "check", str(out)]))
+    lines.append(_quoted(command))
+    return "\n".join(lines) + "\n"
+
+
+def _resources(settings: SlurmSettings, role: str, cpus: int) -> list[str]:
+    args = [
+        f"--cpus-per-task={cpus}",
+        f"--time={settings.time_of(role)}",
+    ]
+    if role == "driver":
+        args.append(f"--mem={settings.driver_mem}")
+    else:
+        args.append(f"--mem-per-cpu={settings.mem_per_cpu}")
+    partition = (
+        settings.driver_partition or settings.partition
+        if role == "driver"
+        else settings.partition
+    )
+    for name, value in (
+        ("partition", partition),
+        ("account", settings.account),
+        ("qos", settings.qos),
+    ):
+        if value:
+            args.append(f"--{name}={value}")
+    return [*args, *settings.sbatch_args]
+
+
+def _sbatch(args: Sequence[str], script: str) -> str:
+    """Submit a batch script on stdin and return the id of its job."""
+    try:
+        process = subprocess.run(
+            ["sbatch", "--parsable", *args],
+            input=script,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise ConfigurationError(
+            "sbatch is not found: the Slurm executor runs on a host of a Slurm cluster."
+        ) from None
+    if process.returncode != 0:
+        raise ConfigurationError(
+            f"sbatch {' '.join(args)} failed: {process.stderr.strip()}"
+        )
+    return process.stdout.strip().split(";")[0]
+
+
+def _merge_cpus(kind: Kind[Any], spec: Spec, settings: SlurmSettings) -> int:
+    """Get the CPUs of the merge of a kind, see the module."""
+    if kind.name in settings.merge_cpus:
+        return settings.merge_cpus[kind.name]
+    from sbmlsim.run.fit_kinds import FitSpec, _definition
+
+    if isinstance(spec, FitSpec) and spec.identifiability:
+        pids = spec.profile.pids or [p.pid for p in _definition(spec).parameters]
+        return max(1, min(len(pids), MAX_MERGE_CPUS))
+    return 1
+
+
+def _input_args(inputs: Mapping[str, Path]) -> list[str]:
+    return [
+        arg for name, path in inputs.items() for arg in ("--input", f"{name}={path}")
+    ]
+
+
+def submit(
+    kind: str,
+    spec: SpecLike,
+    out: Path,
+    settings: SlurmSettings,
+    *,
+    workers: int | None = None,
+    inputs: Mapping[str, Path] | None = None,
+    after: Sequence[str] = (),
+    resume: bool = False,
+    provenance: Path | None = None,
+) -> Submission:
+    """Submit an analysis to Slurm, see the module.
+
+    The spec is planned here, so a spec which does not plan and an output of
+    another plan are refused before anything is submitted.
+
+    Args:
+        kind: the name of the kind or `module:attribute` of a kind.
+        spec: the spec, its settings or a YAML or JSON file of them.
+        out: the output directory, on a file system the nodes share.
+        settings: the settings of the jobs.
+        workers: the CPUs of a kind which runs whole, `whole_cpus` without.
+        inputs: the paths of the input fields of the spec by their name.
+        after: the ids of jobs the first job of the run waits for (`afterok`).
+        resume: continue the run in `out`: a split kind takes its planned
+            spec of `out`, a whole kind runs with `--resume`.
+        provenance: the file of the provenance of the sources of a whole run.
+
+    Returns:
+        The submitted jobs.
+
+    Raises:
+        ConfigurationError: for a spec which is invalid or does not plan and a
+            failed `sbatch`.
+        PlanMismatch: for an output which holds the units of another plan.
+    """
+    check_workers(workers)
+    the_kind = get_kind(kind)
+    out = Path(out).resolve()
+    resolved = {name: Path(path).resolve() for name, path in (inputs or {}).items()}
+    given = load_spec(the_kind, spec, resolved)
+    records = _records_dir(out)
+    records.mkdir(parents=True, exist_ok=True)
+    python = settings.python or sys.executable
+    name = the_kind.name
+    dependency = [f"--dependency=afterok:{':'.join(after)}"] if after else []
+    jobs: dict[str, str] = {}
+    logs: dict[str, str] = {}
+
+    record: dict[str, Any] = {
+        "kind": kind,
+        "inputs": {key: str(path) for key, path in resolved.items()},
+        "workers": workers,
+        "versions": versions(),
+        "python": python,
+        "submitted": datetime.now(UTC).isoformat(timespec="seconds"),
+        "jobs": jobs,
+        "logs": logs,
+    }
+
+    def write_record() -> None:
+        write_text_atomic(records / JOBS_FILE, json.dumps(record, indent=2) + "\n")
+
+    if the_kind.splittable:
+        from sbmlsim.run import count_units
+
+        stored = out / SPEC_FILE
+        the_spec = (
+            load_spec(the_kind, stored, resolved)
+            if resume and stored.exists()
+            else planned(the_kind, given)
+        )
+        n_units = count_units(kind, the_spec)
+        check_plan(the_kind, the_spec, out)
+        record["spec"] = str(stored)
+        write_record()
+        logs["units"] = str(records / f"{name}-unit-%A_%a.out")
+        logs["merge"] = str(records / f"{name}-merge-%j.out")
+        unit = [python, "-m", "sbmlsim.run", "unit", kind, str(stored), TASK_INDEX]
+        unit += ["--out", str(out), "--progress", "log", *_input_args(resolved)]
+        jobs["units"] = _sbatch(
+            [
+                f"--job-name=sbmlsim-{name}-unit",
+                f"--array=0-{n_units - 1}",
+                f"--output={logs['units']}",
+                *dependency,
+                *_resources(settings, "unit", settings.unit_cpus),
+            ],
+            _script(settings, out, unit),
+        )
+        write_record()
+        merge = [python, "-m", "sbmlsim.run", "merge", kind, str(stored)]
+        merge += ["--out", str(out), "--progress", "log", *_input_args(resolved)]
+        jobs["merge"] = _sbatch(
+            [
+                f"--job-name=sbmlsim-{name}-merge",
+                f"--output={logs['merge']}",
+                f"--dependency=afterok:{jobs['units']}",
+                "--kill-on-invalid-dep=yes",
+                *_resources(
+                    settings, "merge", _merge_cpus(the_kind, the_spec, settings)
+                ),
+            ],
+            _script(settings, out, merge),
+        )
+        final = jobs["merge"]
+    else:
+        spec_file = records / WHOLE_SPEC_FILE
+        write_text_atomic(spec_file, to_json(given))
+        record["spec"] = str(spec_file)
+        write_record()
+        cpus = workers or settings.whole_cpus
+        logs["whole"] = str(records / f"{name}-%j.out")
+        command = [python, "-m", "sbmlsim.run", "run", kind, str(spec_file)]
+        command += ["--out", str(out), "--workers", str(cpus), "--progress", "log"]
+        command += _input_args(resolved)
+        if resume:
+            command.append("--resume")
+        if provenance is not None:
+            command += ["--provenance", str(Path(provenance).resolve())]
+        jobs["whole"] = _sbatch(
+            [
+                f"--job-name=sbmlsim-{name}",
+                f"--output={logs['whole']}",
+                *dependency,
+                *_resources(settings, "whole", cpus),
+            ],
+            _script(settings, out, command),
+        )
+        final = jobs["whole"]
+    record["final"] = final
+    write_record()
+    return Submission(out=out, kind=kind, jobs=dict(jobs), final=final, logs=dict(logs))
+
+
+def _sacct(job_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
+    """Get the state and the exit code of the jobs and their array tasks.
+
+    A job `sacct` does not list yet is missing from the result; a pending array
+    is listed by its range, e.g. `123_[0-9]`.
+    """
+    try:
+        process = subprocess.run(
+            [
+                "sacct",
+                "-n",
+                "-P",
+                "-X",
+                "-o",
+                "JobID,State,ExitCode",
+                "-j",
+                ",".join(job_ids),
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise ConfigurationError("sacct is not found: the host has no Slurm.") from None
+    states: dict[str, tuple[str, str]] = {}
+    for line in process.stdout.splitlines():
+        parts = line.strip().split("|")
+        if len(parts) < 3 or not parts[0]:
+            continue
+        states[parts[0]] = (parts[1].split()[0] if parts[1] else "", parts[2])
+    return states
+
+
+def _log(logs: Mapping[str, str], jobs: Mapping[str, str], key: str) -> Path:
+    job, _, task = key.partition("_")
+    role = next((r for r, j in jobs.items() if j == job), "whole")
+    pattern = logs.get(role, "")
+    return Path(pattern.replace("%A", job).replace("%a", task).replace("%j", job))
+
+
+def _states_of(states: Mapping[str, tuple[str, str]], job: str) -> list[str]:
+    return [
+        state
+        for key, (state, _) in states.items()
+        if key == job or key.startswith(f"{job}_")
+    ]
+
+
+def wait(submission: Submission, settings: SlurmSettings) -> dict[str, Any]:
+    """Wait until the final job of a run ended and return the summary of the run.
+
+    A job which `sacct` does not list yet is pending. A failed job of the run
+    fails the run: the jobs which did not end yet are cancelled.
+
+    Raises:
+        SlurmRunFailed: naming every job and array task which failed with its
+            state and its log.
+    """
+    ids = list(submission.jobs.values())
+    while True:
+        states = _sacct(ids)
+        failed = [
+            (key, state, _log(submission.logs, submission.jobs, key))
+            for key, (state, _) in sorted(states.items())
+            if state in FAILED_STATES
+        ]
+        final = _states_of(states, submission.final)
+        if failed:
+            if not final or any(s not in FAILED_STATES | {COMPLETED} for s in final):
+                subprocess.run(["scancel", *ids], capture_output=True, check=False)
+            lines = "\n".join(f"  {key} {state}: {log}" for key, state, log in failed)
+            raise SlurmRunFailed(
+                f"The run of '{submission.kind}' in '{submission.out}' failed on "
+                f"Slurm:\n{lines}\nResubmit it with `python -m sbmlsim.run slurm "
+                f"resume {submission.out}` when the cause is fixed.",
+                failed,
+            )
+        if final and all(state == COMPLETED for state in final):
+            path = submission.out / SUMMARY_FILE
+            return json.loads(path.read_text(encoding="utf-8"))
+        time.sleep(settings.poll_seconds)
+
+
+def status(out: Path) -> list[dict[str, str]]:
+    """List the jobs of the run in `out` with their roles and states."""
+    record = _read_jobs(Path(out).resolve())
+    jobs: dict[str, str] = record["jobs"]
+    roles = {job: role for role, job in jobs.items()}
+    states = _sacct(list(jobs.values()))
+    rows = [
+        {
+            "job": key,
+            "role": roles.get(key.partition("_")[0], ""),
+            "state": state,
+            "exit_code": code,
+        }
+        for key, (state, code) in sorted(states.items())
+    ]
+    listed = {row["job"].partition("_")[0] for row in rows}
+    rows += [
+        {"job": job, "role": role, "state": "UNKNOWN", "exit_code": ""}
+        for role, job in jobs.items()
+        if job not in listed
+    ]
+    return rows
+
+
+def resume(out: Path, settings: SlurmSettings) -> Submission:
+    """Submit the run in `out` again: its units with files skip themselves."""
+    out = Path(out).resolve()
+    record = _read_jobs(out)
+    return submit(
+        record["kind"],
+        Path(record["spec"]),
+        out,
+        settings,
+        workers=record.get("workers"),
+        inputs={name: Path(path) for name, path in record["inputs"].items()},
+        resume=True,
+    )
+
+
+def submit_command(
+    argv: Sequence[str], settings: SlurmSettings, *, name: str, log_dir: Path
+) -> str:
+    """Submit a command line as a job whose analyses run on Slurm.
+
+    The job runs the command in the current directory with
+    `SBMLSIM_EXECUTOR=slurm`, so every `execute` of the command and of the
+    processes it starts submits its analysis from the job, on the CPUs and in
+    the partition of the driver (`driver_cpus`, `driver_mem`,
+    `driver_partition`).
+
+    Returns:
+        The id of the job.
+    """
+    log_dir = Path(log_dir).resolve()
+    log_dir.mkdir(parents=True, exist_ok=True)
+    script = _script(settings, None, argv).replace(
+        "set -euo pipefail\n",
+        f"set -euo pipefail\nexport SBMLSIM_EXECUTOR=slurm\ncd {shlex.quote(str(Path.cwd()))}\n",
+        1,
+    )
+    return _sbatch(
+        [
+            f"--job-name={name}",
+            f"--output={log_dir / f'{name}-%j.out'}",
+            *_resources(settings, "driver", settings.driver_cpus),
+        ],
+        script,
+    )
+
+
+class SlurmExecutor:
+    """Runs an analysis as jobs of Slurm and waits for them, see the module."""
+
+    def __init__(self, settings: SlurmSettings) -> None:
+        """Run the analyses with these settings of the jobs."""
+        self.settings = settings
+
+    def execute(
+        self,
+        kind: str,
+        spec: SpecLike,
+        out: Path,
+        *,
+        workers: int | None = None,
+        resume: bool = False,
+        provenance: Path | None = None,
+        inputs: Mapping[str, Path] | None = None,
+        summary: Path | None = None,
+        progress: str | None = None,
+    ) -> dict[str, Any]:
+        """Run the analysis on Slurm, or here for a kind of `local_kinds`."""
+        if get_kind(kind).name in self.settings.local_kinds:
+            return LocalExecutor().execute(
+                kind,
+                spec,
+                out,
+                workers=workers,
+                resume=resume,
+                provenance=provenance,
+                inputs=inputs,
+                summary=summary,
+                progress=progress,
+            )
+        submission = submit(
+            kind,
+            spec,
+            out,
+            self.settings,
+            workers=workers,
+            inputs=inputs,
+            resume=resume,
+            provenance=provenance,
+        )
+        result = wait(submission, self.settings)
+        write_summary(submission.out, summary)
+        return result

@@ -1,0 +1,276 @@
+"""The Slurm executor of the run layer, on the fake Slurm of `fake_slurm/`."""
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from sbmlsim import run
+from sbmlsim.run import ConfigurationError, Kind, PlanMismatch
+from sbmlsim.run.slurm import (
+    SlurmExecutor,
+    SlurmRunFailed,
+    check_versions,
+    resume,
+    status,
+    submit,
+    submit_command,
+    wait,
+)
+from sbmlsim.run.slurm_settings import SlurmSettings
+from tests.run import kinds_dummy
+
+DUMMY = "tests.run.kinds_dummy:DUMMY"
+PROJECT = "examples.hctz_fitting.project:PROJECT"
+FAKE = Path(__file__).parent / "fake_slurm"
+SETTINGS = SlurmSettings(poll_seconds=0.01, partition="part")
+
+#: the dummy kind as a kind which runs whole, on the workers of its run
+WHOLE = Kind(
+    name="dummy_whole",
+    spec=kinds_dummy.DummySpec,
+    run=kinds_dummy.run,
+    plan=kinds_dummy.plan,
+)
+
+#: a fit of three repeats which stop after a few steps, profiling two parameters
+FIT: dict[str, Any] = {
+    "project": PROJECT,
+    "subset": "IV",
+    "repeats": 3,
+    "seed": 1,
+    "optimizer": {"max_nfev": 3},
+    "identifiability": True,
+    "profile": {
+        "pids": ["GU__HCTZABS_k", "KI__HCTZEX_k"],
+        "max_points": 2,
+        "optimizer": {"max_nfev": 2},
+    },
+}
+
+
+@pytest.fixture
+def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Put the fake Slurm on the path; return the file of its state."""
+    db = tmp_path / "slurm-db.json"
+    monkeypatch.setenv("PATH", f"{FAKE}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_SLURM_DB", str(db))
+    # the jobs import the kinds of the tests from any working directory
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parents[2]))
+    for name in list(os.environ):
+        if name.startswith("SIMRUN_"):
+            monkeypatch.delenv(name)
+    return db
+
+
+def _calls(db: Path) -> list[dict[str, Any]]:
+    return json.loads(db.read_text())["calls"] if db.exists() else []
+
+
+def _option(call: dict[str, Any], name: str) -> str | None:
+    for arg in call["args"]:
+        if arg.startswith(f"--{name}="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def _json(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_a_split_kind_runs_as_an_array_and_a_merge(slurm: Path, tmp_path: Path) -> None:
+    submission = submit(DUMMY, {"n": 5, "seed": 2}, tmp_path / "out", SETTINGS)
+    summary = wait(submission, SETTINGS)
+
+    units, merge = _calls(slurm)
+    n_units = run.count_units(DUMMY, run.plan(DUMMY, {"n": 5, "seed": 2}))
+    assert _option(units, "array") == f"0-{n_units - 1}"
+    assert _option(units, "cpus-per-task") == "1"
+    assert _option(units, "partition") == "part"
+    assert _option(merge, "dependency") == f"afterok:{submission.jobs['units']}"
+    assert _option(merge, "kill-on-invalid-dep") == "yes"
+    assert submission.final == submission.jobs["merge"]
+
+    whole = run.execute(DUMMY, {"n": 5, "seed": 2}, tmp_path / "whole")
+    assert summary["total"] == whole["total"]
+    assert _json(tmp_path / "out" / "total.json") == _json(
+        tmp_path / "whole" / "total.json"
+    )
+
+
+def test_a_fit_on_slurm_equals_the_whole_fit(slurm: Path, tmp_path: Path) -> None:
+    out = tmp_path / "slurm"
+    summary = SlurmExecutor(SETTINGS).execute("fit", FIT, out)
+    whole = run.execute("fit", FIT, tmp_path / "whole")
+
+    def files(root: Path) -> set[str]:
+        return {
+            str(path.relative_to(root))
+            for path in root.rglob("*")
+            if path.is_file()
+            and "slurm" not in path.relative_to(root).parts
+            and "progress" not in path.relative_to(root).parts
+        }
+
+    assert files(out) == files(tmp_path / "whole")
+    opid = whole["opid"]
+    for name in ("optimization_result.json", "identifiability.json", "fisher.json"):
+        assert (out / opid / name).exists()
+    costs = [r["cost"] for r in _json(out / opid / "optimization_result.json")["fits"]]
+    whole_costs = [
+        r["cost"]
+        for r in _json(tmp_path / "whole" / opid / "optimization_result.json")["fits"]
+    ]
+    assert costs == whole_costs
+    assert summary["best_cost"] == whole["best_cost"]
+    merge = _calls(slurm)[-1]
+    assert _option(merge, "cpus-per-task") == "2"
+
+
+def test_a_failed_unit_cancels_the_merge_and_wait_names_it(
+    slurm: Path, tmp_path: Path
+) -> None:
+    os.environ["DUMMY_FAIL_UNIT"] = "1"
+    try:
+        submission = submit(DUMMY, {"n": 5, "seed": 2}, tmp_path / "out", SETTINGS)
+    finally:
+        del os.environ["DUMMY_FAIL_UNIT"]
+    with pytest.raises(SlurmRunFailed) as info:
+        wait(submission, SETTINGS)
+    failed = {job: (state, log) for job, state, log in info.value.failed}
+    task = f"{submission.jobs['units']}_1"
+    assert failed[task][0] == "FAILED"
+    assert failed[task][1].exists()
+    assert "the dummy unit fails" in failed[task][1].read_text()
+    assert failed[submission.jobs["merge"]][0] == "CANCELLED"
+    assert task in str(info.value)
+
+
+def test_paths_are_absolute_and_quoted(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "with space"
+    base.mkdir()
+    monkeypatch.chdir(base)
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, Path("out"), SETTINGS)
+    wait(submission, SETTINGS)
+    assert submission.out == base / "out"
+    assert (base / "out" / "total.json").exists()
+    assert f"'{base / 'out'}'" in _calls(slurm)[0]["script"]
+
+
+def test_another_plan_in_out_is_refused_before_submitting(
+    slurm: Path, tmp_path: Path
+) -> None:
+    wait(submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS), SETTINGS)
+    n_calls = len(_calls(slurm))
+    with pytest.raises(PlanMismatch):
+        submit(DUMMY, {"n": 3, "seed": 3}, tmp_path / "out", SETTINGS)
+    assert len(_calls(slurm)) == n_calls
+
+
+def test_a_whole_kind_gets_whole_cpus(slurm: Path, tmp_path: Path) -> None:
+    settings = SETTINGS.model_copy(update={"whole_cpus": 3})
+    out = tmp_path / "out"
+    summary = SlurmExecutor(settings).execute(
+        "tests.run.test_slurm:WHOLE", {"n": 3, "seed": 2}, out
+    )
+    (call,) = _calls(slurm)
+    assert _option(call, "cpus-per-task") == "3"
+    assert summary["workers"] == 3
+    assert summary["total"] == 4 + 9 + 16
+
+
+def test_a_given_number_of_workers_sets_the_cpus_of_a_whole_kind(
+    slurm: Path, tmp_path: Path
+) -> None:
+    summary = SlurmExecutor(SETTINGS).execute(
+        "tests.run.test_slurm:WHOLE", {"n": 3, "seed": 2}, tmp_path / "out", workers=5
+    )
+    assert _option(_calls(slurm)[0], "cpus-per-task") == "5"
+    assert summary["workers"] == 5
+
+
+def test_an_unknown_job_is_pending(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SLURM_LAG", "2")
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    assert wait(submission, SETTINGS)["total"] == 4 + 9 + 16
+    assert _json(slurm)["sacct_calls"] >= 3
+
+
+def test_local_kinds_run_in_process(slurm: Path, tmp_path: Path) -> None:
+    settings = SETTINGS.model_copy(update={"local_kinds": frozenset({"dummy"})})
+    summary = SlurmExecutor(settings).execute(
+        DUMMY, {"n": 3, "seed": 2}, tmp_path / "o"
+    )
+    assert summary["total"] == 4 + 9 + 16
+    assert _calls(slurm) == []
+
+
+def test_execute_goes_to_slurm_with_the_environment(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = tmp_path / "slurm.toml"
+    config.write_text("poll_seconds = 0.01\n")
+    monkeypatch.setenv("SBMLSIM_EXECUTOR", "slurm")
+    monkeypatch.setenv("SBMLSIM_SLURM_CONFIG", str(config))
+    summary = run.execute(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out")
+    assert summary["total"] == 4 + 9 + 16
+    assert len(_calls(slurm)) == 2
+
+
+def test_jobs_are_recorded_and_their_status_listed(slurm: Path, tmp_path: Path) -> None:
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    wait(submission, SETTINGS)
+    jobs = _json(tmp_path / "out" / "slurm" / "jobs.json")
+    assert jobs["kind"] == DUMMY
+    assert jobs["jobs"] == submission.jobs
+    rows = status(tmp_path / "out")
+    assert {row["state"] for row in rows} == {"COMPLETED"}
+    assert {row["job"].split("_")[0] for row in rows} == set(submission.jobs.values())
+
+
+def test_a_job_with_other_versions_is_refused(slurm: Path, tmp_path: Path) -> None:
+    wait(submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS), SETTINGS)
+    check_versions(tmp_path / "out")
+    path = tmp_path / "out" / "slurm" / "jobs.json"
+    jobs = _json(path)
+    jobs["versions"]["sbmlsim"] = "0.0.1"
+    path.write_text(json.dumps(jobs))
+    with pytest.raises(ConfigurationError, match=r"0\.0\.1"):
+        check_versions(tmp_path / "out")
+
+
+def test_submit_command_sets_the_executor(slurm: Path, tmp_path: Path) -> None:
+    marker = tmp_path / "marker.txt"
+    job = submit_command(
+        ["bash", "-c", f'echo "$SBMLSIM_EXECUTOR" > "{marker}"'],
+        SETTINGS.model_copy(update={"driver_partition": "long"}),
+        name="driver",
+        log_dir=tmp_path / "logs",
+    )
+    (call,) = _calls(slurm)
+    assert call["job"] == job
+    assert _option(call, "partition") == "long"
+    assert _option(call, "cpus-per-task") == "2"
+    assert marker.read_text().strip() == "slurm"
+
+
+def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    os.environ["DUMMY_FAIL_UNIT"] = "1"
+    try:
+        submission = submit(DUMMY, {"n": 5, "seed": 2}, out, SETTINGS)
+    finally:
+        del os.environ["DUMMY_FAIL_UNIT"]
+    with pytest.raises(SlurmRunFailed):
+        wait(submission, SETTINGS)
+    again = resume(out, SETTINGS)
+    assert (
+        wait(again, SETTINGS)["total"]
+        == run.execute(DUMMY, {"n": 5, "seed": 2}, tmp_path / "whole")["total"]
+    )
