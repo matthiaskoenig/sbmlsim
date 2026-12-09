@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,8 @@ FIT: dict[str, Any] = {
 @pytest.fixture
 def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Put the fake Slurm on the path; return the file of its state."""
+    if sys.platform == "win32":
+        pytest.skip("Slurm runs on posix, its fake is a set of scripts with a shebang")
     db = tmp_path / "slurm-db.json"
     monkeypatch.setenv("PATH", f"{FAKE}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("FAKE_SLURM_DB", str(db))
