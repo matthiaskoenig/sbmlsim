@@ -246,6 +246,64 @@ def _parser() -> argparse.ArgumentParser:
     migrate.add_argument(
         "--dry-run", action="store_true", help="write nothing, list what changes"
     )
+    slurm = commands.add_parser(
+        "slurm",
+        help="run an analysis on Slurm: submit, status, resume, check",
+        description="Run an analysis as jobs of Slurm, see sbmlsim.run.slurm: "
+        "the units of a split kind as an array job and its merge as a job which "
+        "depends on it, a whole kind as one job. The settings of the jobs are "
+        "read from --config, $SBMLSIM_SLURM_CONFIG or ~/.config/sbmlsim/slurm.toml.",
+    )
+    slurm_commands = slurm.add_subparsers(dest="slurm_command", required=True)
+
+    def settings_and_wait(command: argparse.ArgumentParser) -> None:
+        command.add_argument(
+            "--config",
+            type=Path,
+            default=None,
+            help="the TOML file of the settings of the jobs",
+        )
+        command.add_argument(
+            "--wait",
+            action="store_true",
+            help="wait until the run ended and exit as `run` does",
+        )
+
+    submit = slurm_commands.add_parser(
+        "submit", help="submit an analysis and print its jobs as JSON"
+    )
+    kind_and_spec(submit)
+    out_and_inputs(submit)
+    settings_and_wait(submit)
+    submit.add_argument(
+        "--after",
+        action="append",
+        default=[],
+        metavar="JOBID",
+        help="a job the first job of the run waits for (afterok), repeated",
+    )
+    submit.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="the CPUs of a kind which runs whole, whole_cpus of the settings without",
+    )
+    status = slurm_commands.add_parser(
+        "status", help="list the jobs of the run in OUT with their states"
+    )
+    status.add_argument("out", type=Path, help="the output directory of the run")
+    resume = slurm_commands.add_parser(
+        "resume",
+        help="submit the run in OUT again, its units with files skip themselves",
+    )
+    resume.add_argument("out", type=Path, help="the output directory of the run")
+    settings_and_wait(resume)
+    check = slurm_commands.add_parser(
+        "check",
+        help="refuse an environment with other versions than the run in OUT was "
+        "submitted with (the first command of its jobs)",
+    )
+    check.add_argument("out", type=Path, help="the output directory of the run")
     commands.add_parser(
         "verify",
         help="compare the results of checkouts: dump, compare, ranges, fits, "
@@ -266,8 +324,8 @@ def _table(entries: list[dict[str, str]]) -> str:
     )
 
 
-def _command(args: argparse.Namespace) -> None:
-    """Run a parsed command."""
+def _command(args: argparse.Namespace) -> int:
+    """Run a parsed command and return its exit code."""
     import sbmlsim.run as api
 
     inputs = dict(getattr(args, "input", None) or [])
@@ -309,12 +367,70 @@ def _command(args: argparse.Namespace) -> None:
         )
     elif args.command == "migrate":
         _migrate(args)
+    elif args.command == "slurm":
+        return _slurm(args, inputs)
     else:
         entries = api.list_analyses(args.project, experiments=args.experiments)
         if args.json:
             sys.stdout.write(json.dumps(entries, indent=2) + "\n")
         else:
             sys.stdout.write(_table(entries))
+    return EXIT_OK
+
+
+def _slurm(args: argparse.Namespace, inputs: dict[str, Path]) -> int:
+    """Run a command of `slurm`, see `sbmlsim.run.slurm`.
+
+    Returns:
+        The exit code: `EXIT_ANALYSIS` for a run which failed on Slurm.
+    """
+    from sbmlsim.run import slurm
+    from sbmlsim.run.slurm_settings import load_slurm_settings
+
+    if args.slurm_command == "check":
+        slurm.check_versions(args.out)
+        return EXIT_OK
+    if args.slurm_command == "status":
+        rows = slurm.status(args.out)
+        columns = ("job", "role", "state", "exit_code")
+        widths = [max([len(c), *(len(r[c]) for r in rows)]) for c in columns]
+        for row in [dict(zip(columns, columns, strict=True)), *rows]:
+            cells = (f"{row[c]:<{w}}" for c, w in zip(columns, widths, strict=True))
+            sys.stdout.write("  ".join(cells).rstrip() + "\n")
+        return EXIT_OK
+    settings = load_slurm_settings(args.config)
+    if args.slurm_command == "submit":
+        submission = slurm.submit(
+            args.kind,
+            args.spec,
+            args.out,
+            settings,
+            workers=args.workers,
+            inputs=inputs,
+            after=args.after,
+        )
+    else:
+        submission = slurm.resume(args.out, settings)
+    sys.stdout.write(
+        json.dumps(
+            {
+                "out": str(submission.out),
+                "kind": submission.kind,
+                "jobs": submission.jobs,
+                "final": submission.final,
+            },
+            indent=2,
+        )
+        + "\n"
+    )
+    if not args.wait:
+        return EXIT_OK
+    try:
+        slurm.wait(submission, settings)
+    except slurm.SlurmRunFailed as err:
+        sys.stderr.write(f"{err}\n")
+        return EXIT_ANALYSIS
+    return EXIT_OK
 
 
 def _migrate(args: argparse.Namespace) -> None:
@@ -423,11 +539,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _profiled(args, arguments)
 
     try:
-        _command(args)
+        code = _command(args)
     except ConfigurationError as err:
         sys.stderr.write(f"{err}\n")
         return EXIT_CONFIGURATION
     except Exception:
         logger.exception("The command '%s' failed.", " ".join(arguments))
         return EXIT_ANALYSIS
-    return EXIT_OK
+    return code

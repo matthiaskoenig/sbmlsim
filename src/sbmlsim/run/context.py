@@ -61,6 +61,10 @@ logger = logging.getLogger(__name__)
 RUN_FILE = "run.json"
 #: the planned spec of a run
 SPEC_FILE = "spec.json"
+#: the records of the executor of a run in its output, e.g. the jobs of Slurm
+#: (`sbmlsim.run.slurm`), which are no output of the run: an output which holds
+#: only them is empty
+EXECUTOR_DIR = "slurm"
 #: the summary of a run
 SUMMARY_FILE = "summary.json"
 #: the events of a run
@@ -421,7 +425,7 @@ def check_out_of(
         raise OutInUse(
             f"The output '{out}' is no directory.", out=out, reason="not_a_directory"
         )
-    if not out.exists() or not any(out.iterdir()):
+    if not out.exists() or not any(path.name != EXECUTOR_DIR for path in out.iterdir()):
         return None
     if not resume:
         raise OutInUse(
