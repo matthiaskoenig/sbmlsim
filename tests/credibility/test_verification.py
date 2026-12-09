@@ -263,6 +263,75 @@ def test_a_failed_evaluation_fails_its_check() -> None:
     assert _context(_assess(fits, other), "dose").verified is True
 
 
+def test_a_failed_evaluation_is_written_and_read(tmp_path: Path) -> None:
+    """A check whose evaluation failed has an infinite difference, which JSON takes.
+
+    The predictions of a failed evaluation are not finite, so the largest
+    relative difference of the check is infinite (`relative_differences`); the
+    record of the assessment stores it as `null`, as a `NaN`, and the statement
+    says that the alternative predictions are not finite (sbmlsim #900).
+    """
+    fits = fit_table()
+    message = "the evaluation of the fit 'DECAY' failed: CVODE error"
+    verification = verification_of(
+        fits,
+        factors={INTEGRATOR: math.nan},
+        failures={INTEGRATOR: {"DECAY": message}},
+    )
+    assessment = _assess(fits, verification)
+    dose = _context(assessment, "dose")
+    integrator = _check(dose, INTEGRATOR)
+    assert integrator["max_difference"] == math.inf
+    assert integrator["passed"] is False
+    statement = {f["id"]: f for f in dose.factors}["numerical_solver_error"][
+        "statement"
+    ]
+    assert "not finite" in statement
+    assert statement.endswith(": failed.")
+
+    path = tmp_path / "credibility.json"
+    assessment.to_json(path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    (record,) = (
+        r for r in data["contexts"][0]["verification"] if r["check"] == "integrator"
+    )
+    assert record["max_difference"] is None
+    read = CredibilityAssessment.from_json(path)
+    assert read.to_dict() == assessment.to_dict()
+    read_dose = _context(read, "dose")
+    assert {f["id"]: f for f in read_dose.factors}["numerical_solver_error"][
+        "statement"
+    ] == statement
+
+
+def test_the_second_method_has_the_steps_it_needs(
+    credibility_project: Project,
+) -> None:
+    """The numerical checks integrate with a budget of steps of their own.
+
+    A lower order at tighter tolerances takes many more steps than the
+    reference, so the budget of the models (`maximum_num_steps`), which bounds
+    an integration that does not converge, is multiplied for the checks
+    (`STEP_FACTOR`): a model whose budget suffices for its reference is not
+    failed by the work of the second method.
+    """
+    from sbmlsim.fit.report import evaluate_metrics
+
+    fits = evaluate_fits(credibility_project)
+    (report,) = fits.reports.values()
+    models = list({id(m): m for m in report.problem.models}.values())
+    states = [model.integrator_state() for model in models]
+    try:
+        with report.problem.integrating(report.settings, maximum_num_steps=50):
+            evaluate_metrics(report.problem, report.reference_set)
+            for check in (TOLERANCES, INTEGRATOR):
+                points = _alternative_points(report, check, TIGHTENING)
+                assert np.isfinite(points["IPRED"].to_numpy(dtype=float)).all()
+    finally:
+        for model, state in zip(models, states, strict=True):
+            model.set_integrator_state(state)
+
+
 def test_the_setup() -> None:
     fits = fit_table()
     problem = "the default variant 'toy.xml' has 1 issue of the SBML: [10513] units"
