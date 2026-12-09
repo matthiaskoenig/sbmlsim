@@ -54,10 +54,12 @@ python -m sbmlsim.run unit <kind> <spec> <index> --out DIR [--input PORT=PATH ..
 python -m sbmlsim.run merge <kind> <spec> --out DIR [--input PORT=PATH ...] [--summary FILE]
 python -m sbmlsim.run list <project> [--json] [--experiments]
 python -m sbmlsim.run migrate <path> ... [--count-weighting smallest|row] [--dry-run]
+python -m sbmlsim.run slurm submit <kind> <spec> --out DIR [--input PORT=PATH ...] [--after JOBID ...] [--workers N] [--config FILE] [--wait]
+python -m sbmlsim.run slurm status|resume|check DIR
 python -m sbmlsim.run verify <subcommand> ...
 ```
 
-The first form runs an analysis whole (its command is `run`, which may be left out). `plan`, `unit` and `merge` run it in [units](#units-and-merges), `list` lists the analyses of a project as a table or, with `--json`, as JSON; with `--experiments` it also lists the groups of the simulation experiments and every experiment (kind `simulate`, which runs them by these names), which imports the experiments. `migrate` rewrites the stored records of fits of an earlier version once to the schema of this one, see [Records of an earlier version](fitting.md#records-of-an-earlier-version). `verify` is a family of commands that compare the results of two checkouts, see [Verify](#verify). `--profile`, anywhere in the command line, runs a command which writes into `--out` under the sampling profiler of python 3.15, see [Profiling](#profiling).
+The first form runs an analysis whole (its command is `run`, which may be left out). `plan`, `unit` and `merge` run it in [units](#units-and-merges), `list` lists the analyses of a project as a table or, with `--json`, as JSON; with `--experiments` it also lists the groups of the simulation experiments and every experiment (kind `simulate`, which runs them by these names), which imports the experiments. `migrate` rewrites the stored records of fits of an earlier version once to the schema of this one, see [Records of an earlier version](fitting.md#records-of-an-earlier-version). `slurm` runs an analysis as jobs of a Slurm cluster, see [Slurm](#slurm). `verify` is a family of commands that compare the results of two checkouts, see [Verify](#verify). `--profile`, anywhere in the command line, runs a command which writes into `--out` under the sampling profiler of python 3.15, see [Profiling](#profiling).
 
 | argument | meaning |
 | --- | --- |
@@ -296,6 +298,60 @@ with one `unit` per parameter of `pids` in `profiles-planned.json`. The rules:
 - The first unit writes `spec.json` into the output, and a unit or a merge of another plan is refused, so the units of two plans never mix. A unit writes no `run.json`, the merge does.
 - A unit computed again, e.g. after its machine was lost, writes the same complete files again, and a unit whose files exist is not computed again; the merge names the units it misses and exits with 3.
 - The merged result equals the result of the whole run bitwise, apart from the times and durations of the records: the blocks of a scan combine to the `ScanResult` of the whole scan (`ScanResult.combine`), the repeats of a fit to its `OptimizationResult`, the profiles to the `IdentifiabilityResult` (`IdentifiabilityResult.combine`) and the blocks of draws to the `UncertaintyResult`, every block taking its rows of the points of the design of all the draws, so a Latin hypercube stays one hypercube.
+
+## Slurm
+
+On a Slurm cluster the units of a split kind run as the tasks of an array job, and its merge as a job which waits for them (`sbmlsim.run.slurm`). A unit runs serially, so every task asks for one CPU: on a cluster whose nodes are taken, small tasks start in the gaps where a job of a whole node waits. The result is the result of the whole run on one machine, as for every split run.
+
+```bash
+python -m sbmlsim.run slurm submit fit fit.yaml --out /lustre/me/hctz-fit --wait
+python -m sbmlsim.run slurm status /lustre/me/hctz-fit
+python -m sbmlsim.run slurm resume /lustre/me/hctz-fit --wait
+```
+
+`submit` plans the spec where it runs, so a spec which does not plan or an output of another plan is refused before anything is submitted, writes the planned spec into `spec.json` of the output and submits
+
+- for a split kind one array job of its units, `python -m sbmlsim.run unit ... $SLURM_ARRAY_TASK_ID`, and one job of its merge with `--dependency=afterok:<array>` and `--kill-on-invalid-dep=yes`, so a failed unit cancels the merge instead of leaving it pending,
+- for a kind which runs whole one job of `python -m sbmlsim.run run ... --workers N` on N CPUs, `--workers` or `whole_cpus` of the settings.
+
+The merge of a fit which profiles its parameters (`identifiability: true`) computes the profiles in its pool, so it gets one CPU per profiled parameter. `--after JOBID` makes the first job wait for another one, e.g. the merge of a fit. `submit` prints the jobs as JSON and returns; `--wait` waits until the final job ended and exits as `run` does: 0, or 3 for a run with a failed job, naming every failed job and array task with its state and its log. `status` lists the jobs of the run with their states from `sacct`. `resume` submits the run again into its output after its cause is fixed: the units which wrote their files skip themselves, the others run again, then the merge.
+
+The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
+
+### The executor of `execute`
+
+`sbmlsim.run.execute` runs an analysis through an executor: `LocalExecutor`, the run in this process, or `SlurmExecutor`, which submits it and waits. Without one it takes the executor `SBMLSIM_EXECUTOR` names, `local` (the default) or `slurm`. The variable reaches every process a command starts, so a command which runs its analyses with `execute`, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) and every step of its pipelines, runs them on Slurm when it runs with `SBMLSIM_EXECUTOR=slurm`. `sbmlsim.run.slurm.submit_command` submits a command line as such a job, the driver, on `driver_cpus` CPUs of `driver_partition`: the driver submits the jobs of its analyses from its node and does the rest of the command there, so the session which submitted it may end. The kinds of `local_kinds` (`adopt`, `factory`, `report`, `petab` and `fisher` by default) run in the process of the caller, they are short.
+
+### Settings
+
+The settings of the jobs are the user's and are read from `--config FILE`, `$SBMLSIM_SLURM_CONFIG` or `~/.config/sbmlsim/slurm.toml`, the defaults without a file (`SlurmSettings` of `sbmlsim.run.slurm_settings`):
+
+```toml title="~/.config/sbmlsim/slurm.toml"
+partition = "standard"
+driver_partition = "longrun"
+mem_per_cpu = "4G"
+
+[merge_cpus]
+uncertainty = 4
+
+[time]
+unit = "12:00:00"
+```
+
+| setting | default | meaning |
+| --- | --- | --- |
+| `partition`, `account`, `qos` | none | `--partition`, `--account` and `--qos` of every job |
+| `unit_cpus` | 1 | the CPUs of a unit |
+| `merge_cpus` | `{}` | the CPUs of the merge by kind, 1 for a kind not named and one per profiled parameter for a fit with profiles |
+| `whole_cpus` | 4 | the CPUs of a kind which runs whole without `--workers` |
+| `mem_per_cpu` | `4G` | `--mem-per-cpu` of the jobs of an analysis |
+| `time` | 1 day per role, 4 days for a driver | `--time` by the role of a job: `unit`, `merge`, `whole`, `driver` |
+| `driver_partition`, `driver_cpus`, `driver_mem` | `partition`, 2, `8G` | the job of a command submitted with `submit_command` |
+| `local_kinds` | `adopt`, `factory`, `report`, `petab`, `fisher` | the kinds which run in the process of the caller |
+| `sbatch_args` | `[]` | further arguments of every `sbatch` |
+| `env` | `{}` | environment variables of every job |
+| `python` | the python of the caller | the python of the jobs |
+| `poll_seconds` | 30 | the seconds between two polls of `sacct` |
 
 ## Checkpoints and resume
 

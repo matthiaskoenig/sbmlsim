@@ -16,6 +16,12 @@ The command line is `python -m sbmlsim.run`, see `sbmlsim.run.cli`:
     python -m sbmlsim.run unit <kind> <spec> <index> --out DIR
     python -m sbmlsim.run merge <kind> <spec> --out DIR [--summary FILE]
     python -m sbmlsim.run list <project> [--json] [--experiments]
+    python -m sbmlsim.run slurm submit <kind> <spec> --out DIR [--wait]
+    python -m sbmlsim.run slurm status|resume DIR
+
+`execute` runs an analysis through an executor (`sbmlsim.run.executors`): in
+this process, or as jobs of Slurm (`sbmlsim.run.slurm`) with
+`SBMLSIM_EXECUTOR=slurm`.
 
 `--profile` runs a command which writes into `--out` under the sampling
 profiler of python 3.15, see `sbmlsim.run.profiling`.

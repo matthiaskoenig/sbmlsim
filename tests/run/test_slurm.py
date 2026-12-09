@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from sbmlsim import run
-from sbmlsim.run import ConfigurationError, Kind, PlanMismatch
+from sbmlsim.run import ConfigurationError, Kind, PlanMismatch, cli
 from sbmlsim.run.slurm import (
     SlurmExecutor,
     SlurmRunFailed,
@@ -274,3 +274,76 @@ def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
         wait(again, SETTINGS)["total"]
         == run.execute(DUMMY, {"n": 5, "seed": 2}, tmp_path / "whole")["total"]
     )
+
+
+def _config(tmp_path: Path) -> Path:
+    path = tmp_path / "slurm.toml"
+    path.write_text('poll_seconds = 0.01\npartition = "part"\n')
+    return path
+
+
+def _spec_file(tmp_path: Path, content: dict[str, Any]) -> Path:
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(content))
+    return path
+
+
+def test_slurm_submit_prints_the_jobs(
+    slurm: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    spec = _spec_file(tmp_path, {"n": 3, "seed": 2})
+    config = str(_config(tmp_path))
+    args = ["slurm", "submit", DUMMY, str(spec), "--out", str(out), "--config", config]
+    assert cli.main(args) == cli.EXIT_OK
+    printed = json.loads(capsys.readouterr().out)
+    assert set(printed["jobs"]) == {"units", "merge"}
+    assert printed["final"] == printed["jobs"]["merge"]
+    assert printed["out"] == str(out)
+
+
+def test_slurm_submit_wait_exits_3_on_a_failed_run(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DUMMY_FAIL_UNIT", "1")
+    spec = _spec_file(tmp_path, {"n": 5, "seed": 2})
+    args = ["slurm", "submit", DUMMY, str(spec), "--out", str(tmp_path / "out")]
+    args += ["--config", str(_config(tmp_path)), "--wait"]
+    assert cli.main(args) == cli.EXIT_ANALYSIS
+
+
+def test_slurm_status_and_resume_from_the_command_line(
+    slurm: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "out"
+    spec = _spec_file(tmp_path, {"n": 5, "seed": 2})
+    config = str(_config(tmp_path))
+    monkeypatch.setenv("DUMMY_FAIL_UNIT", "1")
+    submit_args = ["slurm", "submit", DUMMY, str(spec), "--out", str(out)]
+    assert cli.main([*submit_args, "--config", config, "--wait"]) == cli.EXIT_ANALYSIS
+    capsys.readouterr()
+    assert cli.main(["slurm", "status", str(out)]) == cli.EXIT_OK
+    table = capsys.readouterr().out
+    assert "FAILED" in table
+    assert "CANCELLED" in table
+    monkeypatch.delenv("DUMMY_FAIL_UNIT")
+    resumed = ["slurm", "resume", str(out), "--config", config, "--wait"]
+    assert cli.main(resumed) == cli.EXIT_OK
+    assert (out / "total.json").exists()
+
+
+def test_slurm_submit_takes_the_jobs_to_wait_for(
+    slurm: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = str(_config(tmp_path))
+    spec = _spec_file(tmp_path, {"n": 3, "seed": 2})
+    first = ["slurm", "submit", DUMMY, str(spec), "--out", str(tmp_path / "a")]
+    assert cli.main([*first, "--config", config]) == cli.EXIT_OK
+    merge = json.loads(capsys.readouterr().out)["final"]
+    second = ["slurm", "submit", DUMMY, str(spec), "--out", str(tmp_path / "b")]
+    assert cli.main([*second, "--config", config, "--after", merge]) == cli.EXIT_OK
+    units = _calls(slurm)[2]
+    assert _option(units, "dependency") == f"afterok:{merge}"
