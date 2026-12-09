@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from sbmlsim import run
-from sbmlsim.run import ConfigurationError, Kind, PlanMismatch, cli
+from sbmlsim.run import ConfigurationError, Kind, OutInUse, PlanMismatch, cli
 from sbmlsim.run.slurm import (
     SlurmExecutor,
     SlurmRunFailed,
@@ -384,5 +384,84 @@ def test_the_cpu_time_of_sacct_is_read(text: str, seconds: float) -> None:
 def test_the_cpu_time_of_jobs_sums_their_tasks(slurm: Path, tmp_path: Path) -> None:
     submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
     wait(submission, SETTINGS)
-    # the fake Slurm gives every job and array task 1.5 s of CPU
+    # the fake Slurm gives the batch step of every job and array task 1.5 s of
+    # CPU, and its allocation the sum of its steps, as Slurm does
     assert cpu_seconds(list(submission.jobs.values())) == pytest.approx(4 * 1.5)
+
+
+def test_a_whole_job_runs_its_kind_in_its_process_under_a_slurm_driver(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a driver of `submit_command` runs with SBMLSIM_EXECUTOR=slurm, which
+    # sbatch passes on to the jobs it submits
+    monkeypatch.setenv("SBMLSIM_EXECUTOR", "slurm")
+    monkeypatch.setenv("SBMLSIM_SLURM_CONFIG", str(_config(tmp_path)))
+    summary = run.execute(
+        "tests.run.test_slurm:WHOLE", {"n": 3, "seed": 2}, tmp_path / "out"
+    )
+    assert summary["total"] == 4 + 9 + 16
+    (call,) = _calls(slurm)
+    assert "export SBMLSIM_EXECUTOR=local" in call["script"]
+
+
+def test_wait_raises_when_sacct_fails(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    monkeypatch.setenv("FAKE_SLURM_SACCT_FAIL", "1")
+    with pytest.raises(ConfigurationError, match="Problem talking to the database"):
+        wait(submission, SETTINGS)
+
+
+def test_wait_raises_when_sacct_never_lists_the_jobs(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    monkeypatch.setenv("FAKE_SLURM_LAG", "1000000")
+    settings = SETTINGS.model_copy(update={"unknown_seconds": 0.2})
+    with pytest.raises(ConfigurationError, match="does not list"):
+        wait(submission, settings)
+
+
+def test_the_first_job_is_killed_when_a_job_it_waits_for_failed(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DUMMY_FAIL_UNIT", "1")
+    failed = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "first", SETTINGS)
+    monkeypatch.delenv("DUMMY_FAIL_UNIT")
+    second = submit(
+        DUMMY,
+        {"n": 3, "seed": 2},
+        tmp_path / "second",
+        SETTINGS,
+        after=[failed.jobs["units"]],
+    )
+    with pytest.raises(SlurmRunFailed):
+        wait(second, SETTINGS)
+    db = json.loads(slurm.read_text(encoding="utf-8"))
+    assert set(db["jobs"][second.jobs["units"]]["tasks"].values()) == {"CANCELLED"}
+
+
+def test_a_whole_kind_into_a_used_out_is_refused_before_submitting(
+    slurm: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    SlurmExecutor(SETTINGS).execute(
+        "tests.run.test_slurm:WHOLE", {"n": 3, "seed": 2}, out
+    )
+    record = (out / "slurm" / "jobs.json").read_text(encoding="utf-8")
+    with pytest.raises(OutInUse):
+        submit("tests.run.test_slurm:WHOLE", {"n": 4, "seed": 2}, out, SETTINGS)
+    assert len(_calls(slurm)) == 1
+    assert (out / "slurm" / "jobs.json").read_text(encoding="utf-8") == record
+
+
+def test_a_failed_submission_of_the_merge_cancels_the_units(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SLURM_FAIL_SBATCH", "merge")
+    with pytest.raises(ConfigurationError, match="Batch job submission failed"):
+        submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    (units,) = _calls(slurm)
+    db = json.loads(slurm.read_text(encoding="utf-8"))
+    assert units["job"] in db["scancelled"]

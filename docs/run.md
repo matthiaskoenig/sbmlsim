@@ -314,9 +314,9 @@ python -m sbmlsim.run slurm resume /lustre/me/hctz-fit --wait
 - for a split kind one array job of its units, `python -m sbmlsim.run unit ... $SLURM_ARRAY_TASK_ID`, and one job of its merge with `--dependency=afterok:<array>` and `--kill-on-invalid-dep=yes`, so a failed unit cancels the merge instead of leaving it pending,
 - for a kind which runs whole one job of `python -m sbmlsim.run run ... --workers N` on N CPUs, `--workers` or `whole_cpus` of the settings.
 
-The merge of a fit which profiles its parameters (`identifiability: true`) computes the profiles in its pool, so it gets one CPU per profiled parameter. `--after JOBID` makes the first job wait for another one, e.g. the merge of a fit. `submit` prints the jobs as JSON and returns; `--wait` waits until the final job ended and exits as `run` does: 0, or 3 for a run with a failed job, naming every failed job and array task with its state and its log. `status` lists the jobs of the run with their states from `sacct`. `resume` submits the run again into its output after its cause is fixed: the units which wrote their files skip themselves, the others run again, then the merge.
+The merge of a fit which profiles its parameters (`identifiability: true`) computes the profiles in its pool, so it gets one CPU per profiled parameter. `--after JOBID` makes the first job wait for another one, e.g. the merge of a fit, and cancels it when that one fails. `submit` prints the jobs as JSON and returns; `--wait` waits until the final job ended and exits as `run` does: 0, or 3 for a run with a failed job, naming every failed job and array task with its state and its log. `status` lists the jobs of the run with their states from `sacct`. `resume` submits the run again into its output after its cause is fixed: the units which wrote their files skip themselves, the others run again, then the merge.
 
-The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
+The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job runs its analysis in its own process (`SBMLSIM_EXECUTOR=local`), also when it was submitted from a driver, and first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
 
 ### The executor of `execute`
 
@@ -352,6 +352,7 @@ unit = "12:00:00"
 | `env` | `{}` | environment variables of every job |
 | `python` | the python of the caller | the python of the jobs |
 | `poll_seconds` | 30 | the seconds between two polls of `sacct` |
+| `unknown_seconds` | 600 | the seconds `sacct` may not list the jobs of a run before `--wait` gives up, as on a cluster without accounting |
 
 ## Checkpoints and resume
 

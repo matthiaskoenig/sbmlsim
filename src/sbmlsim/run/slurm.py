@@ -51,11 +51,14 @@ from sbmlsim.run.context import (
     EXECUTOR_DIR,
     SPEC_FILE,
     SUMMARY_FILE,
+    check_out_of,
     check_plan,
     load_spec,
+    spec_hash,
     to_json,
 )
 from sbmlsim.run.executors import (
+    EXECUTOR_VARIABLE,
     LocalExecutor,
     check_workers,
     planned,
@@ -177,9 +180,20 @@ def _quoted(command: Sequence[str]) -> str:
     )
 
 
-def _script(settings: SlurmSettings, out: Path | None, command: Sequence[str]) -> str:
-    """Write the batch script of a job: its environment, the check, the command."""
+def _script(
+    settings: SlurmSettings,
+    out: Path | None,
+    command: Sequence[str],
+    executor: str = "local",
+) -> str:
+    """Write the batch script of a job: its environment, the check, the command.
+
+    The job runs its analyses with the executor `executor`: a job of an
+    analysis runs it in its own process (`local`), also when it was submitted
+    from a driver with `SBMLSIM_EXECUTOR=slurm`, which sbatch passes on.
+    """
     lines = ["#!/bin/bash", "set -euo pipefail"]
+    lines.append(f"export {EXECUTOR_VARIABLE}={executor}")
     lines += [f"export {name}=1" for name in THREAD_VARIABLES]
     lines += [
         f"export {name}={shlex.quote(value)}" for name, value in settings.env.items()
@@ -255,7 +269,12 @@ def sacct_seconds(text: str) -> float:
 
 
 def cpu_seconds(job_ids: Sequence[str]) -> float:
-    """Get the CPU seconds of jobs and their array tasks, `TotalCPU` of `sacct`."""
+    """Get the CPU seconds of jobs and their array tasks, `TotalCPU` of `sacct`.
+
+    The CPU time is the one of the steps of a job (`<job>.batch`, which runs
+    its script, `<job>.extern` and the steps of `srun`): the line of the
+    allocation repeats their sum, and with `-X` it has none.
+    """
     if not job_ids:
         return 0.0
     try:
@@ -264,7 +283,6 @@ def cpu_seconds(job_ids: Sequence[str]) -> float:
                 "sacct",
                 "-n",
                 "-P",
-                "-X",
                 "-o",
                 "JobID,TotalCPU",
                 "-j",
@@ -279,7 +297,7 @@ def cpu_seconds(job_ids: Sequence[str]) -> float:
     return sum(
         sacct_seconds(line.split("|")[1])
         for line in process.stdout.splitlines()
-        if line.count("|") >= 1
+        if "." in line.split("|")[0] and line.count("|") >= 1
     )
 
 
@@ -343,11 +361,18 @@ def submit(
     out = Path(out).resolve()
     resolved = {name: Path(path).resolve() for name, path in (inputs or {}).items()}
     given = load_spec(the_kind, spec, resolved)
+    if not the_kind.splittable:
+        # a split kind checks its plan against the output below
+        check_out_of(the_kind, spec_hash(given, the_kind.inputs), out, resume)
     records = _records_dir(out)
     records.mkdir(parents=True, exist_ok=True)
     python = settings.python or sys.executable
     name = the_kind.name
-    dependency = [f"--dependency=afterok:{':'.join(after)}"] if after else []
+    dependency = (
+        [f"--dependency=afterok:{':'.join(after)}", "--kill-on-invalid-dep=yes"]
+        if after
+        else []
+    )
     jobs: dict[str, str] = {}
     logs: dict[str, str] = {}
 
@@ -395,18 +420,23 @@ def submit(
         write_record()
         merge = [python, "-m", "sbmlsim.run", "merge", kind, str(stored)]
         merge += ["--out", str(out), "--progress", "log", *_input_args(resolved)]
-        jobs["merge"] = _sbatch(
-            [
-                f"--job-name=sbmlsim-{name}-merge",
-                f"--output={logs['merge']}",
-                f"--dependency=afterok:{jobs['units']}",
-                "--kill-on-invalid-dep=yes",
-                *_resources(
-                    settings, "merge", _merge_cpus(the_kind, the_spec, settings)
-                ),
-            ],
-            _script(settings, out, merge),
-        )
+        try:
+            jobs["merge"] = _sbatch(
+                [
+                    f"--job-name=sbmlsim-{name}-merge",
+                    f"--output={logs['merge']}",
+                    f"--dependency=afterok:{jobs['units']}",
+                    "--kill-on-invalid-dep=yes",
+                    *_resources(
+                        settings, "merge", _merge_cpus(the_kind, the_spec, settings)
+                    ),
+                ],
+                _script(settings, out, merge),
+            )
+        except ConfigurationError:
+            # no merge waits for the units: they would run for nothing
+            subprocess.run(["scancel", jobs["units"]], capture_output=True, check=False)
+            raise
         final = jobs["merge"]
     else:
         spec_file = records / WHOLE_SPEC_FILE
@@ -437,6 +467,14 @@ def submit(
     return Submission(out=out, kind=kind, jobs=dict(jobs), final=final, logs=dict(logs))
 
 
+class SacctFailed(ConfigurationError):
+    """`sacct` failed, e.g. without accounting or with its database down."""
+
+
+#: the polls of `wait` in a row in which `sacct` may fail before `wait` raises
+SACCT_FAILURES = 10
+
+
 def _sacct(job_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
     """Get the state and the exit code of the jobs and their array tasks.
 
@@ -461,6 +499,8 @@ def _sacct(job_ids: Sequence[str]) -> dict[str, tuple[str, str]]:
         )
     except FileNotFoundError:
         raise ConfigurationError("sacct is not found: the host has no Slurm.") from None
+    if process.returncode != 0:
+        raise SacctFailed(f"sacct failed: {process.stderr.strip()}")
     states: dict[str, tuple[str, str]] = {}
     for line in process.stdout.splitlines():
         parts = line.strip().split("|")
@@ -496,8 +536,28 @@ def wait(submission: Submission, settings: SlurmSettings) -> dict[str, Any]:
             state and its log.
     """
     ids = list(submission.jobs.values())
+    failures = 0
+    listed = False
+    begin = time.monotonic()
     while True:
-        states = _sacct(ids)
+        try:
+            states = _sacct(ids)
+        except SacctFailed:
+            failures += 1
+            if failures >= SACCT_FAILURES:
+                raise
+            time.sleep(settings.poll_seconds)
+            continue
+        failures = 0
+        listed = listed or bool(states)
+        if not listed and time.monotonic() - begin > settings.unknown_seconds:
+            raise ConfigurationError(
+                f"sacct does not list the jobs {', '.join(ids)} of the run in "
+                f"'{submission.out}' {settings.unknown_seconds:g} s after they were "
+                "submitted: the cluster keeps no accounting of its jobs, or they "
+                "run on another cluster. See `python -m sbmlsim.run slurm status "
+                f"{submission.out}`."
+            )
         failed = [
             (key, state, _log(submission.logs, submission.jobs, key))
             for key, (state, _) in sorted(states.items())
@@ -575,9 +635,9 @@ def submit_command(
     """
     log_dir = Path(log_dir).resolve()
     log_dir.mkdir(parents=True, exist_ok=True)
-    script = _script(settings, None, argv).replace(
+    script = _script(settings, None, argv, executor="slurm").replace(
         "set -euo pipefail\n",
-        f"set -euo pipefail\nexport SBMLSIM_EXECUTOR=slurm\ncd {shlex.quote(str(Path.cwd()))}\n",
+        f"set -euo pipefail\ncd {shlex.quote(str(Path.cwd()))}\n",
         1,
     )
     return _sbatch(

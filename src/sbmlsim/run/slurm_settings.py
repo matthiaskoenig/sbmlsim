@@ -70,6 +70,9 @@ class SlurmSettings(BaseModel):
         python: the python of the jobs, the python of the caller without; the
             jobs need the environment of the caller on a shared file system.
         poll_seconds: the seconds between two polls of `sacct`.
+        unknown_seconds: the seconds `sacct` may not list the jobs of a run
+            before `wait` gives up, as without accounting or on another
+            cluster.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -90,6 +93,7 @@ class SlurmSettings(BaseModel):
     env: dict[str, str] = Field(default_factory=dict)
     python: str | None = None
     poll_seconds: float = Field(30.0, gt=0)
+    unknown_seconds: float = Field(600.0, gt=0)
 
     def time_of(self, role: str) -> str:
         """Get the time limit of the jobs of a role."""
