@@ -5,7 +5,7 @@ import pytest
 
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.result import TimecourseResult
-from sbmlsim.result.timecourse import plot_times
+from sbmlsim.result.timecourse import apply_weights, grid_weights, plot_times
 from sbmlsim.simulation import Change, Simulation
 from sbmlsim.simulator import Simulator
 
@@ -121,3 +121,52 @@ def test_the_time_points_of_a_figure_are_the_ones_of_np_unique(n: int) -> None:
 def test_a_figure_needs_two_time_points() -> None:
     with pytest.raises(ValueError, match="at least 2"):
         plot_times(np.arange(10.0), n=1)
+
+
+def test_apply_weights_is_bitwise_the_blend_of_its_two_rows() -> None:
+    """The values are `lower * (1 - w) + upper * w`, bit for bit.
+
+    The curves of a fit interpolate by this rule in sbmlsim-core and the bands of
+    a figure by it in python, so the arithmetic of `apply_weights` is pinned:
+    another order of the operations would move the last bits of every band and
+    every residual of a fit.
+    """
+    rng = np.random.default_rng(20261209)
+    time = np.sort(rng.uniform(0.0, 10.0, 97))
+    grid = np.sort(rng.uniform(0.0, 10.0, 211))
+    values = rng.normal(size=(13, time.size)) * 1e3
+    w = grid_weights(time, grid)
+    lower, upper = values[..., w.lower], values[..., w.upper]
+    expected = lower * (1.0 - w.weight) + upper * w.weight
+    np.copyto(expected, lower, where=w.weight == 0.0)
+    np.copyto(expected, upper, where=w.weight == 1.0)
+    expected = np.where(w.valid, expected, np.nan)
+    found = apply_weights(w, values)
+    assert found.shape == expected.shape
+    assert np.array_equal(found.view(np.int64), expected.view(np.int64)), (
+        "apply_weights is no longer bit for bit the blend of its two rows"
+    )
+
+
+def test_apply_weights_keeps_an_endpoint_whose_neighbour_is_not_finite() -> None:
+    """A weight of 0 or 1 takes its own row, never `NaN` times zero from the other."""
+    time = np.array([0.0, 1.0, 2.0])
+    grid = np.array([0.0, 1.0, 2.0])
+    values = np.array([[1.0, np.nan, 3.0]])
+    found = apply_weights(grid_weights(time, grid), values)
+    assert found[0, 0] == 1.0
+    assert np.isnan(found[0, 1])
+    assert found[0, 2] == 3.0
+
+
+def test_apply_weights_of_a_large_result_is_the_same_as_of_its_columns() -> None:
+    """Every column is interpolated on its own: a chunked implementation is the same."""
+    rng = np.random.default_rng(7)
+    time = np.sort(rng.uniform(0.0, 5.0, 64))
+    grid = np.linspace(0.0, 5.0, 4096)
+    values = rng.normal(size=(37, time.size))
+    w = grid_weights(time, grid)
+    whole = apply_weights(w, values)
+    for k in range(values.shape[0]):
+        one = apply_weights(w, values[k])
+        assert np.array_equal(one.view(np.int64), whole[k].view(np.int64))

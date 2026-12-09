@@ -19,9 +19,10 @@ the time of a scan; the columns of a `TimecourseResult` are views into the
 array the engine returned.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 import numpy as np
 
@@ -319,22 +320,61 @@ def grid_weights(
     return GridWeights(finite[lower], finite[upper], weight, valid)
 
 
+#: the values of one block of `apply_weights`: the two rows it gathers and the
+#: block it blends them into are about 1 MB each, so the three stay in the cache
+#: of a core and only the result of a block is written to the memory. A result of
+#: 50 million values (a scan of 190 selections over 260000 times) moved about 2 GB
+#: through the memory when every step of the blend was a full array of its own
+CHUNK_VALUES: Final[int] = 1 << 17
+
+
 def apply_weights(w: GridWeights, values: np.ndarray) -> np.ndarray:
     """Interpolate the last axis of values with the weights, `NaN` outside.
 
     Values without a time point, e.g. of a ragged scan whose points all
     failed, are `NaN` at every time of the grid.
+
+    The blend is `lower * (1 - weight) + upper * weight` of the two rows the
+    weights name, in that order: the curves of a fit interpolate by the same
+    rule in sbmlsim-core and the bands of a figure by this one, so the
+    arithmetic is fixed and a block computes the same bits as a whole array
+    would (`tests/result/test_timecourse.py`). The blocks are the one freedom
+    taken: a large result is interpolated in blocks of about `CHUNK_VALUES`
+    values, which keeps the gathered rows and the blend in the cache instead
+    of writing each of them to the memory in full.
     """
+    rows = math.prod(values.shape[:-1])
+    out_shape = (*values.shape[:-1], w.weight.size)
     if values.shape[-1] == 0:
-        return np.full((*values.shape[:-1], w.weight.size), np.nan)
-    lower, upper = values[..., w.lower], values[..., w.upper]
-    with np.errstate(invalid="ignore"):
-        out = lower * (1.0 - w.weight) + upper * w.weight
-    # An exact endpoint needs only that endpoint: NaN or infinity in its
-    # unused neighbor must not contaminate the value through multiplication by 0.
-    np.copyto(out, lower, where=w.weight == 0.0)
-    np.copyto(out, upper, where=w.weight == 1.0)
-    return np.where(w.valid, out, np.nan)
+        return np.full(out_shape, np.nan)
+    zero, one = w.weight == 0.0, w.weight == 1.0
+    step = max(1, CHUNK_VALUES // max(1, rows))
+    # a result which is one block is the block: no buffer to write it into and no
+    # copy, so a small interpolation costs what it did before the blocks
+    single = step >= w.weight.size
+    out = None if single else np.empty(out_shape, dtype=float)
+    for start in range(0, w.weight.size, step):
+        block = slice(start, min(start + step, w.weight.size))
+        weight = w.weight[block]
+        lower = values[..., w.lower[block]]
+        upper = values[..., w.upper[block]]
+        with np.errstate(invalid="ignore"):
+            blend = lower * (1.0 - weight)
+            blend += upper * weight
+        # An exact endpoint needs only that endpoint: NaN or infinity in its
+        # unused neighbor must not contaminate the value through multiplication by 0.
+        np.copyto(blend, lower, where=zero[block])
+        np.copyto(blend, upper, where=one[block])
+        if out is None:
+            out = blend
+        else:
+            out[..., block] = blend
+    assert out is not None
+    # one pass over the mask, and the positions outside the time points written
+    # only when there are any: a result of a grid inside them is already done
+    if not w.valid.all():
+        out[..., ~w.valid] = np.nan
+    return out
 
 
 def interpolate(
