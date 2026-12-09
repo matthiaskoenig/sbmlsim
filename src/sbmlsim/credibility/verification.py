@@ -105,6 +105,13 @@ LIMIT: Final = 0.01
 SCALE_FLOOR: Final = 1e-6
 #: the largest order of the BDF of the second integration method
 SECOND_METHOD_ORDER: Final = 2
+#: the factor of the largest number of steps of an integration of a numerical
+#: check over the one of the models: the tighter tolerances and the lower order
+#: of the second method take many more steps than the reference, e.g. 5 times
+#: the budget of 20000 steps on the weeks of repeated doses of a PBPK model, and
+#: the budget of a model bounds an integration which does not converge, not the
+#: work of a check
+STEP_FACTOR: Final = 50
 #: the issues of a variant which are listed, the others are counted
 LISTED_ISSUES: Final = 5
 
@@ -288,7 +295,7 @@ class FitSettingsRecord(TypedDict):
 
 
 def check_record_from_dict(data: Mapping[str, Any]) -> CheckRecord:
-    """Get a check from plain data, `None` as `NaN`.
+    """Get a check from plain data, `None` as `NaN`, see `check_record_to_dict`.
 
     Args:
         data: the check as `CheckRecord` with `None` for `NaN`.
@@ -310,7 +317,10 @@ def check_record_from_dict(data: Mapping[str, Any]) -> CheckRecord:
 
 
 def check_record_to_dict(record: CheckRecord) -> dict[str, object]:
-    """Get a check as plain data, `NaN` as `None`.
+    """Get a check as plain data, a difference which is not finite as `None`.
+
+    JSON has no infinity: an infinite difference, of an alternative prediction
+    which is not finite, is `None` like `NaN` and read back as `NaN`.
 
     Args:
         record: the check.
@@ -319,7 +329,7 @@ def check_record_to_dict(record: CheckRecord) -> dict[str, object]:
         The check as plain data.
     """
     value = record["max_difference"]
-    return {**record, "max_difference": None if math.isnan(value) else value}
+    return {**record, "max_difference": value if math.isfinite(value) else None}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -456,14 +466,21 @@ def _alternative_points(
 
     The problem of the report is evaluated again with the tolerances divided
     by `tightening`, for the check `integrator` with the BDF of CVODE of at
-    most `SECOND_METHOD_ORDER` as well, and set back after
+    most `SECOND_METHOD_ORDER` as well, with `STEP_FACTOR` times the largest
+    number of steps of its models, and set back after
     (`OptimizationProblem.integrating`): the evaluation of the problem
     initialized with these settings, without initializing it again.
     """
     from sbmlsim.fit.report import evaluate_metrics
 
     problem = report.problem
-    extra = {"maximum_bdf_order": SECOND_METHOD_ORDER} if check == INTEGRATOR else {}
+    steps = max(
+        dict(model.integrator_state()[1])["maximum_num_steps"]
+        for model in problem.models
+    )
+    extra: dict[str, int] = {"maximum_num_steps": int(STEP_FACTOR * steps)}
+    if check == INTEGRATOR:
+        extra["maximum_bdf_order"] = SECOND_METHOD_ORDER
     with problem.integrating(_tightened_settings(report.settings, tightening), **extra):
         return evaluate_metrics(problem, report.reference_set).datapoints_df()
 

@@ -1082,6 +1082,12 @@ def _check_statement(record: CheckRecord, tightening: float) -> str:
     )
     if record["n_points"] == 0:
         difference = "no decisive prediction to compare"
+    elif not math.isfinite(record["max_difference"]):
+        difference = (
+            f"an alternative prediction of the "
+            f"{_count(record['n_points'], 'decisive prediction')} with {compared} "
+            f"is not finite, at {record['at']}"
+        )
     else:
         difference = (
             f"largest relative difference {record['max_difference']:.2g} of "
