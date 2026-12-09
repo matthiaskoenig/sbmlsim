@@ -34,6 +34,7 @@ analyses the command runs go to Slurm from there.
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -91,6 +92,9 @@ FAILED_STATES = frozenset(
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 #: the placeholder of the index of an array task in a command
 TASK_INDEX = '"$SLURM_ARRAY_TASK_ID"'
+#: the variable of a file every submitted job id is appended to, e.g. by the
+#: runner of a pipeline, which reads the CPU time of the jobs of a step
+JOBS_FILE_VARIABLE = "SBMLSIM_SLURM_JOBS_FILE"
 
 
 class SlurmRunFailed(Exception):
@@ -229,7 +233,54 @@ def _sbatch(args: Sequence[str], script: str) -> str:
         raise ConfigurationError(
             f"sbatch {' '.join(args)} failed: {process.stderr.strip()}"
         )
-    return process.stdout.strip().split(";")[0]
+    job = process.stdout.strip().split(";")[0]
+    jobs_file = os.environ.get(JOBS_FILE_VARIABLE)
+    if jobs_file:
+        with Path(jobs_file).open("a", encoding="utf-8") as handle:
+            handle.write(f"{job}\n")
+    return job
+
+
+def sacct_seconds(text: str) -> float:
+    """Read a time of `sacct`, `[DD-][HH:]MM:SS[.mmm]`, in seconds; 0 for none."""
+    text = text.strip()
+    if not text:
+        return 0.0
+    days, _, clock = text.rpartition("-")
+    parts = [float(part) for part in clock.split(":")]
+    seconds = 0.0
+    for part in parts:
+        seconds = seconds * 60 + part
+    return seconds + (float(days) * 86400 if days else 0.0)
+
+
+def cpu_seconds(job_ids: Sequence[str]) -> float:
+    """Get the CPU seconds of jobs and their array tasks, `TotalCPU` of `sacct`."""
+    if not job_ids:
+        return 0.0
+    try:
+        process = subprocess.run(
+            [
+                "sacct",
+                "-n",
+                "-P",
+                "-X",
+                "-o",
+                "JobID,TotalCPU",
+                "-j",
+                ",".join(job_ids),
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        raise ConfigurationError("sacct is not found: the host has no Slurm.") from None
+    return sum(
+        sacct_seconds(line.split("|")[1])
+        for line in process.stdout.splitlines()
+        if line.count("|") >= 1
+    )
 
 
 def _merge_cpus(kind: Kind[Any], spec: Spec, settings: SlurmSettings) -> int:

@@ -13,7 +13,9 @@ from sbmlsim.run.slurm import (
     SlurmExecutor,
     SlurmRunFailed,
     check_versions,
+    cpu_seconds,
     resume,
+    sacct_seconds,
     status,
     submit,
     submit_command,
@@ -347,3 +349,37 @@ def test_slurm_submit_takes_the_jobs_to_wait_for(
     assert cli.main([*second, "--config", config, "--after", merge]) == cli.EXIT_OK
     units = _calls(slurm)[2]
     assert _option(units, "dependency") == f"afterok:{merge}"
+
+
+def test_the_jobs_are_appended_to_the_jobs_file(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs_file = tmp_path / "step.slurm-jobs"
+    monkeypatch.setenv("SBMLSIM_SLURM_JOBS_FILE", str(jobs_file))
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    wait(submission, SETTINGS)
+    assert jobs_file.read_text().split() == [
+        submission.jobs["units"],
+        submission.jobs["merge"],
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [
+        ("00:01.500", 1.5),
+        ("02:03.250", 123.25),
+        ("01:02:03", 3723.0),
+        ("1-00:00:10", 86410.0),
+        ("", 0.0),
+    ],
+)
+def test_the_cpu_time_of_sacct_is_read(text: str, seconds: float) -> None:
+    assert sacct_seconds(text) == pytest.approx(seconds)
+
+
+def test_the_cpu_time_of_jobs_sums_their_tasks(slurm: Path, tmp_path: Path) -> None:
+    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    wait(submission, SETTINGS)
+    # the fake Slurm gives every job and array task 1.5 s of CPU
+    assert cpu_seconds(list(submission.jobs.values())) == pytest.approx(4 * 1.5)

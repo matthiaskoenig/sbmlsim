@@ -106,8 +106,12 @@ def sacct(args: list[str]) -> int:
     if db["sacct_calls"] <= int(os.environ.get("FAKE_SLURM_LAG", "0")):
         return 0
     ids = args[args.index("-j") + 1].split(",")
+    fields = args[args.index("-o") + 1]
     for job in ids:
         for key, state in db["jobs"].get(job, {"tasks": {}})["tasks"].items():
+            if fields == "JobID,TotalCPU":
+                print(f"{key}|00:01.500")
+                continue
             code = "0:0" if state == "COMPLETED" else "1:0"
             print(f"{key}|{state}|{code}")
     return 0
