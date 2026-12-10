@@ -11,7 +11,7 @@ and data without errors (#920).
 
 from enum import StrEnum
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, cast
 
 import numpy as np
 import pandas as pd
@@ -37,6 +37,7 @@ from sbmlsim.fit.petab_v2 import (
 )
 from sbmlsim.fit.petab_v2.export import YAML_FILE
 from sbmlsim.fit.petab_v2.extension import SbmlsimExtension, extension_of, plain
+from sbmlsim.fit.petab_v2.likelihood import NOISE_PLACEHOLDER, noise_model_of
 from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.fit.petab_v2.readme import README_FILE
 from sbmlsim.model import AbstractModel
@@ -46,6 +47,8 @@ from tests.simulator.models import sbml_pk
 
 #: the times of the data, in hours
 TIMES = np.array([0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 24.0])
+#: the number of subjects of every point of the data with standard errors
+COUNTS = np.array([4, 4, 9, 9, 16, 16, 25])
 
 
 class Sids(StrEnum):
@@ -75,7 +78,11 @@ class PKFileStudy(SimulationExperiment):
         aurine = pd.DataFrame(
             {"time": TIMES, "urine": urine, "urine_sd": 0.1 * urine + 0.001}
         )
+        conc_se = conc.assign(C_se=0.05 * conc["C"], n=COUNTS)
         return {
+            "conc_se": DataSet.from_df(
+                conc_se, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            ),
             "conc": DataSet.from_df(
                 conc, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
             ),
@@ -110,6 +117,18 @@ class PKFileStudy(SimulationExperiment):
             "fm_conc": FitMapping(
                 self,
                 reference=FitData(self, dataset="conc", xid="time", yid="C"),
+                observable=FitData(self, task="task_po", xid="time", yid=Sids.C),
+            ),
+            "fm_conc_se": FitMapping(
+                self,
+                reference=FitData(
+                    self,
+                    dataset="conc_se",
+                    xid="time",
+                    yid="C",
+                    yid_se="C_se",
+                    count="n",
+                ),
                 observable=FitData(self, task="task_po", xid="time", yid=Sids.C),
             ),
             "fm_urine": FitMapping(
@@ -431,3 +450,54 @@ def test_the_measurements_of_one_model_name_it(tmp_path: Path) -> None:
     read = petab_v2.Problem.from_yaml(yaml_file)
     (model,) = read.models
     assert {m.model_id for m in read.measurements} == {model.model_id}
+
+
+def test_data_without_errors_has_the_noise_of_its_scale(tmp_path: Path) -> None:
+    """The noise of data without errors is the mean of its absolute values (#920).
+
+    It is a noise parameter of every measurement, as for data with errors,
+    and the log-likelihood of sbmlsim and of PEtab agree.
+    """
+    problem = _study_problem(tmp_path)
+    (k,) = range(len(problem.mapping_keys))
+    sigma = float(np.mean(np.abs(problem.y_references[k])))
+    noise = noise_model_of(problem, k)
+    assert noise.placeholders == (NOISE_PLACEHOLDER,)
+    assert noise.placeholder_values == ((sigma,),) * len(TIMES)
+
+    yaml_file = to_petab(problem, tmp_path / "petab")
+    read = petab_v2.Problem.from_yaml(yaml_file)
+    (observable,) = read.observables
+    assert str(observable.noise_formula) == NOISE_PLACEHOLDER
+    values = [float(cast(sp.Float, m.noise_parameters[0])) for m in read.measurements]
+    assert values == pytest.approx([sigma] * len(TIMES), rel=1e-12)
+    _core_agrees(problem, yaml_file)
+
+
+def test_the_noise_of_standard_errors_is_their_standard_deviation(
+    tmp_path: Path,
+) -> None:
+    """A standard error is the noise `SE * sqrt(count)` of its row.
+
+    In the log-likelihood of sbmlsim and in the noise parameters of the
+    export alike.
+    """
+    problem = _problem(
+        tmp_path,
+        [FitMappingCollection(experiment=PKFileStudy, mappings=["fm_conc_se"])],
+    )
+    (k,) = range(len(problem.mapping_keys))
+    se = 0.05 * 8.0 * np.exp(-0.2 * TIMES)
+    sd = se * np.sqrt(COUNTS)
+    noise = noise_model_of(problem, k)
+    values = [value for (value,) in noise.placeholder_values]
+    assert values == pytest.approx(sd.tolist(), rel=1e-12)
+
+    yaml_file = to_petab(problem, tmp_path / "petab")
+    read = petab_v2.Problem.from_yaml(yaml_file)
+    written = sorted(
+        (m.time, float(cast(sp.Float, m.noise_parameters[0])))
+        for m in read.measurements
+    )
+    assert [value for _, value in written] == pytest.approx(sd.tolist(), rel=1e-12)
+    _core_agrees(problem, yaml_file)

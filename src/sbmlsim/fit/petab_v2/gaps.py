@@ -254,7 +254,8 @@ GAPS: tuple[Gap, ...] = (
         "`ObjectiveType.LIKELIHOOD` or `POSTERIOR` minimizes the negative "
         "log-likelihood of the noise models and has no such gap. A fit mapping "
         "without a noise model is written with a normal noise of the standard "
-        "deviation of its data, or of `1.0` for data without errors, and has "
+        "deviation of its data, or of the mean of the absolute values of data "
+        "without errors, and has "
         "that noise model when it is read back",
     ),
     Gap(

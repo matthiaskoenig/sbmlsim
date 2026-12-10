@@ -463,7 +463,8 @@ def _noise(problem: OptimizationProblem, k: int) -> dict[str, Any]:
     """Get the noise model of a mapping with the selections it reads.
 
     The noise model of a mapping which declares none is the one of its
-    errors, `likelihood.default_noise_model`, which a likelihood evaluates.
+    errors, or of the scale of data without errors,
+    `likelihood.default_noise_model`, which a likelihood evaluates.
     """
     from sbmlsim.fit.petab_v2.likelihood import noise_model_of
 

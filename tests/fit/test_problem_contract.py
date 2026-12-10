@@ -185,8 +185,15 @@ def test_the_noise_of_a_likelihood_is_the_one_it_evaluates(tmp_path: Path) -> No
     assert noise["declared"] is True
     assert noise["formula"] == "sigma"
     assert declared["settings"]["objective"] == ObjectiveType.LIKELIHOOD.value
-    assert default["mappings"][0]["noise"]["declared"] is False
-    assert default["mappings"][0]["noise"]["formula"] == "1.0"
+    mapping = default["mappings"][0]
+    assert mapping["noise"]["declared"] is False
+    # data without errors has the noise of the scale of its values (#920)
+    assert mapping["data"]["sd"] is None
+    assert mapping["noise"]["formula"] == "sd"
+    scale = float(np.mean(np.abs(mapping["data"]["y"])))
+    assert mapping["noise"]["placeholder_values"] == [[scale]] * len(
+        mapping["data"]["y"]
+    )
 
 
 def test_the_priors_and_their_correlation(tmp_path: Path) -> None:

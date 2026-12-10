@@ -189,7 +189,7 @@ def test_explicit_relative_step_replays_the_original_decay_fit() -> None:
 def test_a_difference_of_a_number_is_found(tmp_path: Path) -> None:
     """The comparison finds a residual which moved and keeps what did not."""
     want = _committed("toy_decay")
-    got = json.loads(json.dumps(want))
+    got = _fresh(want)
     got["fits"] = None
     got["analyses"] = None
     assert fit_fixtures.compare(got, want) == []
@@ -231,8 +231,8 @@ def test_the_record_names_the_smallest_count_it_was_migrated_to() -> None:
     assert want["fits"][0]["settings"]["count_weighting"] == "smallest"
     assert fit_fixtures.RECORDED_COUNT_WEIGHTING.value == "smallest"
 
-    assert fit_fixtures.compare(_with_rule(want, "smallest"), want) == []
-    found = fit_fixtures.compare(_with_rule(want, "row"), want)
+    assert fit_fixtures.compare(_with_rule(_fresh(want), "smallest"), want) == []
+    found = fit_fixtures.compare(_with_rule(_fresh(want), "row"), want)
     assert found
     assert all("count_weighting" in line for line in found)
 
@@ -243,7 +243,7 @@ def test_a_request_is_compared_by_its_bits() -> None:
     import math
 
     want = _committed("toy_decay")
-    got = json.loads(json.dumps(want))
+    got = _fresh(want)
     got["fits"] = None
     got["analyses"] = None
     noise = got["problem"]["request"]["curves"][0]["noise"]
@@ -253,6 +253,54 @@ def test_a_request_is_compared_by_its_bits() -> None:
 
     assert len(found) == 1
     assert "request.curves[0].noise[1]" in found[0]
+
+
+def _fresh(record: dict[str, Any]) -> dict[str, Any]:
+    """Get a copy of a record as the current code writes it, see `with_default_noise`."""
+    return json.loads(json.dumps(fit_fixtures.with_default_noise(record)))
+
+
+def test_the_default_noise_of_data_without_errors_is_migrated() -> None:
+    """The records have the noise 1.0 of data without errors, the code its scale.
+
+    The record is compared with the noise of sbmlsim #920, the mean of the
+    absolute values of the data, so a document with the noise of the record
+    is a difference.
+    """
+    want = _committed("toy_decay")
+    mapping = want["problem"]["problem"]["mappings"][0]
+    assert not mapping["noise"]["declared"]
+    assert mapping["noise"]["formula"] == fit_fixtures.LEGACY_DEFAULT_NOISE
+    migrated = fit_fixtures.with_default_noise(want)
+    noise = migrated["problem"]["problem"]["mappings"][0]["noise"]
+    scale = float(np.mean(np.abs(mapping["data"]["y"])))
+    assert noise["placeholder_values"] == [[scale]] * len(mapping["data"]["y"])
+    got = _fresh(want)
+    got["fits"] = None
+    got["analyses"] = None
+    assert fit_fixtures.compare(got, want) == []
+    legacy = json.loads(json.dumps(want))
+    legacy["fits"] = None
+    legacy["analyses"] = None
+    found = fit_fixtures.compare(legacy, want)
+    assert "problem.problem.mappings[0].noise.formula: '1.0' != 'sd'" in found
+
+
+def test_the_likelihood_of_the_default_noise_is_migrated() -> None:
+    """The residuals, jacobian and costs of a likelihood follow the new noise."""
+    want = _committed("gap_kept_noise_model")
+    recorded = want["problem"]["points"][0]
+    point = fit_fixtures.with_default_noise(want)["problem"]["points"][0]
+    y = want["problem"]["problem"]["mappings"][2]["data"]["y"]
+    scale = float(np.mean(np.abs(y)))
+    # the data row and the scale row of the mapping without errors
+    assert point["jacobian"][10][0] == pytest.approx(
+        recorded["jacobian"][10][0] / scale
+    )
+    assert point["residuals"][11] ** 2 == pytest.approx(
+        recorded["residuals"][11] ** 2 + 2.0 * np.log(scale)
+    )
+    assert point["residuals"][:10] == recorded["residuals"][:10]
 
 
 def _with_own_scale(record: dict[str, Any], k: int, value: object) -> dict[str, Any]:

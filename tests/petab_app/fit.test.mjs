@@ -110,7 +110,7 @@ describe("the fit core of the PEtab app", { skip: ready ? false : why }, () => {
       });
       assert.equal(done.runs.length, 2);
       assert.equal(done.stopped, false);
-      // every run is reported before the fit resolves, and the llh beats the nominal -10.1238
+      // every run is reported before the fit resolves, and the llh beats the nominal 44.1169
       const landed = progress.filter((event) => event.kind === "run");
       assert.equal(landed.length, 2);
       const steps = progress.filter((event) => event.kind === "step");
@@ -119,7 +119,7 @@ describe("the fit core of the PEtab app", { skip: ready ? false : why }, () => {
       // the call was given, which is always 0: a page which reads it counts up to the last
       assert.deepEqual([...new Set(steps.map((event) => event.start))].toSorted(), [0, 1]);
       assert.ok(steps.every((event) => event.of === 2));
-      assert.ok(-done.best.objective > -10.1238, `llh ${-done.best.objective}`);
+      assert.ok(-done.best.objective > 44.1169, `llh ${-done.best.objective}`);
       for (const run of done.runs) assert.ok(fit.CONVERGED.has(run.status), run.status);
     } finally {
       await opened.close();

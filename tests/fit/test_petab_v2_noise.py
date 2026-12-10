@@ -56,13 +56,25 @@ def _observable_ids(petab_dir: Path) -> list[str]:
 
 
 def _set_noise(petab_dir: Path, observable_id: str, **columns: str) -> None:
-    """Set columns of the observable table for one observable."""
+    """Replace the noise of one observable by columns of the observable table.
+
+    The export writes the noise of data without errors as a placeholder of
+    every measurement, the scale of the data (#920): a noise without
+    `noisePlaceholders` has none, and its measurements no noise parameters.
+    """
+    placeholders = columns.get("noisePlaceholders", "")
+    replaced = {**columns, "noisePlaceholders": placeholders}
 
     def edit(df: pd.DataFrame) -> None:
-        for column, value in columns.items():
+        for column, value in replaced.items():
             df.loc[df["observableId"] == observable_id, column] = value
 
+    def clear(df: pd.DataFrame) -> None:
+        df.loc[df["observableId"] == observable_id, "noiseParameters"] = ""
+
     _edit(petab_dir / "observables.tsv", edit)
+    if not placeholders:
+        _edit(petab_dir / "measurements.tsv", clear)
 
 
 def _add_sigma(petab_dir: Path) -> None:

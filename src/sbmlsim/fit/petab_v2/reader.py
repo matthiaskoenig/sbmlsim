@@ -1216,7 +1216,10 @@ class PetabReader:
                 else np.nan
                 for measurement in measurements
             ]
-            if not all(np.isnan(error) for error in errors):
+            # the noise of data without errors is the scale of its values,
+            # which the extension marks as data without errors (#920)
+            without_errors = "error_type" in info and info["error_type"] is None
+            if not without_errors and not all(np.isnan(error) for error in errors):
                 if self._is_log_sd(key):
                     # the SD of the logarithm of a geometric mean, `log(gsd)`
                     data["value_gsd"] = np.exp(errors)

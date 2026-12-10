@@ -66,10 +66,6 @@ logger = logging.getLogger(__name__)
 #: observable declares it (`sbmlsim.fit.petab_v2.export.placeholder_id`)
 NOISE_PLACEHOLDER = "sd"
 
-#: scale of the noise of a fit mapping which has neither a noise model nor
-#: errors on its data, in the unit of the observable
-DEFAULT_SIGMA = 1.0
-
 #: relative step of the finite differences of the gradient, the rule of
 #: `sbmlsim.fit.fisher`
 DEFAULT_STEP = 1e-6
@@ -371,23 +367,61 @@ def noise_values(
     return sigma
 
 
+def default_sigma(values: ArrayLike) -> float:
+    """Get the scale of the noise of data without errors.
+
+    The scale of the data, so that data without errors weighs as much as data
+    with standard deviations of its size, whatever its unit: the mean of the
+    absolute values, the largest absolute value where the mean is not a
+    positive finite number (it overflows), and `1.0` for data whose values
+    are all zero.
+
+    Args:
+        values: the reference data of a fit mapping, i.e.
+            `OptimizationProblem.y_references[k]`; values which are not finite
+            are left out.
+
+    Returns:
+        The standard deviation of the noise of every value.
+    """
+    magnitudes = np.abs(np.asarray(values, dtype=float).ravel())
+    magnitudes = magnitudes[np.isfinite(magnitudes)]
+    if magnitudes.size:
+        with np.errstate(over="ignore"):
+            mean = float(np.mean(magnitudes))
+        if np.isfinite(mean) and mean > 0.0:
+            return mean
+        largest = float(np.max(magnitudes))
+        if largest > 0.0:
+            return largest
+    return 1.0
+
+
 def default_noise_model(
-    errors: ArrayLike | None, log_errors: ArrayLike | None = None
+    values: ArrayLike,
+    errors: ArrayLike | None = None,
+    log_errors: ArrayLike | None = None,
 ) -> NoiseModel:
     """Get the noise model of a fit mapping which does not define one.
 
     The noise is normal and its standard deviation is the error of the
-    reference data as the problem resolves it (the SD, the SE without one, the
-    largest error of the curve for a point without one), through the
-    placeholder `NOISE_PLACEHOLDER`, and `DEFAULT_SIGMA` for data without
-    errors. Geometric means with geometric standard deviations have the
-    log-normal noise of the standard deviations of their logarithms,
-    `log(gsd)` (#403). This is what the export writes for such a mapping, so
-    the log-likelihood of a problem and of its PEtab problem agree.
+    reference data as the problem resolves it, through the placeholder
+    `NOISE_PLACEHOLDER`: the error is a standard deviation, a standard error
+    is converted into one with the count of its row, `SE * sqrt(count)`, and
+    a point without an error has the largest error of its curve. Data without
+    errors has the scale of its values as the error of every point,
+    `default_sigma`, so its weight does not depend on its unit (#920).
+    Geometric means with geometric standard deviations have the log-normal
+    noise of the standard deviations of their logarithms, `log(gsd)` (#403).
+    This is what the export writes for such a mapping, so the log-likelihood
+    of a problem and of its PEtab problem agree.
 
     Args:
-        errors: the errors of the reference data of the mapping, i.e.
-            `OptimizationProblem.y_errors[k]`, `None` if it has none.
+        values: the reference data of the mapping, i.e.
+            `OptimizationProblem.y_references[k]`.
+        errors: the errors of the reference data of the mapping as standard
+            deviations, i.e. `OptimizationProblem.y_errors[k]`, `None` if it
+            has none.
         log_errors: the standard deviations of the logarithms of the
             reference data, i.e. `OptimizationProblem.y_errors_log[k]`, `None`
             for data without geometric standard deviations.
@@ -405,7 +439,8 @@ def default_noise_model(
             ),
         )
     if errors is None:
-        return NoiseModel(formula=repr(DEFAULT_SIGMA))
+        size = np.asarray(values, dtype=float).size
+        errors = np.full(size, default_sigma(values))
     return NoiseModel(
         formula=NOISE_PLACEHOLDER,
         placeholders=(NOISE_PLACEHOLDER,),
@@ -431,7 +466,9 @@ def noise_model_of(problem: OptimizationProblem, k: int) -> NoiseModel:
     noise = problem.noise_models[k]
     if noise is not None:
         return noise
-    return default_noise_model(problem.y_errors[k], problem.y_errors_log[k])
+    return default_noise_model(
+        problem.y_references[k], problem.y_errors[k], problem.y_errors_log[k]
+    )
 
 
 def nominal_parameters(problem: OptimizationProblem) -> ParameterSet:

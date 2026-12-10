@@ -197,7 +197,7 @@ The reader keeps the noise formula and distribution of every observable as the `
 | a model entity, e.g. a parameter of the parameter table or a species | its value in the simulation at the measurement |
 | a noise parameter the model does not have | the value of the parameter set if it has one, the nominal value otherwise |
 
-A fit mapping without a noise model, which is every mapping of a problem defined in python, has normal noise whose standard deviation is the error of its data: the standard deviations, or the standard errors when there are none. A point whose error is zero or missing gets the largest error of its curve, and data without any errors has the scale `1.0`. The export writes these errors, so a problem and its PEtab version have the same log-likelihood. To give a mapping another noise model, pass a `NoiseModel` as the `noise` argument of `FitMapping`.
+A fit mapping without a noise model, which is every mapping of a problem defined in python, has normal noise whose standard deviation is the error of its data: the standard deviation of a point, or its standard error converted with the count of its row, `SE * sqrt(count)`. A point whose error is zero or missing gets the largest error of its curve. Data without any errors has the scale of its values as the standard deviation of every point, the mean of their absolute values (the largest absolute value where the mean overflows, `1.0` for data of zeros), so its weight does not depend on its unit and it counts as much as data with standard deviations of its size. The export writes these errors, so a problem and its PEtab version have the same log-likelihood. To give a mapping another noise model, pass a `NoiseModel` as the `noise` argument of `FitMapping`.
 
 The other functions:
 
