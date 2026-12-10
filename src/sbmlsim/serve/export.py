@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/5`.
+"""The static bundle of the panels of a model, `panelbundle/6`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -21,13 +21,19 @@ declaration of `sbmlsim.panel.panel_payload`, the study data of
 units, the factors and the x of a run as the runner resolves them
 (`knob_unit`, `knob_conversion`, `curve_factor`, `delivered_times`).
 
-The answers are keyed by the query `variant` of a request: the empty key for
-a request without one and every variant the app is served in
-(`ModelEntry.app_variants`), the default variant alone for a model without an
-app, so a reader of the bundle never resolves a variant itself. The web app
-of a model embeds the answers of the empty key once, under the default
-variant, and sets the key before it hands the bundle to its reader
-(`sbmlsim.webapp.page`).
+The answers are keyed by the query `variant` of a request: every variant the
+app is served in (`ModelEntry.app_variants`), the default variant first and
+alone for a model without an app. The `variant` of the bundle is its default
+variant, whose answers a request without a variant gets: a reader resolves the
+empty query to it, and the bundle carries those answers once. A model whose
+request without a variant is answered otherwise than one which names its
+default variant, e.g. by a panel of the default variant which runs on another
+variant (`PanelSimulation.variant`, which a request naming a variant
+overrides), has no bundle, since a reader answers both alike. The answers of
+the default variant under the empty key as well made `panelbundle/5`, whose
+reader looked the answers up by the query alone; `panelbundle/6` carries them
+once, which an endpoint of `panelbundle/5` refuses, and an endpoint of
+`panelbundle/6` refuses a bundle of `panelbundle/5`, which names no variant.
 
 Nothing of the semantics of a simulation is left to the reader of the bundle:
 the run of a panel names the model it runs on, its times, its curves with the
@@ -273,7 +279,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/5"
+CONTRACT: Final = "panelbundle/6"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per SBML
@@ -563,7 +569,9 @@ def build_bundle(
             assignment or an algebraic rule gives the value of; the errors of
             the population SBML of a population panel
             (`PanelRunner.population_model`), which the service refuses when
-            it starts.
+            it starts; naming what differs, for a model whose request without
+            a variant is answered otherwise than one which names its default
+            variant, see the module.
     """
     runner = PanelRunner(registry) if runner is None else runner
     entry = registry.entry(model_id)
@@ -628,6 +636,7 @@ def build_bundle(
             "figures": figures,
             "populations": populations,
         }
+    default = _default_variant(entry, answers)
     settings = _settings(entry)
     # one SBML per variant, which every model key of the variant runs on, and
     # one directory per SBML: variants of the same SBML share it
@@ -651,6 +660,7 @@ def build_bundle(
         "model": entry.id,
         "title": entry.title,
         "sbmlsim": sbmlsim.__version__,
+        "variant": default,
         "answers": answers,
         "models": {
             key: {
@@ -672,6 +682,74 @@ def build_bundle(
         model=entry.id,
         content=content,
         sbml=sbml,
+    )
+
+
+#: the answers a bundle carries per variant by their id, by their key and as a
+#: reader names one of them
+_PARTS: Final = {
+    "panels": "panel",
+    "maps": "map panel",
+    "figures": "live figure",
+    "populations": "population panel",
+}
+
+
+def _default_variant(entry: ModelEntry, answers: dict[str, Any]) -> str:
+    """Get the variant whose answers a request without a variant gets, once.
+
+    The answers of a request without one, the empty key, are taken out of
+    `answers`: they are the ones of the default variant, which a reader of the
+    bundle resolves the empty query to.
+
+    Args:
+        entry: the model.
+        answers: the answers of the bundle by the query, the empty key for a
+            request without a variant; it is taken out.
+
+    Returns:
+        The default variant of the model, a key of `answers`.
+
+    Raises:
+        ValueError: for a model whose request without a variant is answered
+            otherwise than one which names its default variant, naming what
+            differs, see the module.
+    """
+    unnamed = answers.pop("")
+    variant = entry.variant_name(None)
+    if variant is None or variant not in answers:
+        raise ValueError(
+            f"The model '{entry.id}' has no bundle: its default variant "
+            f"'{variant}' is no variant of its app."
+        )
+    named = answers[variant]
+    if named == unnamed:
+        return variant
+    differs = []
+    for key in sorted(set(unnamed) | set(named)):
+        ours, theirs = unnamed.get(key), named.get(key)
+        if ours == theirs:
+            continue
+        if (
+            key not in _PARTS
+            or not isinstance(ours, dict)
+            or not isinstance(theirs, dict)
+        ):
+            differs.append(f"the {key}")
+            continue
+        differs += [
+            f"the {_PARTS[key]} '{one}'"
+            for one in sorted(set(ours) | set(theirs))
+            if ours.get(one) != theirs.get(one)
+        ]
+    raise ValueError(
+        f"The model '{entry.id}' has no bundle: a request without a variant is "
+        f"answered otherwise than one which names its default variant "
+        f"'{variant}' ({', '.join(differs)}), and a bundle answers both alike. "
+        "A panel of the default variant which names another variant in its "
+        "simulation runs on that variant only for a request without a variant: "
+        "remove the variant from its simulation, declare the panel in that "
+        "variant, or make that variant the default one."
     )
 
 

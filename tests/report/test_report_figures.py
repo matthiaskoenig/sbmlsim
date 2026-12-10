@@ -113,7 +113,7 @@ _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 
 
 def _lines_chart() -> Chart:
-    """Get a chart of long lines: curves of many draws, a band and a log axis."""
+    """Get a chart of long lines: curves of many draws, a band, an area and a log axis."""
     rng = np.random.default_rng(7)
     t = np.linspace(0.0, 312.0, 2000)
     chart = Chart(800.0, 600.0, rows=2, columns=2)
@@ -125,6 +125,7 @@ def _lines_chart() -> Chart:
     band = chart.plot(0, 1, x=ChartAxis(min=10.0, max=200.0))
     mid = np.exp(-t / 50.0) * (1.0 + 0.01 * rng.random(t.size))
     band.band(t, 0.8 * mid, 1.2 * mid, median=mid, label="band")
+    band.area(t, 0.5 * mid, 0.7 * mid, label="area")
     log = chart.plot(1, 0, y=ChartAxis(scale="log"))
     y = np.exp(-t / 10.0) + 1e-9
     log.curve(t, np.where(np.arange(t.size) == 500, math.nan, y), label="decay")
@@ -168,12 +169,13 @@ def _numbers(svg: str) -> list[float]:
 
 
 def _columns(spec: dict[str, Any]) -> list[tuple[str, list[Any]]]:
-    """Get the columns of the lines of a spec."""
+    """Get the columns of the lines of a spec, an encoded column as an array."""
+    spec = pytest.importorskip("sbmlsim_core.chart").plain_spec(spec)
     return [
         (key, element[key])
         for plot in spec["plots"]
         for element in plot["elements"]
-        for key in ("x", "y", "low", "high", "median")
+        for key in ("x", "y", "low", "high", "median", "from", "to")
         if element.get(key) is not None
     ]
 
@@ -186,7 +188,20 @@ def test_the_spec_of_a_page_is_compact(tmp_path: Path) -> None:
     page_figure(tmp_path / "f.svg")
     text = _spec_text(tmp_path / "f.svg")
     assert "\n" not in text and ": " not in text and ", " not in text
-    assert len(text) < 0.45 * len(on_disk)
+    # the file holds the long columns of its lines as the base64 of their
+    # doubles, the page their rounded numbers as decimals
+    assert '{"f64":' in on_disk and '{"f64":' not in text
+    decimal = json.dumps(
+        pytest.importorskip("sbmlsim_core.chart").plain_spec(json.loads(on_disk)),
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    # the page about half of the decimal JSON of the file, and smaller than
+    # the file with its columns encoded; the decimal JSON is compact since
+    # sbmlsim-core 0.78.0, so the page is a larger part of it than the 0.45
+    # of the indented file it was compared with before
+    assert len(text) < 0.5 * len(decimal)
+    assert len(text) < len(on_disk)
     # a number of a line has at most the digits of the page and of its axis
     lengths = [len(n.lstrip("-").replace(".", "")) for n in _NUMBER.findall(text)]
     assert sum(lengths) / len(lengths) < 8
@@ -243,6 +258,7 @@ def test_the_read_out_of_a_page_is_the_one_of_the_file() -> None:
     numbers, the ones around them and the magnitudes where the read-out
     changes its notation are the cases here, with log-uniform numbers.
     """
+    pytest.importorskip("sbmlsim_core")
     rng = np.random.default_rng(3)
     halves = np.array([1.0625, 2.0315, 9.9995, 123.45, 0.0012345, 47.115, 1.5e-6])
     near = np.concatenate([halves * (1 + d) for d in (-3e-7, -1e-9, 1e-9, 3e-7)])
@@ -273,6 +289,7 @@ def test_the_read_out_of_a_page_is_the_one_of_the_file() -> None:
 
 def test_the_spec_of_a_page_keeps_the_ends_of_the_x_axis() -> None:
     """The points around a given end of the x axis keep their bits."""
+    pytest.importorskip("sbmlsim_core")
     x = [0.0, 0.33333333333333331, 0.66666666666666663, 1.0000000000000002, 1.5]
     y = [
         1.1111111111111112,
@@ -345,3 +362,58 @@ def test_the_figures_are_drawn_on_the_png_threads_of_the_process(
     )
     assert paths == [tmp_path / "e_fig.svg", tmp_path / "e_fig.png"]
     assert chart.threads == [3, 3]
+
+
+def test_the_spec_of_a_page_reads_the_encoded_columns() -> None:
+    """An encoded column is rounded as a column of numbers, a gap is `null`.
+
+    A line the page keeps, a curve with error bars or a column on an axis
+    which is neither linear nor log, keeps its columns as the file has them,
+    encoded, which the figure script reads as well.
+    """
+    chart = pytest.importorskip("sbmlsim_core.chart")
+    x = np.linspace(0.0, 1.0, 100)
+    y = math.sqrt(2.0) * (1.0 + x)
+    gaps = y.copy()
+    gaps[10], gaps[20] = math.nan, math.inf
+    encoded = {"x": chart.encode_column(x), "y": chart.encode_column(gaps)}
+    errors = {
+        "kind": "curve",
+        "x": chart.encode_column(x),
+        "y": chart.encode_column(y),
+        "yerr": chart.encode_column(np.full(100, 0.1)),
+    }
+    area = {
+        "kind": "area",
+        "x": chart.encode_column(x),
+        "from": chart.encode_column(0.5 * y),
+        "to": chart.encode_column(y),
+    }
+    category = {"kind": "curve", "x": chart.encode_column(x), "y": encoded["y"]}
+    spec = {
+        "plots": [
+            {
+                "x": {"scale": "linear"},
+                "y": {"scale": "linear"},
+                "elements": [{"kind": "curve", **encoded}, errors, area],
+            },
+            {
+                "x": {"scale": "linear"},
+                "y": {"scale": "category"},
+                "elements": [category],
+            },
+        ]
+    }
+    page = page_spec(spec)
+    curve, kept, rounded = page["plots"][0]["elements"]
+    assert all(isinstance(curve[c], list) for c in ("x", "y"))
+    assert curve["y"][10] is None and curve["y"][20] is None
+    finite = [i for i in range(100) if i not in (10, 20)]
+    assert [_readout(curve["y"][i]) for i in finite] == [_readout(y[i]) for i in finite]
+    assert kept == errors
+    assert all(isinstance(rounded[c], list) for c in ("x", "from", "to"))
+    assert [_readout(v) for v in rounded["to"]] == [_readout(v) for v in y]
+    # the x of a line on a category axis is rounded, its y is kept encoded
+    (other,) = page["plots"][1]["elements"]
+    assert isinstance(other["x"], list) and other["y"] == encoded["y"]
+    json.dumps(page, allow_nan=False)

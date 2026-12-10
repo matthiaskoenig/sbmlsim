@@ -135,7 +135,7 @@ def test_a_derived_target_of_a_rate_rule_runs_as_the_service(
     export_bundles(registry, tmp_path / "bundles")
     directory = tmp_path / "bundles" / "rate"
     content = json.loads((directory / BUNDLE_FILE).read_text(encoding="utf-8"))
-    run = content["answers"][""]["panels"]["bolus"]["run"]
+    run = content["answers"][content["variant"]]["panels"]["bolus"]["run"]
     assert run["model"].startswith("rate_toy-")
     assert run["x"] == served["x"]
     model = bundle_model(directory, content, run)

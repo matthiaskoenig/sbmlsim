@@ -166,8 +166,8 @@ def test_the_fixture_of_a_population_is_its_bundle_and_the_answers(
     fixture = script.read_fixture(script.fixture_path("population-bundle"))
     out = script.write_fixture(fixture, tmp_path / "population-bundle")
     bundle = json.loads((out / BUNDLE_FILE).read_text(encoding="utf-8"))
-    assert bundle["contract"] == CONTRACT == "panelbundle/5"
-    populations = bundle["answers"][""]["populations"]
+    assert bundle["contract"] == CONTRACT == "panelbundle/6"
+    populations = bundle["answers"][bundle["variant"]]["populations"]
     assert list(populations) == ["risk", "redose"]
     keys = [populations[one]["run"]["model"] for one in ("risk", "redose")]
     assert len(set(keys)) == 2

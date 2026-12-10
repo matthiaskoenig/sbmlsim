@@ -260,7 +260,7 @@ def bundle(exported: Path) -> dict[str, Any]:
 
 
 def test_the_bundle_carries_maps_and_live_figures(bundle: dict[str, Any]) -> None:
-    answers = bundle["answers"][""]
+    answers = bundle["answers"][bundle["variant"]]
     assert answers["maps"]["lobule"]["declaration"] == map_payload(LOBULE_MAP)
     run = answers["maps"]["lobule"]["run"]
     assert sorted(run["curves"]) == sorted(
@@ -294,7 +294,7 @@ def test_the_recipe_of_a_map_reproduces_the_service(
     values = {"flow": 0.75, "o2_in": 0.3}
     with TestClient(create_app(_registry())) as client:
         served = client.post(f"{MAP}/simulate", json={"values": values}).json()
-    run = bundle["answers"][""]["maps"]["lobule"]["run"]
+    run = bundle["answers"][bundle["variant"]]["maps"]["lobule"]["run"]
     assert run["x"] == served["x"]
     assert run["units"] == served["units"]
     _, curves = _recipe_curves(exported, bundle, run, values, (FLOW, O2_IN))
@@ -351,7 +351,7 @@ def test_one_unit_is_one_text_of_a_map_and_a_panel_and_the_bundle(
     content = json.loads(
         (tmp_path / "lobule" / BUNDLE_FILE).read_text(encoding="utf-8")
     )
-    answers = content["answers"][""]
+    answers = content["answers"][content["variant"]]
     assert answers["maps"]["lobule"]["run"]["units"] == mapped_body["units"]
     assert answers["panels"]["zones"]["run"]["units"] == zones_body["units"]
 
@@ -380,7 +380,7 @@ def test_a_grid_time_of_a_change_is_two_rows(tmp_path: Path) -> None:
     content = json.loads(
         (tmp_path / "lobule" / BUNDLE_FILE).read_text(encoding="utf-8")
     )
-    run = content["answers"][""]["maps"]["lobule"]["run"]
+    run = content["answers"][content["variant"]]["maps"]["lobule"]["run"]
     # 121 times of the grid, the change at 90.5 off the grid added, and the
     # times of both changes twice, the rows before and after them
     assert len(run["x"]) == 121 + 1 + 2
@@ -406,7 +406,7 @@ def test_the_recipe_of_a_live_figure_reproduces_the_service(
     values = {"o2_in": 0.1}
     with TestClient(create_app(_registry())) as client:
         served = client.post(f"{FIGURE}/simulate", json={"values": values}).json()
-    figure = bundle["answers"][""]["figures"]["flow_figure"]
+    figure = bundle["answers"][bundle["variant"]]["figures"]["flow_figure"]
     for binding in figure["declaration"]["bindings"]:
         run = figure["runs"][binding["simulation"]]
         element = served["elements"][binding["element"]]
@@ -467,7 +467,7 @@ def test_the_recipe_of_the_steps_in_another_time_unit_reproduces_the_service(
     content = json.loads(
         (tmp_path / "lobule" / BUNDLE_FILE).read_text(encoding="utf-8")
     )
-    figure = content["answers"][""]["figures"]["flow_hours"]
+    figure = content["answers"][content["variant"]]["figures"]["flow_hours"]
     values = {"o2_in": 0.15}
     with TestClient(create_app(registry)) as client:
         served = client.post(
@@ -506,7 +506,7 @@ def test_the_recipe_of_a_steady_state_and_a_shift_reproduces_the_service(
     content = json.loads(
         (tmp_path / "equilibrium" / BUNDLE_FILE).read_text(encoding="utf-8")
     )
-    figure = content["answers"][""]["figures"]["timecourse"]
+    figure = content["answers"][content["variant"]]["figures"]["timecourse"]
     values = {"f_renal": 0.5}
     with TestClient(create_app(registry)) as client:
         served = client.post(
@@ -549,7 +549,7 @@ def test_the_recipe_of_a_shifted_interpolated_grid_reproduces_the_service(
     content = json.loads(
         (tmp_path / "equilibrium" / BUNDLE_FILE).read_text(encoding="utf-8")
     )
-    run = content["answers"][""]["panels"]["equilibrium"]["run"]
+    run = content["answers"][content["variant"]]["panels"]["equilibrium"]["run"]
     values = {"f_renal": 2.0}
     with TestClient(create_app(registry)) as client:
         served = client.post(
@@ -718,7 +718,7 @@ def test_the_web_app_carries_the_map_and_the_live_figure() -> None:
     from sbmlsim.webapp.page import build_app
 
     bundle = build_app(PROJECT)
-    answers = bundle.content["answers"][""]
+    answers = bundle.content["answers"][bundle.content["variant"]]
     assert list(answers["maps"]) == ["lobule"]
     assert list(answers["figures"]) == ["flow_figure"]
     assert "created" not in bundle.content
@@ -729,7 +729,7 @@ def test_the_web_app_does_not_carry_the_curves_of_a_run(tmp_path: Path) -> None:
     from sbmlsim.webapp.page import build_app
 
     first = build_app(PROJECT).content
-    figure = first["answers"][""]["figures"]["flow_figure"]["declaration"]
+    figure = first["answers"][first["variant"]]["figures"]["flow_figure"]["declaration"]
     bound = {binding["element"] for binding in figure["bindings"]}
     spec = figure["spec"]
     assert all(
@@ -744,7 +744,10 @@ def test_the_web_app_does_not_carry_the_curves_of_a_run(tmp_path: Path) -> None:
     )
     second = build_app(other).content
     assert (
-        second["answers"][""]["figures"]["flow_figure"]["declaration"]["spec"] == spec
+        second["answers"][second["variant"]]["figures"]["flow_figure"]["declaration"][
+            "spec"
+        ]
+        == spec
     )
 
 

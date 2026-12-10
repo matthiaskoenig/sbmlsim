@@ -912,7 +912,8 @@ def test_the_figure_survives_the_service_and_the_bundle(project: Project) -> Non
     registry = ModelRegistry.of_projects({"hctz": _with_figure(project, "[Cve_hctz]")})
     with TestClient(create_app(registry)) as client:
         served = client.get(APP).json()
-    bundled = build_bundle(registry, "hctz").content["answers"][""]["app"]
+    content = build_bundle(registry, "hctz").content
+    bundled = content["answers"][content["variant"]]["app"]
     for body in (served, bundled):
         assert body["figure"]["panels"] == {"li/sub:gli": ["li_gli"]}
         assert body["figure"]["svg"] == "<svg/>"

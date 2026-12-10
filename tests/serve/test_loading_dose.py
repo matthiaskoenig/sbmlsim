@@ -163,7 +163,7 @@ def test_the_bundle_carries_a_form_per_value_of_the_piecewise(
     exported: tuple[Path, dict[str, Any]],
 ) -> None:
     _, bundle = exported
-    run = bundle["answers"][""]["panels"]["loading"]["run"]
+    run = bundle["answers"][bundle["variant"]]["panels"]["loading"]["run"]
     first = [form for form in run["forms"] if form["time"] == 0.0]
     condition = [">", ["knob", "loading"], 0.0]
     assert first == [
@@ -207,7 +207,7 @@ def test_the_recipe_runs_the_loading_dose_as_the_service(
 
     directory, bundle = exported
     served = client.post(ROUTE, json={"values": values, "grid": grid}).json()
-    run = bundle["answers"][""]["panels"]["loading"]["run"]
+    run = bundle["answers"][bundle["variant"]]["panels"]["loading"]["run"]
     assert run["x"] == served["x"]
     model = bundle_model(directory, bundle, run)
     defaults = {knob.id: knob.default for knob in PANEL.knobs}
@@ -280,7 +280,7 @@ def test_the_forms_of_a_piecewise_of_the_knobs_run_as_the_service(
     export_bundles(registry, tmp_path)
     directory = tmp_path / "events"
     bundle = json.loads((directory / BUNDLE_FILE).read_text(encoding="utf-8"))
-    run = bundle["answers"][""]["panels"]["loading"]["run"]
+    run = bundle["answers"][bundle["variant"]]["panels"]["loading"]["run"]
     assert {form["time"] for form in run["forms"] if form["when"]} == {0.0, 70.0}
     assert run["x"] == served["x"]
     model = bundle_model(directory, bundle, run)
