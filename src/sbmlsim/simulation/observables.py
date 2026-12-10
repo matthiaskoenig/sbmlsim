@@ -71,14 +71,22 @@ def _check_id(name: str, kind: str) -> None:
 
 
 def _check_unit(unit: str, name: str) -> None:
-    """Check that pint reads a unit.
+    """Check that pint reads a unit, or that it may be a unit id of a model.
+
+    An observable is declared without a model, so a unit which is a plain
+    identifier is kept as it is: it may be a unit id of the model it is
+    compiled against (`sbmlsim.simulator.observables`, which resolves it in the
+    units of that model and names the observable if it is no unit of it), as
+    the unit of a `FitParameter` may be one.
 
     Raises:
-        ValueError: if pint does not read it.
+        ValueError: if pint does not read it and it is no identifier.
     """
     try:
         ureg.parse_units(unit)
     except Exception as err:
+        if isinstance(unit, str) and _ID.fullmatch(unit.strip()):
+            return
         raise ValueError(
             f"The unit '{unit}' of the observable '{name}' is no unit: {err}"
         ) from err
