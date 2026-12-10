@@ -4,7 +4,7 @@
 
 Problems that combine a model with neural networks use the extension PEtab SciML, see [PEtab SciML](petab_sciml.md). The [PEtab Test Suite](petab_testsuite.md) checks that the reader follows the standard.
 
-You can fit a PEtab v2 problem without installing anything: [Fit a PEtab problem in the browser](fit_in_the_browser.md) runs the engine of `sbmlsim` in this documentation, on one of three example problems or on a problem of your own.
+You can fit a PEtab v2 problem without installing anything: the [PEtab dashboard](https://matthiaskoenig.github.io/sbmlsim-core/petab_app/) of sbmlsim-core opens a problem in the browser, links its tables, fits it with the engine of `sbmlsim` and draws the plots of the fit, on one of its example problems or on a problem of your own. Its page in the documentation of sbmlsim-core is [PEtab in the browser](https://matthiaskoenig.github.io/sbmlsim-core/petab_dashboard/) (`docs/petab_dashboard.md`).
 
 ## Writing a fit as PEtab
 
