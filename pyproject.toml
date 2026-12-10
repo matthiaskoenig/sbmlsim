@@ -286,6 +286,12 @@ path = "./src/sbmlsim/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/sbmlsim"]
 
+# the manifests of the task types of sbmlsim (`simrun.task-type/1`), installed
+# into `share/simrun/task-types/` of the environment, where the harness of
+# simrun finds them without importing anything (scripts/simrun_manifests.py)
+[tool.hatch.build.targets.wheel.shared-data]
+"share/simrun/task-types" = "share/simrun/task-types"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # the tests run in parallel (pytest-xdist), `pytest -n 0` runs them in one process.

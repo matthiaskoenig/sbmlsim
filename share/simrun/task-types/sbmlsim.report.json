@@ -1,0 +1,128 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.report",
+  "description": "HTML report of a fit with its profiles and metrics",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of the report of the records of a fit.\n\nAttributes:\n    subset: the fit problem; with `adopted` the subset whose adopted fit\n        is reported, `all` (`sbmlsim.project.ALL_SUBSETS`) for every\n        adopted fit.\n    fit: the records, the input `fit`, e.g. the out of an\n        identifiability analysis, whose profiles the report shows.\n    adopted: report the adopted fits of the project from their records\n        (`Project.adopted_record`) instead of the input `fit`, each into\n        the directory of its fit id.\n    mapping_figures: draw the figure of every fit mapping.\n    group_by: the groupings of the report, the columns of one grouping\n        per list; the groupings of the fit problem without.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "subset": {
+        "title": "Subset",
+        "type": "string"
+      },
+      "fit": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Fit"
+      },
+      "adopted": {
+        "default": false,
+        "title": "Adopted",
+        "type": "boolean"
+      },
+      "mapping_figures": {
+        "default": true,
+        "title": "Mapping Figures",
+        "type": "boolean"
+      },
+      "group_by": {
+        "anyOf": [
+          {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Group By"
+      }
+    },
+    "required": [
+      "project",
+      "subset"
+    ],
+    "title": "ReportSpec",
+    "type": "object"
+  },
+  "inputs": [
+    "fit"
+  ],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": false,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "report"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "report",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "report",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:report_plan"
+    }
+  ]
+}

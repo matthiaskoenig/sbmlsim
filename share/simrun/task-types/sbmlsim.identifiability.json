@@ -1,0 +1,225 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.identifiability",
+  "description": "Profile likelihoods of a fit, a parameter per unit",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of the profile likelihoods of the parameters of a fit.\n\nThe settings of the profiles are the ones of `ProfileSpec`, and the\njacobian of the Fisher information is the one of `JacobianSpec`.\n\nAttributes:\n    fit: the records of the fit, the input `fit`.\n    fisher: compute the Fisher information as well, `fisher.json`.",
+    "properties": {
+      "require_sensitivities": {
+        "default": false,
+        "title": "Require Sensitivities",
+        "type": "boolean"
+      },
+      "alpha": {
+        "default": 0.95,
+        "title": "Alpha",
+        "type": "number"
+      },
+      "degrees_of_freedom": {
+        "default": 1,
+        "title": "Degrees Of Freedom",
+        "type": "integer"
+      },
+      "initial_step": {
+        "default": 0.1,
+        "title": "Initial Step",
+        "type": "number"
+      },
+      "min_step": {
+        "default": 0.01,
+        "title": "Min Step",
+        "type": "number"
+      },
+      "max_step": {
+        "default": 1.0,
+        "title": "Max Step",
+        "type": "number"
+      },
+      "step_factor": {
+        "default": 2.0,
+        "title": "Step Factor",
+        "type": "number"
+      },
+      "max_cost_fraction": {
+        "default": 0.2,
+        "title": "Max Cost Fraction",
+        "type": "number"
+      },
+      "max_points": {
+        "default": 50,
+        "title": "Max Points",
+        "type": "integer"
+      },
+      "flatness": {
+        "default": 0.05,
+        "title": "Flatness",
+        "type": "number"
+      },
+      "reoptimize": {
+        "default": true,
+        "title": "Reoptimize",
+        "type": "boolean"
+      },
+      "timeout": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Timeout"
+      },
+      "optimizer": {
+        "additionalProperties": true,
+        "title": "Optimizer",
+        "type": "object"
+      },
+      "pids": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Pids"
+      },
+      "units": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Units"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "subset": {
+        "title": "Subset",
+        "type": "string"
+      },
+      "fit": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Fit"
+      },
+      "fisher": {
+        "default": true,
+        "title": "Fisher",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "project",
+      "subset"
+    ],
+    "title": "IdentifiabilitySpec",
+    "type": "object"
+  },
+  "inputs": [
+    "fit"
+  ],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": "subset",
+  "image": null,
+  "pod": "harness",
+  "splittable": true,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "identifiability"
+      ],
+      "ops": [
+        "plan",
+        "count_units",
+        "unit",
+        "merge"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "identifiability",
+        "{settings}"
+      ],
+      "count_units": {
+        "setting": "units"
+      },
+      "unit": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "unit",
+        "identifiability",
+        "{settings}",
+        "{index}",
+        "--out",
+        "{out}/out",
+        "--input={input}"
+      ],
+      "merge": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "merge",
+        "identifiability",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:identifiability_plan",
+      "count_units": "sbmlsim.simrun:identifiability_count_units",
+      "unit": "sbmlsim.simrun:identifiability_compute_unit",
+      "merge": "sbmlsim.simrun:identifiability_merge"
+    }
+  ]
+}

@@ -1,0 +1,175 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.sensitivity",
+  "description": "Sensitivity analysis of a project",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of a sensitivity analysis of a project.\n\nThe analysis is a scan with `indices` (`sbmlsim.project.ScanAnalysis`) or\na sensitivity analysis over the groups of the simulations of the project\n(`Project.sensitivities`).\n\nAttributes:\n    analyses: the names of the analyses of a runner of\n        `Project.sensitivities`, its default analyses without; the plan\n        sets them for a single runner.\n    subfolders: the subfolders of the runners by subfolder which run,\n        every one without; the plan sets them.\n    run_plan: what every unit of a sensitivity analysis over groups\n        computes, set by the plan (`PreparedRun.identity`); a unit or a\n        merge which resolves to another raises `PlanMismatch`.",
+    "properties": {
+      "units": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Units"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "analysis": {
+        "title": "Analysis",
+        "type": "string"
+      },
+      "scan_hash": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Scan Hash"
+      },
+      "analyses": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Analyses"
+      },
+      "subfolders": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Subfolders"
+      },
+      "run_plan": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Run Plan"
+      }
+    },
+    "required": [
+      "project",
+      "analysis"
+    ],
+    "title": "SensitivitySpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": "analysis",
+  "image": null,
+  "pod": "harness",
+  "splittable": true,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "sensitivity"
+      ],
+      "ops": [
+        "plan",
+        "count_units",
+        "unit",
+        "merge"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "sensitivity",
+        "{settings}"
+      ],
+      "count_units": {
+        "setting": "units"
+      },
+      "unit": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "unit",
+        "sensitivity",
+        "{settings}",
+        "{index}",
+        "--out",
+        "{out}/out",
+        "--input={input}"
+      ],
+      "merge": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "merge",
+        "sensitivity",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:sensitivity_plan",
+      "count_units": "sbmlsim.simrun:sensitivity_count_units",
+      "unit": "sbmlsim.simrun:sensitivity_compute_unit",
+      "merge": "sbmlsim.simrun:sensitivity_merge"
+    }
+  ]
+}

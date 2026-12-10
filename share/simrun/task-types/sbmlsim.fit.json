@@ -1,0 +1,387 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.fit",
+  "description": "Fit of a project, split into its repeats",
+  "settings": {
+    "$defs": {
+      "ProfileSpec": {
+        "additionalProperties": false,
+        "description": "The settings of profile likelihoods, of an analysis or after a fit.\n\nEvery setting of `sbmlsim.fit.identifiability.ProfileSettings` with its\ndefault, `optimizer` its `optimizer_kwargs`.\n\nAttributes:\n    alpha: the confidence level of the intervals.\n    degrees_of_freedom: the degrees of freedom of the threshold.\n    initial_step: the first step of a scan in decades.\n    min_step: the smallest step in decades.\n    max_step: the largest step in decades.\n    step_factor: the factor a step is reduced or enlarged by.\n    max_cost_fraction: the largest increase of the cost a single step may\n        cause, as a fraction of the distance between the minimal cost and\n        the threshold.\n    max_points: the largest number of points of a scan in one direction.\n    flatness: a profile which rises by less than this fraction of the\n        distance between the minimal cost and the threshold, on both\n        sides, is flat.\n    reoptimize: optimize the other parameters at every point.\n    timeout: the seconds after which the analysis is given up, no limit\n        without, so that a long run is bounded and writes what it has:\n        the scans which have not begun when it passed, counted from the\n        start of the scans, are given up, and their parameters have no\n        profile and are named in the result (#522).\n    optimizer: arguments of the least squares optimizer of the other\n        parameters, `ProfileSettings.optimizer_kwargs`.\n    pids: the parameters to profile, distinct parameters of the problem;\n        the ones `profile_likelihood` profiles by default without, every\n        parameter which is no element of a network (the plan of the kind\n        `identifiability` sets them).",
+        "properties": {
+          "alpha": {
+            "default": 0.95,
+            "title": "Alpha",
+            "type": "number"
+          },
+          "degrees_of_freedom": {
+            "default": 1,
+            "title": "Degrees Of Freedom",
+            "type": "integer"
+          },
+          "initial_step": {
+            "default": 0.1,
+            "title": "Initial Step",
+            "type": "number"
+          },
+          "min_step": {
+            "default": 0.01,
+            "title": "Min Step",
+            "type": "number"
+          },
+          "max_step": {
+            "default": 1.0,
+            "title": "Max Step",
+            "type": "number"
+          },
+          "step_factor": {
+            "default": 2.0,
+            "title": "Step Factor",
+            "type": "number"
+          },
+          "max_cost_fraction": {
+            "default": 0.2,
+            "title": "Max Cost Fraction",
+            "type": "number"
+          },
+          "max_points": {
+            "default": 50,
+            "title": "Max Points",
+            "type": "integer"
+          },
+          "flatness": {
+            "default": 0.05,
+            "title": "Flatness",
+            "type": "number"
+          },
+          "reoptimize": {
+            "default": true,
+            "title": "Reoptimize",
+            "type": "boolean"
+          },
+          "timeout": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Timeout"
+          },
+          "optimizer": {
+            "additionalProperties": true,
+            "title": "Optimizer",
+            "type": "object"
+          },
+          "pids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pids"
+          }
+        },
+        "title": "ProfileSpec",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "The spec of a fit: the repeats of the optimization of a problem.\n\nAttributes:\n    opid: the id of the fit, the directory of its records; the plan sets\n        the subset without, with `adopt` the id of a fit.\n    repeats: the number of optimization runs.\n    algorithm: the optimizer, least squares `LSQ` or differential\n        evolution `DE`.\n    seed: the seed of the start values and the runs; the plan draws one\n        without.\n    studies: the studies of the problem to fit, all without.\n    timeout: the seconds a single run may take, no limit without.\n    optimizer: further arguments of the optimizer, see `run_fit`.\n    start: the point least squares starts from instead of samples of the\n        bounds: the values by parameter id, a JSON file of them, the\n        directory of the records of a fit or the id of an adopted fit of\n        the project, see `sbmlsim.fit.project_fits.start_point`; needs\n        `LSQ` and one repeat. The plan resolves it into the values, so\n        every unit and a resume start from the same point, and keeps the\n        given start in `start_from`; a relative path of a spec file is\n        relative to the file, a fit id stays a name.\n    start_from: the start as it was given, set by the plan, which the\n        provenance of the fit records.\n    record_adopted: keep the adopted fits of the other subsets of the\n        project fixed at the values of their records, which the problem\n        of the fit simulates whatever its models hold (a model which\n        holds other values is named in a warning, its factory has not\n        run since an adoption), and record them and these values in the\n        provenance of the fit; its report names them. Without, the fit\n        simulates the values of the models and records none.\n    fixed_fits: the adopted fits of the other subsets, set by the plan with\n        `record_adopted`, so every unit records the same ones.\n    fixed_values: the values of their parameters which the fit does not\n        fit, by parameter id in the units of the model, set by the plan\n        with them; the problem of the fit simulates them.\n    identifiability: compute the profile likelihoods of the parameters of\n        the best run after the fit, `<opid>/identifiability.json`.\n    profile: the settings of these profiles.\n    fisher: compute the Fisher information with the profiles,\n        `<opid>/fisher.json`.\n    posterior: compute the Laplace approximation of the posterior of the\n        best run, `<opid>/posterior.json`, from the Fisher information of\n        the profiles when they have it.\n    report: write the report of the fit into `<opid>`, with the context\n        of the project; true by default with `adopt`, so that the record\n        of an adopted fit has its report.\n    mapping_figures: draw the figure of every fit mapping in the report.\n    adopt: adopt the fit, which needs its `identifiability`: copy its\n        record into `fits/<opid>` and write `adopted.json`, the adopted\n        fits of the project with this fit for its subset.",
+    "properties": {
+      "require_sensitivities": {
+        "default": false,
+        "title": "Require Sensitivities",
+        "type": "boolean"
+      },
+      "units": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Units"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "subset": {
+        "title": "Subset",
+        "type": "string"
+      },
+      "opid": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Opid"
+      },
+      "repeats": {
+        "default": 4,
+        "minimum": 1,
+        "title": "Repeats",
+        "type": "integer"
+      },
+      "algorithm": {
+        "default": "LSQ",
+        "enum": [
+          "LSQ",
+          "DE"
+        ],
+        "title": "Algorithm",
+        "type": "string"
+      },
+      "seed": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Seed"
+      },
+      "studies": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Studies"
+      },
+      "timeout": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Timeout"
+      },
+      "optimizer": {
+        "additionalProperties": true,
+        "title": "Optimizer",
+        "type": "object"
+      },
+      "start": {
+        "anyOf": [
+          {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Start"
+      },
+      "start_from": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Start From"
+      },
+      "record_adopted": {
+        "default": true,
+        "title": "Record Adopted",
+        "type": "boolean"
+      },
+      "fixed_fits": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Fixed Fits"
+      },
+      "fixed_values": {
+        "anyOf": [
+          {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Fixed Values"
+      },
+      "identifiability": {
+        "default": false,
+        "title": "Identifiability",
+        "type": "boolean"
+      },
+      "profile": {
+        "$ref": "#/$defs/ProfileSpec"
+      },
+      "fisher": {
+        "default": true,
+        "title": "Fisher",
+        "type": "boolean"
+      },
+      "posterior": {
+        "default": false,
+        "title": "Posterior",
+        "type": "boolean"
+      },
+      "report": {
+        "default": false,
+        "title": "Report",
+        "type": "boolean"
+      },
+      "mapping_figures": {
+        "default": true,
+        "title": "Mapping Figures",
+        "type": "boolean"
+      },
+      "adopt": {
+        "default": false,
+        "title": "Adopt",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "project",
+      "subset"
+    ],
+    "title": "FitSpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": "subset",
+  "image": null,
+  "pod": "harness",
+  "splittable": true,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "fit"
+      ],
+      "ops": [
+        "plan",
+        "count_units",
+        "unit",
+        "merge"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "fit",
+        "{settings}"
+      ],
+      "count_units": {
+        "setting": "units"
+      },
+      "unit": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "unit",
+        "fit",
+        "{settings}",
+        "{index}",
+        "--out",
+        "{out}/out",
+        "--input={input}"
+      ],
+      "merge": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "merge",
+        "fit",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:fit_plan",
+      "count_units": "sbmlsim.simrun:fit_count_units",
+      "unit": "sbmlsim.simrun:fit_compute_unit",
+      "merge": "sbmlsim.simrun:fit_merge"
+    }
+  ]
+}

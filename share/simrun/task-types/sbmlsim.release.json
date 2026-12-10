@@ -1,0 +1,111 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.release",
+  "description": "Build the release of a model package",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of the build of a release of a project, see the module.\n\nAttributes:\n    project: the project, `module:attribute`, with its release settings.\n    version: the version of the release, `X.Y.Z`.\n    repository: a checkout of the release repository which is cloned\n        instead of the repository on GitHub; only read.\n    framework_path: a local checkout of the framework of the release\n        (`ReleaseSettings.framework`) instead of the released one; such a\n        build is not published.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "version": {
+        "title": "Version",
+        "type": "string"
+      },
+      "repository": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Repository"
+      },
+      "framework_path": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Framework Path"
+      }
+    },
+    "required": [
+      "project",
+      "version"
+    ],
+    "title": "ReleaseSpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "release"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "release",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "release",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:release_plan"
+    }
+  ]
+}

@@ -1,0 +1,80 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.factory",
+  "description": "Build the models of a project",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of a build of the models of a project with its factory.\n\nAttributes:\n    project: the project, `module:attribute`.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "title": "FactorySpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": false,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "factory"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "factory",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "factory",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:factory_plan"
+    }
+  ]
+}

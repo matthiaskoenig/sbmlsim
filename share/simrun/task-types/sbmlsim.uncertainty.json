@@ -1,0 +1,130 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.uncertainty",
+  "description": "Uncertainty propagation of a project",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of an uncertainty analysis of a project.\n\nAttributes:\n    project: the project, `module:attribute`.\n    analysis: the analysis, a key of the uncertainties of the project.\n    seed: the seed of the draws; the plan sets the seed of the analysis\n        without, else draws one.",
+    "properties": {
+      "units": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Units"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "analysis": {
+        "title": "Analysis",
+        "type": "string"
+      },
+      "seed": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Seed"
+      }
+    },
+    "required": [
+      "project",
+      "analysis"
+    ],
+    "title": "UncertaintySpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": "analysis",
+  "image": null,
+  "pod": "harness",
+  "splittable": true,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "uncertainty"
+      ],
+      "ops": [
+        "plan",
+        "count_units",
+        "unit",
+        "merge"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "uncertainty",
+        "{settings}"
+      ],
+      "count_units": {
+        "setting": "units"
+      },
+      "unit": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "unit",
+        "uncertainty",
+        "{settings}",
+        "{index}",
+        "--out",
+        "{out}/out",
+        "--input={input}"
+      ],
+      "merge": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "merge",
+        "uncertainty",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:uncertainty_plan",
+      "count_units": "sbmlsim.simrun:uncertainty_count_units",
+      "unit": "sbmlsim.simrun:uncertainty_compute_unit",
+      "merge": "sbmlsim.simrun:uncertainty_merge"
+    }
+  ]
+}
