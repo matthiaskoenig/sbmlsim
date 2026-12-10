@@ -856,6 +856,17 @@ def test_html_report_sections(
     assert html.count('class="card mapping"') == len(op_hctz_iv.mapping_keys)
     # the tables can be sorted
     assert "data-sort=" in html
+    # the metrics, a column per criterion, are wider than a card on a desktop:
+    # the table scrolls inside its card and not out of it
+    metrics = html.index("<h3>Metrics</h3>")
+    assert html[metrics:].index('<div class="card scroll">') < 30
+    base = (
+        Path(report_module.__file__).parents[1]
+        / "resources"
+        / "templates"
+        / "report_base.html"
+    ).read_text(encoding="utf-8")
+    assert re.search(r"\.card\.scroll \{ overflow-x: auto; \}", base)
 
 
 def test_html_report_is_offline(
