@@ -16,10 +16,12 @@ read and fit with the objective PEtab defines.
 
 import importlib.util
 from collections.abc import Collection, Mapping
+from enum import Enum
 from typing import Any, Literal
 
+import numpy as np
 from petab.v2.extensions import ExtensionConfig
-from pydantic import Field
+from pydantic import Field, field_validator
 
 #: id of the extension, the key of the block in the YAML of the problem
 EXTENSION_ID = "sbmlsim"
@@ -50,6 +52,49 @@ PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 EXTENSION_VERSION = "0.8.0"
 
 
+def plain(value: Any) -> Any:
+    """Get a value of the extension as the plain types of python.
+
+    The YAML of a problem is written by the safe dumper of PyYAML, which
+    represents only the plain types: an enum member, e.g. the id of a
+    selection of a `StrEnum` of an experiment, is its value, a numpy number
+    is the number of python, an array and a tuple are lists and the keys of
+    a mapping are converted as well.
+
+    Args:
+        value: the value, numbers, strings, enums, sequences, mappings and
+            arrays.
+
+    Returns:
+        The value of plain types.
+
+    Raises:
+        TypeError: for a value of another type, which YAML cannot write.
+    """
+    if isinstance(value, Enum):
+        return plain(value.value)
+    if value is None or type(value) in (bool, int, float, str):
+        return value
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, np.ndarray):
+        return plain(value.tolist())
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        return float(value)
+    if isinstance(value, str):
+        return str(value)
+    if isinstance(value, Mapping):
+        return {plain(key): plain(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [plain(item) for item in value]
+    raise TypeError(
+        f"The extension '{EXTENSION_ID}' holds plain values, not "
+        f"{type(value).__name__}: {value!r}"
+    )
+
+
 class SbmlsimExtension(ExtensionConfig):
     """What PEtab v2 does not express about an `sbmlsim` fit.
 
@@ -67,6 +112,10 @@ class SbmlsimExtension(ExtensionConfig):
     `to_petab(..., required_extension=False)` writes it as not required, which
     is what a problem meant for other tools wants: they read the tables and
     optimize the objective PEtab defines.
+
+    The extension is built of plain values (`plain`): an enum member is its
+    value and a numpy number a number of python, so the YAML of the problem
+    can be written.
 
     Attributes:
         version: version of the extension.
@@ -129,6 +178,12 @@ class SbmlsimExtension(ExtensionConfig):
     role: str = "fit"
     skipped: dict[str, list[str]] = Field(default_factory=dict)
     prior_correlation: dict[str, Any] | None = None
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _plain(cls, value: Any) -> Any:
+        """Build the extension of plain values, which the YAML writes, see `plain`."""
+        return plain(value)
 
 
 def extension_of(config: Any) -> SbmlsimExtension | None:

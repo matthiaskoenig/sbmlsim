@@ -1,0 +1,215 @@
+"""The PEtab export of problems shaped like the PK models of pkdb_models.
+
+The studies of the module are a one-compartment model with a urine
+compartment as an SBML file, which the export writes, with what the
+experiments of pkdb_models use and the export once refused or wrote wrong:
+an id of a `StrEnum` as the y of a fit mapping and numpy numbers in the
+changes of a simulation (#916), a condition which sets a parameter of the
+fit (#917), an observable of the experiment (#918), a second model (#919)
+and data without errors (#920).
+"""
+
+from enum import StrEnum
+from pathlib import Path
+from typing import ClassVar
+
+import numpy as np
+import pandas as pd
+import pytest
+import yaml
+
+from sbmlsim import Q
+from sbmlsim.data import DataSet
+from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit import FitData, FitMapping, FitMappingCollection, FitParameter
+from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.options import FitSettings
+from sbmlsim.fit.petab_v2 import (
+    PetabExporter,
+    to_petab,
+)
+from sbmlsim.fit.petab_v2.extension import SbmlsimExtension, extension_of, plain
+from sbmlsim.model import AbstractModel
+from sbmlsim.simulation import Change, Formula, Observable, Scan, Simulation
+from sbmlsim.task import Task
+from tests.simulator.models import sbml_pk
+
+#: the times of the data, in hours
+TIMES = np.array([0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 24.0])
+
+
+class Sids(StrEnum):
+    """The selections of the model, as the experiments of pkdb_models name them."""
+
+    C = "[C]"
+    AURINE = "Aurine"
+
+
+class PKFileStudy(SimulationExperiment):
+    """A dose of 100 mg of the one-compartment model of a file.
+
+    The concentration is data without errors, the urine is data with
+    standard deviations of an observable of the experiment, in grams.
+    """
+
+    #: the file of the model, see `models`
+    MODEL: ClassVar[Path | None] = None
+
+    def models(self) -> dict[str, AbstractModel | Path]:
+        assert self.MODEL is not None
+        return {"m": AbstractModel(source=self.MODEL)}
+
+    def datasets(self) -> dict[str, DataSet]:
+        conc = pd.DataFrame({"time": TIMES, "C": 8.0 * np.exp(-0.2 * TIMES)})
+        urine = 0.08 * (1.0 - np.exp(-0.2 * TIMES))
+        aurine = pd.DataFrame(
+            {"time": TIMES, "urine": urine, "urine_sd": 0.1 * urine + 0.001}
+        )
+        return {
+            "conc": DataSet.from_df(
+                conc, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            ),
+            "urine": DataSet.from_df(
+                aurine, udict={"time": "hr", "urine": "g"}, ureg=self.ureg
+            ),
+        }
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "po": Simulation(
+                end=24,
+                steps=240,
+                # a numpy number, as the experiments of pkdb_models compute them
+                preinit_changes={"ka": Q(np.float64(1.5), "1/hr")},
+                changes=[Change(0, {"PODOSE": Q(np.float64(100.0), "mg")})],
+            )
+        }
+
+    def observables(self) -> dict[str, Observable]:
+        return {
+            "urine_twice": Formula("urine_twice", "2 * Aurine"),
+            # an observable of an observable, converted from mg into g
+            "urine_g": Formula("urine_g", "urine_twice / 2", unit="g"),
+        }
+
+    def tasks(self) -> dict[str, Task]:
+        return {"task_po": Task(model="m", simulation="po")}
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            "fm_conc": FitMapping(
+                self,
+                reference=FitData(self, dataset="conc", xid="time", yid="C"),
+                observable=FitData(self, task="task_po", xid="time", yid=Sids.C),
+            ),
+            "fm_urine": FitMapping(
+                self,
+                reference=FitData(
+                    self, dataset="urine", xid="time", yid="urine", yid_sd="urine_sd"
+                ),
+                observable=FitData(self, task="task_po", xid="time", yid="urine_g"),
+            ),
+        }
+
+
+class OtherModelStudy(PKFileStudy):
+    """The study of a second model of the problem, e.g. of the female body."""
+
+    MODEL: ClassVar[Path | None] = None
+
+
+class SetsTheFitParameterStudy(PKFileStudy):
+    """A study whose simulation sets the parameter `ke` the fit estimates."""
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "po": Simulation(
+                end=24,
+                steps=240,
+                preinit_changes={"ke": Q(0.3, "1/hr")},
+                changes=[Change(0, {"PODOSE": Q(100.0, "mg")})],
+            )
+        }
+
+
+def _write_models(tmp_path: Path) -> None:
+    """Write the two models of the studies."""
+    PKFileStudy.MODEL = tmp_path / "pk.xml"
+    PKFileStudy.MODEL.write_text(sbml_pk(urine=True), encoding="utf-8")
+    OtherModelStudy.MODEL = tmp_path / "pk_female.xml"
+    OtherModelStudy.MODEL.write_text(sbml_pk(ke=0.25, urine=True), encoding="utf-8")
+
+
+def _problem(
+    tmp_path: Path, collections: list[FitMappingCollection]
+) -> OptimizationProblem:
+    """Get the initialized problem of `ke` of the studies."""
+    _write_models(tmp_path)
+    problem = OptimizationProblem(
+        "pk_models",
+        collections,
+        [
+            FitParameter(
+                pid="ke",
+                lower_bound=0.01,
+                upper_bound=1.0,
+                start_value=0.2,
+                unit="1/hr",
+            )
+        ],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(FitSettings())
+    return problem
+
+
+def _study_problem(tmp_path: Path) -> OptimizationProblem:
+    return _problem(
+        tmp_path,
+        [FitMappingCollection(experiment=PKFileStudy, mappings=["fm_conc"])],
+    )
+
+
+def test_an_enum_and_numpy_numbers_are_written_as_plain_values(
+    tmp_path: Path,
+) -> None:
+    """The YAML of the problem has the value of an enum and plain numbers (#916)."""
+    problem = _study_problem(tmp_path)
+    yaml_file = to_petab(problem, tmp_path / "petab")
+    config = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
+    extension = config["extensions"]["sbmlsim"]
+    (info,) = extension["observables"].values()
+    assert info["yid_observable"] == "[C]"
+    assert type(info["yid_observable"]) is str
+    (experiment,) = extension["experiments"].values()
+    simulation = experiment["simulation"]
+    assert simulation["preinit_changes"]["ka"]["value"] == 1.5
+    assert type(simulation["preinit_changes"]["ka"]["value"]) is float
+    assert simulation["changes"][0]["values"]["PODOSE"]["value"] == 100.0
+
+
+def test_the_extension_is_built_of_plain_values(tmp_path: Path) -> None:
+    """The extension holds no enum and no numpy number before it is dumped (#916)."""
+    problem = _study_problem(tmp_path)
+    extension = extension_of(PetabExporter(problem).to_problem().config)
+    assert extension is not None
+    (info,) = extension.observables.values()
+    assert type(info["yid_observable"]) is str
+    (experiment,) = extension.experiments.values()
+    value = experiment["simulation"]["preinit_changes"]["ka"]["value"]
+    assert type(value) is float
+
+
+def test_plain_converts_enums_numpy_and_tuples() -> None:
+    """A value of the extension is of the types the safe dumper of YAML writes."""
+    value = plain(
+        {Sids.C: (np.int64(1), np.array([0.5, 1.0]), np.bool_(True), np.float32(2))}
+    )
+    assert value == {"[C]": [1, [0.5, 1.0], True, 2.0]}
+    assert type(next(iter(value))) is str
+    assert [type(v) for v in value["[C]"]] == [int, list, bool, float]
+    extension = SbmlsimExtension(observables={"o": {"yid": Sids.AURINE}})
+    assert type(extension.observables["o"]["yid"]) is str
+    with pytest.raises(TypeError, match="plain values"):
+        plain(object())
