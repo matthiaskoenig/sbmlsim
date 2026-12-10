@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +12,14 @@ import pytest
 from sbmlsim import run
 from sbmlsim.run import ConfigurationError, Kind, OutInUse, PlanMismatch, cli
 from sbmlsim.run.slurm import (
+    NEVER_STARTED,
     SlurmExecutor,
     SlurmRunFailed,
+    _merge_cpus,
+    _warn_held,
     check_versions,
     cpu_seconds,
+    partition_cpus,
     resume,
     sacct_seconds,
     status,
@@ -151,6 +156,10 @@ def test_a_failed_unit_cancels_the_merge_and_wait_names_it(
     assert "the dummy unit fails" in failed[task][1].read_text(encoding="utf-8")
     assert failed[submission.jobs["merge"]][0] == "CANCELLED"
     assert task in str(info.value)
+    # the merge was cancelled by its dependency and wrote no log (#901)
+    merge = submission.jobs["merge"]
+    assert not failed[merge][1].exists()
+    assert f"{merge} CANCELLED: {NEVER_STARTED}" in str(info.value)
 
 
 def test_paths_are_absolute_and_quoted(
@@ -465,3 +474,124 @@ def test_a_failed_submission_of_the_merge_cancels_the_units(
     (units,) = _calls(slurm)
     db = json.loads(slurm.read_text(encoding="utf-8"))
     assert units["job"] in db["scancelled"]
+
+
+def _waited(submission: Any, seconds: float = 30.0) -> tuple[str, Any]:
+    """Wait for a run in a thread, so a `wait` which never ends fails the test.
+
+    Returns:
+        `("ok", summary)` or `("error", exception)`.
+    """
+    outcome: list[tuple[str, Any]] = []
+
+    def run_wait() -> None:
+        try:
+            outcome.append(("ok", wait(submission, SETTINGS)))
+        except BaseException as error:
+            outcome.append(("error", error))
+
+    thread = threading.Thread(target=run_wait, daemon=True)
+    thread.start()
+    thread.join(seconds)
+    assert outcome, "wait polls a run whose jobs have all ended"
+    return outcome[0]
+
+
+def test_every_job_is_submitted_without_requeue(slurm: Path, tmp_path: Path) -> None:
+    """A job which a node failure or a preemption ends stays ended (#901).
+
+    Slurm puts such a job back into the queue where the cluster requeues, and
+    `wait`, which takes those states as final, would cancel a run it is about
+    to run again; `slurm resume` is the only resume of a run.
+    """
+    submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
+
+    for call in _calls(slurm):
+        assert "--no-requeue" in call["args"], call["args"]
+
+
+def test_a_job_which_slurm_ends_without_running_it_fails_the_run(
+    slurm: Path, tmp_path: Path
+) -> None:
+    """`SPECIAL_EXIT` and `REVOKED` end a job, so they end the run (#901).
+
+    They were neither failed nor completed, so `wait` polled a run which had
+    already ended until it was stopped by hand.
+    """
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
+    db = json.loads(slurm.read_text(encoding="utf-8"))
+    merge = submission.jobs["merge"]
+    db["jobs"][merge]["tasks"][merge] = "SPECIAL_EXIT"
+    slurm.write_text(json.dumps(db), encoding="utf-8")
+
+    kind, outcome = _waited(submission)
+
+    assert kind == "error", f"wait ended with {outcome}"
+    assert isinstance(outcome, SlurmRunFailed)
+    assert f"{merge} SPECIAL_EXIT" in str(outcome)
+
+
+def test_a_held_job_is_said_once(caplog: pytest.LogCaptureFixture) -> None:
+    """A job which waits for a hand neither runs nor ends, and `wait` says so (#901)."""
+    states = {"7": ("REQUEUE_HOLD", "0:0"), "8": ("RUNNING", "0:0")}
+    warned: set[tuple[str, str]] = set()
+
+    with caplog.at_level("WARNING"):
+        _warn_held(states, Path("/out"), warned)
+        _warn_held(states, Path("/out"), warned)
+
+    held = [
+        record for record in caplog.records if "REQUEUE_HOLD" in record.getMessage()
+    ]
+    assert len(held) == 1
+    assert "scontrol release 7" in held[0].getMessage()
+    assert warned == {("7", "REQUEUE_HOLD")}
+
+
+def test_an_out_whose_path_has_a_percent_is_refused(
+    slurm: Path, tmp_path: Path
+) -> None:
+    """Slurm reads a `%` of `--output` as a pattern and writes the logs elsewhere (#901)."""
+    out = tmp_path / "run-%j"
+
+    with pytest.raises(ConfigurationError, match="%"):
+        submit(DUMMY, {"n": 2, "seed": 2}, out, SETTINGS)
+
+    assert not _calls(slurm)
+
+
+def test_resume_keeps_the_provenance_of_a_whole_run(
+    slurm: Path, tmp_path: Path
+) -> None:
+    """A whole run which was submitted with a provenance is resumed with it (#901)."""
+    out = tmp_path / "out"
+    sources = tmp_path / "sources.json"
+    sources.write_text("[]", encoding="utf-8")
+    whole = "tests.run.test_slurm:WHOLE"
+    submit(whole, {"n": 2, "seed": 2}, out, SETTINGS, provenance=sources)
+
+    again = resume(out, SETTINGS)
+
+    script = _calls(slurm)[-1]["script"]
+    assert f"--provenance {sources}" in script
+    assert again.jobs["whole"]
+
+
+def test_the_merge_of_profiles_fits_on_a_node_of_the_partition(
+    slurm: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The merge of a fit asks for no more CPUs than a node of its partition has (#901).
+
+    `sbatch` refuses a job of more CPUs than any node of its partition has,
+    which would leave the units of the run without a merge.
+    """
+    from sbmlsim.run.fit_kinds import FitSpec
+
+    kind = run.get_kind("fit")
+    spec = FitSpec.model_validate(FIT)
+
+    assert partition_cpus(None) is None
+    assert _merge_cpus(kind, spec, SETTINGS) == 2
+    monkeypatch.setenv("FAKE_SLURM_PARTITION_CPUS", "1")
+    assert partition_cpus("part") == 1
+    assert _merge_cpus(kind, spec, SETTINGS) == 1
