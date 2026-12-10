@@ -336,7 +336,9 @@ def test_the_sample_of_a_bundle_is_the_sample_of_the_service(
     from sbmlsim.serve.export import build_bundle
 
     bundle = build_bundle(registry, "hctz")
-    run: dict[str, Any] = bundle.content["answers"][""]["panels"][panel.id]["run"]
+    run: dict[str, Any] = bundle.content["answers"][bundle.content["variant"]][
+        "panels"
+    ][panel.id]["run"]
     sample = run["uncertainty"]
     assert sample["fit"] == FIT
     assert (sample["level"], sample["seed"]) == (0.8, 0)
@@ -348,7 +350,9 @@ def test_the_sample_of_a_bundle_is_the_sample_of_the_service(
         np.asarray(expected.values[PARAMETER], dtype=float),
     )
     # the declaration of the panel says what a client may ask for
-    declaration = bundle.content["answers"][""]["panels"][panel.id]["declaration"]
+    declaration = bundle.content["answers"][bundle.content["variant"]]["panels"][
+        panel.id
+    ]["declaration"]
     assert declaration["simulation"]["uncertainty"] == {
         "draws": 2,
         "max_draws": 4,
@@ -356,7 +360,9 @@ def test_the_sample_of_a_bundle_is_the_sample_of_the_service(
         "seed": 0,
     }
     # a panel which declares none carries none
-    other = bundle.content["answers"][""]["panels"]["renal_urine"]
+    other = bundle.content["answers"][bundle.content["variant"]]["panels"][
+        "renal_urine"
+    ]
     assert other["run"]["uncertainty"] is None
     assert other["declaration"]["simulation"]["uncertainty"] is None
 
@@ -387,7 +393,7 @@ def test_a_bundle_reads_the_distributions_of_a_model_once(
 
     monkeypatch.setattr(ModelDistributions, "read", staticmethod(counted))
     bundle = export.build_bundle(registry, "hctz")
-    panels = bundle.content["answers"][""]["panels"]
+    panels = bundle.content["answers"][bundle.content["variant"]]["panels"]
     one, two = (
         panels[panel.id]["run"]["uncertainty"],
         panels[twin.id]["run"]["uncertainty"],

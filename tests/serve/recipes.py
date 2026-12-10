@@ -389,7 +389,8 @@ def run_population_recipe(
         population_id: the id of the population panel.
         values: the value of a knob by its id, `None` for an unknown one.
         scan: the value of the knob of the scan.
-        query: the variant of the query, the empty key without.
+        query: the variant of the query, empty for none, which the bundle
+            answers from its `variant`.
 
     Returns:
         `scalars` and `draws` (the values of every patient, `None` for one
@@ -399,7 +400,7 @@ def run_population_recipe(
         time of a change after the start twice), and `curves`, every curve
         `(patients, rows)` in the units of the model.
     """
-    answer = bundle["answers"][query]["populations"][population_id]
+    answer = bundle["answers"][query or bundle["variant"]]["populations"][population_id]
     run = answer["run"]
     axes = answer["declaration"]["axes"]
     model = bundle_model(directory, bundle, run)

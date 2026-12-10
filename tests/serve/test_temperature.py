@@ -355,7 +355,7 @@ def test_the_recipe_reproduces_the_temperature_of_the_service(
     export_bundles(registry, tmp_path / "export")
     exported = tmp_path / "export" / "thermo"
     content = json.loads((exported / BUNDLE_FILE).read_text(encoding="utf-8"))
-    run = content["answers"][""]["panels"]["thermo"]["run"]
+    run = content["answers"][content["variant"]]["panels"]["thermo"]["run"]
     recipe = run["knobs"]["temperature"]
     factor, offset = conversion(sbml, knob(unit))
     assert (recipe["factor"], recipe["offset"]) == (factor, offset)
@@ -391,9 +391,8 @@ def test_a_knob_without_an_offset_keeps_no_offset(tmp_path: Path) -> None:
             )
         }
     )
-    run = build_bundle(registry, "thermo").content["answers"][""]["panels"]["thermo"][
-        "run"
-    ]
+    content = build_bundle(registry, "thermo").content
+    run = content["answers"][content["variant"]]["panels"]["thermo"]["run"]
     assert run["knobs"]["temperature"]["offset"] == 0.0
     assert run["knobs"]["plain"]["offset"] == 0.0
 
@@ -502,7 +501,7 @@ def test_the_recipe_of_a_live_figure_reproduces_the_temperature_of_the_service(
     export_bundles(registry, tmp_path / "export")
     exported = tmp_path / "export" / "thermo"
     content = json.loads((exported / BUNDLE_FILE).read_text(encoding="utf-8"))
-    figure = content["answers"][""]["figures"]["decay"]
+    figure = content["answers"][content["variant"]]["figures"]["decay"]
     value = 50.0 if unit == "degF" else 12.0
     with _client(registry) as client:
         served = client.post(

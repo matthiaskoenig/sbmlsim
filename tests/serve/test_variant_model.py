@@ -147,7 +147,7 @@ def test_the_runs_of_a_variant_share_one_sbml(
     exported: tuple[Path, dict[str, Any]],
 ) -> None:
     directory, content = exported
-    panels = content["answers"][""]["panels"]
+    panels = content["answers"][content["variant"]]["panels"]
     keys = {panels[one]["run"]["model"] for one in ("both", "rate", "plain")}
     # a model key per set of derived targets and its selections, one SBML
     assert len(keys) == 3

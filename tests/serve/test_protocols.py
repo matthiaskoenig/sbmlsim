@@ -337,7 +337,7 @@ def test_a_formula_which_is_no_linear_form_is_no_bundle(tmp_path: Path) -> None:
 def test_the_bundle_carries_the_forms_and_the_conversion(
     bundle: dict[str, Any],
 ) -> None:
-    run = bundle["answers"][""]["panels"]["medium_zones"]["run"]
+    run = bundle["answers"][bundle["variant"]]["panels"]["medium_zones"]["run"]
     assert run["changes"] == []
     assert len(run["forms"]) == 60
     form = run["forms"][0]
@@ -352,7 +352,7 @@ def test_the_bundle_carries_the_forms_and_the_conversion(
         "at": {"medium": 1.0},
         "when": None,
     }
-    curves = bundle["answers"][""]["maps"]["medium_map"]["run"]["curves"]
+    curves = bundle["answers"][bundle["variant"]]["maps"]["medium_map"]["run"]["curves"]
     assert curves["[ATP_z1]"]["conversion"] == {"factor": -50.0, "offset": 100.0}
     assert "conversion" not in curves["[O2_z1]"]
 
@@ -380,7 +380,7 @@ def test_the_recipe_runs_the_forms_as_the_service(
     served = client.post(
         f"{BASE}/{route}/{part}/simulate", json={"values": values, "grid": grid}
     ).json()
-    answer = bundle["answers"][""][route][part]
+    answer = bundle["answers"][bundle["variant"]][route][part]
     run = answer["run"]
     assert run["x"] == served["x"]
     knobs = {knob["id"]: knob for knob in answer["declaration"]["axes"]}
@@ -403,7 +403,7 @@ def test_the_recipe_of_the_live_figure_runs_its_formulas_as_the_service(
     client: TestClient, exported: Path, bundle: dict[str, Any]
 ) -> None:
     served = client.post(f"{FIGURE}/simulate", json={"values": {}}).json()
-    figure = bundle["answers"][""]["figures"]["medium_figure"]
+    figure = bundle["answers"][bundle["variant"]]["figures"]["medium_figure"]
     for binding in figure["declaration"]["bindings"]:
         run = figure["runs"][binding["simulation"]]
         assert run["output"] == "steps"
@@ -531,7 +531,7 @@ def test_formula_changes_at_events_of_the_model_run_as_the_service(
     content = json.loads(
         (tmp_path / "events" / BUNDLE_FILE).read_text(encoding="utf-8")
     )
-    run = content["answers"][""]["panels"]["events"]["run"]
+    run = content["answers"][content["variant"]]["panels"]["events"]["run"]
     assert run["x"] == served["x"]
     model = bundle_model(tmp_path / "events", content, run)
     curves = engine_curves(model, run, {"protocol": choice})
