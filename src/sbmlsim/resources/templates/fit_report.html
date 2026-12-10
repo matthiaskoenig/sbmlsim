@@ -42,6 +42,10 @@ figcaption .files a + a { margin-left: 4px; }
 .grouping-panel { display: none; }
 .grouping-panel.active { display: block; }
 .warn.card { border-color: var(--outlier); }
+/* a card of a figure has the width of a column, also alone in its grid: the
+   figures of the report share one scale, a lone one does not grow over the
+   width of the page with its fonts */
+.grid { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); }
 /* a long id of a fit mapping breaks, its table stays in its card */
 .wrap { overflow-wrap: anywhere; min-width: 12em; }
 
@@ -66,7 +70,8 @@ figcaption .files a + a { margin-left: 4px; }
 .document .equation math { flex: 1; }
 .document .eqno { color: var(--fg-soft); }
 .document figure { margin: 20px 0; }
-.document figure img { width: auto; max-width: 100%; }
+/* a figure of the text keeps the size of its image, drawn as an SVG too */
+.document figure img, .document figure svg { width: auto; max-width: 100%; }
 .document #references ol { margin: 0; padding-left: 1.8em; font-size: 13.5px; }
 .document #references li { margin-bottom: 4px; }
 @media (max-width: 700px) {

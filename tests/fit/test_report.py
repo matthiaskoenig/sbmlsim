@@ -824,6 +824,29 @@ def test_run_plots_require_a_result(
         _ = report.opt_result_required
 
 
+def test_waterfall_ticks_every_run_of_a_few(
+    tmp_path: Path, op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """The index of a waterfall plot of a few runs ticks at every run.
+
+    An index between two runs, `0.2`, is no run.
+    """
+    opt_result = _fit(op_hctz_iv, fit_settings, size=2)
+    report = FitReport.from_optimization_result(
+        problem=op_hctz_iv,
+        opt_result=opt_result,
+        mapping_figures=False,
+    )
+    path = tmp_path / "waterfall.svg"
+    report.plot_waterfall(path=path)
+    svg = path.read_text(encoding="utf-8")
+    x_axis = svg.split('data-axis="x"')[1].split('data-axis="y"')[0]
+    labels = re.search(r'class="charton-tick-label">(.*?)</g>', x_axis)
+    assert labels is not None
+    texts = re.findall(r"<text[^>]*>([^<]*)</text>", labels.group(1))
+    assert texts == ["0", "1"], texts
+
+
 def _html_of(results_dir: Path) -> str:
     """Read the HTML report."""
     return (results_dir / "index.html").read_text(encoding="utf-8")
@@ -867,6 +890,44 @@ def test_html_report_sections(
         / "report_base.html"
     ).read_text(encoding="utf-8")
     assert re.search(r"\.card\.scroll \{ overflow-x: auto; \}", base)
+
+
+def test_html_report_figures_keep_their_scale(
+    tmp_path: Path, op_hctz_iv: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """A figure is not blown up past the scale of the other figures.
+
+    The cards of a grid have the width of a column also when a grid has a
+    single card, such as the waterfall plot of the optimization runs, whose
+    fonts grew to three times their size over the whole width of the page; a
+    figure of the report document, drawn as an SVG, keeps the size of its
+    image instead of filling the width of the text.
+    """
+    opt_result = _fit(op_hctz_iv, fit_settings)
+    report = FitReport.from_optimization_result(
+        problem=op_hctz_iv,
+        opt_result=opt_result,
+        mapping_figures=False,
+    )
+    results_dir = report.create(output_dir=tmp_path, name="fit")
+    html = _html_of(results_dir)
+    style = "".join(re.findall(r"<style>(.*?)</style>", html, flags=re.S))
+    style = re.sub(r"/\*.*?\*/", "", style, flags=re.S)
+    rules = {
+        " ".join(selector.split()): body
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", style)
+    }
+    grids = [body for selector, body in rules.items() if selector == ".grid"]
+    assert grids
+    assert "repeat(auto-fill, minmax(330px, 1fr))" in grids[-1]
+    documents = [
+        body
+        for selector, body in rules.items()
+        if ".document figure svg" in selector.split(", ")
+    ]
+    assert documents
+    assert "width: auto" in documents[-1]
+    assert "max-width: 100%" in documents[-1]
 
 
 def test_html_report_is_offline(
