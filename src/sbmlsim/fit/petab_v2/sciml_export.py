@@ -171,6 +171,46 @@ def model_entity_id(
     return f"{network}.parameters[{layer}].{array}"
 
 
+def table_rows(problem: OptimizationProblem) -> set[str]:
+    """Get the ids of the model which the networks make rows of the parameter table.
+
+    The constants of the hybridizations which are no parameters of the fit,
+    and the symbols of the formulas of the inputs which a condition sets or
+    which run before the simulation: `SciMLExporter.place_inputs` makes a
+    parameter of the model among them a row which is not estimated and
+    refuses any other entity. The rows are known before the export, so
+    `sbmlsim.fit.petab_v2.gaps.condition_parameters` finds a simulation
+    which sets one of them before the export leaves it out or refuses it.
+
+    Args:
+        problem: the problem with its hybridizations.
+
+    Returns:
+        The ids, without the parameters of the fit.
+    """
+    parameters = {parameter.pid for parameter in problem.parameters}
+    by_network: dict[str, list[Hybridization]] = {}
+    for hybridization in problem.hybridizations:
+        # any other hook is refused by `SciMLExporter`
+        if isinstance(hybridization, Hybridization):
+            by_network.setdefault(hybridization.network.sid, []).append(hybridization)
+    rows: set[str] = set()
+    for group in by_network.values():
+        pre = any(h.pattern == NetworkPattern.PRE_INITIALIZATION for h in group)
+        for h in group:
+            rows |= set(h.constants)
+        for network_input in group[0].inputs.values():
+            if network_input.arrays is not None:
+                continue
+            if network_input.formula is not None and not pre:
+                # a row of the hybridization table, evaluated along the
+                # trajectory
+                continue
+            for formula in network_input.all_formulas():
+                rows |= formula_symbols(formula)
+    return rows - parameters
+
+
 @dataclass
 class ArrayRow:
     """The row of the parameter table an array of a network is described by."""

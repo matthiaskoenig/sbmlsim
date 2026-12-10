@@ -776,11 +776,63 @@ class ChangedAlpha(LotkaVolterra):
 def test_a_change_of_an_estimated_parameter_is_refused(tmp_path: Path) -> None:
     problem = _problem([], [], experiment=ChangedAlpha)
     problem.initialize(SETTINGS)
-    with pytest.raises(
-        ValueError,
-        match=r"'alpha'.*'e1'.*a parameter of the fit or a parameter an input",
-    ):
+    with pytest.raises(ValueError, match="condition-parameter") as error:
         to_petab(problem, tmp_path / "petab")
+    assert "ChangedAlpha.prey_e1" in str(error.value)
+    assert "parameters: alpha" in str(error.value)
+
+
+class ChangedDelta(LotkaVolterra):
+    """The simulation `e1` changes `delta`, which an input of a network uses."""
+
+    def simulations(self) -> dict[str, Simulation]:
+        return {
+            sid: Simulation(
+                start=0.0,
+                end=10.0,
+                steps=100,
+                preinit_changes={"delta": Q(2.0, "dimensionless")}
+                if sid == "e1"
+                else {},
+            )
+            for sid in SIMULATIONS
+        }
+
+
+def _delta_problem() -> OptimizationProblem:
+    """`delta` is a row of the table which the network before the simulation fixes."""
+    network = feed_forward()
+    hybridization = _before(
+        network,
+        inputs=_inputs(
+            input0__0=NetworkInput(formula="delta"),
+            input0__1=NetworkInput(formula="k"),
+        ),
+    )
+    problem = _problem([hybridization], _elements(network), experiment=ChangedDelta)
+    problem.initialize(SETTINGS)
+    return problem
+
+
+def test_a_change_of_a_parameter_a_network_fixes_is_a_gap(tmp_path: Path) -> None:
+    """A row the networks add to the parameter table is a `condition-parameter`."""
+    with pytest.raises(ValueError, match="condition-parameter") as error:
+        to_petab(_delta_problem(), tmp_path / "petab")
+    assert "ChangedDelta.prey_e1" in str(error.value)
+    assert "parameters: delta" in str(error.value)
+
+
+def test_skip_leaves_out_a_change_of_a_parameter_a_network_fixes(
+    tmp_path: Path,
+) -> None:
+    exporter = PetabExporter(_delta_problem(), unsupported="skip")
+    exporter.write(tmp_path / "petab")
+    assert exporter.skipped == {
+        "condition-parameter": ["ChangedDelta.prey_e1", "ChangedDelta.predator_e1"]
+    }
+    tables = _tables(tmp_path / "petab")
+    assert "delta" in set(tables["parameters"]["parameterId"])
+    assert set(tables["observables"]["observableId"]) == {"prey_e2", "predator_e2"}
 
 
 def test_a_hook_which_is_no_network_is_refused() -> None:

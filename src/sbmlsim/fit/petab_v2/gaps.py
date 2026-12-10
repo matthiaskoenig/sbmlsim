@@ -29,6 +29,9 @@ from sbmlsim.fit.options import (
     WeightingCurvesType,
     WeightingPointsType,
 )
+from sbmlsim.fit.petab_v2.likelihood import noise_model_of
+from sbmlsim.fit.petab_v2.observables import experiment_observables, inexpressible
+from sbmlsim.fit.petab_v2.symbols import split_selection
 
 if TYPE_CHECKING:
     from sbmlsim.fit.optimization import OptimizationProblem
@@ -251,7 +254,8 @@ GAPS: tuple[Gap, ...] = (
         "`ObjectiveType.LIKELIHOOD` or `POSTERIOR` minimizes the negative "
         "log-likelihood of the noise models and has no such gap. A fit mapping "
         "without a noise model is written with a normal noise of the standard "
-        "deviation of its data, or of `1.0` for data without errors, and has "
+        "deviation of its data, or of the mean of the absolute values of data "
+        "without errors, and has "
         "that noise model when it is read back",
     ),
     Gap(
@@ -400,6 +404,36 @@ GAPS: tuple[Gap, ...] = (
         "`unsupported='skip'`",
     ),
     Gap(
+        id="experiment-observable",
+        kind=GapKind.UNSUPPORTED,
+        sbmlsim="the y of a fit mapping is an observable of its experiment: a "
+        "formula of selections and observables with reductions over the time "
+        "(`max`, `min`, `mean`, `at`), a parameter of a PK observable or a "
+        "python function (`Custom`)",
+        petab="an observable is a formula of the entities of the model at a time",
+        detail="a formula of selections and of other such formulas is written as "
+        "its formula in the unit it declares. A timecourse which reads a "
+        "reduction, a `PK` or a `Custom` observable has no formula: the export "
+        "raises, or leaves the mapping out with `unsupported='skip'`. A value "
+        "per simulation, e.g. of a `PK` observable, is the gap "
+        "`scalar-observable`, and a `Data` with a python function the gap "
+        "`data-functions`",
+    ),
+    Gap(
+        id="condition-parameter",
+        kind=GapKind.UNSUPPORTED,
+        sbmlsim="a simulation sets any parameter of its model before its start "
+        "or at a change, also a parameter the fit estimates, one of a noise "
+        "formula or one which a network makes a row of the parameter table",
+        petab="an id is a row of the parameter table or the target of a "
+        "condition, not both",
+        detail="the export raises for a mapping whose simulation sets a "
+        "parameter of the fit, of a noise formula or of the networks and names "
+        "the parameters, "
+        "or leaves the mapping out with `unsupported='skip'`: the condition "
+        "would replace the value the parameter table gives the parameter",
+    ),
+    Gap(
         id="selections",
         kind=GapKind.LOSSY,
         sbmlsim="a fit is a set of `SimulationExperiment` classes, and the "
@@ -450,10 +484,19 @@ GAPS_BY_ID: dict[str, Gap] = {gap.id: gap for gap in GAPS}
 
 #: the unsupported gaps of a single fit mapping, which an export with
 #: `unsupported="skip"` leaves out instead of raising: a mapping whose x is
-#: not the time, a value per simulation or over a dimension of a scan, and a
-#: task which is a scan. The other unsupported gaps are of the problem, e.g. a
-#: change which PEtab cannot assign, and raise whatever the mode
-MAPPING_GAPS: tuple[str, ...] = ("x-observable", "scalar-observable", "scan-task")
+#: not the time, a value per simulation or over a dimension of a scan, a task
+#: which is a scan, a timecourse of an observable of the experiment which
+#: reduces over the time and a simulation which sets a row of the parameter
+#: table.
+#: The other unsupported gaps are of the problem, e.g. a change which PEtab
+#: cannot assign, and raise whatever the mode
+MAPPING_GAPS: tuple[str, ...] = (
+    "x-observable",
+    "scalar-observable",
+    "scan-task",
+    "experiment-observable",
+    "condition-parameter",
+)
 
 #: what an export does about a fit mapping of an unsupported gap: `raise`
 #: refuses the problem, `skip` writes the other mappings and names it
@@ -508,8 +551,12 @@ def unsupported_mappings(
 
     The gaps are the ones of `MAPPING_GAPS`: a timecourse whose x is not the
     time (`x-observable`), a value per simulation or values over a dimension
-    of a scan (`scalar-observable`) and a task which is a scan (`scan-task`).
-    A mapping can hit several of them.
+    of a scan (`scalar-observable`), a task which is a scan (`scan-task`), a
+    timecourse of an observable of the experiment which has no formula of
+    PEtab (`experiment-observable`, see
+    `sbmlsim.fit.petab_v2.observables.inexpressible`) and a simulation which
+    sets a parameter of the parameter table (`condition-parameter`, see
+    `condition_parameters`). A mapping can hit several of them.
 
     Args:
         problem: the initialized problem which is exported.
@@ -521,6 +568,21 @@ def unsupported_mappings(
         the problem; a gap without a mapping is not a key, the keys are in
         the order of `MAPPING_GAPS`.
     """
+    found = _observation_gaps(problem, indices)
+    conflicts = condition_parameters(problem, indices)
+    if conflicts:
+        found["condition-parameter"] = list(conflicts)
+    return {gap: found[gap] for gap in MAPPING_GAPS if gap in found}
+
+
+def _observation_gaps(
+    problem: OptimizationProblem, indices: Sequence[int] | None = None
+) -> dict[str, list[int]]:
+    """Get the mappings of the gaps of `MAPPING_GAPS` of their observation alone.
+
+    These are the gaps of a mapping which do not depend on the other
+    mappings, all but `condition-parameter`, see `unsupported_mappings`.
+    """
     found: dict[str, list[int]] = {}
     for k in _exported(problem, indices):
         kind = problem.observation_kinds[k]
@@ -530,7 +592,62 @@ def unsupported_mappings(
             found.setdefault("scalar-observable", []).append(k)
         if problem.scans[k] is not None:
             found.setdefault("scan-task", []).append(k)
-    return {gap: found[gap] for gap in MAPPING_GAPS if gap in found}
+        if kind == "timecourse" and inexpressible(experiment_observables(problem, k)):
+            found.setdefault("experiment-observable", []).append(k)
+    return found
+
+
+def condition_parameters(
+    problem: OptimizationProblem, indices: Sequence[int] | None = None
+) -> dict[int, list[str]]:
+    """Get the parameters of the parameter table the simulation of a mapping sets.
+
+    The parameter table of an export has the parameters of the fit, the
+    parameters of the noise formulas of the exported mappings and the rows
+    of the networks of a problem with hybridizations
+    (`sbmlsim.fit.petab_v2.sciml_export.table_rows`), and the changes of a
+    simulation are the conditions of its experiment, see
+    `PetabExporter._periods`. PEtab does not allow an id in both tables, so a
+    mapping whose simulation sets such a parameter has no PEtab
+    representation (`condition-parameter`).
+
+    Args:
+        problem: the initialized problem which is exported.
+        indices: the indices of the mappings which are exported; every
+            mapping if `None`. The noise of a mapping with another gap of
+            `MAPPING_GAPS` adds no rows, the export leaves it out.
+
+    Returns:
+        The index of every mapping whose simulation sets such a parameter ->
+        the ids of these parameters, sorted, in the order of the problem.
+    """
+    exported = _exported(problem, indices)
+    rows = {parameter.pid for parameter in problem.parameters}
+    if problem.hybridizations:
+        # the import needs the extra `sciml`, as the export of the networks
+        from sbmlsim.fit.petab_v2.sciml_export import table_rows
+
+        rows |= table_rows(problem)
+    # the parameters of the noise of a mapping which another gap leaves out
+    # are no rows of the table
+    left_out = {k for ks in _observation_gaps(problem, exported).values() for k in ks}
+    for k in (k for k in exported if k not in left_out):
+        rows.update(
+            parameter.pid for parameter in noise_model_of(problem, k).parameters
+        )
+    groups = {k: g for g, group in enumerate(problem.mapping_groups) for k in group}
+    found: dict[int, list[str]] = {}
+    for k in exported:
+        plan = problem.plans[groups[k]]
+        assignments = [
+            *plan.preinit,
+            *(a for event in plan.events for a in event.assignments),
+            *(plan.steady_state.preinit if plan.steady_state is not None else ()),
+        ]
+        targets = {split_selection(a.target)[0] for a in assignments} & rows
+        if targets:
+            found[k] = sorted(targets)
+    return found
 
 
 def mapping_name(problem: OptimizationProblem, k: int) -> str:
@@ -549,8 +666,8 @@ def gap_mappings(
             the kinds of `PetabExporter.kinds`; every mapping if `None`.
 
     Returns:
-        Gap id (`x-observable`, `scalar-observable`, `scan-task`, see
-        `unsupported_mappings`) -> the mappings which hit it as
+        Gap id (one of `MAPPING_GAPS`, see `unsupported_mappings`) -> the
+        mappings which hit it as
         `<experiment>.<mapping>`, in the order of the problem; a gap without a
         mapping is not a key.
     """

@@ -254,8 +254,8 @@ POINT_WEIGHT_TEXT: dict[WeightingPointsType, tuple[Part, ...]] = {
         ),
         ", with ",
         Math(r"\sigma_{i,k}", "sigma_(i,k)"),
-        " the standard deviation of the data point, or its standard error for "
-        "data without a standard deviation. An error of zero is missing, a "
+        " the standard deviation of the data point, a standard error converted "
+        "into one with the count of its row. An error of zero is missing, a "
         "missing error of a curve with errors is replaced by the largest error "
         "of the curve, and the data points of a curve without errors have the "
         "weight ",
@@ -792,10 +792,11 @@ def _likelihood(problem: OptimizationProblem, settings: FitSettings) -> list[Blo
                 else ""
             )
             + "A fit mapping without a noise model of its own has normal noise "
-            "with the standard deviation of its data as the scale, log-normal "
-            "noise with the logarithm of the geometric standard deviation for "
-            "geometric means, "
-            "and the scale 1 for data without errors.",
+            "with the standard deviation of its data as the scale (a standard "
+            "error converted with the count of its row), log-normal noise with "
+            "the logarithm of the geometric standard deviation for geometric "
+            "means, and the mean of the absolute values of its data as the "
+            "scale of data without errors.",
         )
     )
     distributions = [

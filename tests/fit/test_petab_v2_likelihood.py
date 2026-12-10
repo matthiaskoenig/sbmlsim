@@ -17,8 +17,10 @@ from sbmlsim.fit.options import ParameterScaleType, ResidualType
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.petab_v2 import likelihood
 from sbmlsim.fit.petab_v2.likelihood import (
+    NOISE_PLACEHOLDER,
     chi2,
     default_noise_model,
+    default_sigma,
     gradient,
     log_density,
     log_likelihood,
@@ -353,11 +355,30 @@ def test_a_noise_model_requires_a_distribution_of_petab() -> None:
 
 def test_default_noise_model() -> None:
     """Without a noise model the noise is the standard deviation of the data."""
-    noise = default_noise_model(np.array([0.5, 0.25]))
+    noise = default_noise_model([1.0, 2.0], np.array([0.5, 0.25]))
     assert noise.distribution is NoiseDistribution.NORMAL
     assert noise_values(noise, size=2).tolist() == [0.5, 0.25]
-    # and the scale is one for data without errors
-    assert noise_values(default_noise_model(None), size=2).tolist() == [1.0, 1.0]
+
+
+def test_the_default_noise_of_data_without_errors_is_its_scale() -> None:
+    """Data without errors has the noise of the mean of its absolute values (#920).
+
+    The scale does not depend on the unit of the data, so data without errors
+    counts as much as data with standard deviations of its size.
+    """
+    noise = default_noise_model([1e-4, -3e-4, 2e-4])
+    assert noise.distribution is NoiseDistribution.NORMAL
+    assert noise.placeholders == (NOISE_PLACEHOLDER,)
+    assert noise_values(noise, size=3) == pytest.approx([2e-4] * 3, rel=1e-12)
+    assert default_sigma([1e-4, -3e-4, 2e-4]) == pytest.approx(2e-4, rel=1e-12)
+
+
+def test_the_default_noise_falls_back_to_the_largest_value_and_to_one() -> None:
+    """A mean which overflows is the largest value, data of zeros has a noise of 1."""
+    assert default_sigma([1e308, 1e308]) == 1e308
+    assert default_sigma([0.0, 0.0]) == 1.0
+    assert default_sigma([]) == 1.0
+    assert noise_values(default_noise_model([0.0, 0.0]), size=2).tolist() == [1.0, 1.0]
 
 
 # --- THE LOG-LIKELIHOOD OF A PROBLEM ---
@@ -455,7 +476,12 @@ def test_log_likelihood_is_the_sum_over_the_training_data(
     expected = 0.0
     for k in op_hctz_pk.training_indices:
         errors = op_hctz_pk.y_errors[k]
-        sigma = errors if errors is not None else 1.0
+        # data without errors has the noise of the scale of its values (#920)
+        sigma = (
+            errors
+            if errors is not None
+            else np.mean(np.abs(op_hctz_pk.y_references[k]))
+        )
         expected += float(
             np.sum(log_density(op_hctz_pk.y_references[k], predictions[k], sigma))
         )

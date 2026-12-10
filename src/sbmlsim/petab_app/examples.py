@@ -67,7 +67,7 @@ EXAMPLES: Final[tuple[Example, ...]] = (
         title="HCTZ, intravenous (whole body)",
         citation="Beermann et al. 1976, fitted in sbmlsim",
         directory="examples/petab/hctz_iv",
-        reference=-10.1238,
+        reference=44.1169,
         reference_kind="nominal",
         note="a whole-body model of 228 kB compiled in the browser, three parameters over decades",
     ),

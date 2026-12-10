@@ -57,6 +57,7 @@ from sbmlsim.fit.petab_v2.gaps import (
     Gap,
     GapKind,
     UnsupportedMode,
+    condition_parameters,
     gap_mappings,
     gaps_dict,
     gaps_of_problem,
@@ -64,6 +65,7 @@ from sbmlsim.fit.petab_v2.gaps import (
     unsupported_mappings,
 )
 from sbmlsim.fit.petab_v2.likelihood import noise_model_of
+from sbmlsim.fit.petab_v2.observables import experiment_formula, experiment_observables
 from sbmlsim.fit.petab_v2.readme import README_FILE, problem_readme
 from sbmlsim.fit.petab_v2.symbols import (
     condition_target,
@@ -470,8 +472,12 @@ class PetabExporter:
             ValueError: for a gap which has no representation in PEtab v2, i.e.
                 an observable which is a python function, a timecourse over
                 something else than the time, a value per simulation or values
-                over a dimension of a scan (`scalar-observable`) or a task which
-                is a scan (`scan-task`), naming the mappings of the last two; or
+                over a dimension of a scan (`scalar-observable`), a task which
+                is a scan (`scan-task`), an observable of the experiment which
+                reduces over the time (`experiment-observable`) or a simulation
+                which sets a parameter of the parameter table
+                (`condition-parameter`), naming the mappings of the last four
+                and the parameters of the last; or
                 for a selector without its own id, see
                 `_check_unnamed_versions`.
         """
@@ -483,6 +489,10 @@ class PetabExporter:
                 lines.append(f"  - {gap.id}: {gap.detail}")
                 if gap.id in mappings:
                     lines.append(f"    mappings: {', '.join(mappings[gap.id])}")
+                if gap.id == "condition-parameter":
+                    conflicts = condition_parameters(self.problem, self.indices)
+                    parameters = sorted({p for ps in conflicts.values() for p in ps})
+                    lines.append(f"    parameters: {', '.join(parameters)}")
             details = "\n".join(lines)
             raise ValueError(
                 f"'{self.problem.opid}': the problem uses features which PEtab v2 "
@@ -880,7 +890,10 @@ class PetabExporter:
     # --- OBSERVABLES AND MEASUREMENTS ---
 
     def _add_observables_and_measurements(self, petab_problem: PetabProblem) -> None:
-        """Add one observable per fit mapping with its reference data."""
+        """Add one observable per fit mapping with its reference data.
+
+        Every measurement names the model of its fit mapping (`modelId`).
+        """
         problem = self.problem
         self._name_observables()
         self._name_placeholders()
@@ -913,12 +926,16 @@ class PetabExporter:
                 )
 
             experiment_id = self.experiment_ids.get(k)
+            # the model of every measurement, which PEtab requires of a problem
+            # of several models, written for one model, too
+            model_id = self.model_ids[id(problem.models[k])]
             _measurements = _table(petab_problem, "measurement_tables").measurements
             times = np.asarray(problem.x_references[k], dtype=float)
             values = np.asarray(problem.y_references[k], dtype=float)
             for i in range(len(times)):
                 _measurements.append(
                     petab_v2.Measurement(
+                        model_id=model_id,
                         observable_id=observable_id,
                         experiment_id=experiment_id,
                         time=float(times[i]),
@@ -1132,8 +1149,10 @@ class PetabExporter:
     def _observable_formula(self, k: int) -> str:
         """Get the formula of the observable of a fit mapping.
 
-        An observable model is written as its formula, a selection as its
-        math, both in what the identifiers of the model mean in PEtab, see
+        An observable model is written as its formula, an observable of the
+        experiment as its formula in the unit it declares (see
+        `sbmlsim.fit.petab_v2.observables`), a selection as its math, all in
+        what the identifiers of the model mean in PEtab, see
         `sbmlsim.fit.petab_v2.symbols`.
 
         Args:
@@ -1150,6 +1169,13 @@ class PetabExporter:
         if observable is not None:
             formula = petab_math_str(
                 sympify_petab(formula_of_selections(observable.formula, sbml_model))
+            )
+        elif problem._observed[k]:
+            formula = experiment_formula(
+                problem.yid_observable[k],
+                experiment_observables(problem, k),
+                problem.models[k],
+                sbml_model,
             )
         else:
             formula = observable_formula(problem.yid_observable[k], sbml_model)
@@ -1194,12 +1220,13 @@ class PetabExporter:
         ]
 
     def _observable_unit(self, k: int) -> str:
-        """Get the unit of the observable of a fit mapping."""
-        problem = self.problem
-        observable = problem.observable_models[k]
-        if observable is not None:
-            return observable.unit
-        return str(problem.models[k].uinfo[problem.yid_observable[k]])
+        """Get the unit of the observable of a fit mapping.
+
+        It is the unit the problem resolved for the y of the mapping, which
+        its data is converted into: the unit of a selection of the model, of
+        an observable model or of an observable of the experiment.
+        """
+        return str(self.problem.y_units[k])
 
     def _noise_model(self, k: int, observable_id: str) -> NoiseModel:
         """Get the noise model a fit mapping is written with.
@@ -1261,7 +1288,10 @@ class PetabExporter:
 
         PEtab does not allow an id in both tables: the parameter table gives
         the value of a parameter for the whole simulation, a condition sets
-        it at the start of a period.
+        it at the start of a period. `check` refuses such a mapping as the gap
+        `condition-parameter` and `unsupported="skip"` leaves it out
+        (`gaps.condition_parameters`), so this is the check of the tables
+        which are written, a guard of that gap.
 
         Raises:
             ValueError: if a change of a simulation sets a parameter which is
@@ -1419,10 +1449,11 @@ class PetabExporter:
                     problem.collection_indices[k]
                 ].sid,
                 "xid_observable": problem.xid_observable[k],
-                # an observable model is written as its formula, which the
-                # reader reads as an observable model again
+                # an observable model and an observable of the experiment are
+                # written as their formula, which the reader reads as an
+                # observable model
                 "yid_observable": None
-                if problem.observable_models[k] is not None
+                if problem.observable_models[k] is not None or problem._observed[k]
                 else problem.yid_observable[k],
                 "x_unit": str(model.uinfo[problem.xid_observable[k]]),
                 "y_unit": self._observable_unit(k),

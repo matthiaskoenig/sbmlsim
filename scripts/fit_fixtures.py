@@ -1781,6 +1781,7 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     found: list[str] = []
     if list(got) != list(want):
         return [f"other keys {list(got)}"]
+    want = with_default_noise(want)
     for key in ("format", "case", "description"):
         if got[key] != want[key]:
             found.append(f"{key}: {got[key]!r} != {want[key]!r}")
@@ -1926,6 +1927,140 @@ def _compare_fit_models(got: Any, want: Any) -> list[str]:
             if list(ours[key]) != list(theirs[key]):
                 found.append(f"problem.fit_models.{name}.{key}: {ours[key]}")
     return found
+
+
+#: the noise of a fit mapping without a noise model and without errors in the
+#: records of 0.57: the fixed scale `1.0` in the unit of its observable, which
+#: sbmlsim replaced with the scale of the data of the mapping, the mean of the
+#: absolute values (`likelihood.default_sigma`, sbmlsim #920)
+LEGACY_DEFAULT_NOISE: Final = "1.0"
+
+
+def with_default_noise(want: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Get a record with the default noise of a mapping without errors of #920.
+
+    The records have the noise `LEGACY_DEFAULT_NOISE` of a mapping which
+    declares no noise model and whose data has no errors; since sbmlsim #920
+    the noise is normal with the placeholder `sd` and `default_sigma(y)` of its
+    data for every measurement, the default of the errors. The record is
+    migrated by the closed form of that change, so the comparison stays
+    exact: the noise of such a mapping in the document, and of a likelihood
+    or a posterior its data residuals `r / s`, its scale residuals
+    `sqrt(r^2 + 2 log s)`, its rows of the jacobians `/ s`, the costs of the
+    points and its weighted residuals and cost of the evaluation. The
+    record of a problem without such a mapping is returned as it is.
+    """
+    from sbmlsim.fit.petab_v2.likelihood import NOISE_PLACEHOLDER, default_sigma
+
+    section = want.get("problem")
+    if not isinstance(section, Mapping):
+        return want
+    document = section.get("problem")
+    if not isinstance(document, Mapping):
+        return want
+    scales: dict[int, float] = {}
+    mappings = []
+    for k, mapping in enumerate(document["mappings"]):
+        noise, data = mapping["noise"], mapping["data"]
+        if (
+            noise["declared"]
+            or noise["formula"] != LEGACY_DEFAULT_NOISE
+            or data["sd"] is not None
+            or data["log_sd"] is not None
+        ):
+            mappings.append(mapping)
+            continue
+        s = default_sigma(data["y"])
+        scales[k] = s
+        noise = {
+            **noise,
+            "formula": NOISE_PLACEHOLDER,
+            "placeholders": [NOISE_PLACEHOLDER],
+            "placeholder_values": [[s] for _ in data["y"]],
+        }
+        mappings.append({**mapping, "noise": noise})
+    if not scales:
+        return want
+    migrated = {**section, "problem": {**document, "mappings": mappings}}
+    if document["settings"]["objective"] != "least_squares":
+        # the rows of the residual vector: per training mapping its data
+        # residuals, then its scale residuals, one each per measurement
+        rows: dict[int, tuple[int, int, float]] = {}
+        start = 0
+        for k, mapping in enumerate(document["mappings"]):
+            if mapping["kind"] != "training":
+                continue
+            n = len(mapping["data"]["y"])
+            if k in scales:
+                rows[k] = (start, n, scales[k])
+            start += 2 * n
+        if section.get("points"):
+            migrated["points"] = [
+                _point_with_default_noise(point, rows) for point in section["points"]
+            ]
+        if section.get("evaluation"):
+            evaluation = section["evaluation"]
+            migrated["evaluation"] = {
+                **evaluation,
+                "mappings": [
+                    _evaluated_with_default_noise(mapping, scales[k])
+                    if k in scales
+                    else mapping
+                    for k, mapping in enumerate(evaluation["mappings"])
+                ],
+            }
+    return {**want, "problem": migrated}
+
+
+def _finite(value: Any) -> float:
+    """Get a number of a record, `nan` for one of no value."""
+    x = number(value)
+    return math.nan if x is None else x
+
+
+def _point_with_default_noise(
+    point: Mapping[str, Any], rows: Mapping[int, tuple[int, int, float]]
+) -> Mapping[str, Any]:
+    """Get a point of a record with the default noise of #920, see `_with_default_noise`.
+
+    The cost is the half sum of the squares of the residuals minus the offset
+    of the likelihood, which the recorded residuals and cost give.
+    """
+    if point["failed"] or not rows:
+        return point
+    recorded = np.array([_finite(r) for r in point["residuals"]])
+    offset = 0.5 * np.sum(np.square(recorded)) - _finite(point["cost"])
+    residuals = recorded.copy()
+    jacobian = (
+        [list(row) for row in point["jacobian"]] if point.get("jacobian") else None
+    )
+    for start, n, s in rows.values():
+        for i in range(start, start + n):
+            residuals[i] = recorded[i] / s
+            if jacobian is not None:
+                jacobian[i] = [_finite(value) / s for value in jacobian[i]]
+        for i in range(start + n, start + 2 * n):
+            residuals[i] = math.sqrt(recorded[i] ** 2 + 2.0 * math.log(s))
+    cost = float(0.5 * np.sum(np.square(residuals)) - offset)
+    return {
+        **point,
+        "residuals": residuals.tolist(),
+        "jacobian": jacobian,
+        "cost": cost,
+    }
+
+
+def _evaluated_with_default_noise(
+    mapping: Mapping[str, Any], s: float
+) -> Mapping[str, Any]:
+    """Get the evaluation of a mapping with the default noise of #920.
+
+    The weighted residuals are the normalized ones, `r / s`, and the cost of
+    the normal noise of every measurement is `0.5 r^2 + 0.5 log(2 pi s^2)`.
+    """
+    weighted = [_finite(r) / s for r in mapping["residuals_weighted"]]
+    cost = sum(0.5 * r * r + 0.5 * math.log(2.0 * math.pi * s * s) for r in weighted)
+    return {**mapping, "residuals_weighted": weighted, "cost": cost}
 
 
 #: the records written before the field `own_scale` of a parameter of
