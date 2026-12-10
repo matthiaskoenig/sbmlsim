@@ -15,7 +15,9 @@ nothing but the specs beside the pages, so a report is read from `file://`
 as well, and a page without the script shows the images.
 
 The spec a page loads is the one of the file with the digits its figure
-shows, see `page_spec`, written without whitespace, and neither it nor the
+shows, see `page_spec`, written without whitespace (the file holds the long
+columns of its lines as the base64 of their doubles, the page the rounded
+numbers of its lines as decimals), and neither it nor the
 SVG is a copy inside the page: a line of an uncertainty run is drawn once per
 draw, and the numbers of the spec with the 17 digits of a double and its
 indentation, together with the copy of the SVG, made the page of the HCTZ
@@ -222,9 +224,14 @@ def _page_plot(plot: Mapping[str, Any], digits: int) -> dict[str, Any]:
     return out
 
 
-def _array(values: Sequence[float | None]) -> np.ndarray:
-    """Get the values of a column as numbers, a gap `NaN`."""
-    return np.array([math.nan if v is None else v for v in values], dtype=float)
+def _array(values: Sequence[float | None] | Mapping[str, str]) -> np.ndarray:
+    """Get the values of a column as numbers, a gap `NaN`.
+
+    A column is an array of numbers and `None`, or since sbmlsim-core 0.78.0
+    the base64 of its doubles, `{"f64": "<base64>"}`, which the spec of a
+    file holds for the long columns of its lines (`Chart.to_json`).
+    """
+    return core_module("chart").column_values(values)
 
 
 def _ends(axis: Mapping[str, Any]) -> tuple[float | None, float | None]:

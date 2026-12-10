@@ -168,7 +168,8 @@ def _numbers(svg: str) -> list[float]:
 
 
 def _columns(spec: dict[str, Any]) -> list[tuple[str, list[Any]]]:
-    """Get the columns of the lines of a spec."""
+    """Get the columns of the lines of a spec, an encoded column as an array."""
+    spec = pytest.importorskip("sbmlsim_core.chart").plain_spec(spec)
     return [
         (key, element[key])
         for plot in spec["plots"]
@@ -186,7 +187,18 @@ def test_the_spec_of_a_page_is_compact(tmp_path: Path) -> None:
     page_figure(tmp_path / "f.svg")
     text = _spec_text(tmp_path / "f.svg")
     assert "\n" not in text and ": " not in text and ", " not in text
-    assert len(text) < 0.45 * len(on_disk)
+    # the file holds the long columns of its lines as the base64 of their
+    # doubles, the page their rounded numbers as decimals
+    assert '{"f64":' in on_disk and '{"f64":' not in text
+    decimal = json.dumps(
+        pytest.importorskip("sbmlsim_core.chart").plain_spec(json.loads(on_disk)),
+        allow_nan=False,
+        separators=(",", ":"),
+    )
+    # the page about half of the decimal JSON of the file, and smaller than
+    # the file with its columns encoded (156 kB, 319 kB and 185 kB)
+    assert len(text) < 0.5 * len(decimal)
+    assert len(text) < len(on_disk)
     # a number of a line has at most the digits of the page and of its axis
     lengths = [len(n.lstrip("-").replace(".", "")) for n in _NUMBER.findall(text)]
     assert sum(lengths) / len(lengths) < 8
