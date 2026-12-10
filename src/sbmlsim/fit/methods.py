@@ -33,6 +33,7 @@ from sbmlsim.fit.optimization import (
 )
 from sbmlsim.fit.options import (
     RUN_IN_PYTHON,
+    RUN_IN_THE_ENGINE,
     RUN_MIXED,
     CountWeightingType,
     DataAtChangeType,
@@ -989,6 +990,7 @@ def _algorithm(result: OptimizationResult) -> OptimizationAlgorithmType | None:
 def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Paragraph]:
     """Write the optimizer of the runs, their start values and the convergence."""
     algorithm = _algorithm(result)
+    basin = _ran_basin(result)
     kwargs: dict[str, Any] = dict(result.fits[0].get("optimizer_kwargs") or {})
     provenance = result.provenance
     n = len(result.fits)
@@ -996,11 +998,11 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
     if algorithm is None:
         blocks.append(p("The optimizer of the runs of this fit was not recorded."))
     elif algorithm is OptimizationAlgorithmType.LEAST_SQUARE:
-        blocks.append(_least_squares(kwargs, n, result.optimizer_of))
+        blocks.append(_least_squares(kwargs, n, result.optimizer_of, basin))
         blocks.append(_start_values(problem, provenance))
     else:
         blocks.append(
-            _differential_evolution(kwargs, n, provenance, result.optimizer_of)
+            _differential_evolution(kwargs, n, provenance, result.optimizer_of, basin)
         )
     # a fit in the engine has the cost of its runs, not of their steps
     traced = any(result.trajectories)
@@ -1032,17 +1034,67 @@ def _runs(problem: OptimizationProblem, result: OptimizationResult) -> list[Para
     return blocks
 
 
-def _optimizer_of(optimizer_of: str | None, of_scipy: str) -> list[Part]:
+#: the first sbmlsim-core which runs the translations of the optimizers of
+#: SciPy (sbmlsim 0.59.0); an engine fit recorded before it ran the optimizers
+#: of the crate `basin` and its methods name those (#752)
+SCIPY_OPTIMIZERS_CORE = (0, 48, 0)
+
+
+def _version(text: str) -> tuple[int, ...] | None:
+    """Read a recorded version as the numbers of its release.
+
+    Args:
+        text: the version as the provenance recorded it, e.g. `0.47.0` or
+            `0.48.0.dev3`.
+
+    Returns:
+        Its leading numbers, `None` for a text which starts with none, e.g.
+        "not installed".
+    """
+    numbers: list[int] = []
+    for part in text.split("."):
+        digits = part[: len(part) - len(part.lstrip("0123456789"))]
+        if not digits:
+            break
+        numbers.append(int(digits))
+    return tuple(numbers) or None
+
+
+def _ran_basin(result: OptimizationResult) -> bool:
+    """Tell whether the optimizer of a fit was the one of the crate basin.
+
+    sbmlsim-core runs the translations of the optimizers of SciPy since
+    `SCIPY_OPTIMIZERS_CORE` and ran the ones of basin before it, so an engine
+    fit recorded by sbmlsim 0.57 or 0.58 is described with basin. A record
+    which does not say which sbmlsim-core ran it, and a fit whose optimizer ran
+    in python or in both places, keeps the text of a fit of today.
+
+    Args:
+        result: the result of the fit, with the versions of its provenance.
+    """
+    if result.optimizer_of != RUN_IN_THE_ENGINE or result.provenance is None:
+        return False
+    recorded = result.provenance.versions.get("sbmlsim-core")
+    version = _version(recorded) if recorded else None
+    return version is not None and version < SCIPY_OPTIMIZERS_CORE
+
+
+def _optimizer_of(
+    optimizer_of: str | None, of_scipy: str, basin: bool = False
+) -> list[Part]:
     """Write where the optimizer of a fit ran, after the name of its algorithm.
 
     A fit whose optimizer ran in python ran the one of SciPy (a record of
     sbmlsim 0.57 or earlier), a fit of sbmlsim-core its port of it, and a
-    result combined of both names the two.
+    result combined of both names the two. An engine fit of a sbmlsim-core
+    before `SCIPY_OPTIMIZERS_CORE` ran the optimizer of the crate basin, which
+    is no port of SciPy and is cited as itself (`_ran_basin`).
 
     Args:
         optimizer_of: `OptimizationResult.optimizer_of`.
         of_scipy: the optimizer of SciPy, e.g. "the least squares optimizer of
             SciPy".
+        basin: whether the engine ran the optimizer of basin.
     """
     if optimizer_of == RUN_IN_PYTHON:
         return [f" of {of_scipy} ", SCIPY]
@@ -1052,11 +1104,13 @@ def _optimizer_of(optimizer_of: str | None, of_scipy: str) -> list[Part]:
             SCIPY,
             ", some runs in python and the others in sbmlsim-core",
         ]
+    if basin:
+        return [" of the crate basin in sbmlsim-core"]
     return [f" of sbmlsim-core, the algorithm of {of_scipy} ", SCIPY]
 
 
 def _least_squares(
-    kwargs: Mapping[str, Any], n: int, optimizer_of: str | None
+    kwargs: Mapping[str, Any], n: int, optimizer_of: str | None, basin: bool = False
 ) -> Paragraph:
     """Write the options of the least squares optimizer, scipy's arguments."""
     method = _text(LEAST_SQUARES_TEXT, str(kwargs.get("method", "trf")), "method")
@@ -1064,7 +1118,7 @@ def _least_squares(
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with ",
         *method,
-        *_optimizer_of(optimizer_of, "the least squares optimizer of SciPy"),
+        *_optimizer_of(optimizer_of, "the least squares optimizer of SciPy", basin),
         ", with a Jacobian of ",
     ]
     if isinstance(jac, str):
@@ -1140,13 +1194,14 @@ def _differential_evolution(
     n: int,
     provenance: FitProvenance | None,
     optimizer_of: str | None,
+    basin: bool = False,
 ) -> Paragraph:
     """Write the options of the differential evolution."""
     parts: list[Part] = [
         f"The objective was minimized in {_count(n, 'run')} with differential "
         "evolution ",
         Cite(("Storn1997",)),
-        *_optimizer_of(optimizer_of, "SciPy"),
+        *_optimizer_of(optimizer_of, "SciPy", basin),
         ", within the bounds of the parameters",
     ]
     options: list[list[Part]] = []
