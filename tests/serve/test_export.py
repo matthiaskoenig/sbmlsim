@@ -61,6 +61,7 @@ from sbmlsim.serve.export import (
     MODELS_DIR,
     SBML_FILE,
     SELECTOR,
+    Bundle,
     build_bundle,
     export_bundles,
 )
@@ -155,14 +156,16 @@ def test_the_files_of_a_bundle_have_lf_line_ends(exported: Path) -> None:
 
 
 def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> None:
-    assert bundle["contract"] == CONTRACT == "panelbundle/5"
+    assert bundle["contract"] == CONTRACT == "panelbundle/6"
     assert bundle["model"] == "hctz"
     assert bundle["title"] == (PROJECT.title or PROJECT.name)
     assert bundle["sbmlsim"] == sbmlsim.__version__
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", bundle["created"])
     datetime.fromisoformat(bundle["created"])
-    # no query and the default variant, the one variant of the app
-    assert list(bundle["answers"]) == ["", "default"]
+    # the default variant, the one variant of the app, which a request without
+    # a variant gets
+    assert bundle["variant"] == "default"
+    assert list(bundle["answers"]) == ["default"]
     for answer in bundle["answers"].values():
         assert answer["app"]["contract"] == "app/1"
         assert list(answer["panels"]) == list(PROJECT.panels_of())
@@ -210,7 +213,7 @@ def test_the_bundle_carries_the_icons_of_the_knobs(bundle: dict[str, Any]) -> No
 def test_a_panel_without_derived_targets_runs_on_its_variant(
     bundle: dict[str, Any], exported: Path, hctz_model: SBMLModel
 ) -> None:
-    run = bundle["answers"][""]["panels"]["renal_plasma"]["run"]
+    run = bundle["answers"][bundle["variant"]]["panels"]["renal_plasma"]["run"]
     assert run["model"] == "default"
     assert run["variant"] == "default"
     # the SBML of the variant with the derived targets of the page `patient`,
@@ -256,7 +259,7 @@ def test_the_panels_of_one_derived_simulation_share_a_model(
     bundle: dict[str, Any], exported: Path
 ) -> None:
     """The page `patient` derives the renal function from the clearance."""
-    panels = bundle["answers"][""]["panels"]
+    panels = bundle["answers"][bundle["variant"]]["panels"]
     plasma = panels["patient_plasma"]["run"]
     urine = panels["patient_urine"]["run"]
     assert plasma["model"] == urine["model"]
@@ -339,9 +342,10 @@ def test_the_settings_of_a_project_are_carried(bundle: dict[str, Any]) -> None:
 
 def test_the_variants_of_an_app_are_answered(bundle_variants: dict[str, Any]) -> None:
     answers = bundle_variants["answers"]
-    assert list(answers) == ["", "default", "low_reference"]
+    assert bundle_variants["variant"] == "default"
+    assert list(answers) == ["default", "low_reference"]
     assert answers["low_reference"]["app"]["variant"] == "low_reference"
-    assert answers[""]["app"]["variant"] == "default"
+    assert answers["default"]["app"]["variant"] == "default"
     default = answers["default"]["panels"]["patient_plasma"]["run"]
     low = answers["low_reference"]["panels"]["patient_plasma"]["run"]
     assert low["variant"] == "low_reference"
@@ -350,7 +354,40 @@ def test_the_variants_of_an_app_are_answered(bundle_variants: dict[str, Any]) ->
     assert low["model_sha256"] == default["model_sha256"]
     models = bundle_variants["models"]
     assert models[low["model"]]["variant"] == "low_reference"
-    assert answers[""]["panels"]["patient_plasma"]["run"]["model"] == default["model"]
+
+
+def test_a_model_whose_request_without_a_variant_runs_another_has_no_bundle(
+    tmp_path: Path,
+) -> None:
+    """A bundle answers a request without a variant from the default variant.
+
+    A panel of the default variant which names another variant runs on it for
+    a request without a variant, and on the default variant for a request
+    which names it, so the two differ and the bundle, which answers both
+    alike, is refused.
+    """
+    default = PROJECT.variants["default"]
+    other = tmp_path / "other.xml"
+    shutil.copy(default, other)
+    simulation = HCTZ_PATIENT_PLASMA.simulation.model_copy(update={"variant": "other"})
+    panel = HCTZ_PATIENT_PLASMA.model_copy(update={"simulation": simulation})
+    project = PROJECT.replace(
+        variants={"default": default, "other": other},
+        panels={panel.id: panel},
+        app=None,
+    )
+    registry = ModelRegistry(
+        {"hctz": ModelEntry(id="hctz", project=project, title="t")}
+    )
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "The model 'hctz' has no bundle: a request without a variant is "
+            "answered otherwise than one which names its default variant "
+            "'default' (the panel 'patient_plasma')"
+        ),
+    ):
+        build_bundle(registry, "hctz")
 
 
 def test_a_bundle_parses_the_sbml_of_a_variant_once(
@@ -450,7 +487,7 @@ def test_a_preinit_of_a_concentration_which_changes_its_volume_is_exported(
     panel = _with_preinit({"[Afeces_hctz]": 1.0, "Vfeces": 2.0})
     export_bundles(_registry(panel.id, panel), tmp_path)
     content = json.loads((tmp_path / "hctz" / BUNDLE_FILE).read_text(encoding="utf-8"))
-    run = content["answers"][""]["panels"][panel.id]["run"]
+    run = content["answers"][content["variant"]]["panels"][panel.id]["run"]
     assert run["preinit"] == [
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
@@ -482,9 +519,9 @@ def test_a_knob_which_sets_a_concentration_of_a_changed_volume_is_exported() -> 
             default=1.0,
         ),
     )
-    run = build_bundle(_registry(panel.id, panel), "hctz").content["answers"][""][
-        "panels"
-    ][panel.id]["run"]
+    run = _answers(build_bundle(_registry(panel.id, panel), "hctz"))["panels"][
+        panel.id
+    ]["run"]
     assert run["preinit"] == [
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
@@ -511,9 +548,9 @@ def test_a_derived_volume_of_a_preinitialized_concentration_is_exported() -> Non
     panel = _with_derived(
         _with_preinit({"[Afeces_hctz]": 1.0}), {"Vfeces": "crcl / 110"}
     )
-    run = build_bundle(_registry(panel.id, panel), "hctz").content["answers"][""][
-        "panels"
-    ][panel.id]["run"]
+    run = _answers(build_bundle(_registry(panel.id, panel), "hctz"))["panels"][
+        panel.id
+    ]["run"]
     assert run["preinit"] == [
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
@@ -531,9 +568,9 @@ def test_a_preinit_of_a_concentration_alone_is_exported() -> None:
     before 0.7.0 as well.
     """
     panel = _with_preinit({"[Afeces_hctz]": 1.0})
-    run = build_bundle(_registry(panel.id, panel), "hctz").content["answers"][""][
-        "panels"
-    ][panel.id]["run"]
+    run = _answers(build_bundle(_registry(panel.id, panel), "hctz"))["panels"][
+        panel.id
+    ]["run"]
     assert run["preinit"] == [
         ["BW", 75.0],
         ["PODOSE_hctz", 0.0],
@@ -571,6 +608,12 @@ def _with_derived(panel: Panel, derived: Mapping[str, str]) -> Panel:
     )
 
 
+def _answers(bundle: Bundle) -> dict[str, Any]:
+    """Get the answers of a request without a variant, the ones of the default variant."""
+    answers: dict[str, Any] = bundle.content["answers"][bundle.content["variant"]]
+    return answers
+
+
 def _registry(panel_id: str, panel: Any) -> ModelRegistry:
     project = PROJECT.replace(panels={panel_id: panel}, app=None)
     return ModelRegistry({"hctz": ModelEntry(id="hctz", project=project, title="t")})
@@ -599,9 +642,7 @@ def test_a_parameter_of_a_knob_does_not_clash_with_the_model(
     registry = ModelRegistry(
         {"hctz": ModelEntry(id="hctz", project=project, title="t")}
     )
-    run = build_bundle(registry, "hctz").content["answers"][""]["panels"][
-        "patient_plasma"
-    ]["run"]
+    run = _answers(build_bundle(registry, "hctz"))["panels"]["patient_plasma"]["run"]
     assert run["knobs"]["crcl"]["parameter"] == f"{KNOB_PREFIX}crcl_2"
 
 
@@ -693,7 +734,7 @@ def test_the_recipe_reproduces_the_simulation_of_the_service(
         )
     assert response.status_code == 200
     expected = response.json()
-    run = content["answers"][query]["panels"][panel_id]["run"]
+    run = content["answers"][query or content["variant"]]["panels"][panel_id]["run"]
     assert run["x"] == expected["x"]
     assert run["units"] == expected["units"]
     assert run["variant"] == expected["provenance"]["variant"]
@@ -726,7 +767,7 @@ def _recipe_curves(
     state of its model, on the output times of the run, and a curve is its
     selection times its factor.
     """
-    answer = content["answers"][query]["panels"][panel_id]
+    answer = content["answers"][query or content["variant"]]["panels"][panel_id]
     run = answer["run"]
     model_of = content["models"][run["model"]]
     panel = panel_from_payload(answer["declaration"])
@@ -807,9 +848,7 @@ def test_a_panel_simulation_of_the_bundle_is_the_declared_one() -> None:
     """The run carries the end and points of the declared simulation."""
     simulation: PanelSimulation = HCTZ_PATIENT_PLASMA.simulation
     registry = ModelRegistry.of({"hctz": HCTZ})
-    run = build_bundle(registry, "hctz").content["answers"][""]["panels"][
-        "patient_plasma"
-    ]["run"]
+    run = _answers(build_bundle(registry, "hctz"))["panels"]["patient_plasma"]["run"]
     assert run["end"] == simulation.end
     assert run["points"] == simulation.points
     assert run["x"][-1] == pytest.approx(simulation.end / 60.0)
@@ -880,7 +919,7 @@ def test_the_recipe_carries_the_steady_state_and_the_shift(
         "relative_tolerance": STEADY_STATE.relative_tolerance,
         "max_time": STEADY_STATE.max_time,
     }
-    answer = equilibrium["answers"][""]
+    answer = equilibrium["answers"][equilibrium["variant"]]
     run = answer["panels"]["equilibrium"]["run"]
     assert run["steady_state"] == steady
     assert run["x_shift"] == TIME_SHIFT
@@ -894,7 +933,7 @@ def test_the_recipe_carries_the_steady_state_and_the_shift(
             shift = 0.0 if figure_id == "renal" else TIME_SHIFT
             assert one["x_shift"] == shift, (figure_id, key)
     # a panel without either carries neither
-    for panel in bundle["answers"][""]["panels"].values():
+    for panel in bundle["answers"][bundle["variant"]]["panels"].values():
         assert panel["run"]["steady_state"] is None
         assert panel["run"]["x_shift"] == 0.0
 
@@ -914,7 +953,7 @@ def test_the_recipe_reproduces_the_service_with_a_steady_state(
             f"{EQUILIBRIUM_ROUTE}/panels/equilibrium/simulate",
             json={"values": {"f_renal": f_renal}},
         ).json()
-    run = equilibrium["answers"][""]["panels"]["equilibrium"]["run"]
+    run = equilibrium["answers"][equilibrium["variant"]]["panels"]["equilibrium"]["run"]
     model = bundle_model(equilibrium_dir, equilibrium, run)
     recipe = engine_run(model, run, {"f_renal": f_renal})
     if f_renal == 0.0:
@@ -948,7 +987,7 @@ def test_the_recipe_of_a_shifted_grid_reproduces_the_service(
     grid = EQUILIBRIUM_PANEL.model_copy(update={"simulation": simulation})
     registry = _equilibrium_registry(PROJECT.replace(panels={grid.id: grid}, app=None))
     directory, content = _export(registry, tmp_path)
-    run = content["answers"][""]["panels"]["equilibrium"]["run"]
+    run = content["answers"][content["variant"]]["panels"]["equilibrium"]["run"]
     assert run["x"][0] == TIME_SHIFT / 60.0
     assert len(run["x"]) == 73 + (1 if changed else 0)
     with _equilibrium_client(registry) as client:
@@ -986,7 +1025,9 @@ def test_the_recipe_of_shifted_steps_in_hours_reproduces_the_service(
     """
     registry = _equilibrium_registry()
     served = _live(registry, "timecourse_hours", {"f_renal": f_renal})
-    figure = equilibrium["answers"][""]["figures"]["timecourse_hours"]
+    figure = equilibrium["answers"][equilibrium["variant"]]["figures"][
+        "timecourse_hours"
+    ]
     for binding in figure["declaration"]["bindings"]:
         run = figure["runs"][binding["simulation"]]
         assert run["x"] is None
@@ -1008,7 +1049,7 @@ def test_the_recipe_of_a_curve_of_points_reproduces_the_service(
     """A point per simulation of the scan, read at the row of its time."""
     registry = _equilibrium_registry()
     served = _live(registry, "renal", {})
-    figure = equilibrium["answers"][""]["figures"]["renal"]
+    figure = equilibrium["answers"][equilibrium["variant"]]["figures"]["renal"]
     bindings = figure["declaration"]["bindings"]
     assert bindings
     for binding in bindings:
@@ -1120,7 +1161,7 @@ def test_the_x_unit_of_a_live_figure_is_one_text_whatever_its_spelling(
         app=None,
     )
     registry = _equilibrium_registry(project)
-    answer = build_bundle(registry, "equilibrium").content["answers"][""]
+    answer = _answers(build_bundle(registry, "equilibrium"))
     bundled = answer["figures"]["timecourse"]
     served = _live(registry, "timecourse", {"f_renal": 1.0})
     spec = bundled["declaration"]["spec"]
@@ -1192,14 +1233,17 @@ def test_the_bundle_carries_the_recipe_of_a_population(
 ) -> None:
     from examples.panels.population import RISK
 
-    assert population_bundle["contract"] == "panelbundle/5"
-    assert list(population_bundle["answers"]) == ["", "population"]
+    assert population_bundle["contract"] == "panelbundle/6"
+    assert population_bundle["variant"] == "population"
+    assert list(population_bundle["answers"]) == ["population"]
     for answer in population_bundle["answers"].values():
         assert answer["panels"] == {}
         assert list(answer["populations"]) == ["risk"]
         bundled = answer["populations"]["risk"]
         assert bundled["declaration"] == population_payload(RISK)
-    run = population_bundle["answers"][""]["populations"]["risk"]["run"]
+    run = population_bundle["answers"][population_bundle["variant"]]["populations"][
+        "risk"
+    ]["run"]
     key = run["model"]
     assert re.fullmatch(r"population-[0-9a-f]{12}", key)
     # the population SBML has its own directory, named by its model key
@@ -1248,7 +1292,9 @@ def test_the_scores_of_the_bundle_are_the_service_scores(
 ) -> None:
     from examples.panels.population import RISK
 
-    run = population_bundle["answers"][""]["populations"]["risk"]["run"]
+    run = population_bundle["answers"][population_bundle["variant"]]["populations"][
+        "risk"
+    ]["run"]
     scores = population_scores(RISK)
     assert scores.shape == (16, 5)
     assert run["scores"]["parameters"] == [f"panel_score__{k}" for k in range(5)]
@@ -1284,7 +1330,9 @@ def test_the_recipe_reproduces_the_population_of_the_service(
         response = client.post(POPULATION_ROUTE, json={"values": values, "scan": scan})
     assert response.status_code == 200
     expected = response.json()
-    run = population_bundle["answers"][""]["populations"]["risk"]["run"]
+    run = population_bundle["answers"][population_bundle["variant"]]["populations"][
+        "risk"
+    ]["run"]
     assert run["model_sha256"] == expected["provenance"]["model_sha256"]
     assert run["variant"] == expected["provenance"]["variant"]
     recipe = run_population_recipe(
@@ -1391,7 +1439,7 @@ def test_a_population_model_has_its_own_tolerances(tmp_path: Path) -> None:
     runner = PanelRunner(registry)
     entry = registry.entry("population")
     content = build_bundle(registry, "population", runner=runner).content
-    run = content["answers"][""]["populations"]["risk"]["run"]
+    run = content["answers"][content["variant"]]["populations"]["risk"]["run"]
     bundled = content["models"][run["model"]]["absolute_tolerances"]
     population_model = runner.population_model(entry, panel)[1]
     frame = population_model.tolerances()

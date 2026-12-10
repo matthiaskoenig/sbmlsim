@@ -345,7 +345,10 @@ def test_the_panels_of_a_page_which_share_a_simulation_share_the_run_of_a_scan(
 
 def test_the_bundle_carries_the_values_every_scan_runs(registry: ModelRegistry) -> None:
     bundle = build_bundle(registry, "hctz")
-    pages = {page["id"]: page for page in bundle.content["answers"][""]["app"]["pages"]}
+    pages = {
+        page["id"]: page
+        for page in bundle.content["answers"][bundle.content["variant"]]["app"]["pages"]
+    }
     assert pages["dose"]["scan"] == [
         {"knob": "dose", "values": [12.5, 25.0, 37.5, 50.0], "on": False}
     ]

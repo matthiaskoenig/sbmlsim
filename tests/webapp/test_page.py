@@ -89,33 +89,18 @@ def test_the_page_embeds_the_bundle_of_the_service_without_a_time(
     registry = ModelRegistry.of_projects({"hctz": PROJECT})
     expected = build_bundle(registry, "hctz", stamped=False).content
     embedded = json.loads(_script(scripts, "sbmlsim-bundle"))
-    # the answers of a request without a variant are the ones of the default
-    # variant, embedded once, which the page sets the empty key to
-    assert expected["answers"][""] == expected["answers"]["default"]
+    # the bundle as it is: the answers of the default variant once, which the
+    # endpoint answers a request without a variant from
+    assert embedded == expected
+    assert embedded["variant"] == "default"
     assert list(embedded["answers"]) == ["default"]
-    assert embedded == {
-        **expected,
-        "answers": {"default": expected["answers"]["default"]},
-    }
     assert "created" not in expected
     (page,) = [
         text
         for _, text in scripts.scripts
         if "sbmlsimCore.createInlineEndpoint(" in text
     ]
-    assert 'bundle.answers[""] = bundle.answers["default"];' in page
-
-
-def test_the_answers_of_another_variant_are_not_an_alias() -> None:
-    from sbmlsim.webapp.page import _embedded
-
-    content = {"answers": {"": {"a": 1}, "male": {"a": 2}}, "models": {}}
-    assert _embedded(content) == (content, None)
-    content["answers"]["female"] = {"a": 1}
-    assert _embedded(content) == (
-        {"answers": {"male": {"a": 2}, "female": {"a": 1}}, "models": {}},
-        "female",
-    )
+    assert "bundle.answers" not in page
 
 
 def test_the_page_embeds_every_model_of_the_bundle_compiled(scripts: _Scripts) -> None:

@@ -139,10 +139,6 @@ a { color: inherit; }
   const files = {};
   for (const [path, base64] of Object.entries(JSON.parse(text("sbmlsim-files")))) files[path] = bytes(base64);
   const bundle = JSON.parse(text("sbmlsim-bundle"));
-{%- if alias %}
-  // the answers of a request without a variant, the ones of the default variant, carried once
-  bundle.answers[""] = bundle.answers[{{ alias | tojson }}];
-{%- endif %}
   const endpoint = sbmlsimCore.createInlineEndpoint({
     bundle,
     files,
