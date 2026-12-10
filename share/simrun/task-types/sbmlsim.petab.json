@@ -1,0 +1,119 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.petab",
+  "description": "PEtab v2 training and validation problem of a fit",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of the PEtab v2 problem of a fit problem.\n\nAttributes:\n    fit: the records of a fit, the problem starts from its best\n        parameters; the start values of the problem without.\n    required_extension: mark the extension `sbmlsim` as required.\n    split: write the training and the validation problem of the fit,\n        `petab/training` and `petab/validation`\n        (`sbmlsim.fit.petab_v2.to_petab_problems`): the problem a tool\n        fits and the problem it evaluates the fit with, the parameters\n        fixed at the values of the fit. `False` writes the one problem of\n        the training data, the validation data and the outliers,\n        `petab/problem.yaml`, whose extension says the kind of every\n        mapping, the exact round trip of the fit through `sbmlsim`.\n    unsupported: what the export does about a fit mapping PEtab v2 cannot\n        express (`sbmlsim.fit.petab_v2.gaps.MAPPING_GAPS`): `skip` (the\n        default) writes the problem without it and names it in the\n        extension and the README, `raise` fails the run. A run is the\n        analysis of a project, whose fits often compare PK parameters or\n        the points of a scan with data: the problem of the rest of the\n        data is still the problem other tools can fit, and the README says\n        what it lacks, whereas `to_petab` raises by default, so a caller of\n        the library does not lose data without asking for it.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "subset": {
+        "title": "Subset",
+        "type": "string"
+      },
+      "fit": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Fit"
+      },
+      "required_extension": {
+        "default": true,
+        "title": "Required Extension",
+        "type": "boolean"
+      },
+      "split": {
+        "default": true,
+        "title": "Split",
+        "type": "boolean"
+      },
+      "unsupported": {
+        "default": "skip",
+        "enum": [
+          "raise",
+          "skip"
+        ],
+        "title": "Unsupported",
+        "type": "string"
+      }
+    },
+    "required": [
+      "project",
+      "subset"
+    ],
+    "title": "PetabSpec",
+    "type": "object"
+  },
+  "inputs": [
+    "fit"
+  ],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": false,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "petab"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "petab",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "petab",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:petab_plan"
+    }
+  ]
+}

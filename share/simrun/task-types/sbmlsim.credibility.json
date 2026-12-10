@@ -1,0 +1,197 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.credibility",
+  "description": "Assess the credibility of a model for its contexts of use",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of an assessment of the credibility of a project, see the module.\n\nAttributes:\n    project: the project, `module:attribute`.\n    verification: verify the decisive predictions.\n    battery: run the battery of the checks of the variants with the\n        verification.\n    lock: write the lock of the evidence into the out instead of comparing\n        the evidence with the lock of the project.\n    uncertainty: propagate the parameter uncertainty of the adopted fits.\n    draws: the draws of every fit of the uncertainty, its default without.\n    seed: the seed of the draws of the uncertainty, its default without.\n    variability: check the decisive points with the declared variability\n        of the subjects.\n    subjects: the subjects of every study of the variability.\n    studies: the studies of every parameter vector of the variability.\n    source_commit: the commit of the source repository of the model,\n        recorded in the provenance instead of the commit of the root.\n    cross_validation: the input of the cross-validations, an out with\n        `fits/<fit id>/cross_validation.json`.\n    record: the input of an earlier record whose outputs are written again.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "verification": {
+        "default": true,
+        "title": "Verification",
+        "type": "boolean"
+      },
+      "battery": {
+        "default": true,
+        "title": "Battery",
+        "type": "boolean"
+      },
+      "lock": {
+        "default": false,
+        "title": "Lock",
+        "type": "boolean"
+      },
+      "uncertainty": {
+        "default": false,
+        "title": "Uncertainty",
+        "type": "boolean"
+      },
+      "draws": {
+        "anyOf": [
+          {
+            "minimum": 2,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Draws"
+      },
+      "seed": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Seed"
+      },
+      "variability": {
+        "default": false,
+        "title": "Variability",
+        "type": "boolean"
+      },
+      "subjects": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Subjects"
+      },
+      "studies": {
+        "anyOf": [
+          {
+            "minimum": 1,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Studies"
+      },
+      "source_commit": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Source Commit"
+      },
+      "cross_validation": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Cross Validation"
+      },
+      "record": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Record"
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "title": "CredibilitySpec",
+    "type": "object"
+  },
+  "inputs": [
+    "cross_validation",
+    "record"
+  ],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "credibility"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "credibility",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "credibility",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:credibility_plan"
+    }
+  ]
+}

@@ -57,9 +57,10 @@ python -m sbmlsim.run migrate <path> ... [--count-weighting smallest|row] [--dry
 python -m sbmlsim.run slurm submit <kind> <spec> --out DIR [--input PORT=PATH ...] [--after JOBID ...] [--workers N] [--config FILE] [--wait]
 python -m sbmlsim.run slurm status|resume|check DIR
 python -m sbmlsim.run verify <subcommand> ...
+python -m sbmlsim.run serve <kind>
 ```
 
-The first form runs an analysis whole (its command is `run`, which may be left out). `plan`, `unit` and `merge` run it in [units](#units-and-merges), `list` lists the analyses of a project as a table or, with `--json`, as JSON; with `--experiments` it also lists the groups of the simulation experiments and every experiment (kind `simulate`, which runs them by these names), which imports the experiments. `migrate` rewrites the stored records of fits of an earlier version once to the schema of this one, see [Records of an earlier version](fitting.md#records-of-an-earlier-version). `slurm` runs an analysis as jobs of a Slurm cluster, see [Slurm](#slurm). `verify` is a family of commands that compare the results of two checkouts, see [Verify](#verify). `--profile`, anywhere in the command line, runs a command which writes into `--out` under the sampling profiler of python 3.15, see [Profiling](#profiling).
+The first form runs an analysis whole (its command is `run`, which may be left out). `plan`, `unit` and `merge` run it in [units](#units-and-merges), `list` lists the analyses of a project as a table or, with `--json`, as JSON; with `--experiments` it also lists the groups of the simulation experiments and every experiment (kind `simulate`, which runs them by these names), which imports the experiments. `migrate` rewrites the stored records of fits of an earlier version once to the schema of this one, see [Records of an earlier version](fitting.md#records-of-an-earlier-version). `slurm` runs an analysis as jobs of a Slurm cluster, see [Slurm](#slurm). `verify` is a family of commands that compare the results of two checkouts, see [Verify](#verify). `serve` answers the messages of the unit ABI of simrun for a kind on the standard input and output, the carrier a cluster runs it with, see [The task types on a cluster of simrun](#the-task-types-on-a-cluster-of-simrun). `--profile`, anywhere in the command line, runs a command which writes into `--out` under the sampling profiler of python 3.15, see [Profiling](#profiling).
 
 | argument | meaning |
 | --- | --- |
@@ -317,6 +318,16 @@ python -m sbmlsim.run slurm resume /lustre/me/hctz-fit --wait
 The merge of a fit which profiles its parameters (`identifiability: true`) computes the profiles in its pool, so it gets one CPU per profiled parameter. `--after JOBID` makes the first job wait for another one, e.g. the merge of a fit, and cancels it when that one fails. `submit` prints the jobs as JSON and returns; `--wait` waits until the final job ended and exits as `run` does: 0, or 3 for a run with a failed job, naming every failed job and array task with its state and its log. `status` lists the jobs of the run with their states from `sacct`. `resume` submits the run again into its output after its cause is fixed: the units which wrote their files skip themselves, the others run again, then the merge.
 
 The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job runs its analysis in its own process (`SBMLSIM_EXECUTOR=local`), also when it was submitted from a driver, and first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
+
+### The task types on a cluster of simrun
+
+The analyses of the run layer are the task types `sbmlsim.<kind>` of [simrun](https://matthiaskoenig.github.io/simrun), which runs them as the tasks of a workflow, see [Workflows with simrun](simrun.md). A task type is a manifest of `simrun.task-type/1` in `share/simrun/task-types/` of the environment, which the wheel installs and which the harness of simrun reads without importing anything: the settings of the kind as a JSON Schema, its ports, its resource hint and the ways to run it, in the order a harness prefers them:
+
+- `serve`, `python -m sbmlsim.run serve <kind>`: a process per instance which answers the messages of the unit ABI `simrun.unit/1` on its standard input and output, one JSON object per line, its log on its standard error (`sbmlsim.run.serve`). The operations are the ones of the run layer, `plan`, `count_units`, `unit` and `merge` of a kind which splits and `plan` and `run` of a kind which runs whole; the analysis runs into the port `out` of the task and the summary of a `merge` or a `run` is answered and written into `summary.json` of the task. A unit of sbmlsim needs nothing of its instance, so there is no `setup`, and the import of sbmlsim and of the model package is paid once per process instead of once per unit.
+- `command`, one process per operation of `python -m sbmlsim.run`, as the pods ran them before.
+- `python`, the functions of `sbmlsim.simrun`, which simrun runs through `python -m simrun.unit_serve <type>`.
+
+The manifests are written from the task types with `uv run python scripts/simrun_manifests.py` and committed; `--check` names every manifest which is not current, and `tests/run/test_simrun_manifests.py` checks them, so a manifest never falls behind the spec of its kind.
 
 ### The executor of `execute`
 

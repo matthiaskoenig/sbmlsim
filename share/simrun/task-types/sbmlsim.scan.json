@@ -1,0 +1,131 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.scan",
+  "description": "Parameter scan of a project, split into blocks",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of a scan of a project.\n\nAttributes:\n    project: the project, `module:attribute`.\n    analysis: the scan, a key of the scans of the project.\n    scan_hash: the hash of the scan, set by the plan, see `scan_hash`.",
+    "properties": {
+      "units": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Units"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "analysis": {
+        "title": "Analysis",
+        "type": "string"
+      },
+      "scan_hash": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Scan Hash"
+      }
+    },
+    "required": [
+      "project",
+      "analysis"
+    ],
+    "title": "ScanSpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": "analysis",
+  "image": null,
+  "pod": "harness",
+  "splittable": true,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "scan"
+      ],
+      "ops": [
+        "plan",
+        "count_units",
+        "unit",
+        "merge"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "scan",
+        "{settings}"
+      ],
+      "count_units": {
+        "setting": "units"
+      },
+      "unit": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "unit",
+        "scan",
+        "{settings}",
+        "{index}",
+        "--out",
+        "{out}/out",
+        "--input={input}"
+      ],
+      "merge": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "merge",
+        "scan",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:scan_plan",
+      "count_units": "sbmlsim.simrun:scan_count_units",
+      "unit": "sbmlsim.simrun:scan_compute_unit",
+      "merge": "sbmlsim.simrun:scan_merge"
+    }
+  ]
+}

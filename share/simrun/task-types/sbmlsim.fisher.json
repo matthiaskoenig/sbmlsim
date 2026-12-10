@@ -1,0 +1,122 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.fisher",
+  "description": "Fisher information of a fit",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of the Fisher information of the parameters of a fit.\n\nAttributes:\n    fit: the records of the fit, the input `fit`.\n    step: the relative step of the finite differences, the default of\n        `fisher_information` without; a given step takes the differences\n        and not the sensitivities of the engine.\n    posterior: compute the Laplace approximation of the posterior from the\n        Fisher information as well, `posterior.json`.",
+    "properties": {
+      "require_sensitivities": {
+        "default": false,
+        "title": "Require Sensitivities",
+        "type": "boolean"
+      },
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "subset": {
+        "title": "Subset",
+        "type": "string"
+      },
+      "fit": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Fit"
+      },
+      "step": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Step"
+      },
+      "posterior": {
+        "default": false,
+        "title": "Posterior",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "project",
+      "subset"
+    ],
+    "title": "FisherSpec",
+    "type": "object"
+  },
+  "inputs": [
+    "fit"
+  ],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": false,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "fisher"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "fisher",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "fisher",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:fisher_plan"
+    }
+  ]
+}

@@ -9,11 +9,14 @@
     python -m sbmlsim.run list <project> [--json] [--experiments]
     python -m sbmlsim.run migrate <path> ... [--count-weighting RULE] [--dry-run]
     python -m sbmlsim.run verify <subcommand> ...
+    python -m sbmlsim.run serve <kind>
 
 `--profile` anywhere after the program runs a command which writes into
 `--out` (`run`, `unit`, `merge`) under the sampling profiler of python 3.15 and
 writes the profile into `profiling/` of the output, see
 `sbmlsim.run.profiling`; with an older python it is a bad command line.
+
+`serve` answers the messages of the unit ABI `simrun.unit/1` of a kind on the standard input and output, the carrier `serve` of its task type (`sbmlsim.run.serve`), and is no kind either.
 
 `verify` is a family of commands which compare the results of local checkouts
 (`dump`, `compare`, `ranges`, `fits`, `definitions`, `settings`, `png`, `sbml`,
@@ -491,6 +494,20 @@ def _profiled(args: argparse.Namespace, arguments: list[str]) -> int:
         return EXIT_USAGE
 
 
+def _serve(arguments: list[str]) -> int:
+    """Run the command `serve`, imported only now, see `sbmlsim.run.serve`.
+
+    Args:
+        arguments: the arguments after `serve`.
+
+    Returns:
+        The exit code: 0 at the end of the input.
+    """
+    from sbmlsim.run.serve import main
+
+    return main(arguments)
+
+
 def _verify(arguments: list[str]) -> int:
     """Run the command `verify`, imported only now, see `sbmlsim.verify`.
 
@@ -523,6 +540,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = [argument for argument in arguments if argument != PROFILE_OPTION]
     if arguments and arguments[0] not in COMMANDS and not arguments[0].startswith("-"):
         arguments.insert(0, "run")
+    if arguments and arguments[0] == "serve":
+        if profile:
+            sys.stderr.write(
+                f"{PROFILE_OPTION} profiles the commands which write into --out, "
+                f"{sorted(PROFILED_COMMANDS)}, not 'serve'.\n"
+            )
+            return EXIT_USAGE
+        return _serve(arguments[1:])
     if arguments and arguments[0] == "verify":
         if profile:
             sys.stderr.write(

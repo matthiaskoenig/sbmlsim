@@ -1,0 +1,175 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.simulate",
+  "description": "Simulation experiments of a project",
+  "settings": {
+    "$defs": {
+      "DrawsSpec": {
+        "additionalProperties": false,
+        "description": "The draws of the fitted parameters of a run of experiments.\n\nThe fields of `sbmlsim.experiment.draws.UncertaintySettings`.\n\nAttributes:\n    draws: the number of draws, at least two.\n    seed: the seed of the draws, drawn by the plan without.\n    quantiles: the lower and the upper quantile of the bands.\n    on_error: `flag` keeps a draw which the engine cannot simulate out of\n        the bands, `raise` ends its experiment.",
+        "properties": {
+          "draws": {
+            "default": 100,
+            "title": "Draws",
+            "type": "integer"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Seed"
+          },
+          "quantiles": {
+            "default": [
+              0.05,
+              0.95
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Quantiles",
+            "type": "array"
+          },
+          "on_error": {
+            "default": "flag",
+            "enum": [
+              "raise",
+              "flag"
+            ],
+            "title": "On Error",
+            "type": "string"
+          }
+        },
+        "title": "DrawsSpec",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "description": "The spec of a run of simulation experiments of a project.\n\nThe experiments run with the settings of the simulator and of the figures\nof the project, see `sbmlsim.project.Project.run_experiments`.\n\nAttributes:\n    project: the project, `module:attribute`.\n    experiments: the names of the groups and of the classes of the\n        experiments to run; the plan sets the names of the classes, every\n        experiment of the project without.\n    uncertainty: run the experiments over draws of the fitted parameters\n        of the default variant of the model, their curves as bands; once\n        without.\n    figure_formats: the formats of the figures, `svg` and `png` (see\n        `sbmlsim.figure_formats`), e.g. `[\"svg\", \"png\"]`, the ones of the\n        project (`FigureOutputs.formats`) without; the spec of a figure\n        (`json`) is written beside it in any case.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "experiments": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Experiments"
+      },
+      "uncertainty": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/DrawsSpec"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "figure_formats": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Figure Formats"
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "title": "SimulateSpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": "uncertainty",
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "simulate"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "simulate",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "simulate",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:simulate_plan"
+    }
+  ]
+}

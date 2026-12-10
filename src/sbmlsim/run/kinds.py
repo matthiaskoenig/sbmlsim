@@ -253,7 +253,7 @@ class Kind[S: Spec]:
 
 #: the commands of the command line, which are no names of kinds
 RESERVED_NAMES: frozenset[str] = frozenset(
-    {"run", "plan", "unit", "merge", "list", "migrate", "slurm", "verify"}
+    {"run", "plan", "unit", "merge", "list", "migrate", "slurm", "verify", "serve"}
 )
 
 #: the kinds by their name

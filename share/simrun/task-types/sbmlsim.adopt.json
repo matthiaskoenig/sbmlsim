@@ -1,0 +1,100 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.adopt",
+  "description": "Adopt a fit as a record of the project",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of the adoption of a finished fit.\n\nAttributes:\n    project: the project, `module:attribute`.\n    fit: the records of the fit, the input `fit`: a records directory or\n        the out of a fit run; the id of the fit, the id of its result,\n        names its subset, `<subset>_<date>_<time>__<hash>`.\n    force: adopt the fit although the project has adopted it already,\n        i.e. replace its record.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "fit": {
+        "anyOf": [
+          {
+            "format": "path",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Fit"
+      },
+      "force": {
+        "default": false,
+        "title": "Force",
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "project"
+    ],
+    "title": "AdoptSpec",
+    "type": "object"
+  },
+  "inputs": [
+    "fit"
+  ],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": false,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "adopt"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "adopt",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "adopt",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:adopt_plan"
+    }
+  ]
+}
