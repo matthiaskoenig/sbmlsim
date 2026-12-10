@@ -28,6 +28,14 @@ simulation simulates its nominal value, which is the value of the change
 
 A time is a number in the `time_unit` of the simulation, in the time unit of
 the model if the simulation has none, or a `Quantity`.
+
+A model can draw values of the SBML package distrib in its initial
+assignments, e.g. `normal(1, 0.1)`, which sbmlsim-core draws when it
+initializes the model. The draws come from the `seed` of the simulation: the
+same seed gives the same draws, and a model with draws refuses a simulation
+without a seed, naming its draws. A point of a scan draws from the child seed
+of the seed of the scan, see `sbmlsim.simulation.scan.Scan`. sbmlsim never
+chooses a seed.
 """
 
 from __future__ import annotations
@@ -275,6 +283,9 @@ class Simulation:
         steps: an equidistant output of `steps + 1` points, excludes `times`.
         time_shift: added to the time of the result. A correct `start` is the
             better way to place a simulation in time.
+        seed: the seed of the draws of distrib of the model, an integer in
+            `[0, 2^64)`, `None` without; a model with draws needs one, see the
+            module.
     """
 
     def __init__(
@@ -289,14 +300,16 @@ class Simulation:
         times: Sequence[Time] | Quantity | None = None,
         steps: int | None = None,
         time_shift: Time = 0.0,
+        seed: int | None = None,
     ) -> None:
         """Create a simulation, see the module and the attributes.
 
         Raises:
             ValueError: if `start >= end`, if both `times` and `steps` are
                 given, if `steps < 1`, if a pre-initialization change is a
-                formula, or if a target is a pre-initialization change of the
-                simulation and of the presimulation.
+                formula, if a target is a pre-initialization change of the
+                simulation and of the presimulation, or if the seed is no
+                integer in `[0, 2^64)`.
         """
         self.time_unit: str | None = time_unit
         self.start: Time = start
@@ -310,6 +323,7 @@ class Simulation:
         self.times: tuple[Time, ...] | None = None if times is None else _times(times)
         self.steps: int | None = steps
         self.time_shift: Time = time_shift
+        self.seed: int | None = check_seed(seed)
         self._validate()
 
     def _validate(self) -> None:
@@ -483,6 +497,7 @@ class Simulation:
             times=None if self.times is None else list(self.times),
             steps=self.steps,
             time_shift=self.time_shift,
+            seed=self.seed,
         )
 
     def __repr__(self) -> str:
@@ -494,14 +509,32 @@ class Simulation:
         else:
             output = "integrator"
         unit = f" {self.time_unit}" if self.time_unit else ""
+        seed = "" if self.seed is None else f", seed={self.seed}"
         return (
             f"Simulation([{self.start}, {self.end}]{unit}, "
             f"preinit={len(self.preinit_changes)}, changes={len(self.changes)}, "
-            f"{output})"
+            f"{output}{seed})"
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to a dictionary of JSON types."""
+        """Convert to a dictionary of JSON types.
+
+        The dictionary is the `definition` with the `seed`, which it has only
+        when the simulation has one.
+        """
+        d = self.definition()
+        if self.seed is not None:
+            d["seed"] = self.seed
+        return d
+
+    def definition(self) -> dict[str, Any]:
+        """Get the simulation as the planner of sbmlsim-core reads it.
+
+        The dictionary of `to_dict` without the seed, which is no field of the
+        simulation of the planner: a request carries the seed of its
+        simulations as its own field `seed`, see
+        `sbmlsim.simulator.scan_core.scan_request`.
+        """
         return {
             "type": self.__class__.__name__,
             "time_unit": self.time_unit,
@@ -538,6 +571,7 @@ class Simulation:
             times=None if times is None else [_decode(t) for t in times],
             steps=d.get("steps"),
             time_shift=_decode(d.get("time_shift", 0.0)),
+            seed=d.get("seed"),
         )
 
     @overload
@@ -570,6 +604,31 @@ class Simulation:
         else:
             d = json.loads(json_info)
         return Simulation.from_dict(d)
+
+
+def check_seed(seed: Any) -> int | None:
+    """Check a seed of the draws of distrib, see the module.
+
+    Args:
+        seed: the seed, `None` for none.
+
+    Returns:
+        The seed, a python integer, or `None`.
+
+    Raises:
+        ValueError: if the seed is no integer in `[0, 2^64)`, the seeds of
+            sbmlsim-core; a boolean is no seed.
+    """
+    if seed is None:
+        return None
+    if isinstance(seed, bool) or not isinstance(seed, int | np.integer):
+        raise ValueError(
+            f"A seed is an integer in [0, 2^64), not {seed!r} of the type "
+            f"'{type(seed).__name__}'."
+        )
+    if not 0 <= int(seed) < 2**64:
+        raise ValueError(f"A seed is an integer in [0, 2^64), not {seed}.")
+    return int(seed)
 
 
 def _encode(value: Any) -> Any:

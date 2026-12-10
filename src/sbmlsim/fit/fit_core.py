@@ -56,7 +56,10 @@ def _rows(problem: OptimizationProblem) -> list[int]:
     cost = core_call(
         problem.opid,
         lambda: fitproblem.build(
-            problem.document, model_sources(problem), runtime=model_runtime(problem)
+            problem.document,
+            model_sources(problem),
+            runtime=model_runtime(problem),
+            seed=problem.draw_seed,
         )["cost"],
     )
     rows = [int(row) for row in cost["rows"]]

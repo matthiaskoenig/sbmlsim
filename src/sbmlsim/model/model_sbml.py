@@ -13,6 +13,12 @@ loaded. The values are read in the selections sbmlsim uses everywhere, `S`
 the amount of a species, `[S]` its concentration, the id of a parameter, a
 compartment or a reaction (its rate) and `time`, which every request answers
 as its first column.
+
+A model with draws of distrib in its initial assignments (`draws`) has no
+value as loaded of what its draws move, which a simulation draws from its
+seed: `value` and `loaded_value` refuse such a selection. The reference
+values of its absolute tolerances are the ones at the medians of its draws,
+see `sbmlsim.model.model_core.loaded_values`.
 """
 
 from __future__ import annotations
@@ -41,7 +47,9 @@ from sbmlsim.model.model_core import (
     TIME,
     compiled_model,
     deadline_error,
+    draws_of,
     load_error,
+    loaded_values,
 )
 from sbmlsim.model.model_resources import Source
 from sbmlsim.model.symbols import ModelSymbols
@@ -237,12 +245,18 @@ class SBMLModel(AbstractModel):
             for e in (*self.description["states"], *self.description["parameters"])
             if e["kind"] == COMPARTMENT
         )
-        #: the values of the model as loaded, read once, see `loaded_value`;
-        #: the read runs in the engine, which a deadline interrupts as the load
+        #: the ids of the draws of distrib in the initial assignments, which a
+        #: simulation draws from its seed, empty without
+        self.draws: tuple[str, ...] = draws_of(self.description)
+        #: the values of the model as loaded, read once, see `loaded_value`,
+        #: and the selections the draws move, which have none; the read runs
+        #: in the engine, which a deadline interrupts as the load
         core = import_core()
         try:
-            self._loaded_values: dict[str, float] = dict(self.loaded.initial_values())
-        except core.LoadError as err:
+            self._loaded_values: dict[str, float]
+            self._drawn: frozenset[str]
+            self._loaded_values, self._drawn = loaded_values(self.loaded)
+        except (core.LoadError, core.SimulationError) as err:
             raise load_error(self.label, err) from err
         self.absolute_tolerance: AbsoluteTolerance = AbsoluteTolerance()
         #: the instance of the engine the simulations of this model run on,
@@ -467,7 +481,10 @@ class SBMLModel(AbstractModel):
 
         Raises:
             KeyError: if the selection is none of these.
+            ValueError: if the draws of distrib of the model move the
+                selection, see the module.
         """
+        self._check_drawn(selection)
         return self._loaded_values[selection]
 
     def value(self, selection: str) -> float:
@@ -486,9 +503,12 @@ class SBMLModel(AbstractModel):
 
         Raises:
             RuntimeError: if the model has no selection of the name.
+            ValueError: if the draws of distrib of the model move the
+                selection, see the module.
         """
         if selection == TIME:
             return 0.0
+        self._check_drawn(selection)
         try:
             return self._loaded_values[selection]
         except KeyError:
@@ -496,6 +516,20 @@ class SBMLModel(AbstractModel):
                 f"The engine 'core' has no selection '{selection}' in the model "
                 f"'{self.label}'."
             ) from None
+
+    def _check_drawn(self, selection: str) -> None:
+        """Refuse a selection the draws of distrib of the model move.
+
+        Raises:
+            ValueError: for such a selection, which has no value as loaded.
+        """
+        if selection in self._drawn:
+            raise ValueError(
+                f"The value of '{selection}' of the model '{self.label}' depends "
+                f"on the draws of distrib {', '.join(self.draws)} of its initial "
+                f"assignments, which a simulation draws from its seed: it has no "
+                f"value as loaded."
+            )
 
     def has_selection(self, selection: str) -> bool:
         """Check whether the model has a selection of a name.

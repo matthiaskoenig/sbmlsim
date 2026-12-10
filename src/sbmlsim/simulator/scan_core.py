@@ -2,10 +2,10 @@
 
 `Simulator.run` of the engine core hands the scan to
 the planner of sbmlsim-core (`sbmlsim_core.scan`, the crate `sbmlsim-scan`):
-`scan_request` writes the request `scan/1` (the scan as `Scan.to_dict()`, the
-observables as `Observable.to_dict()`, `keep`, the grid `time`, `on_error`,
-the block `points`, the settings of the requests `simulation/1` and the
-selections of the model, as JSON types), `run_core` runs it on the threads of
+`scan_request` writes the request `scan/1` (the scan as `Scan.definition()`,
+the observables as `Observable.to_dict()`, `keep`, the grid `time`,
+`on_error`, the block `points`, the settings of the requests `simulation/1`,
+the selections of the model and the `seed` of the scan, as JSON types), `run_core` runs it on the threads of
 the engine in this process and `sbmlsim.result.from_core.scan_result` wraps
 its answer `scanresult/1` into the `ScanResult` of the run. The
 planner compiles the plans, applies the values of the dimensions, folds the
@@ -156,6 +156,7 @@ def request_key(
         key = (
             id(scan),
             tuple(keys),
+            Scan.of(scan).seed,
             tuple(id(observable) for observable in observables or ()),
             None if keep is None else tuple(keep),
             _time_key(time),
@@ -234,9 +235,10 @@ def scan_request(
         The request.
     """
     request_settings = model.request_settings() if settings is None else settings
+    scan = Scan.of(scan)
     request: dict[str, Any] = {
         "contract": CONTRACT,
-        "scan": jsonable(Scan.of(scan).to_dict()),
+        "scan": jsonable(scan.definition()),
         "observables": jsonable(
             [_observable_dict(o, model) for o in observables or ()]
         ),
@@ -247,6 +249,9 @@ def scan_request(
         "settings": jsonable(request_settings),
         "selections": list(model.selections or []),
     }
+    if scan.seed is not None:
+        # the point `i` draws from `child_seed(seed, i)` of sbmlsim-core
+        request["seed"] = scan.seed
     if models:
         request["model_settings"] = {
             key: jsonable(m.request_settings()) for key, m in models.items()
