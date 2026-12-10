@@ -26,7 +26,7 @@ from sbmlsim.simulator.plans import (
     scan_error,
     with_host_units,
 )
-from sbmlsim.simulator.simulator import ModelLike
+from sbmlsim.simulator.simulator import ModelLike, check_draws_seed
 from sbmlsim.units import ureg
 
 #: a reference below this magnitude is zero for `parameters_of`
@@ -89,6 +89,7 @@ def references(
     """
     loaded = _loaded(model)
     simulation = simulation or Simulation(end=1.0)
+    check_draws_seed([loaded], simulation.seed)
     request: dict[str, Any] = {
         "contract": "references/1",
         "targets": list(targets),

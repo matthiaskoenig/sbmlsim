@@ -87,6 +87,8 @@ from sbmlsim.events import emit
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.result.netcdf import json_attributes
 from sbmlsim.result.scan import (
+    BLOCK,
+    INDEX,
     MAX_ERRORS,
     POINT,
     STATUS,
@@ -1135,15 +1137,40 @@ class Propagation:
                 self._store(block, parts[block])
 
     def _simulate(self, block: range, name: str) -> ScanResult:
-        """Simulate the draws of a block of a scenario."""
-        return self._simulator.run(
+        """Simulate the draws of a block of a scenario.
+
+        A scenario of a seed (a model with draws of distrib, see
+        `sbmlsim.simulation.scan`) draws the draws of distrib of the draw `j`
+        from `child_seed(seed, j)`, whatever block the draw is in: the block
+        runs as the points `block` of the scan of the draws from 0, which
+        sbmlsim-core gives the child seeds of their flat indices, and its
+        result is turned into the one of the scan of the block. So the draws
+        of a propagation do not depend on its blocks, its rounds or its
+        workers.
+        """
+        scan = self._scan(block, name)
+        if scan.seed is None:
+            return self._simulator.run(
+                self._loaded,
+                scan,
+                self._observables or None,
+                time=self._time,
+                keep=self._keep,
+                on_error=self._on_error,
+            )
+        result = self._simulator.run(
             self._loaded,
-            self._scan(block, name),
+            self._scan(range(block.stop), name),
             self._observables or None,
             time=self._time,
             keep=self._keep,
             on_error=self._on_error,
+            points=block,
         )
+        ds = result.ds.swap_dims({INDEX: DRAW}).drop_vars(INDEX)
+        ds.attrs.pop(BLOCK)
+        ds.attrs["scan"] = scan.to_dict()
+        return ScanResult(ds)
 
     def _part(
         self, result: ScanResult, draws: range, block: range, name: str

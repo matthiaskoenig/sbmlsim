@@ -206,3 +206,42 @@ def test_a_simulation_of_a_scan_has_the_seed_of_the_scan() -> None:
         Scan(base, [Dimension("s", simulations={"a": Simulation(end=1.0, seed=2)})])
     scan = Scan(base, [Dimension("s", simulations={"a": base})])
     assert "seed" not in scan.definition()["dimensions"][0]["simulations"]["a"]
+
+
+#: what draws move through a threshold, a difference and a compartment
+MOVED = """
+model moved
+  k = normal(1, 0.1)
+  a = normal(0, 1)
+  b = normal(0, 1)
+  flag = piecewise(1, k > 1, 0)
+  c = a - b
+  r := 3 * c
+  compartment V = uniform(1, 2)
+  species S in V
+  S = 1
+  y = 2
+end
+"""
+
+
+def test_what_the_draws_move_is_read_off_the_structure(tmp_path: Path) -> None:
+    """A threshold and a difference of draws have no value as loaded, the rest has."""
+    path = tmp_path / "moved.xml"
+    path.write_text(sbml(MOVED), encoding="utf-8")
+    model = Simulator().load(path)
+    for drawn in ("k", "a", "flag", "c", "r", "V", "S", "[S]"):
+        with pytest.raises(ValueError, match="draws of distrib"):
+            model.value(drawn)
+    assert model.value("y") == 2.0
+
+
+def test_the_references_of_a_model_with_draws_need_a_seed(model: SBMLModel) -> None:
+    """The references of a design are refused without a seed, as a simulation is."""
+    from sbmlsim.simulation.sampling.references import references
+
+    with pytest.raises(ValueError, match=r"Simulation\(\.\.\., seed=\.\.\.\)"):
+        references(model, ["k"])
+    assert references(model, ["k"], Simulation(end=1.0, seed=7))["k"] == _k(
+        model, Simulation(end=1.0, seed=7)
+    )

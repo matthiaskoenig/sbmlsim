@@ -94,6 +94,8 @@ class FitProvenance:
             entity in the units of the model (`OptimizationProblem`).
         sources: provenance of the sources of a snapshot a run on a cluster
             runs from (`snapshot_provenance`), `None` for a fit of a checkout.
+        draw_seed: the seed of the draws of distrib of the models of the
+            problem (`OptimizationProblem.draw_seed`), `None` without.
     """
 
     created: str
@@ -106,6 +108,7 @@ class FitProvenance:
     start_values: dict[str, float | None] = field(default_factory=dict)
     fixed_values: dict[str, float] = field(default_factory=dict)
     sources: list[dict[str, Any]] | None = None
+    draw_seed: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to a dictionary of JSON types."""
@@ -135,6 +138,7 @@ class FitProvenance:
             start_values=dict(d["start_values"]),
             fixed_values=dict(d["fixed_values"]),
             sources=[dict(s) for s in sources] if sources is not None else None,
+            draw_seed=d["draw_seed"],
         )
 
 
@@ -344,6 +348,7 @@ def create_provenance(
     start_values: Mapping[str, float | None],
     fixed_values: Mapping[str, float] | None = None,
     sources: list[dict[str, Any]] | None = None,
+    draw_seed: int | None = None,
 ) -> FitProvenance:
     """Create the provenance of a fit before it starts.
 
@@ -359,6 +364,7 @@ def create_provenance(
         sources: provenance of the sources of a snapshot; without them the file
             of the environment variable `SIMRUN_PROVENANCE` is read, if set; with sources there is no git revision (a snapshot has no
             checkout) and the checksums are relative to `base_path`.
+        draw_seed: the seed of the draws of distrib of the problem.
 
     Returns:
         The provenance.
@@ -378,4 +384,5 @@ def create_provenance(
         start_values=dict(start_values),
         fixed_values=dict(fixed_values or {}),
         sources=sources,
+        draw_seed=draw_seed,
     )

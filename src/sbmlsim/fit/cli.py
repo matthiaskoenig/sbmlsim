@@ -423,6 +423,7 @@ def run_fit(
             start_values={p.pid: p.start_value for p in problem.parameters},
             fixed_values=problem.fixed_values,
             sources=sources,
+            draw_seed=problem.draw_seed,
         )
         result = run_optimization(
             problem=problem,

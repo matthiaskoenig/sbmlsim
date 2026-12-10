@@ -738,6 +738,17 @@ class LocalAnalysis(Analysis):
         prefix = f"local_d{self.delta}_nvar{self.n_var}"
         path.mkdir(parents=True, exist_ok=True)
         for kg, group in enumerate(self.groups):
+            draws = context.model(group).draws
+            if draws:
+                # every point of the design draws from its own child seed, so
+                # its differences would be the ones of the draws
+                raise ValueError(
+                    f"The local analysis of the group '{group.uid}' refuses a "
+                    f"model with the draws of distrib {list(draws)} in its "
+                    f"initial assignments: the points of its design draw other "
+                    f"values. `sensitivity.forward` gives the exact local "
+                    f"sensitivities of one simulation of a seed."
+                )
             domains = (
                 context.domains_of(group) if self.domains is None else self.domains
             )

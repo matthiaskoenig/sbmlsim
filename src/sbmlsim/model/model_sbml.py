@@ -47,6 +47,7 @@ from sbmlsim.model.model_core import (
     TIME,
     compiled_model,
     deadline_error,
+    drawn_selections,
     draws_of,
     load_error,
     loaded_values,
@@ -248,14 +249,13 @@ class SBMLModel(AbstractModel):
         #: the ids of the draws of distrib in the initial assignments, which a
         #: simulation draws from its seed, empty without
         self.draws: tuple[str, ...] = draws_of(self.description)
-        #: the values of the model as loaded, read once, see `loaded_value`,
-        #: and the selections the draws move, which have none; the read runs
-        #: in the engine, which a deadline interrupts as the load
+        #: the selections the draws move, which have no value as loaded
+        self._drawn: frozenset[str] = drawn_selections(self._info, self.draws)
+        #: the values of the model as loaded, read once, see `loaded_value`;
+        #: the read runs in the engine, which a deadline interrupts as the load
         core = import_core()
         try:
-            self._loaded_values: dict[str, float]
-            self._drawn: frozenset[str]
-            self._loaded_values, self._drawn = loaded_values(self.loaded)
+            self._loaded_values: dict[str, float] = loaded_values(self.loaded)
         except (core.LoadError, core.SimulationError) as err:
             raise load_error(self.label, err) from err
         self.absolute_tolerance: AbsoluteTolerance = AbsoluteTolerance()

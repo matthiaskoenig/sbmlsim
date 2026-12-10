@@ -503,12 +503,16 @@ def _validate(simulation: Simulation, dimensions: tuple[Dimension, ...]) -> None
     for dimension in dimensions:
         for label, sim in dimension.simulations.items():
             if sim.seed is not None and sim.seed != simulation.seed:
+                scan_seed = (
+                    "no seed"
+                    if simulation.seed is None
+                    else f"the seed {simulation.seed}"
+                )
                 raise ValueError(
                     f"The simulation '{label}' of the dimension '{dimension.id}' "
-                    f"has the seed {sim.seed}, the scan the seed "
-                    f"{simulation.seed}: every point of a scan draws from the "
-                    f"child seed of the seed of the scan, give the seed to the "
-                    f"simulation of the scan."
+                    f"has the seed {sim.seed}, the scan {scan_seed}: every point "
+                    f"of a scan draws from the child seed of the seed of the "
+                    f"scan, give the seed to the simulation of the scan."
                 )
 
 

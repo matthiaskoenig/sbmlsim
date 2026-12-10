@@ -34,7 +34,6 @@ engine.
 from __future__ import annotations
 
 import logging
-import math
 import os
 import threading
 from functools import cache
@@ -265,10 +264,6 @@ DRAW_PREFIX: Final[str] = "distrib__u__"
 #: model as loaded, see `loaded_values`
 MEDIAN_DRAW: Final[float] = 0.5
 
-#: another uniform number of a draw, at which the values a draw moves differ
-#: from the ones at its median, see `loaded_values`
-OTHER_DRAW: Final[float] = 0.25
-
 #: the seed of the read of the values of a model with draws as loaded, which
 #: draws nothing since every draw is pinned: the seed 1 a request without a
 #: seed orders simultaneous events with, so the values are the ones a model
@@ -288,7 +283,7 @@ def draws_of(description: dict[str, Any]) -> tuple[str, ...]:
     return tuple(description.get("draws", ()))
 
 
-def loaded_values(loaded: Any) -> tuple[dict[str, float], frozenset[str]]:
+def loaded_values(loaded: Any) -> dict[str, float]:
     """Get the values of the selections of a compiled model as loaded.
 
     The values after the initialization at the time 0, without a simulation.
@@ -298,16 +293,14 @@ def loaded_values(loaded: Any) -> tuple[dict[str, float], frozenset[str]]:
     medians of its draws: the first row of a request which pins every draw
     to its median, the uniform number `MEDIAN_DRAW` of its hidden parameter
     `distrib__u__<draw>`, and which integrates no step. Its seed draws
-    nothing, see `PINNED_SEED`. The selections whose values differ when
-    every draw is pinned to `OTHER_DRAW` are the ones the draws move, which
-    have no value as loaded: a simulation draws them from its seed.
+    nothing, see `PINNED_SEED`. What the draws move has no value as loaded,
+    see `drawn_selections`.
 
     Args:
         loaded: the `LoadedModel` of the bindings.
 
     Returns:
-        Selection -> its value as loaded, and the selections the draws move,
-        empty for a model without draws.
+        Selection -> its value as loaded.
 
     Raises:
         SbmlsimCoreError: the error of the bindings, a `LoadError` or a
@@ -316,15 +309,48 @@ def loaded_values(loaded: Any) -> tuple[dict[str, float], frozenset[str]]:
     """
     draws = draws_of(loaded.description)
     if not draws:
-        return dict(loaded.initial_values()), frozenset()
-    median = _pinned_values(loaded, draws, MEDIAN_DRAW)
-    other = _pinned_values(loaded, draws, OTHER_DRAW)
-    moved = frozenset(
-        sid
-        for sid, value in median.items()
-        if value != other[sid] and not (math.isnan(value) and math.isnan(other[sid]))
-    )
-    return median, moved
+        return dict(loaded.initial_values())
+    return _pinned_values(loaded, draws, MEDIAN_DRAW)
+
+
+def drawn_selections(info: dict[str, Any], draws: tuple[str, ...]) -> frozenset[str]:
+    """Get the selections whose values the draws of distrib of a model move.
+
+    The targets of the draws and every symbol whose initial assignment or
+    assignment rule reads one of them, transitively (`reads` of `modelinfo/1`),
+    the amount and the concentration of a species which is moved or whose
+    compartment is, and the rate of every reaction, whose kinetic laws
+    `modelinfo/1` does not list the reads of. The set reads the structure of
+    the model, so it holds whatever values the draws take, e.g. a threshold
+    of a `piecewise` or a difference of two draws which cancel at one point.
+
+    Args:
+        info: what sbmlsim-core reads of the model, `modelinfo/1`.
+        draws: the ids `<target>__<n>` of its draws.
+
+    Returns:
+        The selections, empty for a model without draws.
+    """
+    if not draws:
+        return frozenset()
+    moved = {draw.rsplit("__", 1)[0] for draw in draws}
+    derived = [
+        (entry["symbol"], set(entry["reads"])) for entry in info["initial_assignments"]
+    ] + [
+        (entry["variable"], set(entry["reads"]))
+        for entry in info["rules"]
+        if entry["kind"] == "assignment"
+    ]
+    species = info["species"]
+    while True:
+        grown = {symbol for symbol, reads in derived if reads & moved}
+        grown |= {s["id"] for s in species if s["compartment"] in moved}
+        if grown <= moved:
+            break
+        moved |= grown
+    moved |= {f"[{s['id']}]" for s in species if s["id"] in moved}
+    moved |= {reaction["id"] for reaction in info["reactions"]}
+    return frozenset(moved)
 
 
 def _pinned_values(

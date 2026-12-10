@@ -148,3 +148,70 @@ def test_a_draw_seed_is_an_integer_of_64_bits(tmp_path: Path) -> None:
     """A draw seed is checked as the seed of a simulation."""
     with pytest.raises(ValueError, match=r"\[0, 2\^64\)"):
         _problem(tmp_path, -1)
+
+
+class TwoSimulationsExperiment(DrawsExperiment):
+    """Two simulations of the data, the first with a seed of its own."""
+
+    def simulations(self) -> dict[str, Simulation]:
+        return {"s1": Simulation(end=1.0, seed=99), "s2": Simulation(end=1.0)}
+
+    def tasks(self) -> dict[str, Task]:
+        return {
+            "t1": Task(model="m", simulation="s1"),
+            "t2": Task(model="m", simulation="s2"),
+        }
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            f"fm{i}": FitMapping(
+                self,
+                reference=FitData(self, dataset="d", xid="time", yid="x"),
+                observable=FitData(self, task=f"t{i}", xid="time", yid="x"),
+            )
+            for i in (1, 2)
+        }
+
+
+def test_every_simulation_of_a_fit_draws_from_its_child_seed(tmp_path: Path) -> None:
+    """Simulation `i` draws from `child_seed(draw_seed, i)`, not from a seed of its own."""
+    from tests.simulator.test_draws import child_seed
+
+    problem = _problem(tmp_path, 7)
+    problem.mapping_collections = [
+        FitMappingCollection(
+            experiment=TwoSimulationsExperiment, mappings=["fm1", "fm2"]
+        )
+    ]
+    problem.initialize(SETTINGS)
+    fitted = np.abs(_residuals(problem, 2.0)).reshape(2, len(TIMES))
+
+    def residuals_of(seed: int) -> np.ndarray:
+        simulated = Simulator().simulate(
+            MODEL_PATH["path"],
+            Simulation(end=1.0, times=TIMES, preinit_changes={"x0": 2.0}, seed=seed),
+        )
+        return np.abs(simulated.values[:, simulated.columns.index("x")] - DATA)
+
+    np.testing.assert_allclose(fitted[0], residuals_of(7), rtol=1e-4, atol=1e-12)
+    np.testing.assert_allclose(
+        fitted[1], residuals_of(child_seed(7, 1)), rtol=1e-4, atol=1e-12
+    )
+    assert np.max(np.abs(fitted[0] - residuals_of(99))) > 1e-2
+
+
+def test_the_draw_seed_is_recorded_with_the_fit() -> None:
+    """The provenance of a fit keeps its draw seed."""
+    from sbmlsim.fit.provenance import FitProvenance, create_provenance
+
+    provenance = create_provenance(
+        arguments={},
+        seed=1,
+        run_seeds=[None],
+        base_path=Path(),
+        files=[],
+        start_values={},
+        sources=[],
+        draw_seed=2**64 - 1,
+    )
+    assert FitProvenance.from_dict(provenance.to_dict()).draw_seed == 2**64 - 1

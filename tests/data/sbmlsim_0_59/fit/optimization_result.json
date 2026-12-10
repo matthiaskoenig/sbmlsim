@@ -138,7 +138,8 @@
       "k": 0.5
     },
     "fixed_values": {},
-    "sources": null
+    "sources": null,
+    "draw_seed": null
   },
   "optimizer_of": "engine"
 }
