@@ -53,6 +53,7 @@ from sbmlsim.result.scan import ScanResult
 from sbmlsim.simulation.definition import Simulation
 from sbmlsim.simulation.observables import Custom, Observable, ObservableKind
 from sbmlsim.simulation.scan import Scan
+from sbmlsim.simulator.observables import request_unit
 from sbmlsim.simulator.plans import (
     CONTRACT,
     changes_of_models,
@@ -236,7 +237,9 @@ def scan_request(
     request: dict[str, Any] = {
         "contract": CONTRACT,
         "scan": jsonable(Scan.of(scan).to_dict()),
-        "observables": jsonable([o.to_dict() for o in observables or ()]),
+        "observables": jsonable(
+            [_observable_dict(o, model) for o in observables or ()]
+        ),
         "keep": None if keep is None else jsonable(list(keep)),
         "time": encoded_time(time),
         "on_error": on_error,
@@ -425,6 +428,26 @@ def run_core(
         observables=observables or (),
         integrator_settings=integrator_settings,
     )
+
+
+def _observable_dict(observable: Observable, model: SBMLModel) -> dict[str, Any]:
+    """Get an observable as the request carries it, with the units of the model.
+
+    A declared unit which is a unit id of the model is the name the registry
+    gives it, which the request carries its definition for (`request_unit`).
+
+    Args:
+        observable: the observable of the run.
+        model: the model the request is about.
+
+    Returns:
+        `Observable.to_dict()` with the unit of the request.
+    """
+    d = observable.to_dict()
+    unit = request_unit(d.get("unit"), model.uinfo)
+    if unit is not None:
+        d["unit"] = unit
+    return d
 
 
 def observer(

@@ -32,8 +32,18 @@ def test_an_invalid_id_raises(name: str) -> None:
 
 
 def test_a_unit_pint_does_not_know_raises() -> None:
+    """A text which is no unit and no identifier is refused where it is declared."""
     with pytest.raises(ValueError, match="unit"):
-        Formula("f", "1", unit="furlongs_per_blob")
+        Formula("f", "1", unit="mg/(")
+
+
+def test_a_unit_which_may_be_a_unit_id_of_a_model_is_kept() -> None:
+    """An observable is declared without a model, so an identifier is kept.
+
+    It may be a unit id of the model the observable is compiled against, which
+    resolves it and names the observable if it is no unit of it (#753).
+    """
+    assert Formula("f", "1", unit="furlongs_per_blob").unit == "furlongs_per_blob"
 
 
 def test_a_pk_observable() -> None:

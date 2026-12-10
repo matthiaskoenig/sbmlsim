@@ -32,6 +32,8 @@ from pint import UnitRegistry
 from pint.errors import DimensionalityError, PintError, UndefinedUnitError
 from pint.facets.plain import PlainQuantity, PlainUnit
 
+from sbmlsim.engine import core_module
+
 #: type of the quantities of a unit registry; `pint.Quantity` is a subclass, the
 #: registry itself creates `PlainQuantity` instances
 Quantity = PlainQuantity
@@ -285,24 +287,161 @@ def host_units(text: str | Mapping[str, Any]) -> dict[str, str]:
     unit no request uses is left out, so a definition which the registry of
     sbmlsim-core does not read fails only the requests which use it.
 
+    A unit of pint which the registry of sbmlsim-core does not have, e.g.
+    `psi`, is carried as well, with the factor and the root units pint gives
+    it (`_definition_for_core`), so the two tables need not agree and a
+    request carries every unit it uses (sbmlsim #753). Such a definition comes
+    before the ones of the host, which may name it.
+
     Args:
         text: a request mapping, a request as JSON text, or the text of a unit.
 
     Returns:
         The name and the expression of every unit it needs.
     """
-    if not _HOST_UNITS:
-        return {}
     prefixes = _package_registry()._prefixes
     units = _unit_texts_of(text) if isinstance(text, str) else _unit_texts(text, False)
-    named = _named_units(" ".join(units), prefixes)
+    text_of_units = " ".join(units)
+    named = _named_units(text_of_units, prefixes)
     needed: set[str] = set()
     # the later definitions may name the earlier ones, never the other way
     for name in reversed(_HOST_UNITS):
         if name in named:
             needed.add(name)
             named |= _named_units(_HOST_UNITS[name], prefixes)
-    return {n: e for n, e in _HOST_UNITS.items() if n in needed}
+    host = {n: e for n, e in _HOST_UNITS.items() if n in needed}
+    return {**_units_of_pint(text_of_units, host, prefixes), **host}
+
+
+#: the definition a request carries for a unit of pint, by its name: the
+#: expression of `_definition_for_core` for a unit the registry of sbmlsim-core
+#: lacks and `None` for one it has, which it converts with its own definition
+_CORE_UNITS: dict[str, str | None] = {}
+
+#: the lock of `_CORE_UNITS`, which the threads of a scan fill together
+_CORE_UNITS_LOCK = threading.Lock()
+
+
+def _units_of_pint(
+    text: str, host: Mapping[str, str], prefixes: Mapping[str, object]
+) -> dict[str, str]:
+    """Get the definitions of the units of a request which sbmlsim-core lacks.
+
+    A unit of the host with a prefix of pint (`milliIU_insulin`) is left out:
+    the request carries the unit it names and the engine applies the prefix,
+    as it does for a unit of pint.
+
+    Args:
+        text: the unit texts of the request.
+        host: the units of the host the request carries, whose expressions may
+            name a unit of pint as well.
+        prefixes: the prefixes of pint.
+
+    Returns:
+        The name and the definition of every unit of pint the engine does not
+        have, in the order they are named.
+    """
+    identifiers = _IDENTIFIER.findall(text)
+    identifiers += [i for e in host.values() for i in _IDENTIFIER.findall(e)]
+    definitions: dict[str, str] = {}
+    for identifier in dict.fromkeys(identifiers):
+        if identifier in definitions or _names_a_host_unit(identifier, host, prefixes):
+            continue
+        definition = _core_definition(identifier)
+        if definition is not None:
+            definitions[identifier] = definition
+    return definitions
+
+
+def _names_a_host_unit(
+    identifier: str, host: Mapping[str, str], prefixes: Mapping[str, object]
+) -> bool:
+    """Check whether an identifier is a unit of the host, with or without a prefix."""
+    return any(
+        identifier == name
+        or (identifier.endswith(name) and identifier[: -len(name)] in prefixes)
+        for name in host
+    )
+
+
+def _core_definition(name: str) -> str | None:
+    """Get the definition of a unit which a request carries for sbmlsim-core.
+
+    The answer is kept per name (`_CORE_UNITS`), so the registry of the engine
+    is asked once per unit and process.
+
+    Args:
+        name: the identifier of a unit text of a request.
+
+    Returns:
+        Its definition, `None` for a unit the engine has, for an identifier
+        which is no unit of the host and where the bindings are missing.
+    """
+    with _CORE_UNITS_LOCK:
+        if name in _CORE_UNITS:
+            return _CORE_UNITS[name]
+    definition = _definition_for_core(name)
+    with _CORE_UNITS_LOCK:
+        _CORE_UNITS[name] = definition
+    return definition
+
+
+def _definition_for_core(name: str) -> str | None:
+    """Get the definition of a unit of pint which sbmlsim-core does not have.
+
+    The engine is asked whether it reads the name (`Registry.parse` of its
+    units, which raises for a name it does not have), and the host writes the
+    unit it knows as the factor and the root units of pint, e.g.
+    `pound_force_per_square_inch` as `6894.757293168363 kilogram / meter /
+    second ** 2`. A unit with an offset (`degC`) is no factor of its root
+    units and is left to the engine, which refuses it with its own message.
+
+    Args:
+        name: the identifier of a unit text of a request.
+
+    Returns:
+        Its definition, `None` for a unit the engine has or the host cannot
+        write as a factor of root units.
+    """
+    try:
+        registry = core_units_registry()
+    except ImportError:  # no bindings: the request is not sent either
+        return None
+    try:
+        registry.parse(name)
+    except Exception:  # the engine does not have it, the host may
+        pass
+    else:
+        return None
+    try:
+        unit = _package_registry().Unit(name)
+        one = (1.0 * unit).to_base_units()
+        two = (2.0 * unit).to_base_units()
+    except Exception:  # no unit of the host either
+        return None
+    if two.magnitude != 2.0 * one.magnitude:
+        logger.debug("The unit '%s' has an offset and is left to the engine.", name)
+        return None
+    return f"{one.magnitude!r} {one.units}"
+
+
+def core_units_registry() -> Any:
+    """Get the unit registry of sbmlsim-core, created once per process.
+
+    Returns:
+        `sbmlsim_core.units.Registry`, with the units of pint the engine has.
+
+    Raises:
+        ImportError: when the bindings are not installed.
+    """
+    global _CORE_REGISTRY
+    if _CORE_REGISTRY is None:
+        _CORE_REGISTRY = core_module("units").Registry()
+    return _CORE_REGISTRY
+
+
+#: the registry of sbmlsim-core, `core_units_registry`
+_CORE_REGISTRY: Any = None
 
 
 def _is_unit_key(key: object) -> bool:

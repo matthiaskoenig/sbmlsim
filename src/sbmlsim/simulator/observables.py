@@ -36,7 +36,7 @@ from sbmlsim.simulation.observables import (
 from sbmlsim.simulator.formula import compile_formula, evaluate_reduced, reduce_formula
 from sbmlsim.simulator.pk import compile_pk
 from sbmlsim.simulator.plan import Plan
-from sbmlsim.units import Quantity, ureg
+from sbmlsim.units import Quantity, UnitsInformation, replace_unit_ids, ureg
 
 SCALAR = ObservableKind.SCALAR
 TIMECOURSE = ObservableKind.TIMECOURSE
@@ -181,10 +181,13 @@ def compile_observables(
                 symbol, name, model, definitions, outputs, kinds, units, selections
             )
         if isinstance(observable, Formula):
-            kinds[name], units[name] = _compile_formula(observable, kinds, units)
+            kinds[name], units[name] = _compile_formula(
+                observable, kinds, units, _declared_unit(observable.unit, uinfo, name)
+            )
             outputs[name] = (name,)
         elif isinstance(observable, Custom):
-            kinds[name], units[name] = observable.kind, str(ureg.Unit(observable.unit))
+            declared = _declared_unit(observable.unit, uinfo, name)
+            kinds[name], units[name] = observable.kind, declared or ""
             outputs[name] = (name,)
         elif isinstance(observable, PK):
             pk_units = _compile_pk(observable, model, kinds, units, plans)
@@ -406,6 +409,7 @@ def _compile_formula(
     observable: Formula,
     kinds: Mapping[str, ObservableKind],
     units: Mapping[str, str],
+    declared: str | None,
 ) -> tuple[ObservableKind, str]:
     """Compile a formula: its kind and its unit, which its derived one converts into.
 
@@ -438,7 +442,6 @@ def _compile_formula(
         SCALAR if all(kinds[s] is SCALAR for s in reduced.outer_symbols) else TIMECOURSE
     )
     derived = derive_unit(observable.formula, units)
-    declared = None if observable.unit is None else str(ureg.Unit(observable.unit))
     if declared is None:
         if derived is None:
             raise ValueError(
@@ -459,6 +462,60 @@ def _compile_formula(
             f"'{observable.unit}'."
         ) from err
     return kind, declared
+
+
+def request_unit(unit: str | None, uinfo: UnitsInformation) -> str | None:
+    """Get the declared unit of an observable as a request of sbmlsim-core carries it.
+
+    A unit which is a unit id of the model is replaced by the name the
+    registry of the host gives it (`psi_unit` of a model whose factor is no
+    prefix is `psi_unit_5eb9ed9c`), which the request carries as a unit of the
+    host (`sbmlsim.units.host_units`); every other unit is carried as it is
+    declared, so the request of an observable in a unit of pint does not
+    change (sbmlsim #753).
+
+    Args:
+        unit: the declared unit, `None` for an observable without one.
+        uinfo: the units of the model the request is about.
+
+    Returns:
+        The unit the request carries, `None` without a declared unit.
+    """
+    if unit is None:
+        return None
+    resolved = replace_unit_ids(unit, uinfo.unit_ids)
+    return str(ureg.Unit(resolved)) if resolved != unit else unit
+
+
+def _declared_unit(unit: str | None, uinfo: UnitsInformation, name: str) -> str | None:
+    """Resolve the declared unit of an observable in the units of the model.
+
+    A declared unit is a unit of pint or a unit id of the model, which the
+    model defines in the registry under a name of its own (`mypsi` of a model
+    is `mypsi_5eb9ed9c`): a unit id is replaced by its expression, as the
+    quantity of a model resolves it (`UnitsInformation.quantity`), so an
+    observable is declared in the units its model is written in.
+
+    Args:
+        unit: the declared unit, `None` for an observable without one.
+        uinfo: the units of the model, with its unit ids.
+        name: the id of the observable, for the error.
+
+    Returns:
+        The unit as the registry names it, `None` without a declared unit.
+
+    Raises:
+        ValueError: if it is neither a unit of pint nor a unit id of the model.
+    """
+    if unit is None:
+        return None
+    try:
+        return str(ureg.Unit(replace_unit_ids(unit, uinfo.unit_ids)))
+    except Exception as err:
+        raise ValueError(
+            f"The unit '{unit}' of the observable '{name}' is no unit of pint and "
+            f"no unit id of its model: {err}"
+        ) from err
 
 
 def _compile_pk(
