@@ -109,6 +109,32 @@ def test_the_ids_of_the_simulations_are_the_ids_of_the_experiments(
     assert any(len(value) > 1 for value in ids.values())
 
 
+def test_a_noise_placeholder_of_one_observable_keeps_its_name(tmp_path: Path) -> None:
+    """A placeholder is renamed only where another observable declares it too.
+
+    The identifiers of a PEtab problem are unique, its placeholders among
+    them (petab 0.11.0), and a placeholder which one observable declares is
+    unique already, so it is written as it was read.
+    """
+    path = write_problem(
+        tmp_path / "problem",
+        {"prey_o": "prey"},
+        {"e1": None},
+        noise_parameters=lambda experiment, k: str(0.1 * (k + 1)),
+    )
+    problem, _ = from_petab(path)
+    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+
+    yaml_file = to_petab(problem, tmp_path / "export")
+    petab_problem = petab_v2.Problem.from_yaml(yaml_file)
+    (observable,) = petab_problem.observables
+    assert [str(p) for p in observable.noise_placeholders] == ["sd"]
+    assert str(observable.noise_formula) == "sd"
+    assert not [
+        issue for issue in petab_problem.validate() if "sbmlsim" not in str(issue)
+    ]
+
+
 def test_two_observables_whose_ids_collide_are_refused(tmp_path: Path) -> None:
     """A mapping `prey.o` is the observable `prey_o` of PEtab, which is taken."""
     path = write_problem(
@@ -307,9 +333,12 @@ def test_the_placeholders_of_an_observable_are_written(tmp_path: Path) -> None:
 def test_a_model_named_model(tmp_path: Path) -> None:
     """The model id `model` of the PEtab documentation is not the default experiment."""
     path = write_problem(tmp_path / "problem", {"prey_o": "prey"}, {"e1": None})
-    # the measurements name no experiment, and the model is named `model`
+    # the measurements name no experiment, and the model is named `model`;
+    # the column itself is required (petab 0.11.0 raises `MissingColumnsError`
+    # for a measurement table without it), its values are empty
     measurements = pd.read_csv(tmp_path / "problem" / "measurements.tsv", sep="\t")
-    measurements.drop(columns=["experimentId"]).to_csv(
+    measurements["experimentId"] = ""
+    measurements.to_csv(
         tmp_path / "problem" / "measurements.tsv", sep="\t", index=False
     )
     config = yaml.safe_load(path.read_text(encoding="utf-8"))

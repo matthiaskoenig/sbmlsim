@@ -90,8 +90,9 @@ pip installs these packages together with `sbmlsim`:
 | [pint](https://pint.readthedocs.io), [pydantic](https://docs.pydantic.dev) | units and validated data |
 | [petab](https://petab.readthedocs.io), [pyyaml](https://pyyaml.org) | PEtab problems (the global sensitivity analysis runs in sbmlsim-core) |
 | [pkpdutils](https://github.com/matthiaskoenig/pkpdutils) | non-compartmental pharmacokinetic analysis |
-| [jinja2](https://jinja.palletsprojects.com), [rich](https://rich.readthedocs.io) | reports and console output (the figures are drawn by the renderer of sbmlsim-core) |
-| [certifi](https://github.com/certifi/python-certifi) | the certificates with which sbmlutils and pymetadata reach the network |
+| [jinja2](https://jinja.palletsprojects.com), [markupsafe](https://markupsafe.palletsprojects.com), [rich](https://rich.readthedocs.io) | reports and console output (the figures are drawn by the renderer of sbmlsim-core) |
+| [latex2mathml](https://github.com/roniemartinez/latex2mathml), [typst](https://typst.app) | the formulas of the HTML report and the PDF of the Typst report |
+| [pillow](https://python-pillow.github.io) | the images `python -m sbmlsim.run verify png` compares |
 
 ## Logging
 

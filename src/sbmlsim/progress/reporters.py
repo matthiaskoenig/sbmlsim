@@ -248,7 +248,7 @@ class LogReporter:
 
     def advanced(self, activity: Activity) -> None:
         """Write the line of an activity, at most every interval."""
-        now = float(self._now())  # ty: ignore[call-non-callable]
+        now = float(self._now())  # ty: ignore[not-callable]
         last = self._last.get(activity.uid, activity.started_at)
         if now - last < self.interval:
             return
@@ -266,7 +266,7 @@ class LogReporter:
         self._written.discard(activity.uid)
         if error is None and not written and activity.elapsed < self.interval:
             return
-        self._line_at = float(self._now())  # ty: ignore[call-non-callable]
+        self._line_at = float(self._now())  # ty: ignore[not-callable]
         self.logger.info("%s", _line(activity, "failed" if error else "done"))
 
 
@@ -314,7 +314,7 @@ class EventReporter:
 
     def advanced(self, activity: Activity) -> None:
         """Record what an activity is at, at most every throttle."""
-        now = float(self._now())  # ty: ignore[call-non-callable]
+        now = float(self._now())  # ty: ignore[not-callable]
         last = self._last.get(activity.uid, float("-inf"))
         if now - last < self.throttle:
             return

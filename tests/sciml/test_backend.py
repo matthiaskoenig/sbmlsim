@@ -119,7 +119,7 @@ def test_the_elementwise_functions_on_expressions(name: str, expected: object) -
     y = getattr(backend, name)(x)
     assert y.dtype == object
     assert y.shape == (2, 2)
-    assert y[1, 0] == expected(a + b)  # ty: ignore[call-non-callable]
+    assert y[1, 0] == expected(a + b)  # ty: ignore[not-callable]
 
 
 def test_a_function_of_a_value_without_axes_is_an_array() -> None:

@@ -174,6 +174,31 @@ def period_condition_id(experiment_id: str, k: int) -> str:
     return petab_id(experiment_id, f"tc{k}")
 
 
+def placeholder_id(placeholder: str, observable_id: str) -> str:
+    """Get the id a placeholder of an observable is written with.
+
+    The identifiers of a PEtab problem are unique, the placeholders of its
+    observables among them (`CheckGloballyUniqueIds` of petab 0.11.0), while
+    a placeholder of sbmlsim is a symbol of the formula of its own
+    observable, so the same name stands in several of them: every fit
+    mapping of a fit declares the standard deviation of its data as `sd`.
+    Such a name carries the id of its observable, as the
+    `noiseParameter${n}_${observableId}` of PEtab v1 did.
+
+    Args:
+        placeholder: name of the placeholder in the noise model or the
+            observable model of the fit mapping.
+        observable_id: id of the observable the mapping is written as.
+
+    Returns:
+        The id, e.g. `sd_fm_25_tab`. A name which already ends with the id
+        of its observable is kept, so a problem which is read and written
+        again does not carry the id twice.
+    """
+    suffix = f"_{observable_id}"
+    return placeholder if placeholder.endswith(suffix) else f"{placeholder}{suffix}"
+
+
 def _magnitude(value: Any) -> float:
     """Get the number of a change, which is a quantity in model units."""
     if isinstance(value, Quantity):
@@ -370,6 +395,10 @@ class PetabExporter:
         #: the formula of the observable of every fit mapping, see
         #: `_observable_formula`
         self._formulas: dict[int, str] = {}
+        #: the id of every placeholder of every observable, by the id of the
+        #: observable and the name the placeholder has in the fit mapping,
+        #: see `_name_placeholders`
+        self.placeholder_ids: dict[tuple[str, str], str] = {}
         #: the networks of the problem, `None` for a problem without them
         self.sciml: Any = None
         if problem.hybridizations:
@@ -854,6 +883,7 @@ class PetabExporter:
         """Add one observable per fit mapping with its reference data."""
         problem = self.problem
         self._name_observables()
+        self._name_placeholders()
         written: set[str] = set()
         for k in self.indices:
             observable_id = self.observable_ids[k]
@@ -862,6 +892,11 @@ class PetabExporter:
             # of a measurement fills in the placeholder the observable declares
             noise = self._noise_model(k, observable_id)
             observable = problem.observable_models[k]
+            formula, placeholders = self._renamed_placeholders(
+                self._observable_formula(k),
+                observable.placeholders if observable is not None else (),
+                observable_id,
+            )
             observable_values = self._observable_values(k)
             if observable_id not in written:
                 written.add(observable_id)
@@ -869,13 +904,11 @@ class PetabExporter:
                     petab_v2.Observable(
                         id=observable_id,
                         name=f"{problem.experiment_keys[k]}.{problem.mapping_keys[k]}",
-                        formula=self._observable_formula(k),
+                        formula=formula,
                         noise_formula=noise.formula,
                         noise_distribution=noise.distribution.value,
                         noise_placeholders=list(noise.placeholders),
-                        observable_placeholders=list(observable.placeholders)
-                        if observable is not None
-                        else [],
+                        observable_placeholders=list(placeholders),
                     )
                 )
 
@@ -1021,6 +1054,81 @@ class PetabExporter:
                 f"the characters which are no letters, digits or `_`."
             )
 
+    def _name_placeholders(self) -> None:
+        """Decide the id of every placeholder of every observable.
+
+        A placeholder which more than one observable declares carries the id
+        of its observable, see `placeholder_id`; one which only its own
+        observable declares is written as it is, so a problem which is read
+        and written again keeps the names of its placeholders. The
+        observables are named before this (`_name_observables`), since the
+        id of an observable is part of the id of its placeholders.
+        """
+        problem = self.problem
+        observables: dict[str, set[str]] = defaultdict(set)
+        for k in self.indices:
+            observable_id = self.observable_ids[k]
+            observable = problem.observable_models[k]
+            names = [
+                *(observable.placeholders if observable is not None else ()),
+                *noise_model_of(problem, k).placeholders,
+            ]
+            for name in names:
+                observables[name].add(observable_id)
+        self.placeholder_ids = {
+            (observable_id, name): (
+                placeholder_id(name, observable_id) if len(ids) > 1 else name
+            )
+            for name, ids in observables.items()
+            for observable_id in ids
+        }
+
+    def _renamed_placeholders(
+        self, formula: str, placeholders: Sequence[str], observable_id: str
+    ) -> tuple[str, tuple[str, ...]]:
+        """Rename the placeholders of a formula to the ids they are written with.
+
+        Args:
+            formula: the math of PEtab of the observable or of the noise.
+            placeholders: the placeholders of that formula, in their order.
+            observable_id: id of the observable the mapping is written as.
+
+        Returns:
+            The formula and the placeholders under the ids of
+            `_name_placeholders`, both unchanged for a formula whose
+            placeholders are unique in the problem already.
+        """
+        names, pairs = self._placeholder_names(placeholders, observable_id)
+        if not pairs:
+            return formula, names
+        expression = sympify_petab(formula).subs(pairs, simultaneous=True)
+        return petab_math_str(expression), names
+
+    def _placeholder_names(
+        self, placeholders: Sequence[str], observable_id: str
+    ) -> tuple[tuple[str, ...], list[tuple[Any, Any]]]:
+        """Get the ids of the placeholders of an observable and their renamings.
+
+        Args:
+            placeholders: the placeholders of a formula, in their order.
+            observable_id: id of the observable the mapping is written as.
+
+        Returns:
+            The ids of `_name_placeholders` in the order of the placeholders
+            and the substitutions a formula of them needs, empty for
+            placeholders which keep their names.
+        """
+        names = tuple(
+            self.placeholder_ids.get((observable_id, name), name)
+            for name in placeholders
+        )
+        pairs = [
+            (sp.Symbol(name, real=True), sp.Symbol(renamed, real=True))
+            for name, renamed in zip(placeholders, names, strict=True)
+            if name != renamed
+        ]
+        return names, pairs
+
     def _observable_formula(self, k: int) -> str:
         """Get the formula of the observable of a fit mapping.
 
@@ -1129,9 +1237,13 @@ class PetabExporter:
                 sp.Symbol(noise.observable, real=True),
                 sp.Symbol(observable_id, real=True),
             )
+        placeholders, pairs = self._placeholder_names(noise.placeholders, observable_id)
+        if pairs:
+            expression = expression.subs(pairs, simultaneous=True)
         return dataclasses.replace(
             noise,
             formula=petab_math_str(expression),
+            placeholders=placeholders,
             placeholder_values=tuple(
                 tuple(
                     formula_of_selections(value, sbml_model)

@@ -61,7 +61,9 @@ logger = logging.getLogger(__name__)
 #: the placeholder of the noise of a measurement, i.e. the standard deviation
 #: of its data. PEtab v2 declares the placeholders of an observable in
 #: `noisePlaceholders`; the `noiseParameter${n}_${observableId}` names of v1
-#: are gone
+#: are gone, but the identifiers of a PEtab problem are unique, so the export
+#: writes this name with the id of its observable where more than one
+#: observable declares it (`sbmlsim.fit.petab_v2.export.placeholder_id`)
 NOISE_PLACEHOLDER = "sd"
 
 #: scale of the noise of a fit mapping which has neither a noise model nor

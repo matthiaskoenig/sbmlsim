@@ -7,7 +7,7 @@ import numpy as np
 import petab.v2 as petab_v2
 import pytest
 
-from conftest import is_intravenous, is_oral  # ty: ignore[import-not-found]
+from conftest import is_intravenous, is_oral  # ty: ignore[missing-module-member]
 from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import FitSettings
@@ -79,7 +79,12 @@ def test_petab_id() -> None:
 def test_noise_placeholder_is_declared(petab_dir: Path) -> None:
     """PEtab v2 declares the placeholders of an observable.
 
-    The `noiseParameter${n}_${observableId}` names of v1 are gone.
+    The `noiseParameter${n}_${observableId}` names of v1 are gone, but the
+    identifiers of a PEtab problem are unique, the placeholders of its
+    observables among them (petab 0.11.0), and every fit mapping of a fit
+    declares the standard deviation of its data under the same name, so a
+    placeholder which more than one observable declares carries the id of
+    its own observable.
     """
     problem = petab_v2.Problem.from_yaml(petab_dir / "problem.yaml")
     with_noise = [
@@ -87,10 +92,13 @@ def test_noise_placeholder_is_declared(petab_dir: Path) -> None:
         for observable in problem.observables
         if observable.noise_placeholders
     ]
-    assert with_noise
+    assert len(with_noise) > 1
     for observable in with_noise:
-        assert [str(p) for p in observable.noise_placeholders] == [NOISE_PLACEHOLDER]
-        assert str(observable.noise_formula) == NOISE_PLACEHOLDER
+        name = f"{NOISE_PLACEHOLDER}_{observable.id}"
+        assert [str(p) for p in observable.noise_placeholders] == [name]
+        assert str(observable.noise_formula) == name
+    names = [str(p) for o in with_noise for p in o.noise_placeholders]
+    assert len(set(names)) == len(names)
 
 
 def test_gaps_are_documented() -> None:
