@@ -17,18 +17,27 @@ import numpy as np
 import pandas as pd
 import petab.v2 as petab_v2
 import pytest
+import sympy as sp
 import yaml
 
 from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import FitData, FitMapping, FitMappingCollection, FitParameter
-from sbmlsim.fit.objects import MappingKind
+from sbmlsim.fit.objects import MappingKind, NoiseModel, NoiseParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings
-from sbmlsim.fit.petab_v2 import PetabExporter, to_petab, to_petab_problems
+from sbmlsim.fit.petab_v2 import (
+    PetabExporter,
+    core,
+    from_petab,
+    log_likelihood,
+    to_petab,
+    to_petab_problems,
+)
 from sbmlsim.fit.petab_v2.export import YAML_FILE
 from sbmlsim.fit.petab_v2.extension import SbmlsimExtension, extension_of, plain
+from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.fit.petab_v2.readme import README_FILE
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Change, Formula, Observable, Scan, Simulation
@@ -133,6 +142,34 @@ class SetsTheFitParameterStudy(PKFileStudy):
         }
 
 
+class ShareStudy(PKFileStudy):
+    """The urine as the share of its largest value, a reduction over the time."""
+
+    def observables(self) -> dict[str, Observable]:
+        return {
+            **super().observables(),
+            "urine_share": Formula("urine_share", "Aurine / max(Aurine)"),
+        }
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        mappings = super().fit_mappings()
+        mappings["fm_share"] = FitMapping(
+            self,
+            reference=FitData(self, dataset="share", xid="time", yid="share"),
+            observable=FitData(self, task="task_po", xid="time", yid="urine_share"),
+        )
+        return mappings
+
+    def datasets(self) -> dict[str, DataSet]:
+        share = pd.DataFrame({"time": TIMES, "share": 1.0 - np.exp(-0.2 * TIMES)})
+        return {
+            **super().datasets(),
+            "share": DataSet.from_df(
+                share, udict={"time": "hr", "share": "dimensionless"}, ureg=self.ureg
+            ),
+        }
+
+
 class ValidationStudy(PKFileStudy):
     """`PKFileStudy` as validation data."""
 
@@ -165,8 +202,26 @@ def _problem(
         base_path=tmp_path,
         data_path=tmp_path,
     )
-    problem.initialize(FitSettings())
+    # tolerances at which the integrators of sbmlsim and of PEtab agree
+    problem.initialize(FitSettings(relative_tolerance=1e-10, absolute_tolerance=1e-12))
     return problem
+
+
+def _core_agrees(problem: OptimizationProblem, yaml_file: Path) -> None:
+    """Check the log-likelihood of an exported problem in sbmlsim and in PEtab.
+
+    The log-likelihood of the problem, which sbmlsim evaluates with the
+    observables of its experiments, is the one sbmlsim-core evaluates from
+    the tables of PEtab, and the one of the problem read back.
+    """
+    evaluation = core.evaluate(yaml_file)
+    assert evaluation.failures == []
+    native = log_likelihood(problem)
+    assert evaluation.llh == pytest.approx(native, rel=1e-8)
+    read, settings = from_petab(yaml_file)
+    read.initialize(settings)
+    nominal = PetabReader.from_yaml(yaml_file).nominal_parameters(read)
+    assert log_likelihood(read, nominal) == pytest.approx(native, rel=1e-8)
 
 
 def _study_problem(tmp_path: Path) -> OptimizationProblem:
@@ -271,3 +326,72 @@ def test_skip_leaves_out_a_condition_of_a_parameter_of_the_fit(
     readme = (directory / README_FILE).read_text(encoding="utf-8")
     assert "### `condition-parameter`, 1 fit mapping" in readme
     assert "- `SetsTheFitParameterStudy`: `fm_conc`" in readme
+
+
+def test_an_observable_of_the_experiment_is_written_as_its_formula(
+    tmp_path: Path,
+) -> None:
+    """The formula of an observable of the experiment in its unit (#918).
+
+    `urine_g` is `urine_twice / 2` converted from mg into g, and `urine_twice`
+    is `2 * Aurine`: the observable of PEtab is `Aurine` in grams.
+    """
+    problem = _problem(
+        tmp_path,
+        [FitMappingCollection(experiment=PKFileStudy, mappings=["fm_urine"])],
+    )
+    yaml_file = to_petab(problem, tmp_path / "petab")
+    read = petab_v2.Problem.from_yaml(yaml_file)
+    (observable,) = read.observables
+    aurine = sp.Symbol("Aurine", real=True)
+    assert sp.simplify(observable.formula - aurine / 1000) == 0
+    extension = extension_of(read.config)
+    assert extension is not None
+    (info,) = extension.observables.values()
+    assert info["y_unit"] == "gram"
+    assert info["yid_observable"] is None
+    _core_agrees(problem, yaml_file)
+
+
+def test_an_observable_which_reduces_over_the_time_is_a_gap(tmp_path: Path) -> None:
+    """PEtab has no formula of a reduction over the time (#918)."""
+    problem = _problem(
+        tmp_path,
+        [FitMappingCollection(experiment=ShareStudy, mappings=["fm_conc", "fm_share"])],
+    )
+    with pytest.raises(ValueError, match="experiment-observable") as error:
+        PetabExporter(problem).check()
+    assert "ShareStudy.fm_share" in str(error.value)
+    exporter = PetabExporter(problem, unsupported="skip")
+    assert exporter.skipped == {"experiment-observable": ["ShareStudy.fm_share"]}
+    assert [problem.mapping_keys[k] for k in exporter.indices] == ["fm_conc"]
+
+
+class NoisyShareStudy(ShareStudy):
+    """The share has a noise of the parameter `ka`, which `PKFileStudy` sets."""
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        mappings = super().fit_mappings()
+        mappings["fm_share"].noise = NoiseModel(
+            formula="ka", parameters=(NoiseParameter(pid="ka", value=0.1),)
+        )
+        return mappings
+
+
+def test_the_noise_of_a_mapping_left_out_is_no_row(tmp_path: Path) -> None:
+    """A mapping another gap leaves out adds no parameter of its noise (#917).
+
+    The noise parameter `ka` of the share, which PEtab cannot express, is no
+    row of the table, so the simulation of `PKFileStudy`, which sets `ka`,
+    is written.
+    """
+    problem = _problem(
+        tmp_path,
+        [
+            FitMappingCollection(experiment=NoisyShareStudy, mappings=["fm_share"]),
+            FitMappingCollection(experiment=PKFileStudy, mappings=["fm_conc"]),
+        ],
+    )
+    exporter = PetabExporter(problem, unsupported="skip")
+    assert exporter.skipped == {"experiment-observable": ["NoisyShareStudy.fm_share"]}
+    assert [problem.experiment_keys[k] for k in exporter.indices] == ["PKFileStudy"]

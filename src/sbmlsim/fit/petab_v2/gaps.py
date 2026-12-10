@@ -30,6 +30,7 @@ from sbmlsim.fit.options import (
     WeightingPointsType,
 )
 from sbmlsim.fit.petab_v2.likelihood import noise_model_of
+from sbmlsim.fit.petab_v2.observables import experiment_observables, inexpressible
 from sbmlsim.fit.petab_v2.symbols import split_selection
 
 if TYPE_CHECKING:
@@ -402,6 +403,22 @@ GAPS: tuple[Gap, ...] = (
         "`unsupported='skip'`",
     ),
     Gap(
+        id="experiment-observable",
+        kind=GapKind.UNSUPPORTED,
+        sbmlsim="the y of a fit mapping is an observable of its experiment: a "
+        "formula of selections and observables with reductions over the time "
+        "(`max`, `min`, `mean`, `at`), a parameter of a PK observable or a "
+        "python function (`Custom`)",
+        petab="an observable is a formula of the entities of the model at a time",
+        detail="a formula of selections and of other such formulas is written as "
+        "its formula in the unit it declares. A timecourse which reads a "
+        "reduction, a `PK` or a `Custom` observable has no formula: the export "
+        "raises, or leaves the mapping out with `unsupported='skip'`. A value "
+        "per simulation, e.g. of a `PK` observable, is the gap "
+        "`scalar-observable`, and a `Data` with a python function the gap "
+        "`data-functions`",
+    ),
+    Gap(
         id="condition-parameter",
         kind=GapKind.UNSUPPORTED,
         sbmlsim="a simulation sets any parameter of its model before its start "
@@ -467,13 +484,16 @@ GAPS_BY_ID: dict[str, Gap] = {gap.id: gap for gap in GAPS}
 #: the unsupported gaps of a single fit mapping, which an export with
 #: `unsupported="skip"` leaves out instead of raising: a mapping whose x is
 #: not the time, a value per simulation or over a dimension of a scan, a task
-#: which is a scan and a simulation which sets a row of the parameter table.
+#: which is a scan, a timecourse of an observable of the experiment which
+#: reduces over the time and a simulation which sets a row of the parameter
+#: table.
 #: The other unsupported gaps are of the problem, e.g. a change which PEtab
 #: cannot assign, and raise whatever the mode
 MAPPING_GAPS: tuple[str, ...] = (
     "x-observable",
     "scalar-observable",
     "scan-task",
+    "experiment-observable",
     "condition-parameter",
 )
 
@@ -530,10 +550,12 @@ def unsupported_mappings(
 
     The gaps are the ones of `MAPPING_GAPS`: a timecourse whose x is not the
     time (`x-observable`), a value per simulation or values over a dimension
-    of a scan (`scalar-observable`), a task which is a scan (`scan-task`) and
-    a simulation which sets a parameter of the parameter table
-    (`condition-parameter`, see `condition_parameters`). A mapping can hit
-    several of them.
+    of a scan (`scalar-observable`), a task which is a scan (`scan-task`), a
+    timecourse of an observable of the experiment which has no formula of
+    PEtab (`experiment-observable`, see
+    `sbmlsim.fit.petab_v2.observables.inexpressible`) and a simulation which
+    sets a parameter of the parameter table (`condition-parameter`, see
+    `condition_parameters`). A mapping can hit several of them.
 
     Args:
         problem: the initialized problem which is exported.
@@ -569,6 +591,8 @@ def _observation_gaps(
             found.setdefault("scalar-observable", []).append(k)
         if problem.scans[k] is not None:
             found.setdefault("scan-task", []).append(k)
+        if kind == "timecourse" and inexpressible(experiment_observables(problem, k)):
+            found.setdefault("experiment-observable", []).append(k)
     return found
 
 
