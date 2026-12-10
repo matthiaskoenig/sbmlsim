@@ -421,6 +421,68 @@ def test_the_optimizer_is_the_one_of_where_it_ran(
     assert "some runs in python and the others in sbmlsim-core" in texts[RUN_MIXED]
 
 
+@pytest.mark.parametrize(
+    "algorithm",
+    [
+        OptimizationAlgorithmType.LEAST_SQUARE,
+        OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION,
+    ],
+)
+def test_an_engine_fit_before_the_optimizers_of_scipy_names_basin(
+    fitted: Fitted, algorithm: OptimizationAlgorithmType
+) -> None:
+    """An engine fit of sbmlsim 0.57/0.58 ran the optimizers of basin, not scipy's.
+
+    sbmlsim-core runs the translations of the optimizers of SciPy since 0.48.0
+    (sbmlsim 0.59.0) and ran the ones of the crate basin before it, so the methods
+    of a report of such a record name basin and cite no SciPy for the optimizer,
+    while a record of 0.48.0 or later keeps the text of a fit of today (#752).
+    """
+    _, result = fitted
+    for fit in result.fits:
+        fit.algorithm = algorithm.name
+        if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION:
+            fit.optimizer_kwargs = dict(SCIPY_DE_RECORD)
+    result.optimizer_of = RUN_IN_THE_ENGINE
+    assert result.provenance is not None
+    provenance = result.provenance
+    recorded = dict(provenance.versions)
+
+    def html(core: str, sbmlsim: str = "0.58.0") -> str:
+        versions = {**recorded, "sbmlsim": sbmlsim, "sbmlsim-core": core}
+        result.provenance = replace(provenance, versions=versions)
+        return _html(_section(fitted))
+
+    old = html("0.47.0")
+    new = html("0.48.0", sbmlsim="0.59.0")
+
+    assert "basin" in old
+    assert "the algorithm of" not in old
+    assert "basin" not in new
+    assert "of sbmlsim-core, the algorithm of" in new
+
+
+def test_an_engine_fit_without_recorded_versions_keeps_the_text_of_today(
+    fitted: Fitted,
+) -> None:
+    """A record which does not say which engine ran its fit is described as today's.
+
+    The versions of a fit are recorded with its provenance; a record without
+    them, or one whose provenance was dropped, says nothing about the optimizer
+    of its engine, and the methods describe the one of sbmlsim-core (#752).
+    """
+    _, result = fitted
+    result.optimizer_of = RUN_IN_THE_ENGINE
+    assert result.provenance is not None
+    result.provenance = replace(result.provenance, versions={})
+    html = _html(_section(fitted))
+    assert "of sbmlsim-core, the algorithm of" in html
+    assert "basin" not in html
+
+    result.provenance = None
+    assert "basin" not in _html(_section(fitted))
+
+
 def test_identifiability(fitted: Fitted) -> None:
     problem, _ = fitted
     section = _section(
