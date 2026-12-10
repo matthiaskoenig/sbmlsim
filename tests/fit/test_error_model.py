@@ -6,6 +6,7 @@ of every mapping without its own, and its noise parameters are parameters of
 the fit, after the parameters of the model, searched on the log10 scale.
 """
 
+import json
 import pickle
 import re
 from dataclasses import replace
@@ -33,7 +34,7 @@ from sbmlsim.fit import (
 )
 from sbmlsim.fit.identifiability import profile_likelihood
 from sbmlsim.fit.migration import migrate_settings
-from sbmlsim.fit.objects import NoiseFitParameter
+from sbmlsim.fit.objects import MappingKind, NoiseFitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ObjectiveType, ParameterScaleType
 from sbmlsim.fit.petab_v2 import from_petab, to_petab
@@ -613,3 +614,193 @@ def test_a_pickled_problem_has_the_parameters_of_its_definition(tmp_path: Path) 
     assert copied.pids == ["k"]
     copied.initialize(settings)
     assert copied.pids == problem.pids
+
+
+# --- the review: order, refusals and what the noise parameters are not ---
+
+
+def _collections_problem(
+    collections: list[FitMappingCollection],
+    settings: FitSettings,
+    base_path: Path,
+    parameters: list[FitParameter] | None = None,
+) -> OptimizationProblem:
+    """The initialized problem of collections of the decay."""
+    (base_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
+    problem = OptimizationProblem(
+        opid="error_model",
+        mapping_collections=collections,
+        fit_parameters=parameters
+        or [
+            FitParameter(
+                pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+            )
+        ],
+        base_path=base_path,
+        data_path=base_path,
+    )
+    problem.initialize(settings)
+    return problem
+
+
+def test_the_noise_parameters_are_in_the_order_of_sbmlsim_core(tmp_path: Path) -> None:
+    """A validation mapping of a group before the training data orders its group.
+
+    sbmlsim-core joins a noise parameter at the first mapping of any kind
+    which names it, so the vector of the engine is the one of `pids`.
+    """
+
+    class Validated(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.3}
+        ERRORS = ("sd",)
+        QUANTITIES: ClassVar[dict[str, str]] = {"sd": "B"}
+
+    class Trained(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.3}
+        ERRORS = ("none", "se")
+        QUANTITIES: ClassVar[dict[str, str]] = {"se": "B"}
+
+    problem = _collections_problem(
+        [
+            FitMappingCollection(experiment=Validated, kind=MappingKind.VALIDATION),
+            FitMappingCollection(experiment=Trained),
+        ],
+        replace(LIKELIHOOD, error_model=ErrorModel(kind="additive")),
+        tmp_path,
+    )
+    assert problem.pids == ["k", "sigma_a__B", "sigma_a__A"]
+    assert list(problem.core.parameters) == problem.pids
+
+
+def test_a_validation_mapping_of_data_which_is_not_positive_keeps_its_noise(
+    tmp_path: Path,
+) -> None:
+    """Only training data under a log-normal error model must be positive."""
+
+    class Zero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df.loc[4, "A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    class Positive(ErrorExperiment):
+        ERRORS = ("none",)
+
+    problem = _collections_problem(
+        [
+            FitMappingCollection(experiment=Zero, kind=MappingKind.VALIDATION),
+            FitMappingCollection(experiment=Positive),
+        ],
+        replace(LIKELIHOOD, error_model=ErrorModel()),
+        tmp_path,
+    )
+    assert problem.pids == ["k", "sigma_s__A"]
+    assert noise_model_of(problem, 0).formula == "sd"
+    assert "sigma_s__A" in noise_model_of(problem, 1).formula
+    assert list(problem.core.parameters) == problem.pids
+
+
+def test_a_noise_parameter_is_no_parameter_of_a_definition(tmp_path: Path) -> None:
+    """The error models add their parameters, a definition does not give them."""
+    noise = NoiseFitParameter("A", "s", 0.1, 0.01, 1.0, "dimensionless")
+    with pytest.raises(ValueError, match=r"sigma_s__A.*error model"):
+        _collections_problem(
+            [FitMappingCollection(experiment=ErrorExperiment)],
+            replace(LIKELIHOOD, error_model=ErrorModel()),
+            tmp_path,
+            parameters=[
+                FitParameter(
+                    pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+                ),
+                noise,
+            ],
+        )
+
+
+def test_an_error_model_of_a_mapping_of_least_squares_is_named(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class OwnKind(ErrorExperiment):
+        ERRORS = ("sd",)
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "sd": {"error_model": ErrorModel(kind="additive")}
+        }
+
+    with caplog.at_level("WARNING", logger="sbmlsim.fit.optimization"):
+        problem = _problem(OwnKind, FitSettings(), tmp_path)
+    assert problem.pids == ["k"]
+    assert re.search(r"OwnKind\.fm_sd.*least squares", caplog.text)
+
+
+def test_an_adopted_record_has_the_parameters_of_the_model(tmp_path: Path) -> None:
+    """The noise parameters belong to their fit and are no result to adopt."""
+    from sbmlsim.fit.objects import FitParameter as Parameter
+    from sbmlsim.fit.records import AdoptedRecord
+
+    problem = _problem(
+        ErrorExperiment, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    stored = [p.to_dict() for p in problem.parameters]
+    assert [type(Parameter.from_dict(p)) for p in stored] == [
+        FitParameter,
+        NoiseFitParameter,
+    ]
+    record = tmp_path / "fit"
+    record.mkdir()
+    values = {"k": 0.2, "sigma_s__A": 0.25}
+    (record / "parameters.json").write_text(
+        json.dumps(
+            {
+                "sets": [
+                    {
+                        "values": values,
+                        "units": {"k": "dimensionless", "sigma_s__A": "dimensionless"},
+                        "cost": 1.0,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (record / "optimization_result.json").write_text(
+        json.dumps({"parameters": stored, "settings": {"parameter_scale": "LOG10"}}),
+        encoding="utf-8",
+    )
+    profile = {"ci_lower": 0.1, "ci_upper": 0.3, "identifiability": "identifiable"}
+    (record / "identifiability.json").write_text(
+        json.dumps(
+            {
+                "profiles": dict.fromkeys(values, profile),
+                "settings": {"alpha": 0.95, "degrees_of_freedom": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert list(AdoptedRecord.load(record).parameters) == ["k"]
+
+
+def test_the_priors_of_a_propagation_are_the_ones_of_the_model(tmp_path: Path) -> None:
+    from sbmlsim.fit.priors import prior_distributions
+
+    problem = _problem(
+        ErrorExperiment, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    assert list(prior_distributions(problem)) == ["k"]
+
+
+def test_the_repeats_of_a_fit_are_the_values_of_the_model(tmp_path: Path) -> None:
+    """A design of the repeats sets the parameters of the model, not the noise."""
+    from sbmlsim.fit.result import OptimizationResult
+    from sbmlsim.simulation.sampling.fit import fit_repeats
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    result = run_optimization(problem, settings, size=2, seed=921, show_progress=False)
+    stored = OptimizationResult.from_json(result.to_json())
+    for fit in (result, stored):
+        dimension = fit_repeats(fit, size=2)
+        assert list(dimension.values) == ["k"]

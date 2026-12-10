@@ -908,7 +908,7 @@ class IdentifiabilityResult:
         return IdentifiabilityResult(
             opid=d["opid"],
             parameter_set=ParameterSet.from_dict(d["parameter_set"]),
-            parameters=[FitParameter(**p) for p in d["parameters"]],
+            parameters=[FitParameter.from_dict(p) for p in d["parameters"]],
             settings=ProfileSettings.from_dict(d["settings"]),
             fit_settings=FitSettings.from_dict(d["fit_settings"]),
             cost=float(d["cost"]),

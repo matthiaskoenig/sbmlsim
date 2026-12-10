@@ -644,6 +644,14 @@ class OptimizationProblem(ObjectJSONEncoder):
                 f"'{opid}': an OptimizationProblem requires fit parameters, but "
                 f"'{fit_parameters}' were given."
             )
+        noise = [p.pid for p in fit_parameters if isinstance(p, NoiseFitParameter)]
+        if noise:
+            raise ValueError(
+                f"'{opid}': the noise parameters {noise} are parameters of an error "
+                f"model, which `initialize` adds; the start and the bounds of one "
+                f"are the ones of its error model, `ErrorModel(bounds=..., "
+                f"start=...)`."
+            )
         pids = [p.pid for p in fit_parameters]
         if len(pids) > len(set(pids)):
             raise ValueError(
@@ -730,7 +738,7 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         `initialize` adds them to the parameters of the fit, after the ones of
         the definition, one per parameter of the error model of a group of
-        mappings with training data, in the order of the first training
+        mappings with training data, in the order of the first
         mapping of the group, see `sbmlsim.fit.error_model`. sbmlsim-core
         estimates them as the noise parameters of the document of the
         problem, which joins them in this order.
@@ -764,7 +772,11 @@ class OptimizationProblem(ObjectJSONEncoder):
 
     @property
     def x0(self) -> list[float | None]:
-        """Current start values of the parameter definitions."""
+        """Current start values of the parameter definitions.
+
+        The start of a noise parameter is the one of its error model again
+        after `initialize`, which adds the noise parameters anew.
+        """
         return [p.start_value for p in self.parameters]
 
     @x0.setter
@@ -1210,8 +1222,10 @@ class OptimizationProblem(ObjectJSONEncoder):
     def _initialize_inplace(self, settings: FitSettings) -> None:
         """Build an isolated candidate runtime, committed only after success."""
         self.settings = settings
-        # the noise parameters of the error models are added again below
+        # the noise parameters of the error models are added again below, with
+        # the starts of their error models, and the prior is the one of them
         self._set_parameters(self.model_parameters)
+        self._prior = None
         #: the space the optimizer searches every parameter in
         self.scales: list[ParameterScaleType] = [
             settings.parameter_scale if p.scale is None else p.scale
@@ -2559,12 +2573,25 @@ class OptimizationProblem(ObjectJSONEncoder):
         Raises:
             ValueError: for the mappings of a group with different error
                 models, two groups of one id, a noise parameter which is a
-                parameter of the definition, or data of a log-normal error
-                model which is not positive.
+                parameter of the definition, or training data of a log-normal
+                error model which is not positive; an evaluated mapping of such
+                data keeps the noise of its errors.
         """
         from sbmlsim.fit.petab_v2.likelihood import default_sigma
 
         if settings.objective is ObjectiveType.LEAST_SQUARES:
+            named = [
+                self._name(k)
+                for k, (own, group, _) in enumerate(specs)
+                if own is not None or group is not None
+            ]
+            if named:
+                logger.warning(
+                    "'%s': the error models and error groups of the mappings %s "
+                    "are not used: a fit of least squares reads no noise.",
+                    self.opid,
+                    ", ".join(named),
+                )
             return
         # the error model and the mappings of every group, by its id
         groups: dict[str, tuple[str, ErrorModel, list[int]]] = {}
@@ -2592,10 +2619,32 @@ class OptimizationProblem(ObjectJSONEncoder):
             mappings.append(k)
 
         training = set(self.training_indices)
-        # the groups with training data in the order of their first training
-        # mapping, which is the order sbmlsim-core joins their parameters in
+        for _, model, mappings in groups.values():
+            if not model.is_log:
+                continue
+            for k in list(mappings):
+                y = np.asarray(self.y_references[k], dtype=float)
+                below = np.flatnonzero(y <= 0.0)
+                if not below.size:
+                    continue
+                if k not in training:
+                    # evaluated data which a log-normal noise does not take
+                    # keeps the noise of its errors
+                    mappings.remove(k)
+                    continue
+                row = int(specs[k][2][below[0]])
+                raise ValueError(
+                    f"'{self.opid}': the mapping '{self._name(k)}' has in row "
+                    f"{row} of its data the value {float(y[below[0]])}, which the "
+                    f"log-normal noise of its error model '{model.kind}' does not "
+                    f"take: a log-normal noise requires positive training data."
+                )
+        # the groups with training data in the order of their first mapping of
+        # any kind, which is the order sbmlsim-core joins their parameters in:
+        # at the first mapping which names a parameter a training mapping
+        # estimates
         ordered = sorted(
-            (min(k for k in mappings if k in training), gid)
+            (min(mappings), gid)
             for gid, (_, _, mappings) in groups.items()
             if any(k in training for k in mappings)
         )
@@ -2603,19 +2652,6 @@ class OptimizationProblem(ObjectJSONEncoder):
         noise_parameters: list[NoiseFitParameter] = []
         for _, gid in ordered:
             _, model, mappings = groups[gid]
-            if model.is_log:
-                for k in mappings:
-                    y = np.asarray(self.y_references[k], dtype=float)
-                    below = np.flatnonzero(y <= 0.0)
-                    if below.size:
-                        row = int(specs[k][2][below[0]])
-                        raise ValueError(
-                            f"'{self.opid}': the mapping '{self._name(k)}' has in "
-                            f"row {row} of its data the value {float(y[below[0]])}, "
-                            f"which the log-normal noise of its error model "
-                            f"'{model.kind}' does not take: a log-normal noise "
-                            f"requires positive data."
-                        )
             # the scale of the data of the group, which the bounds of `a` follow
             scale = default_sigma(
                 np.concatenate(

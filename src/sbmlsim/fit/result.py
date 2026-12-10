@@ -282,7 +282,7 @@ class OptimizationResult(ObjectJSONEncoder):
         self.parameters: list[FitParameter] = []
         for p in parameters:
             if isinstance(p, dict):
-                p = FitParameter(**p)
+                p = FitParameter.from_dict(p)
             self.parameters.append(deepcopy(p))
 
         #: the unit of every parameter in the units of pint, with the unit ids

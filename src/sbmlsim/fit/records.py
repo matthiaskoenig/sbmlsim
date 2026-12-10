@@ -694,6 +694,10 @@ class AdoptedRecord:
         parameters: dict[str, ParameterUncertainty] = {}
         for pid, value in values.items():
             fp = fit_parameters[pid]
+            if "role" in fp:
+                # a noise parameter of an error model is a part of its fit,
+                # no value of a model to adopt (`NoiseFitParameter`)
+                continue
             unit = units.get(pid)
             fp_unit = fp.get("unit")
             scale = _scale(fp.get("scale"), default_scale)

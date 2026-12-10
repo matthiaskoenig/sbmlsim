@@ -1323,6 +1323,20 @@ class FitParameter:
                 d = json.load(f_json)
         else:
             d = json.loads(json_info)
+        return FitParameter.from_dict(d)
+
+    @staticmethod
+    def from_dict(d: Mapping[str, Any]) -> FitParameter:
+        """Get the parameter of its `to_dict`, a `NoiseFitParameter` of its group and role."""
+        if "role" in d:
+            return NoiseFitParameter(
+                group=d["group"],
+                role=d["role"],
+                start_value=d["start_value"],
+                lower_bound=d["lower_bound"],
+                upper_bound=d["upper_bound"],
+                unit=d["unit"],
+            )
         return FitParameter(**d)
 
     @staticmethod
@@ -1376,6 +1390,10 @@ class NoiseFitParameter(FitParameter):
         )
         self.group = group
         self.role = role
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization, with the group and the role."""
+        return {**super().to_dict(), "group": self.group, "role": self.role}
 
 
 def describe_array(

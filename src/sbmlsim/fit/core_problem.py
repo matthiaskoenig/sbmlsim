@@ -227,8 +227,18 @@ def document_problem(
     Raises:
         CoreProblemError: if sbmlsim-core does not fit the problem, naming
             what it refuses.
+        RuntimeError: if the parameters of sbmlsim-core are not `pids`.
     """
     handle = build(problem, problem.document, backend=backend)
+    if list(handle.parameters) != problem.pids:
+        # the vector of a point is the one of `pids`: sbmlsim-core appends the
+        # noise parameters of the error models in the order of the problem, an
+        # other order would read every point wrong
+        raise RuntimeError(
+            f"'{problem.opid}': the parameters of sbmlsim-core "
+            f"{list(handle.parameters)} are not the parameters of the problem "
+            f"{problem.pids}."
+        )
     _check_hooks(problem)
     return handle
 

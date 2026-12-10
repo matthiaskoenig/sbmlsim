@@ -430,9 +430,14 @@ def prior_distributions(
     from sbmlsim.simulation.sampling.fit import _targets
 
     units = problem.parameter_units
-    names = _targets(problem.pids, [p.target_id for p in problem.parameters], targets)
+    # the noise parameters of the error models are no targets of a model, the
+    # priors are independent, so the ones of the model are their marginal
+    parameters = problem.model_parameters
+    names = _targets(
+        [p.pid for p in parameters], [p.target_id for p in parameters], targets
+    )
     distributions: dict[str, Distribution] = {}
-    for name, parameter in zip(names, problem.parameters, strict=True):
+    for name, parameter in zip(names, parameters, strict=True):
         unit = units[parameter.pid]
         lower, upper = parameter.lower_bound, parameter.upper_bound
         if parameter.prior is None:
@@ -478,7 +483,9 @@ def prior_model(
     covariance = list(kwargs.pop("covariance", ()))
     correlation = problem.prior_correlation
     if correlation is not None:
-        names = dict(zip(problem.pids, distributions, strict=True))
+        names = dict(
+            zip((p.pid for p in problem.model_parameters), distributions, strict=True)
+        )
         covariance.insert(
             0,
             Covariance(
