@@ -75,7 +75,7 @@ The [stable API](api-stability.md) is the part of the API which other packages b
 
 If you use `sbmlsim` please cite the archived software on [Zenodo](https://doi.org/10.5281/zenodo.3597770):
 
-> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.71.1) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24904638
+> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.73.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25051562
 
 ## License
 
