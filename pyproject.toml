@@ -34,226 +34,107 @@ keywords = [
 	"computational modeling",
 ]
 dependencies = [
-	# SBML, its formulas and COMBINE archives; sbmlutils 0.20.0 gives no
-	# authoring hints a model cannot act on (the sboTerm of an Uncertainty),
-	# pymetadata 0.9.2 overwrites a COMBINE archive without a warning
-	"sbmlutils>=0.20.0",
+	# SBML: the models, their formulas and the COMBINE archives
+	"sbmlutils>=0.21.0",
 	"pymetadata>=0.9.2",
-	# python-libsbml 5.22.0 writes `fbc:strict` once on a comp:modelDefinition
-	# (sbmlteam/libsbml#495), so a model with fbc is embedded with it into the
-	# comp model of `Interpolation.drive_comp`
 	"python-libsbml>=5.22.0",
+	# the engine of sbmlsim: the compiler of SBML to WebAssembly and its runtime,
+	# the planner of the scans, fits and analyses, the renderer of every figure
+	# and the inline build of the JavaScript host of a web app
+	"sbmlsim-core>=0.77.0",
 	# data structures, units and numerics
-	"numpy>=2.5.3",
-	"pandas>=3.0.6",
-	"xarray>=2026.9.0",
-	# the netCDF files of a ScanResult: h5netcdf and h5py, its backend, which
-	# h5netcdf only installs as its extra `h5py`; `sbmlsim.sciml` reads the
-	# weights of the networks with h5py as well
-	"h5netcdf>=1.6.0",
-	"h5py>=3.16.0",
-	# the zstd filter of HDF5, with which the results are compressed
-	"hdf5plugin>=7.1.0",
+	"numpy>=2.5.5",
+	"pandas>=3.1.2",
+	"xarray>=2026.12.0",
 	"scipy>=1.18.1",
 	"sympy>=1.14.0",
-	# the formulas of a model and of a network as sympy expressions;
-	# `sbmlsim.sciml.formula` overrides `handle_apply` of its parser for `rem` and
-	# `quotient`, the test of both is the tripwire of a new release; 0.6.0, which
-	# AMICI from 1.2.0 on its default branch requires (`sbmlmath>=0.5.0`), so an
-	# AMICI built from it installs next to sbmlsim
+	"pint>=0.26.2",
+	"pydantic>=2.14.4",
+	# the netCDF files of a `ScanResult`: h5netcdf, h5py, which h5netcdf installs
+	# only as its extra `h5py`, and the zstd filter the files are compressed with
+	"h5netcdf>=1.8.3",
+	"h5py>=3.16.0",
+	"hdf5plugin>=7.1.0",
+	# the math of SBML as sympy expressions; `sbmlsim.sciml.formula` overrides
+	# `handle_apply` of its parser for `rem` and `quotient`, the test of both is
+	# the tripwire of a new release
 	"sbmlmath>=0.6.0",
-	"pint>=0.26.1",
-	"pydantic>=2.14.1",
-	# parameter fitting; 0.10.0 converts an observable on the scale `log10` of
-	# PEtab v1 to the log-normal noise of the same density (`petab1to2`), which
-	# the test suite and the benchmark collection compare the log-likelihood of
-	"petab>=0.10.0",
-	# the non-compartmental analysis of the PK observables of a scan, imported
-	# when a PK observable is compiled; 2.0.0 draws its figures with the chart
-	# builder of sbmlsim-core and no longer pulls in matplotlib; 2.0.2 the Rust
-	# kernel pkpdutils-core 0.8.0
+	# the problems of PEtab v2 and the parser of its math, which
+	# `sbmlsim.simulator.formula` drives through the antlr4 runtime petab pins
+	# (`antlr4-python3-runtime==4.13.1`), so that runtime is petab's to choose
+	"petab>=0.11.0",
+	# the non-compartmental analysis of the `PK` observables of a scan, imported
+	# when a PK observable is compiled
 	"pkpdutils>=2.0.2",
-	# the files of the PEtab test suite, the benchmark collection and the networks
-	"pyyaml>=6.0.3",
-	# reports (the figures are drawn by the renderer of sbmlsim-core)
-	# the images `python -m sbmlsim.run verify png` compares (imported by that
-	# command only); 13.0.0 fixes the advisories of 12.3.0, among them the
-	# critical GHSA-5x8w-8jj5-q52h, GHSA-332p-7hrc-92wf, GHSA-8g5g-8vmr-9782,
-	# GHSA-v9pv-5gc8-w2m6 and GHSA-w889-685w-c8fh
-	"pillow>=13.0.0",
+	# the specs of the run layer, the files of the PEtab test suite, of the
+	# benchmark collection and of the networks
+	"pyyaml>=6.0.4",
+	# the reports: their templates, the MathML of the formulas of the HTML report
+	# and the compiler of the Typst report to PDF (the figures are drawn by the
+	# renderer of sbmlsim-core)
 	"jinja2>=3.1.6",
-	# the web app of a model (sbmlsim.webapp): the compiler of SBML to WebAssembly,
-	# the runtime of its engine and the inline build of its JavaScript host;
-	# 0.22.0 fits several models, a condition of a request naming its model, and
-	# 0.24.0 fits every objective: the `likelihood` of a curve, the column of the
-	# scale of a noise the fit moves and the `priors` of a posterior, and 0.24.1
-	# ends a profile which steps onto a bound of its parameter at that bound,
-	# where the way back from the search space gave a value an ulp outside the
-	# bounds and the whole analysis failed; 0.25.0 takes the settings of CVODE
-	# and of IDA which a verification of the numerical error needs, the order of
-	# the method among them; 0.26.0 reads the first step of the walk of every
-	# parameter of a profile likelihood, which the analysis computes from the
-	# Fisher information of the optimum, so python and the engine walk the
-	# same points (#647); 0.28.0 draws the figures; 0.29.0 carries the changes
-	# and the steady state in the forward sensitivities; 0.29.1 no longer reports
-	# a stall at a step which leaves the time unchanged; 0.30.0 draws the axis
-	# lines, caps, aspects, edges, colour maps and legend locations of the chart
-	# builder (sbmlsim-core#113); 0.31.0 the colour bars, ticks, markers, legends
-	# and texts of the scan figures (sbmlsim-core#115), 0.31.1 the legend columns,
-	# monospace text and signs of units; 0.32.0 reads the reductions of a curve
-	# of `fit/1`, a value per simulation and a parameter of the analysis of
-	# pkpdutils (#625); 0.33.0 the error bars of two sides, contours, arrows,
-	# insets, frames, stacks, texts and legends of the chart builder (#120);
-	# 0.34.0 carries the chart builder itself, `sbmlsim_core.chart`, which
-	# `sbmlsim.plot.chart` re-exports; 0.35.0 the curves over the points of a
-	# dimension of a scan and the pinned values of a condition of a fit (#624)
-	# and the thinning of the chart builder in the extension; 0.36.0 adds the
-	# shared Rust ODE generator used by model release archives; 0.37.0 the
-	# designs and the estimators of the global sensitivity analysis
-	# (`sbmlsim_core.sensitivity`); 0.38.0 reads, simulates and evaluates a
-	# problem of PEtab v2 (`sbmlsim_core.petab`, #711), the validation data of a
-	# validation problem included; 0.39.0 evaluates a problem of PEtab v2 in
-	# JavaScript too (`js/petab.mjs`)
-	# 0.40.0 reads the comp models, the operator-less applies and the single-time
-	# steady states of the PEtab benchmark collection (#717)
-	# 0.42.0 the statistics of the analyses (`sbmlsim_core.stats`): the kernels
-	# of the fit, the Fisher information, the posterior, the uncertainty and
-	# the variability, and the draws on the streams of sbmlsim-core
-	# 0.44.0 the distributions and special functions of scipy (`norm_ppf`,
-	# `chi2_ppf`, `erf`, `gamma`, ...) and the statistics of a Fisher
-	# information from its decomposition (`fisher_statistics_of_decomposition`)
-	# 0.45.0 plans the simulations of a scan and of every engine in Rust
-	# (`sbmlsim_core.scan`, the requests of the engine core and the plans of
-	# the other engines); 0.45.1 reads the units of `define_unit` from a request
-	# (`units` of `scan/1`), a molar concentration in the PK of a `Custom`
-	# observable (pkpdutils-core 0.7.1) and the pound and the inch
-	# 0.46.0 the sampling (`sbmlsim_core.sampling`: the distributions, distrib,
-	# the domains, the designs and the references of their targets), the chaos
-	# fit, the classes of the IPCS and the propagation of uncertainty
-	# (`sbmlsim_core.uncertainty`)
-	# 0.50.0 the labels of a log axis at round values, the legends inside a
-	# plot only over no data and the PNG on threads (`threads=`,
-	# `SBMLSIM_CORE_PNG_THREADS`)
-	# 0.51.0 the median of a band above its area (`median_z`), 0.51.1 an event
-	# at the time of a change fires after it, short segments and the chain of
-	# events before the end of a segment (sbmlsim-core#216, #217, #218)
-	# 0.52.0 the polygons coloured by value of the maps of a panel
-	# (`ChartPlot.polygons`, recoloured in place and picked in a page)
-	# 0.53.0 the fold of a scan is a chain of segments, the guard of the roots
-	# across requests (`root_guard` of `simulation/1`) and a resume which sets
-	# what the engine stores (sbmlsim-core#231)
-	# 0.54.0 the panel endpoint of the app of a model answers its map panels and
-	# live figures and the recipes of timed changes and an exact output
-	# (sbmlsim-core#236), 0.54.1 a PEtab problem on the runtime of the process
-	# (sbmlsim-core#229), curves of tiny values with an axis (sbmlsim-core#233)
-	# and the offset of a knob in the panel endpoint (sbmlsim-core#242)
-	# 0.55.0 the drawings of the renderer: `currentColor`, a figure without
-	# paper cropped to its panels and the groups of elements
-	# 0.59.0 the panel endpoint of `panelbundle/3` and `livefigure/2` (a
-	# steady state, a time shift and the curves of the points of a scan) and
-	# `fitproblem/1` without `variable_step_size` (sbmlsim-core#264), 0.60.0
-	# the error bars of a curve below its markers (sbmlsim-core#268), 0.61.0
-	# titles and legends wrapped into their width (sbmlsim-core#272), 0.62.0
-	# the secant of the root finding kept in its bracket at subnormal root
-	# functions, which stalled a grid with a change (sbmlsim-core#277), 0.64.0
-	# the panel endpoint of `panelbundle/4` and `panel/2` (the forms of a
-	# condition of the knobs and the reference bands, sbmlsim-core#285), 0.65.0
-	# the panel endpoint of `panelbundle/5` with the population panels
-	# (`populationpanel/1`, `populationresult/1`) and the summaries of a sample
-	# (`boxStats`, `histogram`, sbmlsim-core#290), which the inline host of a
-	# web app reads (`tests/webapp/test_contracts.py`), 0.66.0 the room of the tick
-	# labels of an axis (`tick_label_room`, sbmlsim-core#293), which 0.66.1
-	# reserves as a label of its width takes (sbmlsim-core#296), 0.67.0 the
-	# information of a model its reader reads (`model_info`, `flatten_comp`,
-	# `with_parameters`, sbmlsim-core#303), so a load reads no document of libsbml,
-	# 0.67.1 a linear value axis of a quantity which is not negative from 0 with
-	# its error bars cut there and the markers at an edge drawn whole
-	# (sbmlsim-core#306), which replaces the floor of `plot/resolve.py`
-	# 0.69.1 reuses native PEtab instances and exposes immutable measurement
-	# metadata, so evaluations construct their tables without a TSV round trip.
-	# 0.69.2 records exact autonomous equilibria without integration and
-	# specializes serial vector operations for small systems
-	# 0.69.4 batches eligible native time-course readouts
-	# 0.70.0 routes Python through native model libraries without Wasmtime
-	# and preserves automatic integration-noise-aware fitting steps
-	# 0.70.1 coordinates concurrent native cache builds on Windows
-	# 0.75.0 exports `createPool` from the inline build of its JavaScript host,
-	# with which the PEtab app of the documentation (`docs/fit_in_the_browser.md`)
-	# fits a problem across web workers, and lets the tasks of its host through
-	# while a fit runs, so the message which stops a fit in a worker is not
-	# starved by the fit's own yields
-	# 0.76.0 remembers the number of steps it told CVODE, so the root guard of a
-	# model with events sets the budget once instead of before every output time
-	# (sbmlsim-core#361), and `scaling` measures what a value of the output and a
-	# selection cost
-	# 0.77.0 carries the forward sensitivities across events, discontinuities and
-	# a steady state, which waits for them as it waits for the states, integrates
-	# only the sensitivities which can move and answers the log-likelihood of
-	# every measurement
-	"sbmlsim-core>=0.77.0",
+	# the escaping of the HTML of the credibility report (`Markup`), which jinja2
+	# requires but does not re-export
+	"markupsafe>=3.0.4",
+	"latex2mathml>=3.81.1",
+	"typst>=0.15.2",
 	"rich>=15.0.0",
-	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
-	"latex2mathml>=3.77",
-	"typst>=0.13",
-	# the CA bundle of requests, with which sbmlutils and pymetadata reach the
-	# network; 2026.10.19 removes the emSign root of the compromised
-	# intermediate keys (GHSA-6q48-6c7w-9gw2)
-	"certifi>=2026.10.19",
+	# the images `python -m sbmlsim.run verify png` compares, imported by that
+	# command only; 13.0.0 fixes the advisories of 12.3.0
+	"pillow>=13.0.0",
 ]
 
 [project.optional-dependencies]
-# neural networks of hybrid problems (PEtab SciML), see sbmlsim.sciml: the
-# packages sbmlsim.sciml imports which are not dependencies of sbmlsim
+# the networks of a hybrid problem (PEtab SciML), see sbmlsim.sciml: the one
+# package it imports which is no dependency of sbmlsim
 sciml = [
 	"petab-sciml>=0.0.3",
 ]
-# the task types of simrun, which runs the analyses of `python -m sbmlsim.run` on
-# a cluster, on this machine or in the browser, see sbmlsim.simrun; simrun is the
-# wheel of its binaries with the python package of its plugins since 0.6.0, built
-# for linux and macOS and not for Windows; simrun needs python 3.14
+# the task types of simrun, which runs the analyses of `python -m sbmlsim.run`
+# on a cluster, on this machine or in the browser, see sbmlsim.simrun; simrun
+# is built for linux and macOS and not for Windows
 simrun = [
-	"simrun>=0.6.2; sys_platform != 'win32'",
+	"simrun>=0.7.0; sys_platform != 'win32'",
 ]
-# the HTTP service which serves the interactive panels of a model and their
-# simulations, see sbmlsim.serve: the ASGI application, the server which runs
-# it, the threads of anyio the application waits for the jobs in and the
-# client its tests and `fastapi.testclient` talk through, httpx2, which
-# starlette takes from 1.10 on (httpx is deprecated there, a warning which fails
-# the tests; an older starlette takes httpx only, so its floor is 1.10)
+# the HTTP service of the interactive panels of a model, see sbmlsim.serve: the
+# ASGI application, its server, the threads of anyio it waits for its jobs in
+# and the client of its tests. starlette is no import of sbmlsim, its floor is
+# the release which takes httpx2 (httpx is deprecated there, a warning which
+# fails the tests)
 web = [
-	"fastapi>=0.121.0",
+	"fastapi>=0.166.0",
 	"starlette>=1.10.0",
-	"uvicorn>=0.41.0",
-	"anyio>=4.6.0",
-	"httpx2>=2.16.0",
+	"uvicorn>=0.56.0",
+	"anyio>=4.16.0",
+	"httpx2>=2.18.1",
 ]
 dev = [
 	"sbmlsim[sciml,simrun,web]",
 	# the reference of the forward pass in the tests, never imported by the package
-	"torch>=2.14.1",
-	"bump-my-version>=1.5.1",
-	"ruff>=0.16.10",
-	"pre-commit>=4.6.2",
-	"ty>=0.0.85",
-	# 4.67.5 rejects its own `.tox/.tmp/package` under umask 002 (tox-dev/tox#4357)
-	"tox>=4.64.9,!=4.67.5",
+	"torch>=2.15.0",
+	"bump-my-version>=1.8.7",
+	"ruff>=0.17.6",
+	"pre-commit>=4.7.0",
+	"ty>=1.3.0",
+	"tox>=4.68.3",
 	# tox creates its environments with uv, as the continuous integration does;
 	# without the plugin it installs with pip, whose resolver fails on python 3.14
-	"tox-uv>=1.36.1",
-	"pytest>=9.1.1",
+	"tox-uv>=1.38.0",
+	"pytest>=9.2.0",
 	# the reference of the designs and the estimators of the global sensitivity
 	# analysis in the tests, never imported by the package
 	"SALib>=1.6.0",
 	# the probe models of the tests of the simulator are written in antimony
-	"antimony>=3.1.3",
-	"zensical>=0.0.68",
-	"mkdocstrings-python>=2.0.9",
+	"antimony>=3.3.0",
+	# the documentation and its API reference
+	"zensical>=0.1.6",
+	"mkdocstrings-python>=2.0.11",
 	"pytest-xdist>=3.8.0",
 	# the shares of the test suite in continuous integration, balanced by the
 	# durations of `.test_durations` (`--splits`, `--group`)
 	"pytest-split>=0.11.0",
 	# the text of the PDF reports in the tests
-	"pypdf>=6.21.0",
+	"pypdf>=7.3.1",
 ]
 
 # the kinds of `python -m sbmlsim.run` as task types of simrun

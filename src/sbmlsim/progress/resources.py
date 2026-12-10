@@ -226,7 +226,7 @@ class Sampler:
             The sample, the one of the interval which runs if it is young
             enough.
         """
-        now = float(self._now())  # ty: ignore[call-non-callable]
+        now = float(self._now())  # ty: ignore[not-callable]
         current = self.sample_
         if (
             current is not None

@@ -219,11 +219,33 @@ def test_formula_negation_of_a_comparison_with_nan() -> None:
     assert compiled.evaluate([2.0]) == 0.0
 
 
-@pytest.mark.parametrize("formula", ["1/0", "sqrt(-1)", "(x > 1) + 1", "nan + x"])
+@pytest.mark.parametrize("formula", ["1/0", "sqrt(-1)", "nan + x"])
 def test_formula_which_petab_refuses(formula: str) -> None:
     """A formula the parser of PEtab refuses is refused as before."""
     with pytest.raises(ValueError, match="is not valid math"):
         compile_formula(formula)
+
+
+def test_a_comparison_in_a_numeric_place_is_one_or_zero() -> None:
+    """petab 0.11.0 reads a comparison in a numeric place as `1.0` or `0.0`.
+
+    It raised a `TypeError` for `1 + (x > 0)` before, which `compile_formula`
+    reported as math which is not valid.
+    """
+    compiled = compile_formula("(x > 1) + 1")
+    assert compiled.evaluate([2.0]) == 2.0
+    assert compiled.evaluate([0.0]) == 1.0
+
+
+def test_a_number_in_a_boolean_place_is_true_where_it_is_not_zero() -> None:
+    """petab 0.11.0 reads a number in a boolean place as `x != 0`.
+
+    A number in a boolean place was always true before, so `!(x + 1)` was
+    always false.
+    """
+    compiled = compile_formula("!(x + 1)")
+    assert compiled.evaluate([-1.0]) == 1.0
+    assert compiled.evaluate([0.0]) == 0.0
 
 
 def test_observable_divides_as_written() -> None:
