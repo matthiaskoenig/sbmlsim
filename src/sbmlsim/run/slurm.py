@@ -34,6 +34,7 @@ analyses the command runs go to Slurm from there.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shlex
 import subprocess
@@ -66,6 +67,8 @@ from sbmlsim.run.executors import (
 )
 from sbmlsim.run.kinds import ConfigurationError, Kind, Spec, get_kind
 
+logger = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
     from sbmlsim.run.executors import SpecLike
     from sbmlsim.run.slurm_settings import SlurmSettings
@@ -76,9 +79,14 @@ JOBS_FILE = "jobs.json"
 WHOLE_SPEC_FILE = "spec.json"
 #: the most CPUs of the merge of a fit which profiles its parameters
 MAX_MERGE_CPUS = 64
+#: the seconds `sinfo` has to say how many CPUs a node of a partition has
+SINFO_SECONDS = 30
 #: the state of a job which succeeded
 COMPLETED = "COMPLETED"
-#: the states of a job which ended without success
+#: the states of a job which ended without success; every job is submitted with
+#: `--no-requeue` (`_resources`), so `NODE_FAIL` and `PREEMPTED` end it as well
+#: instead of putting it back into the queue, and `SPECIAL_EXIT` and `REVOKED`
+#: end it without having run (#901)
 FAILED_STATES = frozenset(
     {
         "BOOT_FAIL",
@@ -88,9 +96,14 @@ FAILED_STATES = frozenset(
         "NODE_FAIL",
         "OUT_OF_MEMORY",
         "PREEMPTED",
+        "REVOKED",
+        "SPECIAL_EXIT",
         "TIMEOUT",
     }
 )
+#: the states of a job which waits for a hand: it neither ran nor ended, and
+#: `wait` says so once per job and state and goes on polling (#901)
+HELD_STATES = frozenset({"REQUEUE_HOLD", "RESV_DEL_HOLD"})
 #: the variables of the threads of the numerical libraries, one per process
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
 #: the placeholder of the index of an array task in a command
@@ -206,8 +219,13 @@ def _script(
 
 
 def _resources(settings: SlurmSettings, role: str, cpus: int) -> list[str]:
+    # `--no-requeue`: a job which a node failure or a preemption ends stays
+    # ended, so its state is final and `wait` does not cancel a run Slurm
+    # would have run again; a resume is `slurm resume` and never Slurm's
+    # (#901). `sbatch_args` of the settings comes last and overrides it.
     args = [
         f"--cpus-per-task={cpus}",
+        "--no-requeue",
         f"--time={settings.time_of(role)}",
     ]
     if role == "driver":
@@ -301,6 +319,33 @@ def cpu_seconds(job_ids: Sequence[str]) -> float:
     )
 
 
+def partition_cpus(partition: str | None) -> int | None:
+    """Get the most CPUs a node of a partition has, which `sinfo` says.
+
+    Args:
+        partition: the partition of the jobs, `None` for the default one.
+
+    Returns:
+        The CPUs of its largest node, `None` where `sinfo` says nothing, is
+        not installed or fails, e.g. where the jobs are submitted from a
+        machine without the tools of Slurm.
+    """
+    if not partition:
+        return None
+    try:
+        answer = subprocess.run(
+            ["sinfo", "--noheader", "--partition", partition, "--format", "%c"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=SINFO_SECONDS,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    cpus = [int(line) for line in answer.stdout.split() if line.isdigit()]
+    return max(cpus) if cpus else None
+
+
 def _merge_cpus(kind: Kind[Any], spec: Spec, settings: SlurmSettings) -> int:
     """Get the CPUs of the merge of a kind, see the module."""
     if kind.name in settings.merge_cpus:
@@ -309,8 +354,44 @@ def _merge_cpus(kind: Kind[Any], spec: Spec, settings: SlurmSettings) -> int:
 
     if isinstance(spec, FitSpec) and spec.identifiability:
         pids = spec.profile.pids or [p.pid for p in _definition(spec).parameters]
-        return max(1, min(len(pids), MAX_MERGE_CPUS))
+        # a job of more CPUs than a node of the partition has is refused by
+        # `sbatch`, which would leave the units of the run without a merge
+        # (#901); `merge_cpus` of the settings overrides both bounds
+        node = partition_cpus(settings.partition)
+        cap = min(MAX_MERGE_CPUS, node) if node else MAX_MERGE_CPUS
+        if len(pids) > cap:
+            logger.info(
+                "The merge of '%s' profiles %d parameters and asks for %d CPUs, "
+                "the most a node of the partition '%s' has.",
+                kind.name,
+                len(pids),
+                cap,
+                settings.partition,
+            )
+        return max(1, min(len(pids), cap))
     return 1
+
+
+def _check_log_directory(path: Path, what: str) -> None:
+    """Refuse a directory of the logs of a run which Slurm does not write into.
+
+    Slurm reads the pattern of `--output` and replaces every `%x` of it, the
+    job id, the task and the name among them, so a `%` of the path is a
+    pattern and the logs of the run are written elsewhere (#901).
+
+    Args:
+        path: the directory.
+        what: what it is, for the message.
+
+    Raises:
+        ConfigurationError: if the path has a `%`.
+    """
+    if "%" in str(path):
+        raise ConfigurationError(
+            f"The {what} '{path}' of a run on Slurm has a '%', which Slurm reads "
+            "as the pattern of a log file (`--output`) and replaces: give a "
+            "directory without one."
+        )
 
 
 def _input_args(inputs: Mapping[str, Path]) -> list[str]:
@@ -359,6 +440,7 @@ def submit(
     check_workers(workers)
     the_kind = get_kind(kind)
     out = Path(out).resolve()
+    _check_log_directory(out, "output directory")
     resolved = {name: Path(path).resolve() for name, path in (inputs or {}).items()}
     given = load_spec(the_kind, spec, resolved)
     if not the_kind.splittable:
@@ -380,6 +462,7 @@ def submit(
         "kind": kind,
         "inputs": {key: str(path) for key, path in resolved.items()},
         "workers": workers,
+        "provenance": str(Path(provenance).resolve()) if provenance else None,
         "versions": versions(),
         "python": python,
         "submitted": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -517,6 +600,37 @@ def _log(logs: Mapping[str, str], jobs: Mapping[str, str], key: str) -> Path:
     return Path(pattern.replace("%A", job).replace("%a", task).replace("%j", job))
 
 
+#: what the message of a failed run says instead of a log a job never wrote,
+#: e.g. of a merge which its dependency cancelled before it started (#901)
+NEVER_STARTED = "never started, no log"
+
+
+def _warn_held(
+    states: Mapping[str, tuple[str, str]], out: Path, warned: set[tuple[str, str]]
+) -> None:
+    """Say that a job waits for a hand, once per job and state.
+
+    A held job (`HELD_STATES`) neither runs nor ends, so a run waits for it
+    without a word otherwise (#901).
+
+    Args:
+        states: the states of the jobs, by job or array task.
+        out: the output directory of the run, for the message.
+        warned: the jobs and states already said, which this call adds to.
+    """
+    for key, (state, _) in sorted(states.items()):
+        if state in HELD_STATES and (key, state) not in warned:
+            warned.add((key, state))
+            logger.warning(
+                "The job %s of the run in '%s' is %s: it waits until it is "
+                "released (`scontrol release %s`), and the run waits for it.",
+                key,
+                out,
+                state,
+                key,
+            )
+
+
 def _states_of(states: Mapping[str, tuple[str, str]], job: str) -> list[str]:
     return [
         state
@@ -538,6 +652,7 @@ def wait(submission: Submission, settings: SlurmSettings) -> dict[str, Any]:
     ids = list(submission.jobs.values())
     failures = 0
     listed = False
+    warned: set[tuple[str, str]] = set()
     begin = time.monotonic()
     while True:
         try:
@@ -558,6 +673,7 @@ def wait(submission: Submission, settings: SlurmSettings) -> dict[str, Any]:
                 "run on another cluster. See `python -m sbmlsim.run slurm status "
                 f"{submission.out}`."
             )
+        _warn_held(states, submission.out, warned)
         failed = [
             (key, state, _log(submission.logs, submission.jobs, key))
             for key, (state, _) in sorted(states.items())
@@ -567,7 +683,10 @@ def wait(submission: Submission, settings: SlurmSettings) -> dict[str, Any]:
         if failed:
             if not final or any(s not in FAILED_STATES | {COMPLETED} for s in final):
                 subprocess.run(["scancel", *ids], capture_output=True, check=False)
-            lines = "\n".join(f"  {key} {state}: {log}" for key, state, log in failed)
+            lines = "\n".join(
+                f"  {key} {state}: {log if log.exists() else NEVER_STARTED}"
+                for key, state, log in failed
+            )
             raise SlurmRunFailed(
                 f"The run of '{submission.kind}' in '{submission.out}' failed on "
                 f"Slurm:\n{lines}\nResubmit it with `python -m sbmlsim.run slurm "
@@ -608,6 +727,7 @@ def resume(out: Path, settings: SlurmSettings) -> Submission:
     """Submit the run in `out` again: its units with files skip themselves."""
     out = Path(out).resolve()
     record = _read_jobs(out)
+    provenance = record.get("provenance")
     return submit(
         record["kind"],
         Path(record["spec"]),
@@ -616,6 +736,7 @@ def resume(out: Path, settings: SlurmSettings) -> Submission:
         workers=record.get("workers"),
         inputs={name: Path(path) for name, path in record["inputs"].items()},
         resume=True,
+        provenance=Path(provenance) if provenance else None,
     )
 
 
@@ -634,6 +755,7 @@ def submit_command(
         The id of the job.
     """
     log_dir = Path(log_dir).resolve()
+    _check_log_directory(log_dir, "log directory")
     log_dir.mkdir(parents=True, exist_ok=True)
     script = _script(settings, None, argv, executor="slurm").replace(
         "set -euo pipefail\n",

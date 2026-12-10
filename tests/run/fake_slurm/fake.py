@@ -8,7 +8,8 @@ states of the jobs; with `FAKE_SLURM_LAG` it lists no job in its first that
 many calls, as a real `sacct` lags behind `sbatch`, and with
 `FAKE_SLURM_SACCT_FAIL` it fails, as without accounting. `sbatch` refuses a job
 whose name contains `FAKE_SLURM_FAIL_SBATCH`, and more than 20 jobs (a run
-which submits itself). `scancel` cancels the jobs which did not end. The state
+which submits itself). `scancel` cancels the jobs which did not end. `sinfo` prints the CPUs of a node
+of a partition, `FAKE_SLURM_PARTITION_CPUS`, and nothing without it. The state
 of the fake is the JSON file `$FAKE_SLURM_DB`, with every call of `sbatch` (its
 arguments and its script) in `calls` and the jobs `scancel` was given in
 `scancelled`.
@@ -149,6 +150,20 @@ def scancel(args: list[str]) -> int:
     return 0
 
 
+def sinfo(args: list[str]) -> int:
+    """Print the CPUs of a node of the partition, `FAKE_SLURM_PARTITION_CPUS`.
+
+    Without the variable it prints nothing, as `sinfo` does for a partition
+    the cluster does not have.
+    """
+    cpus = os.environ.get("FAKE_SLURM_PARTITION_CPUS")
+    if cpus:
+        for value in cpus.split(","):
+            print(value)
+    return 0
+
+
 def main(command: str) -> int:
     """Run the fake of a command of Slurm with the arguments of the process."""
-    return {"sbatch": sbatch, "sacct": sacct, "scancel": scancel}[command](sys.argv[1:])
+    commands = {"sbatch": sbatch, "sacct": sacct, "scancel": scancel, "sinfo": sinfo}
+    return commands[command](sys.argv[1:])
