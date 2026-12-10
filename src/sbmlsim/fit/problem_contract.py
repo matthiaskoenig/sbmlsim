@@ -473,6 +473,7 @@ def _noise(problem: OptimizationProblem, k: int) -> dict[str, Any]:
     from sbmlsim.fit.petab_v2.likelihood import noise_model_of
 
     noise: NoiseModel = noise_model_of(problem, k)
+    estimated = {parameter.pid for parameter in problem.noise_parameters}
     return {
         "declared": problem.noise_models[k] is not None,
         "formula": noise.formula,
@@ -484,7 +485,10 @@ def _noise(problem: OptimizationProblem, k: int) -> dict[str, Any]:
             {
                 "id": parameter.pid,
                 "value": jsonable(float(parameter.value)),
-                "estimate": parameter.estimate,
+                # the noise parameters of the error models are estimated,
+                # sbmlsim-core joins them to the parameters of the fit; the
+                # one of a noise model of a mapping is fixed at its value
+                "estimate": parameter.estimate and parameter.pid in estimated,
                 "lower": None
                 if parameter.lower_bound is None
                 else jsonable(float(parameter.lower_bound)),

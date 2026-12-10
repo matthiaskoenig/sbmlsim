@@ -382,6 +382,40 @@ def test_a_mapping_with_its_own_noise_keeps_it(tmp_path: Path) -> None:
     assert problem.pids == ["k", "sigma_s__A"]
 
 
+def test_an_estimated_parameter_of_a_noise_of_its_own_is_kept_at_its_value(
+    tmp_path: Path,
+) -> None:
+    """The document estimates the noise parameters of the error models only.
+
+    A noise model of a mapping keeps the flag `estimate` it was read with, so
+    that the problem is written as it was read; sbmlsim-core, which estimates
+    a noise parameter of `estimate: true`, is given it as fixed.
+    """
+    from sbmlsim.fit.objects import NoiseParameter
+    from sbmlsim.fit.problem_contract import fit_problem
+
+    own = NoiseModel(
+        "sigma_own",
+        parameters=(NoiseParameter("sigma_own", 0.5, True, 0.1, 2.0),),
+    )
+
+    class OwnNoise(ErrorExperiment):
+        ERRORS = ("sd", "none")
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {"none": {"noise": own}}
+
+    problem = _problem(
+        OwnNoise, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    document = fit_problem(problem)
+    flags = {
+        parameter["id"]: parameter["estimate"]
+        for mapping in document["mappings"]
+        for parameter in mapping["noise"]["parameters"]
+    }
+    assert flags == {"sigma_own": False, "sigma_s__A": True}
+    assert problem.core.parameters == ["k", "sigma_s__A"]
+
+
 def test_a_mapping_chooses_its_own_kind(tmp_path: Path) -> None:
     class OwnKind(ErrorExperiment):
         ERRORS = ("sd", "none")

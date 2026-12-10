@@ -250,12 +250,17 @@ def test_the_settings_of_the_document_have_no_variable_step_size() -> None:
     """sbmlsim-core 0.59.0 refuses `variable_step_size` as an unknown field.
 
     The settings of the document are the ones of `FitSettings.to_dict` in
-    their order, without `count_weighting`, which the weights carry.
+    their order, without `count_weighting`, which the weights carry, and
+    without `error_model`, which the noise of the mappings carries.
     """
     from sbmlsim.fit.problem_contract import document_settings
 
     settings = FitSettings()
-    expected = {k: v for k, v in settings.to_dict().items() if k != "count_weighting"}
+    expected = {
+        k: v
+        for k, v in settings.to_dict().items()
+        if k not in {"count_weighting", "error_model"}
+    }
     document = document_settings(settings)
     assert "variable_step_size" not in document
     assert list(document) == list(expected)

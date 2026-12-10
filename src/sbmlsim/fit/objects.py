@@ -362,13 +362,12 @@ class NoiseParameter:
         pid: id of the parameter.
         value: nominal value, which the log-likelihood uses unless the
             parameter set it is evaluated at has a value for `pid`.
-        estimate: whether the fit estimates the parameter. The noise
-            parameters of an error model are estimated, they are parameters of
-            the fit (`NoiseFitParameter`) which sbmlsim-core estimates from
-            the document of the problem; a noise model of a mapping which
-            estimates one is a gap of the PEtab export of least squares. The
-            flag and the bounds of a noise model which was read are kept so
-            that the problem is written as it was read.
+        estimate: whether the parameter is estimated. The noise parameters
+            of an error model are, they are parameters of the fit
+            (`NoiseFitParameter`) which sbmlsim-core estimates from the
+            document of the problem, the only ones the document marks as
+            estimated. The flag and the bounds of a noise model which was read
+            are kept so that the problem is written as it was read.
         lower_bound: lower bound of the estimation, `None` if there is none.
         upper_bound: upper bound of the estimation, `None` if there is none.
         scale: the scale the estimation searches the parameter on, `None` for

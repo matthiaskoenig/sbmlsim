@@ -95,7 +95,8 @@
     "initial_time_step": 0.0,
     "data_at_change": "before",
     "objective": "least_squares",
-    "count_weighting": "smallest"
+    "count_weighting": "smallest",
+    "error_model": null
   },
   "provenance": {
     "created": "2026-11-30T13:38:19+00:00",

@@ -390,7 +390,7 @@ from sbmlsim.fit import ErrorModel, FitSettings
 from sbmlsim.fit.options import ObjectiveType
 
 # one error model for every mapping without a noise model of its own
-settings = FitSettings(
+likelihood_settings = FitSettings(
     objective=ObjectiveType.LIKELIHOOD, error_model=ErrorModel(kind="log")
 )
 ```
