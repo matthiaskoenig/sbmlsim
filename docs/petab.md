@@ -199,6 +199,16 @@ The reader keeps the noise formula and distribution of every observable as the `
 
 A fit mapping without a noise model, which is every mapping of a problem defined in python, has normal noise whose standard deviation is the error of its data: the standard deviation of a point, or its standard error converted with the count of its row, `SE * sqrt(count)`. A point whose error is zero or missing gets the largest error of its curve. Data without any errors has the scale of its values as the standard deviation of every point, the mean of their absolute values (the largest absolute value where the mean overflows, `1.0` for data of zeros), so its weight does not depend on its unit and it counts as much as data with standard deviations of its size. The export writes these errors, so a problem and its PEtab version have the same log-likelihood. To give a mapping another noise model, pass a `NoiseModel` as the `noise` argument of `FitMapping`.
 
+### Estimated error models
+
+The noise of an [error model](fitting.md#estimated-error-models) is a noise model of every mapping it applies to, which the export writes like any other:
+
+- the observable has the `noiseFormula` of its kind with the placeholder `sd_<observable>` of the known standard deviation (`noisePlaceholders`), e.g. `(sd_cod ^ 2 + sigma_s__Cve_cod ^ 2) ^ 0.5` with the `noiseDistribution` `log-normal`, or `(sd_cod ^ 2 + sigma_a__Cve_cod ^ 2 + (cod*sigma_b__Cve_cod) ^ 2) ^ 0.5`, `normal`, where the id of the observable, `cod`, stands for the simulation;
+- a measurement has the known standard deviation of its row as its `noiseParameters`: the standard deviation of its logarithm for `log`, 0 for a row without an error;
+- the parameter table has one row per parameter of a group, `estimate=true`, with its bounds and its start as the nominal value; their scale, log10, and the error model of the settings go to the extension.
+
+The exported problem has the log-likelihood of the problem, in sbmlsim-core and read back with `from_petab`, to `1e-9` at every parameter set (`tests/fit/test_error_model.py`). The problem read back has the noise models of the export as noise models of its mappings and their parameters as parameters of the fit, so the error model of its settings does not apply again.
+
 The other functions:
 
 - `chi2` is the sum of the squared residuals in units of the noise scale, `(m - y) / σ`, or `(log m - log y) / σ` for the logarithmic distributions.

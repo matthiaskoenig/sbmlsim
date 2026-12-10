@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from sbmlsim.fit.error_model import ErrorModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 #: where the optimizer of a fit or the walk of its profiles ran: in the engine
@@ -419,6 +420,7 @@ SETTING_NAMES: tuple[str, ...] = (
     "data_at_change",
     "objective",
     "count_weighting",
+    "error_model",
 )
 
 
@@ -459,6 +461,11 @@ class FitSettings:
             the count of every row (the default) or the smallest count as the
             weight of the curve, see `CountWeightingType`; a string is
             converted.
+        error_model: the estimated noise of every mapping without a noise
+            model of its own in a fit of the likelihood or the posterior,
+            `None` for the noise of the errors of the data, see
+            `sbmlsim.fit.error_model`. Least squares reads no noise and
+            refuses one.
     """
 
     residual: ResidualType = ResidualType.ABSOLUTE
@@ -474,14 +481,16 @@ class FitSettings:
     data_at_change: DataAtChangeType = DataAtChangeType.BEFORE
     objective: ObjectiveType = ObjectiveType.LEAST_SQUARES
     count_weighting: CountWeightingType = CountWeightingType.ROW
+    error_model: ErrorModel | None = None
 
     def __post_init__(self) -> None:
         """Normalize the weighting, the absolute tolerance, the data at a change and the objective.
 
         Raises:
             ValueError: if `data_at_change` is neither `before` nor `after`,
-                the objective is no `ObjectiveType` or the count weighting no
-                `CountWeightingType`.
+                the objective is no `ObjectiveType`, the count weighting no
+                `CountWeightingType`, or an error model is given with least
+                squares.
         """
         try:
             objective = ObjectiveType(self.objective)
@@ -515,6 +524,12 @@ class FitSettings:
                 f"'{self.count_weighting}' is given."
             ) from None
         object.__setattr__(self, "count_weighting", count_weighting)
+        if self.error_model is not None and objective is ObjectiveType.LEAST_SQUARES:
+            raise ValueError(
+                f"The error model '{self.error_model.kind}' estimates the noise of "
+                f"a likelihood, and the objective '{objective.value}' reads no "
+                f"noise: choose the objective 'likelihood' or 'posterior'."
+            )
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to a dictionary of JSON serializable values."""
@@ -532,6 +547,9 @@ class FitSettings:
             "data_at_change": self.data_at_change.value,
             "objective": self.objective.value,
             "count_weighting": self.count_weighting.value,
+            "error_model": None
+            if self.error_model is None
+            else self.error_model.to_dict(),
         }
 
     @staticmethod
@@ -576,6 +594,9 @@ class FitSettings:
             data_at_change=d["data_at_change"],
             objective=d["objective"],
             count_weighting=d["count_weighting"],
+            error_model=None
+            if d["error_model"] is None
+            else ErrorModel.from_dict(d["error_model"]),
         )
 
     def __str__(self) -> str:

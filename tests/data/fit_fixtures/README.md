@@ -16,11 +16,11 @@ A document is one JSON object. A number is a double written as the shortest text
 
 | field | JSON type | meaning |
 |---|---|---|
-| `contract` | string | `"fitproblem/1"` |
+| `contract` | string | `"fitproblem/1.1"`; a reader reads every minor version up to its own, `"fitproblem/1"` the minor version 0 (see [Versions](#versions)) |
 | `id` | string | the id of the problem, `OptimizationProblem.opid` |
 | `settings` | object | the `FitSettings` the problem was initialized with, `FitSettings.to_dict()`, see below |
 | `models` | array of strings | the id of every model of the problem, in the order of their first mapping; the models themselves are no part of the document, the host gives them by these ids as it gives the models of a request `scan/1` |
-| `parameters` | array of objects | the parameters of the fit, in the order of the parameter vector |
+| `parameters` | array of objects | the parameters of the fit, in the order of the parameter vector; the reader appends the estimated noise parameters of the mappings (see `noise`) |
 | `fixed_values` | object | the values the problem keeps fixed, entity id to a number in the unit of the model; they are folded into the pre-initialization of every group already (see `groups`) and are given for the record |
 | `prior_correlation` | object or `null` | the correlation of the normal scores of the priors, `Covariance.to_dict()`: `targets` (the ids of the parameters), `matrix` (rows of numbers), `kind` (`"correlation"` or `"covariance"`), `scale` (`"linear"` or `"log"`), `units` (`null` or one unit per target) |
 | `groups` | array of objects | the simulation groups, the mappings which share one simulation, in the order of `OptimizationProblem.mapping_groups` |
@@ -48,6 +48,7 @@ The fields of `FitSettings.to_dict()`: `residual` (`"ABSOLUTE"`, `"NORMALIZED"`,
 | `prior` | object or `null` | the prior of PEtab v2, `{"distribution": <name>, "parameters": [numbers]}` (`Prior.to_dict()`), in the unit of the parameter and truncated at the bounds; `null` is uniform over the bounds |
 | `groups` | array of integers | the groups whose simulation the parameter writes, see `groups[].targets` |
 | `own_scale` | boolean, optional | whether `scale` is the scale of the parameter's own and not the default `parameter_scale` of the settings, which a logarithmic sampling of the starts reads (`create_samples` draws a parameter on the linear scale of its own uniformly, one which follows the default log-uniformly); written only as `true` of a parameter on the linear scale of its own under a linear default, the one case `scale` does not tell (`problem_contract._own_scale`). Absent, a parameter on the linear scale is one of its own under a logarithmic default and one which follows the default under the linear one. The records `gap_objective_placeholder` and `likelihood_formula` were written before the field: their parameters are on the linear scale of their own under a linear default, and they have no fits and no starts, so `scripts/fit_fixtures.py` compares their documents without the `own_scale: true` the writer adds now (`OWN_SCALE_EXEMPT`) |
+| `noise` | boolean, optional | whether the parameter is an estimated noise parameter (since `fitproblem/1.1`), written only as `true`; a reader appends one per estimated noise parameter of the mappings (see `noise`), and a document read back keeps it |
 
 The parameter vector of a residual call is in the space of `scale`, every value of it `scale.to_scale(value)` of the value in the unit of the parameter (`log10`, natural `log` of numpy).
 
@@ -117,8 +118,19 @@ The plan of a group is the plan `scan/1` gives for its simulation (and for a poi
 | `observable` | string or `null` | the symbol of the formula which stands for the simulated value at the measurement |
 | `placeholders` | array of strings | the symbols with a value per measurement |
 | `placeholder_values` | array of arrays | per measurement a number or a formula (a text, e.g. an estimated parameter) per placeholder |
-| `parameters` | array of objects | parameters of the formula which are no entity: `{"id", "value", "estimate", "lower", "upper"}` |
+| `parameters` | array of objects | parameters of the formula which are no entity: `{"id", "value", "estimate", "lower", "upper"}` and, since `fitproblem/1.1`, the optional `scale` (`"lin"`, `"log"`, `"log10"`) an estimated one is searched on; one with `estimate: true` is a parameter of the fit (since `fitproblem/1.1`, see below) |
 | `selections` | array of strings | the selections of the simulation the noise reads |
+
+**Estimated noise parameters** (since `fitproblem/1.1`). A noise parameter with `estimate: true` of a training mapping of a likelihood (not `least_squares`) is a parameter of the fit, the way PEtab estimates a parameter which is no entity of the model: the reader appends it to `parameters` once per id, however many mappings name it, after the parameters of the document and in the order of the mappings and their `parameters`, as `{"id", "target": id, "external": false, "versioned": false, "unit": null, "resolved_unit": null, "lower", "upper", "start": value, "start_value": value, "scale", "prior": null, "groups": every group, "noise": true}` with `scale` its own `scale` or else the default `parameter_scale` of the settings, and `own_scale: true` for a linear scale of its own under a linear default. It is no target of a group: every model of the fit carries a constant parameter of its id, which every condition sets and the noise formula of every mapping which names it reads, so the scale of such a noise is a noise column. Every mapping which names it, of any kind, gives it the same `value`, `lower`, `upper`, `scale` and `estimate`, its bounds hold the value and are positive on a logarithmic scale, or the document is refused; a noise parameter which is a parameter of the document already (a document read back) is not appended again, a parameter of its id which is another one is refused, as is a `noise: true` parameter which no mapping estimates, and one whose id is an entity of a model is the gap `parameter`. A parameter set of the analyses gives it a value like any parameter.
+
+### Versions
+
+The contract is `fitproblem/<major>.<minor>`, and `fitproblem/1` is the minor version 0. A minor version adds to the contract; a reader reads every minor version up to its own, as a document of its own version, and refuses a later one and another major version. The minor version 1 changes the meaning of a noise parameter with `estimate: true` of a likelihood, which the readers of `fitproblem/1` fixed at its value.
+
+| version | since sbmlsim-core | what it adds |
+|---|---|---|
+| `fitproblem/1` | 0.48.0 | the contract |
+| `fitproblem/1.1` | 0.80.0 | the noise parameters with `estimate: true` are parameters of the fit; the field `scale` of a noise parameter and `noise` of a parameter |
 
 ### From the document to `fit/1`
 

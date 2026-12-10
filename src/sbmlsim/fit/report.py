@@ -77,6 +77,7 @@ from sbmlsim.fit.objects import (
     GSD_ERROR,
     FitParameter,
     MappingKind,
+    NoiseFitParameter,
     describe_array,
 )
 from sbmlsim.fit.optimization import ObservationKind, OptimizationProblem
@@ -1099,9 +1100,13 @@ class FitReport:
             f"Parameter sets: {[pset.sid for pset in self.parameter_sets]}",
             "-" * 80,
         ]
-        if not table.empty:
+        noise = table["parameter"].isin({p.pid for p in self.problem.noise_parameters})
+        if not table[~noise].empty:
             # a fit of the elements of networks only has no single parameters
-            info.extend([table.to_string(index=False), ""])
+            info.extend([table[~noise].to_string(index=False), ""])
+        if noise.any():
+            # the noise parameters of the error models in a table of their own
+            info.extend(["Noise parameters:", table[noise].to_string(index=False), ""])
         for pset in self.parameter_sets:
             if pset.cost is not None:
                 info.append(f"{pset.sid}: cost = {pset.cost:.6g}")
@@ -1468,8 +1473,9 @@ class FitReport:
         psets = list(self.parameter_sets)
         summaries = self._summaries
         single, groups = self._grouping
-        parameters = [
-            {
+
+        def parameter_row(p: FitParameter) -> dict[str, Any]:
+            return {
                 "pid": p.pid,
                 "target": p.target_id,
                 # not `values`, jinja resolves that to `dict.values`
@@ -1480,7 +1486,15 @@ class FitReport:
                 "upper": f"{p.upper_bound:.4g}",
                 "unit": self.display_units[p.pid],
             }
+
+        parameters = [
+            parameter_row(p) for p in single if not isinstance(p, NoiseFitParameter)
+        ]
+        # the noise parameters of the error models in a table of their own
+        noise_parameters = [
+            {**parameter_row(p), "group": p.group, "role": p.role}
             for p in single
+            if isinstance(p, NoiseFitParameter)
         ]
         hooks = [
             {
@@ -1662,6 +1676,7 @@ class FitReport:
             "kinds": kinds,
             "fit_info": self.fit_info(),
             "parameters": parameters,
+            "noise_parameters": noise_parameters,
             "hooks": hooks,
             "arrays": arrays,
             "versioned_parameters": has_renamed_targets(single),
@@ -1673,6 +1688,8 @@ class FitReport:
                 key.replace("_", " "): (
                     str(AbsoluteTolerance.of(self.settings.absolute_tolerance))
                     if key == "absolute_tolerance"
+                    else str(self.settings.error_model or "none")
+                    if key == "error_model"
                     else value
                 )
                 for key, value in self.settings.to_dict().items()
@@ -4158,7 +4175,10 @@ class FitReport:
     def plot_residual_boxplot(self, path: Path) -> Chart:
         """Plot the distribution of the squared weighted residuals per curve.
 
-        A curve is a row, in the order of the fit mappings from the top.
+        A curve is a row, in the order of the fit mappings from the top. The
+        residuals of a likelihood are the standardized ones, `(f - y) / sigma`
+        with the scale of the noise of every point (of the logarithms for a
+        log-normal noise), e.g. of an estimated error model.
 
         Args:
             path: the file of the figure, see `_save_chart`.
@@ -4184,7 +4204,10 @@ class FitReport:
         )
         plot = chart.plot(
             x=ChartAxis(
-                label="Weighted residuals² (w_k · w_ik · (f(x_ik) - y_ik))²",
+                # the residuals of a likelihood are standardized by the noise
+                label="Standardized residuals² ((f(x_ik) - y_ik) / σ_ik)²"
+                if self.problem.objective is not ObjectiveType.LEAST_SQUARES
+                else "Weighted residuals² (w_k · w_ik · (f(x_ik) - y_ik))²",
                 scale="log" if log else "linear",
                 grid=True,
             ),

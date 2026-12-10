@@ -25,10 +25,10 @@ is recognized by its fields and rewritten in place when it changes:
 - the settings of a fit, `FitSettings.to_dict`: `count_weighting` (`smallest`,
   the rule of sbmlsim 0.59 and earlier, for settings without; a caller who
   knows the fit weighted otherwise gives `count_weighting`), `objective`
-  (`least_squares`), `data_at_change` (`after`, the comparison of sbmlsim
-  0.8.5 and earlier), `relative_tolerance`
-  (`1e-6`), `absolute_tolerance` (`1e-6`, a number of sbmlsim 0.8.4 and
-  earlier as its tolerance of every kind, and the fields `ids`, `relative` and
+  (`least_squares`), `error_model` (none), `data_at_change` (`after`, the
+  comparison of sbmlsim 0.8.5 and earlier), `relative_tolerance` (`1e-6`),
+  `absolute_tolerance` (`1e-6`, a number of sbmlsim 0.8.4 and earlier as its
+  tolerance of every kind, and the fields `ids`, `relative` and
   `scales` of `AbsoluteTolerance.to_dict`), `initial_time_step` (0) and
   `weighting_curves` (none), and without `variable_step_size`, a setting of
   roadrunner which set nothing in sbmlsim-core;
@@ -117,6 +117,7 @@ _SETTING_DEFAULTS: Mapping[str, Any] = {
     "initial_time_step": 0.0,
     "data_at_change": "after",
     "objective": "least_squares",
+    "error_model": None,
 }
 
 #: the settings which the settings of a fit no longer have, left out

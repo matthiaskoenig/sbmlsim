@@ -145,6 +145,29 @@ figcaption .files a + a { margin-left: 4px; }
     {% endif %}
   </div>
   {% endif %}
+  {% if noise_parameters %}
+  <h3>Noise parameters<span class="hint" tabindex="0" data-tip="The estimated noise of the error models: the SD of the noise of a group of mappings which the SD of the data does not cover, sigma = sqrt(sd^2 + ...), additive (a), proportional to the simulation (b) or of the logarithm (s). They are parameters of the fit and counted in the AIC and the BIC.">?</span></h3>
+  <div class="card">
+    <table data-filter="row">
+      <thead><tr>
+        <th data-sort="text">parameter</th><th data-sort="text">group</th><th data-sort="text">role</th>
+        {% for pset in parameter_set_ids %}<th class="num" data-sort="num">{{ pset }}</th>{% endfor %}
+        <th class="num" data-sort="num">lower</th><th class="num" data-sort="num">upper</th>
+        <th data-sort="text">unit</th>
+      </tr></thead>
+      <tbody>
+      {% for row in noise_parameters %}
+      <tr>
+        <td class="mono">{{ row.pid }}</td><td class="mono">{{ row.group }}</td><td>{{ row.role }}</td>
+        {% for value in row.set_values %}<td class="num mono">{{ value }}</td>{% endfor %}
+        <td class="num mono">{{ row.lower }}</td><td class="num mono">{{ row.upper }}</td>
+        <td>{{ row.unit }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
   {% if priors %}
   <h3>Priors</h3>
   <div class="card">

@@ -1,4 +1,4 @@
-"""The contract `fitproblem/1`: an initialized optimization problem as JSON types.
+"""The contract `fitproblem/1.1`: an initialized optimization problem as JSON types.
 
 `OptimizationProblem.initialize` resolves a fit from its definition: the
 experiments are run up to their tasks, the fit mappings are read, their data
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from sbmlsim.simulation.observables import Observable
 
 #: the name and the version of the contract
-CONTRACT: Final = "fitproblem/1"
+CONTRACT: Final = "fitproblem/1.1"
 
 #: the scale of a parameter in the document, by the scale of the fit
 SCALES: Final[dict[ParameterScaleType, str]] = {
@@ -216,9 +216,11 @@ def fit_problem(problem: OptimizationProblem) -> dict[str, Any]:
         "id": problem.opid,
         "settings": document_settings(problem.settings_initialized),
         "models": ids,
+        # the noise parameters of the error models follow them, which
+        # sbmlsim-core joins from the noise of the mappings
         "parameters": [
             _parameter(problem, k, SCALES[scales[k]], units[parameter.pid])
-            for k, parameter in enumerate(problem.parameters)
+            for k, parameter in enumerate(problem.model_parameters)
         ],
         "fixed_values": jsonable(dict(problem.fixed_values)),
         "prior_correlation": None
@@ -398,6 +400,8 @@ def document_settings(settings: FitSettings) -> dict[str, Any]:
     """
     values = settings.to_dict()
     values.pop("count_weighting")
+    # the error models are resolved into the noise models of the mappings
+    values.pop("error_model")
     return jsonable(values)
 
 
@@ -487,6 +491,11 @@ def _noise(problem: OptimizationProblem, k: int) -> dict[str, Any]:
                 "upper": None
                 if parameter.upper_bound is None
                 else jsonable(float(parameter.upper_bound)),
+                **(
+                    {}
+                    if parameter.scale is None
+                    else {"scale": SCALES[parameter.scale]}
+                ),
             }
             for parameter in noise.parameters
         ],

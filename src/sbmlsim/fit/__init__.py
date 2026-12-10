@@ -12,6 +12,7 @@ https://petab.readthedocs.io/en/latest/index.html
 https://pyabc.readthedocs.io/en/latest/index.html
 """
 
+from .error_model import ErrorModel
 from .metrics import FitMetrics
 from .objects import (
     FitData,
@@ -21,6 +22,7 @@ from .objects import (
     MappingKind,
     MappingMetaData,
     NoiseDistribution,
+    NoiseFitParameter,
     NoiseModel,
     NoiseParameter,
 )
@@ -28,6 +30,7 @@ from .options import FitSettings
 from .parameters import ParameterSet, ParameterSets
 
 __all__ = [
+    "ErrorModel",
     "FitData",
     "FitMapping",
     "FitMappingCollection",
@@ -37,6 +40,7 @@ __all__ = [
     "MappingKind",
     "MappingMetaData",
     "NoiseDistribution",
+    "NoiseFitParameter",
     "NoiseModel",
     "NoiseParameter",
     "ParameterSet",

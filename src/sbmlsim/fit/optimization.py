@@ -31,6 +31,7 @@ from sbmlsim.fit.derived import (
     hook_summaries,
     resolve_derived_changes,
 )
+from sbmlsim.fit.error_model import ErrorModel, group_id, noise_model, sd_of_rows
 from sbmlsim.fit.helpers import _filters
 from sbmlsim.fit.metrics import metadata_dict
 from sbmlsim.fit.objects import (
@@ -41,6 +42,7 @@ from sbmlsim.fit.objects import (
     FitMappingCollection,
     FitParameter,
     MappingKind,
+    NoiseFitParameter,
     NoiseModel,
     ObservableModel,
     describe_array,
@@ -664,15 +666,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.prior_correlation: Covariance | None = prior_correlation
 
         # parameter information
-        self.pids = [p.pid for p in self.parameters]
-        #: the unit of every parameter as the user defined it, `FitParameter.unit`
-        #: (a unit of pint or with the unit ids of the model of its target,
-        #: `None` for the unit of the model); `parameter_units` has the units of
-        #: pint of the values
-        self.punits = [p.unit for p in self.parameters]
-        lb = [p.lower_bound for p in self.parameters]
-        ub = [p.upper_bound for p in self.parameters]
-        self.bounds = [lb, ub]
+        self._set_parameters(self.parameters)
 
         # paths
         self.base_path = base_path
@@ -700,8 +694,48 @@ class OptimizationProblem(ObjectJSONEncoder):
         self._cost_offset = 0.0
         # the prior of the parameters, see `_prior_residuals`
         self._prior: JointPrior | None = None
-        self.xmodel: np.ndarray = np.empty(shape=(len(self.pids)))
         self._reset_mappings()
+
+    def _set_parameters(self, parameters: Sequence[FitParameter]) -> None:
+        """Set the parameters of the fit with their ids, units, bounds and model values.
+
+        The parameters are the ones of the definition followed by the noise
+        parameters of the error models of an initialized problem, see
+        `noise_parameters`.
+        """
+        self.parameters = list(parameters)
+        self.pids = [p.pid for p in self.parameters]
+        #: the unit of every parameter as the user defined it, `FitParameter.unit`
+        #: (a unit of pint or with the unit ids of the model of its target,
+        #: `None` for the unit of the model); `parameter_units` has the units of
+        #: pint of the values
+        self.punits = [p.unit for p in self.parameters]
+        lb = [p.lower_bound for p in self.parameters]
+        ub = [p.upper_bound for p in self.parameters]
+        self.bounds = [lb, ub]
+        self.xmodel: np.ndarray = np.empty(shape=(len(self.pids)))
+
+    @property
+    def model_parameters(self) -> list[FitParameter]:
+        """Get the parameters of the definition, which write the models.
+
+        They are the parameters of the fit but the noise parameters of the
+        error models, which follow them, see `noise_parameters`.
+        """
+        return [p for p in self.parameters if not isinstance(p, NoiseFitParameter)]
+
+    @property
+    def noise_parameters(self) -> list[NoiseFitParameter]:
+        """Get the estimated noise parameters of the error models of the problem.
+
+        `initialize` adds them to the parameters of the fit, after the ones of
+        the definition, one per parameter of the error model of a group of
+        mappings with training data, in the order of the first training
+        mapping of the group, see `sbmlsim.fit.error_model`. sbmlsim-core
+        estimates them as the noise parameters of the document of the
+        problem, which joins them in this order.
+        """
+        return [p for p in self.parameters if isinstance(p, NoiseFitParameter)]
 
     def files(self) -> list[Path]:
         """Get the files a fit of the problem reads, the models and the data.
@@ -753,7 +787,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         fresh = OptimizationProblem(
             opid=self.opid,
             mapping_collections=self.mapping_collections,
-            fit_parameters=self.parameters,
+            fit_parameters=self.model_parameters,
             base_path=self.base_path,
             data_path=self.data_path,
             hybridizations=self.hybridizations,
@@ -1176,6 +1210,8 @@ class OptimizationProblem(ObjectJSONEncoder):
     def _initialize_inplace(self, settings: FitSettings) -> None:
         """Build an isolated candidate runtime, committed only after success."""
         self.settings = settings
+        # the noise parameters of the error models are added again below
+        self._set_parameters(self.model_parameters)
         #: the space the optimizer searches every parameter in
         self.scales: list[ParameterScaleType] = [
             settings.parameter_scale if p.scale is None else p.scale
@@ -1215,6 +1251,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         # the parameter. The filters need the `FitMapping`, which the problem
         # does not keep, so they are evaluated while it is in scope
         selected_mappings: dict[int, set[int]] = {}
+        # the error model, the error group and the rows of the data of every
+        # resolved mapping, see `_add_error_models`
+        error_specs: list[tuple[ErrorModel | None, str | None, np.ndarray]] = []
 
         # Collect information for simulations
         for collection_index, mapping_collection in enumerate(self.mapping_collections):
@@ -1706,6 +1745,13 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self.y_counts.append(y_counts)
                 self.y_errors_measured.append(y_measured)
                 self.noise_models.append(noise)
+                error_specs.append(
+                    (
+                        mapping.error_model,
+                        mapping.error_group,
+                        np.flatnonzero(nonnan_mask),
+                    )
+                )
                 self.noise_selections.append(noise_selections)
                 self.observable_models.append(observable_model)
                 # weights
@@ -1723,6 +1769,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                     weight_points,
                 )
 
+        self._add_error_models(settings, error_specs)
         # initial parameter values of the models
         self._store_model_parameters()
         self._group_mappings()
@@ -1741,7 +1788,8 @@ class OptimizationProblem(ObjectJSONEncoder):
             dict(simulation.preinit_changes) for simulation in self.simulations
         ]
         self.parameter_mapping = ParameterMapping(
-            parameters=self.parameters,
+            # the noise parameters follow them and write no model
+            parameters=self.model_parameters,
             mapping_indices=selected_mappings,
             groups=self.mapping_groups,
             mapping_keys=self.mapping_keys,
@@ -2487,6 +2535,137 @@ class OptimizationProblem(ObjectJSONEncoder):
             )
             raise
 
+    def _add_error_models(
+        self,
+        settings: FitSettings,
+        specs: Sequence[tuple[ErrorModel | None, str | None, np.ndarray]],
+    ) -> None:
+        """Add the noise models of the error models and their parameters.
+
+        A mapping without a noise model of its own has the error model of its
+        `FitMapping` or else the one of the settings, see
+        `sbmlsim.fit.error_model`. The mappings of a group, the error group of
+        a mapping or else its observed quantity, share the parameters of their
+        error model, which a group with training data adds to the parameters
+        of the fit (`noise_parameters`); a mapping of a group without training
+        data keeps the noise of its errors. A fit of least squares reads no
+        noise and adds none.
+
+        Args:
+            settings: the settings of the fit.
+            specs: the error model, the error group and the rows of the data
+                of every mapping.
+
+        Raises:
+            ValueError: for the mappings of a group with different error
+                models, two groups of one id, a noise parameter which is a
+                parameter of the definition, or data of a log-normal error
+                model which is not positive.
+        """
+        from sbmlsim.fit.petab_v2.likelihood import default_sigma
+
+        if settings.objective is ObjectiveType.LEAST_SQUARES:
+            return
+        # the error model and the mappings of every group, by its id
+        groups: dict[str, tuple[str, ErrorModel, list[int]]] = {}
+        for k, (own, group, _) in enumerate(specs):
+            model = own or settings.error_model
+            if self.noise_models[k] is not None or model is None:
+                continue
+            group = group or self.yid_observable[k]
+            gid = group_id(group)
+            name, first_model, mappings = groups.setdefault(gid, (group, model, []))
+            if name != group:
+                raise ValueError(
+                    f"'{self.opid}': the error groups '{name}' and '{group}' have "
+                    f"the same id '{gid}' of their noise parameters; rename one."
+                )
+            if model != first_model:
+                first = mappings[0]
+                raise ValueError(
+                    f"'{self.opid}': the error group '{group}' has the mapping "
+                    f"'{self._name(first)}' of the error model '{first_model.kind}' "
+                    f"and '{self._name(k)}' of the error model '{model.kind}' "
+                    f"({first_model} and {model}); the mappings of a group share "
+                    f"one error model."
+                )
+            mappings.append(k)
+
+        training = set(self.training_indices)
+        # the groups with training data in the order of their first training
+        # mapping, which is the order sbmlsim-core joins their parameters in
+        ordered = sorted(
+            (min(k for k in mappings if k in training), gid)
+            for gid, (_, _, mappings) in groups.items()
+            if any(k in training for k in mappings)
+        )
+        defined = set(self.pids)
+        noise_parameters: list[NoiseFitParameter] = []
+        for _, gid in ordered:
+            _, model, mappings = groups[gid]
+            if model.is_log:
+                for k in mappings:
+                    y = np.asarray(self.y_references[k], dtype=float)
+                    below = np.flatnonzero(y <= 0.0)
+                    if below.size:
+                        row = int(specs[k][2][below[0]])
+                        raise ValueError(
+                            f"'{self.opid}': the mapping '{self._name(k)}' has in "
+                            f"row {row} of its data the value {float(y[below[0]])}, "
+                            f"which the log-normal noise of its error model "
+                            f"'{model.kind}' does not take: a log-normal noise "
+                            f"requires positive data."
+                        )
+            # the scale of the data of the group, which the bounds of `a` follow
+            scale = default_sigma(
+                np.concatenate(
+                    [
+                        np.asarray(self.y_references[k], dtype=float)
+                        for k in mappings
+                        if k in training
+                    ]
+                )
+            )
+            parameters: list[NoiseFitParameter] = []
+            for role in model.roles:
+                lower, upper, start = model.parameter_bounds(role, scale)
+                parameter = NoiseFitParameter(
+                    group=gid,
+                    role=role,
+                    start_value=start,
+                    lower_bound=lower,
+                    upper_bound=upper,
+                    # a dimensionless unit of pint is the empty text
+                    unit=(str(self.y_units[mappings[0]]) or "dimensionless")
+                    if role == "a"
+                    else "dimensionless",
+                )
+                if parameter.pid in defined:
+                    raise ValueError(
+                        f"'{self.opid}': the noise parameter '{parameter.pid}' of "
+                        f"the error group '{groups[gid][0]}' is a parameter of the "
+                        f"problem; a parameter of the model has another id."
+                    )
+                parameters.append(parameter)
+            noise_parameters.extend(parameters)
+            for k in mappings:
+                sd = sd_of_rows(
+                    model,
+                    self.y_references[k],
+                    self.y_errors[k],
+                    self.y_errors_measured[k],
+                    self.y_errors_log[k],
+                )
+                self.noise_models[k] = noise_model(model, gid, sd, parameters)
+        if not noise_parameters:
+            return
+        self._set_parameters([*self.parameters, *noise_parameters])
+        self.scales = [
+            *self.scales,
+            *(ParameterScaleType.LOG10 for _ in noise_parameters),
+        ]
+        self._validate_parameters()
+
     def _store_model_parameters(self) -> None:
         """Store the initial values of the fitted parameters in the models.
 
@@ -2509,6 +2688,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         models = list({id(model): model for model in self.models}.values())
         for k_model, model in enumerate(models):
             for k, parameter in enumerate(self.parameters):
+                if isinstance(parameter, NoiseFitParameter):
+                    self.xmodel[k] = parameter.start_value
+                    continue
                 target = parameter.target_id
                 if parameter.is_external:
                     if parameter.start_value is None:
@@ -2633,13 +2815,11 @@ class OptimizationProblem(ObjectJSONEncoder):
         Raises:
             ValueError: if the problem was not initialized.
         """
-        return dict(
-            zip(
-                self.pids,
-                self.parameter_mapping_initialized.parameter_units,
-                strict=True,
-            )
-        )
+        units = [
+            *self.parameter_mapping_initialized.parameter_units,
+            *(p.unit for p in self.noise_parameters),
+        ]
+        return dict(zip(self.pids, units, strict=True))
 
     def set_simulator(self, simulator: Simulator | None) -> None:
         """Set the simulator on the runner and the experiments.
@@ -2902,7 +3082,7 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         n = core_problem.threads() if threads is None else max(1, int(threads))
         document = self._fit_document()
-        key = (n, tuple(p["start_value"] for p in document["parameters"]))
+        key = (n, tuple(p.start_value for p in self.parameters))
         handle = self._fit_handles.get(key)
         if handle is None:
             handle = core_problem.build(self, document, n_threads=n)
@@ -2922,13 +3102,28 @@ class OptimizationProblem(ObjectJSONEncoder):
         document = self.document
         starts = [
             None if p.start_value is None else float(p.start_value)
-            for p in self.parameters
+            for p in self.model_parameters
         ]
-        if starts == [p["start_value"] for p in document["parameters"]]:
+        # the start of a noise parameter is its value in the noise of the
+        # mappings, which sbmlsim-core joins to the parameters
+        noise_starts = {p.pid: float(p.start_value) for p in self.noise_parameters}  # ty: ignore[invalid-argument-type]
+        named = [
+            parameter
+            for mapping in document["mappings"]
+            for parameter in mapping["noise"]["parameters"]
+            if parameter["estimate"] and parameter["id"] in noise_starts
+        ]
+        if starts == [p["start_value"] for p in document["parameters"]] and all(
+            parameter["value"] == noise_starts[parameter["id"]] for parameter in named
+        ):
             return document
         document = deepcopy(document)
         for parameter, start in zip(document["parameters"], starts, strict=True):
             parameter["start_value"] = start
+        for mapping in document["mappings"]:
+            for parameter in mapping["noise"]["parameters"]:
+                if parameter["estimate"] and parameter["id"] in noise_starts:
+                    parameter["value"] = noise_starts[parameter["id"]]
         return document
 
     def start_values(
