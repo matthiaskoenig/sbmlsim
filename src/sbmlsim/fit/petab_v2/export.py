@@ -890,7 +890,10 @@ class PetabExporter:
     # --- OBSERVABLES AND MEASUREMENTS ---
 
     def _add_observables_and_measurements(self, petab_problem: PetabProblem) -> None:
-        """Add one observable per fit mapping with its reference data."""
+        """Add one observable per fit mapping with its reference data.
+
+        Every measurement names the model of its fit mapping (`modelId`).
+        """
         problem = self.problem
         self._name_observables()
         self._name_placeholders()
@@ -923,12 +926,16 @@ class PetabExporter:
                 )
 
             experiment_id = self.experiment_ids.get(k)
+            # the model of every measurement, which PEtab requires of a problem
+            # of several models, written for one model, too
+            model_id = self.model_ids[id(problem.models[k])]
             _measurements = _table(petab_problem, "measurement_tables").measurements
             times = np.asarray(problem.x_references[k], dtype=float)
             values = np.asarray(problem.y_references[k], dtype=float)
             for i in range(len(times)):
                 _measurements.append(
                     petab_v2.Measurement(
+                        model_id=model_id,
                         observable_id=observable_id,
                         experiment_id=experiment_id,
                         time=float(times[i]),

@@ -395,3 +395,39 @@ def test_the_noise_of_a_mapping_left_out_is_no_row(tmp_path: Path) -> None:
     exporter = PetabExporter(problem, unsupported="skip")
     assert exporter.skipped == {"experiment-observable": ["NoisyShareStudy.fm_share"]}
     assert [problem.experiment_keys[k] for k in exporter.indices] == ["PKFileStudy"]
+
+
+def test_every_measurement_names_its_model(tmp_path: Path) -> None:
+    """The measurements of a problem of two models name their model (#919)."""
+    problem = _problem(
+        tmp_path,
+        [
+            FitMappingCollection(
+                experiment=PKFileStudy, mappings=["fm_conc", "fm_urine"]
+            ),
+            FitMappingCollection(experiment=OtherModelStudy, mappings=["fm_urine"]),
+        ],
+    )
+    yaml_file = to_petab(problem, tmp_path / "petab")
+    read = petab_v2.Problem.from_yaml(yaml_file)
+    assert read.config is not None
+    assert read.config.model_files is not None
+    files = {
+        model_id: Path(str(model.location)).name
+        for model_id, model in read.config.model_files.items()
+    }
+    assert sorted(files.values()) == ["pk.xml", "pk_female.xml"]
+    observables = {o.id: o.name for o in read.observables}
+    for measurement in read.measurements:
+        experiment = str(observables[measurement.observable_id]).split(".")[0]
+        expected = "pk_female.xml" if experiment == "OtherModelStudy" else "pk.xml"
+        assert files[str(measurement.model_id)] == expected
+    _core_agrees(problem, yaml_file)
+
+
+def test_the_measurements_of_one_model_name_it(tmp_path: Path) -> None:
+    """The model id is written for a problem of one model, too (#919)."""
+    yaml_file = to_petab(_study_problem(tmp_path), tmp_path / "petab")
+    read = petab_v2.Problem.from_yaml(yaml_file)
+    (model,) = read.models
+    assert {m.model_id for m in read.measurements} == {model.model_id}
