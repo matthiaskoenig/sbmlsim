@@ -15,6 +15,7 @@ from typing import ClassVar
 
 import numpy as np
 import pandas as pd
+import petab.v2 as petab_v2
 import pytest
 import yaml
 
@@ -22,13 +23,13 @@ from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import FitData, FitMapping, FitMappingCollection, FitParameter
+from sbmlsim.fit.objects import MappingKind
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings
-from sbmlsim.fit.petab_v2 import (
-    PetabExporter,
-    to_petab,
-)
+from sbmlsim.fit.petab_v2 import PetabExporter, to_petab, to_petab_problems
+from sbmlsim.fit.petab_v2.export import YAML_FILE
 from sbmlsim.fit.petab_v2.extension import SbmlsimExtension, extension_of, plain
+from sbmlsim.fit.petab_v2.readme import README_FILE
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Change, Formula, Observable, Scan, Simulation
 from sbmlsim.task import Task
@@ -132,6 +133,10 @@ class SetsTheFitParameterStudy(PKFileStudy):
         }
 
 
+class ValidationStudy(PKFileStudy):
+    """`PKFileStudy` as validation data."""
+
+
 def _write_models(tmp_path: Path) -> None:
     """Write the two models of the studies."""
     PKFileStudy.MODEL = tmp_path / "pk.xml"
@@ -213,3 +218,56 @@ def test_plain_converts_enums_numpy_and_tuples() -> None:
     assert type(extension.observables["o"]["yid"]) is str
     with pytest.raises(TypeError, match="plain values"):
         plain(object())
+
+
+def _conflict_problem(tmp_path: Path) -> OptimizationProblem:
+    """Get a problem whose validation data has a simulation which sets `ke`."""
+    return _problem(
+        tmp_path,
+        [
+            FitMappingCollection(experiment=PKFileStudy, mappings=["fm_conc"]),
+            FitMappingCollection(
+                experiment=SetsTheFitParameterStudy,
+                mappings=["fm_conc"],
+                kind=MappingKind.VALIDATION,
+            ),
+            FitMappingCollection(
+                experiment=ValidationStudy,
+                mappings=["fm_conc"],
+                kind=MappingKind.VALIDATION,
+            ),
+        ],
+    )
+
+
+def test_a_condition_of_a_parameter_of_the_fit_raises(tmp_path: Path) -> None:
+    """`unsupported="raise"` refuses the parameter in both tables (#917)."""
+    problem = _conflict_problem(tmp_path)
+    with pytest.raises(ValueError, match="condition-parameter") as error:
+        to_petab_problems(problem, tmp_path / "petab")
+    message = str(error.value)
+    assert "SetsTheFitParameterStudy.fm_conc" in message
+    assert "ke" in message
+
+
+def test_skip_leaves_out_a_condition_of_a_parameter_of_the_fit(
+    tmp_path: Path,
+) -> None:
+    """`unsupported="skip"` writes the problem without the experiment (#917)."""
+    problem = _conflict_problem(tmp_path)
+    exporters = to_petab_problems(problem, tmp_path / "petab", unsupported="skip")
+    assert list(exporters) == ["training", "validation"]
+    assert exporters["training"].skipped == {}
+    skipped = {"condition-parameter": ["SetsTheFitParameterStudy.fm_conc"]}
+    assert exporters["validation"].skipped == skipped
+
+    directory = tmp_path / "petab" / "validation"
+    read = petab_v2.Problem.from_yaml(directory / YAML_FILE)
+    extension = extension_of(read.config)
+    assert extension is not None
+    assert extension.skipped == skipped
+    experiments = {m.experiment_id for m in read.measurements}
+    assert [str(e).split("_")[0] for e in experiments] == ["ValidationStudy"]
+    readme = (directory / README_FILE).read_text(encoding="utf-8")
+    assert "### `condition-parameter`, 1 fit mapping" in readme
+    assert "- `SetsTheFitParameterStudy`: `fm_conc`" in readme

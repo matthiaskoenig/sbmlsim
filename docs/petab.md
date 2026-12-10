@@ -76,7 +76,7 @@ The run layer writes the two problems with the kind `petab` (`petab/training` an
 
 ## Mappings PEtab cannot express
 
-A fit mapping which compares a value per simulation, e.g. a PK parameter, or values over a dimension of a scan with data, a mapping whose task is a scan and a timecourse over something else than the time have no representation in PEtab (the gaps `scalar-observable`, `scan-task` and `x-observable`, `gaps.MAPPING_GAPS`). By default the export raises and names them, so a caller of the library does not lose data without asking for it. With `unsupported="skip"` it writes the problem of the other mappings and names the left out ones by their gap in the log, in `skipped` of the extension and in the README:
+A fit mapping which compares a value per simulation, e.g. a PK parameter, or values over a dimension of a scan with data, a mapping whose task is a scan, a timecourse over something else than the time and a mapping whose simulation sets a parameter of the fit or of a noise formula have no representation in PEtab (the gaps `scalar-observable`, `scan-task`, `x-observable` and `condition-parameter`, `gaps.MAPPING_GAPS`). PEtab does not allow an id in both the parameter table and a condition, so the experiment of such a simulation cannot be written. By default the export raises and names them, so a caller of the library does not lose data without asking for it. With `unsupported="skip"` it writes the problem of the other mappings and names the left out ones by their gap in the log, in `skipped` of the extension and in the README:
 
 ```py
 to_petab(problem, Path("results") / "petab", unsupported="skip")

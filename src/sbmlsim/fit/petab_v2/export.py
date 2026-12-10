@@ -57,6 +57,7 @@ from sbmlsim.fit.petab_v2.gaps import (
     Gap,
     GapKind,
     UnsupportedMode,
+    condition_parameters,
     gap_mappings,
     gaps_dict,
     gaps_of_problem,
@@ -470,8 +471,10 @@ class PetabExporter:
             ValueError: for a gap which has no representation in PEtab v2, i.e.
                 an observable which is a python function, a timecourse over
                 something else than the time, a value per simulation or values
-                over a dimension of a scan (`scalar-observable`) or a task which
-                is a scan (`scan-task`), naming the mappings of the last two; or
+                over a dimension of a scan (`scalar-observable`), a task which
+                is a scan (`scan-task`) or a simulation which sets a parameter
+                of the parameter table (`condition-parameter`), naming the
+                mappings of the last three and the parameters of the last; or
                 for a selector without its own id, see
                 `_check_unnamed_versions`.
         """
@@ -483,6 +486,10 @@ class PetabExporter:
                 lines.append(f"  - {gap.id}: {gap.detail}")
                 if gap.id in mappings:
                     lines.append(f"    mappings: {', '.join(mappings[gap.id])}")
+                if gap.id == "condition-parameter":
+                    conflicts = condition_parameters(self.problem, self.indices)
+                    parameters = sorted({p for ps in conflicts.values() for p in ps})
+                    lines.append(f"    parameters: {', '.join(parameters)}")
             details = "\n".join(lines)
             raise ValueError(
                 f"'{self.problem.opid}': the problem uses features which PEtab v2 "
@@ -1261,7 +1268,10 @@ class PetabExporter:
 
         PEtab does not allow an id in both tables: the parameter table gives
         the value of a parameter for the whole simulation, a condition sets
-        it at the start of a period.
+        it at the start of a period. `check` refuses such a mapping as the gap
+        `condition-parameter` and `unsupported="skip"` leaves it out
+        (`gaps.condition_parameters`), so this is the check of the tables
+        which are written, a guard of that gap.
 
         Raises:
             ValueError: if a change of a simulation sets a parameter which is
