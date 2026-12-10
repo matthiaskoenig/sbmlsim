@@ -685,13 +685,14 @@ def build_bundle(
     )
 
 
-#: the answers a bundle carries per variant, by their key and as a reader names them
-_PARTS: Final = (
-    ("panels", "panel"),
-    ("maps", "map panel"),
-    ("figures", "live figure"),
-    ("populations", "population panel"),
-)
+#: the answers a bundle carries per variant by their id, by their key and as a
+#: reader names one of them
+_PARTS: Final = {
+    "panels": "panel",
+    "maps": "map panel",
+    "figures": "live figure",
+    "populations": "population panel",
+}
 
 
 def _default_variant(entry: ModelEntry, answers: dict[str, Any]) -> str:
@@ -716,23 +717,39 @@ def _default_variant(entry: ModelEntry, answers: dict[str, Any]) -> str:
     """
     unnamed = answers.pop("")
     variant = entry.variant_name(None)
-    named = None if variant is None else answers.get(variant)
-    if named is not None and named == unnamed:
-        return str(variant)
-    differs = [] if named is None or unnamed["app"] == named["app"] else ["the app"]
-    for key, what in _PARTS:
-        ours, theirs = unnamed[key], {} if named is None else named[key]
+    if variant is None or variant not in answers:
+        raise ValueError(
+            f"The model '{entry.id}' has no bundle: its default variant "
+            f"'{variant}' is no variant of its app."
+        )
+    named = answers[variant]
+    if named == unnamed:
+        return variant
+    differs = []
+    for key in sorted(set(unnamed) | set(named)):
+        ours, theirs = unnamed.get(key), named.get(key)
+        if ours == theirs:
+            continue
+        if (
+            key not in _PARTS
+            or not isinstance(ours, dict)
+            or not isinstance(theirs, dict)
+        ):
+            differs.append(f"the {key}")
+            continue
         differs += [
-            f"the {what} '{one}'"
+            f"the {_PARTS[key]} '{one}'"
             for one in sorted(set(ours) | set(theirs))
             if ours.get(one) != theirs.get(one)
         ]
     raise ValueError(
         f"The model '{entry.id}' has no bundle: a request without a variant is "
         f"answered otherwise than one which names its default variant "
-        f"'{variant}' ({', '.join(differs) or 'no variant'}), and a bundle answers "
-        "both alike; a panel of the default variant which names another variant "
-        "runs on it for a request without a variant alone."
+        f"'{variant}' ({', '.join(differs)}), and a bundle answers both alike. "
+        "A panel of the default variant which names another variant in its "
+        "simulation runs on that variant only for a request without a variant: "
+        "remove the variant from its simulation, declare the panel in that "
+        "variant, or make that variant the default one."
     )
 
 

@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/5`.
+"""The static bundle of the panels of a model, `panelbundle/6`.
 
 The bundle carries the bodies the routes of the service answer and the recipe
 of the simulation of every panel (`sbmlsim.serve.export`). The tests export
@@ -384,10 +384,46 @@ def test_a_model_whose_request_without_a_variant_runs_another_has_no_bundle(
         match=re.escape(
             "The model 'hctz' has no bundle: a request without a variant is "
             "answered otherwise than one which names its default variant "
-            "'default' (the panel 'patient_plasma')"
+            "'default' (the panel 'patient_plasma'), and a bundle answers both "
+            "alike. A panel of the default variant which names another variant "
+            "in its simulation runs on that variant only for a request without "
+            "a variant: remove the variant from its simulation, declare the "
+            "panel in that variant, or make that variant the default one."
         ),
     ):
         build_bundle(registry, "hctz")
+
+
+def test_a_population_panel_whose_request_without_a_variant_runs_another_has_no_bundle(
+    tmp_path: Path,
+) -> None:
+    """A population panel which names another variant is refused alike.
+
+    It resolves its variant on a path of its own
+    (`sbmlsim.serve.runner.PanelRunner.population_variant`), and the bundle
+    refuses it as it refuses such a panel.
+    """
+    from examples.panels.population import PROJECT as TOY
+    from examples.panels.population import RISK
+    from examples.panels.population_model import MODEL_PATH
+
+    other = tmp_path / "other.xml"
+    shutil.copy(MODEL_PATH, other)
+    simulation = RISK.simulation.model_copy(update={"variant": "other"})
+    panel = RISK.model_copy(update={"simulation": simulation})
+    project = TOY.replace(
+        variants={"population": MODEL_PATH, "other": other},
+        populations={panel.id: panel},
+        app=None,
+    )
+    registry = ModelRegistry.of_projects({"population": project})
+    with pytest.raises(
+        ValueError,
+        match=re.escape(
+            "its default variant 'population' (the population panel 'risk'), and "
+        ),
+    ):
+        build_bundle(registry, "population")
 
 
 def test_a_bundle_parses_the_sbml_of_a_variant_once(
