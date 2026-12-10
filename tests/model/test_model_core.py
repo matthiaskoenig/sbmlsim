@@ -51,7 +51,8 @@ CYCLIC = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 #: a model whose rate rule draws from a distribution of distrib, which the
-#: compiler of the engine refuses: a simulation of it is not deterministic
+#: compiler of the engine refuses: since sbmlsim-core 0.78.0 it compiles a draw
+#: in an initial assignment only, from the seed of a request
 DRAWN = """<?xml version="1.0" encoding="UTF-8"?>
 <sbml xmlns="http://www.sbml.org/sbml/level3/version2/core"
   xmlns:distrib="http://www.sbml.org/sbml/level3/version1/distrib/version1"
@@ -229,7 +230,10 @@ def test_a_model_with_added_parameters_is_compiled_on_its_own() -> None:
 
 @pytest.mark.parametrize(
     ("sbml", "match"),
-    [(CYCLIC, "cycle of assignment rules"), (DRAWN, "distrib/normal")],
+    [
+        (CYCLIC, "cycle of assignment rules"),
+        (DRAWN, "the draw normal of distrib in rateRule"),
+    ],
 )
 def test_a_model_the_compiler_refuses_names_its_feature(sbml: str, match: str) -> None:
     """A model the compiler of the engine refuses raises with its message."""
