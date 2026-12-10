@@ -864,6 +864,10 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: the noise model of every mapping, `None` for a mapping without one,
         #: see `sbmlsim.fit.petab_v2.likelihood`
         self.noise_models: list[NoiseModel | None] = []
+        #: the error model and the error group of every mapping whose noise is
+        #: the one of an error model, `None` for every other mapping, see
+        #: `sbmlsim.fit.error_model`
+        self.error_models: list[tuple[ErrorModel, str] | None] = []
         #: the values of a parameter set which the problem does not use and
         #: which `bind_parameter_set` has named, so a propagation which binds
         #: a set per draw says it once (#641)
@@ -2572,13 +2576,15 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         Raises:
             ValueError: for the mappings of a group with different error
-                models, two groups of one id, a noise parameter which is a
+                models, an additive SD of mappings of other units, two groups
+                of one id, a noise parameter which is a
                 parameter of the definition, or training data of a log-normal
                 error model which is not positive; an evaluated mapping of such
                 data keeps the noise of its errors.
         """
         from sbmlsim.fit.petab_v2.likelihood import default_sigma
 
+        self.error_models = [None] * len(specs)
         if settings.objective is ObjectiveType.LEAST_SQUARES:
             named = [
                 self._name(k)
@@ -2651,7 +2657,19 @@ class OptimizationProblem(ObjectJSONEncoder):
         defined = set(self.pids)
         noise_parameters: list[NoiseFitParameter] = []
         for _, gid in ordered:
-            _, model, mappings = groups[gid]
+            name, model, mappings = groups[gid]
+            units = {k: str(self.y_units[k]) or "dimensionless" for k in mappings}
+            if "a" in model.roles and len(set(units.values())) > 1:
+                # an additive SD is one in the unit of every mapping of its
+                # group; a relative one (`b`, `s`) has no unit
+                named = ", ".join(f"'{self._name(k)}' ({units[k]})" for k in mappings)
+                raise ValueError(
+                    f"'{self.opid}': the error group '{name}' of the error model "
+                    f"'{model.kind}' has the mappings {named} of other units; "
+                    f"its additive SD 'a' is one in a single unit: group the "
+                    f"quantities of one unit, or use the kind 'proportional' "
+                    f"or 'log', whose SD is relative."
+                )
             # the scale of the data of the group, which the bounds of `a` follow
             scale = default_sigma(
                 np.concatenate(
@@ -2672,9 +2690,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                     lower_bound=lower,
                     upper_bound=upper,
                     # a dimensionless unit of pint is the empty text
-                    unit=(str(self.y_units[mappings[0]]) or "dimensionless")
-                    if role == "a"
-                    else "dimensionless",
+                    unit=units[mappings[0]] if role == "a" else "dimensionless",
                 )
                 if parameter.pid in defined:
                     raise ValueError(
@@ -2693,6 +2709,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                     self.y_errors_log[k],
                 )
                 self.noise_models[k] = noise_model(model, gid, sd, parameters)
+                self.error_models[k] = (model, name)
         if not noise_parameters:
             return
         self._set_parameters([*self.parameters, *noise_parameters])

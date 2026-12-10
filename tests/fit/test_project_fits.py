@@ -111,6 +111,10 @@ def test_a_start_point_of_values(tmp_path: Path) -> None:
     ("values", "message"),
     [
         ({"x": 0.3}, "not fitted"),
+        (
+            {"k": 0.3, "sigma_s__A": 0.2},
+            r"'sigma_s__A'.*noise parameters of an error model.*ErrorModel\(start=",
+        ),
         ({"k": 2.0}, "outside of its bounds"),
         ({"k": "a"}, "not a number"),
         ({"k": True}, "not a number"),

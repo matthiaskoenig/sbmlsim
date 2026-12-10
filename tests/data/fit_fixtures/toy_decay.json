@@ -568,7 +568,8 @@
    ],
    "spectrum": [
     2.3116862060732233
-   ]
+   ],
+   "noise": []
   },
   "posterior": {
    "opid": "toy_decay",
@@ -604,7 +605,8 @@
    "n": 5,
    "sigma2": 9.41783853538144e-07,
    "step": 0.0,
-   "problems": []
+   "problems": [],
+   "noise": []
   },
   "metrics": {
    "datapoints": {

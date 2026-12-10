@@ -34,6 +34,7 @@ from pydantic import AnyUrl
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit.error_model import ErrorModel
 from sbmlsim.fit.helpers import filter_keys
 from sbmlsim.fit.objects import (
     FitData,
@@ -654,6 +655,9 @@ class PetabReader:
             if self.sciml is not None and parameter.id in self.sciml.parameter_ids:
                 # an array of a network, which its hybridization holds
                 continue
+            if self._is_error_model_parameter(parameter.id):
+                # sbmlsim-core gives the noise of the document its value
+                continue
             nominal = parameter.nominal_value
             added[parameter.id] = (
                 float(nominal) if isinstance(nominal, int | float) else 0.0
@@ -1220,7 +1224,7 @@ class PetabReader:
             # which the extension marks as data without errors (#920)
             without_errors = "error_type" in info and info["error_type"] is None
             if not without_errors and not all(np.isnan(error) for error in errors):
-                if self._is_log_sd(key):
+                if self._is_log_sd(key) or self._is_log_error_model(key):
                     # the SD of the logarithm of a geometric mean, `log(gsd)`
                     data["value_gsd"] = np.exp(errors)
                     data["value_gsd_unit"] = "dimensionless"
@@ -1287,6 +1291,7 @@ class PetabReader:
                 yid=observable_yid,
                 task=task_id,
             )
+            error_model = self._error_model(key)
             mappings[key] = FitMapping(
                 experiment,
                 reference=reference,
@@ -1294,7 +1299,11 @@ class PetabReader:
                 # a mapping weighted by the counts of its rows has no weight
                 # of its own, its counts are its weights
                 weight=None if "count" in columns else info.get("weight_mapping", 1.0),
-                noise=self.noise_model(key),
+                # the noise of an error model is the one `initialize` builds of
+                # the errors of the rows, with its noise parameters
+                noise=self.noise_model(key) if error_model is None else None,
+                error_model=error_model,
+                error_group=info.get("error_group") if error_model else None,
                 observable_model=observable_model,
             )
         return mappings
@@ -1401,6 +1410,45 @@ class PetabReader:
                 f"{sorted(self._observable_ids)}."
             )
         return self._observable_ids[key]
+
+    def _error_model(self, key: str) -> ErrorModel | None:
+        """Get the error model of a fit mapping, `None` without one.
+
+        The extension names the error model and the error group of a mapping
+        whose noise is the one of an error model (`sbmlsim.fit.error_model`):
+        the mapping is read with them, and its noise parameters are the
+        `NoiseFitParameter`s which `initialize` adds, not parameters of the
+        definition, see `fit_parameters`.
+
+        Args:
+            key: key of the fit mapping, see `noise_model`.
+        """
+        data = self.observable_info(key).get("error_model")
+        return None if data is None else ErrorModel.from_dict(data)
+
+    def _is_error_model_parameter(self, pid: str) -> bool:
+        """Check whether a parameter is a noise parameter of an error model.
+
+        The extension gives such a parameter its group and its role, see
+        `NoiseFitParameter`: it is neither a parameter of the definition nor
+        of a model, the error model of its mappings adds it.
+        """
+        return self.extension is not None and "role" in self.extension.parameters.get(
+            pid, {}
+        )
+
+    def _is_log_error_model(self, key: str) -> bool:
+        """Check whether the noise parameters of a mapping are SDs of logarithms of an error model.
+
+        The noise parameter of a measurement of a log-normal error model is
+        the standard deviation of the logarithm of its value, `log(gsd)`, the
+        known part of its noise, see `sbmlsim.fit.error_model.sd_of_rows`.
+
+        Args:
+            key: key of the fit mapping, see `noise_model`.
+        """
+        model = self._error_model(key)
+        return model is not None and model.is_log
 
     def _is_log_sd(self, key: str) -> bool:
         """Check whether the noise parameters of a mapping are SDs of logarithms.
@@ -1806,6 +1854,10 @@ class PetabReader:
             handled |= self.sciml.parameter_ids
         for parameter in self.petab_problem.parameters:
             if not self._is_fit_parameter(parameter) or parameter.id in handled:
+                continue
+            if self._is_error_model_parameter(parameter.id):
+                # a noise parameter of an error model, which `initialize` adds
+                # as a `NoiseFitParameter` of its group and role
                 continue
             # a parameter which is not an entity of the model, e.g. of the
             # noise or of an observable, is a parameter of the model the fit

@@ -547,6 +547,18 @@ def test_the_petab_export_of_an_error_model_has_the_log_likelihood_of_the_proble
     read, read_settings = from_petab(yaml_file, opid="read")
     read.initialize(read_settings)
     assert read.pids == problem.pids
+    # the noise parameters are read back as the ones of their error models
+    assert [(p.pid, p.group, p.role) for p in read.noise_parameters] == [
+        (p.pid, p.group, p.role) for p in problem.noise_parameters
+    ]
+    np.testing.assert_allclose(
+        [(p.lower_bound, p.upper_bound, p.start_value) for p in read.noise_parameters],
+        [
+            (p.lower_bound, p.upper_bound, p.start_value)
+            for p in problem.noise_parameters
+        ],
+        rtol=1e-12,
+    )
     for pset in [nominal, shifted]:
         expected = log_likelihood(problem, pset)
         assert log_likelihood(yaml_file, pset) == pytest.approx(expected, rel=1e-9)
@@ -804,3 +816,89 @@ def test_the_repeats_of_a_fit_are_the_values_of_the_model(tmp_path: Path) -> Non
     for fit in (result, stored):
         dimension = fit_repeats(fit, size=2)
         assert list(dimension.values) == ["k"]
+
+
+# --- the designs, the units of a group and the PEtab read-back ---
+
+
+def test_the_designs_of_the_uncertainty_draw_the_parameters_of_the_model(
+    tmp_path: Path,
+) -> None:
+    """The draws of a design are the marginal of the parameters of the model.
+
+    The Fisher information and the Laplace posterior know their noise
+    parameters, which no model has: the designs draw the parameters of the
+    model from the block of the covariance of the whole fit.
+    """
+    from sbmlsim.fit.fisher import fisher_information
+    from sbmlsim.fit.posterior import ParameterPosterior, posterior_laplace
+    from sbmlsim.simulation.sampling.fit import fit_parameters, posterior_parameters
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    pset = ParameterSet(sid="truth", values={"k": RATE, "sigma_s__A": 0.25})
+    fisher = fisher_information(problem, settings, pset)
+    posterior = posterior_laplace(problem, settings, pset, fisher=fisher)
+    assert fisher.noise == ["sigma_s__A"]
+    assert posterior.noise == ["sigma_s__A"]
+    assert ParameterPosterior.from_dict(posterior.to_dict()).noise == posterior.noise
+
+    for dimension, covariance in [
+        (fit_parameters(fisher, 4000, seed=1), fisher.covariance),
+        (posterior_parameters(posterior, 4000, seed=1), posterior.covariance),
+    ]:
+        assert list(dimension.values) == ["k"]
+        values = dimension.values["k"]
+        k = np.log10(np.asarray(getattr(values, "magnitude", values), dtype=float))
+        assert k.std() == pytest.approx(np.sqrt(covariance[0, 0]), rel=0.05)
+
+
+def test_an_additive_group_of_quantities_of_other_units_is_refused(
+    tmp_path: Path,
+) -> None:
+    """One additive SD in two units is no SD, the mappings and units are named."""
+
+    class Litres(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.3, "b": 0.1, "s": 0.25}
+        ERRORS = ("sd", "none")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "sd": {"error_group": "pooled"},
+            "none": {"error_group": "pooled"},
+        }
+
+        def datasets(self) -> dict[str, DataSet]:
+            sets = super().datasets()
+            df = sets["d_none"].copy()
+            df["B_unit"] = "l"
+            return {**sets, "d_none": DataSet.from_df(df, ureg=self.ureg)}
+
+    model = DECAY.replace("  B := 2 * A\n", "  B := 2 * A * 1 litre\n  B has litre\n")
+    for kind in ["additive", "combined", "log"]:
+
+        class Kind(Litres):
+            KIND = kind
+
+        problem = OptimizationProblem(
+            opid="error_model",
+            mapping_collections=[FitMappingCollection(experiment=Kind)],
+            fit_parameters=[
+                FitParameter(
+                    pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+                )
+            ],
+            base_path=tmp_path,
+            data_path=tmp_path,
+        )
+        (tmp_path / MODEL_FILE).write_text(sbml(model), encoding="utf-8")
+        settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
+        if kind == "log":
+            # the SD of the logarithm is relative, of no unit
+            problem.initialize(settings)
+            assert problem.pids == ["k", "sigma_s__pooled"]
+            continue
+        with pytest.raises(
+            ValueError, match=r"'pooled'.*Kind\.fm_sd.*dimensionless.*Kind\.fm_none.*l"
+        ):
+            problem.initialize(settings)

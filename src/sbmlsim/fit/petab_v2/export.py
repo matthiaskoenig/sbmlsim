@@ -38,6 +38,7 @@ from petab.v2.models.sbml_model import SbmlModel
 from sbmlsim.fit.objects import (
     EVALUATED_KINDS,
     MappingKind,
+    NoiseFitParameter,
     NoiseModel,
     NoiseParameter,
 )
@@ -1430,6 +1431,14 @@ class PetabExporter:
                     if parameter.scale is not None
                     else {}
                 ),
+                # a noise parameter of an error model, which the reader does
+                # not read as a parameter of the definition: the error model
+                # of its mappings adds it, see `_error_model`
+                **(
+                    {"group": parameter.group, "role": parameter.role}
+                    if isinstance(parameter, NoiseFitParameter)
+                    else {}
+                ),
             }
             for parameter in problem.parameters
             if parameter.pid not in elements
@@ -1460,6 +1469,7 @@ class PetabExporter:
                 "error_type": problem.y_errors_type[k],
                 "weight_curve": float(problem.weights_curves[k]),
                 "weight_mapping": self._weight_mapping(k),
+                **self._error_model(k),
                 **self._counts(k),
                 "model": self.model_ids[id(model)],
             }
@@ -1526,6 +1536,21 @@ class PetabExporter:
         petab_problem.config.extensions[EXTENSION_ID] = extension
         if self.sciml is not None:
             petab_problem.config.extensions[SCIML_EXTENSION_ID] = self.sciml.config()
+
+    def _error_model(self, k: int) -> dict[str, Any]:
+        """Get the error model and the error group of a mapping, empty without.
+
+        A mapping whose noise is the one of an error model is read back with
+        its error model and its group (`sbmlsim.fit.error_model`), whose noise
+        parameters `initialize` adds as `NoiseFitParameter`s: the noise of the
+        tables is the one it builds of the standard deviations of the rows,
+        which are the noise parameters of the measurements.
+        """
+        spec = self.problem.error_models[k] if self.problem.error_models else None
+        if spec is None:
+            return {}
+        model, group = spec
+        return {"error_model": model.to_dict(), "error_group": group}
 
     def _counts(self, k: int) -> dict[str, list[float]]:
         """Get the counts of the rows of a fit mapping weighted by them.

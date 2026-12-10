@@ -43,6 +43,10 @@ ROLES: Mapping[str, tuple[str, ...]] = {
     "log": ("s",),
 }
 
+#: the id of a noise parameter of an error model, `sigma_<role>__<group>`,
+#: see `NoiseFitParameter`
+NOISE_PID = re.compile(r"sigma_(a|b|s)__\w+")
+
 #: the default bounds of a parameter, relative to the mean absolute value of the
 #: data of its group for the additive `a`
 DEFAULT_BOUNDS: tuple[float, float] = (1e-3, 10.0)

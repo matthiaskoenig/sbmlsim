@@ -129,6 +129,8 @@ def fit_parameters(
             finite in the units of the model, a key of `targets` is no
             parameter or two parameters have one target.
     """
+    # the noise parameters of the error models are no targets of a model
+    fisher = fisher.marginal()
     options: dict[str, Any] = {
         "n": n,
         "opid": fisher.opid,
@@ -184,6 +186,8 @@ def posterior_parameters(
             the units of the model, a key of `targets` is no parameter or two
             parameters have one target.
     """
+    # the noise parameters of the error models are no targets of a model
+    posterior = posterior.marginal()
     options: dict[str, Any] = {
         "n": n,
         "opid": posterior.opid,

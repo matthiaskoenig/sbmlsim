@@ -58,7 +58,7 @@ import json
 import logging
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -115,6 +115,9 @@ class ParameterPosterior:
             divided by, 1 for a likelihood.
         step: the relative step of the jacobian of the data.
         problems: where the approximation is questionable, see the module.
+        noise: the estimated noise parameters of the error models among
+            `pids` (`NoiseFitParameter`), which are no targets of a model, see
+            `marginal`.
     """
 
     opid: str
@@ -133,6 +136,7 @@ class ParameterPosterior:
     sigma2: float = 1.0
     step: float = 0.0
     problems: list[str] = field(default_factory=list)
+    noise: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         """Coerce the arrays and check their sizes.
@@ -366,7 +370,36 @@ class ParameterPosterior:
             "sigma2": self.sigma2,
             "step": self.step,
             "problems": list(self.problems),
+            "noise": list(self.noise),
         }
+
+    def marginal(self) -> ParameterPosterior:
+        """Get the posterior of the parameters of the model, without the noise.
+
+        The marginal of a normal is the block of its covariance. The noise
+        parameters are parts of the fit which no model has, the draws of a
+        design are the ones of the parameters of the model, see
+        `sbmlsim.simulation.sampling.fit.posterior_parameters`. A posterior
+        without noise parameters is itself.
+
+        Returns:
+            The posterior of the parameters which are not `noise`.
+        """
+        if not self.noise:
+            return self
+        keep = [j for j, pid in enumerate(self.pids) if pid not in self.noise]
+        return replace(
+            self,
+            pids=[self.pids[j] for j in keep],
+            values=np.asarray(self.values, dtype=float)[keep],
+            scales=[self.scales[j] for j in keep],
+            covariance=np.asarray(self.covariance, dtype=float)[np.ix_(keep, keep)],
+            units=[self.units[j] for j in keep],
+            targets=[self.targets[j] for j in keep],
+            lower_bounds=np.asarray(self.lower_bounds, dtype=float)[keep],
+            upper_bounds=np.asarray(self.upper_bounds, dtype=float)[keep],
+            noise=[],
+        )
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> ParameterPosterior:
@@ -392,6 +425,7 @@ class ParameterPosterior:
             sigma2=float(d["sigma2"]),
             step=float(d["step"]),
             problems=list(d["problems"]),
+            noise=list(d["noise"]),
         )
 
     def write(self, path: Path) -> Path:
@@ -476,7 +510,9 @@ def posterior_laplace(
     if step is not None:
         options["step"] = float(step)
     if fisher is not None:
-        options["fisher"] = fisher.to_dict()
+        # the noise parameters are the ones of the problem, which sbmlsim-core
+        # knows from its document
+        options["fisher"] = {k: v for k, v in fisher.to_dict().items() if k != "noise"}
     with_priors = [p.pid for p in problem.parameters if p.prior is not None]
     if with_priors and problem.objective is not ObjectiveType.POSTERIOR:
         logger.info(
@@ -496,7 +532,11 @@ def posterior_laplace(
         n_cores,
     )
     posterior = ParameterPosterior.from_dict(
-        {**answer["posterior"], "units": list(problem.parameter_units.values())}
+        {
+            **answer["posterior"],
+            "units": list(problem.parameter_units.values()),
+            "noise": [p.pid for p in problem.noise_parameters],
+        }
     )
     for problem_text in posterior.problems:
         logger.warning("'%s': %s.", problem.opid, problem_text)

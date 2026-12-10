@@ -169,6 +169,8 @@ _FISHER_DEFAULTS: Mapping[str, Any] = {
     "scales": [],
     "targets": [],
     "objective": "least_squares",
+    # the noise parameters of the error models, which no fit had before them
+    "noise": [],
 }
 
 #: the fields of a parameter set (`parameters.json`, the parameter set of a
@@ -186,6 +188,7 @@ _POSTERIOR_DEFAULTS: Mapping[str, Any] = {
     "sigma2": 1.0,
     "step": 0.0,
     "problems": [],
+    "noise": [],
 }
 
 
