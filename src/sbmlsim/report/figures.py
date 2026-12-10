@@ -17,7 +17,8 @@ as well, and a page without the script shows the images.
 The spec a page loads is the one of the file with the digits its figure
 shows, see `page_spec`, written without whitespace (the file holds the long
 columns of its lines as the base64 of their doubles, the page the rounded
-numbers of its lines as decimals), and neither it nor the
+numbers of its lines as decimals; a line the page keeps, e.g. a curve with
+error bars, is as in the file), and neither it nor the
 SVG is a copy inside the page: a line of an uncertainty run is drawn once per
 draw, and the numbers of the spec with the 17 digits of a double and its
 indentation, together with the copy of the SVG, made the page of the HCTZ
