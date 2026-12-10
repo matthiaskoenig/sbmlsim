@@ -182,7 +182,15 @@ dependencies = [
 	# fits a problem across web workers, and lets the tasks of its host through
 	# while a fit runs, so the message which stops a fit in a worker is not
 	# starved by the fit's own yields
-	"sbmlsim-core>=0.75.0",
+	# 0.76.0 remembers the number of steps it told CVODE, so the root guard of a
+	# model with events sets the budget once instead of before every output time
+	# (sbmlsim-core#361), and `scaling` measures what a value of the output and a
+	# selection cost
+	# 0.77.0 carries the forward sensitivities across events, discontinuities and
+	# a steady state, which waits for them as it waits for the states, integrates
+	# only the sensitivities which can move and answers the log-likelihood of
+	# every measurement
+	"sbmlsim-core>=0.77.0",
 	"rich>=15.0.0",
 	# the methods report of a fit: MathML of the HTML report, the PDF of the Typst report
 	"latex2mathml>=3.77",
