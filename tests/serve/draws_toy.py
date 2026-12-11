@@ -105,6 +105,11 @@ SCAN_SEED: Final = 11
 POPULATION_SEED: Final = 13
 #: the start values of the scan of the experiment
 X0S: Final = (0.5, 1.0, 2.0)
+#: the seed of the scan of two dimensions of the experiment
+GRID_SEED: Final = 17
+#: the start values and the means of the rate of the scan of two dimensions
+GRID_X0S: Final = (0.5, 2.0)
+GRID_MUS: Final = (0.8, 1.2, 1.6)
 
 
 class Decay(SimulationExperiment):
@@ -122,27 +127,40 @@ class Decay(SimulationExperiment):
                 Simulation(end=END, seed=SCAN_SEED),
                 [Dimension("dim_x0", values={"x0": list(X0S)})],
             ),
+            # the point (i, j) of two dimensions is the flat index `i * 3 + j`
+            "sim_grid": Scan(
+                Simulation(end=END, seed=GRID_SEED),
+                [
+                    Dimension("dim_start", values={"x0": list(GRID_X0S)}),
+                    Dimension("dim_mu", values={"mu": list(GRID_MUS)}),
+                ],
+            ),
         }
 
     @override
     def tasks(self) -> dict[str, Task]:
         return {
             f"task_{key}": Task(model="draws", simulation=f"sim_{key}")
-            for key in ("decay", "scan")
+            for key in ("decay", "scan", "grid")
         }
 
     @override
     def figures(self) -> dict[str, Figure]:
         figures = {}
-        for key, task in (("timecourse", "task_decay"), ("scan", "task_scan")):
+        overs: dict[str, tuple[str, str | tuple[str, ...] | None]] = {
+            "timecourse": ("task_decay", None),
+            # one line per point of the scan
+            "scan": ("task_scan", "dim_x0"),
+            "grid": ("task_grid", ("dim_start", "dim_mu")),
+        }
+        for key, (task, over) in overs.items():
             figure = Figure(experiment=self, sid=key)
             plot = figure.create_plots(xaxis=Axis("time"), yaxis=Axis("x"))[0]
             plot.curve(
                 x=Data("time", task=task),
                 y=Data("x", task=task),
                 label="x",
-                # one line per point of the scan
-                over="dim_x0" if key == "scan" else None,
+                over=over,
             )
             figures[key] = figure
         return figures
@@ -206,6 +224,7 @@ FIGURES: Final = {
     for key, title in (
         ("timecourse", "Decay of the seed 7"),
         ("scan", "Decay of the scan of the seed 11"),
+        ("grid", "Decay of the scan of two dimensions of the seed 17"),
     )
 }
 

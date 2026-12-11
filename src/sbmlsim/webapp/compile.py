@@ -10,8 +10,10 @@ DOM of the standard library, which keeps every number of the model as its
 text (`_without_namespaces`), so the page simulates the SBML the service
 simulates to the bit. A draw of a distribution function of `distrib` in an
 initial assignment (e.g. `k = normal(1, 0.1)`) is compiled by sbmlsim-core,
-which draws it from the seed of a request, the seed of the panel as the
-service draws it; a math elsewhere which uses one would change a simulation,
+which draws it from the seed of a request, the seed of its point of the run
+of a panel or of the experiment of a live figure as the service draws it; a
+math elsewhere which uses one, a function definition an initial assignment
+calls among them, would change a simulation or is no draw sbmlsim-core reads,
 so such a model is refused, naming the element.
 
 `compile_sbml` compiles the prepared model into `model.wasm` and its

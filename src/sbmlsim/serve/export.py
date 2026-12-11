@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/6`.
+"""The static bundle of the panels of a model, `panelbundle/7`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -34,6 +34,11 @@ the default variant under the empty key as well made `panelbundle/5`, whose
 reader looked the answers up by the query alone; `panelbundle/6` carries them
 once, which an endpoint of `panelbundle/5` refuses, and an endpoint of
 `panelbundle/6` refuses a bundle of `panelbundle/5`, which names no variant.
+`panelbundle/7` adds the seed of the run of a panel which declares one (`seed`),
+which an endpoint of `panelbundle/6` would run without, so the draws of distrib
+of its model without their seeds and the ties of its events in another order:
+an endpoint of `panelbundle/6` refuses a bundle of `panelbundle/7`, and the
+other way round.
 
 Nothing of the semantics of a simulation is left to the reader of the bundle:
 the run of a panel names the model it runs on, its times, its curves with the
@@ -290,7 +295,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/6"
+CONTRACT: Final = "panelbundle/7"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per SBML
