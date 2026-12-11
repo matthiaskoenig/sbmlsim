@@ -79,12 +79,9 @@ from sbmlsim.run.kinds import (
 from sbmlsim.run.units import MissingUnits, unit_blocks
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from sbmlsim.fit.cli import FitDefinition, FitRecords
     from sbmlsim.fit.fisher import FisherInformation
     from sbmlsim.fit.identifiability import ProfileSettings
-    from sbmlsim.fit.objects import FitParameter
     from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.fit.options import FitSettings, SamplingType
     from sbmlsim.fit.parameters import ParameterSet
@@ -192,9 +189,10 @@ class ProfileSpec(Spec):
         optimizer: arguments of the least squares optimizer of the other
             parameters, `ProfileSettings.optimizer_kwargs`.
         pids: the parameters to profile, distinct parameters of the problem,
-            the noise parameters of a fit of the likelihood among them; the
-            ones `profile_likelihood` profiles by default without, every
-            parameter which is no element of a network (the plan of the kind
+            the noise parameters `sigma_<role>__<group>` of the error models
+            of a fit of the likelihood among them; the ones
+            `profile_likelihood` profiles by default without, every parameter
+            which is no element of a network (the plan of the kind
             `identifiability` sets them).
     """
 
@@ -345,10 +343,22 @@ class IdentifiabilitySpec(FitProblemSpec, SplitSpec, ProfileSpec, JacobianSpec):
     Attributes:
         fit: the records of the fit, the input `fit`.
         fisher: compute the Fisher information as well, `fisher.json`.
+        studies: the studies of the fit, all without, as `FitSpec.studies`
+            of a fit limited to studies: the plan resolves the noise
+            parameters of the error models of the problem of these studies
+            when it does not have the records of the fit, e.g. in a workflow
+            which plans before the fit runs. With the records the plan, the
+            units and the merge take the studies the fit recorded.
+        noise_parameters: the noise parameters of the problem of the fit,
+            `OptimizationProblem.noise_pids`, set by the plan; a unit and the
+            merge refuse a stored fit which has others, e.g. of other studies
+            or of other settings than the plan resolved them with.
     """
 
     fit: Path | None = None
     fisher: bool = True
+    studies: list[str] | None = None
+    noise_parameters: list[str] | None = planned()
 
 
 class FisherSpec(FitProblemSpec, JacobianSpec):
@@ -906,20 +916,12 @@ def _plan_fit(spec: FitSpec) -> FitSpec:
     if spec.identifiability:
         _profile_settings(spec.profile)
         if spec.profile.pids is not None:
-            _check_pids(
-                spec.profile.pids,
-                definition,
-                spec.subset,
-                lambda: (
-                    definition.problem(
-                        opid=spec.subset,
-                        mapping_collections=definition.collections(
-                            study_ids=spec.studies
-                        ),
-                    ),
-                    definition.settings,
-                ),
+            # the fit profiles the problem it fits, of its studies
+            noise = _noise_parameters(
+                _definition_problem(definition, spec.subset, spec.studies),
+                definition.settings,
             )
+            _check_pids(spec.profile.pids, definition, noise, spec.subset)
     elif spec.adopt:
         raise ConfigurationError(
             "An adopted fit carries the uncertainty of its parameters: adopt a "
@@ -1292,95 +1294,124 @@ def _plan_identifiability(spec: IdentifiabilitySpec) -> IdentifiabilitySpec:
 
     The parameters are the ones of the problem, as `profile_likelihood` of a
     fit profiles them: of the definition and the noise parameters of its error
-    models (#934), of the problem of the records of the fit when the spec has
-    them and of the definition otherwise, see `_problem_parameters`.
+    models (`noise_parameters`). The noise parameters are the ones of the
+    problem of the records of the fit when the spec has them (the input
+    `fit`), else of the problem of the definition and its `studies` with the
+    settings of the definition, which the fit of the run layer runs with.
 
     Raises:
-        ConfigurationError: for invalid profile settings and parameters which
-            are no distinct parameters of the problem.
+        ConfigurationError: for invalid profile settings, a study which is no
+            study of the problem and parameters which are no distinct
+            parameters of the problem.
     """
     from sbmlsim.fit.derived import group_parameters, hook_summaries
 
     definition = _definition(spec)
     _profile_settings(spec)
-
-    def problem() -> tuple[OptimizationProblem, FitSettings]:
-        # the problem of the stored fit with its records, which the plan of a
-        # workflow runs before the fit, else the one of the definition
-        if spec.fit is None:
-            return definition.problem(opid=spec.subset), definition.settings
-        stored, settings, _ = _stored_fit(spec, _records_dir(spec.fit))
-        return stored, settings
-
+    if spec.studies:
+        try:
+            definition.collections(study_ids=spec.studies)
+        except KeyError as err:
+            raise ConfigurationError(
+                f"The studies of the profiles are invalid: "
+                f"{err.args[0] if err.args else err}"
+            ) from err
+    if spec.fit is None:
+        problem = _definition_problem(definition, spec.subset, spec.studies)
+        settings = definition.settings
+    else:
+        problem, settings, _ = _stored_fit(spec, _records_dir(spec.fit))
+    noise = _noise_parameters(problem, settings)
     pids = spec.pids
     if pids is None:
-        parameters = _problem_parameters(*problem())
         single, _ = group_parameters(
-            parameters, hook_summaries(definition.hybridizations)
+            definition.parameters, hook_summaries(definition.hybridizations)
         )
-        pids = [p.pid for p in single]
-    _check_pids(pids, definition, spec.subset, problem)
-    return spec.model_copy(update={"pids": list(pids), "units": len(pids)})
+        # the noise parameters are no elements of a network, they follow the
+        # parameters of the definition, as in the problem
+        pids = [*(p.pid for p in single), *noise]
+    _check_pids(pids, definition, noise, spec.subset)
+    return spec.model_copy(
+        update={"pids": list(pids), "units": len(pids), "noise_parameters": noise}
+    )
 
 
-def _problem_parameters(
-    problem: OptimizationProblem, settings: FitSettings
-) -> list[FitParameter]:
-    """Get the parameters of a problem: of its definition and of its noise.
+def _definition_problem(
+    definition: FitDefinition, subset: str, studies: list[str] | None
+) -> OptimizationProblem:
+    """Get the uninitialized problem of a definition and its studies, all without."""
+    return definition.problem(
+        opid=subset,
+        mapping_collections=definition.collections(study_ids=studies),
+    )
 
-    A fit of the likelihood estimates the noise parameters of its error models
-    (`OptimizationProblem.noise_parameters`) with the parameters of its
-    definition, and profiles them alike (`profile_likelihood`). They exist once
-    the problem is initialized with the settings of the fit, which loads its
-    experiments, its data and its models; a fit of least squares has none, so
-    its problem is not initialized.
 
-    Args:
-        problem: the uninitialized problem.
-        settings: the settings of the fit.
+def _noise_parameters(problem: OptimizationProblem, settings: FitSettings) -> list[str]:
+    """Get the ids of the noise parameters of a problem, without loading its models.
 
-    Returns:
-        The parameters, the ones of the definition first.
+    See `OptimizationProblem.noise_pids`.
+
+    Raises:
+        ConfigurationError: for fit mappings whose error groups are refused.
     """
-    from sbmlsim.fit.options import ObjectiveType
-
-    if settings.objective is not ObjectiveType.LEAST_SQUARES:
-        problem.initialize(settings)
-    return list(problem.parameters)
+    try:
+        return problem.noise_pids(settings)
+    except ValueError as err:
+        raise ConfigurationError(
+            f"The noise parameters of the problem '{problem.opid}' are not "
+            f"resolved: {err}"
+        ) from err
 
 
 def _check_pids(
-    pids: list[str],
-    definition: FitDefinition,
-    subset: str,
-    problem: Callable[[], tuple[OptimizationProblem, FitSettings]],
+    pids: list[str], definition: FitDefinition, noise: list[str], subset: str
 ) -> None:
-    """Check the parameters to profile.
-
-    A parameter of the definition is known as such; the problem is
-    initialized only for a parameter which is none, which may be a noise
-    parameter of its error models, see `_problem_parameters`.
-
-    Args:
-        pids: the parameters to profile.
-        definition: the definition of the problem.
-        subset: the subset of the problem.
-        problem: the uninitialized problem the profiles walk and the settings
-            of its fit.
+    """Check the parameters to profile: of the definition and the noise parameters.
 
     Raises:
         ConfigurationError: for no parameters or parameters which are not
             distinct parameters of the problem.
     """
-    known = [p.pid for p in definition.parameters]
-    if any(pid not in known for pid in pids):
-        known = [p.pid for p in _problem_parameters(*problem())]
+    known = [*(p.pid for p in definition.parameters), *noise]
     unknown = [pid for pid in pids if pid not in known]
     if unknown or not pids or len(set(pids)) != len(pids):
         raise ConfigurationError(
             f"The parameters to profile {pids} are not distinct parameters of "
             f"the problem '{subset}', which has {known}."
         )
+
+
+def _check_noise_parameters(
+    spec: IdentifiabilitySpec, problem: OptimizationProblem, settings: FitSettings
+) -> None:
+    """Check that the stored fit has the noise parameters the plan resolved.
+
+    The plan resolves them from the problem of the definition and the studies
+    of the spec without the records of the fit; a fit of other studies or of
+    other settings has others, whose profiles the plan would miss or which it
+    would profile in vain.
+
+    Args:
+        spec: the planned spec.
+        problem: the problem of the stored fit.
+        settings: the settings of the stored fit.
+
+    Raises:
+        PlanMismatch: naming the noise parameters which differ.
+    """
+    planned_noise = spec.noise_parameters or []
+    stored = _noise_parameters(problem, settings)
+    if set(stored) == set(planned_noise):
+        return
+    missing = [pid for pid in stored if pid not in planned_noise]
+    extra = [pid for pid in planned_noise if pid not in stored]
+    raise PlanMismatch(
+        f"The plan of the profiles has the noise parameters {planned_noise}, the "
+        f"stored fit has {stored}: the plan misses {missing} and has {extra} "
+        f"which the fit has not. The plan resolved them from the definition and "
+        f"the studies {spec.studies or 'all'} without the records of the fit; "
+        f"plan with the records (--input fit=DIR) or with the studies of the fit."
+    )
 
 
 def _planned_pids(spec: IdentifiabilitySpec) -> list[str]:
@@ -1390,7 +1421,7 @@ def _planned_pids(spec: IdentifiabilitySpec) -> list[str]:
         ConfigurationError: for a spec which is not planned.
         PlanMismatch: for units which are not the parameters.
     """
-    if spec.pids is None or spec.units is None:
+    if spec.pids is None or spec.units is None or spec.noise_parameters is None:
         raise ConfigurationError(
             "The spec of the profiles is not planned: plan it first."
         )
@@ -1419,6 +1450,7 @@ def _profile(
     from sbmlsim.fit.identifiability import IdentifiabilityResult, profile_likelihood
 
     problem, settings, parameter_set = _stored_fit(spec, _records_dir(spec.fit))
+    _check_noise_parameters(spec, problem, settings)
     (ctx.out / PROFILES_DIR).mkdir(parents=True, exist_ok=True)
 
     def write(part: IdentifiabilityResult) -> None:
@@ -1456,6 +1488,9 @@ def _merge_identifiability(
     from sbmlsim.fit.identifiability import IdentifiabilityResult
 
     pids = _planned_pids(spec)
+    directory = _records_dir(spec.fit)
+    problem, settings, parameter_set = _stored_fit(spec, directory)
+    _check_noise_parameters(spec, problem, settings)
     missing = [k for k, pid in enumerate(pids) if not _profile_file(ctx, pid).exists()]
     if missing:
         raise MissingUnits(missing, len(pids))
@@ -1463,7 +1498,6 @@ def _merge_identifiability(
         [IdentifiabilityResult.from_json(_profile_file(ctx, pid)) for pid in pids]
     )
     write_text_atomic(ctx.out / IDENTIFIABILITY_FILE, str(result.to_json()) + "\n")
-    directory = _records_dir(spec.fit)
     _copy_records(directory, ctx)
     summary: dict[str, Any] = {
         "n_identifiable": result.n_identifiable,
@@ -1471,7 +1505,6 @@ def _merge_identifiability(
         "profiles_of": result.profiles_of,
     }
     if spec.fisher:
-        problem, settings, parameter_set = _stored_fit(spec, directory)
         summary.update(
             _write_fisher(
                 ctx.out,

@@ -205,7 +205,16 @@ def _problem(
         base_path=base_path,
         data_path=base_path,
     )
+    return _initialized(problem, settings)
+
+
+def _initialized(
+    problem: OptimizationProblem, settings: FitSettings
+) -> OptimizationProblem:
+    """Initialize a problem, whose noise parameters are the ones `noise_pids` resolves."""
+    resolved = problem.noise_pids(settings)
     problem.initialize(settings)
+    assert resolved == [p.pid for p in problem.noise_parameters]
     return problem
 
 
@@ -1027,8 +1036,7 @@ def _collections_problem(
         base_path=base_path,
         data_path=base_path,
     )
-    problem.initialize(settings)
-    return problem
+    return _initialized(problem, settings)
 
 
 def test_the_noise_parameters_are_in_the_order_of_sbmlsim_core(tmp_path: Path) -> None:
@@ -1278,3 +1286,50 @@ def test_an_additive_group_of_quantities_of_other_units_is_refused(
             ValueError, match=r"'pooled'.*Kind\.fm_sd.*dimensionless.*Kind\.fm_none.*l"
         ):
             problem.initialize(settings)
+
+
+def test_the_noise_parameters_are_resolved_without_the_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`noise_pids` reads the fit mappings alone: no model, no simulator.
+
+    A mapping reads the counts of its dataset when it is created, the data of
+    the experiment is read as far as the mappings read it.
+    """
+
+    class TwoGroups(ErrorExperiment):
+        ERRORS = ("sd", "none", "se")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "none": {"error_model": ErrorModel(kind="combined")},
+            "se": {"noise": NoiseModel("0.5")},
+        }
+
+    (tmp_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
+    problem = OptimizationProblem(
+        opid="error_model",
+        mapping_collections=[
+            FitMappingCollection(experiment=TwoGroups, kind=MappingKind.VALIDATION),
+            FitMappingCollection(experiment=TwoGroups, mappings=["fm_sd"]),
+        ],
+        fit_parameters=[
+            FitParameter(
+                pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+            )
+        ],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the noise parameters loaded a model")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("sbmlsim.experiment.runner.load_model", refused)
+        patch.setattr(SimulationExperiment, "initialize", refused)
+        patch.setattr(OptimizationProblem, "initialize", refused)
+        pids = problem.noise_pids(replace(LIKELIHOOD, error_model=ErrorModel()))
+        # the group of `B` has no training data, `fm_se` has its own noise
+        assert pids == ["sigma_s__A"]
+        assert problem.noise_pids(FitSettings()) == []
+    _initialized(problem, replace(LIKELIHOOD, error_model=ErrorModel()))

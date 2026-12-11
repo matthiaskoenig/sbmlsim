@@ -11,23 +11,30 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import libsbml
 import pytest
 
 from sbmlsim import run
-from sbmlsim.fit import FitParameter, FitSettings
+from sbmlsim.fit import (
+    FitData,
+    FitMapping,
+    FitMappingCollection,
+    FitParameter,
+    FitSettings,
+)
 from sbmlsim.fit.cli import FitDefinition
 from sbmlsim.fit.error_model import ErrorModel
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ObjectiveType
 from sbmlsim.fit.result import FIT_ID, OptimizationResult
 from sbmlsim.project import Project, write_adopted
-from sbmlsim.run import ConfigurationError
+from sbmlsim.run import ConfigurationError, PlanMismatch, cli
 from sbmlsim.run.context import load_spec
 from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ReportSpec
 from tests.project_toy import PROJECT, TOY_PATH
+from tests.project_toy.experiments import ToyDecay
 
 ROOT = Path(__file__).parents[2]
 TOY = "tests.project_toy:PROJECT"
@@ -652,18 +659,46 @@ PROFILES: dict[str, Any] = {
     "fisher": False,
 }
 
+#: the settings of a fit of the likelihood of a log error model
+LIKELIHOOD = FitSettings(
+    objective=ObjectiveType.LIKELIHOOD, error_model=ErrorModel(kind="log")
+)
 
-def _likelihood_project() -> Project:
+
+class ToyDecayB(ToyDecay):
+    """The decay of A, whose noise is the one of the error group `B`."""
+
+    @override
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            "fm_decay_B": FitMapping(
+                self,
+                reference=FitData(self, dataset="data_decay", xid="time", yid="A"),
+                observable=FitData(self, task="task_decay", xid="time", yid="[A]"),
+                error_group="B",
+            )
+        }
+
+
+def _collections_two_studies() -> dict[str, list[FitMappingCollection]]:
+    """Get the study of the decay and a study of the error group `B`."""
+    return {
+        "decay": [FitMappingCollection(ToyDecay, mappings=["fm_decay_A"])],
+        "other": [FitMappingCollection(ToyDecayB)],
+    }
+
+
+def _likelihood_project(two_studies: bool = False) -> Project:
     """Get the toy project whose fit is one of the likelihood of a log error model.
 
-    Its noise parameter `sigma_s__A` exists once the problem is initialized.
+    Its noise parameter `sigma_s__A` exists once the problem is initialized;
+    with `two_studies` a second study adds `sigma_s__B`.
     """
-    definition = dataclasses.replace(
-        PROJECT.fit("DECAY"),
-        settings=FitSettings(
-            objective=ObjectiveType.LIKELIHOOD, error_model=ErrorModel(kind="log")
-        ),
-    )
+    definition = dataclasses.replace(PROJECT.fit("DECAY"), settings=LIKELIHOOD)
+    if two_studies:
+        definition = dataclasses.replace(
+            definition, mapping_collections=_collections_two_studies
+        )
     return PROJECT.replace(fits={"DECAY": definition})
 
 
@@ -671,6 +706,12 @@ def _likelihood_project() -> Project:
 def likelihood(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the fit of the toy project one of the likelihood, see `_likelihood_project`."""
     _with_project(monkeypatch, _likelihood_project())
+
+
+def _planned(spec: dict[str, Any], **inputs: Path) -> IdentifiabilitySpec:
+    planned = run.plan("identifiability", spec, inputs=inputs or None)
+    assert isinstance(planned, IdentifiabilitySpec)
+    return planned
 
 
 @pytest.mark.usefixtures("likelihood")
@@ -689,9 +730,10 @@ def test_the_profiles_of_a_stored_fit_have_its_noise_parameters(
     assert list(fitted["profiles"]) == ["k", "sigma_s__A"]
 
     # the plan of a workflow runs before the fit, without its records
-    planned = run.plan("identifiability", PROFILES)
-    assert isinstance(planned, IdentifiabilitySpec)
+    planned = _planned(PROFILES)
     assert (planned.pids, planned.units) == (["k", "sigma_s__A"], 2)
+    assert planned.noise_parameters == ["sigma_s__A"]
+    assert _planned(PROFILES, fit=tmp_path / "fit").pids == ["k", "sigma_s__A"]
     out = tmp_path / "profiles"
     run.execute(
         "identifiability", PROFILES, out, workers=1, inputs={"fit": tmp_path / "fit"}
@@ -704,8 +746,7 @@ def test_the_profiles_of_a_stored_fit_have_its_noise_parameters(
 
 @pytest.mark.usefixtures("likelihood")
 def test_a_noise_parameter_is_profiled_by_name() -> None:
-    planned = run.plan("identifiability", {**PROFILES, "pids": ["sigma_s__A"]})
-    assert isinstance(planned, IdentifiabilitySpec)
+    planned = _planned({**PROFILES, "pids": ["sigma_s__A"]})
     assert planned.pids == ["sigma_s__A"]
     run.plan(
         "fit",
@@ -719,26 +760,104 @@ def test_a_noise_parameter_is_profiled_by_name() -> None:
         )
 
 
-def test_the_plan_initializes_a_problem_only_for_its_noise(
+@pytest.mark.usefixtures("likelihood")
+def test_the_plan_resolves_the_noise_once_without_the_models(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The parameters of the definition are known without loading the models.
+    """The plan reads the fit mappings alone, once: no model is loaded."""
+    resolved: list[object] = []
+    noise_pids = OptimizationProblem.noise_pids
 
-    A fit of least squares has no noise parameters, and a fit of the
-    likelihood which profiles parameters of its definition alone needs none.
-    """
+    def counted(self: OptimizationProblem, settings: FitSettings) -> list[str]:
+        resolved.append(settings)
+        return noise_pids(self, settings)
 
     def refused(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("the plan initialized the problem")
+        raise AssertionError("the plan loaded a model")
 
+    monkeypatch.setattr(OptimizationProblem, "noise_pids", counted)
     monkeypatch.setattr(OptimizationProblem, "initialize", refused)
-    planned = run.plan("identifiability", PROFILES)
-    assert isinstance(planned, IdentifiabilitySpec)
-    assert planned.pids == ["k"]
-    with pytest.raises(ConfigurationError, match=r"which has \['k'\]"):
-        run.plan("identifiability", {**PROFILES, "pids": ["sigma_s__A"]})
+    monkeypatch.setattr("sbmlsim.experiment.runner.load_model", refused)
+    assert _planned(PROFILES).pids == ["k", "sigma_s__A"]
+    assert len(resolved) == 1
+    assert _planned({**PROFILES, "pids": ["k"]}).noise_parameters == ["sigma_s__A"]
+    _with_project(monkeypatch, PROJECT)
+    planned = _planned(PROFILES)
+    assert (planned.pids, planned.noise_parameters) == (["k"], [])
+
+
+def test_the_plan_resolves_the_noise_of_the_studies_of_the_fit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fit limited to studies has the noise parameters of these studies alone.
+
+    The plan of a workflow, without the records, takes the studies of the
+    spec; with the records the ones the fit recorded. A unit of a plan of
+    other noise parameters than the stored fit has is refused, naming them.
+    """
+    _with_project(monkeypatch, _likelihood_project(two_studies=True))
+    decay = {**PROFILES, "studies": ["decay"]}
+    assert _planned(PROFILES).pids == ["k", "sigma_s__A", "sigma_s__B"]
+    assert _planned(decay).pids == ["k", "sigma_s__A"]
+    with pytest.raises(ConfigurationError, match="studies of the profiles"):
+        run.plan("identifiability", {**PROFILES, "studies": ["x"]})
+    with pytest.raises(ConfigurationError, match="not distinct parameters"):
+        run.plan(
+            "fit",
+            {
+                **FIT,
+                "studies": ["decay"],
+                "identifiability": True,
+                "profile": {"pids": ["sigma_s__B"]},
+            },
+        )
+
+    fit_out = tmp_path / "fit"
+    run.execute("fit", {**FIT, "studies": ["decay"]}, fit_out, workers=1)
+    # with the records the plan takes the studies of the fit
+    assert _planned(PROFILES, fit=fit_out).pids == ["k", "sigma_s__A"]
+    spec_file = tmp_path / "profiles.json"
+    spec_file.write_text(json.dumps(PROFILES), encoding="utf-8")
+    planned_file = tmp_path / "planned.json"
+    assert (
+        cli.main(
+            [
+                "plan",
+                "identifiability",
+                str(spec_file),
+                "-o",
+                str(planned_file),
+                "--input",
+                f"fit={fit_out}",
+            ]
+        )
+        == 0
+    )
+    assert _json(planned_file)["pids"] == ["k", "sigma_s__A"]
+
+    # the plan of all studies has the noise of B, which the fit has not
+    planned = _planned(PROFILES)
+    inputs = {"fit": fit_out}
+    with pytest.raises(PlanMismatch, match=r"has \['sigma_s__B'\] which the fit"):
+        run.compute_unit("identifiability", planned, 0, tmp_path / "all", inputs=inputs)
+    with pytest.raises(PlanMismatch, match="sigma_s__B"):
+        run.merge("identifiability", planned, tmp_path / "all", inputs=inputs)
+    run.compute_unit(
+        "identifiability", _planned(decay), 0, tmp_path / "decay", inputs=inputs
+    )
+
+
+def test_a_plan_of_other_settings_than_the_fit_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A plan of least squares misses the noise of a stored fit of the likelihood."""
     _with_project(monkeypatch, _likelihood_project())
-    planned = run.plan("identifiability", {**PROFILES, "pids": ["k"]})
-    assert isinstance(planned, IdentifiabilitySpec)
-    assert planned.pids == ["k"]
-    run.plan("fit", {**FIT, "identifiability": True, "profile": {"pids": ["k"]}})
+    fit_out = tmp_path / "fit"
+    run.execute("fit", FIT, fit_out, workers=1)
+    _with_project(monkeypatch, PROJECT)
+    planned = _planned(PROFILES)
+    assert (planned.pids, planned.noise_parameters) == (["k"], [])
+    with pytest.raises(PlanMismatch, match=r"misses \['sigma_s__A'\]"):
+        run.compute_unit(
+            "identifiability", planned, 0, tmp_path / "out", inputs={"fit": fit_out}
+        )

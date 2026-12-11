@@ -74,7 +74,7 @@ The first form runs an analysis whole (its command is `run`, which may be left o
 | `--summary FILE` | write the summary of a successful run also into this file |
 | `--progress MODE` | how the progress is shown: `auto` (bars on a terminal, a line every 30 seconds without one), `bar`, `log` or `none`; `$SBMLSIM_PROGRESS` without, see [Progress](#progress-and-provenance) |
 
-`plan` writes the planned spec as JSON to stdout or to `-o FILE`; the messages of every command go to stderr. `unit` and `merge` take no `--workers`, `--resume` or `--provenance`: a unit runs serially in its process, a unit or a merge into an output with files continues it, and the provenance of their sources is the file of the environment variable `SIMRUN_PROVENANCE`, if set.
+`plan` writes the planned spec as JSON to stdout or to `-o FILE`; `--input PORT=PATH` gives it the inputs of the spec, which a plan may read, e.g. the records of the fit of the profiles of a stored fit (`identifiability`); the messages of every command go to stderr. `unit` and `merge` take no `--workers`, `--resume` or `--provenance`: a unit runs serially in its process, a unit or a merge into an output with files continues it, and the provenance of their sources is the file of the environment variable `SIMRUN_PROVENANCE`, if set.
 
 ## Kinds
 
@@ -125,7 +125,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `record_adopted` | `true` | keep the adopted fits of the other subsets fixed at the values of their records, which the problem of the fit simulates as pre-initialization changes whatever its models hold (so a fit right after an adoption, before the factory rebuilt the models, simulates the adopted values; a model which holds other values is named in a warning), record the fits and the values in the provenance of the fit and name them in its report; without, the fit simulates the values of the models and records none |
 | `fixed_fits`, `fixed_values` | set by the plan | the adopted fits of the other subsets and the values of their parameters which the fit does not fit, read once by the plan with `record_adopted`, so every unit simulates and records the same |
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
-| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without, the noise parameters of a fit of the likelihood among them) |
+| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without, the noise parameters `sigma_<role>__<group>` of a fit of the likelihood among them, of the studies of the fit) |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
 | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
@@ -139,7 +139,9 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 
 | field | default | meaning |
 | --- | --- | --- |
-| `pids` | set by the plan | the parameters to profile, every parameter of the problem which is no element of a network without: the parameters of the definition and, for a fit of the likelihood, the noise parameters of its error models (`sigma_s__<group>`), as the profiles of a fit with `identifiability`; a noise parameter is profiled by name as well. The noise parameters exist once the problem is initialized, which loads its models, so the plan initializes the problem of the records of the fit (the input `fit`) or, as in a workflow which plans before the fit runs, the one of the definition; it does not for a fit of least squares, which has none, nor for given `pids` of the definition |
+| `pids` | set by the plan | the parameters to profile, every parameter of the problem which is no element of a network without: the parameters of the definition and, for a fit of the likelihood, the noise parameters of its error models (`sigma_a__<group>`, `sigma_b__<group>`, `sigma_s__<group>`), as the profiles of a fit with `identifiability`; a noise parameter is profiled by name as well |
+| `studies` | all | the studies of the fit, as `studies` of the kind `fit`: the plan resolves the noise parameters of the problem of these studies when it plans without the records of the fit |
+| `noise_parameters` | set by the plan | the noise parameters of the problem of the fit, which a unit and the merge check against the stored fit |
 | `alpha` | 0.95 | the confidence level of the intervals |
 | `degrees_of_freedom` | 1 | the degrees of freedom of the threshold |
 | `initial_step`, `min_step`, `max_step` | 0.1, 0.01, 1.0 | the steps of a scan in decades |
@@ -149,6 +151,8 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `timeout` | none | the seconds after which the scans which have not begun are given up, counted from the start of the scans; their parameters have no profile and are named in the result |
 | `fisher` | `true` | compute the Fisher information as well |
 | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether its jacobian must be the forward sensitivities of sbmlsim-core, as for the kind `fit` |
+
+The noise parameters of a fit of the likelihood come from the fit mappings of the experiments, their error models, error groups and kinds (`OptimizationProblem.noise_pids`); the plan loads no model for them. A plan with the records of the fit, the input `fit`, resolves them on the problem of the records, the studies and the settings the fit recorded: so do a whole run, `slurm` and `plan --input fit=DIR`. A plan without them, e.g. of `simrun submit`, which plans a workflow before its fit runs, and `plan` without `--input`, resolves them on the problem of the definition and of `studies`, with the settings of the definition, which the kind `fit` runs with. A unit and the merge refuse a stored fit of other noise parameters, e.g. of a fit limited to studies which the plan did not name or of settings which have changed since, naming the parameters the plan misses and the ones it has which the fit has not (`PlanMismatch`).
 
 The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood), which sbmlsim-core walks on the threads of the run (`--workers`), one thread for a unit. A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
@@ -286,7 +290,7 @@ python -m sbmlsim.run plan fit fit.yaml -o fit-planned.json
 for i in $(seq 0 7); do python -m sbmlsim.run unit fit fit-planned.json $i --out results/fit; done
 python -m sbmlsim.run merge fit fit-planned.json --out results/fit
 
-python -m sbmlsim.run plan identifiability profiles.yaml -o profiles-planned.json
+python -m sbmlsim.run plan identifiability profiles.yaml -o profiles-planned.json --input fit=results/fit
 python -m sbmlsim.run unit identifiability profiles-planned.json 0 --out results/profiles --input fit=results/fit
 python -m sbmlsim.run merge identifiability profiles-planned.json --out results/profiles --input fit=results/fit
 ```

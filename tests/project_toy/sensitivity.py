@@ -18,7 +18,7 @@ from sbmlsim.sensitivity.runner import (
     SensitivityRunner,
 )
 from sbmlsim.simulation import PK, Formula, Observable, Simulation
-from tests.project_toy import PROJECT
+from tests import project_toy
 
 #: the outputs of the analyses; the third is named by another id than its
 #: observable
@@ -51,14 +51,17 @@ SLOW = SensitivityGroup("slow", "Slow decay", simulation({}), variant="slow")
 
 def toy_parameters() -> list[SensitivityParameter]:
     """Get the parameters of the default variant, +-15 %."""
-    parameters = parameters_from_sbml(PROJECT.model_path)
+    parameters = parameters_from_sbml(project_toy.PROJECT.model_path)
     set_relative_bounds(parameters, 0.15)
     return parameters
 
 
-#: the runner of the toy project, `PROJECT.sensitivities["decay"]`
+#: the runner of the toy project, `PROJECT.sensitivities["decay"]`, without a
+#: project: the project which lists it binds it when it is resolved
+#: (`Project.sensitivity`), so a test which replaces the project of the package
+#: gets a runner of its project whichever test imported the module first
 SENSITIVITY = SensitivityRunner(
-    project=PROJECT,
+    project=None,
     parameters=toy_parameters,
     outputs=OUTPUTS,
     observables=observables,

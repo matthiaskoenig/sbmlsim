@@ -31,7 +31,15 @@ from sbmlsim.fit.derived import (
     hook_summaries,
     resolve_derived_changes,
 )
-from sbmlsim.fit.error_model import ErrorModel, group_id, noise_model, sd_of_rows
+from sbmlsim.fit.error_model import (
+    ErrorModel,
+    MappingNoise,
+    error_groups,
+    estimated_groups,
+    noise_model,
+    noise_parameter_ids,
+    sd_of_rows,
+)
 from sbmlsim.fit.helpers import _filters
 from sbmlsim.fit.metrics import metadata_dict
 from sbmlsim.fit.objects import (
@@ -757,6 +765,80 @@ class OptimizationProblem(ObjectJSONEncoder):
         problem, which joins them in this order.
         """
         return [p for p in self.parameters if isinstance(p, NoiseFitParameter)]
+
+    def noise_pids(self, settings: FitSettings) -> list[str]:
+        """Get the ids of the noise parameters the problem has with settings.
+
+        The noise parameters which `initialize` adds with the settings, see
+        `noise_parameters`, resolved from the fit mappings of the experiments
+        alone: their error models, error groups, observed quantities and
+        kinds. The experiments are created and give their fit mappings, which
+        read what they read of the datasets (e.g. a column of counts), but no
+        model is loaded or compiled and no simulator is created, so this is
+        cheap where `initialize` is not, e.g. for the plan of the profiles of
+        a fit.
+
+        `initialize` refuses what this does not check, e.g. training data a
+        log-normal noise does not take. The ids are in the order of
+        `noise_parameters` but where `initialize` leaves out the evaluated
+        mappings of data a log-normal noise does not take, which may move the
+        first mapping of a group.
+
+        Args:
+            settings: the settings of the fit.
+
+        Returns:
+            The ids, `sigma_<role>__<group>`, none for a fit of least squares.
+
+        Raises:
+            ValueError: for a mapping which is no mapping of its experiment,
+                and the errors of `sbmlsim.fit.error_model.error_groups`.
+        """
+        from sbmlsim.units import ureg as package_ureg
+
+        if settings.objective is ObjectiveType.LEAST_SQUARES:
+            return []
+        mappings: list[MappingNoise] = []
+        training: set[int] = set()
+        experiments: dict[type[SimulationExperiment], dict[str, FitMapping]] = {}
+        for collection in self.mapping_collections:
+            if collection.kind in UNUSED_KINDS:
+                continue
+            cls = collection.experiment_class
+            if cls not in experiments:
+                experiment = cls(
+                    base_path=self.base_path,
+                    data_path=self.data_path,
+                    ureg=package_ureg,
+                )
+                experiments[cls] = experiment.fit_mappings()
+            defined = experiments[cls]
+            for mapping_id in collection.mappings or list(defined):
+                if mapping_id not in defined:
+                    raise ValueError(
+                        f"'{self.opid}': the mapping '{mapping_id}' is no fit "
+                        f"mapping of the experiment '{cls.__name__}', which has "
+                        f"{sorted(defined)}."
+                    )
+                mapping = defined[mapping_id]
+                observable = mapping.observable.y
+                if collection.kind is MappingKind.TRAINING:
+                    training.add(len(mappings))
+                mappings.append(
+                    MappingNoise(
+                        name=f"{cls.__name__}.{mapping_id}",
+                        model=mapping.error_model,
+                        group=mapping.error_group,
+                        observable=(
+                            observable.index
+                            if mapping.observable_model is not None
+                            else observable.selection
+                        ),
+                        own_noise=mapping.noise is not None,
+                    )
+                )
+        groups = error_groups(mappings, settings.error_model, self.opid)
+        return noise_parameter_ids(groups, estimated_groups(groups, training))
 
     def files(self) -> list[Path]:
         """Get the files a fit of the problem reads, the models and the data.
@@ -2784,32 +2866,22 @@ class OptimizationProblem(ObjectJSONEncoder):
                     ", ".join(named),
                 )
             return
-        # the error model and the mappings of every group, by its id
-        groups: dict[str, tuple[str, ErrorModel, list[int]]] = {}
-        for k, (own, group, _) in enumerate(specs):
-            model = own or settings.error_model
-            if self.noise_models[k] is not None or model is None:
-                continue
-            group = group or self.yid_observable[k]
-            gid = group_id(group)
-            name, first_model, mappings = groups.setdefault(gid, (group, model, []))
-            if name != group:
-                raise ValueError(
-                    f"'{self.opid}': the error groups '{name}' and '{group}' have "
-                    f"the same id '{gid}' of their noise parameters; rename one."
-                )
-            if model != first_model:
-                first = mappings[0]
-                raise ValueError(
-                    f"'{self.opid}': the error group '{group}' has the mapping "
-                    f"'{self._name(first)}' of the error model '{first_model.kind}' "
-                    f"and '{self._name(k)}' of the error model '{model.kind}' "
-                    f"({first_model} and {model}); the mappings of a group share "
-                    f"one error model."
-                )
-            mappings.append(k)
-
         training = set(self.training_indices)
+        # the error model and the mappings of every group, by its id
+        groups = error_groups(
+            [
+                MappingNoise(
+                    name=self._name(k),
+                    model=own,
+                    group=group,
+                    observable=self.yid_observable[k],
+                    own_noise=self.noise_models[k] is not None,
+                )
+                for k, (own, group, _) in enumerate(specs)
+            ],
+            settings.error_model,
+            self.opid,
+        )
         for _, model, mappings in groups.values():
             if not model.is_log:
                 continue
@@ -2830,18 +2902,9 @@ class OptimizationProblem(ObjectJSONEncoder):
                     f"log-normal noise of its error model '{model.kind}' does not "
                     f"take: a log-normal noise requires positive training data."
                 )
-        # the groups with training data in the order of their first mapping of
-        # any kind, which is the order sbmlsim-core joins their parameters in:
-        # at the first mapping which names a parameter a training mapping
-        # estimates
-        ordered = sorted(
-            (min(mappings), gid)
-            for gid, (_, _, mappings) in groups.items()
-            if any(k in training for k in mappings)
-        )
         defined = set(self.pids)
         noise_parameters: list[NoiseFitParameter] = []
-        for _, gid in ordered:
+        for gid in estimated_groups(groups, training):
             name, model, mappings = groups[gid]
             units = {k: str(self.y_units[k]) or "dimensionless" for k in mappings}
             if "a" in model.roles and len(set(units.values())) > 1:
