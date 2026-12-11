@@ -6,6 +6,7 @@ adoption; the adopted fits of a test are given by replacing the project of
 the package for the test.
 """
 
+import dataclasses
 import json
 import shutil
 import subprocess
@@ -16,13 +17,16 @@ import libsbml
 import pytest
 
 from sbmlsim import run
-from sbmlsim.fit import FitParameter
+from sbmlsim.fit import FitParameter, FitSettings
 from sbmlsim.fit.cli import FitDefinition
+from sbmlsim.fit.error_model import ErrorModel
+from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.options import ObjectiveType
 from sbmlsim.fit.result import FIT_ID, OptimizationResult
 from sbmlsim.project import Project, write_adopted
 from sbmlsim.run import ConfigurationError
 from sbmlsim.run.context import load_spec
-from sbmlsim.run.fit_kinds import FitSpec, ReportSpec
+from sbmlsim.run.fit_kinds import FitSpec, IdentifiabilitySpec, ReportSpec
 from tests.project_toy import PROJECT, TOY_PATH
 
 ROOT = Path(__file__).parents[2]
@@ -635,3 +639,106 @@ def test_a_project_without_variants_checks_no_remainders(
     with caplog.at_level("INFO", logger="sbmlsim.run.fit_kinds"):
         run.plan("fit", FIT)
     assert "remainders of its models are not checked" in caplog.text
+
+
+# ----------------------------------------------------------------------------
+# the noise parameters of a fit of the likelihood (#934)
+# ----------------------------------------------------------------------------
+#: the profiles of a stored fit of the toy project, of a few points each
+PROFILES: dict[str, Any] = {
+    "project": TOY,
+    "subset": "DECAY",
+    "max_points": 3,
+    "fisher": False,
+}
+
+
+def _likelihood_project() -> Project:
+    """Get the toy project whose fit is one of the likelihood of a log error model.
+
+    Its noise parameter `sigma_s__A` exists once the problem is initialized.
+    """
+    definition = dataclasses.replace(
+        PROJECT.fit("DECAY"),
+        settings=FitSettings(
+            objective=ObjectiveType.LIKELIHOOD, error_model=ErrorModel(kind="log")
+        ),
+    )
+    return PROJECT.replace(fits={"DECAY": definition})
+
+
+@pytest.fixture
+def likelihood(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make the fit of the toy project one of the likelihood, see `_likelihood_project`."""
+    _with_project(monkeypatch, _likelihood_project())
+
+
+@pytest.mark.usefixtures("likelihood")
+def test_the_profiles_of_a_stored_fit_have_its_noise_parameters(
+    tmp_path: Path,
+) -> None:
+    """The profiles of a stored fit are the ones of the fit: also of the noise."""
+    fit = {
+        **FIT,
+        "identifiability": True,
+        "fisher": False,
+        "profile": {"max_points": 3},
+    }
+    run.execute("fit", fit, tmp_path / "fit", workers=1)
+    fitted = _json(tmp_path / "fit" / "DECAY" / "identifiability.json")
+    assert list(fitted["profiles"]) == ["k", "sigma_s__A"]
+
+    # the plan of a workflow runs before the fit, without its records
+    planned = run.plan("identifiability", PROFILES)
+    assert isinstance(planned, IdentifiabilitySpec)
+    assert (planned.pids, planned.units) == (["k", "sigma_s__A"], 2)
+    out = tmp_path / "profiles"
+    run.execute(
+        "identifiability", PROFILES, out, workers=1, inputs={"fit": tmp_path / "fit"}
+    )
+    assert _json(out / "spec.json")["pids"] == ["k", "sigma_s__A"]
+    stored = _json(out / "identifiability.json")
+    assert list(stored["profiles"]) == ["k", "sigma_s__A"]
+    assert (out / "profiles" / "sigma_s__A.json").exists()
+
+
+@pytest.mark.usefixtures("likelihood")
+def test_a_noise_parameter_is_profiled_by_name() -> None:
+    planned = run.plan("identifiability", {**PROFILES, "pids": ["sigma_s__A"]})
+    assert isinstance(planned, IdentifiabilitySpec)
+    assert planned.pids == ["sigma_s__A"]
+    run.plan(
+        "fit",
+        {**FIT, "identifiability": True, "profile": {"pids": ["k", "sigma_s__A"]}},
+    )
+    with pytest.raises(ConfigurationError, match=r"which has \['k', 'sigma_s__A'\]"):
+        run.plan("identifiability", {**PROFILES, "pids": ["sigma_a__A"]})
+    with pytest.raises(ConfigurationError, match=r"which has \['k', 'sigma_s__A'\]"):
+        run.plan(
+            "fit", {**FIT, "identifiability": True, "profile": {"pids": ["sigma_a__A"]}}
+        )
+
+
+def test_the_plan_initializes_a_problem_only_for_its_noise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The parameters of the definition are known without loading the models.
+
+    A fit of least squares has no noise parameters, and a fit of the
+    likelihood which profiles parameters of its definition alone needs none.
+    """
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the plan initialized the problem")
+
+    monkeypatch.setattr(OptimizationProblem, "initialize", refused)
+    planned = run.plan("identifiability", PROFILES)
+    assert isinstance(planned, IdentifiabilitySpec)
+    assert planned.pids == ["k"]
+    with pytest.raises(ConfigurationError, match=r"which has \['k'\]"):
+        run.plan("identifiability", {**PROFILES, "pids": ["sigma_s__A"]})
+    _with_project(monkeypatch, _likelihood_project())
+    planned = run.plan("identifiability", {**PROFILES, "pids": ["k"]})
+    assert isinstance(planned, IdentifiabilitySpec)
+    assert planned.pids == ["k"]
+    run.plan("fit", {**FIT, "identifiability": True, "profile": {"pids": ["k"]}})

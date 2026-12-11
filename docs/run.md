@@ -125,7 +125,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `record_adopted` | `true` | keep the adopted fits of the other subsets fixed at the values of their records, which the problem of the fit simulates as pre-initialization changes whatever its models hold (so a fit right after an adoption, before the factory rebuilt the models, simulates the adopted values; a model which holds other values is named in a warning), record the fits and the values in the provenance of the fit and name them in its report; without, the fit simulates the values of the models and records none |
 | `fixed_fits`, `fixed_values` | set by the plan | the adopted fits of the other subsets and the values of their parameters which the fit does not fit, read once by the plan with `record_adopted`, so every unit simulates and records the same |
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
-| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) |
+| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without, the noise parameters of a fit of the likelihood among them) |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
 | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
@@ -139,7 +139,7 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 
 | field | default | meaning |
 | --- | --- | --- |
-| `pids` | set by the plan | the parameters to profile, every parameter which is no element of a network without |
+| `pids` | set by the plan | the parameters to profile, every parameter of the problem which is no element of a network without: the parameters of the definition and, for a fit of the likelihood, the noise parameters of its error models (`sigma_s__<group>`), as the profiles of a fit with `identifiability`; a noise parameter is profiled by name as well. The noise parameters exist once the problem is initialized, which loads its models, so the plan initializes the problem of the records of the fit (the input `fit`) or, as in a workflow which plans before the fit runs, the one of the definition; it does not for a fit of least squares, which has none, nor for given `pids` of the definition |
 | `alpha` | 0.95 | the confidence level of the intervals |
 | `degrees_of_freedom` | 1 | the degrees of freedom of the threshold |
 | `initial_step`, `min_step`, `max_step` | 0.1, 0.01, 1.0 | the steps of a scan in decades |

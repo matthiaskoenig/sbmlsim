@@ -79,9 +79,12 @@ from sbmlsim.run.kinds import (
 from sbmlsim.run.units import MissingUnits, unit_blocks
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from sbmlsim.fit.cli import FitDefinition, FitRecords
     from sbmlsim.fit.fisher import FisherInformation
     from sbmlsim.fit.identifiability import ProfileSettings
+    from sbmlsim.fit.objects import FitParameter
     from sbmlsim.fit.optimization import OptimizationProblem
     from sbmlsim.fit.options import FitSettings, SamplingType
     from sbmlsim.fit.parameters import ParameterSet
@@ -188,8 +191,9 @@ class ProfileSpec(Spec):
             profile and are named in the result (#522).
         optimizer: arguments of the least squares optimizer of the other
             parameters, `ProfileSettings.optimizer_kwargs`.
-        pids: the parameters to profile, distinct parameters of the problem;
-            the ones `profile_likelihood` profiles by default without, every
+        pids: the parameters to profile, distinct parameters of the problem,
+            the noise parameters of a fit of the likelihood among them; the
+            ones `profile_likelihood` profiles by default without, every
             parameter which is no element of a network (the plan of the kind
             `identifiability` sets them).
     """
@@ -902,7 +906,20 @@ def _plan_fit(spec: FitSpec) -> FitSpec:
     if spec.identifiability:
         _profile_settings(spec.profile)
         if spec.profile.pids is not None:
-            _check_pids(spec.profile.pids, definition, spec.subset)
+            _check_pids(
+                spec.profile.pids,
+                definition,
+                spec.subset,
+                lambda: (
+                    definition.problem(
+                        opid=spec.subset,
+                        mapping_collections=definition.collections(
+                            study_ids=spec.studies
+                        ),
+                    ),
+                    definition.settings,
+                ),
+            )
     elif spec.adopt:
         raise ConfigurationError(
             "An adopted fit carries the uncertainty of its parameters: adopt a "
@@ -1273,6 +1290,11 @@ def _profile_settings(spec: ProfileSpec) -> ProfileSettings:
 def _plan_identifiability(spec: IdentifiabilitySpec) -> IdentifiabilitySpec:
     """Plan the profiles: the parameters, one unit each.
 
+    The parameters are the ones of the problem, as `profile_likelihood` of a
+    fit profiles them: of the definition and the noise parameters of its error
+    models (#934), of the problem of the records of the fit when the spec has
+    them and of the definition otherwise, see `_problem_parameters`.
+
     Raises:
         ConfigurationError: for invalid profile settings and parameters which
             are no distinct parameters of the problem.
@@ -1281,24 +1303,78 @@ def _plan_identifiability(spec: IdentifiabilitySpec) -> IdentifiabilitySpec:
 
     definition = _definition(spec)
     _profile_settings(spec)
+
+    def problem() -> tuple[OptimizationProblem, FitSettings]:
+        # the problem of the stored fit with its records, which the plan of a
+        # workflow runs before the fit, else the one of the definition
+        if spec.fit is None:
+            return definition.problem(opid=spec.subset), definition.settings
+        stored, settings, _ = _stored_fit(spec, _records_dir(spec.fit))
+        return stored, settings
+
     pids = spec.pids
     if pids is None:
+        parameters = _problem_parameters(*problem())
         single, _ = group_parameters(
-            definition.parameters, hook_summaries(definition.hybridizations)
+            parameters, hook_summaries(definition.hybridizations)
         )
         pids = [p.pid for p in single]
-    _check_pids(pids, definition, spec.subset)
+    _check_pids(pids, definition, spec.subset, problem)
     return spec.model_copy(update={"pids": list(pids), "units": len(pids)})
 
 
-def _check_pids(pids: list[str], definition: FitDefinition, subset: str) -> None:
+def _problem_parameters(
+    problem: OptimizationProblem, settings: FitSettings
+) -> list[FitParameter]:
+    """Get the parameters of a problem: of its definition and of its noise.
+
+    A fit of the likelihood estimates the noise parameters of its error models
+    (`OptimizationProblem.noise_parameters`) with the parameters of its
+    definition, and profiles them alike (`profile_likelihood`). They exist once
+    the problem is initialized with the settings of the fit, which loads its
+    experiments, its data and its models; a fit of least squares has none, so
+    its problem is not initialized.
+
+    Args:
+        problem: the uninitialized problem.
+        settings: the settings of the fit.
+
+    Returns:
+        The parameters, the ones of the definition first.
+    """
+    from sbmlsim.fit.options import ObjectiveType
+
+    if settings.objective is not ObjectiveType.LEAST_SQUARES:
+        problem.initialize(settings)
+    return list(problem.parameters)
+
+
+def _check_pids(
+    pids: list[str],
+    definition: FitDefinition,
+    subset: str,
+    problem: Callable[[], tuple[OptimizationProblem, FitSettings]],
+) -> None:
     """Check the parameters to profile.
+
+    A parameter of the definition is known as such; the problem is
+    initialized only for a parameter which is none, which may be a noise
+    parameter of its error models, see `_problem_parameters`.
+
+    Args:
+        pids: the parameters to profile.
+        definition: the definition of the problem.
+        subset: the subset of the problem.
+        problem: the uninitialized problem the profiles walk and the settings
+            of its fit.
 
     Raises:
         ConfigurationError: for no parameters or parameters which are not
             distinct parameters of the problem.
     """
     known = [p.pid for p in definition.parameters]
+    if any(pid not in known for pid in pids):
+        known = [p.pid for p in _problem_parameters(*problem())]
     unknown = [pid for pid in pids if pid not in known]
     if unknown or not pids or len(set(pids)) != len(pids):
         raise ConfigurationError(
