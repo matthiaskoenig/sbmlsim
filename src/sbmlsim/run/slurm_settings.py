@@ -6,8 +6,8 @@ else `$SBMLSIM_SLURM_CONFIG`, else `~/.config/sbmlsim/slurm.toml`, and are the
 defaults without one, e.g.
 
     partition = "standard"
-    driver_partition = "longrun"
-    mem_per_cpu = "4G"
+    mem_per_cpu = "2G"
+    command_cpus = 16
 
     [merge_cpus]
     uncertainty = 4
@@ -35,7 +35,7 @@ DEFAULT_TIME = {
     "unit": "1-00:00:00",
     "merge": "1-00:00:00",
     "whole": "1-00:00:00",
-    "driver": "4-00:00:00",
+    "command": "1-00:00:00",
 }
 #: the kinds which run in the process of the caller, not as a job: they are
 #: short and some of them write into a temporary directory of the caller
@@ -58,12 +58,13 @@ class SlurmSettings(BaseModel):
             no number of workers.
         mem_per_cpu: the memory of a CPU of every job, `sbatch --mem-per-cpu`.
         time: the time limits of the jobs by their role (`unit`, `merge`,
-            `whole`, `driver`), `sbatch --time`; a role not named has the
-            default of `DEFAULT_TIME`.
-        driver_partition: the partition of a command submitted as a job
-            (`submit_command`), `partition` without.
-        driver_cpus: the CPUs of a submitted command.
-        driver_mem: the memory of a submitted command, `sbatch --mem`.
+            `whole`, `command`), `sbatch --time`; a role not named has the
+            default of `DEFAULT_TIME`. A command submitted as a job
+            (`submit_command`) whose size is not estimated has the limit of
+            `command`.
+        command_cpus: the CPUs of a command submitted as a job, the most a
+            command which says what it needs asks for, e.g. a fit of fewer
+            starts asks for fewer (`fit_job`).
         local_kinds: the kinds which run in the process of the caller.
         sbatch_args: further arguments of every `sbatch`.
         env: environment variables of every job.
@@ -85,9 +86,7 @@ class SlurmSettings(BaseModel):
     whole_cpus: int = Field(4, ge=1)
     mem_per_cpu: str = "4G"
     time: dict[str, str] = Field(default_factory=dict)
-    driver_partition: str | None = None
-    driver_cpus: int = Field(2, ge=1)
-    driver_mem: str = "8G"
+    command_cpus: int = Field(16, ge=1)
     local_kinds: frozenset[str] = DEFAULT_LOCAL_KINDS
     sbatch_args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)

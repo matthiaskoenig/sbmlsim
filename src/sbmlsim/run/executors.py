@@ -10,7 +10,9 @@ of `execute` gets the same output and summary from either.
 Without an executor `execute` takes the one `SBMLSIM_EXECUTOR` names: `local`
 (the default) or `slurm`, with the settings of `load_slurm_settings`. The
 variable reaches every process a command starts, e.g. the steps of a pipeline,
-which is how a command submitted as a job of Slurm runs its analyses on Slurm.
+so a command run with `SBMLSIM_EXECUTOR=slurm` submits all its analyses. A
+command submitted as one job (`sbmlsim.run.slurm.submit_command`) runs them
+in the job with `local`.
 """
 
 from __future__ import annotations
