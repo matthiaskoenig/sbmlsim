@@ -46,6 +46,7 @@ import pandas as pd
 
 from sbmlsim.fit.options import FitSettings
 from sbmlsim.fit.parameters import ParameterSet
+from sbmlsim.fit.petab_v2.extension import draw_seed_of
 from sbmlsim.model import model_core
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
@@ -68,16 +69,23 @@ def read_problem(
             tolerance, the core has one for every state.
         backend: `native-c`, the native Rust/PyO3 model backend.
         extension: `read` reads the settings of the simulation of the
-            extension `sbmlsim`, `ignore` reads the problem as a tool which
-            does not know it.
+            extension `sbmlsim` and its draw seed, `ignore` reads the problem
+            as a tool which does not know it.
 
     Returns:
         The `sbmlsim_core.petab.Problem`, its models loaded into the runtime
-        of the process, `sbmlsim.model.model_core.runtime`.
+        of the process, `sbmlsim.model.model_core.runtime`. The experiment `i`
+        (in the order the measurements name them) draws the draws of distrib
+        of its model from `child_seed(draw_seed, i)` of sbmlsim-core, the
+        `draw_seed` of the extension `sbmlsim`, as the simulation `i` of the
+        fit of the `OptimizationProblem` the problem was exported from. A
+        problem of a model with draws without a draw seed fails every
+        simulation, naming the draws.
 
     Raises:
-        ValueError: if the core cannot read the problem, or if
-            `SBMLSIM_CORE_TIMEOUT_MS` is no number of milliseconds.
+        ValueError: if the core cannot read the problem, if
+            `SBMLSIM_CORE_TIMEOUT_MS` is no number of milliseconds, or for a
+            draw seed of the extension which is no integer in `[0, 2^64)`.
     """
     from sbmlsim_core import petab
 
@@ -85,6 +93,8 @@ def read_problem(
         "extension": extension,
         "runtime": model_core.runtime(backend),
     }
+    if extension == "read":
+        options["seed"] = draw_seed_of(yaml_file)
     if settings is not None:
         options["relative_tolerance"] = float(settings.relative_tolerance)
         options["absolute_tolerance"] = AbsoluteTolerance.of(

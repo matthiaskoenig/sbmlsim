@@ -51,6 +51,9 @@ from sbmlsim.credibility.verification import (
 )
 from sbmlsim.project import CheckSettings, CredibilitySettings, Project
 from sbmlsim.project_checks import check_battery
+from sbmlsim.simulation import Change, Simulation
+from sbmlsim.simulation.definition import child_seed
+from sbmlsim.simulator import Simulator
 from tests.credibility.tables import PROVENANCE, battery_of, fit_table, verification_of
 from tests.credibility_toy import PROJECT
 from tests.credibility_toy.battery import BATTERY, DECAY
@@ -595,3 +598,88 @@ def test_a_known_failure_is_shown_in_the_verification(
     result: BatteryResult = verification.summary.battery.result(STEADY_STATE)
     assert result.passed is False
     assert result.problems == ("broken", "known failure: the decay")
+
+
+# --- the draws of distrib ---
+
+#: the steady model whose rate `k` is drawn
+DRAWN = STEADY.replace("k = 0.5;", "k = normal(0.5, 0.05);")
+
+
+class _Dosed(BatteryHook):
+    """A hook of two cases of a dose of `A`."""
+
+    name: ClassVar[str] = "dosed"
+
+    @override
+    def cases(self, data: object) -> Sequence[BatteryCase]:
+        return [
+            BatteryCase(
+                name=f"dose {n}", changes={0.0: {"A": float(n)}}, added=frozenset({"A"})
+            )
+            for n in (1, 2)
+        ]
+
+
+def _drawn(path: Path, seed: int, case: float = 0.0) -> float:
+    """Get `A` at the horizon of a simulation of the seed of the drawn model."""
+    result = Simulator(relative_tolerance=1e-10, absolute_tolerance=1e-12).simulate(
+        path,
+        Simulation(
+            end=100.0,
+            times=[0.0, 100.0],
+            changes=[Change(0.0, {"A": f"A + {case!r}"})] if case else [],
+            seed=seed,
+        ),
+    )
+    return float(result.values[-1, result.columns.index("A")])
+
+
+def test_the_battery_draws_from_its_seed(tmp_path: Path) -> None:
+    """The simulation `i` of a variant draws from `child_seed(seed, i)`, 0 without a change."""
+    path = _sbml(tmp_path / "model.xml", DRAWN.replace("{extra}", ""))
+    settings = BatterySettings(horizon=100.0, steps=1, seed=7)
+    run = BatteryRun(read_build("default", path, _Dosed()), settings)
+
+    k = Simulator().simulate(path, Simulation(end=1.0, steps=1, seed=7))
+    assert run.values["k"] == float(k.values[0, k.columns.index("k")])
+    assert run.values["k0"] == 1.0
+    column = run.index["A"]
+    assert run.zero[-1, column] == pytest.approx(_drawn(path, 7), rel=1e-6)
+    for i, case in enumerate(("dose 1", "dose 2"), start=1):
+        assert run.cases[case][-1, column] == pytest.approx(
+            _drawn(path, child_seed(7, i), float(i)), rel=1e-6
+        )
+    # the cases draw other rates than the simulation without a change
+    assert run.cases["dose 1"][-1, column] != pytest.approx(_drawn(path, 7, 1.0))
+
+
+def test_a_battery_of_a_model_with_draws_runs_with_the_seed_of_the_project(
+    tmp_path: Path,
+) -> None:
+    """The seed is a setting of the battery of the project, which its statement names."""
+    project = _project(tmp_path, model=DRAWN).replace(
+        credibility_settings=CredibilitySettings(battery_settings={"seed": 7})
+    )
+    battery = _battery(project)
+    statuses = {r.check.id: r.status for r in battery.results}
+    assert statuses["non_negativity"] is BatteryStatus.PASSED
+    assert statuses["plausibility"] is BatteryStatus.PASSED
+    assert "the draws of distrib from the seed 7" in battery.settings
+
+
+def test_a_battery_of_a_model_with_draws_without_a_seed_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The refusal names the variant, the draws and the setting `seed`."""
+    project = _project(tmp_path, model=DRAWN).replace(
+        credibility_settings=CredibilitySettings(battery_settings={})
+    )
+    with pytest.raises(ValueError, match=r"'default'.*k__0.*battery_settings"):
+        _battery(project)
+
+
+def test_the_seed_of_the_battery_is_an_integer_of_64_bits() -> None:
+    with pytest.raises(ValueError, match=r"\[0, 2\^64\)"):
+        BatterySettings(seed=2**64)
+    assert BatterySettings(seed=2**64 - 1).seed == 2**64 - 1

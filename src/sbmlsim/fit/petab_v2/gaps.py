@@ -328,6 +328,32 @@ GAPS: tuple[Gap, ...] = (
         "evaluates the priors as independent",
     ),
     Gap(
+        id="draw-seed",
+        kind=GapKind.EXTENSION,
+        sbmlsim="the seed of the draws of distrib in the initial assignments "
+        "of the models, `OptimizationProblem.draw_seed`: the simulation `i` "
+        "of the fit draws from `child_seed(draw_seed, i)` of sbmlsim-core",
+        petab="PEtab v2 has no seed",
+        detail="the extension carries the seed, which `sbmlsim` reads back "
+        "and gives sbmlsim-core as the seed of the problem, whose experiment "
+        "`i` draws from `child_seed(draw_seed, i)`; a tool which reads the "
+        "tables alone has no seed and cannot simulate the model",
+    ),
+    Gap(
+        id="draw-order",
+        kind=GapKind.LOSSY,
+        sbmlsim="the simulation `i` of a fit of a model with draws draws from "
+        "`child_seed(draw_seed, i)`, the index of the simulation among every "
+        "simulation of the fit",
+        petab="the experiment `i` of the problem, in the order the "
+        "measurements name them, draws from `child_seed(draw_seed, i)`",
+        detail="the experiments of the problem are not the simulations of the "
+        "fit in their order, e.g. a training problem without the simulations "
+        "of the validation data, a simulation of several kinds written as "
+        "several experiments or a left out mapping, so an experiment draws "
+        "other values than its simulation in the fit",
+    ),
+    Gap(
         id="parameter-scale",
         kind=GapKind.EXTENSION,
         sbmlsim="`FitParameter.scale`, the space the optimizer searches one "
@@ -535,6 +561,41 @@ def _has_a_simulation_of_several_kinds(
         key = (id(problem.models[k]), id(problem.simulations[k]))
         groups.setdefault(key, set()).add(kind)
     return any(len(kinds) > 1 for kinds in groups.values())
+
+
+def draws_in_order(
+    problem: OptimizationProblem, indices: Sequence[int] | None = None
+) -> bool:
+    """Check whether the experiments of an export draw what the fit draws.
+
+    The simulation `i` of a fit (`OptimizationProblem.mapping_groups`) draws
+    the draws of distrib of its model from `child_seed(draw_seed, i)`, and
+    sbmlsim-core gives the experiment `i` of a PEtab problem, in the order the
+    measurements name them, `child_seed(draw_seed, i)`. `PetabExporter`
+    writes one experiment per collection, model and simulation and the
+    measurements in the order of the mappings, so the two draw the same only
+    if these experiments are the first simulations of the fit, every one once
+    and in their order.
+
+    Args:
+        problem: the initialized problem which is exported.
+        indices: the indices of the mappings which are exported, in their
+            order; every mapping if `None`.
+
+    Returns:
+        `True` if the experiment `i` of the export is the simulation `i` of
+        the fit for every `i`, `False` otherwise.
+    """
+    group_of = {k: g for g, group in enumerate(problem.mapping_groups) for k in group}
+    experiments: dict[tuple[int, int, int], int] = {}
+    for k in _exported(problem, indices):
+        key = (
+            problem.collection_indices[k],
+            id(problem.models[k]),
+            id(problem.simulations[k]),
+        )
+        experiments.setdefault(key, group_of[k])
+    return list(experiments.values()) == list(range(len(experiments)))
 
 
 def _exported(
@@ -747,6 +808,10 @@ def gaps_of_problem(
         hits.add("priors")
     if problem.prior_correlation is not None:
         hits.add("prior-correlation")
+    if problem.draw_seed is not None and any(problem.models[k].draws for k in exported):
+        hits.add("draw-seed")
+        if not draws_in_order(problem, exported):
+            hits.add("draw-order")
     if any(parameter.scale is not None for parameter in problem.parameters):
         hits.add("parameter-scale")
     for hybridization in problem.hybridizations:

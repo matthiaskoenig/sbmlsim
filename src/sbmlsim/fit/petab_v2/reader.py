@@ -2075,6 +2075,7 @@ class PetabReader:
             data_path=self.base_path,
             hybridizations=None if self.sciml is None else self.sciml.hybridizations(),
             prior_correlation=self.prior_correlation(),
+            draw_seed=None if self.extension is None else self.extension.draw_seed,
         )
 
     def prior_correlation(self) -> Covariance | None:

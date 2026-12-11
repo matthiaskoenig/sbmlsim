@@ -193,6 +193,7 @@ __all__ = [
     "PanelRunner",
     "PanelUnits",
     "PointChange",
+    "SeedError",
     "SharedKnob",
     "StepsGridError",
     "UnknownKnob",
@@ -203,6 +204,7 @@ __all__ = [
     "check_app_variant",
     "check_draws",
     "check_knobs",
+    "check_seed",
     "check_values",
     "check_variant",
     "curve_factor",
@@ -328,6 +330,17 @@ class DrawsError(ValueError):
     More draws than the sample holds are refused rather than cut, as a value
     outside the bounds of a knob is refused, so a page never states a band it
     did not get.
+    """
+
+
+class SeedError(ValueError):
+    """A panel of a model with draws of distrib which declares no seed.
+
+    The model draws a value of distrib in an initial assignment, which every
+    simulation draws from its seed, and the panel declares none
+    (`sbmlsim.panel.PanelSimulation.seed`), so it has no run. sbmlsim never
+    chooses a seed. A service answers it with a 422 whose message names the
+    panel, the draws and the seed to declare, see `check_seed`.
     """
 
 
@@ -2550,6 +2563,8 @@ class PanelRunner:
                 before a model is loaded.
             ModelBusy: for a model which has as many requests in the runner
                 as it may, see the module; before a model is loaded.
+            SeedError: naming the panel and the draws, for a model with draws
+                of distrib and a panel without a seed, see `check_seed`.
             ValueError: for a grid of fewer than one point, see `Knob.values`;
                 naming both units, for an `x_unit` of the panel which is no
                 time unit of the model, see `_times`, and for a unit of a
@@ -2602,6 +2617,7 @@ class PanelRunner:
         model_id = entry.id
         warm = self._warm_model(entry, name)
         _check_limits(warm.model, panel)
+        check_seed(warm.model, panel)
         with warm.lock:
             curves = [curve.id for curve in panel.curves]
             runs = self._runs
@@ -2790,6 +2806,8 @@ class PanelRunner:
                 before a model is loaded.
             ModelBusy: for a model which has as many requests in the runner
                 as it may, see the module; before a model is loaded.
+            SeedError: naming the panel and the draws, for a model with draws
+                of distrib and a panel without a seed, see `check_seed`.
             ValueError: the errors of `population_model`, which the registry
                 of a service refuses when it starts (`_check_populations`).
         """
@@ -2801,6 +2819,7 @@ class PanelRunner:
             start = perf_counter()
             name = self.population_variant(entry, panel, variant)
             population, units, warm = self._population_warm(entry, panel, name)
+            check_seed(warm.model, panel)
             run_panel = panel.run_panel()
             preinit: dict[str, Any] = dict(panel.simulation.preinit)
             for knob in panel.knobs:
@@ -2820,6 +2839,8 @@ class PanelRunner:
                 changes=_panel_changes(point_changes(run_panel, state.numbers)),
                 times=[float(time) for time in panel.simulation.times],
                 time_shift=panel.simulation.time_shift,
+                # the patient `i` draws from `child_seed(seed, i)`
+                seed=panel.simulation.seed,
             )
             scores = populations.population_scores(panel)
             patients = Dimension(
@@ -3285,6 +3306,7 @@ def _run_key(
                 }
             ),
             "time_shift": _exact(panel.simulation.time_shift),
+            "seed": panel.simulation.seed,
             "preinit": [[t, _exact(v)] for t, v in resolved.preinit.items()],
             "grid": [[t, _exact(v)] for t, v in resolved.grid.items()],
             "sample": [[t, _exact(v)] for t, v in sorted(resolved.sample.items())],
@@ -3469,6 +3491,8 @@ def _scan(
                 presimulation=presimulation,
                 times=times,
                 time_shift=panel.simulation.time_shift,
+                # the seed of the scan, whose point `i` draws from its child
+                seed=panel.simulation.seed,
             )
             for i in range(size)
         }
@@ -3494,6 +3518,8 @@ def _scan(
         presimulation=presimulation,
         times=times,
         time_shift=panel.simulation.time_shift,
+        # the seed of the scan, whose point `i` draws from its child
+        seed=panel.simulation.seed,
     )
     return _Resolved(
         scan=Scan(simulation, [*dimensions, *draws]),
@@ -3764,6 +3790,27 @@ def _limited(panel: Panel) -> bool:
         or panel.x_max is not None
         or bool(panel.bands)
     )
+
+
+def check_seed(model: SBMLModel, panel: Panel | PopulationPanel) -> None:
+    """Check that a panel of a model with draws of distrib declares their seed.
+
+    Args:
+        model: the model the panel runs on.
+        panel: the panel, or a population panel.
+
+    Raises:
+        SeedError: naming the panel and the draws, for a model with draws and
+            a panel without a seed.
+    """
+    if model.draws and panel.simulation.seed is None:
+        raise SeedError(
+            f"The panel '{panel.id}' runs a model which draws "
+            f"{', '.join(model.draws)} of distrib in its initial assignments, "
+            f"which every simulation draws from its seed: the panel declares "
+            f"no seed, give it one, `PanelSimulation(seed=...)` or the "
+            f"attribute `seed` of its `simulation`."
+        )
 
 
 def _check_limits(model: SBMLModel, panel: Panel) -> None:

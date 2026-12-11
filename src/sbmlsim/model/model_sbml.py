@@ -48,6 +48,7 @@ from sbmlsim.model.model_core import (
     compiled_model,
     deadline_error,
     drawn_selections,
+    drawn_values,
     draws_of,
     load_error,
     loaded_values,
@@ -516,6 +517,77 @@ class SBMLModel(AbstractModel):
                 f"The engine 'core' has no selection '{selection}' in the model "
                 f"'{self.label}'."
             ) from None
+
+    def drawn_values(self, seed: int) -> dict[str, float]:
+        """Get the values of the model after its initialization with the draws of a seed.
+
+        The values of the selections at the time 0 of a simulation of the
+        seed, what `loaded_value` is for a model without draws: the draws of
+        distrib of the model are drawn from the seed, as the ones of a
+        `Simulation(seed=seed)`.
+
+        Args:
+            seed: the seed, an integer in `[0, 2^64)`.
+
+        Returns:
+            Selection -> its value, e.g. `k`, `S` (the amount) and `[S]`.
+
+        Raises:
+            ValueError: for a seed which is no integer in `[0, 2^64)`.
+            RuntimeError: naming the model, for a draw whose initialization
+                fails, see `load_error`.
+        """
+        from sbmlsim.simulation.definition import check_seed
+
+        checked = check_seed(seed)
+        if checked is None:
+            raise ValueError("The values of the draws of a model need a seed.")
+        core = import_core()
+        try:
+            return drawn_values(self.loaded, checked)
+        except (core.LoadError, core.SimulationError) as err:
+            raise load_error(self.label, err) from err
+
+    def is_drawn(self, selection: str) -> bool:
+        """Check whether the draws of distrib of the model move a selection.
+
+        Such a selection has no value as loaded, see `loaded_value`.
+
+        Args:
+            selection: the selection, e.g. `k` or `[S]`.
+
+        Returns:
+            `True` for a target of a draw and every selection which follows
+            one, `False` otherwise and for a model without draws.
+        """
+        return selection in self._drawn
+
+    def draws_at(self, target: str) -> tuple[str, ...]:
+        """Get the draws of distrib whose value a symbol takes.
+
+        Args:
+            target: the id of a symbol, e.g. `k` of `k = normal(mu, 0.1)`.
+
+        Returns:
+            The ids of its draws, `<target>__<n>`, e.g. `k__0`, empty for a
+            symbol which is no target of a draw.
+        """
+        return tuple(draw for draw in self.draws if draw.rsplit("__", 1)[0] == target)
+
+    def assignment_reads(self, symbol: str) -> tuple[str, ...]:
+        """Get the symbols the initial assignment of a symbol reads.
+
+        Args:
+            symbol: the id of a symbol, e.g. `k` of `k = normal(mu, 0.1)`.
+
+        Returns:
+            The symbols, e.g. `mu`, empty for a symbol without an initial
+            assignment.
+        """
+        for entry in self._info["initial_assignments"]:
+            if entry["symbol"] == symbol:
+                return tuple(entry["reads"])
+        return ()
 
     def _check_drawn(self, selection: str) -> None:
         """Refuse a selection the draws of distrib of the model move.

@@ -44,7 +44,8 @@ simulation are its `preinit`, its `derived` children its `derived`, each of a
 `target`, the knob of its `dose`, of its `interval` and of its `duration`
 (optional), its `steadyState` child the steady state it starts from (`absoluteTolerance`,
 `relativeTolerance` and `maxTime`, an attribute not set the default; `timeShift`
-of the simulation is its `time_shift`, not written for 0), its `uncertainty` child the band of the draws of the parameters of
+of the simulation is its `time_shift`, not written for 0, and `seed` its `seed`,
+not written without one), its `uncertainty` child the band of the draws of the parameters of
 the model (`maxDraws` for `max_draws`), the `select` children of a series of
 the data are its `sel`, the rows of its dataset, each of them of a `column` and
 a `value` or of a `column` and `missing="true"`, the rows whose column has no
@@ -309,6 +310,7 @@ _SIMULATION_ATTRIBUTES: Final = {
     "xUnit": "x_unit",
     "output": "output",
     "timeShift": "time_shift",
+    "seed": "seed",
 }
 #: the fields of the steady state of the simulation of a panel
 _STEADY_STATE_ATTRIBUTES: Final = {
@@ -1803,6 +1805,7 @@ def _simulation_xml(simulation: PanelSimulation) -> str:
         if (name != "start" or simulation.start != 0.0)
         and (name != "output" or simulation.output != "grid")
         and (name != "time_shift" or simulation.time_shift != 0.0)
+        and (name != "seed" or simulation.seed is not None)
     }
     times = (
         {"times": " ".join(repr(float(time)) for time in simulation.times)}
