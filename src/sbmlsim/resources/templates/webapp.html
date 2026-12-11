@@ -138,9 +138,9 @@ a { color: inherit; }
   const bytes = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const files = {};
   for (const [path, base64] of Object.entries(JSON.parse(text("sbmlsim-files")))) files[path] = bytes(base64);
-  const bundle = JSON.parse(text("sbmlsim-bundle"));
+  // the bundle as its JSON text, which the endpoint reads without rounding a seed past 2^53
   const endpoint = sbmlsimCore.createInlineEndpoint({
-    bundle,
+    bundle: text("sbmlsim-bundle"),
     files,
     engine: bytes(text("sbmlsim-engine")),
     mathlib: bytes(text("sbmlsim-mathlib")),
