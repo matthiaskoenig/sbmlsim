@@ -35,7 +35,6 @@ nav = [
     { "Parameter fitting" = "fitting.md" },
     { "Identifiability" = "identifiability.md" },
     { "PEtab" = "petab.md" },
-    { "Fit a PEtab problem in the browser" = "fit_in_the_browser.md" },
     { "PEtab SciML" = "petab_sciml.md" },
   ] },
   { "Analyses & workflows" = [
