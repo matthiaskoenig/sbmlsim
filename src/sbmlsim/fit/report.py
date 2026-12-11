@@ -4331,9 +4331,12 @@ class FitReport:
         """
         optres = self.opt_result_required
         chart = Chart(400.0, 400.0)
+        # an index between two runs is no run: a few runs tick at every run, the
+        # round steps of more are whole runs
+        runs = [float(k) for k in range(optres.size)] if optres.size <= 10 else None
         plot = chart.plot(
             title="Waterfall plot" if self.show_titles else None,
-            x=ChartAxis(label="Index (ordered optimizer run)"),
+            x=ChartAxis(label="Index (ordered optimizer run)", ticks=runs),
             y=ChartAxis(
                 label="Offset cost value (relative to best start)", scale="log"
             ),
