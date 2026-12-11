@@ -31,10 +31,12 @@ from sbmlsim.experiment.draws import (
     check_fit_parameters,
     correlations,
 )
+from sbmlsim.fit.error_model import FittedNoise, ObservationNoise
 from sbmlsim.fit.records import AdoptedRecord, AdoptedRecords
 from sbmlsim.model import AbstractModel
 from sbmlsim.plot import BandStyle, Curve, Figure
 from sbmlsim.plot.plotting import Band
+from sbmlsim.plot.resolve import figure_chart
 from sbmlsim.project import FIGURES_DIR, Project, write_adopted
 from sbmlsim.result import ScanResult
 from sbmlsim.result.scan import point_timecourse
@@ -317,6 +319,60 @@ def test_an_experiment_runs_over_the_draws(toy_with_uncertainty: Path) -> None:
     assert isinstance(band, Band)
     assert band.across == UNCERTAINTY_DIMENSION
     assert band.name == "A"
+
+
+def test_a_curve_of_a_fitted_error_model_draws_its_prediction_band(
+    toy_with_uncertainty: Path,
+) -> None:
+    """The band of a curve whose observable has a fitted error model carries its noise.
+
+    The static figure draws the prediction band of the observations beneath
+    the band of the draws, see `sbmlsim.plot.resolve`.
+    """
+    noise = ObservationNoise(kind="log", s=0.2, group="A", fit="fit_1")
+    other = ObservationNoise(kind="log", s=0.5, group="A", fit="fit_1")
+    run_ = UncertaintyRun(
+        UncertaintySettings(draws=3),
+        uncertainty_dimension(toy_with_uncertainty, 3, seed=1),
+        noise=FittedNoise(
+            entries=(("ToyDecay", "[A]", noise), ("ToyDecayHalf", "[A]", other))
+        ),
+    )
+    runner = ExperimentRunner(
+        experiment_classes=[ToyDecay],
+        base_path=TOY_PATH,
+        simulator=Simulator(n_workers=1),
+        on_error="raise",
+        uncertainty=run_,
+    )
+    (exp,) = runner.experiments.values()
+    (band,) = exp._figures["fig_decay"].get_plots()[0].bands
+    # the group of the experiment of the curve
+    assert band.noise is noise
+    exp.run(runner.simulator, output_path=None)
+    spec = figure_chart(exp, exp._figures["fig_decay"]).spec()
+    prediction, confidence = (
+        e for e in spec["plots"][0]["elements"] if e["kind"] == "band"
+    )
+    assert prediction["label"] == "A, observations (5-95 %)"
+    assert confidence["label"] == "A (5-95 %)"
+    assert np.all(np.asarray(prediction["low"]) < np.asarray(confidence["low"]))
+    # without an error model of the curve the band of the draws alone
+    plain = draws_run(toy_with_uncertainty)
+    (band,) = initialized(ToyDecay, plain)._figures["fig_decay"].get_plots()[0].bands
+    assert band.noise is None
+
+
+def test_the_settings_may_leave_out_the_prediction_bands(
+    toy_out: Path, toy_with_uncertainty: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fitted = FittedNoise(entries=(("ToyDecay", "[A]", ObservationNoise("log", s=0.2)),))
+    monkeypatch.setattr(Project, "fitted_noise", lambda self: fitted)
+    project = adopted(toy_out, {"default": toy_with_uncertainty})
+    settings = UncertaintySettings(draws=3)
+    assert UncertaintyRun.create(project, settings).noise is fitted
+    left_out = UncertaintySettings(draws=3, prediction=False)
+    assert not UncertaintyRun.create(project, left_out).noise
 
 
 def test_a_parameter_which_a_simulation_sets_is_not_drawn(

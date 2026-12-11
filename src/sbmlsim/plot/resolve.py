@@ -109,10 +109,12 @@ if TYPE_CHECKING:
     import xarray as xr
 
     from sbmlsim.experiment import SimulationExperiment
+    from sbmlsim.fit.error_model import ObservationNoise
 
 __all__ = [
     "AREA_Z",
     "MEDIAN_Z",
+    "PREDICTION_OPACITY",
     "PX_PER_INCH",
     "RULE_ABOVE_Z",
     "RULE_Z",
@@ -174,6 +176,11 @@ HOLLOW: Final = "none"
 #: are drawn over every area whatever their order, the areas among themselves
 #: in the order of their curves
 AREA_Z: Final = -0.5
+
+#: the opacity of the prediction band of the observations of a band relative
+#: to the one of its band of the draws: the prediction band is wider and
+#: beneath, its own area the lighter, the area of both the darker
+PREDICTION_OPACITY: Final = 0.5
 
 #: the drawing order of the median of a band (`median_z` of `ChartPlot.band`,
 #: sbmlsim-core 0.51.0): the default of a line, over the area of every band
@@ -1140,13 +1147,22 @@ class _PlotBuilder:
 
         The area is drawn at `AREA_Z`, beneath every line of the plot, and the
         median at `MEDIAN_Z`, the default of a line, so the area of one band
-        covers neither the median of another nor a curve.
+        covers neither the median of another nor a curve. A band with the
+        fitted noise of its observations (`Band.noise`) first adds the
+        prediction band of every point, beneath, see `_prediction`.
         """
         sid = band.sid or band.name or ""
         x = self._data(band, band.x, "x")
         y = self._data(band, band.y, axis)
         bands: list[BandLine] = band_lines(
-            sid, band.over, band.across, band.quantiles, x, y, grids=self.grids
+            sid,
+            band.over,
+            band.across,
+            band.quantiles,
+            x,
+            y,
+            grids=self.grids,
+            noise=self._noise(band, y),
         )
         color = normalize_color(band.color) if band.color else None
         fill = normalize_color(band.fill) if band.fill else None
@@ -1163,7 +1179,13 @@ class _PlotBuilder:
             if styles is not None and styles.colorbar and band.name
             else None
         )
+        # the prediction bands of the observations beneath every band of the draws
         for k, b in enumerate(bands):
+            if b.prediction_low is not None:
+                c = styles.colors[b.index[0]] if styles is not None else color
+                self._prediction(band, b, axis, c, fill, alpha, styles, k)
+        for k, b in enumerate(bands):
+            c = styles.colors[b.index[0]] if styles is not None else color
             arguments: dict[str, Any] = {
                 "x": b.x,
                 "low": b.low,
@@ -1175,7 +1197,6 @@ class _PlotBuilder:
             }
             if band.median:
                 arguments["median_z"] = MEDIAN_Z
-            c = styles.colors[b.index[0]] if styles is not None else color
             if c is not None:
                 arguments["color"] = c
             if fill is not None:
@@ -1201,6 +1222,70 @@ class _PlotBuilder:
             }
         if styles is not None and styles.colorbar:
             self._set_colorbar(styles, color)
+
+    def _noise(self, band: Band, y: Any) -> ObservationNoise | None:
+        """Get the fitted noise of the observations of a band in the unit of its values.
+
+        `None` for a band without one, and, with a warning, for an additive
+        noise in a unit which is no unit of the values: the band of the draws
+        is drawn alone.
+        """
+        if band.noise is None:
+            return None
+        unit = getattr(y, "attrs", {}).get("units")
+        try:
+            return band.noise.in_unit(
+                None if unit is None else str(unit), self.experiment.Q
+            )
+        except ValueError as err:
+            logger.warning(
+                "The band '%s' has no prediction band of its observations: %s",
+                band.name or band.sid,
+                err,
+            )
+            return None
+
+    def _prediction(
+        self,
+        band: Band,
+        line: BandLine,
+        axis: AxisKey,
+        color: str | None,
+        fill: str | None,
+        alpha: float,
+        styles: PointStyle | None,
+        k: int,
+    ) -> None:
+        """Add the prediction band of the observations of a point of a band.
+
+        The area of the quantiles of the mixture of the fitted noise over the
+        draws, beneath the area of the band of the draws and at
+        `PREDICTION_OPACITY` of its opacity, in its colour and without a
+        median, labelled `<name>, observations (<low>-<high> %)`; over a
+        colour bar the first point alone carries the label.
+        """
+        arguments: dict[str, Any] = {
+            "x": line.x,
+            "low": line.prediction_low,
+            "high": line.prediction_high,
+            "median": None,
+            "fill_opacity": alpha * PREDICTION_OPACITY,
+            "axis": axis,
+            "z": AREA_Z,
+        }
+        if color is not None:
+            arguments["color"] = color
+        if fill is not None:
+            arguments["fill"] = fill
+        name = band.name
+        if styles is not None and not styles.colorbar:
+            name = f"{band.name}, {styles.labels[0][line.index[0]]}"
+        label = band_label(
+            f"{name}, observations" if name else "observations", band.quantiles
+        )
+        if styles is not None and styles.colorbar and k > 0:
+            label = None
+        self._add("band", arguments, label, source=band, line=line)
 
     def _area(self, area: ShadedArea, axis: AxisKey) -> None:
         """Add the area of a shaded area, at `AREA_Z` beneath every line."""

@@ -23,9 +23,10 @@ parameters of the document of the problem.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -33,6 +34,8 @@ import numpy as np
 
 if TYPE_CHECKING:
     from sbmlsim.fit.objects import NoiseFitParameter, NoiseModel
+
+logger = logging.getLogger(__name__)
 
 #: the parameters of every kind of error model, by their role: `a` the
 #: additive SD, `b` the proportional SD and `s` the SD of the logarithm
@@ -506,3 +509,239 @@ def noise_model(
         ),
         observable=OBSERVABLE_SYMBOL if "b" in model.roles else None,
     )
+
+
+# ----------------------------------------------------------------------------
+# the fitted noise of the observations, the prediction bands of a run
+# ----------------------------------------------------------------------------
+@dataclass(frozen=True)
+class ErrorGroup:
+    """An error group of a fit with the observables of its mappings.
+
+    The result of a fit stores it (`OptimizationResult.error_groups`), so the
+    noise of the observations a group estimated is found for a curve of the
+    same observable, see `FittedNoise`.
+
+    Attributes:
+        group: the id of the group, the one in the ids of its parameters.
+        name: the name of the group, its observed quantity without an
+            `error_group`.
+        kind: the kind of its error model.
+        observables: the experiment and the observed quantity (`yid`) of
+            every mapping of the group, without repeats, in their order.
+    """
+
+    group: str
+    name: str
+    kind: str
+    observables: tuple[tuple[str, str], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to a dictionary of JSON values."""
+        return {
+            "group": self.group,
+            "name": self.name,
+            "kind": self.kind,
+            "observables": [
+                {"experiment": experiment, "yid": yid}
+                for experiment, yid in self.observables
+            ],
+        }
+
+    @staticmethod
+    def from_dict(d: Mapping[str, Any]) -> ErrorGroup:
+        """Create an error group of its dictionary, see `to_dict`."""
+        return ErrorGroup(
+            group=d["group"],
+            name=d["name"],
+            kind=d["kind"],
+            observables=tuple(
+                (str(o["experiment"]), str(o["yid"])) for o in d["observables"]
+            ),
+        )
+
+
+@dataclass(frozen=True)
+class ObservationNoise:
+    """The fitted noise of the observations of an error group.
+
+    The parameters of the kind at their fitted values, see the module; a
+    parameter the kind has not is 0. The prediction band of a curve over the
+    draws of the fitted parameters is the quantiles of the mixture of this
+    noise over the draws (`prediction_band`).
+
+    Attributes:
+        kind: the kind of the error model.
+        a: the additive SD, in `unit`.
+        b: the proportional SD.
+        s: the SD of the logarithm.
+        unit: the unit of `a`, the one of the data of the group, `None` for a
+            kind without `a`.
+        group: the id of the error group.
+        fit: the id of the fit which estimated it.
+    """
+
+    kind: str
+    a: float = 0.0
+    b: float = 0.0
+    s: float = 0.0
+    unit: str | None = None
+    group: str = ""
+    fit: str = ""
+
+    def __post_init__(self) -> None:
+        """Check the kind and its parameters.
+
+        Raises:
+            ValueError: for another kind, or a parameter of the kind which is
+                negative or not finite.
+        """
+        if self.kind not in ROLES:
+            raise ValueError(
+                f"'kind' is one of {list(ROLES)}, but '{self.kind}' is given."
+            )
+        for role in ROLES[self.kind]:
+            value = getattr(self, role)
+            if not (math.isfinite(value) and value >= 0.0):
+                raise ValueError(
+                    f"The parameter '{role}' of the noise of the error group "
+                    f"'{self.group}' is finite and not negative, not {value}."
+                )
+
+    def in_unit(
+        self, unit: Any, quantity: Callable[[float, Any], Any]
+    ) -> ObservationNoise:
+        """Get the noise with `a` in another unit.
+
+        Args:
+            unit: the unit of the values the band is of (a text or a unit of
+                pint), `None` for the unit of `a`.
+            quantity: makes a quantity of pint of a value and a unit, one which
+                knows both units, e.g. `SBMLModel.Q` with the unit ids of a
+                model.
+
+        Returns:
+            The noise itself for a kind without `a` or the same unit.
+
+        Raises:
+            ValueError: naming both units, for units of other dimensions.
+        """
+        if "a" not in ROLES[self.kind] or unit is None or unit == self.unit:
+            return self
+        try:
+            a = quantity(self.a, self.unit or "dimensionless").to(unit).magnitude
+        except Exception as err:  # pint raises several kinds
+            raise ValueError(
+                f"The additive noise of the error group '{self.group}' is in "
+                f"'{self.unit}', which is no unit of the values in '{unit}': {err}"
+            ) from err
+        return ObservationNoise(
+            kind=self.kind,
+            a=float(a),
+            b=self.b,
+            s=self.s,
+            unit=str(unit),
+            group=self.group,
+            fit=self.fit,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to the noise of a bundle and of an answer: kind, parameters, group and fit."""
+        return {
+            "kind": self.kind,
+            "a": self.a,
+            "b": self.b,
+            "s": self.s,
+            "group": self.group,
+            "fit": self.fit,
+        }
+
+    def prediction_band(
+        self, values: np.ndarray, quantiles: tuple[float, float]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Get the prediction band of the observations of draws.
+
+        The quantiles of the mixture of the noise over the draws, exact roots
+        of its distribution function, the kernel `prediction_band` of
+        sbmlsim-core (`sbmlsim_core.stats`), whose bits the panel endpoint of
+        a page answers as well. A draw which is `NaN` (it did not integrate)
+        and, for `log`, one which is not positive is no member; a time without
+        a member is `NaN`.
+
+        Args:
+            values: the values of the draws, of the shape `(..., draws)`.
+            quantiles: the lower and the upper quantile, each in `(0, 1)`.
+
+        Returns:
+            The lower and the upper end, of the shape `(...)`.
+        """
+        from sbmlsim.engine import core_module
+
+        values = np.asarray(values, dtype=float)
+        shape = values.shape[:-1]
+        draws = values.shape[-1]
+        # the kernel takes the draws by the times
+        matrix = values.reshape(-1, draws).T
+        band = core_module("stats").prediction_band(
+            np.ascontiguousarray(matrix),
+            self.kind,
+            [float(quantiles[0]), float(quantiles[1])],
+            a=self.a,
+            b=self.b,
+            s=self.s,
+        )
+        return band[0].reshape(shape), band[1].reshape(shape)
+
+
+@dataclass(frozen=True)
+class FittedNoise:
+    """The fitted noise of the observables of the adopted fits of a project.
+
+    The noise of a curve is the one of the error group of its observable: the
+    group of the experiment and the observed quantity (`yid`) of a mapping,
+    else the one group of the observed quantity in any experiment (e.g. of an
+    experiment of the validation), else none. An observable of two groups
+    (two fits, or a quantity whose mappings name other error groups) is
+    ambiguous and has none, as is a curve of no fitted error model: it gets
+    no prediction band.
+
+    Attributes:
+        entries: the experiment, the observed quantity and the noise of every
+            observable of an error group.
+    """
+
+    entries: tuple[tuple[str, str, ObservationNoise], ...] = ()
+
+    def __bool__(self) -> bool:
+        """Check whether a fit estimated the noise of any observable."""
+        return bool(self.entries)
+
+    def of(self, yid: str, experiment: str | None = None) -> ObservationNoise | None:
+        """Get the noise of the observations of an observable.
+
+        Args:
+            yid: the observed quantity, e.g. `[Cve_mid]`.
+            experiment: the id of the experiment of the curve, `None` for a
+                curve of no experiment (a panel).
+
+        Returns:
+            The noise, `None` without one or for an ambiguous observable.
+        """
+        own = {
+            noise
+            for e, y, noise in self.entries
+            if y == yid and experiment is not None and e == experiment
+        }
+        found = own or {noise for _, y, noise in self.entries if y == yid}
+        if len(found) == 1:
+            return next(iter(found))
+        if len(found) > 1:
+            groups = sorted(f"{n.fit}/{n.group}" for n in found)
+            logger.warning(
+                "The observable '%s'%s is in the error groups %s, it has no "
+                "prediction band: one group of its observations is needed.",
+                yid,
+                "" if experiment is None else f" of '{experiment}'",
+                groups,
+            )
+        return None

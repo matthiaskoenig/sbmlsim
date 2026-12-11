@@ -21,7 +21,8 @@ is recognized by its fields and rewritten in place when it changes:
   without the names of the engines which left, `engine` of the optimizer
   arguments of a run (the engine core, `core` or `sbmlsim-core`, which
   `optimizer_of` states) and the arguments `engine`, `engine_fit`,
-  `engine_profiles` and `jit_optimization` of the provenance;
+  `engine_profiles` and `jit_optimization` of the provenance, and the error
+  groups (`error_groups`, none for a result without noise parameters);
 - the settings of a fit, `FitSettings.to_dict`: `count_weighting` (`smallest`,
   the rule of sbmlsim 0.59 and earlier, for settings without; a caller who
   knows the fit weighted otherwise gives `count_weighting`), `objective`
@@ -48,7 +49,9 @@ is recognized by its fields and rewritten in place when it changes:
   likelihood): `units` (none), `cost` and `provenance` (`None`).
 
 What cannot be migrated is refused with a `MigrationError` naming the file and
-the field, before anything is written: settings without `residual`,
+the field, before anything is written: a result with noise parameters of an error model
+but without its error groups (sbmlsim 0.74 and earlier, whose results do not record the
+observables of a group: fit it again), settings without `residual`,
 `loss_function`, `weighting_points` or `parameter_scale` (which the readers
 of 0.61 read differently, `LOG10` for the problem and `LINEAR` for the record
 of an adopted fit), a record which names a count weighting other than the one
@@ -620,9 +623,21 @@ def _result(data: dict[str, Any], weighting: CountWeightingType | None) -> dict:
         # the fits which did not record where their optimizer ran, of sbmlsim
         # 0.27 or earlier, ran the optimizer of SciPy in python
         out["optimizer_of"] = RUN_IN_PYTHON
+    if "error_groups" not in out:
+        noise = [p["pid"] for p in out["parameters"] if "role" in p]
+        if noise:
+            # the observables of the error groups are no part of the result
+            # of sbmlsim 0.74 and earlier, they cannot be inferred
+            raise MigrationError(
+                f"the result of a fit estimated the noise parameters {noise} "
+                f"and does not record the observables of their error groups "
+                f"('error_groups'): fit it again."
+            )
+        out["error_groups"] = []
     # the order `OptimizationResult.to_dict` writes, the derived failed runs last
     order = ["sid", "opid", "parameters", "fits", "trajectories", "units"]
     order += ["settings", "provenance", "prior_correlation", "optimizer_of"]
+    order += ["error_groups"]
     return _ordered(out, order)
 
 

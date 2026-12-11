@@ -51,7 +51,9 @@ def _read(path: Path) -> dict:
 def test_the_readers_refuse_the_record_of_an_older_version(record: Path) -> None:
     """Every field an older version did not write is named, with the migration."""
     result = _read(record / "optimization_result.json")
-    with pytest.raises(ValueError, match=r"lacks \['optimizer_of'\].*migrate"):
+    with pytest.raises(
+        ValueError, match=r"lacks \['optimizer_of', 'error_groups'\].*migrate"
+    ):
         OptimizationResult.from_json(record / "optimization_result.json")
     with pytest.raises(ValueError, match=r"'objective', 'count_weighting'.*migrate"):
         FitSettings.from_dict(result["settings"])
@@ -115,6 +117,9 @@ def test_the_migration_writes_every_field_and_keeps_the_numbers(record: Path) ->
 
     loaded = OptimizationResult.from_json(record / "optimization_result.json")
     assert loaded.optimizer_of == RUN_IN_PYTHON
+    # a fit without noise parameters estimated no error group
+    assert result["error_groups"] == []
+    assert loaded.error_groups == []
     adopted = AdoptedRecord.load(record)
     assert set(adopted.parameters) == set(result["units"])
 
@@ -169,6 +174,28 @@ def test_a_record_which_cannot_be_migrated_is_refused(record: Path) -> None:
 
     with pytest.raises(FileNotFoundError):
         migrate(record / "missing")
+
+
+def test_a_result_with_noise_parameters_without_error_groups_is_refused(
+    record: Path,
+) -> None:
+    """The observables of an error group of sbmlsim 0.74 and earlier cannot be inferred."""
+    path = record / "optimization_result.json"
+    result = _read(path)
+    result["parameters"].append(
+        {
+            "pid": "sigma_s__A",
+            "start_value": 0.1,
+            "lower_bound": 1e-3,
+            "upper_bound": 10.0,
+            "unit": "dimensionless",
+            "group": "A",
+            "role": "s",
+        }
+    )
+    path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    with pytest.raises(MigrationError, match=r"\['sigma_s__A'\].*'error_groups'"):
+        migrate(record)
 
 
 def test_the_absolute_tolerance_of_a_number_is_one_of_every_kind() -> None:
@@ -495,7 +522,7 @@ def test_the_migration_keeps_the_text_of_the_fields_it_does_not_change(
     # the keys keep their order, the added ones follow them
     keys = list(json.loads(after))
     assert keys[: len(original)] == list(original)
-    assert keys[-1] == "optimizer_of"
+    assert keys[-2:] == ["optimizer_of", "error_groups"]
     # the fields the migration wrote are indented as the file is
     assert '\n  "optimizer_of": "python"' in after
     assert '\n    "count_weighting": "smallest"' in after

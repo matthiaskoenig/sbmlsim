@@ -28,7 +28,7 @@ import itertools
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import xarray as xr
@@ -40,6 +40,9 @@ from sbmlsim.result.scan import POINT, TIME
 from sbmlsim.result.timecourse import PLOT_POINTS, plot_times
 from sbmlsim.simulation import Dimension
 from sbmlsim.units import Quantity, short_unit
+
+if TYPE_CHECKING:
+    from sbmlsim.fit.error_model import ObservationNoise
 
 #: the line styles of the points of a second `over` dimension
 LINE_STYLES: tuple[str, ...] = ("-", "--", ":", "-.")
@@ -99,6 +102,10 @@ class BandLine:
         low: the lower quantile.
         median: the median.
         high: the upper quantile.
+        prediction_low: the lower quantile of the prediction band of the
+            observations, `None` for a band without the noise of an error
+            model.
+        prediction_high: its upper quantile, as `prediction_low`.
     """
 
     point: tuple[Any, ...]
@@ -107,6 +114,8 @@ class BandLine:
     low: Any
     median: Any
     high: Any
+    prediction_low: Any = None
+    prediction_high: Any = None
 
 
 def curve_lines(
@@ -390,8 +399,13 @@ def band_lines(
     x: xr.DataArray,
     y: xr.DataArray,
     grids: Grids | None = None,
+    noise: ObservationNoise | None = None,
 ) -> list[BandLine]:
     """Reduce the dimension `across` of the data of a band to quantiles and the median.
+
+    With the `noise` of a fitted error model the band also carries the
+    prediction band of the observations, the quantiles of the mixture of the
+    noise over the draws (`ObservationNoise.prediction_band`).
 
     Args:
         sid: the id of the band, for the errors.
@@ -401,6 +415,8 @@ def band_lines(
         x: the x data.
         y: the y data.
         grids: the grids of the x data of a ragged result, see `onto_grid`.
+        noise: the fitted noise of the observations of y, in its unit; `None`
+            for the band of the draws alone.
 
     Returns:
         One band per point of `over`.
@@ -429,11 +445,37 @@ def band_lines(
     lows = curve_lines(sid, over, x, low)
     medians = curve_lines(sid, over, x, median)
     highs = curve_lines(sid, over, x, high)
+    predictions: list[tuple[Any, Any]] = [(None, None)] * len(lows)
+    if noise is not None:
+        prediction_low, prediction_high = xr.apply_ufunc(
+            noise.prediction_band,
+            y,
+            input_core_dims=[[across]],
+            output_core_dims=[[], []],
+            kwargs={"quantiles": quantiles},
+        )
+        predictions = [
+            (lo.y, hi.y)
+            for lo, hi in zip(
+                curve_lines(sid, over, x, prediction_low),
+                curve_lines(sid, over, x, prediction_high),
+                strict=True,
+            )
+        ]
     return [
         BandLine(
-            point=lo.point, index=lo.index, x=lo.x, low=lo.y, median=me.y, high=hi.y
+            point=lo.point,
+            index=lo.index,
+            x=lo.x,
+            low=lo.y,
+            median=me.y,
+            high=hi.y,
+            prediction_low=prediction[0],
+            prediction_high=prediction[1],
         )
-        for lo, me, hi in zip(lows, medians, highs, strict=True)
+        for lo, me, hi, prediction in zip(
+            lows, medians, highs, predictions, strict=True
+        )
     ]
 
 

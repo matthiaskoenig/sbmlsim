@@ -1607,6 +1607,19 @@ def _population_hash(
     )
 
 
+def _noise_of(entry: ModelEntry, draws: int | None) -> dict[str, Any]:
+    """Get the fitted noise of a request of draws to hash, none without."""
+    noise = entry.noise() if draws else None
+    if not noise:
+        return {}
+    return {
+        "noise": [
+            [experiment, yid, {**one.to_dict(), "unit": one.unit}]
+            for experiment, yid, one in noise.entries
+        ]
+    }
+
+
 def _spec_hash(
     entry: ModelEntry,
     panel: Panel,
@@ -1638,6 +1651,10 @@ def _spec_hash(
     The draws of the uncertainty are the resolved ones (`check_draws`), so a
     request which asks a panel of the curves alone for draws has the hash of
     the request without them, which is the answer it gets.
+
+    A request of draws hashes the fitted noise of the adopted fits as well,
+    whose prediction bands its answer carries: the records give it, not the
+    SBML of `model_sha256`.
 
     Args:
         entry: the model of the request.
@@ -1676,8 +1693,12 @@ def _spec_hash(
                 for knob in panel.knobs
                 if knob.id in request.grid
             },
-            "draws": check_draws(panel, request.draws),
+            "draws": (draws := check_draws(panel, request.draws)),
             "simulator": entry.project.simulator.model_dump(mode="json"),
             "versions": VERSIONS,
+            # the fitted noise of the prediction bands of the draws, which
+            # the records of the adopted fits give and no SBML; a request
+            # without it keeps the hash it had
+            **_noise_of(entry, draws),
         }
     )

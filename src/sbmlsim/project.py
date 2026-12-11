@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     )
     from sbmlsim.experiment.draws import UncertaintySettings
     from sbmlsim.fit.cli import FitDefinition
+    from sbmlsim.fit.error_model import FittedNoise
     from sbmlsim.fit.records import AdoptedRecords
     from sbmlsim.model.model_sbml import SBMLModel
     from sbmlsim.model.tolerances import AbsoluteTolerance
@@ -2554,6 +2555,26 @@ class Project(BaseModel):
                 f"The record of the adopted fit '{fit_id}' has no {parameters}."
             )
         return record
+
+    def fitted_noise(self) -> FittedNoise:
+        """Get the fitted noise of the observables of the adopted fits.
+
+        The noise of the observations of the error groups of the adopted fits
+        which estimated an error model, which the runs over the draws of the
+        fitted parameters draw a prediction band of, see
+        `sbmlsim.fit.records.AdoptedRecords.noise`.
+
+        Returns:
+            The noise, none for a project without adopted fits.
+
+        Raises:
+            ValueError, FileNotFoundError: see `fit_records`.
+        """
+        from sbmlsim.fit.error_model import FittedNoise
+
+        if not self.adopted_fits():
+            return FittedNoise()
+        return self.fit_records().noise()
 
     def fit_records(self) -> AdoptedRecords:
         """Get the records of the adopted fits: the fitted values and their uncertainty.

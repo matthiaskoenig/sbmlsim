@@ -304,6 +304,7 @@ def run_optimization(
         provenance=provenance,
         prior_correlation=problem.prior_correlation,
         optimizer_of=RUN_IN_THE_ENGINE,
+        error_groups=problem.error_groups,
     )
     opt_result.interrupted = interrupted
     _print_summary(opt_result)
@@ -397,6 +398,7 @@ def _store_run(
             provenance=provenance,
             prior_correlation=problem.prior_correlation,
             optimizer_of=optimizer_of,
+            error_groups=problem.error_groups,
         )
     except Exception as err:
         logger.error(

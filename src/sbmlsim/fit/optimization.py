@@ -32,10 +32,12 @@ from sbmlsim.fit.derived import (
     resolve_derived_changes,
 )
 from sbmlsim.fit.error_model import (
+    ErrorGroup,
     ErrorModel,
     MappingNoise,
     error_groups,
     estimated_groups,
+    group_id,
     noise_model,
     noise_parameter_ids,
     sd_of_rows,
@@ -851,6 +853,41 @@ class OptimizationProblem(ObjectJSONEncoder):
                 )
         groups = error_groups(mappings, settings.error_model, self.opid)
         return noise_parameter_ids(groups, estimated_groups(groups, training))
+
+    @property
+    def error_groups(self) -> list[ErrorGroup]:
+        """Get the error groups whose noise the fit estimates, with their observables.
+
+        A group of an error model with noise parameters, in the order of its
+        parameters (`noise_parameters`), with the experiment and the observed
+        quantity of every mapping of the group, training and evaluated; the
+        result of the fit stores them, so a run over the draws of the fit
+        finds the noise of the observations of a curve, see
+        `sbmlsim.fit.error_model.FittedNoise`. Empty before `initialize` and
+        for a problem without error models.
+        """
+        observables: dict[str, list[tuple[str, str]]] = {}
+        kinds: dict[str, tuple[str, str]] = {}
+        for k, error_model in enumerate(self.error_models):
+            if error_model is None:
+                continue
+            model, name = error_model
+            gid = group_id(name)
+            kinds[gid] = (name, model.kind)
+            observable = (self.experiment_keys[k], self.yid_observable[k])
+            seen = observables.setdefault(gid, [])
+            if observable not in seen:
+                seen.append(observable)
+        order = list(dict.fromkeys(p.group for p in self.noise_parameters))
+        return [
+            ErrorGroup(
+                group=gid,
+                name=kinds[gid][0],
+                kind=kinds[gid][1],
+                observables=tuple(observables[gid]),
+            )
+            for gid in order
+        ]
 
     def files(self) -> list[Path]:
         """Get the files a fit of the problem reads, the models and the data.

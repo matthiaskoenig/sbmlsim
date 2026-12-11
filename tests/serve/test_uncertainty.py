@@ -11,7 +11,9 @@ that sample.
 
 from __future__ import annotations
 
+import logging
 import math
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,15 +22,18 @@ import numpy as np
 import pytest
 
 from examples.panels.hctz import HCTZ_RENAL_PLASMA, PROJECT
+from sbmlsim.fit.error_model import FittedNoise, ObservationNoise
 from sbmlsim.panel import Panel, PanelUncertainty
 from sbmlsim.plot.points import nan_quantile
 from sbmlsim.project import Project
+from sbmlsim.serve.payload import UncertaintyPayload
 from sbmlsim.serve.runner import (
     DrawsError,
     ModelEntry,
     ModelRegistry,
     PanelRunner,
     check_draws,
+    panel_noise,
 )
 from sbmlsim.simulation.sampling.model_distributions import (
     ModelDistributions,
@@ -438,3 +443,123 @@ def test_the_largest_seed_of_a_band_runs(project: Project, panel: Panel) -> None
         answer = client.post(SIMULATE, json={"draws": 2})
         assert answer.status_code == 200
         assert answer.json()["uncertainty"] is not None
+
+
+#: the fitted noise of the plasma concentration, an additive SD in mM which
+#: the band converts to the uM of its curve, and of the kidney, a log noise
+PLASMA_NOISE = ObservationNoise(
+    kind="combined", a=0.0002, b=0.1, unit="mM", group="Cve_hctz", fit="HCTZ_1"
+)
+KIDNEY_NOISE = ObservationNoise(kind="log", s=0.3, group="Cki", fit="HCTZ_1")
+
+
+@pytest.fixture
+def noisy(project: Project, monkeypatch: pytest.MonkeyPatch) -> ModelRegistry:
+    """The registry of the model whose adopted fit estimated the noise of two curves."""
+    fitted = FittedNoise(
+        entries=(
+            ("Hctz_plasma", "[Cve_hctz]", PLASMA_NOISE),
+            ("Hctz_kidney", "[Cki_plasma_hctz]", KIDNEY_NOISE),
+        )
+    )
+    monkeypatch.setattr(Project, "fitted_noise", lambda self: fitted)
+    return ModelRegistry(
+        {"hctz": ModelEntry(id="hctz", project=project, title="Hydrochlorothiazide")}
+    )
+
+
+def test_a_curve_of_a_fitted_error_model_carries_its_prediction_band(
+    noisy: ModelRegistry, panel: Panel
+) -> None:
+    """The quantiles of the level of the mixture of the noise over the draws of a curve."""
+    result = PanelRunner(noisy).run("hctz", panel, {}, {}, draws=4)
+    band = result.uncertainty
+    assert band is not None
+    # the additive SD in the unit of its curve, uM
+    plasma = band.noise["[Cve_hctz]"]
+    assert plasma.a == pytest.approx(0.2, rel=1e-12)
+    assert replace(plasma, a=0.2, unit=None) == replace(PLASMA_NOISE, a=0.2, unit=None)
+    assert band.noise["[Cki_plasma_hctz]"] == KIDNEY_NOISE
+    assert band.curves is not None
+    low_level, high_level = (1 - band.level) / 2, (1 + band.level) / 2
+    for curve, noise in band.noise.items():
+        drawn = np.asarray(band.curves[curve], dtype=float)
+        low, high = noise.prediction_band(drawn.T, (low_level, high_level))
+        (one,) = band.prediction[curve]
+        np.testing.assert_array_equal(one.low, low)
+        np.testing.assert_array_equal(one.high, high)
+        # it holds the band of the draws where its noise has members
+        (draws,) = band.band[curve]
+        finite = np.isfinite(low)
+        assert np.all(np.asarray(one.low)[finite] <= np.asarray(draws.low)[finite])
+        assert np.all(np.asarray(one.high)[finite] >= np.asarray(draws.high)[finite])
+    # the payload of the answer, a time without a member is `null`
+    payload = UncertaintyPayload.of(band)
+    assert payload.noise["[Cve_hctz]"].model_dump() == plasma.to_dict()
+    kidney = payload.prediction["[Cki_plasma_hctz]"][0]
+    assert kidney.low[0] is None  # no plasma concentration before the dose
+
+
+def test_a_model_without_a_fitted_error_model_has_no_prediction_band(
+    runner: PanelRunner, panel: Panel
+) -> None:
+    band = runner.run("hctz", panel, {}, {}, draws=2).uncertainty
+    assert band is not None
+    assert (band.noise, band.prediction) == ({}, {})
+    payload = UncertaintyPayload.of(band)
+    assert (payload.noise, payload.prediction) == ({}, {})
+
+
+def test_a_bundle_carries_the_noise_of_the_curves(
+    noisy: ModelRegistry, panel: Panel
+) -> None:
+    """The page answers the prediction bands of the service from the noise of the recipe."""
+    from sbmlsim.serve.export import CONTRACT, build_bundle
+
+    bundle = build_bundle(noisy, "hctz")
+    assert bundle.content["contract"] == CONTRACT == "panelbundle/8"
+    answers = bundle.content["answers"][bundle.content["variant"]]["panels"]
+    sample = answers[panel.id]["run"]["uncertainty"]
+    plasma = sample["noise"]["[Cve_hctz]"]
+    assert plasma["a"] == pytest.approx(0.2, rel=1e-12)
+    assert {**plasma, "a": 0.2} == {**PLASMA_NOISE.to_dict(), "a": 0.2}
+    assert sample["noise"]["[Cki_plasma_hctz]"] == KIDNEY_NOISE.to_dict()
+    # a panel without an uncertainty carries none
+    assert answers["renal_urine"]["run"]["uncertainty"] is None
+
+
+def test_the_noise_of_an_observable_in_other_dimensions_is_left_out(
+    project: Project, panel: Panel, caplog: pytest.LogCaptureFixture
+) -> None:
+    fitted = FittedNoise(
+        entries=(("E", "[Cve_hctz]", replace(PLASMA_NOISE, unit="mmol")),)
+    )
+    entry = ModelEntry(id="hctz", project=project, title="H")
+    model = PanelRunner(ModelRegistry({"hctz": entry})).model(entry, "default")
+    with caplog.at_level(logging.WARNING):
+        assert panel_noise(fitted, model, panel) == {}
+    assert "The curve '[Cve_hctz]' of the panel 'renal_plasma' has no" in caplog.text
+
+
+def test_the_hash_of_a_request_of_draws_covers_the_fitted_noise(
+    noisy: ModelRegistry,
+    project: Project,
+    panel: Panel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The records give the noise, so an answer of other noise has another hash."""
+    from sbmlsim.serve.app import _spec_hash
+    from sbmlsim.serve.payload import SimulateRequest
+
+    def spec_hash(registry: ModelRegistry, request: SimulateRequest) -> str:
+        return _spec_hash(registry.entry("hctz"), panel, request, "sha", "default")
+
+    drawn, plain = SimulateRequest(values={}, draws=2), SimulateRequest(values={})
+    noisy_hashes = (spec_hash(noisy, drawn), spec_hash(noisy, plain))
+    monkeypatch.undo()
+    registry = ModelRegistry(
+        {"hctz": ModelEntry(id="hctz", project=project, title="H")}
+    )
+    assert noisy_hashes[0] != spec_hash(registry, drawn)
+    # a request without draws answers no prediction band
+    assert noisy_hashes[1] == spec_hash(registry, plain)
