@@ -3,8 +3,8 @@
 from pathlib import Path
 from typing import Any
 
+import tests.project_toy as project_toy
 from sbmlsim.project import Project
-from tests import project_toy
 
 
 class LegacyProject(Project):

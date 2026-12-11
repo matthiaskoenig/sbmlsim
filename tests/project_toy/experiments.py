@@ -6,6 +6,7 @@ from typing import ClassVar, override
 
 import pandas as pd
 
+import tests.project_toy as project_toy
 from sbmlsim import Q
 from sbmlsim.data import Data, DataSet
 from sbmlsim.experiment import SimulationExperiment
@@ -14,7 +15,6 @@ from sbmlsim.model import AbstractModel
 from sbmlsim.plot import Axis, Curve, Figure, Plot, SubPlot
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
-from tests import project_toy
 
 
 class ToyExperiment(SimulationExperiment):
