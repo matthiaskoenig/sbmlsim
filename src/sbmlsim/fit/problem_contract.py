@@ -1,4 +1,4 @@
-"""The contract `fitproblem/1.1`: an initialized optimization problem as JSON types.
+"""The contract `fitproblem/1.2`: an initialized optimization problem as JSON types.
 
 `OptimizationProblem.initialize` resolves a fit from its definition: the
 experiments are run up to their tasks, the fit mappings are read, their data
@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from sbmlsim.simulation.observables import Observable
 
 #: the name and the version of the contract
-CONTRACT: Final = "fitproblem/1.1"
+CONTRACT: Final = "fitproblem/1.2"
 
 #: the scale of a parameter in the document, by the scale of the fit
 SCALES: Final[dict[ParameterScaleType, str]] = {
@@ -452,10 +452,16 @@ def _mapping(problem: OptimizationProblem, k: int, group: int) -> dict[str, Any]
 
 
 def _data(problem: OptimizationProblem, k: int) -> dict[str, Any]:
-    """Get the data of a mapping in the units of its model."""
+    """Get the data of a mapping in the units of its model.
+
+    The start of the curve of a timecourse over the time (`start`, since
+    `fitproblem/1.2`) is written only where it is before the smallest time of
+    the data, see `OptimizationProblem.start_before_data`; absent, the reader
+    takes the smallest time.
+    """
     scalar = problem.x_units[k] is None
     measured = problem.y_errors_measured[k]
-    return {
+    data: dict[str, Any] = {
         "x": None if scalar else _numbers(problem.x_references[k]),
         "y": _numbers(problem.y_references[k]),
         "sd": _numbers(problem.y_errors[k]),
@@ -464,6 +470,10 @@ def _data(problem: OptimizationProblem, k: int) -> dict[str, Any]:
         "count": _numbers(problem.y_counts[k]),
         "measured": None if measured is None else [bool(m) for m in measured],
     }
+    start = problem.start_before_data(k)
+    if start is not None:
+        data["start"] = jsonable(start)
+    return data
 
 
 def _noise(problem: OptimizationProblem, k: int) -> dict[str, Any]:

@@ -1471,6 +1471,7 @@ class PetabExporter:
                 "weight_mapping": self._weight_mapping(k),
                 **self._error_model(k),
                 **self._counts(k),
+                **self._start(k),
                 "model": self.model_ids[id(model)],
             }
 
@@ -1552,6 +1553,17 @@ class PetabExporter:
             return {}
         model, group = spec
         return {"error_model": model.to_dict(), "error_group": group}
+
+    def _start(self, k: int) -> dict[str, float]:
+        """Get the start of the curve of a mapping where it is before its data.
+
+        In the unit of the time of the measurements (`x_unit`), as
+        `FitMapping.start` of the mapping the reader builds; empty for a curve
+        which starts at its smallest time, see
+        `OptimizationProblem.start_before_data`.
+        """
+        start = self.problem.start_before_data(k)
+        return {} if start is None else {"start": start}
 
     def _counts(self, k: int) -> dict[str, list[float]]:
         """Get the counts of the rows of a fit mapping weighted by them.
