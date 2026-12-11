@@ -31,6 +31,11 @@ jobs:
     name: test (${{ matrix.os }}, ${{ matrix.python-version }}, share ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      # uv writes the bytecode of the environment when it installs it, on
+      # every core, instead of every worker of pytest compiling the modules it
+      # imports again
+      UV_COMPILE_BYTECODE: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -200,7 +205,7 @@ jobs:
         echo "waiting for $url"
         # a failed request answers nothing, which is not `completed` either
         until [ "$(gh api "$api/runs/$run_id" --jq .status || true)" = "completed" ]; do
-          sleep 30
+          sleep 10
         done
         conclusion=$(gh api "$api/runs/$run_id" --jq .conclusion)
         echo "$url: $conclusion"
