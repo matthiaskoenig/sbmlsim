@@ -5,6 +5,7 @@ volume `Vc`. The group `slow` runs the variant `slow` (k = 0.1/min instead of
 0.2/min), so its global designs vary `k` around 0.1/min.
 """
 
+import tests.project_toy as project_toy
 from sbmlsim.sensitivity.parameters import (
     SensitivityParameter,
     parameters_from_sbml,
@@ -18,7 +19,6 @@ from sbmlsim.sensitivity.runner import (
     SensitivityRunner,
 )
 from sbmlsim.simulation import PK, Formula, Observable, Simulation
-from tests import project_toy
 
 #: the outputs of the analyses; the third is named by another id than its
 #: observable
