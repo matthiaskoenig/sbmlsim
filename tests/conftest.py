@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from sbmlsim import parallel
+from sbmlsim import log, parallel
 from sbmlsim.log import PACKAGE_LOGGER
 from sbmlsim.resources import DEMO_SBML, REPRESSILATOR_SBML
 
@@ -58,6 +58,17 @@ def _package_logging() -> Iterator[None]:
     logger.handlers[:] = handlers
     logger.setLevel(level)
     logger.propagate = propagate
+
+
+@pytest.fixture(autouse=True)
+def _warnings_forgotten() -> None:
+    """Start every test without the warnings `sbmlsim.log.warn_once` logged.
+
+    A warning is logged once per process and cause; a test which expects the
+    warning of its cause must not miss it because an earlier test of the same
+    worker logged it.
+    """
+    log.forget_warnings()
 
 
 @pytest.fixture(autouse=True)

@@ -1,7 +1,7 @@
 """The web app of a model as one HTML file.
 
 `write_app` writes `<name>_app.html` of a project: the panels and the app of
-the model (`sbmlsim.panel`) as the bundle `panelbundle/7` of the service
+the model (`sbmlsim.panel`) as the bundle `panelbundle/8` of the service
 (`sbmlsim.serve.export.build_bundle`, without the time of its export, so the
 same model gives the same file), every model of the bundle compiled by
 sbmlsim-core (`sbmlsim.webapp.compile`), the SBML of every variant and the

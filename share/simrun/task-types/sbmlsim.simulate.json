@@ -6,7 +6,7 @@
     "$defs": {
       "DrawsSpec": {
         "additionalProperties": false,
-        "description": "The draws of the fitted parameters of a run of experiments.\n\nThe fields of `sbmlsim.experiment.draws.UncertaintySettings`.\n\nAttributes:\n    draws: the number of draws, at least two.\n    seed: the seed of the draws, drawn by the plan without.\n    quantiles: the lower and the upper quantile of the bands.\n    on_error: `flag` keeps a draw which the engine cannot simulate out of\n        the bands, `raise` ends its experiment.",
+        "description": "The draws of the fitted parameters of a run of experiments.\n\nThe fields of `sbmlsim.experiment.draws.UncertaintySettings`.\n\nAttributes:\n    draws: the number of draws, at least two.\n    seed: the seed of the draws, drawn by the plan without.\n    quantiles: the lower and the upper quantile of the bands.\n    on_error: `flag` keeps a draw which the engine cannot simulate out of\n        the bands, `raise` ends its experiment.\n    prediction: draw the prediction bands of the observations of the\n        curves of a fitted error model, `false` the bands of the draws\n        alone.",
         "properties": {
           "draws": {
             "default": 100,
@@ -51,6 +51,11 @@
             ],
             "title": "On Error",
             "type": "string"
+          },
+          "prediction": {
+            "default": true,
+            "title": "Prediction",
+            "type": "boolean"
           }
         },
         "title": "DrawsSpec",

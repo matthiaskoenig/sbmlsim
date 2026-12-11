@@ -183,6 +183,9 @@ class DrawsSpec(BaseModel):
         quantiles: the lower and the upper quantile of the bands.
         on_error: `flag` keeps a draw which the engine cannot simulate out of
             the bands, `raise` ends its experiment.
+        prediction: draw the prediction bands of the observations of the
+            curves of a fitted error model, `false` the bands of the draws
+            alone.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -191,6 +194,7 @@ class DrawsSpec(BaseModel):
     seed: int | None = None
     quantiles: tuple[float, float] = (0.05, 0.95)
     on_error: Literal["raise", "flag"] = "flag"
+    prediction: bool = True
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -223,6 +227,7 @@ class DrawsSpec(BaseModel):
             seed=seed,
             quantiles=self.quantiles,
             on_error=self.on_error,
+            prediction=self.prediction,
         )
 
 

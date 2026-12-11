@@ -32,6 +32,7 @@ from sbmlsim.units import Quantity, short_unit
 
 if TYPE_CHECKING:
     from sbmlsim.experiment import SimulationExperiment
+    from sbmlsim.fit.error_model import ObservationNoise
 
 logger = logging.getLogger(__name__)
 
@@ -1080,6 +1081,11 @@ class Band(AbstractCurve):
     every line of it, the medians and the curves, in the order of the bands
     (`order`, then the order they were added in), so a band added first lies
     beneath the others; see `sbmlsim.plot.resolve.AREA_Z`.
+
+    A band with the `noise` of a fitted error model of its observable also
+    draws the prediction band of the observations beneath its area: the
+    quantiles of the mixture of the noise over the draws (`ObservationNoise.
+    prediction_band`), wider and lighter, without a median.
     """
 
     def __init__(
@@ -1097,6 +1103,7 @@ class Band(AbstractCurve):
         order: int | None = None,
         yaxis_position: YAxisPosition | None = None,
         fill: str | None = None,
+        noise: ObservationNoise | None = None,
     ):
         """Initialize a band.
 
@@ -1118,10 +1125,13 @@ class Band(AbstractCurve):
             yaxis_position: position of the y axis of the band.
             fill: colour of the area, the colour of the band by default, e.g.
                 a light grey under a black median.
+            noise: the fitted noise of the observations of y, which draws the
+                prediction band of the quantiles beneath the band; `None` for
+                the band of the draws alone.
 
         Raises:
             ValueError: if the quantiles are not increasing within `[0, 1]`,
-                `across` is in `over`, `over` names more than one dimension,
+                within `(0, 1)` with a `noise`, `across` is in `over`, `over` names more than one dimension,
                 or the alpha is outside of `[0, 1]`.
             TypeError: if the alpha is no number.
         """
@@ -1136,6 +1146,12 @@ class Band(AbstractCurve):
         if not 0.0 <= low < high <= 1.0:
             raise ValueError(
                 f"The quantiles of a band are increasing within [0, 1], not {quantiles}."
+            )
+        if noise is not None and not 0.0 < low < high < 1.0:
+            raise ValueError(
+                f"The quantiles of a band with the noise of its observations are "
+                f"within (0, 1), not {quantiles}: the prediction band has no "
+                f"quantile 0 or 1."
             )
         self.y: Data = y
         self.across: str = across
@@ -1154,6 +1170,7 @@ class Band(AbstractCurve):
         self.color: str | None = color
         self.fill: str | None = fill
         self.alpha: float | None = _check_alpha(alpha, f"the band '{label}'")
+        self.noise: ObservationNoise | None = noise
 
     def __repr__(self) -> str:
         """Get representation string."""
@@ -1178,6 +1195,7 @@ class Band(AbstractCurve):
             "alpha": self.alpha,
             "yaxis_position": self.yaxis_position,
             "order": self.order,
+            "noise": None if self.noise is None else self.noise.to_dict(),
         }
 
 
@@ -1936,6 +1954,7 @@ class Plot(BasePlotObject):
         sid: str | None = None,
         order: int | None = None,
         fill: str | None = None,
+        noise: ObservationNoise | None = None,
     ) -> Band:
         """Create a band of the median and the quantiles of y over `across` and add it.
 
@@ -1958,6 +1977,7 @@ class Plot(BasePlotObject):
             order=order,
             yaxis_position=yaxis_position,
             fill=fill,
+            noise=noise,
         )
         self.add_band(band)
         return band
