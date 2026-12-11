@@ -1,0 +1,303 @@
+"""The estimated error models of the log-likelihood (#921).
+
+The SD of the data is the known part of the noise of a measurement, an
+estimated part per group of observables covers what the SD does not: the
+variability between the studies and the error of the model. For a row `i` of a
+mapping of the group `g` with the simulation `f_i`:
+
+| kind | distribution | sigma |
+| --- | --- | --- |
+| `additive` | normal | `sqrt(SD_i^2 + a_g^2)` |
+| `proportional` | normal | `sqrt(SD_i^2 + (b_g * f_i)^2)` |
+| `combined` | normal | `sqrt(SD_i^2 + a_g^2 + (b_g * f_i)^2)` |
+| `log` | log-normal | `sqrt(SDlog_i^2 + s_g^2)` |
+
+`SD_i` is the standard deviation of the row as the problem resolves it (an SE
+is converted with the count of its row, `SE * sqrt(n)`), 0 for a row without
+an error; `SDlog_i` is the SD of the logarithm, `log(gsd_i)` of a geometric
+row and `sqrt(log(1 + (SD_i / y_i)^2))` of an arithmetic SD. The parameters
+`sigma_a__<group>`, `sigma_b__<group>` and `sigma_s__<group>` are parameters
+of the fit, see `NoiseFitParameter`, which sbmlsim-core estimates as the noise
+parameters of the document of the problem.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from sbmlsim.fit.objects import NoiseFitParameter, NoiseModel
+
+#: the parameters of every kind of error model, by their role: `a` the
+#: additive SD, `b` the proportional SD and `s` the SD of the logarithm
+ROLES: Mapping[str, tuple[str, ...]] = {
+    "additive": ("a",),
+    "proportional": ("b",),
+    "combined": ("a", "b"),
+    "log": ("s",),
+}
+
+#: the id of a noise parameter of an error model, `sigma_<role>__<group>`,
+#: see `NoiseFitParameter`
+NOISE_PID = re.compile(r"sigma_(a|b|s)__\w+")
+
+#: the default bounds of a parameter, relative to the mean absolute value of the
+#: data of its group for the additive `a`
+DEFAULT_BOUNDS: tuple[float, float] = (1e-3, 10.0)
+
+#: the placeholder of the known SD of a row in the noise formula
+SD_PLACEHOLDER = "sd"
+
+#: the symbol of the simulation in the noise formula of a proportional part
+OBSERVABLE_SYMBOL = "f"
+
+
+@dataclass(frozen=True)
+class ErrorModel:
+    """The estimated noise of the mappings of a fit of the likelihood.
+
+    One error model of the settings (`FitSettings.error_model`) applies to
+    every mapping without a noise model of its own; a mapping chooses its own
+    kind with `FitMapping(error_model=...)` and its group with
+    `FitMapping(error_group=...)`, its observed quantity without one. The
+    mappings of a group share their noise parameters.
+
+    Attributes:
+        kind: `additive`, `proportional`, `combined` or `log` (the default),
+            see the module.
+        bounds: the bounds of the parameters by their role (`a`, `b`, `s`),
+            the defaults `[1e-3, 10]`, for `a` times the mean absolute value
+            of the data of its group, without.
+        start: the start values of the parameters by their role, the
+            geometric mean of the bounds without.
+    """
+
+    kind: str = "log"
+    bounds: Mapping[str, tuple[float, float]] = field(default_factory=dict)
+    start: Mapping[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Check the kind, the bounds and the start values.
+
+        Raises:
+            ValueError: for another kind, a role of another kind, bounds which
+                are not positive and ascending or a start value which is not
+                positive or outside of the bounds.
+        """
+        if self.kind not in ROLES:
+            raise ValueError(
+                f"'kind' is one of {list(ROLES)}, but '{self.kind}' is given."
+            )
+        roles = ROLES[self.kind]
+        bounds = {
+            role: (float(lower), float(upper))
+            for role, (lower, upper) in dict(self.bounds or {}).items()
+        }
+        start = {role: float(value) for role, value in dict(self.start or {}).items()}
+        for role in [*bounds, *start]:
+            if role not in roles:
+                raise ValueError(
+                    f"The error model '{self.kind}' has the parameters {list(roles)}, "
+                    f"not '{role}'."
+                )
+        for role, (lower, upper) in bounds.items():
+            if not (0.0 < lower < upper < math.inf):
+                raise ValueError(
+                    f"The bounds of the parameter '{role}' of the error model are "
+                    f"positive, finite and ascending, but are [{lower}, {upper}]."
+                )
+        for role, value in start.items():
+            if not (0.0 < value < math.inf):
+                raise ValueError(
+                    f"The start of the parameter '{role}' of the error model is "
+                    f"positive and finite, but is {value}."
+                )
+            if role in bounds and not bounds[role][0] <= value <= bounds[role][1]:
+                raise ValueError(
+                    f"The start {value} of the parameter '{role}' of the error "
+                    f"model is outside of its bounds {list(bounds[role])}."
+                )
+        object.__setattr__(self, "bounds", bounds)
+        object.__setattr__(self, "start", start)
+
+    def __hash__(self) -> int:
+        """Get the hash of the values, as the settings it is part of."""
+        return hash(
+            (
+                self.kind,
+                tuple(sorted(self.bounds.items())),
+                tuple(sorted(self.start.items())),
+            )
+        )
+
+    def __str__(self) -> str:
+        """Get the kind with the bounds and the starts it gives, e.g. `log, s in [0.01, 1]`."""
+        parts = [self.kind]
+        parts.extend(
+            f"{role} in [{lower:g}, {upper:g}]"
+            for role, (lower, upper) in self.bounds.items()
+        )
+        parts.extend(f"{role} from {value:g}" for role, value in self.start.items())
+        return ", ".join(parts)
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        """Get the roles of the parameters of the kind, e.g. `("a", "b")`."""
+        return ROLES[self.kind]
+
+    @property
+    def is_log(self) -> bool:
+        """Check whether the noise is log-normal."""
+        return self.kind == "log"
+
+    def formula(self, group_id: str) -> str:
+        """Get the noise formula of the mappings of a group."""
+        a = f"sigma_a__{group_id}^2"
+        b = f"(sigma_b__{group_id}*{OBSERVABLE_SYMBOL})^2"
+        s = f"sigma_s__{group_id}^2"
+        terms = {"additive": [a], "proportional": [b], "combined": [a, b], "log": [s]}
+        return f"sqrt({SD_PLACEHOLDER}^2 + {' + '.join(terms[self.kind])})"
+
+    def parameter_bounds(self, role: str, scale: float) -> tuple[float, float, float]:
+        """Get the bounds and the start of a parameter.
+
+        Args:
+            role: the role of the parameter.
+            scale: the mean absolute value of the data of the group, which the
+                default bounds of `a` are relative to.
+
+        Returns:
+            The lower bound, the upper bound and the start value.
+        """
+        if role in self.bounds:
+            lower, upper = self.bounds[role]
+        else:
+            factor = scale if role == "a" else 1.0
+            lower, upper = DEFAULT_BOUNDS[0] * factor, DEFAULT_BOUNDS[1] * factor
+        start = self.start.get(role, math.sqrt(lower * upper))
+        if not lower <= start <= upper:
+            raise ValueError(
+                f"The start {start} of the parameter '{role}' of the error model is "
+                f"outside of its bounds [{lower}, {upper}]."
+            )
+        return lower, upper, start
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to a dictionary of JSON values."""
+        return {
+            "kind": self.kind,
+            "bounds": {role: list(bounds) for role, bounds in self.bounds.items()},
+            "start": dict(self.start),
+        }
+
+    @staticmethod
+    def from_dict(d: Mapping[str, Any]) -> ErrorModel:
+        """Create an error model of its dictionary, see `to_dict`."""
+        return ErrorModel(
+            kind=d["kind"],
+            bounds={role: tuple(bounds) for role, bounds in d["bounds"].items()},
+            start=dict(d["start"]),
+        )
+
+
+def group_id(group: str) -> str:
+    """Get the id of a group in the ids of its parameters, an SId.
+
+    Every character which is no letter, digit or underscore is an underscore,
+    and the underscores around are left out: `[Cve_cod]` is `Cve_cod`.
+
+    Raises:
+        ValueError: for a group of no letter or digit.
+    """
+    sid = re.sub(r"\W+", "_", group, flags=re.ASCII).strip("_")
+    if not sid:
+        raise ValueError(f"The error group '{group}' has no letter or digit.")
+    return f"g_{sid}" if sid[0].isdigit() else sid
+
+
+def sd_of_rows(
+    model: ErrorModel,
+    y: np.ndarray,
+    errors: np.ndarray | None,
+    measured: np.ndarray | None,
+    log_errors: np.ndarray | None,
+) -> np.ndarray:
+    """Get the known SD of every row of a mapping, the value of the placeholder `sd`.
+
+    Args:
+        model: the error model of the mapping.
+        y: the reference data.
+        errors: the SD of every row as the problem resolves it, see
+            `OptimizationProblem.y_errors`, `None` without errors.
+        measured: which rows have an error of their own, the others have the
+            largest error of their mapping in `errors` and 0 here.
+        log_errors: the SD of the logarithm of every row of geometric data,
+            `log(gsd)`, `None` for other data.
+
+    Returns:
+        The SD of a row, of its logarithm for a log-normal noise, 0 for a row
+        without an error.
+    """
+    y = np.asarray(y, dtype=float)
+    if errors is None:
+        return np.zeros(y.size)
+    known = np.ones(y.size, dtype=bool) if measured is None else np.asarray(measured)
+    if model.is_log:
+        sd = (
+            np.asarray(log_errors, dtype=float)
+            if log_errors is not None
+            else np.sqrt(np.log1p((np.asarray(errors, dtype=float) / y) ** 2))
+        )
+    else:
+        # the SD of a geometric row is the one of its log-normal distribution
+        sd = np.asarray(errors, dtype=float)
+    return np.where(known, sd, 0.0)
+
+
+def noise_model(
+    model: ErrorModel,
+    group: str,
+    sd: Sequence[float] | np.ndarray,
+    parameters: Sequence[NoiseFitParameter],
+) -> NoiseModel:
+    """Get the noise model of a mapping of a group of an error model.
+
+    Args:
+        model: the error model of the group.
+        group: the id of the group, see `group_id`.
+        sd: the known SD of every row, see `sd_of_rows`.
+        parameters: the parameters of the group.
+
+    Returns:
+        The noise model, with the parameters of the group as estimated noise
+        parameters.
+    """
+    from sbmlsim.fit.objects import NoiseDistribution, NoiseModel, NoiseParameter
+
+    formula = model.formula(group)
+    return NoiseModel(
+        formula=formula,
+        distribution=NoiseDistribution.LOG_NORMAL
+        if model.is_log
+        else NoiseDistribution.NORMAL,
+        placeholders=(SD_PLACEHOLDER,),
+        placeholder_values=tuple((float(value),) for value in sd),
+        parameters=tuple(
+            NoiseParameter(
+                pid=parameter.pid,
+                value=float(parameter.start_value),  # ty: ignore[invalid-argument-type]
+                estimate=True,
+                lower_bound=parameter.lower_bound,
+                upper_bound=parameter.upper_bound,
+                scale=parameter.scale,
+            )
+            for parameter in parameters
+        ),
+        observable=OBSERVABLE_SYMBOL if "b" in model.roles else None,
+    )

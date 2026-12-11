@@ -1,0 +1,904 @@
+"""The estimated error models of the log-likelihood (#921).
+
+The SD of the data is the known part of the noise, an estimated part per group
+of observables covers what the SD does not. `ErrorModel` builds the noise model
+of every mapping without its own, and its noise parameters are parameters of
+the fit, after the parameters of the model, searched on the log10 scale.
+"""
+
+import json
+import pickle
+import re
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, ClassVar
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from sbmlsim.data import DataSet
+from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit import (
+    ErrorModel,
+    FitData,
+    FitMapping,
+    FitMappingCollection,
+    FitMetrics,
+    FitParameter,
+    FitSettings,
+    NoiseDistribution,
+    NoiseModel,
+    ParameterSet,
+    ParameterSets,
+)
+from sbmlsim.fit.identifiability import profile_likelihood
+from sbmlsim.fit.migration import migrate_settings
+from sbmlsim.fit.objects import MappingKind, NoiseFitParameter
+from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.options import ObjectiveType, ParameterScaleType
+from sbmlsim.fit.petab_v2 import from_petab, to_petab
+from sbmlsim.fit.petab_v2.likelihood import (
+    log_likelihood,
+    noise_model_of,
+    nominal_parameters,
+)
+from sbmlsim.fit.report import FitReport
+from sbmlsim.fit.runner import run_optimization
+from sbmlsim.model import AbstractModel
+from sbmlsim.simulation import Simulation
+from sbmlsim.task import Task
+from tests.simulator.models import sbml
+
+DECAY = """
+model decay
+  k = 0.2
+  A = 10
+  A' = -k * A
+  B := 2 * A
+end
+"""
+
+#: the file of the model in the base path, which a PEtab export writes
+MODEL_FILE = "decay.xml"
+RATE = 0.2
+TIMES = np.arange(0.5, 10.01, 0.5)
+#: the count of the rows of the standard errors
+COUNT = 4
+
+LIKELIHOOD = FitSettings(objective=ObjectiveType.LIKELIHOOD)
+
+
+def _f(times: np.ndarray, quantity: str = "A") -> np.ndarray:
+    return (2.0 if quantity == "B" else 1.0) * 10.0 * np.exp(-RATE * times)
+
+
+def _data(
+    kind: str, error: str, truth: dict[str, float], seed: int, quantity: str = "A"
+) -> pd.DataFrame:
+    """Synthetic data of the decay with the noise of an error model and a known SD.
+
+    `error` is the error of the rows: `sd`, `se` (with the count `COUNT`), `gsd`
+    or `none`. The noise of a row is the one of the error model with the SD of
+    the row as its known part.
+    """
+    rng = np.random.default_rng(seed)
+    f = _f(TIMES, quantity)
+    # standardized draws, so the noise of the data is the one of the error model
+    # and not the one of a sample of 20 draws
+    z = rng.standard_normal(TIMES.size)
+    z = (z - z.mean()) / z.std()
+    data: dict[str, Any] = {"time": TIMES, "time_unit": "s"}
+    if kind == "log":
+        sd_log = {"sd": np.sqrt(np.log1p(0.1**2)), "se": np.sqrt(np.log1p(0.1**2))}
+        sd_log["gsd"] = 0.1
+        sd_log["none"] = 0.0
+        sigma = np.sqrt(sd_log[error] ** 2 + truth["s"] ** 2)
+        y = f * np.exp(sigma * z)
+        sd = 0.1 * y
+        gsd = np.full(TIMES.size, np.exp(0.1))
+    else:
+        known = 0.0 if error == "none" else 0.2
+        a = truth.get("a", 0.0)
+        b = truth.get("b", 0.0)
+        y = f + np.sqrt(known**2 + a**2 + (b * f) ** 2) * z
+        sd = np.full(TIMES.size, 0.2)
+        gsd = np.full(TIMES.size, np.nan)
+    data[quantity] = y
+    data[f"{quantity}_unit"] = "dimensionless"
+    if error == "sd":
+        data[f"{quantity}_sd"] = sd
+    elif error == "se":
+        data[f"{quantity}_se"] = sd / np.sqrt(COUNT)
+        data["count"] = COUNT
+    elif error == "gsd":
+        data[f"{quantity}_gsd"] = gsd
+    return pd.DataFrame(data)
+
+
+def _reference(
+    experiment: SimulationExperiment, dataset: str, error: str, quantity: str
+) -> FitData:
+    return FitData(
+        experiment,
+        dataset=dataset,
+        xid="time",
+        yid=quantity,
+        yid_sd=f"{quantity}_sd" if error == "sd" else None,
+        yid_se=f"{quantity}_se" if error == "se" else None,
+        yid_gsd=f"{quantity}_gsd" if error == "gsd" else None,
+        count="count" if error == "se" else None,
+    )
+
+
+class ErrorExperiment(SimulationExperiment):
+    """The decay of A with one curve of synthetic data per error of its rows.
+
+    The class attributes choose the error model the data is drawn with, the
+    errors of the curves and what a mapping declares.
+    """
+
+    KIND: ClassVar[str] = "log"
+    TRUTH: ClassVar[dict[str, float]] = {"s": 0.25}
+    ERRORS: ClassVar[tuple[str, ...]] = ("sd", "se", "none", "gsd")
+    #: the quantity of every curve, `A` or `B`
+    QUANTITIES: ClassVar[dict[str, str]] = {}
+    #: the arguments of the fit mapping of a curve, by its error
+    MAPPING: ClassVar[dict[str, dict[str, Any]]] = {}
+
+    def datasets(self) -> dict[str, DataSet]:
+        return {
+            f"d_{error}": DataSet.from_df(
+                _data(
+                    self.KIND,
+                    error,
+                    self.TRUTH,
+                    seed=k,
+                    quantity=self.QUANTITIES.get(error, "A"),
+                ),
+                ureg=self.ureg,
+            )
+            for k, error in enumerate(self.ERRORS)
+        }
+
+    def models(self) -> dict[str, AbstractModel | Path]:
+        path = Path(self.base_path or ".") / MODEL_FILE
+        return {"m": AbstractModel(source=path if path.exists() else sbml(DECAY))}
+
+    def simulations(self) -> dict[str, Simulation]:
+        return {"s": Simulation(end=10.0, steps=40)}
+
+    def tasks(self) -> dict[str, Task]:
+        return {"t": Task(model="m", simulation="s")}
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        mappings = {}
+        for error in self.ERRORS:
+            quantity = self.QUANTITIES.get(error, "A")
+            mappings[f"fm_{error}"] = FitMapping(
+                self,
+                reference=_reference(self, f"d_{error}", error, quantity),
+                observable=FitData(self, task="t", xid="time", yid=quantity),
+                **self.MAPPING.get(error, {}),
+            )
+        return mappings
+
+
+def _problem(
+    experiment: type[ErrorExperiment],
+    settings: FitSettings,
+    base_path: Path,
+) -> OptimizationProblem:
+    """The initialized problem of the rate of the decay of an experiment."""
+    (base_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
+    problem = OptimizationProblem(
+        opid="error_model",
+        mapping_collections=[FitMappingCollection(experiment=experiment)],
+        fit_parameters=[
+            FitParameter(
+                pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+            )
+        ],
+        base_path=base_path,
+        data_path=base_path,
+    )
+    problem.initialize(settings)
+    return problem
+
+
+# --- the error model and its settings ---
+
+
+def test_an_error_model_has_the_parameters_of_its_kind() -> None:
+    assert ErrorModel().kind == "log"
+    assert ErrorModel(kind="additive").roles == ("a",)
+    assert ErrorModel(kind="proportional").roles == ("b",)
+    assert ErrorModel(kind="combined").roles == ("a", "b")
+    assert ErrorModel(kind="log").roles == ("s",)
+    with pytest.raises(ValueError, match="'kind' is one of"):
+        ErrorModel(kind="exponential")
+    # bounds and starts of the parameters of the kind
+    model = ErrorModel(kind="combined", bounds={"b": (0.01, 1.0)}, start={"a": 0.5})
+    assert model.bounds["b"] == (0.01, 1.0)
+    with pytest.raises(ValueError, match="'s'"):
+        ErrorModel(kind="combined", bounds={"s": (0.01, 1.0)})
+    with pytest.raises(ValueError, match="positive"):
+        ErrorModel(bounds={"s": (0.0, 1.0)})
+    with pytest.raises(ValueError, match="outside"):
+        ErrorModel(bounds={"s": (0.01, 1.0)}, start={"s": 2.0})
+    # hashable and equal by value, as the settings it is part of
+    assert hash(ErrorModel(bounds={"s": (0.1, 1.0)})) == hash(
+        ErrorModel(bounds={"s": (0.1, 1.0)})
+    )
+
+
+def test_the_settings_store_their_error_model() -> None:
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind="combined"))
+    assert FitSettings.from_dict(settings.to_dict()) == settings
+    assert FitSettings.from_dict(LIKELIHOOD.to_dict()).error_model is None
+    # settings stored before the error model are migrated without one
+    stored = LIKELIHOOD.to_dict()
+    del stored["error_model"]
+    with pytest.raises(ValueError, match=r"lack \['error_model'\]"):
+        FitSettings.from_dict(stored)
+    assert FitSettings.from_dict(migrate_settings(stored)).error_model is None
+
+
+def test_an_error_model_of_least_squares_is_refused() -> None:
+    with pytest.raises(ValueError, match="least_squares"):
+        FitSettings(error_model=ErrorModel())
+
+
+def test_a_mapping_with_its_own_noise_has_no_error_model() -> None:
+    with pytest.raises(ValueError, match="noise"):
+        FitMapping(
+            object(),
+            reference=FitData(object(), dataset="d", xid="time", yid="A"),
+            observable=FitData(object(), task="t", xid="time", yid="A"),
+            noise=NoiseModel("0.1"),
+            error_model=ErrorModel(),
+        )
+
+
+# --- the noise models and the parameters of a problem ---
+
+
+def test_the_noise_parameter_of_a_quantity_is_shared_by_its_mappings(
+    tmp_path: Path,
+) -> None:
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind="log"))
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    assert problem.pids == ["k", "sigma_s__A"]
+    noise = problem.parameters[1]
+    assert isinstance(noise, NoiseFitParameter)
+    assert (noise.lower_bound, noise.upper_bound) == (1e-3, 10.0)
+    assert noise.start_value == pytest.approx(0.1)
+    assert noise.scale is ParameterScaleType.LOG10
+    assert problem.scales_initialized[1] is ParameterScaleType.LOG10
+    # the core estimates the one noise parameter of the four mappings
+    assert problem.core.parameters == problem.pids
+    for k, error in enumerate(ErrorExperiment.ERRORS):
+        model = noise_model_of(problem, k)
+        assert model.distribution is NoiseDistribution.LOG_NORMAL
+        assert model.formula == "sqrt(sd^2 + sigma_s__A^2)"
+        (parameter,) = model.parameters
+        assert parameter.pid == "sigma_s__A" and parameter.estimate
+        sd = np.array([values[0] for values in model.placeholder_values])
+        y = np.asarray(problem.y_references[k])
+        expected = {
+            "sd": np.sqrt(np.log1p(0.1**2)),
+            "se": np.sqrt(np.log1p(0.1**2)),
+            "gsd": 0.1,
+            "none": 0.0,
+        }[error]
+        np.testing.assert_allclose(sd, np.full(y.size, expected), rtol=1e-9, atol=0)
+
+
+def test_the_noise_of_a_row_without_an_error_is_the_estimated_part_alone(
+    tmp_path: Path,
+) -> None:
+    """A row whose error is missing has the SD zero, not the largest of its curve."""
+
+    class GapExperiment(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df.loc[3, "A_sd"] = np.nan
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind="additive"))
+    problem = _problem(GapExperiment, settings, tmp_path)
+    sd = [values[0] for values in noise_model_of(problem, 0).placeholder_values]
+    assert sd[3] == 0.0
+    assert sd[2] == pytest.approx(0.1 * problem.y_references[0][2])
+    assert noise_model_of(problem, 0).formula == "sqrt(sd^2 + sigma_a__A^2)"
+    # the bounds of an additive parameter follow the data of its group
+    mean = np.mean(np.abs(problem.y_references[0]))
+    parameter = problem.parameters[1]
+    assert (parameter.lower_bound, parameter.upper_bound) == pytest.approx(
+        (1e-3 * mean, 10.0 * mean)
+    )
+    assert parameter.start_value == pytest.approx(np.sqrt(1e-2) * mean)
+
+
+@pytest.mark.parametrize(
+    ("kind", "formula", "distribution"),
+    [
+        ("additive", "sqrt(sd^2 + sigma_a__A^2)", NoiseDistribution.NORMAL),
+        ("proportional", "sqrt(sd^2 + (sigma_b__A*f)^2)", NoiseDistribution.NORMAL),
+        (
+            "combined",
+            "sqrt(sd^2 + sigma_a__A^2 + (sigma_b__A*f)^2)",
+            NoiseDistribution.NORMAL,
+        ),
+        ("log", "sqrt(sd^2 + sigma_s__A^2)", NoiseDistribution.LOG_NORMAL),
+    ],
+)
+def test_the_noise_model_of_every_kind(
+    tmp_path: Path, kind: str, formula: str, distribution: NoiseDistribution
+) -> None:
+    class OneExperiment(ErrorExperiment):
+        ERRORS = ("sd",)
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
+    problem = _problem(OneExperiment, settings, tmp_path)
+    model = noise_model_of(problem, 0)
+    assert model.formula == formula
+    assert model.distribution is distribution
+    assert model.observable == ("f" if "f" in formula else None)
+    roles = ErrorModel(kind=kind).roles
+    assert problem.pids == ["k", *(f"sigma_{role}__A" for role in roles)]
+
+
+def test_an_error_group_merges_two_quantities(tmp_path: Path) -> None:
+    class TwoQuantities(ErrorExperiment):
+        ERRORS = ("sd", "none")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(TwoQuantities, settings, tmp_path)
+    assert problem.pids == ["k", "sigma_s__A", "sigma_s__B"]
+
+    class Merged(TwoQuantities):
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "sd": {"error_group": "plasma"},
+            "none": {"error_group": "plasma"},
+        }
+
+    problem = _problem(Merged, settings, tmp_path)
+    assert problem.pids == ["k", "sigma_s__plasma"]
+
+
+def test_a_mapping_with_its_own_noise_keeps_it(tmp_path: Path) -> None:
+    own = NoiseModel("0.5")
+
+    class OwnNoise(ErrorExperiment):
+        ERRORS = ("sd", "none")
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {"none": {"noise": own}}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(OwnNoise, settings, tmp_path)
+    assert noise_model_of(problem, 1) == own
+    assert problem.pids == ["k", "sigma_s__A"]
+
+
+def test_an_estimated_parameter_of_a_noise_of_its_own_is_kept_at_its_value(
+    tmp_path: Path,
+) -> None:
+    """The document estimates the noise parameters of the error models only.
+
+    A noise model of a mapping keeps the flag `estimate` it was read with, so
+    that the problem is written as it was read; sbmlsim-core, which estimates
+    a noise parameter of `estimate: true`, is given it as fixed.
+    """
+    from sbmlsim.fit.objects import NoiseParameter
+    from sbmlsim.fit.problem_contract import fit_problem
+
+    own = NoiseModel(
+        "sigma_own",
+        parameters=(NoiseParameter("sigma_own", 0.5, True, 0.1, 2.0),),
+    )
+
+    class OwnNoise(ErrorExperiment):
+        ERRORS = ("sd", "none")
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {"none": {"noise": own}}
+
+    problem = _problem(
+        OwnNoise, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    document = fit_problem(problem)
+    flags = {
+        parameter["id"]: parameter["estimate"]
+        for mapping in document["mappings"]
+        for parameter in mapping["noise"]["parameters"]
+    }
+    assert flags == {"sigma_own": False, "sigma_s__A": True}
+    assert problem.core.parameters == ["k", "sigma_s__A"]
+
+
+def test_a_mapping_chooses_its_own_kind(tmp_path: Path) -> None:
+    class OwnKind(ErrorExperiment):
+        ERRORS = ("sd", "none")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "none": {"error_model": ErrorModel(kind="additive")}
+        }
+
+    # a mapping's error model applies without one of the settings, too
+    for settings in [replace(LIKELIHOOD, error_model=ErrorModel()), LIKELIHOOD]:
+        problem = _problem(OwnKind, settings, tmp_path)
+        assert problem.pids[-1] == "sigma_a__B"
+    assert problem.pids == ["k", "sigma_a__B"]
+
+
+def test_two_kinds_in_one_group_are_refused(tmp_path: Path) -> None:
+    class Mixed(ErrorExperiment):
+        ERRORS = ("sd", "none")
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "none": {"error_model": ErrorModel(kind="additive")}
+        }
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    with pytest.raises(ValueError, match=r"group 'A'.*'log'.*'additive'"):
+        _problem(Mixed, settings, tmp_path)
+
+
+def test_log_noise_of_data_which_is_not_positive_is_refused(tmp_path: Path) -> None:
+    class BelowZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df.loc[4, "A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    with pytest.raises(ValueError, match=r"BelowZero\.fm_sd.*row 4.*0\.0"):
+        _problem(BelowZero, settings, tmp_path)
+
+
+def test_the_error_model_reinitializes_without_its_parameters(tmp_path: Path) -> None:
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    problem.initialize(LIKELIHOOD)
+    assert problem.pids == ["k"]
+    assert noise_model_of(problem, 0).formula == "sd"
+    problem.initialize(settings)
+    assert problem.pids == ["k", "sigma_s__A"]
+
+
+# --- the fit ---
+
+
+@pytest.mark.parametrize(
+    ("kind", "truth", "errors"),
+    [
+        ("log", {"s": 0.25}, ("sd", "se", "none", "gsd")),
+        ("additive", {"a": 0.4}, ("sd", "se", "none")),
+        ("proportional", {"b": 0.15}, ("sd", "se", "none")),
+        ("combined", {"a": 0.3, "b": 0.1}, ("sd", "se", "none")),
+    ],
+)
+def test_a_fit_recovers_the_noise_of_synthetic_data(
+    tmp_path: Path, kind: str, truth: dict[str, float], errors: tuple[str, ...]
+) -> None:
+    """The estimated noise is within its profile CI of the noise the data has."""
+
+    class Synthetic(ErrorExperiment):
+        KIND = kind
+        TRUTH = truth
+        ERRORS = errors
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
+    problem = _problem(Synthetic, settings, tmp_path)
+    result = run_optimization(problem, settings, size=3, seed=921, show_progress=False)
+    best = min(result.fits, key=lambda fit: fit.cost)
+    values = dict(zip(problem.pids, np.asarray(best.x, dtype=float), strict=True))
+    assert values["k"] == pytest.approx(RATE, rel=0.05)
+    pset = ParameterSet(sid="fit", values=values)
+    assert best.cost == pytest.approx(-log_likelihood(problem, pset), rel=1e-9)
+    noise = [pid for pid in problem.pids if pid != "k"]
+    profiles = profile_likelihood(
+        problem, settings, pset, pids=noise, show_progress=False
+    ).profiles
+    for pid in noise:
+        role = pid.removeprefix("sigma_")[0]
+        profile = profiles[pid]
+        lower = -np.inf if profile.ci_lower is None else profile.ci_lower
+        upper = np.inf if profile.ci_upper is None else profile.ci_upper
+        assert lower < truth[role] < upper, (pid, values[pid], lower, upper)
+
+
+# --- the export ---
+
+
+@pytest.mark.parametrize("kind", ["log", "combined"])
+def test_the_petab_export_of_an_error_model_has_the_log_likelihood_of_the_problem(
+    tmp_path: Path, kind: str
+) -> None:
+    """The exported problem in sbmlsim-core and the problem read back agree to 1e-9."""
+
+    class Exported(ErrorExperiment):
+        KIND = kind
+        TRUTH: ClassVar[dict[str, float]] = (
+            {"s": 0.25} if kind == "log" else {"a": 0.3, "b": 0.1}
+        )
+        ERRORS = ("sd", "se", "none", "gsd") if kind == "log" else ("sd", "none")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
+    problem = _problem(Exported, settings, tmp_path)
+    yaml_file = to_petab(problem, tmp_path / "petab", settings=settings)
+
+    parameters = pd.read_csv(tmp_path / "petab" / "parameters.tsv", sep="\t")
+    rows = parameters.set_index("parameterId").loc[problem.pids[1:]]
+    assert rows["estimate"].astype(str).str.lower().isin({"true", "1"}).all()
+    observables = pd.read_csv(tmp_path / "petab" / "observables.tsv", sep="\t")
+    assert set(observables["noiseDistribution"]) == {
+        "log-normal" if kind == "log" else "normal"
+    }
+
+    nominal = nominal_parameters(problem)
+    shifted = ParameterSet(
+        sid="shifted",
+        values={pid: 1.3 * value for pid, value in nominal.values.items()},
+    )
+    read, read_settings = from_petab(yaml_file, opid="read")
+    read.initialize(read_settings)
+    assert read.pids == problem.pids
+    # the noise parameters are read back as the ones of their error models
+    assert [(p.pid, p.group, p.role) for p in read.noise_parameters] == [
+        (p.pid, p.group, p.role) for p in problem.noise_parameters
+    ]
+    np.testing.assert_allclose(
+        [(p.lower_bound, p.upper_bound, p.start_value) for p in read.noise_parameters],
+        [
+            (p.lower_bound, p.upper_bound, p.start_value)
+            for p in problem.noise_parameters
+        ],
+        rtol=1e-12,
+    )
+    for pset in [nominal, shifted]:
+        expected = log_likelihood(problem, pset)
+        assert log_likelihood(yaml_file, pset) == pytest.approx(expected, rel=1e-9)
+        assert log_likelihood(read, pset) == pytest.approx(expected, rel=1e-9)
+
+
+# --- the results ---
+
+
+def test_the_noise_parameters_are_counted_and_reported_apart(tmp_path: Path) -> None:
+    """The AIC counts them, the reports have them in a table of their own."""
+
+    class Reported(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.4}
+        ERRORS = ("sd", "none")
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind="additive"))
+    problem = _problem(Reported, settings, tmp_path)
+    pset = ParameterSet(
+        sid="fit", values={"k": RATE, "sigma_a__A": 0.4}, units=problem.parameter_units
+    )
+    metrics = FitMetrics(problem, pset)
+    assert metrics.n_parameters == 2
+    assert metrics.summary()["k"] == 2
+
+    # the standardized residuals of the data points, (y - f) / sigma
+    points = metrics.datapoints_df()
+    sd = np.array([0.2] * TIMES.size + [0.0] * TIMES.size)
+    y = np.concatenate([problem.y_references[k] for k in range(2)])
+    f = np.concatenate([_f(TIMES), _f(TIMES)])
+    np.testing.assert_allclose(
+        points["IWRES"], (y - f) / np.sqrt(sd**2 + 0.4**2), atol=1e-3
+    )
+
+    report = FitReport(
+        problem=problem,
+        settings=settings,
+        parameter_sets=ParameterSets([pset]),
+        mapping_figures=False,
+    )
+    results_dir = report.create(output_dir=tmp_path, name="report")
+    text = (results_dir / "report.txt").read_text(encoding="utf-8")
+    assert re.search(r"Noise parameters:\n\s*parameter.*\n\s*sigma_a__A", text)
+    html = (results_dir / "index.html").read_text(encoding="utf-8")
+
+    def table(start: str) -> str:
+        part = html[html.index(start) :]
+        return part[: part.index("</table>")]
+
+    # the tables of the page and of the document of the report
+    assert "sigma_a__A" not in table('<h3>Parameters</h3>\n  <div class="card">')
+    assert re.search(
+        r'<td class="mono">sigma_a__A</td><td class="mono">A</td>',
+        table("<h3>Noise parameters"),
+    )
+    assert "sigma_a__A" not in table('<table id="tab:parameters:error_model">')
+    assert "sigma_a__A" in table('<table id="tab:noise_parameters:error_model">')
+
+
+def test_a_pickled_problem_has_the_parameters_of_its_definition(tmp_path: Path) -> None:
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    copied = pickle.loads(pickle.dumps(problem))
+    assert copied.pids == ["k"]
+    copied.initialize(settings)
+    assert copied.pids == problem.pids
+
+
+# --- the review: order, refusals and what the noise parameters are not ---
+
+
+def _collections_problem(
+    collections: list[FitMappingCollection],
+    settings: FitSettings,
+    base_path: Path,
+    parameters: list[FitParameter] | None = None,
+) -> OptimizationProblem:
+    """The initialized problem of collections of the decay."""
+    (base_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
+    problem = OptimizationProblem(
+        opid="error_model",
+        mapping_collections=collections,
+        fit_parameters=parameters
+        or [
+            FitParameter(
+                pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+            )
+        ],
+        base_path=base_path,
+        data_path=base_path,
+    )
+    problem.initialize(settings)
+    return problem
+
+
+def test_the_noise_parameters_are_in_the_order_of_sbmlsim_core(tmp_path: Path) -> None:
+    """A validation mapping of a group before the training data orders its group.
+
+    sbmlsim-core joins a noise parameter at the first mapping of any kind
+    which names it, so the vector of the engine is the one of `pids`.
+    """
+
+    class Validated(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.3}
+        ERRORS = ("sd",)
+        QUANTITIES: ClassVar[dict[str, str]] = {"sd": "B"}
+
+    class Trained(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.3}
+        ERRORS = ("none", "se")
+        QUANTITIES: ClassVar[dict[str, str]] = {"se": "B"}
+
+    problem = _collections_problem(
+        [
+            FitMappingCollection(experiment=Validated, kind=MappingKind.VALIDATION),
+            FitMappingCollection(experiment=Trained),
+        ],
+        replace(LIKELIHOOD, error_model=ErrorModel(kind="additive")),
+        tmp_path,
+    )
+    assert problem.pids == ["k", "sigma_a__B", "sigma_a__A"]
+    assert list(problem.core.parameters) == problem.pids
+
+
+def test_a_validation_mapping_of_data_which_is_not_positive_keeps_its_noise(
+    tmp_path: Path,
+) -> None:
+    """Only training data under a log-normal error model must be positive."""
+
+    class Zero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df.loc[4, "A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    class Positive(ErrorExperiment):
+        ERRORS = ("none",)
+
+    problem = _collections_problem(
+        [
+            FitMappingCollection(experiment=Zero, kind=MappingKind.VALIDATION),
+            FitMappingCollection(experiment=Positive),
+        ],
+        replace(LIKELIHOOD, error_model=ErrorModel()),
+        tmp_path,
+    )
+    assert problem.pids == ["k", "sigma_s__A"]
+    assert noise_model_of(problem, 0).formula == "sd"
+    assert "sigma_s__A" in noise_model_of(problem, 1).formula
+    assert list(problem.core.parameters) == problem.pids
+
+
+def test_a_noise_parameter_is_no_parameter_of_a_definition(tmp_path: Path) -> None:
+    """The error models add their parameters, a definition does not give them."""
+    noise = NoiseFitParameter("A", "s", 0.1, 0.01, 1.0, "dimensionless")
+    with pytest.raises(ValueError, match=r"sigma_s__A.*error model"):
+        _collections_problem(
+            [FitMappingCollection(experiment=ErrorExperiment)],
+            replace(LIKELIHOOD, error_model=ErrorModel()),
+            tmp_path,
+            parameters=[
+                FitParameter(
+                    pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+                ),
+                noise,
+            ],
+        )
+
+
+def test_an_error_model_of_a_mapping_of_least_squares_is_named(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class OwnKind(ErrorExperiment):
+        ERRORS = ("sd",)
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "sd": {"error_model": ErrorModel(kind="additive")}
+        }
+
+    with caplog.at_level("WARNING", logger="sbmlsim.fit.optimization"):
+        problem = _problem(OwnKind, FitSettings(), tmp_path)
+    assert problem.pids == ["k"]
+    assert re.search(r"OwnKind\.fm_sd.*least squares", caplog.text)
+
+
+def test_an_adopted_record_has_the_parameters_of_the_model(tmp_path: Path) -> None:
+    """The noise parameters belong to their fit and are no result to adopt."""
+    from sbmlsim.fit.objects import FitParameter as Parameter
+    from sbmlsim.fit.records import AdoptedRecord
+
+    problem = _problem(
+        ErrorExperiment, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    stored = [p.to_dict() for p in problem.parameters]
+    assert [type(Parameter.from_dict(p)) for p in stored] == [
+        FitParameter,
+        NoiseFitParameter,
+    ]
+    record = tmp_path / "fit"
+    record.mkdir()
+    values = {"k": 0.2, "sigma_s__A": 0.25}
+    (record / "parameters.json").write_text(
+        json.dumps(
+            {
+                "sets": [
+                    {
+                        "values": values,
+                        "units": {"k": "dimensionless", "sigma_s__A": "dimensionless"},
+                        "cost": 1.0,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (record / "optimization_result.json").write_text(
+        json.dumps({"parameters": stored, "settings": {"parameter_scale": "LOG10"}}),
+        encoding="utf-8",
+    )
+    profile = {"ci_lower": 0.1, "ci_upper": 0.3, "identifiability": "identifiable"}
+    (record / "identifiability.json").write_text(
+        json.dumps(
+            {
+                "profiles": dict.fromkeys(values, profile),
+                "settings": {"alpha": 0.95, "degrees_of_freedom": 1},
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert list(AdoptedRecord.load(record).parameters) == ["k"]
+
+
+def test_the_priors_of_a_propagation_are_the_ones_of_the_model(tmp_path: Path) -> None:
+    from sbmlsim.fit.priors import prior_distributions
+
+    problem = _problem(
+        ErrorExperiment, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    assert list(prior_distributions(problem)) == ["k"]
+
+
+def test_the_repeats_of_a_fit_are_the_values_of_the_model(tmp_path: Path) -> None:
+    """A design of the repeats sets the parameters of the model, not the noise."""
+    from sbmlsim.fit.result import OptimizationResult
+    from sbmlsim.simulation.sampling.fit import fit_repeats
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    result = run_optimization(problem, settings, size=2, seed=921, show_progress=False)
+    stored = OptimizationResult.from_json(result.to_json())
+    for fit in (result, stored):
+        dimension = fit_repeats(fit, size=2)
+        assert list(dimension.values) == ["k"]
+
+
+# --- the designs, the units of a group and the PEtab read-back ---
+
+
+def test_the_designs_of_the_uncertainty_draw_the_parameters_of_the_model(
+    tmp_path: Path,
+) -> None:
+    """The draws of a design are the marginal of the parameters of the model.
+
+    The Fisher information and the Laplace posterior know their noise
+    parameters, which no model has: the designs draw the parameters of the
+    model from the block of the covariance of the whole fit.
+    """
+    from sbmlsim.fit.fisher import fisher_information
+    from sbmlsim.fit.posterior import ParameterPosterior, posterior_laplace
+    from sbmlsim.simulation.sampling.fit import fit_parameters, posterior_parameters
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel())
+    problem = _problem(ErrorExperiment, settings, tmp_path)
+    pset = ParameterSet(sid="truth", values={"k": RATE, "sigma_s__A": 0.25})
+    fisher = fisher_information(problem, settings, pset)
+    posterior = posterior_laplace(problem, settings, pset, fisher=fisher)
+    assert fisher.noise == ["sigma_s__A"]
+    assert posterior.noise == ["sigma_s__A"]
+    assert ParameterPosterior.from_dict(posterior.to_dict()).noise == posterior.noise
+
+    for dimension, covariance in [
+        (fit_parameters(fisher, 4000, seed=1), fisher.covariance),
+        (posterior_parameters(posterior, 4000, seed=1), posterior.covariance),
+    ]:
+        assert list(dimension.values) == ["k"]
+        values = dimension.values["k"]
+        k = np.log10(np.asarray(getattr(values, "magnitude", values), dtype=float))
+        assert k.std() == pytest.approx(np.sqrt(covariance[0, 0]), rel=0.05)
+
+
+def test_an_additive_group_of_quantities_of_other_units_is_refused(
+    tmp_path: Path,
+) -> None:
+    """One additive SD in two units is no SD, the mappings and units are named."""
+
+    class Litres(ErrorExperiment):
+        KIND = "additive"
+        TRUTH: ClassVar[dict[str, float]] = {"a": 0.3, "b": 0.1, "s": 0.25}
+        ERRORS = ("sd", "none")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "sd": {"error_group": "pooled"},
+            "none": {"error_group": "pooled"},
+        }
+
+        def datasets(self) -> dict[str, DataSet]:
+            sets = super().datasets()
+            df = sets["d_none"].copy()
+            df["B_unit"] = "l"
+            return {**sets, "d_none": DataSet.from_df(df, ureg=self.ureg)}
+
+    model = DECAY.replace("  B := 2 * A\n", "  B := 2 * A * 1 litre\n  B has litre\n")
+    for kind in ["additive", "combined", "log"]:
+
+        class Kind(Litres):
+            KIND = kind
+
+        problem = OptimizationProblem(
+            opid="error_model",
+            mapping_collections=[FitMappingCollection(experiment=Kind)],
+            fit_parameters=[
+                FitParameter(
+                    pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+                )
+            ],
+            base_path=tmp_path,
+            data_path=tmp_path,
+        )
+        (tmp_path / MODEL_FILE).write_text(sbml(model), encoding="utf-8")
+        settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
+        if kind == "log":
+            # the SD of the logarithm is relative, of no unit
+            problem.initialize(settings)
+            assert problem.pids == ["k", "sigma_s__pooled"]
+            continue
+        with pytest.raises(
+            ValueError, match=r"'pooled'.*Kind\.fm_sd.*dimensionless.*Kind\.fm_none.*l"
+        ):
+            problem.initialize(settings)

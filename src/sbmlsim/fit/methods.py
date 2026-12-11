@@ -735,7 +735,21 @@ def _likelihood(problem: OptimizationProblem, settings: FitSettings) -> list[Blo
 
     training = problem.indices(MappingKind.TRAINING)
     noises = [noise_model_of(problem, k) for k in training]
-    declared = sum(problem.noise_models[k] is not None for k in training)
+    # the noise of an error model, whose parameters are the noise parameters
+    # of the problem, and the noise models of the mappings themselves
+    estimated = {parameter.pid for parameter in problem.noise_parameters}
+    of_error_model = [
+        k
+        for k in training
+        if any(
+            parameter.pid in estimated
+            for parameter in noises[training.index(k)].parameters
+        )
+    ]
+    declared = sum(
+        problem.noise_models[k] is not None and k not in of_error_model
+        for k in training
+    )
     posterior = settings.objective is ObjectiveType.POSTERIOR
     blocks: list[Block] = []
     if posterior:
@@ -789,6 +803,19 @@ def _likelihood(problem: OptimizationProblem, settings: FitSettings) -> list[Blo
                 f"{'has' if declared == 1 else 'have'} a noise model of "
                 f"{'its' if declared == 1 else 'their'} own. "
                 if declared
+                else ""
+            )
+            + (
+                f"{_count(len(of_error_model), 'fit mapping')} of the training data "
+                f"{'has' if len(of_error_model) == 1 else 'have'} the noise of an "
+                f"error model: the standard deviation of the data (a standard "
+                f"error converted with the count of its row, of the logarithm for "
+                f"log-normal noise, 0 without an error) is the known part of the "
+                f"scale, sqrt(sd^2 + sigma^2), and the estimated part sigma, "
+                f"additive (sigma_a), proportional to the simulation (sigma_b * y) "
+                f"or of the logarithm (sigma_s), is a parameter of the fit shared "
+                f"by the fit mappings of a group of observables. "
+                if of_error_model
                 else ""
             )
             + "A fit mapping without a noise model of its own has normal noise "

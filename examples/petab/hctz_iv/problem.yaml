@@ -38,6 +38,7 @@ extensions:
       data_at_change: before
       objective: least_squares
       count_weighting: row
+      error_model: null
     parameters:
       Ka_dis_hctz:
         unit: 1/hr

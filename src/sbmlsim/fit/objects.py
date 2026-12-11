@@ -24,6 +24,7 @@ from sbmlsim.units import Quantity, ureg
 
 if TYPE_CHECKING:
     from sbmlsim.experiment import SimulationExperiment
+    from sbmlsim.fit.error_model import ErrorModel
     from sbmlsim.simulation.sampling.distributions import Distribution
     from sbmlsim.uncertainty.quantity import Uncertain
 
@@ -361,11 +362,16 @@ class NoiseParameter:
         pid: id of the parameter.
         value: nominal value, which the log-likelihood uses unless the
             parameter set it is evaluated at has a value for `pid`.
-        estimate: whether the problem the noise model was read from estimates
-            the parameter. `sbmlsim` does not estimate it, the flag and the
-            bounds are kept so that the problem is written as it was read.
+        estimate: whether the parameter is estimated. The noise parameters
+            of an error model are, they are parameters of the fit
+            (`NoiseFitParameter`) which sbmlsim-core estimates from the
+            document of the problem, the only ones the document marks as
+            estimated. The flag and the bounds of a noise model which was read
+            are kept so that the problem is written as it was read.
         lower_bound: lower bound of the estimation, `None` if there is none.
         upper_bound: upper bound of the estimation, `None` if there is none.
+        scale: the scale the estimation searches the parameter on, `None` for
+            the `parameter_scale` of the settings.
     """
 
     pid: str
@@ -373,6 +379,7 @@ class NoiseParameter:
     estimate: bool = False
     lower_bound: float | None = None
     upper_bound: float | None = None
+    scale: ParameterScaleType | None = None
 
 
 @dataclass(frozen=True)
@@ -927,6 +934,8 @@ class FitMapping:
         metadata: MappingMetaData | None = None,
         noise: NoiseModel | None = None,
         observable_model: ObservableModel | None = None,
+        error_model: ErrorModel | None = None,
+        error_group: str | None = None,
     ):
         """Initialize FitMapping.
 
@@ -949,7 +958,25 @@ class FitMapping:
                 The `y` of `observable` is then the name of the observable and
                 not a selection, and the unit of the observable is the unit of
                 the observable model.
+            error_model: the estimated noise of the mapping in a fit of the
+                likelihood, its own kind instead of the one of
+                `FitSettings.error_model`, see `sbmlsim.fit.error_model`. A
+                fit of least squares reads no noise.
+            error_group: the group of the mapping, whose mappings share the
+                parameters of their error model, the observed quantity (the
+                `y` of the observable) without.
+
+        Raises:
+            ValueError: for a mapping with a noise model of its own and an
+                error model or an error group, which apply to the mappings
+                without one.
         """
+        if noise is not None and (error_model is not None or error_group is not None):
+            raise ValueError(
+                f"The fit mapping of '{observable.y.index}' has the noise model "
+                f"'{noise.formula}' of its own, so it has no error model or error "
+                f"group, which estimate the noise of a mapping without one."
+            )
         self.experiment = experiment
         self.reference = reference
         self.observable = observable
@@ -957,6 +984,8 @@ class FitMapping:
         self.metadata = metadata
         self.noise = noise
         self.observable_model = observable_model
+        self.error_model = error_model
+        self.error_group = error_group
 
     @property
     def weight(self) -> float:
@@ -1294,12 +1323,77 @@ class FitParameter:
                 d = json.load(f_json)
         else:
             d = json.loads(json_info)
+        return FitParameter.from_dict(d)
+
+    @staticmethod
+    def from_dict(d: Mapping[str, Any]) -> FitParameter:
+        """Get the parameter of its `to_dict`, a `NoiseFitParameter` of its group and role."""
+        if "role" in d:
+            return NoiseFitParameter(
+                group=d["group"],
+                role=d["role"],
+                start_value=d["start_value"],
+                lower_bound=d["lower_bound"],
+                upper_bound=d["upper_bound"],
+                unit=d["unit"],
+            )
         return FitParameter(**d)
 
     @staticmethod
     def parameters_to_df(parameters: Iterable[FitParameter]) -> pd.DataFrame:
         """DataFrame of parameters."""
         return pd.DataFrame([p.to_dict() for p in parameters])
+
+
+class NoiseFitParameter(FitParameter):
+    """An estimated parameter of the noise of an error model, see `sbmlsim.fit.error_model`.
+
+    It is a parameter of the fit after the parameters of the model, which no
+    model has: sbmlsim-core estimates it as an estimated noise parameter of the
+    document of the problem, which the noise of the mappings of its group
+    reads. A problem adds the parameters of its error models when it is
+    initialized, see `OptimizationProblem.noise_parameters`.
+
+    Attributes:
+        group: the id of the group of mappings whose noise it is part of.
+        role: `a` the additive SD, `b` the proportional SD or `s` the SD of the
+            logarithm.
+    """
+
+    def __init__(
+        self,
+        group: str,
+        role: str,
+        start_value: float,
+        lower_bound: float,
+        upper_bound: float,
+        unit: str | None,
+    ):
+        """Initialize the parameter `sigma_<role>__<group>`, searched on the log10 scale.
+
+        Args:
+            group: the id of the group.
+            role: the role of the parameter.
+            start_value: the start value.
+            lower_bound: the lower bound.
+            upper_bound: the upper bound.
+            unit: the unit of the observable for `a`, `dimensionless` else.
+        """
+        super().__init__(
+            pid=f"sigma_{role}__{group}",
+            start_value=start_value,
+            lower_bound=lower_bound,
+            upper_bound=upper_bound,
+            unit=unit,
+            scale=ParameterScaleType.LOG10,
+            description=f"estimated noise ({role}) of the group '{group}'",
+        )
+        self.group = group
+        self.role = role
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization, with the group and the role."""
+        return {**super().to_dict(), "group": self.group, "role": self.role}
 
 
 def describe_array(

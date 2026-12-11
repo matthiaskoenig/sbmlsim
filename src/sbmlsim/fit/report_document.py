@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +34,7 @@ from sbmlsim.fit.methods import (
     describe_parameter,
     methods_section,
 )
-from sbmlsim.fit.objects import EVALUATED_KINDS, MappingKind
+from sbmlsim.fit.objects import EVALUATED_KINDS, FitParameter, MappingKind
 from sbmlsim.fit.options import ObjectiveType
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.report.document import (
@@ -317,32 +318,34 @@ def _parameters(
     else:
         level = 0.95
     units = report.problem.parameter_units
-    rows = []
-    has_interval = False
-    for parameter in report.problem.parameters:
-        pid = parameter.pid
-        value = _g(best.values.get(pid))
-        interval = _interval(profiles.get(pid), fisher_df, pid)
-        if interval is not None:
-            value = f"{value} [{interval[0]}, {interval[1]}]"
-            has_interval = True
-        profile = profiles.get(pid)
-        identifiable = (
-            IDENTIFIABLE[profile.identifiability]
-            if profile is not None and profile.identifiability is not None
-            else "-"
-        )
-        unit = units.get(pid)
-        rows.append(
-            (
-                Code(pid),
-                describe_parameter(report.problem, pid, context),
-                value,
-                _unit(unit),
-                f"[{_g(parameter.lower_bound)}, {_g(parameter.upper_bound)}]",
-                identifiable,
+
+    def rows_of(parameters: Sequence[FitParameter]) -> tuple[list[tuple], bool]:
+        rows = []
+        has_interval = False
+        for parameter in parameters:
+            pid = parameter.pid
+            value = _g(best.values.get(pid))
+            interval = _interval(profiles.get(pid), fisher_df, pid)
+            if interval is not None:
+                value = f"{value} [{interval[0]}, {interval[1]}]"
+                has_interval = True
+            profile = profiles.get(pid)
+            identifiable = (
+                IDENTIFIABLE[profile.identifiability]
+                if profile is not None and profile.identifiability is not None
+                else "-"
             )
-        )
+            rows.append(
+                (
+                    Code(pid),
+                    describe_parameter(report.problem, pid, context),
+                    value,
+                    _unit(units.get(pid)),
+                    f"[{_g(parameter.lower_bound)}, {_g(parameter.upper_bound)}]",
+                    identifiable,
+                )
+            )
+        return rows, has_interval
 
     undetermined = any(
         profile.identifiability is None
@@ -351,24 +354,50 @@ def _parameters(
     )
     ci = _interval_text(level, bool(profiles), fisher, undetermined)
     cost = f", cost {_g(best.cost)}" if best.cost is not None else ""
-    table = Table(
-        caption=_caption(
-            f"Parameters of the fit {fit_id}, the parameter set {best.sid}{cost}, "
-            f"with their bounds in the optimization. {ci}"
-        ),
-        header=(
+
+    def header(has_interval: bool) -> tuple[str, ...]:
+        return (
             "Parameter",
             "Description",
             f"Value [{level:.0%} CI]" if has_interval else "Value",
             "Unit",
             "Bounds",
             "Identifiable",
-        ),
-        rows=tuple(rows),
-        label=_label(f"tab:parameters:{fit_id}"),
-        align="llrlrl",
-    )
-    return _section("Parameters", "results:parameters", [table])
+        )
+
+    rows, has_interval = rows_of(report.problem.model_parameters)
+    tables = [
+        Table(
+            caption=_caption(
+                f"Parameters of the fit {fit_id}, the parameter set {best.sid}{cost}, "
+                f"with their bounds in the optimization. {ci}"
+            ),
+            header=header(has_interval),
+            rows=tuple(rows),
+            label=_label(f"tab:parameters:{fit_id}"),
+            align="llrlrl",
+        )
+    ]
+    # the noise parameters of the error models in their own table
+    noise = report.problem.noise_parameters
+    if noise:
+        rows, has_interval = rows_of(noise)
+        tables.append(
+            Table(
+                caption=_caption(
+                    f"Estimated noise parameters of the error models of the fit "
+                    f"{fit_id}, the parameter set {best.sid}: the SD of the noise "
+                    f"of a group of mappings which the SD of the data does not "
+                    f"cover, additive (sigma_a), proportional (sigma_b) or of the "
+                    f"logarithm (sigma_s). {ci}"
+                ),
+                header=header(has_interval),
+                rows=tuple(rows),
+                label=_label(f"tab:noise_parameters:{fit_id}"),
+                align="llrlrl",
+            )
+        )
+    return _section("Parameters", "results:parameters", list(tables))
 
 
 def _posterior(report: FitReport, fit_id: str) -> Section:

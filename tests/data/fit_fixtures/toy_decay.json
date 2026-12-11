@@ -11,7 +11,7 @@
  },
  "problem": {
   "problem": {
-   "contract": "fitproblem/1",
+   "contract": "fitproblem/1.1",
    "id": "toy_decay",
    "settings": {
     "residual": "ABSOLUTE",
@@ -479,7 +479,8 @@
     "initial_time_step": 0.0,
     "data_at_change": "before",
     "objective": "least_squares",
-    "count_weighting": "smallest"
+    "count_weighting": "smallest",
+    "error_model": null
    },
    "runs": [
     {
@@ -567,7 +568,8 @@
    ],
    "spectrum": [
     2.3116862060732233
-   ]
+   ],
+   "noise": []
   },
   "posterior": {
    "opid": "toy_decay",
@@ -603,7 +605,8 @@
    "n": 5,
    "sigma2": 9.41783853538144e-07,
    "step": 0.0,
-   "problems": []
+   "problems": [],
+   "noise": []
   },
   "metrics": {
    "datapoints": {
@@ -884,7 +887,8 @@
      "initial_time_step": 0.0,
      "data_at_change": "before",
      "objective": "least_squares",
-     "count_weighting": "smallest"
+     "count_weighting": "smallest",
+     "error_model": null
     },
     "cost": 1.883567707076288e-06,
     "profiles": {

@@ -29,6 +29,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sbmlsim.fit.error_model import NOISE_PID
 from sbmlsim.fit.records import convert_value
 
 if TYPE_CHECKING:
@@ -101,7 +102,10 @@ def start_point(
     as a path; the best parameters of the fit (`parameters.json`, in the
     units of the model) are converted into the units of the fit parameters. A fit of another problem
     gives the parameters which the definition fits. A parameter which the
-    start does not give keeps its own start value.
+    start does not give keeps its own start value. The noise parameters of
+    the error models are no parameters of a definition, their start is the
+    one of their error model (`ErrorModel(start=...)`): a fit gives none, and
+    a point which gives one is refused.
 
     Args:
         project: the project.
@@ -115,7 +119,8 @@ def start_point(
 
     Raises:
         ValueError: if the start is neither a point, a file nor a fit, a value
-            is not a number, a parameter of the point is not fitted, a value of
+            is not a number, a parameter of the point is not fitted or a noise
+            parameter of an error model, a value of
             a fit has no unit for a fit parameter with one, or a value is
             outside of the bounds of its parameter.
     """
@@ -153,6 +158,16 @@ def start_point(
         )
     if given:
         unknown = sorted(set(values) - set(parameters))
+        noise = [pid for pid in unknown if NOISE_PID.fullmatch(pid)]
+        if noise:
+            # the error models add their parameters when the problem is
+            # initialized, a definition has none to start
+            raise ValueError(
+                f"{given} gives {noise}, the noise parameters of an error model: "
+                f"`initialize` adds them with the start of their error model, "
+                f"set it with `ErrorModel(start=...)`, e.g. "
+                f"`ErrorModel(kind='log', start={{'s': 0.2}})`."
+            )
         if unknown:
             raise ValueError(
                 f"{given} gives parameters which are not fitted: {unknown}; the "

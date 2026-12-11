@@ -40,8 +40,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, TypedDict
 
 import numpy as np
@@ -79,6 +79,7 @@ FISHER_KEYS: tuple[str, ...] = (
     "objective",
     "inverse",
     "spectrum",
+    "noise",
 )
 
 #: where the jacobian of an information comes from: the central differences of
@@ -220,6 +221,9 @@ class FisherInformation:
         spectrum: the eigenvalues of `matrix`, largest first, `None` to
             compute them; stored with the information for the same reason, so
             the rank of a record is the rank on every machine.
+        noise: the estimated noise parameters of the error models among
+            `pids` (`NoiseFitParameter`), which are no targets of a model, see
+            `marginal`.
     """
 
     opid: str
@@ -240,6 +244,7 @@ class FisherInformation:
     objective: ObjectiveType = ObjectiveType.LEAST_SQUARES
     inverse: np.ndarray | None = None
     spectrum: np.ndarray | None = None
+    noise: list[str] = field(default_factory=list)
 
     #: the covariance is read by the errors, the correlations and the table, so
     #: the warning of a rank deficient information is logged for the first of
@@ -666,6 +671,7 @@ class FisherInformation:
                 if d["spectrum"] is None
                 else np.asarray(d["spectrum"], dtype=float)
             ),
+            noise=list(d["noise"]),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -691,7 +697,45 @@ class FisherInformation:
             # standard errors, correlations and rank on every machine (#523)
             "inverse": [[float(v) for v in row] for row in self._inverse()],
             "spectrum": [float(v) for v in self._spectrum()],
+            "noise": list(self.noise),
         }
+
+    def marginal(self) -> FisherInformation:
+        """Get the information of the parameters of the model, without the noise.
+
+        The covariance of the parameters of the model is the block of theirs
+        of the covariance of every parameter, so the information of the
+        marginal is the pseudo-inverse of that block of the pseudo-inverse of
+        `matrix` (of full rank the Schur complement of the noise parameters).
+        The noise parameters are parts of the fit which no model has, the
+        draws of a design are the ones of the parameters of the model, see
+        `sbmlsim.simulation.sampling.fit.fit_parameters`. An information
+        without noise parameters is itself.
+
+        Returns:
+            The information of the parameters which are not `noise`.
+        """
+        if not self.noise:
+            return self
+        keep = [j for j, pid in enumerate(self.pids) if pid not in self.noise]
+        block = self._inverse()[np.ix_(keep, keep)]
+        matrix = decomposition(block)[1]
+
+        def kept(values: Sequence[Any]) -> list[Any]:
+            return [values[j] for j in keep] if values else []
+
+        return replace(
+            self,
+            pids=kept(self.pids),
+            values=np.asarray(self.values, dtype=float)[keep],
+            matrix=matrix,
+            units=kept(self.units),
+            scales=kept(self.scales),
+            targets=kept(self.targets),
+            inverse=None,
+            spectrum=None,
+            noise=[],
+        )
 
 
 def fisher_information(
@@ -813,5 +857,6 @@ def information_of(
             "units": list(problem.parameter_units.values()),
             "inverse": None,
             "spectrum": None,
+            "noise": [p.pid for p in problem.noise_parameters],
         }
     )

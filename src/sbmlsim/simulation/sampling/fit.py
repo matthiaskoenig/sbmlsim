@@ -36,7 +36,7 @@ import numpy as np
 
 from sbmlsim.fit.fisher import FisherInformation
 from sbmlsim.fit.identifiability import IdentifiabilityResult, ParameterProfile
-from sbmlsim.fit.objects import FitParameter
+from sbmlsim.fit.objects import FitParameter, NoiseFitParameter
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.posterior import ParameterPosterior
@@ -129,6 +129,8 @@ def fit_parameters(
             finite in the units of the model, a key of `targets` is no
             parameter or two parameters have one target.
     """
+    # the noise parameters of the error models are no targets of a model
+    fisher = fisher.marginal()
     options: dict[str, Any] = {
         "n": n,
         "opid": fisher.opid,
@@ -184,6 +186,8 @@ def posterior_parameters(
             the units of the model, a key of `targets` is no parameter or two
             parameters have one target.
     """
+    # the noise parameters of the error models are no targets of a model
+    posterior = posterior.marginal()
     options: dict[str, Any] = {
         "n": n,
         "opid": posterior.opid,
@@ -347,8 +351,11 @@ def fit_repeats(
         if isinstance(size, int) and not isinstance(size, bool) and size > 0
         else []
     )
-    units = dict(sets[0].units) if sets else {}
-    pids = list(sets[0].values) if sets else []
+    # the noise parameters of the error models are no targets of a model,
+    # the sets without them are the marginal of the ones of the model
+    noise = {p.pid for p in result.parameters if isinstance(p, NoiseFitParameter)}
+    units = {k: u for k, u in (sets[0].units if sets else {}).items() if k not in noise}
+    pids = [pid for pid in (sets[0].values if sets else []) if pid not in noise]
     fitted = {p.pid: p.target_id for p in result.parameters}
     options: dict[str, Any] = {
         "size": size,
