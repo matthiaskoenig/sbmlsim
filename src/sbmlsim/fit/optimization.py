@@ -851,6 +851,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: for the other kinds
         self.observation_dims: list[str | None] = []
         self.x_references: list[Any] = []
+        #: the x of the rows of every mapping which its error model left out
+        #: (`ErrorModel.on_nonpositive`), empty for none
+        self.x_left_out: list[np.ndarray] = []
         self.y_references: list[Any] = []
         #: the error of every data point as a standard deviation, see
         #: `y_errors_type`
@@ -1544,6 +1547,29 @@ class OptimizationProblem(ObjectJSONEncoder):
                         mapping_id,
                         y_ref,
                     )
+                # a log-normal noise which excludes the values which are not
+                # positive leaves their rows out, see `ErrorModel.on_nonpositive`
+                error_model = mapping.error_model or settings.error_model
+                nonpositive = np.empty(0, dtype=int)
+                if (
+                    settings.objective is not ObjectiveType.LEAST_SQUARES
+                    and mapping.noise is None
+                    and error_model is not None
+                    and error_model.excludes_nonpositive
+                ):
+                    nonpositive = np.flatnonzero(nonnan_mask & ~(y_ref > 0.0))
+                    if nonpositive.size:
+                        logger.info(
+                            "'%s.%s': the rows %s of the values %s are left out, "
+                            "the log-normal noise of the error model takes only "
+                            "positive values.",
+                            sid,
+                            mapping_id,
+                            nonpositive.tolist(),
+                            y_ref[nonpositive].tolist(),
+                        )
+                        nonnan_mask[nonpositive] = False
+                x_left_out = x_ref[nonpositive]
                 x_ref = x_ref[nonnan_mask]
                 y_ref = y_ref[nonnan_mask]
                 # only the training data enters the cost, the normalized
@@ -1769,6 +1795,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self._dimension_values.append(observation.dim_values)
                 self._observed.append(observation.observed)
                 self.x_references.append(x_ref)
+                self.x_left_out.append(np.asarray(x_left_out, dtype=float))
                 self.y_references.append(y_ref)
                 self.y_errors.append(y_ref_err)
                 self.y_errors_type.append(y_ref_err_type)
@@ -2447,6 +2474,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 if before:
                     at_change = first.at_change(times - plan.time_shift)
                     self._before_change[k] = self._first_after(k, plan, at_change)
+                    self._check_left_out_start(k, plan, at_change)
             self.plans.append(plan)
 
             targets: list[tuple[str, int, float]] = []
@@ -2462,6 +2490,55 @@ class OptimizationProblem(ObjectJSONEncoder):
                     factors[key] = self._unit_factor(index, model, punit)
                 targets.append((target, index, factors[key]))
             self._group_targets.append(targets)
+
+    def _check_left_out_start(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
+        """Refuse a left out start of a curve whose next point is at a reset of it.
+
+        The first point of a curve takes the state after a change at its time,
+        the start of a collection, see `_first_after`; the start is the
+        smallest time of the data of the problem. A row which the error model
+        leaves out (`ErrorModel.on_nonpositive`), e.g. the `0` at the start of
+        a cumulative amount, makes the next point the start, which then takes
+        the state after its change instead of the state before it. That
+        differs where the change sets the observed quantity itself, e.g. the
+        reset of a collected amount: the point would be the emptied amount
+        instead of the amount collected. sbmlsim-core finds the start of a
+        curve in the data of the problem as well, so such a mapping is
+        refused, naming it, until the start of a curve is part of the
+        problem (#931). A change of another target, e.g. a dose, leaves a quantity
+        which is continuous at it the same before and after.
+
+        Raises:
+            ValueError: if the rows left out of a mapping start its curve and
+                its next point is at a change which sets the observed quantity.
+        """
+        left_out = self.x_left_out[k]
+        times = np.asarray(self.x_references[k], dtype=float) - plan.time_shift
+        if not left_out.size or not times.size:
+            return
+        tolerance = time_tolerance(plan.start, plan.end)
+        smallest = np.min(times)
+        if np.min(left_out - plan.time_shift) > smallest + tolerance:
+            return
+        first = times <= smallest + tolerance
+        if np.all(first):
+            # a curve of a single time takes the state before the change
+            return
+        observed = self.yid_observable[k]
+        targets = {observed, observed.strip("[]")}
+        events = [event for event in plan.events if event.time > plan.start]
+        for c in set(at_change[first].tolist()) - {-1}:
+            assigned = {a.target.strip("[]") for a in events[c].assignments}
+            if targets & assigned:
+                raise ValueError(
+                    f"'{self.opid}': the error model leaves out the rows of "
+                    f"'{self._name(k)}' at the times {left_out.tolist()}, the "
+                    f"start of its curve, whose next point at the time "
+                    f"{float(smallest + plan.time_shift)} is at a change of "
+                    f"'{observed}' and would take the state after it; leave "
+                    f"the mapping out of the fit or give it an error model "
+                    f"which takes its values."
+                )
 
     def _first_after(self, k: int, plan: Plan, at_change: np.ndarray) -> np.ndarray:
         """Get the change whose state before it every data point of a mapping takes.

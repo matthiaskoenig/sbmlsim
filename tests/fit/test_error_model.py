@@ -7,6 +7,7 @@ the fit, after the parameters of the model, searched on the log10 scale.
 """
 
 import json
+import logging
 import pickle
 import re
 from dataclasses import replace
@@ -456,6 +457,61 @@ def test_log_noise_of_data_which_is_not_positive_is_refused(tmp_path: Path) -> N
     settings = replace(LIKELIHOOD, error_model=ErrorModel())
     with pytest.raises(ValueError, match=r"BelowZero\.fm_sd.*row 4.*0\.0"):
         _problem(BelowZero, settings, tmp_path)
+
+
+def test_an_error_model_excludes_only_under_log_noise() -> None:
+    assert not ErrorModel().excludes_nonpositive
+    model = ErrorModel(on_nonpositive="exclude")
+    assert model.excludes_nonpositive
+    assert str(model) == "log, excludes values <= 0"
+    assert ErrorModel.from_dict(model.to_dict()) == model
+    assert hash(model) != hash(ErrorModel())
+    with pytest.raises(ValueError, match="'on_nonpositive' is one of"):
+        ErrorModel(on_nonpositive="drop")
+    with pytest.raises(ValueError, match="only 'log' excludes"):
+        ErrorModel(kind="proportional", on_nonpositive="exclude")
+
+
+def test_log_noise_which_excludes_leaves_out_the_rows_which_are_not_positive(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The rows of training and validation data are left out, with a log line."""
+
+    class BelowZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df.loc[0, "A"] = 0.0
+            df.loc[4, "A"] = -1.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    class Validated(BelowZero):
+        pass
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _collections_problem(
+            [
+                FitMappingCollection(experiment=BelowZero),
+                FitMappingCollection(experiment=Validated, kind=MappingKind.VALIDATION),
+            ],
+            settings,
+            tmp_path,
+        )
+    assert "'BelowZero.fm_sd': the rows [0, 4] of the values [0.0, -1.0]" in (
+        caplog.text
+    )
+    for k in range(2):
+        assert problem.y_references[k].size == TIMES.size - 2
+        assert np.all(problem.y_references[k] > 0.0)
+        assert problem.x_references[k][0] == TIMES[1]
+        # the validation mapping shares the noise of the group
+        assert "sigma_s__A" in noise_model_of(problem, k).formula
+    assert problem.pids == ["k", "sigma_s__A"]
+    # a fit of least squares fits every row
+    problem.initialize(FitSettings())
+    assert problem.y_references[0].size == TIMES.size
 
 
 def test_the_error_model_reinitializes_without_its_parameters(tmp_path: Path) -> None:

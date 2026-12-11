@@ -57,6 +57,11 @@ SD_PLACEHOLDER = "sd"
 #: the symbol of the simulation in the noise formula of a proportional part
 OBSERVABLE_SYMBOL = "f"
 
+#: what a log-normal noise does with a row of the data which is not positive:
+#: `raise` refuses training data, naming the mapping and the row, `exclude`
+#: leaves the row out of the mapping, see `ErrorModel.on_nonpositive`
+ON_NONPOSITIVE: tuple[str, ...] = ("raise", "exclude")
+
 
 @dataclass(frozen=True)
 class ErrorModel:
@@ -76,23 +81,44 @@ class ErrorModel:
             of the data of its group, without.
         start: the start values of the parameters by their role, the
             geometric mean of the bounds without.
+        on_nonpositive: what the log-normal noise of `log` does with a row
+            whose value is not positive, which it does not take: `raise` (the
+            default) refuses training data, naming the mapping and the row, and
+            an evaluated mapping of such data keeps the noise of its errors;
+            `exclude` leaves the row out of the mapping, training and evaluated
+            data alike, and logs the rows it leaves out. A predose value of 0 or
+            a value below the limit of quantification entered as 0 is such a
+            row: the data says it is below some limit, not its value. The other
+            kinds take every value and refuse `exclude`.
     """
 
     kind: str = "log"
     bounds: Mapping[str, tuple[float, float]] = field(default_factory=dict)
     start: Mapping[str, float] = field(default_factory=dict)
+    on_nonpositive: str = "raise"
 
     def __post_init__(self) -> None:
         """Check the kind, the bounds and the start values.
 
         Raises:
             ValueError: for another kind, a role of another kind, bounds which
-                are not positive and ascending or a start value which is not
-                positive or outside of the bounds.
+                are not positive and ascending, a start value which is not
+                positive or outside of the bounds, or another `on_nonpositive`
+                or `exclude` of a kind which is not `log`.
         """
         if self.kind not in ROLES:
             raise ValueError(
                 f"'kind' is one of {list(ROLES)}, but '{self.kind}' is given."
+            )
+        if self.on_nonpositive not in ON_NONPOSITIVE:
+            raise ValueError(
+                f"'on_nonpositive' is one of {list(ON_NONPOSITIVE)}, but "
+                f"'{self.on_nonpositive}' is given."
+            )
+        if self.on_nonpositive == "exclude" and self.kind != "log":
+            raise ValueError(
+                f"The error model '{self.kind}' takes every value of the data, "
+                f"only 'log' excludes the values which are not positive."
             )
         roles = ROLES[self.kind]
         bounds = {
@@ -133,17 +159,24 @@ class ErrorModel:
                 self.kind,
                 tuple(sorted(self.bounds.items())),
                 tuple(sorted(self.start.items())),
+                self.on_nonpositive,
             )
         )
 
     def __str__(self) -> str:
-        """Get the kind with the bounds and the starts it gives, e.g. `log, s in [0.01, 1]`."""
+        """Get the kind with the bounds and the starts it gives, e.g. `log, s in [0.01, 1]`.
+
+        A model which excludes the values which are not positive ends with
+        `excludes values <= 0`.
+        """
         parts = [self.kind]
         parts.extend(
             f"{role} in [{lower:g}, {upper:g}]"
             for role, (lower, upper) in self.bounds.items()
         )
         parts.extend(f"{role} from {value:g}" for role, value in self.start.items())
+        if self.excludes_nonpositive:
+            parts.append("excludes values <= 0")
         return ", ".join(parts)
 
     @property
@@ -155,6 +188,11 @@ class ErrorModel:
     def is_log(self) -> bool:
         """Check whether the noise is log-normal."""
         return self.kind == "log"
+
+    @property
+    def excludes_nonpositive(self) -> bool:
+        """Check whether the rows of the data which are not positive are left out."""
+        return self.on_nonpositive == "exclude"
 
     def formula(self, group_id: str) -> str:
         """Get the noise formula of the mappings of a group."""
@@ -194,6 +232,7 @@ class ErrorModel:
             "kind": self.kind,
             "bounds": {role: list(bounds) for role, bounds in self.bounds.items()},
             "start": dict(self.start),
+            "on_nonpositive": self.on_nonpositive,
         }
 
     @staticmethod
@@ -203,6 +242,7 @@ class ErrorModel:
             kind=d["kind"],
             bounds={role: tuple(bounds) for role, bounds in d["bounds"].items()},
             start=dict(d["start"]),
+            on_nonpositive=d["on_nonpositive"],
         )
 
 
