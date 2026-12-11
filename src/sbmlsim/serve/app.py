@@ -925,7 +925,7 @@ def create_app(
                     ),
                 )
                 body = encode_response(response)
-        except UnknownKnob as error:
+        except (UnknownKnob, SeedError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from None
         except ModelBusy:
             raise _overloaded() from None

@@ -808,7 +808,7 @@ def gaps_of_problem(
         hits.add("priors")
     if problem.prior_correlation is not None:
         hits.add("prior-correlation")
-    if problem.draw_seed is not None:
+    if problem.draw_seed is not None and any(problem.models[k].draws for k in exported):
         hits.add("draw-seed")
         if not draws_in_order(problem, exported):
             hits.add("draw-order")

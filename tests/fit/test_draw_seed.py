@@ -450,3 +450,67 @@ def test_a_fixed_value_of_a_value_the_draws_move_is_set(tmp_path: Path) -> None:
         problem.initialize(SETTINGS)
         residuals.append(_residuals(problem, 2.0))
     np.testing.assert_array_equal(residuals[0], residuals[1])
+
+
+def test_a_fixed_value_of_a_drawn_value_is_refused(tmp_path: Path) -> None:
+    """A fixed value of `k` would replace the draw, as a parameter of it would."""
+    problem = _fit_of(tmp_path, "x0", None)
+    problem.fixed_values = {"k": 1.2}
+    with pytest.raises(ValueError, match=r"fixed value of 'k'.*k__0.*'mu'"):
+        problem.initialize(SETTINGS)
+
+
+#: a model whose initial amount of `S` is drawn, at which `x` decays
+DRAWN_SPECIES = """
+model drawn_species
+  compartment V = 2;
+  species S in V;
+  S = normal(1, 0.1);
+  x0 = 1
+  x = x0
+  x' = -S * x
+end
+"""
+
+
+def test_a_parameter_of_the_concentration_of_a_drawn_species_is_refused(
+    tmp_path: Path,
+) -> None:
+    """`[S]` of a drawn `S` is the drawn value as well."""
+    MODEL_PATH["path"] = tmp_path / "species.xml"
+    MODEL_PATH["path"].write_text(sbml(DRAWN_SPECIES), encoding="utf-8")
+    problem = OptimizationProblem(
+        opid="species",
+        mapping_collections=[
+            FitMappingCollection(experiment=DrawsExperiment, mappings=["fm"])
+        ],
+        fit_parameters=[
+            FitParameter(
+                pid="cS",
+                target="[S]",
+                lower_bound=0.1,
+                upper_bound=10.0,
+                start_value=0.5,
+                unit="dimensionless",
+            )
+        ],
+        base_path=tmp_path,
+        data_path=tmp_path,
+        draw_seed=7,
+    )
+    with pytest.raises(ValueError, match=r"'cS' writes '\[S\]'.*S__0"):
+        problem.initialize(SETTINGS)
+
+
+def test_a_petab_round_trip_of_a_value_the_draws_move(tmp_path: Path) -> None:
+    """The parameter of `kd` replaces the initial assignment in sbmlsim-core's PEtab too."""
+    problem = _fit_of(tmp_path, "kd", 2.0)
+    problem.initialize(SETTINGS)
+    yaml_file = to_petab(problem, tmp_path / "petab", settings=SETTINGS)
+    read, read_settings = from_petab(yaml_file, opid="read")
+    read.initialize(read_settings)
+    for kd in (2.0, 2.5):
+        pset = ParameterSet(sid="kd", values={"kd": kd})
+        expected = log_likelihood(problem, pset)
+        assert log_likelihood(yaml_file, pset) == pytest.approx(expected, rel=1e-9)
+        assert log_likelihood(read, pset) == pytest.approx(expected, rel=1e-9)

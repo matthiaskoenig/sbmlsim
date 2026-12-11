@@ -1113,8 +1113,12 @@ class PanelSimulation(BaseModel):
             (`sbmlsim.simulation.Scan.seed`): the point of the flat index `i`
             of its grid and its draws of the uncertainty, or the patient `i`
             of a population, draws from `child_seed(seed, i)` of
-            sbmlsim-core, the point 0 from the seed itself, so a state of the
-            knobs draws the same values in every run. It is neither the seed
+            sbmlsim-core, the point 0 from the seed itself, so a request draws
+            the same values in every run. The draws of a point follow its
+            position in the run and not the values of its knobs: a state of
+            the knobs run alone draws other values than the same state in a
+            grid, and a point of a band other values than its curve and than
+            the same point in a band of another number of draws. It is neither the seed
             of the uncertainty (`PanelUncertainty.seed`) nor the one of a
             population (`PanelPopulation.seed`), which draw the parameters and
             the scores of the patients.

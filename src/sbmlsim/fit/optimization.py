@@ -2172,6 +2172,12 @@ class OptimizationProblem(ObjectJSONEncoder):
         """
         changes: dict[str, float] = {}
         for target, value in self.fixed_values.items():
+            drawn = _drawn_value(model, target)
+            if drawn:
+                raise ValueError(
+                    f"'{self.opid}': the fixed value of '{target}' is {drawn}: "
+                    f"a draw has no fixed value."
+                )
             # a value the draws of distrib move is an entity without a value
             # as loaded, which the fixed value replaces
             if not model.is_drawn(target):
@@ -2751,19 +2757,11 @@ class OptimizationProblem(ObjectJSONEncoder):
                 a draw has no start value.
         """
         target = parameter.target_id
-        draws = model.draws_at(target)
-        if draws:
-            reads = model.assignment_reads(target)
-            instead = (
-                f"the parameters it reads instead, '{', '.join(reads)}'"
-                if reads
-                else "a parameter of its distribution instead"
-            )
+        drawn = _drawn_value(model, target)
+        if drawn:
             raise ValueError(
                 f"'{self.opid}': FitParameter '{parameter.pid}' writes "
-                f"'{target}', the value of the draw {', '.join(draws)} of "
-                f"distrib of the model '{model}', which every simulation draws "
-                f"from its seed: a draw is no parameter of a fit. Fit {instead}."
+                f"'{target}', {drawn}: a draw is no parameter of a fit."
             )
         if parameter.start_value is None and target not in model.changes:
             raise ValueError(
@@ -3927,3 +3925,30 @@ class OptimizationProblem(ObjectJSONEncoder):
             residual_data["res_norm"].append(res_norm)
             residual_data["cost"].append(cost)
         return residual_data
+
+
+def _drawn_value(model: SBMLModel, target: str) -> str | None:
+    """Describe a target which is the value of a draw of distrib, see `_check_drawn_target`.
+
+    Args:
+        model: the model.
+        target: the target, e.g. `k` or the concentration `[S]` of a species.
+
+    Returns:
+        The value of the draw in words, naming the draw and the parameters
+        it reads to fit instead, `None` for a target which is no draw.
+    """
+    symbol = target[1:-1] if target.startswith("[") and target.endswith("]") else target
+    draws = model.draws_at(symbol)
+    if not draws:
+        return None
+    reads = model.assignment_reads(symbol)
+    instead = (
+        f"the parameters it reads instead, '{', '.join(reads)}'"
+        if reads
+        else "a parameter of its distribution instead"
+    )
+    return (
+        f"the value of the draw {', '.join(draws)} of distrib of the model "
+        f"'{model}', which every simulation draws from its seed; fit {instead}"
+    )
