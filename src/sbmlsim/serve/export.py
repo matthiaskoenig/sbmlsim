@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/6`.
+"""The static bundle of the panels of a model, `panelbundle/7`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -34,6 +34,11 @@ the default variant under the empty key as well made `panelbundle/5`, whose
 reader looked the answers up by the query alone; `panelbundle/6` carries them
 once, which an endpoint of `panelbundle/5` refuses, and an endpoint of
 `panelbundle/6` refuses a bundle of `panelbundle/5`, which names no variant.
+`panelbundle/7` adds the seed of the run of a panel which declares one (`seed`),
+which an endpoint of `panelbundle/6` would run without, so the draws of distrib
+of its model without their seeds and the ties of its events in another order:
+an endpoint of `panelbundle/6` refuses a bundle of `panelbundle/7`, and the
+other way round.
 
 Nothing of the semantics of a simulation is left to the reader of the bundle:
 the run of a panel names the model it runs on, its times, its curves with the
@@ -96,6 +101,16 @@ simulation in the time unit of the model, which is added to the time of the
 result: the `x` of an exact output carries it, and a reader of the steps of
 the integrator delivers `(t + x_shift) * x_factor`, the sum first and then the
 conversion, as the service shifts the time of a result and converts it.
+A run of a panel which declares a seed (`sbmlsim.panel.PanelSimulation.seed`)
+carries it as its `seed`, which the draws of distrib of its model come from:
+the service runs a panel as a scan of the seed, so a reader sends the point
+`i` of its run the seed `child_seed(seed, i)`
+(`sbmlsim.simulation.definition.child_seed`, the seed itself for the point
+0), the point `i` of a grid, the
+draw `g * draws + d` of the band of the point `g` of a grid, the patient `i`
+of a population. A simulation of a live figure carries the seed of its point
+of the experiment. A panel of a model with draws without a seed has no
+bundle, as the service refuses it (`check_seed`).
 The changes of a formula and the changes of a state of the knobs
 (`sbmlsim.panel.PanelChange.formula`, `PanelChange.at`) are the `forms` of a
 run, `{time, target, constant, terms, at, when}`, which only a run of them
@@ -243,6 +258,7 @@ from sbmlsim.serve.runner import (
     ModelRegistry,
     PanelRunner,
     X,
+    check_seed,
     curve_factor,
     delivered_times,
     knob_conversion,
@@ -279,7 +295,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/6"
+CONTRACT: Final = "panelbundle/7"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per SBML
@@ -883,17 +899,12 @@ def _recipe(
 
     Raises:
         ValueError: naming the panel, for a unit of a curve or a knob which is
-            no factor of the unit of the model, and naming the draws, for a
-            model with draws of distrib.
+            no factor of the unit of the model.
+        SeedError: naming the panel and the draws, for a model with draws of
+            distrib and a panel without a seed, which the service refuses as
+            well (`check_seed`).
     """
-    if model.draws:
-        # the reader of a bundle sends no seed, see `PanelSimulation.seed`
-        raise ValueError(
-            f"The panel '{panel.id}' is no bundle: its model draws "
-            f"{', '.join(model.draws)} of distrib in its initial assignments, "
-            f"which a page has no seed for; the service runs it with the seed "
-            f"of the panel."
-        )
+    check_seed(model, panel)
     values = {
         target: float(value) for target, value in panel.simulation.preinit.items()
     }
@@ -996,6 +1007,8 @@ def _recipe(
             for dosing in panel.simulation.dosing
         ],
         "uncertainty": uncertainty,
+        # the seed of the simulation, only in a run of a panel which declares one
+        **({"seed": seed} if (seed := panel.simulation.seed) is not None else {}),
     }
 
 

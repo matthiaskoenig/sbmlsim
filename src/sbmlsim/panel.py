@@ -838,7 +838,7 @@ def dose_times(interval: float, duration: float | None, end: float) -> list[floa
     They are `k * interval` for `k = 1, 2, ...` while they are before the end
     of the dosing (`duration`) and before the `end` of the simulation, at most
     `MAX_DOSES`, all in the time unit of the model: the arithmetic of the
-    request of a renderer which simulates a panel itself (`panelbundle/6`),
+    request of a renderer which simulates a panel itself (`panelbundle/7`),
     so both give the same times.
 
     Args:

@@ -146,6 +146,7 @@ def test_every_committed_fixture_names_a_project_and_its_requests(path: Path) ->
 def test_the_repository_declares_the_fixtures_of_sbmlsim_core() -> None:
     names = [path.stem for path in _script().fixture_paths()]
     assert names == [
+        "draws-bundle",
         "equilibrium-bundle",
         "events-bundle",
         "lobule-bundle",
@@ -166,7 +167,7 @@ def test_the_fixture_of_a_population_is_its_bundle_and_the_answers(
     fixture = script.read_fixture(script.fixture_path("population-bundle"))
     out = script.write_fixture(fixture, tmp_path / "population-bundle")
     bundle = json.loads((out / BUNDLE_FILE).read_text(encoding="utf-8"))
-    assert bundle["contract"] == CONTRACT == "panelbundle/6"
+    assert bundle["contract"] == CONTRACT == "panelbundle/7"
     populations = bundle["answers"][bundle["variant"]]["populations"]
     assert list(populations) == ["risk", "redose"]
     keys = [populations[one]["run"]["model"] for one in ("risk", "redose")]
