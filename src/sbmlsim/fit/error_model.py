@@ -63,8 +63,8 @@ OBSERVABLE_SYMBOL = "f"
 ON_NONPOSITIVE: tuple[str, ...] = ("raise", "exclude")
 
 #: what a log-normal noise does with a row of a timecourse before the first
-#: dose, at a time <= 0: `keep` keeps it, `exclude` leaves the row out of the
-#: mapping, see `ErrorModel.on_predose`
+#: dose, at the start of its simulation: `keep` keeps it, `exclude` leaves the
+#: row out of the mapping, see `ErrorModel.on_predose`
 ON_PREDOSE: tuple[str, ...] = ("keep", "exclude")
 
 
@@ -96,21 +96,25 @@ class ErrorModel:
             row: the data says it is below some limit, not its value. The other
             kinds take every value and refuse `exclude`.
         on_predose: what the log-normal noise of `log` does with a row of a
-            timecourse before the first dose, at a time <= 0 (the time of the
-            first dose is 0 by the convention of the experiments of a dosing,
-            a row at 0 is the sample before it): `keep` (the default) keeps
-            it, and `exclude` leaves the row out of the mapping, training and
-            evaluated data alike, whatever its value, and logs the rows it
-            leaves out. Before its first dose a drug without a baseline is
-            exactly 0 in the model, for every value of the parameters: the
-            row holds no information on them, and a value > 0 there (an
-            endogenous or a dietary baseline the model does not describe, a
-            carryover, the residue of the assay or of the digitization) has a
-            log-likelihood which is not finite. A model with a baseline keeps
-            the rows, which inform it. The rows of a mapping of no time (a
-            value per simulation, the points of a scan over a dimension other
-            than time) are kept. The other kinds take every row and refuse
-            `exclude`.
+            timecourse over time before the first dose, at the start of its
+            simulation (the doses of a simulation are changes at its start or
+            later, and a sample at the time of a dose is taken before it; in
+            the time of the data the start is shifted by the `time_shift` of
+            the simulation, so the trough before the last dose of a profile of
+            the last dose is no such row): `keep` (the default) keeps it, and
+            `exclude` leaves the row out of the mapping, training and evaluated
+            data alike, whatever its value, and logs the rows it leaves out.
+            Before its first dose a drug without a baseline is exactly 0 in the
+            model, for every value of the parameters: the row holds no
+            information on them, and a value > 0 there (an endogenous or a
+            dietary baseline the model does not describe, a carryover, the
+            residue of the assay or of the digitization) has a log-likelihood
+            which is not finite. A model with a baseline keeps the rows, which
+            inform it. The rows of a mapping of no time (a value per
+            simulation, a scan over another dimension, a timecourse over
+            another selection) are kept, and an evaluated mapping of which
+            every row would be left out keeps them with the noise of its
+            errors. The other kinds take every row and refuse `exclude`.
     """
 
     kind: str = "log"
@@ -232,7 +236,7 @@ class ErrorModel:
 
     @property
     def excludes_predose(self) -> bool:
-        """Check whether the rows before the first dose, at a time <= 0, are left out."""
+        """Check whether the rows before the first dose are left out."""
         return self.on_predose == "exclude"
 
     def formula(self, group_id: str) -> str:

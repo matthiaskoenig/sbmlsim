@@ -856,6 +856,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: (`ErrorModel.on_nonpositive`, `ErrorModel.on_predose`), empty for
         #: none
         self.x_left_out: list[np.ndarray] = []
+        #: whether every evaluated mapping keeps the noise of its errors since
+        #: its error model would leave out every row
+        self._keeps_noise_of_errors: list[bool] = []
         self.y_references: list[Any] = []
         #: the error of every data point as a standard deviation, see
         #: `y_errors_type`
@@ -1464,11 +1467,14 @@ class OptimizationProblem(ObjectJSONEncoder):
                 # positive or the rows before the first dose leaves them out,
                 # see `ErrorModel.on_nonpositive` and `ErrorModel.on_predose`;
                 # they are left out of the errors as well, as rows of no value
-                nonpositive = self._left_out_rows(
+                nonpositive, keeps_errors = self._left_out_rows(
                     settings,
                     mapping,
                     mapping_collection.kind,
-                    x_ref if timecourse else None,
+                    x_ref,
+                    self._predose_until(
+                        settings, mapping, model, simulation, timecourse, obs_xid
+                    ),
                     y_ref,
                     f"{sid}.{mapping_id}",
                 )
@@ -1798,6 +1804,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self._observed.append(observation.observed)
                 self.x_references.append(x_ref)
                 self.x_left_out.append(np.asarray(x_left_out, dtype=float))
+                self._keeps_noise_of_errors.append(keeps_errors)
                 self.y_references.append(y_ref)
                 self.y_errors.append(y_ref_err)
                 self.y_errors_type.append(y_ref_err_type)
@@ -2494,23 +2501,64 @@ class OptimizationProblem(ObjectJSONEncoder):
             self._group_targets.append(targets)
 
     @staticmethod
+    def _predose_until(
+        settings: FitSettings,
+        mapping: FitMapping,
+        model: SBMLModel,
+        simulation: Any,
+        timecourse: bool,
+        xid: str | None,
+    ) -> float | None:
+        """Get the time of the data until which the rows of a mapping are predose.
+
+        The rows at the start of the simulation of a timecourse over time,
+        before its first dose: the doses of a simulation are changes at its
+        start or later, and a sample at the time of the dose is taken before
+        it. In the time of the data, the start of the simulation is its start
+        and its time shift (`Plan.time_shift`), e.g. the time of the first of
+        several doses of a profile of the last dose, so the trough before the
+        last dose at the time 0 of the data is no predose row. The time is the
+        start within the resolution of the time of the simulation
+        (`time_tolerance`).
+
+        Returns:
+            The time, `None` for a mapping whose error model keeps its predose
+            rows (`ErrorModel.on_predose`), a fit of least squares, and a
+            mapping which is no timecourse over time.
+        """
+        error_model = mapping.error_model or settings.error_model
+        if (
+            settings.objective is ObjectiveType.LEAST_SQUARES
+            or mapping.noise is not None
+            or error_model is None
+            or not error_model.excludes_predose
+            or not timecourse
+            or xid != TIME
+        ):
+            return None
+        plan = simulation_plan(model, simulation, model_changes=False)
+        return plan.start + plan.time_shift + time_tolerance(plan.start, plan.end)
+
+    @staticmethod
     def _left_out_rows(
         settings: FitSettings,
         mapping: FitMapping,
         kind: MappingKind,
-        x: np.ndarray | None,
+        x: np.ndarray,
+        predose_until: float | None,
         y: np.ndarray,
         name: str,
-    ) -> np.ndarray:
+    ) -> tuple[np.ndarray, bool]:
         """Get the rows of a mapping which its error model leaves out.
 
         A log-normal noise (the error model of the mapping, else of the
         settings) of a mapping without a noise of its own and of a fit which
         is no fit of least squares (which refuses the residuals to a baseline)
         leaves out the rows of a value which is not positive with
-        `on_nonpositive="exclude"`, and the rows of a timecourse before the
-        first dose, at a time <= 0, with `on_predose="exclude"`; every row it
-        leaves out is logged.
+        `on_nonpositive="exclude"`, and the rows at the start of the
+        simulation of a timecourse, before its first dose, with
+        `on_predose="exclude"` (`_predose_until`); every row it leaves out is
+        logged.
         An evaluated mapping (validation or outlier) of which every row would
         be left out keeps its rows with the noise of its errors, as without
         the exclusion.
@@ -2519,13 +2567,17 @@ class OptimizationProblem(ObjectJSONEncoder):
             settings: the settings of the fit.
             mapping: the mapping.
             kind: the kind of the mapping.
-            x: the times of the reference of a timecourse, `None` for a mapping
-                of no time, whose rows are no rows before a dose.
+            x: the x of the reference.
+            predose_until: the time of the data until which a row is before
+                the first dose, `None` for a mapping without predose rows, see
+                `_predose_until`.
             y: the values of the reference.
             name: the name of the mapping in the messages.
 
         Returns:
-            The indices of the rows which are left out, sorted.
+            The indices of the rows which are left out, sorted, and whether an
+            evaluated mapping keeps the noise of its errors, since every row
+            would be left out.
 
         Raises:
             ValueError: for training data of which every row is left out.
@@ -2537,7 +2589,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             or mapping.noise is not None
             or error_model is None
         ):
-            return none
+            return none, False
         values = ~np.isnan(y)
         nonpositive = (
             values & ~(y > 0.0)
@@ -2545,13 +2597,13 @@ class OptimizationProblem(ObjectJSONEncoder):
             else np.zeros(y.shape, dtype=bool)
         )
         predose = (
-            values & (np.asarray(x, dtype=float) <= 0.0)
-            if error_model.excludes_predose and x is not None
+            values & (np.asarray(x, dtype=float) <= predose_until)
+            if predose_until is not None
             else np.zeros(y.shape, dtype=bool)
         )
         left_out = np.flatnonzero(nonpositive | predose)
         if not left_out.size:
-            return none
+            return none, False
         if left_out.size == np.count_nonzero(values):
             reasons = " and ".join(
                 reason
@@ -2575,7 +2627,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 reasons,
                 kind.value,
             )
-            return none
+            return none, True
         if nonpositive.any():
             rows = np.flatnonzero(nonpositive)
             logger.info(
@@ -2589,13 +2641,14 @@ class OptimizationProblem(ObjectJSONEncoder):
             rows = np.flatnonzero(predose & ~nonpositive)
             logger.info(
                 "'%s': the rows %s at the times %s of the values %s are left "
-                "out, the error model leaves out the rows before the first dose.",
+                "out, the error model leaves out the rows before the first "
+                "dose, at the start of the simulation.",
                 name,
                 rows.tolist(),
                 np.asarray(x, dtype=float)[rows].tolist(),
                 y[rows].tolist(),
             )
-        return left_out
+        return left_out, False
 
     def _check_left_out_start(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
         """Refuse a left out start of a curve whose next point is at a jump.
@@ -2603,7 +2656,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         The first point of a curve takes the state after a change at its time,
         the start of a collection, see `_first_after`; the start is the
         smallest time of the data of the problem. A row which the error model
-        leaves out (`ErrorModel.on_nonpositive`), e.g. the `0` at the start of
+        leaves out (`ErrorModel.on_nonpositive`, `ErrorModel.on_predose`), e.g.
+        the `0` at the start of
         a cumulative amount, makes the next point the start, which then takes
         the state after its change instead of the state before it. That
         differs where the change assigns a state or the observed quantity,
@@ -2854,6 +2908,12 @@ class OptimizationProblem(ObjectJSONEncoder):
             for k in list(mappings):
                 y = np.asarray(self.y_references[k], dtype=float)
                 below = np.flatnonzero(y <= 0.0)
+                if k not in training and self._keeps_noise_of_errors[k]:
+                    # evaluated data of which the error model would leave out
+                    # every row, e.g. a predose row at the start alone, keeps the
+                    # noise of its errors
+                    mappings.remove(k)
+                    continue
                 if not below.size:
                     continue
                 if k not in training:
