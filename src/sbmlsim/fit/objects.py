@@ -9,6 +9,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from numbers import Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -936,6 +937,7 @@ class FitMapping:
         observable_model: ObservableModel | None = None,
         error_model: ErrorModel | None = None,
         error_group: str | None = None,
+        start: float | Quantity | None = None,
     ):
         """Initialize FitMapping.
 
@@ -965,12 +967,31 @@ class FitMapping:
             error_group: the group of the mapping, whose mappings share the
                 parameters of their error model, the observed quantity (the
                 `y` of the observable) without.
+            start: the start of the curve of a timecourse over the time, a
+                number in the unit of the x of the reference data or a
+                quantity: the time of the dose or of the collection the curve
+                starts at. A data point at a change after the start of the
+                simulation takes the state before it, except the points at the
+                start of the curve (`FitSettings.data_at_change`). Without one
+                the start is the smallest time of the data, before the rows an
+                error model leaves out. Urine collected from the dose whose
+                first row is the end of the first collection, at the reset of
+                the amount, starts at the dose (`start=0`), so that row is the
+                amount collected and not the emptied urine.
 
         Raises:
             ValueError: for a mapping with a noise model of its own and an
                 error model or an error group, which apply to the mappings
                 without one.
+            TypeError: for a start which is no quantity and no real number.
         """
+        if start is not None and (
+            isinstance(start, bool) or not isinstance(start, Quantity | Real)
+        ):
+            raise TypeError(
+                f"The fit mapping of '{observable.y.index}' has the start "
+                f"{start!r} of its curve, which is no quantity and no number."
+            )
         if noise is not None and (error_model is not None or error_group is not None):
             raise ValueError(
                 f"The fit mapping of '{observable.y.index}' has the noise model "
@@ -986,6 +1007,7 @@ class FitMapping:
         self.observable_model = observable_model
         self.error_model = error_model
         self.error_group = error_group
+        self.start = start
 
     @property
     def weight(self) -> float:

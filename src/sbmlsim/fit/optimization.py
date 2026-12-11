@@ -77,7 +77,6 @@ from sbmlsim.fit.problem_contract import fit_problem
 from sbmlsim.fit.provenance import data_files
 from sbmlsim.model import SBMLModel
 from sbmlsim.model.model_sbml import IntegratorSetting
-from sbmlsim.model.symbols import TargetKind
 from sbmlsim.result.scan import TIME
 from sbmlsim.serialization import ObjectJSONEncoder, to_json
 from sbmlsim.simulation import ObservableKind, Scan, Simulation
@@ -335,6 +334,11 @@ def _noise_selections(
 #: conversion of the reference into the unit of the model
 END_RTOL = 1e-9
 
+#: the share of the largest value of a curve up to which a value at the start of
+#: the curve is `0`, the start of a collection, for the data read off a figure,
+#: see `OptimizationProblem._warn_start_at_jump`
+ZERO_OF_A_CURVE = 0.01
+
 
 class ObservationKind(StrEnum):
     """What the observable of a fit mapping is, see `OptimizationProblem.initialize`.
@@ -525,6 +529,86 @@ def _sanitized(values: Any, failed: bool) -> tuple[np.ndarray, bool]:
     if finite.all():
         return residuals, bool(failed)
     return np.where(finite, residuals, LIKELIHOOD_FAILURE_RESIDUAL), True
+
+
+def _given_start(
+    mapping: FitMapping, x: Quantity, unit: Any, name: str
+) -> float | None:
+    """Get the start of the curve of a mapping in the unit of the x of the model.
+
+    Args:
+        mapping: the mapping, whose `start` is a quantity or a number in the
+            unit of the x of its reference data.
+        x: the x of the reference data, in the unit of the data.
+        unit: the unit of the x of the observable.
+        name: the name of the mapping in the messages.
+
+    Returns:
+        The start in `unit`, `None` for a mapping without one.
+
+    Raises:
+        ValueError: for a start of another dimension than the x.
+    """
+    if mapping.start is None:
+        return None
+    start = (
+        mapping.start
+        if isinstance(mapping.start, Quantity)
+        else float(mapping.start) * x.units
+    )
+    try:
+        return float(start.to(unit).magnitude)
+    except DimensionalityError as err:
+        raise ValueError(
+            f"{name}: the start '{mapping.start}' of its curve is no x of the "
+            f"unit '{unit}'."
+        ) from err
+
+
+def _curve_start(
+    mapping: FitMapping, given: float | None, x: np.ndarray | None, name: str
+) -> float:
+    """Get the start of the curve of a mapping, see `FitMapping.start`.
+
+    Args:
+        mapping: the mapping.
+        given: its start in the unit of the x of the model, `None` without.
+        x: the times of the rows of the data with a value, the rows which the
+            error model leaves out included, of a timecourse over the time;
+            `None` for another mapping.
+        name: the name of the mapping in the messages.
+
+    Returns:
+        The start, the smallest time of the data without one; `NaN` for a
+        mapping which is no timecourse over the time or has no finite time.
+
+    Raises:
+        ValueError: for a start of a mapping which is no timecourse over the
+            time, and a start which is not finite or after the data (beyond
+            the resolution of the time, a start within it is the smallest
+            time).
+    """
+    if x is None:
+        if mapping.start is not None:
+            raise ValueError(
+                f"{name}: the start '{mapping.start}' is the start of the curve "
+                "of a timecourse over the time, the mapping is none."
+            )
+        return float("nan")
+    finite = x[np.isfinite(x)]
+    smallest = float(np.min(finite)) if finite.size else float("nan")
+    if given is None:
+        return smallest
+    # a start within the resolution of the time of the curve, see
+    # `time_tolerance`, of its smallest time is that time
+    largest = float(np.max(finite)) if finite.size else float("nan")
+    tolerance = time_tolerance(min(given, smallest), largest)
+    if not np.isfinite(given) or not given <= smallest + tolerance:
+        raise ValueError(
+            f"{name}: the start '{mapping.start}' of its curve is not at or "
+            f"before the smallest time of its data, {smallest}."
+        )
+    return min(given, smallest)
 
 
 def _log_sd_of_gsd(gsd: np.ndarray, y: np.ndarray, mapping: str) -> np.ndarray:
@@ -987,6 +1071,13 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: (`ErrorModel.on_nonpositive`, `ErrorModel.on_predose`), empty for
         #: none
         self.x_left_out: list[np.ndarray] = []
+        #: the start of the curve of every timecourse over the time, in the
+        #: time of `x_references`: `FitMapping.start`, else the smallest time
+        #: of its data before the rows its error model leaves out; `NaN` for
+        #: the other mappings, see `_first_after`
+        self.curve_starts: list[float] = []
+        # whether a mapping has a start of its own, `FitMapping.start`
+        self.mapping_starts: list[bool] = []
         #: whether every evaluated mapping keeps the noise of its errors since
         #: its error model would leave out every row
         self._keeps_noise_of_errors: list[bool] = []
@@ -1137,6 +1228,31 @@ class OptimizationProblem(ObjectJSONEncoder):
         return {
             kind: len(self.indices(kind)) for kind in MappingKind if self.indices(kind)
         }
+
+    def start_before_data(self, k: int) -> float | None:
+        """Get the start of the curve of a mapping where it is before its data.
+
+        The start of a timecourse over the time (`curve_starts`) is the time of
+        the dose or of the collection the curve starts at, `FitMapping.start`,
+        else the smallest time of the data before the rows its error model
+        leaves out. The document of the problem and the PEtab export carry it
+        only where it is before the smallest time of the data, which is the
+        start without it.
+
+        Args:
+            k: index of the fit mapping.
+
+        Returns:
+            The start, in the time of `x_references`; `None` for a start at the
+            smallest time of the data and a mapping which is no timecourse over
+            the time.
+        """
+        start = self.curve_starts[k]
+        times = np.asarray(self.x_references[k], dtype=float)
+        finite = times[np.isfinite(times)]
+        if np.isnan(start) or not finite.size or start >= np.min(finite):
+            return None
+        return float(start)
 
     def times_before_changes(self, k: int) -> np.ndarray:
         """Get the times of the data of a mapping compared before a change.
@@ -1584,6 +1700,11 @@ class OptimizationProblem(ObjectJSONEncoder):
                     raise ValueError(
                         f"{sid}.{mapping_id}: reference data requires x and y data."
                     )
+                given_start: float | None = None
+                if data_ref.x is not None and timecourse and obs_xid == TIME:
+                    given_start = _given_start(
+                        mapping, data_ref.x, obs_x_unit, f"{sid}.{mapping_id}"
+                    )
                 if data_ref.x is not None and not scalar:
                     try:
                         data_ref.x = data_ref.x.to(obs_x_unit)
@@ -1750,6 +1871,12 @@ class OptimizationProblem(ObjectJSONEncoder):
                     )
                 nonnan_mask[nonpositive] = False
                 x_left_out = x_ref[nonpositive]
+                curve_start = _curve_start(
+                    mapping,
+                    given_start,
+                    x_ref[~np.isnan(y_ref)] if timecourse and obs_xid == TIME else None,
+                    f"{sid}.{mapping_id}",
+                )
                 x_rows_all, y_rows_all = x_ref, y_ref
                 x_ref = x_ref[nonnan_mask]
                 y_ref = y_ref[nonnan_mask]
@@ -1977,6 +2104,8 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self._observed.append(observation.observed)
                 self.x_references.append(x_ref)
                 self.x_left_out.append(np.asarray(x_left_out, dtype=float))
+                self.curve_starts.append(curve_start)
+                self.mapping_starts.append(given_start is not None)
                 self._keeps_noise_of_errors.append(keeps_errors)
                 if predose_at is not None and self._predose_zeros is None:
                     # the rows before the first dose of a value > 0 are kept,
@@ -2665,10 +2794,17 @@ class OptimizationProblem(ObjectJSONEncoder):
                         f"{self.mapping_keys[k]}' has the times {outside.tolist()}, "
                         f"which are outside of its simulation [{start}, {end}]."
                     )
+                curve_start = self.curve_starts[k] - plan.time_shift
+                if curve_start < plan.start - tolerance:
+                    raise ValueError(
+                        f"'{self.opid}': the curve of '{self._name(k)}' starts at "
+                        f"{self.curve_starts[k]}, which is before its simulation "
+                        f"[{start}, {end}]."
+                    )
                 if before:
                     at_change = first.at_change(times - plan.time_shift)
                     self._before_change[k] = self._first_after(k, plan, at_change)
-                    self._check_left_out_start(k, first, at_change)
+                    self._warn_start_at_jump(k, first, at_change)
             self.plans.append(plan)
 
             targets: list[tuple[str, int, float]] = []
@@ -2910,85 +3046,85 @@ class OptimizationProblem(ObjectJSONEncoder):
             )
         return left_out, False
 
-    def _check_left_out_start(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
-        """Refuse a left out start of a curve whose next point is at a jump.
+    def _warn_start_at_jump(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
+        """Warn about a curve which starts at a jump with a value which is not 0.
 
-        The first point of a curve takes the state after a change at its time,
-        the start of a collection, see `_first_after`; the start is the
-        smallest time of the data of the problem. A row which the error model
-        leaves out (`ErrorModel.on_nonpositive`, `ErrorModel.on_predose`),
-        e.g. the `0` at the start of a cumulative amount, makes the next point
-        the start, which then takes the state after its change instead of the
-        state before it. That
-        differs where the change assigns a state or the observed quantity,
-        e.g. the reset of a collected amount or a bolus into a species: the
-        point would be the emptied amount instead of the amount collected.
-        sbmlsim-core finds the start of a curve in the data of the problem as
-        well, so such a mapping is refused, naming it, until the start of a
-        curve is part of the problem (#931). A change of parameters only, e.g.
-        the dose of an oral or a subcutaneous application, leaves the states
-        and the quantities of them the same before and after it. The test is
-        conservative for the states, any assigned state counts, also one the
-        observed quantity does not depend on; a parameter which the observed
-        quantity reads through a rule or an observable model is not followed.
+        The points at the start of a curve take the state after a change at
+        it, the start of a collection, see `_first_after`. Where the change
+        assigns the observed quantity, e.g. the reset of a collected amount,
+        and such a point is not `0` (up to `ZERO_OF_A_CURVE` of the largest
+        value of the curve), the data is more likely the end of a collection
+        which started before it, e.g. urine collected from the dose whose first
+        row is the amount at the reset, which takes the state before the change
+        with the start of the curve at the dose (`FitMapping.start`). A curve
+        with a start of its own, a curve of a single time, a curve at the start
+        of its simulation and a collection starting at `0` at its reset are
+        quiet. Only the assignment of the observed quantity itself counts: a
+        dose into another state at the start of a curve of a concentration,
+        e.g. a plasma curve from a dose which resets the urine, is the start of
+        that curve; a quantity which the observed one reads through a rule or
+        an observable model is not followed.
 
         Args:
-            k: the index of the mapping.
+            k: the index of the mapping, a timecourse over the time.
             plan: the plan of the first point of the mapping, the plan of its
                 scan point, which `at_change` indexes.
             at_change: the change of every time of the data, see
                 `Plan.at_change`.
-
-        Raises:
-            ValueError: if the rows left out of a mapping start its curve and
-                its next point is at a change which assigns a state or the
-                observed quantity.
         """
-        left_out = self.x_left_out[k]
-        times = np.asarray(self.x_references[k], dtype=float) - plan.time_shift
-        if not left_out.size or not times.size:
+        if self.mapping_starts[k]:
             return
-        tolerance = time_tolerance(plan.start, plan.end)
-        smallest = np.min(times)
-        earlier = left_out[np.isfinite(left_out)] - plan.time_shift
-        if not earlier.size or np.min(earlier) >= smallest - tolerance:
-            # the left out rows are not before the first kept time, which
-            # starts the curve as it did
+        first = self._at_start(k, plan)
+        if not np.any(first) or np.all(first):
             return
-        first = times <= smallest + tolerance
-        if np.all(first):
-            # a curve of a single time takes the state before the change
+        y = np.abs(np.asarray(self.y_references[k], dtype=float))
+        values = np.asarray(self.y_references[k], dtype=float)[first]
+        # `0` up to the precision of data read off a figure, a hundredth of
+        # the largest value of the curve
+        if not np.any(np.abs(values) > ZERO_OF_A_CURVE * np.nanmax(y)):
             return
         observed = self.yid_observable[k].strip("[]")
         events = plan.change_events
-        for c in set(at_change[first].tolist()) - {-1}:
+        tolerance = time_tolerance(plan.start, plan.end)
+        for c in sorted(set(at_change[first].tolist()) - {-1}):
+            if events[c].time <= plan.start + tolerance:
+                # the data at the start sees the changes at the start
+                continue
             jumps = [
                 a.target
                 for a in events[c].assignments
-                if a.kind != TargetKind.PARAMETER or a.target.strip("[]") == observed
+                if a.target.strip("[]") == observed
             ]
             if jumps:
-                raise ValueError(
-                    f"'{self.opid}': the error model leaves out the rows of "
-                    f"'{self._name(k)}' at the times {left_out.tolist()}, the "
-                    f"start of its curve, whose next point at the time "
-                    f"{float(smallest + plan.time_shift)} is at a change of "
-                    f"{jumps} and would take the state after it (#931); leave "
-                    f"the mapping out of the fit or give it an error model "
-                    f"which takes its values."
+                logger.warning(
+                    "'%s': the curve of '%s' starts at the time %s, a change of "
+                    "%s, so its first points %s take the state after it, the "
+                    "start of a collection; if the data is the end of a "
+                    "collection which started before, give the mapping the "
+                    "start of its curve, e.g. FitMapping(..., start=0) for a "
+                    "collection from a dose at 0.",
+                    self.opid,
+                    self._name(k),
+                    self.curve_starts[k],
+                    jumps,
+                    values.tolist(),
                 )
+                return
 
     def _first_after(self, k: int, plan: Plan, at_change: np.ndarray) -> np.ndarray:
         """Get the change whose state before it every data point of a mapping takes.
 
         A data point at the time of a change after the start takes the state
-        before the change, except the first point of a curve, i.e. the point
-        or points with the smallest time of the mapping (up to the resolution
-        of the time) if the mapping has data at a later time, which takes the
-        state after the change: the start of a collection, e.g. a cumulative
-        amount which starts at `0` at a reset. A curve of a single time is no
-        start of a collection, e.g. a total amount at the end of a collection
-        or a pre-dose trough, and takes the state before the change.
+        before the change, except the first points of a curve, the points at
+        the start of the curve (`curve_starts`, up to the resolution of the
+        time) if the mapping has data at a later time, which take the state
+        after the change: the start of a collection, e.g. a cumulative amount
+        which starts at `0` at a reset. A curve of a single time is no start of
+        a collection, e.g. a total amount at the end of a collection or a
+        pre-dose trough, and takes the state before the change. A curve whose
+        start is before its data (`FitMapping.start`), e.g. urine collected
+        from the dose whose first row is the end of the first collection, has
+        no first points, and its point at the reset takes the amount collected.
 
         Args:
             k: index of the fit mapping, a timecourse over the time.
@@ -2999,13 +3135,25 @@ class OptimizationProblem(ObjectJSONEncoder):
             The index of the change of every data point which takes the state
             before it, `-1` for the other points.
         """
-        times = np.asarray(self.x_references[k], dtype=float) - plan.time_shift
-        if times.size == 0:
-            return at_change
-        first = times <= np.min(times) + time_tolerance(plan.start, plan.end)
+        first = self._at_start(k, plan)
         if np.all(first):
             return at_change
         return np.where(first, -1, at_change)
+
+    def _at_start(self, k: int, plan: Plan) -> np.ndarray:
+        """Get whether every data point of a mapping is at the start of its curve.
+
+        Args:
+            k: index of the fit mapping, a timecourse over the time.
+            plan: the plan of its group.
+
+        Returns:
+            Whether the time of every data point is at the start of the curve
+            (`curve_starts`) or before it, up to the resolution of the time.
+        """
+        times = np.asarray(self.x_references[k], dtype=float) - plan.time_shift
+        start = self.curve_starts[k] - plan.time_shift
+        return times <= start + time_tolerance(plan.start, plan.end)
 
     def _warn_dimension_target(
         self, k_group: int, scan: Scan | None, target: str, index: int

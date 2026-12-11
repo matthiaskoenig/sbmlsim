@@ -54,8 +54,10 @@ PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 #: carries the setting `count_weighting` in `settings` and the count of every
 #: measurement of a fit mapping weighted by the counts of its rows, `counts` of
 #: its observable. 0.8.0 has no setting `variable_step_size` in `settings`.
-#: 0.9.0 carries the seed of the draws of distrib, `draw_seed`.
-EXTENSION_VERSION = "0.9.0"
+#: 0.9.0 carries the seed of the draws of distrib, `draw_seed`. 0.10.0 carries
+#: the start of the curve of a mapping which starts before its data, `start` of
+#: its observable.
+EXTENSION_VERSION = "0.10.0"
 
 
 def plain(value: Any) -> Any:
@@ -137,7 +139,8 @@ class SbmlsimExtension(ExtensionConfig):
             weight of the curve, the units of the data, the experiment and the
             task it belongs to, the metadata of the curve and, for a mapping
             weighted by the counts of its rows, the count of every
-            measurement (`counts`).
+            measurement (`counts`), and for a curve which starts before its
+            data the start of its curve (`start`, `FitMapping.start`).
         experiments: the `Simulation` behind every PEtab experiment as its
             dictionary (`simulation`), i.e. the changes with their units and
             the output, and the fit mapping collection it belongs to.

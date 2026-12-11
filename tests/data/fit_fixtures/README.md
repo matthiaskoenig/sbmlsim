@@ -16,7 +16,7 @@ A document is one JSON object. A number is a double written as the shortest text
 
 | field | JSON type | meaning |
 |---|---|---|
-| `contract` | string | `"fitproblem/1.1"`; a reader reads every minor version up to its own, `"fitproblem/1"` the minor version 0 (see [Versions](#versions)) |
+| `contract` | string | `"fitproblem/1.2"`; a reader reads every minor version up to its own, `"fitproblem/1"` the minor version 0 (see [Versions](#versions)) |
 | `id` | string | the id of the problem, `OptimizationProblem.opid` |
 | `settings` | object | the `FitSettings` the problem was initialized with, `FitSettings.to_dict()`, see below |
 | `models` | array of strings | the id of every model of the problem, in the order of their first mapping; the models themselves are no part of the document, the host gives them by these ids as it gives the models of a request `scan/1` |
@@ -107,6 +107,7 @@ The plan of a group is the plan `scan/1` gives for its simulation (and for a poi
 | `log_sd` | array of numbers or `null` | for geometric SDs `log(gsd)` per measurement, else `null` |
 | `count` | array of numbers or `null` | the number of subjects of every measurement, else `null` |
 | `measured` | array of booleans or `null` | whether the data has the error of a measurement (`false` where it was filled with the largest one), `null` without errors |
+| `start` | number, optional | the start of the curve of a timecourse over the time, in the time of `x` (since `fitproblem/1.2`): the time of the dose or of the collection the curve starts at, `FitMapping.start`, else the smallest time of its data before the rows an error model leaves out; read only with `data_at_change` `before`, under which the first points of a curve, the ones at its start, take the state after a change; written only where it is before the smallest time of `x`, absent or `null` it is that time; a finite number; a start after the smallest time, one of a mapping which is no timecourse over the time and one in a document of an earlier minor version are refused |
 
 `noise` (the declared noise model of the mapping, or for a mapping which declares none the default of its errors, `likelihood.default_noise_model`: a normal noise of the placeholder `sd` with the `sd` of every measurement, a log-normal one of `log_sd` for geometric SDs, or without errors the normal noise of the placeholder `sd` with the mean of the absolute values of the data `y` for every measurement, `likelihood.default_sigma`, since sbmlsim #920; the records have the fixed `1.0` of 0.57 there, see the exemptions):
 
@@ -125,12 +126,13 @@ The plan of a group is the plan `scan/1` gives for its simulation (and for a poi
 
 ### Versions
 
-The contract is `fitproblem/<major>.<minor>`, and `fitproblem/1` is the minor version 0. A minor version adds to the contract; a reader reads every minor version up to its own, as a document of its own version, and refuses a later one and another major version. The minor version 1 changes the meaning of a noise parameter with `estimate: true` of a likelihood, which the readers of `fitproblem/1` fixed at its value.
+The contract is `fitproblem/<major>.<minor>`, and `fitproblem/1` is the minor version 0. A minor version adds to the contract; a reader reads every minor version up to its own, as a document of its own version, and refuses a later one and another major version. The minor version 1 changes the meaning of a noise parameter with `estimate: true` of a likelihood, which the readers of `fitproblem/1` fixed at its value. The minor version 2 adds the start of a curve, which a reader of an earlier version refuses as an unknown field.
 
 | version | since sbmlsim-core | what it adds |
 |---|---|---|
 | `fitproblem/1` | 0.48.0 | the contract |
 | `fitproblem/1.1` | 0.80.0 | the noise parameters with `estimate: true` are parameters of the fit; the field `scale` of a noise parameter and `noise` of a parameter |
+| `fitproblem/1.2` | 0.82.0 | the field `start` of the data of a mapping, the start of its curve |
 
 ### From the document to `fit/1`
 
@@ -142,7 +144,7 @@ These are the rules by which the request `fit/1` of a problem without gaps follo
 
 **Output of a group which outputs the times of its data** (`_compile_plans`): the times of the data of all its mappings in the order of `mappings`, in the time of the plan, with the start appended, are merged; with `data_at_change` `before` a merged time at a change becomes the time of that change. A finite time outside `[start, end]` is an error. The output is the finite merged times in increasing order (`output.times` of `simulation/1`) and, when a time is `inf`, the steady state after the end (`steady_state_after`, with the steady state settings of `STEADY_STATE`). When there is no such steady state, the model has no events and `start < last time < end`, the simulation ends at its last output time (`Plan.until`, the `end` of the request: `toy_decay` simulates to `8.0` of a simulation which ends at `10`). The output has two rows at a change after the start, the state before and the state after it.
 
-**The row a measurement reads.** The time of a point of a curve (`times`) is its merged output time (`_x_plan`). It reads the state before a change at its time, unless it is flagged `after_change` (`after_change_of`): with `data_at_change` `after` every point at a change is flagged; with `before` only the first points of the mapping, those within `tol` of its smallest time, and only when the mapping has a later time too (`_first_after`; a curve of a single time takes the state before). A curve without a flagged point carries no `after_change`.
+**The row a measurement reads.** The time of a point of a curve (`times`) is its merged output time (`_x_plan`). It reads the state before a change at its time, unless it is flagged `after_change` (`after_change_of`): with `data_at_change` `after` every point at a change is flagged; with `before` only the first points of the mapping, those within `tol` of the start of its curve (`start` of `data`, else its smallest time), and only when the mapping has a later time too (`_first_after`; a curve of a single time takes the state before). A curve without a flagged point carries no `after_change`.
 
 **Conditions** (`_conditions_and_curves`): one per group which has a training mapping, in the order of `groups`; for a scan group one per point a curve reads, in the order of the points of the group. Its id is `<experiment>|<simulation>|<g>` with `g` the position of the group in `groups`, and `|<p>` appended for a point, `p` its position in `points`; it names its `model` only when the document has more than one. Its `request` is the request `simulation/1` of the plan of the group (`executor_core.request_of`), with the values of the parameters applied first (`targets`: the value of the target is `start * factor`), then the values of the point, so a dimension wins over a parameter (`evaluated_plan`), and then `Plan.until`.
 
@@ -202,7 +204,7 @@ The files end with a newline and carry no time and no absolute path: a text of a
 
 `problem` (of sbmlsim 0.57, whose functions are named; the current code writes the document and what sbmlsim-core answers for it, `scripts/fit_fixtures.py`):
 
-- `problem`: the document `fitproblem/1.1`. The record wrote `fitproblem/1`, the minor version 0; its contract was migrated once to `fitproblem/1.1` (sbmlsim #921), which reads every document of the record as it was, since no mapping of the corpus estimates a noise parameter.
+- `problem`: the document `fitproblem/1.2`. The record wrote `fitproblem/1`, the minor version 0; its contract was migrated once to `fitproblem/1.1` (sbmlsim #921), which reads every document of the record as it was, since no mapping of the corpus estimates a noise parameter, and once to `fitproblem/1.2` (sbmlsim #931), since no mapping of the corpus has a start before its data.
 - `gaps`: `fit_core.gaps_of`, `[{"code", "message"}]`, empty for a problem the engine fits.
 - `gaps_of_a_jacobian`: `fit_core.gaps_of_a_jacobian`.
 - `gaps_of_a_fit`: by algorithm (`LEAST_SQUARE`, `DIFFERENTIAL_EVOLUTION`) the gaps and the settings of the engine of `fit_core.gaps_of_a_fit` for a fit of 2 runs without arguments.

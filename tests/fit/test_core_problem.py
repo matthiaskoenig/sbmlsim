@@ -79,7 +79,7 @@ def test_a_problem_the_engine_does_not_fit_is_refused_when_it_is_initialized(
     assert [code for code, _ in refusal.gaps] == ["weights"]
     assert "'inf'" in str(refusal)
     assert refusal.document is not None
-    assert refusal.document["contract"] == "fitproblem/1.1"
+    assert refusal.document["contract"] == "fitproblem/1.2"
     assert refusal.problem is not None
     assert not problem.is_initialized
 

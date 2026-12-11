@@ -1305,6 +1305,7 @@ class PetabReader:
                 error_model=error_model,
                 error_group=info.get("error_group") if error_model else None,
                 observable_model=observable_model,
+                start=info.get("start"),
             )
         return mappings
 

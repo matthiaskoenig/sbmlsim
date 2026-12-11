@@ -15,7 +15,7 @@
  },
  "problem": {
   "problem": {
-   "contract": "fitproblem/1.1",
+   "contract": "fitproblem/1.2",
    "id": "one_key",
    "settings": {
     "residual": "ABSOLUTE",

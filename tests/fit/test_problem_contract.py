@@ -43,7 +43,7 @@ def test_the_document_is_json_of_the_contract(hctz_pk: OptimizationProblem) -> N
     """The document is JSON without NaN and names its contract and its models."""
     document = fit_problem(hctz_pk)
 
-    assert document["contract"] == CONTRACT == "fitproblem/1.1"
+    assert document["contract"] == CONTRACT == "fitproblem/1.2"
     assert document["id"] == hctz_pk.opid
     assert document["models"] == ["model"]
     assert json.loads(json.dumps(document, allow_nan=False)) == document
