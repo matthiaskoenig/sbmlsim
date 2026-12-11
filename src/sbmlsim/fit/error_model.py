@@ -103,18 +103,24 @@ class ErrorModel:
             the simulation, so the trough before the last dose of a profile of
             the last dose is no such row): `keep` (the default) keeps it, and
             `exclude` leaves the row out of the mapping, training and evaluated
-            data alike, whatever its value, and logs the rows it leaves out.
-            Before its first dose a drug without a baseline is exactly 0 in the
-            model, for every value of the parameters: the row holds no
-            information on them, and a value > 0 there (an endogenous or a
-            dietary baseline the model does not describe, a carryover, the
-            residue of the assay or of the digitization) has a log-likelihood
-            which is not finite. A model with a baseline keeps the rows, which
-            inform it. The rows of a mapping of no time (a value per
-            simulation, a scan over another dimension, a timecourse over
-            another selection) are kept, and an evaluated mapping of which
-            every row would be left out keeps them with the noise of its
-            errors. The other kinds take every row and refuse `exclude`.
+            data alike, where its value is not positive or the model is 0 at
+            the start for every value of the parameters, and logs the rows it
+            leaves out. Before its first dose a drug without a baseline is
+            exactly 0 in the model: the row holds no information on the
+            parameters, and a value > 0 there (an endogenous or a dietary
+            baseline the model does not describe, a carryover, the residue of
+            the assay or of the digitization) has a log-likelihood which is not
+            finite. The model is evaluated at the start values and at the
+            middle of the bounds, a prediction of exactly 0 at both is 0 for
+            every value; a baseline of the model, a dose in the observed
+            compartment at the start and an effect keep their rows, which
+            inform the parameters. A simulation which starts before its first
+            dose (a run-in) keeps its rows before the dose, so it starts at
+            the dose. The rows of a mapping of no time (a value per simulation,
+            a scan over another dimension, a timecourse over another
+            selection) are kept, and an evaluated mapping of which every row
+            would be left out keeps them with the noise of its errors. The
+            other kinds take every row and refuse `exclude`.
     """
 
     kind: str = "log"

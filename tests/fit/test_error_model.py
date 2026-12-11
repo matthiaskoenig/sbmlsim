@@ -925,7 +925,9 @@ def test_log_noise_of_a_predose_value_where_the_model_is_zero_is_not_finite(
 def test_log_noise_which_excludes_predose_leaves_out_the_rows_before_the_first_dose(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """The rows at times <= 0 are left out whatever their value, with a log line.
+    """The rows at the start of the simulation where the model is 0 are left out.
+
+    Every row left out is logged.
 
     The problem is the one of the data without the left out rows, and its
     log-likelihood is finite; the values <= 0 after the dose are left out as
@@ -936,7 +938,7 @@ def test_log_noise_which_excludes_predose_leaves_out_the_rows_before_the_first_d
     assert (
         "'PredosePoints.fm_tc0': the rows [0] at the times [0.0] of the values "
         "[0.02] are left out, the error model leaves out the rows before the "
-        "first dose, at the start of the simulation."
+        "first dose, at the start of the simulation, where the model is 0."
     ) in caplog.text
     # the predose 0 is named once, as a value which is not positive
     assert "'PredosePoints.fm_tc2': the rows [0, 5] of the values [0.0, -0.1]" in (
@@ -969,29 +971,23 @@ def test_a_mapping_of_no_time_has_no_predose_rows() -> None:
         reference=FitData(None, dataset="d", xid="time", yid="C"),
         observable=FitData(None, task="t", xid="time", yid="C"),
     )
-    # neither the model nor the simulation is read without predose rows
-    nothing: Any = None
     for timecourse, xid in [(False, None), (False, "dose"), (True, "[C]")]:
-        assert (
-            OptimizationProblem._predose_until(
-                EXCLUDE_PREDOSE, mapping, nothing, nothing, timecourse, xid
-            )
-            is None
+        assert not OptimizationProblem._has_predose_rows(
+            EXCLUDE_PREDOSE, mapping, timecourse, xid
         )
     # least squares and an error model which keeps them
     for settings in [FitSettings(), replace(LIKELIHOOD, error_model=ErrorModel())]:
-        assert (
-            OptimizationProblem._predose_until(
-                settings, mapping, nothing, nothing, True, "time"
-            )
-            is None
+        assert not OptimizationProblem._has_predose_rows(
+            settings, mapping, True, "time"
         )
+    assert OptimizationProblem._has_predose_rows(EXCLUDE_PREDOSE, mapping, True, "time")
     left_out, keeps = OptimizationProblem._left_out_rows(
         EXCLUDE_PREDOSE,
         mapping,
         MappingKind.TRAINING,
         np.array([0.0, 1.0, 2.0]),
         None,
+        np.zeros(3, dtype=bool),
         np.array([0.5, 1.0, 2.0]),
         "m",
     )
@@ -1015,8 +1011,9 @@ def test_log_noise_which_excludes_every_predose_row_refuses_the_training_mapping
             EXCLUDE_PREDOSE,
             mapping,
             MappingKind.TRAINING,
-            np.array([-1.0, 0.0]),
-            0.0,
+            np.array([0.0, 0.0]),
+            (0.0, 1e-9),
+            np.ones(2, dtype=bool),
             np.array([0.5, 1.0]),
             "m",
         )
@@ -1112,6 +1109,44 @@ def test_the_predose_rows_are_the_ones_at_the_start_of_the_simulation(
     assert np.isfinite(log_likelihood(problem, nominal_parameters(problem)))
 
 
+class BolusStudy(TroughStudy):
+    """A bolus into the central compartment at the start, its value at 0 > 0."""
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "last": Simulation(
+                end=48, steps=480, changes=[Change(0, {"C": Q(50, "mg")})]
+            )
+        }
+
+    def datasets(self) -> dict[str, DataSet]:
+        df = pd.DataFrame(
+            {"time": [0.0, 1.0, 2.0, 4.0, 8.0], "C": [1.5, 1.2, 1.0, 0.7, 0.3]}
+        )
+        return {
+            "profile": DataSet.from_df(
+                df, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            )
+        }
+
+
+def test_a_row_at_the_start_where_the_model_is_not_0_is_kept(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A dose in the observed compartment at the start informs the parameters.
+
+    The model at the start is the dose over the volume, > 0 for every value of
+    the parameters, so the row at the start of the simulation is no row before
+    the first dose and is kept; so is a baseline of a model or of an effect.
+    """
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _scan_problem(BolusStudy, EXCLUDE_PREDOSE, tmp_path)
+    assert "rows before the first dose" not in caplog.text
+    assert problem.x_left_out[0].size == 0
+    np.testing.assert_array_equal(problem.x_references[0], [0.0, 1.0, 2.0, 4.0, 8.0])
+    assert np.isfinite(log_likelihood(problem, nominal_parameters(problem)))
+
+
 def test_the_petab_export_of_an_error_model_which_excludes_predose_rows(
     tmp_path: Path,
 ) -> None:
@@ -1133,6 +1168,32 @@ def test_the_petab_export_of_an_error_model_which_excludes_predose_rows(
     # relative difference of about 3e-8
     assert log_likelihood(yaml_file, nominal) == pytest.approx(expected, rel=1e-7)
     assert log_likelihood(read, nominal) == pytest.approx(expected, rel=1e-7)
+
+
+class EarlyStudy(TroughStudy):
+    """A wrong time shift: the row of the first dose is before the start."""
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "last": Simulation(
+                end=48,
+                steps=480,
+                changes=[Change([0, 24], {"PODOSE": Q(100, "mg")})],
+                time_shift=-12,
+            )
+        }
+
+
+def test_a_row_before_the_start_of_the_simulation_is_no_predose_row(
+    tmp_path: Path,
+) -> None:
+    """Data before the start of the simulation is refused, also under `exclude`.
+
+    A wrong time shift is no row before the first dose: only the rows at the
+    start are, and the others are outside of the simulation.
+    """
+    with pytest.raises(ValueError, match="outside of its simulation"):
+        _scan_problem(EarlyStudy, EXCLUDE_PREDOSE, tmp_path)
 
 
 def test_an_evaluated_mapping_of_predose_rows_alone_keeps_the_noise_of_its_errors(
