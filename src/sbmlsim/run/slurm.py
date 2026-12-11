@@ -774,6 +774,8 @@ def submit_command(
     Returns:
         The id of the job.
     """
+    if cpus is not None and cpus < 1:
+        raise ConfigurationError(f"A job of {cpus} CPUs.")
     log_dir = Path(log_dir).resolve()
     _check_log_directory(log_dir, "log directory")
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -786,7 +788,12 @@ def submit_command(
         [
             f"--job-name={name}",
             f"--output={log_dir / f'{name}-%j.out'}",
-            *_resources(settings, "command", cpus or settings.command_cpus, time),
+            *_resources(
+                settings,
+                "command",
+                settings.command_cpus if cpus is None else cpus,
+                time,
+            ),
         ],
         script,
     )
@@ -808,18 +815,68 @@ class JobSize:
     seconds: float | None = None
 
 
+def _limit_seconds(seconds: float) -> int:
+    """Get the seconds of the time limit of a job of an estimated time, see `job_time`.
+
+    Raises:
+        ValueError: for an estimate which is negative or not finite.
+    """
+    if not math.isfinite(seconds) or seconds < 0:
+        raise ValueError(f"The estimated time of a job is {seconds} s.")
+    limit = max(float(MIN_TIME), TIME_MARGIN * seconds)
+    return int(math.ceil(limit / TIME_STEP) * TIME_STEP)
+
+
+def _slurm_time(total: int) -> str:
+    """Write seconds as a time of `sbatch --time`, `D-HH:MM:SS`."""
+    days, rest = divmod(total, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{days}-{hours:02d}:{minutes:02d}:{secs:02d}"
+
+
 def job_time(seconds: float) -> str:
     """Get the time limit of a job of an estimated time, `D-HH:MM:SS`.
 
     The limit is `TIME_MARGIN` times the estimate, at least `MIN_TIME`,
     rounded up to `TIME_STEP`: a tight limit lets the job start in a gap
     which the scheduler keeps free for a later job (backfill).
+
+    Raises:
+        ValueError: for an estimate which is negative or not finite.
     """
-    limit = max(float(MIN_TIME), TIME_MARGIN * seconds)
-    total = int(math.ceil(limit / TIME_STEP) * TIME_STEP)
-    days, rest = divmod(total, 86400)
-    hours, rest = divmod(rest, 3600)
-    return f"{days}-{hours:02d}:{rest // 60:02d}:00"
+    return _slurm_time(_limit_seconds(seconds))
+
+
+def partition_seconds(partition: str | None) -> int | None:
+    """Get the time limit of the jobs of a partition in seconds, which `sinfo` says.
+
+    Args:
+        partition: the partition of the jobs, `None` for the default one.
+
+    Returns:
+        The seconds, `None` where the partition has no limit (`infinite`) or
+        `sinfo` says nothing, is not installed or fails.
+    """
+    if not partition:
+        return None
+    try:
+        answer = subprocess.run(
+            ["sinfo", "--noheader", "--partition", partition, "--format", "%l"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=SINFO_SECONDS,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    limits = []
+    for value in answer.stdout.split():
+        try:
+            limits.append(sacct_seconds(value))
+        except ValueError:
+            continue
+    return int(max(limits)) if limits else None
 
 
 def _durations(records: Path) -> tuple[list[float], float | None]:
@@ -836,13 +893,26 @@ def _durations(records: Path) -> tuple[list[float], float | None]:
     from sbmlsim.fit.options import RUN_IN_THE_ENGINE
     from sbmlsim.run.fit_kinds import IDENTIFIABILITY_FILE, RESULT_FILE
 
+    def valid(value: float) -> bool:
+        return math.isfinite(value) and value >= 0
+
     starts: list[float] = []
     try:
         result = json.loads((records / RESULT_FILE).read_text(encoding="utf-8"))
         if result.get("optimizer_of") == RUN_IN_THE_ENGINE:
-            starts = [float(fit["duration"]) for fit in result["fits"]]
+            # a start which failed, e.g. before it ran, says nothing of the
+            # time of a start
+            starts = [
+                float(fit["duration"])
+                for fit in result["fits"]
+                if isinstance(fit.get("cost"), int | float)
+                and math.isfinite(fit["cost"])
+            ]
+            if not all(valid(value) for value in starts):
+                starts = []
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         logger.info("The starts of the fit '%s' are not read: %s", records, err)
+        starts = []
     duration = None
     try:
         profiles = json.loads(
@@ -850,8 +920,9 @@ def _durations(records: Path) -> tuple[list[float], float | None]:
         )
         if profiles.get("profiles_of") == RUN_IN_THE_ENGINE:
             duration = float(profiles["duration"])
-    except OSError, ValueError, KeyError, TypeError, AttributeError:
-        pass
+            duration = duration if valid(duration) else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        logger.info("The profiles of the fit '%s' are not read: %s", records, err)
     return starts, duration
 
 
@@ -871,9 +942,14 @@ def fit_job(
     the adopted one: its starts take their mean duration each, side by side on
     the CPUs, and the longest of them at the end; its profiles take the
     duration of the profiles of the records per round of the CPUs, as if
-    these ran side by side; and `JOB_OVERHEAD`. Without records of a fit in
-    the engine, or without its profiles for a fit which profiles, the time
-    limit is the one of the role `command`.
+    these ran side by side, which overestimates the profiles of a fit which
+    ran them on fewer CPUs; and `JOB_OVERHEAD`, which covers the start, the
+    models and the report, not further analyses such as a posterior. The
+    starts which failed are left out. Without records of a fit in the engine,
+    or without its profiles for a fit which profiles, the time limit is the
+    one of the role `command`. The CPUs are at most the ones of a node of the
+    partition and the time limit at most the one of the partition, which
+    `sinfo` says; a given `cpus` is taken as it is.
 
     Args:
         settings: the settings of the jobs.
@@ -884,9 +960,21 @@ def fit_job(
 
     Returns:
         The size of the job.
+
+    Raises:
+        ValueError: for a negative number of starts or profiles and for fewer
+            than one CPU.
     """
+    if starts < 0 or profiles < 0:
+        raise ValueError(f"A fit of {starts} starts and {profiles} profiles.")
+    if cpus is not None and cpus < 1:
+        raise ValueError(f"A job of {cpus} CPUs.")
     scans = 2 * profiles
-    cpus = cpus or max(1, min(settings.command_cpus, max(starts, scans)))
+    if cpus is None:
+        cpus = max(1, min(settings.command_cpus, max(starts, scans)))
+        # sbatch refuses a job of more CPUs than a node of the partition has
+        node = partition_cpus(settings.partition)
+        cpus = min(cpus, node) if node else cpus
     durations, profile_seconds = _durations(records) if records else ([], None)
     if not durations or (profiles and profile_seconds is None):
         return JobSize(cpus=cpus, time=settings.time_of("command"))
@@ -894,7 +982,20 @@ def fit_job(
     if profiles and profile_seconds is not None:
         seconds += profile_seconds * math.ceil(scans / cpus)
     seconds += JOB_OVERHEAD
-    return JobSize(cpus=cpus, time=job_time(seconds), seconds=seconds)
+    total = _limit_seconds(seconds)
+    # a job of a longer limit than the partition allows is refused or waits
+    # for ever (`PartitionTimeLimit`)
+    most = partition_seconds(settings.partition)
+    if most is not None and total > most:
+        logger.info(
+            "The fit is estimated to take %.0f s, the limit of the partition "
+            "'%s' is %d s: the job asks for the limit.",
+            seconds,
+            settings.partition,
+            most,
+        )
+        total = most
+    return JobSize(cpus=cpus, time=_slurm_time(total), seconds=seconds)
 
 
 class SlurmExecutor:

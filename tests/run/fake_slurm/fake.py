@@ -153,9 +153,15 @@ def scancel(args: list[str]) -> int:
 def sinfo(args: list[str]) -> int:
     """Print the CPUs of a node of the partition, `FAKE_SLURM_PARTITION_CPUS`.
 
-    Without the variable it prints nothing, as `sinfo` does for a partition
-    the cluster does not have.
+    With `--format %l` it prints the time limit of the partition,
+    `FAKE_SLURM_PARTITION_TIME`. Without the variable it prints nothing, as
+    `sinfo` does for a partition the cluster does not have.
     """
+    if "%l" in args:
+        limit = os.environ.get("FAKE_SLURM_PARTITION_TIME")
+        if limit:
+            print(limit)
+        return 0
     cpus = os.environ.get("FAKE_SLURM_PARTITION_CPUS")
     if cpus:
         for value in cpus.split(","):

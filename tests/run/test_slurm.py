@@ -1,6 +1,7 @@
 """The Slurm executor of the run layer, on the fake Slurm of `fake_slurm/`."""
 
 import json
+import math
 import os
 import sys
 import threading
@@ -299,6 +300,34 @@ def test_submit_command_without_a_size_takes_the_settings(
     assert _option(call, "time") == "0-02:00:00"
 
 
+def test_submit_command_runs_where_it_was_submitted_with_the_local_executor(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    # the executor of the caller does not reach the analyses of the job
+    monkeypatch.setenv("SBMLSIM_EXECUTOR", "slurm")
+    settings = SETTINGS.model_copy(update={"sbatch_args": ["--time=0-00:20:00"]})
+    submit_command(
+        ["bash", "-c", 'echo "$SBMLSIM_EXECUTOR" > here.txt'],
+        settings,
+        name="command",
+        log_dir=tmp_path / "logs",
+        time="0-00:45:00",
+    )
+    (call,) = _calls(slurm)
+    assert (tmp_path / "here.txt").read_text(encoding="utf-8").strip() == "local"
+    # the arguments of the settings come last and win, as sbatch takes the last
+    times = [arg for arg in call["args"] if arg.startswith("--time=")]
+    assert times == ["--time=0-00:45:00", "--time=0-00:20:00"]
+
+
+def test_submit_command_refuses_a_job_without_cpus(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="0 CPUs"):
+        submit_command(
+            ["true"], SETTINGS, name="command", log_dir=tmp_path / "logs", cpus=0
+        )
+
+
 def _fit_records(
     path: Path,
     durations: list[float],
@@ -384,6 +413,55 @@ def test_a_fit_without_records_of_its_starts_estimates_nothing(
     (records / "optimization_result.json").write_text("{", encoding="utf-8")
     assert fit_job(SETTINGS, starts=4, records=records).seconds is None
     assert fit_job(SETTINGS, starts=4, records=tmp_path / "missing").seconds is None
+
+
+@pytest.mark.parametrize("duration", ["NaN", "Infinity", "-5.0"])
+def test_a_duration_which_is_no_time_estimates_nothing(
+    tmp_path: Path, duration: str
+) -> None:
+    records = tmp_path / "fit"
+    records.mkdir()
+    (records / "optimization_result.json").write_text(
+        '{"optimizer_of": "engine", "fits": [{"cost": 1.0, "duration": 10.0}, '
+        f'{{"cost": 1.0, "duration": {duration}}}]}}',
+        encoding="utf-8",
+    )
+    job = fit_job(SETTINGS, starts=4, records=records)
+    assert job.seconds is None
+    assert job.time == SETTINGS.time_of("command")
+
+
+def test_the_starts_which_failed_estimate_nothing(tmp_path: Path) -> None:
+    records = _fit_records(tmp_path / "fit", [100.0, 100.0])
+    result = json.loads((records / "optimization_result.json").read_text())
+    result["fits"].append({"cost": None, "duration": 0.1})
+    result["fits"].append({"cost": float("inf"), "duration": 0.1})
+    (records / "optimization_result.json").write_text(json.dumps(result))
+    job = fit_job(SETTINGS, starts=2, records=records)
+    assert job.seconds == pytest.approx(2 * 100.0 / 2 + 100.0 + JOB_OVERHEAD)
+
+
+def test_a_fit_job_fits_on_a_node_and_into_the_partition(
+    slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_SLURM_PARTITION_CPUS", "8")
+    monkeypatch.setenv("FAKE_SLURM_PARTITION_TIME", "1-00:00:00")
+    records = _fit_records(tmp_path / "fit", [86400.0])
+    job = fit_job(SETTINGS, starts=48, records=records)
+    assert job.cpus == 8
+    assert job.time == "1-00:00:00"
+    # a given number of CPUs is taken as it is
+    assert fit_job(SETTINGS, starts=48, cpus=12).cpus == 12
+
+
+def test_a_fit_job_refuses_a_size_which_is_none() -> None:
+    with pytest.raises(ValueError, match="CPUs"):
+        fit_job(SETTINGS, starts=4, cpus=0)
+    with pytest.raises(ValueError, match="starts"):
+        fit_job(SETTINGS, starts=-1)
+    for seconds in (math.nan, math.inf, -1.0):
+        with pytest.raises(ValueError, match="estimated time"):
+            job_time(seconds)
 
 
 def test_the_time_of_a_job_has_a_margin_a_floor_and_whole_minutes() -> None:
