@@ -394,7 +394,7 @@ def test_an_avg_pool_3d_smaller_than_the_kernel(
     spatial = [6, 6, 6]
     spatial[axis] = 2
     x = np.ones((1, 2, *spatial))
-    args = {"kernel_size": 3, "stride": 1, "padding": 1}
+    args: dict[str, Any] = {"kernel_size": 3, "stride": 1, "padding": 1}
     torch = pytest.importorskip("torch")
     with pytest.raises(RuntimeError, match=r"smaller than kernel size"):
         torch.nn.AvgPool3d(**args)(torch.from_numpy(x))
@@ -413,7 +413,7 @@ def test_an_lp_pool_of_a_negative_sum(
     """An odd norm of a window with a negative sum is `nan`, without a warning."""
     torch = pytest.importorskip("torch")
     x = np.array([[[-1.0, -2.0, 0.5, 3.0]]])
-    args = {"norm_type": 3, "kernel_size": 2}
+    args: dict[str, Any] = {"norm_type": 3, "kernel_size": 2}
     with torch.no_grad():
         expected = torch.nn.LPPool1d(**args)(torch.from_numpy(x)).numpy()
     (observed,) = forward(layer_model("LPPool1d", args), {}, x)
