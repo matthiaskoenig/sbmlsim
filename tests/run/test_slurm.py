@@ -433,10 +433,14 @@ def test_a_duration_which_is_no_time_estimates_nothing(
 
 def test_the_starts_which_failed_estimate_nothing(tmp_path: Path) -> None:
     records = _fit_records(tmp_path / "fit", [100.0, 100.0])
-    result = json.loads((records / "optimization_result.json").read_text())
+    result = json.loads(
+        (records / "optimization_result.json").read_text(encoding="utf-8")
+    )
     result["fits"].append({"cost": None, "duration": 0.1})
     result["fits"].append({"cost": float("inf"), "duration": 0.1})
-    (records / "optimization_result.json").write_text(json.dumps(result))
+    (records / "optimization_result.json").write_text(
+        json.dumps(result), encoding="utf-8"
+    )
     job = fit_job(SETTINGS, starts=2, records=records)
     assert job.seconds == pytest.approx(2 * 100.0 / 2 + 100.0 + JOB_OVERHEAD)
 
