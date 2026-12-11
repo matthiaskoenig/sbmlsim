@@ -35,7 +35,7 @@ keywords = [
 ]
 dependencies = [
 	# SBML: the models, their formulas and the COMBINE archives
-	"sbmlutils>=0.22.0",
+	"sbmlutils>=0.23.0",
 	"pymetadata>=0.10.0",
 	"python-libsbml>=5.22.0",
 	# the engine of sbmlsim: the compiler of SBML to WebAssembly and its runtime,
