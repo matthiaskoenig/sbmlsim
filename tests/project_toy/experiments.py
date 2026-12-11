@@ -14,7 +14,7 @@ from sbmlsim.model import AbstractModel
 from sbmlsim.plot import Axis, Curve, Figure, Plot, SubPlot
 from sbmlsim.simulation import Simulation
 from sbmlsim.task import Task
-from tests.project_toy import PROJECT
+from tests import project_toy
 
 
 class ToyExperiment(SimulationExperiment):
@@ -27,7 +27,10 @@ class ToyExperiment(SimulationExperiment):
 
     @override
     def models(self) -> dict[str, AbstractModel | Path]:
-        return {"model": AbstractModel(PROJECT.variant_path(self.variant))}
+        # the project of the package when the models are loaded, which a test
+        # may replace: a binding at the import would keep the project of the
+        # test which imported the module first, e.g. one without variants
+        return {"model": AbstractModel(project_toy.PROJECT.variant_path(self.variant))}
 
     @override
     def simulations(self) -> dict[str, Simulation]:
