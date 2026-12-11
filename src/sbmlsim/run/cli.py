@@ -2,7 +2,7 @@
 
     python -m sbmlsim.run <kind> <spec> --out DIR [--workers N] [--resume]
         [--provenance FILE] [--summary FILE] [--input PORT=PATH ...]
-    python -m sbmlsim.run plan <kind> <spec> [-o FILE]
+    python -m sbmlsim.run plan <kind> <spec> [-o FILE] [--input PORT=PATH ...]
     python -m sbmlsim.run unit <kind> <spec> <index> --out DIR [--input PORT=PATH ...]
     python -m sbmlsim.run merge <kind> <spec> --out DIR [--summary FILE]
         [--input PORT=PATH ...]
@@ -155,6 +155,9 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--out", type=Path, required=True, help="the output directory"
         )
+        inputs_option(command)
+
+    def inputs_option(command: argparse.ArgumentParser) -> None:
         command.add_argument(
             "--input",
             type=input_pair,
@@ -212,6 +215,7 @@ def _parser() -> argparse.ArgumentParser:
     plan.add_argument(
         "-o", "--output", type=Path, default=None, help="the file, stdout without"
     )
+    inputs_option(plan)
 
     unit = commands.add_parser("unit", help="compute one unit of a planned spec")
     kind_and_spec(unit)
@@ -345,7 +349,8 @@ def _command(args: argparse.Namespace) -> int:
             progress=args.progress,
         )
     elif args.command == "plan":
-        text = api.plan(args.kind, args.spec).model_dump_json(indent=2) + "\n"
+        planned = api.plan(args.kind, args.spec, inputs=inputs)
+        text = planned.model_dump_json(indent=2) + "\n"
         if args.output is None:
             sys.stdout.write(text)
         else:

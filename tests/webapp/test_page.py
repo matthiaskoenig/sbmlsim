@@ -101,6 +101,10 @@ def test_the_page_embeds_the_bundle_of_the_service_without_a_time(
         if "sbmlsimCore.createInlineEndpoint(" in text
     ]
     assert "bundle.answers" not in page
+    # the endpoint reads the text of the bundle, which keeps the digits of a
+    # seed past 2^53, which `JSON.parse` of the page would round to a double
+    assert 'bundle: text("sbmlsim-bundle")' in page
+    assert 'JSON.parse(text("sbmlsim-bundle"))' not in page
 
 
 def test_the_page_embeds_every_model_of_the_bundle_compiled(scripts: _Scripts) -> None:

@@ -1,0 +1,86 @@
+{
+ "reference": "draws=tests.serve.draws_toy:PROJECT",
+ "requests": [
+  {
+   "route": "panels/decay/simulate",
+   "body": {
+    "values": {}
+   }
+  },
+  {
+   "route": "panels/decay/simulate",
+   "body": {
+    "values": {
+     "x0": 2.0
+    }
+   }
+  },
+  {
+   "route": "panels/decay/simulate",
+   "body": {
+    "grid": {
+     "x0": 3
+    }
+   }
+  },
+  {
+   "route": "panels/decay/simulate",
+   "body": {
+    "values": {},
+    "draws": 2
+   }
+  },
+  {
+   "route": "panels/decay/simulate",
+   "body": {
+    "grid": {
+     "x0": [
+      0.5,
+      2.0
+     ]
+    },
+    "draws": 4
+   }
+  },
+  {
+   "route": "panels/decay_big/simulate",
+   "body": {
+    "grid": {
+     "x0": 3
+    }
+   }
+  },
+  {
+   "route": "populations/patients/simulate",
+   "body": {
+    "values": {},
+    "scan": 0.5
+   }
+  },
+  {
+   "route": "populations/patients/simulate",
+   "body": {
+    "values": {},
+    "scan": 1.5
+   }
+  },
+  {
+   "route": "figures/timecourse/simulate",
+   "body": {
+    "values": {}
+   }
+  },
+  {
+   "route": "figures/scan/simulate",
+   "body": {
+    "values": {}
+   }
+  },
+  {
+   "route": "figures/grid/simulate",
+   "body": {
+    "values": {}
+   }
+  }
+ ]
+}

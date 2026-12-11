@@ -396,7 +396,15 @@ class Plan:
         A change at the start is the initial condition of the simulation and
         no change of its output; a change at the end is one.
         """
-        return tuple(event.time for event in self.events if event.time > self.start)
+        return tuple(event.time for event in self.change_events)
+
+    @property
+    def change_events(self) -> tuple[PlanEvent, ...]:
+        """Get the events of the changes after the start, sorted.
+
+        The events of `change_times`, which `at_change` indexes.
+        """
+        return tuple(event for event in self.events if event.time > self.start)
 
     @property
     def output_change_times(self) -> np.ndarray:

@@ -4,7 +4,7 @@
   "description": "Profile likelihoods of a fit, a parameter per unit",
   "settings": {
     "additionalProperties": false,
-    "description": "The spec of the profile likelihoods of the parameters of a fit.\n\nThe settings of the profiles are the ones of `ProfileSpec`, and the\njacobian of the Fisher information is the one of `JacobianSpec`.\n\nAttributes:\n    fit: the records of the fit, the input `fit`.\n    fisher: compute the Fisher information as well, `fisher.json`.",
+    "description": "The spec of the profile likelihoods of the parameters of a fit.\n\nThe settings of the profiles are the ones of `ProfileSpec`, and the\njacobian of the Fisher information is the one of `JacobianSpec`.\n\nAttributes:\n    fit: the records of the fit, the input `fit`.\n    fisher: compute the Fisher information as well, `fisher.json`.\n    studies: the studies of the fit, all without, as `FitSpec.studies`\n        of a fit limited to studies: the plan resolves the noise\n        parameters of the error models of the problem of these studies\n        when it does not have the records of the fit, e.g. in a workflow\n        which plans before the fit runs. With the records the plan, the\n        units and the merge take the studies the fit recorded.\n    noise_parameters: the noise parameters of the problem of the fit,\n        `OptimizationProblem.noise_pids`, set by the plan; a unit and the\n        merge refuse a stored fit which has others, e.g. of other studies\n        or of other settings than the plan resolved them with.",
     "properties": {
       "require_sensitivities": {
         "default": false,
@@ -131,6 +131,37 @@
         "default": true,
         "title": "Fisher",
         "type": "boolean"
+      },
+      "studies": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Studies"
+      },
+      "noise_parameters": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "readOnly": true,
+        "title": "Noise Parameters"
       }
     },
     "required": [

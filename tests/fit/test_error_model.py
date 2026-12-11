@@ -7,6 +7,7 @@ the fit, after the parameters of the model, searched on the log10 scale.
 """
 
 import json
+import logging
 import pickle
 import re
 from dataclasses import replace
@@ -18,6 +19,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import (
@@ -47,9 +49,11 @@ from sbmlsim.fit.petab_v2.likelihood import (
 from sbmlsim.fit.report import FitReport
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.model import AbstractModel
-from sbmlsim.simulation import Simulation
+from sbmlsim.simulation import Change, Scan, Simulation
 from sbmlsim.task import Task
-from tests.simulator.models import sbml
+from tests.fit.core_studies import on_core
+from tests.fit.scalar_experiment import CONC, DOSES, TIME, PKStudy
+from tests.simulator.models import sbml, sbml_pk
 
 DECAY = """
 model decay
@@ -203,7 +207,16 @@ def _problem(
         base_path=base_path,
         data_path=base_path,
     )
+    return _initialized(problem, settings)
+
+
+def _initialized(
+    problem: OptimizationProblem, settings: FitSettings
+) -> OptimizationProblem:
+    """Initialize a problem, whose noise parameters are the ones `noise_pids` resolves."""
+    resolved = problem.noise_pids(settings)
     problem.initialize(settings)
+    assert resolved == [p.pid for p in problem.noise_parameters]
     return problem
 
 
@@ -457,6 +470,777 @@ def test_log_noise_of_data_which_is_not_positive_is_refused(tmp_path: Path) -> N
     settings = replace(LIKELIHOOD, error_model=ErrorModel())
     with pytest.raises(ValueError, match=r"BelowZero\.fm_sd.*row 4.*0\.0"):
         _problem(BelowZero, settings, tmp_path)
+
+
+def test_an_error_model_excludes_only_under_log_noise() -> None:
+    assert not ErrorModel().excludes_nonpositive
+    model = ErrorModel(on_nonpositive="exclude")
+    assert model.excludes_nonpositive
+    assert str(model) == "log, excludes values <= 0"
+    assert ErrorModel.from_dict(model.to_dict()) == model
+    assert hash(model) != hash(ErrorModel())
+    with pytest.raises(ValueError, match="'on_nonpositive' is one of"):
+        ErrorModel(on_nonpositive="drop")
+    with pytest.raises(ValueError, match="only 'log' excludes"):
+        ErrorModel(kind="proportional", on_nonpositive="exclude")
+
+
+def test_log_noise_which_excludes_leaves_out_the_rows_which_are_not_positive(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The rows of training and validation data are left out, with a log line."""
+
+    class BelowZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df.loc[0, "A"] = 0.0
+            df.loc[4, "A"] = -1.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    class Validated(BelowZero):
+        pass
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _collections_problem(
+            [
+                FitMappingCollection(experiment=BelowZero),
+                FitMappingCollection(experiment=Validated, kind=MappingKind.VALIDATION),
+            ],
+            settings,
+            tmp_path,
+        )
+    # the line of every mapping, the evaluated one as well
+    for name in ["BelowZero", "Validated"]:
+        assert f"'{name}.fm_sd': the rows [0, 4] of the values [0.0, -1.0]" in (
+            caplog.text
+        )
+    for k in range(2):
+        assert problem.y_references[k].size == TIMES.size - 2
+        assert np.all(problem.y_references[k] > 0.0)
+        assert problem.x_references[k][0] == TIMES[1]
+        # the validation mapping shares the noise of the group
+        assert "sigma_s__A" in noise_model_of(problem, k).formula
+    assert problem.pids == ["k", "sigma_s__A"]
+    # a fit of least squares fits every row
+    problem.initialize(FitSettings())
+    assert problem.y_references[0].size == TIMES.size
+
+
+def test_log_noise_which_excludes_every_row_refuses_the_training_mapping(
+    tmp_path: Path,
+) -> None:
+    """Training data of no positive value, e.g. a placebo arm, is refused by name."""
+
+    class AllZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df["A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    with pytest.raises(
+        ValueError, match=r"'AllZero\.fm_sd': the error model leaves out all"
+    ):
+        _problem(AllZero, settings, tmp_path)
+
+
+def test_evaluated_data_of_no_positive_value_keeps_its_rows(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A validation mapping of zeros keeps its rows and the noise of its errors."""
+
+    class AllZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df["A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _collections_problem(
+            [
+                FitMappingCollection(experiment=ErrorExperiment),
+                FitMappingCollection(experiment=AllZero, kind=MappingKind.VALIDATION),
+            ],
+            settings,
+            tmp_path,
+        )
+    assert (
+        "'AllZero.fm_sd': the error model would leave out every row, the values "
+        "which are not positive, the validation data keeps"
+    ) in caplog.text
+    (k,) = problem.validation_indices
+    assert problem.y_references[k].size == TIMES.size
+
+
+@pytest.mark.parametrize("error", ["sd", "se", "gsd"])
+def test_the_errors_of_the_left_out_rows_are_not_used(
+    error: str, tmp_path: Path
+) -> None:
+    """A left out row neither is refused for its error nor fills missing errors.
+
+    The `0` at the start has an error which is refused with its value (a GSD of
+    a value <= 0) or without its count (an SE), or which would be the largest
+    error of the mapping; the other rows have no error.
+    """
+
+    class StartsAtZero(ErrorExperiment):
+        ERRORS = (error,)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", error, self.TRUTH, seed=0)
+            df.loc[0, "A"] = 0.0
+            column = f"A_{error}"
+            df.loc[1:, column] = np.nan
+            df.loc[0, column] = 1e3 if error != "gsd" else np.exp(0.1)
+            if error == "se":
+                df["count"] = df["count"].astype(float)
+                df.loc[0, "count"] = np.nan
+            return {f"d_{error}": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    problem = _problem(StartsAtZero, settings, tmp_path)
+    assert problem.y_references[0].size == TIMES.size - 1
+    # the mapping has no error, the noise is the estimated one alone
+    assert problem.y_errors[0] is None
+    assert problem.y_errors_measured[0] is None
+
+
+def _with_zeros(
+    error: str, rows: dict[int, float], seed: int = 0, quantity: str = "A"
+) -> pd.DataFrame:
+    """The synthetic data of `_data` of the log noise with values set in rows."""
+    df = _data("log", error, ErrorExperiment.TRUTH, seed=seed, quantity=quantity)
+    for row, value in rows.items():
+        df.loc[row, quantity] = value
+    return df
+
+
+#: the rows which are not positive of every curve of `ZeroRows`
+ZERO_ROWS: dict[str, dict[int, float]] = {
+    "sd": {0: 0.0, 4: -1.0},
+    "se": {0: 0.0},
+    "none": {0: 0.0, 7: 0.0},
+    "gsd": {0: 0.0},
+}
+
+
+class ZeroRows(ErrorExperiment):
+    """Every curve of `ErrorExperiment` with the rows of `ZERO_ROWS` not positive."""
+
+    QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+
+    def datasets(self) -> dict[str, DataSet]:
+        return {
+            f"d_{error}": DataSet.from_df(
+                _with_zeros(
+                    error,
+                    ZERO_ROWS[error],
+                    seed=k,
+                    quantity=self.QUANTITIES.get(error, "A"),
+                ),
+                ureg=self.ureg,
+            )
+            for k, error in enumerate(self.ERRORS)
+        }
+
+
+EXCLUDE = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+
+
+def test_the_settings_store_an_error_model_which_excludes() -> None:
+    stored = EXCLUDE.to_dict()
+    assert stored["error_model"]["on_nonpositive"] == "exclude"
+    read = FitSettings.from_dict(json.loads(json.dumps(stored)))
+    assert read == EXCLUDE
+    assert read.error_model is not None and read.error_model.excludes_nonpositive
+
+
+def test_the_petab_export_of_an_error_model_which_excludes_has_no_left_out_rows(
+    tmp_path: Path,
+) -> None:
+    """The left out rows are no measurements, the log-likelihood is the problem's."""
+    problem = _problem(ZeroRows, EXCLUDE, tmp_path)
+    left_out = sum(len(rows) for rows in ZERO_ROWS.values())
+    n_rows = TIMES.size * len(ZERO_ROWS) - left_out
+    assert sum(y.size for y in problem.y_references) == n_rows
+    yaml_file = to_petab(problem, tmp_path / "petab", settings=EXCLUDE)
+
+    measurements = pd.read_csv(tmp_path / "petab" / "measurements.tsv", sep="\t")
+    assert len(measurements) == n_rows
+    assert (measurements["measurement"] > 0.0).all()
+
+    read, read_settings = from_petab(yaml_file, opid="read")
+    assert read_settings.error_model == EXCLUDE.error_model
+    read.initialize(read_settings)
+    assert read.pids == problem.pids
+    assert [y.size for y in read.y_references] == [y.size for y in problem.y_references]
+    nominal = nominal_parameters(problem)
+    shifted = ParameterSet(
+        sid="shifted",
+        values={pid: 1.3 * value for pid, value in nominal.values.items()},
+    )
+    for pset in [nominal, shifted]:
+        expected = log_likelihood(problem, pset)
+        assert log_likelihood(yaml_file, pset) == pytest.approx(expected, rel=1e-9)
+        assert log_likelihood(read, pset) == pytest.approx(expected, rel=1e-9)
+
+
+def test_the_error_model_of_a_mapping_excludes_for_that_mapping_only(
+    tmp_path: Path,
+) -> None:
+    """A mapping's `exclude` under settings which refuse leaves the other refusing."""
+
+    class OwnExclude(ZeroRows):
+        ERRORS = ("sd", "none")
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "sd": {"error_model": ErrorModel(on_nonpositive="exclude")}
+        }
+
+    refusing = replace(LIKELIHOOD, error_model=ErrorModel())
+    with pytest.raises(ValueError, match=r"'OwnExclude\.fm_none'.*row 0.*0\.0"):
+        _problem(OwnExclude, refusing, tmp_path)
+
+    class PositiveB(OwnExclude):
+        def datasets(self) -> dict[str, DataSet]:
+            return {
+                "d_sd": DataSet.from_df(
+                    _with_zeros("sd", ZERO_ROWS["sd"]), ureg=self.ureg
+                ),
+                "d_none": DataSet.from_df(
+                    _with_zeros("none", {}, seed=1, quantity="B"), ureg=self.ureg
+                ),
+            }
+
+    problem = _problem(PositiveB, refusing, tmp_path)
+    assert problem.y_references[0].size == TIMES.size - len(ZERO_ROWS["sd"])
+    assert problem.y_references[1].size == TIMES.size
+    assert problem.pids == ["k", "sigma_s__A", "sigma_s__B"]
+
+
+def test_a_mapping_with_its_own_noise_keeps_its_rows_under_exclude(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The exclusion is one of the error model, which a noise of its own replaces."""
+    own = NoiseModel("0.5")
+
+    class OwnNoise(ZeroRows):
+        ERRORS = ("sd", "none")
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {"none": {"noise": own}}
+
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _problem(OwnNoise, EXCLUDE, tmp_path)
+    assert problem.y_references[0].size == TIMES.size - len(ZERO_ROWS["sd"])
+    assert problem.y_references[1].size == TIMES.size
+    assert np.count_nonzero(problem.y_references[1] <= 0.0) == len(ZERO_ROWS["none"])
+    assert noise_model_of(problem, 1) == own
+    assert "'OwnNoise.fm_sd': the rows [0, 4]" in caplog.text
+    assert "OwnNoise.fm_none" not in caplog.text
+
+
+#: the points of the scan over the doses of `ZeroPoints` and the rows of the
+#: data of each which are not positive: the predose `0` of both, a value of
+#: the curve of 200 mg
+ZERO_POINTS: dict[int, dict[int, float]] = {0: {0: 0.0}, 2: {0: 0.0, 5: -0.1}}
+
+
+class ZeroPoints(PKStudy):
+    """The concentration of two points of the scan over the doses with their predose 0.
+
+    `LEFT_OUT` drops the rows which are not positive from the data, as the
+    exclusion of the error model does.
+    """
+
+    LEFT_OUT: ClassVar[bool] = False
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = {}
+        for point, rows in ZERO_POINTS.items():
+            factor = DOSES[point] / 100.0
+            noise = np.random.default_rng(point).lognormal(0.0, 0.1, TIME[::40].size)
+            df = pd.DataFrame({"time": TIME[::40], "C": factor * CONC[::40] * noise})
+            for row, value in rows.items():
+                df.loc[row, "C"] = value
+            if self.LEFT_OUT:
+                df = df.drop(index=list(rows)).reset_index(drop=True)
+            datasets[f"tc{point}"] = DataSet.from_df(
+                df, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            )
+        return datasets
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            f"fm_tc{point}": FitMapping(
+                self,
+                reference=FitData(self, dataset=f"tc{point}", xid="time", yid="C"),
+                observable=FitData(
+                    self, task="task_doses", xid="time", yid="[C]", sel={"dose": point}
+                ),
+            )
+            for point in ZERO_POINTS
+        }
+
+
+class LeftOutPoints(ZeroPoints):
+    LEFT_OUT = True
+
+
+def test_a_scan_leaves_out_the_rows_of_every_point_which_are_not_positive(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The curves of several points of one scan, each with its own rows left out.
+
+    The problem is the one of the data without the left out rows.
+    """
+    volume = FitParameter(
+        pid="V", lower_bound=1.0, upper_bound=100.0, start_value=30.0, unit="l"
+    )
+
+    def problem_of(
+        experiment: type[SimulationExperiment], settings: FitSettings
+    ) -> OptimizationProblem:
+        problem = OptimizationProblem(
+            "scans",
+            [FitMappingCollection(experiment=experiment)],
+            [volume],
+            base_path=tmp_path,
+            data_path=tmp_path,
+        )
+        return on_core(problem, settings)
+
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        excluded = problem_of(ZeroPoints, EXCLUDE)
+    assert "'ZeroPoints.fm_tc0': the rows [0] of the values [0.0]" in caplog.text
+    assert "'ZeroPoints.fm_tc2': the rows [0, 5] of the values [0.0, -0.1]" in (
+        caplog.text
+    )
+    reference = problem_of(LeftOutPoints, replace(LIKELIHOOD, error_model=ErrorModel()))
+    # the curves of two points of the task of the scan
+    assert [excluded.scans[k] is not None for k in range(2)] == [True, True]
+    assert excluded.pids == reference.pids == ["V", "sigma_s__C"]
+    times = TIME[::40]
+    for k, rows in enumerate(ZERO_POINTS.values()):
+        np.testing.assert_array_equal(excluded.x_left_out[k], times[list(rows)])
+        np.testing.assert_array_equal(
+            excluded.x_references[k], reference.x_references[k]
+        )
+        np.testing.assert_array_equal(
+            excluded.y_references[k], reference.y_references[k]
+        )
+        assert excluded.y_references[k].size == times.size - len(rows)
+    nominal = nominal_parameters(reference)
+    for factor in [1.0, 0.7, 1.4]:
+        pset = ParameterSet(
+            sid="scaled",
+            values={pid: factor * value for pid, value in nominal.values.items()},
+        )
+        assert log_likelihood(excluded, pset) == pytest.approx(
+            log_likelihood(reference, pset), rel=1e-12
+        )
+
+
+#: the rows of the points of `PredosePoints` set to a value: a predose value
+#: > 0 where the model is 0 before the dose at time 0, and a predose 0 with a
+#: value below 0 after the dose
+PREDOSE_POINTS: dict[int, dict[int, float]] = {0: {0: 0.02}, 2: {0: 0.0, 5: -0.1}}
+
+
+class PredosePoints(ZeroPoints):
+    """The curves of `ZeroPoints` with the rows of `PREDOSE_POINTS`."""
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = {}
+        for point, rows in PREDOSE_POINTS.items():
+            factor = DOSES[point] / 100.0
+            noise = np.random.default_rng(point).lognormal(0.0, 0.1, TIME[::40].size)
+            df = pd.DataFrame({"time": TIME[::40], "C": factor * CONC[::40] * noise})
+            for row, value in rows.items():
+                df.loc[row, "C"] = value
+            if self.LEFT_OUT:
+                df = df.drop(index=list(rows)).reset_index(drop=True)
+            datasets[f"tc{point}"] = DataSet.from_df(
+                df, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            )
+        return datasets
+
+
+class LeftOutPredose(PredosePoints):
+    LEFT_OUT = True
+
+
+#: the log noise which leaves out the values <= 0 and the rows before the
+#: first dose, the error model of the pharmacokinetics of pkpdsim
+EXCLUDE_PREDOSE = replace(
+    LIKELIHOOD,
+    error_model=ErrorModel(on_nonpositive="exclude", on_predose="exclude"),
+)
+
+
+def test_an_error_model_excludes_predose_rows_only_under_log_noise() -> None:
+    assert not ErrorModel().excludes_predose
+    model = ErrorModel(on_nonpositive="exclude", on_predose="exclude")
+    assert model.excludes_predose
+    assert str(model) == "log, excludes values <= 0, excludes predose rows"
+    assert ErrorModel.from_dict(json.loads(json.dumps(model.to_dict()))) == model
+    assert hash(model) != hash(ErrorModel(on_nonpositive="exclude"))
+    stored = EXCLUDE_PREDOSE.to_dict()
+    assert stored["error_model"]["on_predose"] == "exclude"
+    assert FitSettings.from_dict(json.loads(json.dumps(stored))) == EXCLUDE_PREDOSE
+    with pytest.raises(ValueError, match="'on_predose' is one of"):
+        ErrorModel(on_predose="drop")
+    with pytest.raises(ValueError, match="only 'log' excludes the rows before"):
+        ErrorModel(kind="additive", on_predose="exclude")
+
+
+def _scan_problem(
+    experiment: type[SimulationExperiment], settings: FitSettings, path: Path
+) -> OptimizationProblem:
+    """The problem of the volume of the curves of a scan over the doses."""
+    volume = FitParameter(
+        pid="V", lower_bound=1.0, upper_bound=100.0, start_value=30.0, unit="l"
+    )
+    problem = OptimizationProblem(
+        "scans",
+        [FitMappingCollection(experiment=experiment)],
+        [volume],
+        base_path=path,
+        data_path=path,
+    )
+    return on_core(problem, settings)
+
+
+def test_log_noise_of_a_predose_value_where_the_model_is_zero_is_not_finite(
+    tmp_path: Path,
+) -> None:
+    """A value > 0 before the dose has no log-likelihood without the exclusion.
+
+    The model is 0 before its dose at time 0, for every volume, so the log-normal
+    noise of the value > 0 there is not finite and no start of a fit reaches a
+    finite cost: the log-likelihood is refused.
+    """
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    problem = _scan_problem(PredosePoints, settings, tmp_path)
+    assert problem.x_references[0][0] == 0.0
+    with pytest.raises(ValueError, match="so it has no log-likelihood"):
+        log_likelihood(problem, nominal_parameters(problem))
+
+
+def test_log_noise_which_excludes_predose_leaves_out_the_rows_before_the_first_dose(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The rows at the start of the simulation where the model is 0 are left out.
+
+    Every row left out is logged.
+
+    The problem is the one of the data without the left out rows, and its
+    log-likelihood is finite; the values <= 0 after the dose are left out as
+    well. A fit of least squares has every row.
+    """
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        excluded = _scan_problem(PredosePoints, EXCLUDE_PREDOSE, tmp_path)
+    assert (
+        "'PredosePoints.fm_tc0': the rows [0] at the times [0.0] of the values "
+        "[0.02] are left out, the error model leaves out the rows before the "
+        "first dose, at the start of the simulation, where the model is 0."
+    ) in caplog.text
+    # the predose 0 is named once, as a value which is not positive
+    assert "'PredosePoints.fm_tc2': the rows [0, 5] of the values [0.0, -0.1]" in (
+        caplog.text
+    )
+    assert "'PredosePoints.fm_tc2': the rows [0] at the times" not in caplog.text
+    reference = _scan_problem(
+        LeftOutPredose, replace(LIKELIHOOD, error_model=ErrorModel()), tmp_path
+    )
+    times = TIME[::40]
+    for k, rows in enumerate(PREDOSE_POINTS.values()):
+        np.testing.assert_array_equal(excluded.x_left_out[k], times[list(rows)])
+        np.testing.assert_array_equal(
+            excluded.y_references[k], reference.y_references[k]
+        )
+    nominal = nominal_parameters(reference)
+    assert np.isfinite(log_likelihood(excluded, nominal))
+    assert log_likelihood(excluded, nominal) == pytest.approx(
+        log_likelihood(reference, nominal), rel=1e-12
+    )
+    least_squares = _scan_problem(PredosePoints, FitSettings(), tmp_path)
+    assert least_squares.y_references[0].size == times.size
+
+
+def test_a_mapping_of_no_time_has_no_predose_rows() -> None:
+    """A value per simulation, a scan over another dimension or a timecourse over
+    another selection than time has no rows before a dose."""
+    mapping = FitMapping(
+        None,
+        reference=FitData(None, dataset="d", xid="time", yid="C"),
+        observable=FitData(None, task="t", xid="time", yid="C"),
+    )
+    for timecourse, xid in [(False, None), (False, "dose"), (True, "[C]")]:
+        assert not OptimizationProblem._has_predose_rows(
+            EXCLUDE_PREDOSE, mapping, timecourse, xid
+        )
+    # least squares and an error model which keeps them
+    for settings in [FitSettings(), replace(LIKELIHOOD, error_model=ErrorModel())]:
+        assert not OptimizationProblem._has_predose_rows(
+            settings, mapping, True, "time"
+        )
+    assert OptimizationProblem._has_predose_rows(EXCLUDE_PREDOSE, mapping, True, "time")
+    left_out, keeps = OptimizationProblem._left_out_rows(
+        EXCLUDE_PREDOSE,
+        mapping,
+        MappingKind.TRAINING,
+        np.array([0.0, 1.0, 2.0]),
+        None,
+        np.zeros(3, dtype=bool),
+        np.array([0.5, 1.0, 2.0]),
+        "m",
+    )
+    assert left_out.size == 0 and not keeps
+
+
+def test_log_noise_which_excludes_every_predose_row_refuses_the_training_mapping() -> (
+    None
+):
+    mapping = FitMapping(
+        None,
+        reference=FitData(None, dataset="d", xid="time", yid="C"),
+        observable=FitData(None, task="t", xid="time", yid="C"),
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"'m': the error model leaves out all 2 values, the rows before the "
+        r"first dose;",
+    ):
+        OptimizationProblem._left_out_rows(
+            EXCLUDE_PREDOSE,
+            mapping,
+            MappingKind.TRAINING,
+            np.array([0.0, 0.0]),
+            (0.0, 1e-9),
+            np.ones(2, dtype=bool),
+            np.array([0.5, 1.0]),
+            "m",
+        )
+
+
+def test_predose_rows_without_the_exclusion_of_values_which_are_not_positive(
+    tmp_path: Path,
+) -> None:
+    """A predose 0 is left out, a value below 0 after the dose is still refused."""
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_predose="exclude"))
+    with pytest.raises(ValueError, match=r"fm_tc2.*row 5.*-0\.1"):
+        _scan_problem(PredosePoints, settings, tmp_path)
+
+
+#: the times of the data of the profile of the last of two doses, 24 h apart,
+#: in the time of the data: -24 h is the first dose at the start of the
+#: simulation, 0 h the trough before the last dose
+TROUGH_TIMES = np.array([-24.0, 0.0, 1.0, 2.0, 4.0, 8.0, 12.0, 24.0])
+#: the file of the model of `TroughStudy` in the base path
+PK_FILE = "pk.xml"
+
+
+class TroughStudy(PKStudy):
+    """The profile of the last of two doses, shifted to the time of the last dose."""
+
+    #: the rows of the data, every row by default
+    ROWS: ClassVar[slice] = slice(None)
+
+    def models(self) -> dict[str, AbstractModel | Path]:
+        # a file in the base path, which a PEtab export writes
+        path = Path(self.base_path or ".") / PK_FILE
+        return {"m": AbstractModel(source=path if path.exists() else sbml_pk())}
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "last": Simulation(
+                end=48,
+                steps=480,
+                changes=[Change([0, 24], {"PODOSE": Q(100, "mg")})],
+                time_shift=-24,
+            )
+        }
+
+    def tasks(self) -> dict[str, Task]:
+        return {"task_last": Task(model="m", simulation="last")}
+
+    def datasets(self) -> dict[str, DataSet]:
+        # a predose value > 0 at the first dose, the model is 0 there
+        values = np.array([0.02, 1.5, 4.0, 5.0, 4.5, 3.0, 2.0, 1.0])
+        df = pd.DataFrame({"time": TROUGH_TIMES, "C": values}).iloc[self.ROWS]
+        return {
+            "profile": DataSet.from_df(
+                df.reset_index(drop=True),
+                udict={"time": "hr", "C": "mg/l"},
+                ureg=self.ureg,
+            )
+        }
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            "fm_last": FitMapping(
+                self,
+                reference=FitData(self, dataset="profile", xid="time", yid="C"),
+                observable=FitData(self, task="task_last", xid="time", yid="[C]"),
+            )
+        }
+
+
+class PredoseOnly(TroughStudy):
+    """The predose row at the first dose alone."""
+
+    ROWS = slice(0, 1)
+
+
+def test_the_predose_rows_are_the_ones_at_the_start_of_the_simulation(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The trough before the last dose at the time 0 of the data is kept.
+
+    The profile of the last dose shifts the time of the result (`time_shift`),
+    so the first dose at the start of the simulation is at -24 h of the data:
+    only the row there is before the first dose, the trough at 0 h is > 0 in the
+    model and kept.
+    """
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _scan_problem(TroughStudy, EXCLUDE_PREDOSE, tmp_path)
+    assert (
+        "'TroughStudy.fm_last': the rows [0] at the times [-24.0] of the values "
+        "[0.02] are left out"
+    ) in caplog.text
+    np.testing.assert_array_equal(problem.x_left_out[0], [-24.0])
+    np.testing.assert_array_equal(problem.x_references[0], TROUGH_TIMES[1:])
+    assert np.isfinite(log_likelihood(problem, nominal_parameters(problem)))
+
+
+class BolusStudy(TroughStudy):
+    """A bolus into the central compartment at the start, its value at 0 > 0."""
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "last": Simulation(
+                end=48, steps=480, changes=[Change(0, {"C": Q(50, "mg")})]
+            )
+        }
+
+    def datasets(self) -> dict[str, DataSet]:
+        df = pd.DataFrame(
+            {"time": [0.0, 1.0, 2.0, 4.0, 8.0], "C": [1.5, 1.2, 1.0, 0.7, 0.3]}
+        )
+        return {
+            "profile": DataSet.from_df(
+                df, udict={"time": "hr", "C": "mg/l"}, ureg=self.ureg
+            )
+        }
+
+
+def test_a_row_at_the_start_where_the_model_is_not_0_is_kept(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A dose in the observed compartment at the start informs the parameters.
+
+    The model at the start is the dose over the volume, > 0 for every value of
+    the parameters, so the row at the start of the simulation is no row before
+    the first dose and is kept; so is a baseline of a model or of an effect.
+    """
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _scan_problem(BolusStudy, EXCLUDE_PREDOSE, tmp_path)
+    assert "rows before the first dose" not in caplog.text
+    assert problem.x_left_out[0].size == 0
+    np.testing.assert_array_equal(problem.x_references[0], [0.0, 1.0, 2.0, 4.0, 8.0])
+    assert np.isfinite(log_likelihood(problem, nominal_parameters(problem)))
+
+
+def test_the_petab_export_of_an_error_model_which_excludes_predose_rows(
+    tmp_path: Path,
+) -> None:
+    """The predose rows are no measurements, the extension keeps `on_predose`."""
+    (tmp_path / PK_FILE).write_text(sbml_pk(), encoding="utf-8")
+    problem = _scan_problem(TroughStudy, EXCLUDE_PREDOSE, tmp_path)
+    yaml_file = to_petab(problem, tmp_path / "petab", settings=EXCLUDE_PREDOSE)
+    measurements = pd.read_csv(tmp_path / "petab" / "measurements.tsv", sep="\t")
+    assert len(measurements) == TROUGH_TIMES.size - 1
+    assert (measurements["time"] > TROUGH_TIMES[0]).all()
+    read, read_settings = from_petab(yaml_file, opid="read")
+    assert read_settings.error_model == EXCLUDE_PREDOSE.error_model
+    read.initialize(read_settings)
+    assert [y.size for y in read.y_references] == [y.size for y in problem.y_references]
+    nominal = nominal_parameters(problem)
+    expected = log_likelihood(problem, nominal)
+    # the data is far from the model at the start values (a log-likelihood of
+    # about -1600), which turns the integration of the two doses into a
+    # relative difference of about 3e-8
+    assert log_likelihood(yaml_file, nominal) == pytest.approx(expected, rel=1e-7)
+    assert log_likelihood(read, nominal) == pytest.approx(expected, rel=1e-7)
+
+
+class EarlyStudy(TroughStudy):
+    """A wrong time shift: the row of the first dose is before the start."""
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        return {
+            "last": Simulation(
+                end=48,
+                steps=480,
+                changes=[Change([0, 24], {"PODOSE": Q(100, "mg")})],
+                time_shift=-12,
+            )
+        }
+
+
+def test_a_row_before_the_start_of_the_simulation_is_no_predose_row(
+    tmp_path: Path,
+) -> None:
+    """Data before the start of the simulation is refused, also under `exclude`.
+
+    A wrong time shift is no row before the first dose: only the rows at the
+    start are, and the others are outside of the simulation.
+    """
+    with pytest.raises(ValueError, match="outside of its simulation"):
+        _scan_problem(EarlyStudy, EXCLUDE_PREDOSE, tmp_path)
+
+
+def test_an_evaluated_mapping_of_predose_rows_alone_keeps_the_noise_of_its_errors(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A validation mapping whose every row is before the first dose keeps them.
+
+    Its values are > 0 and the model is 0 there, so the log-normal noise of the
+    group would have no finite log-likelihood: it takes the noise of its errors.
+    """
+    volume = FitParameter(
+        pid="V", lower_bound=1.0, upper_bound=100.0, start_value=30.0, unit="l"
+    )
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = on_core(
+            OptimizationProblem(
+                "predose",
+                [
+                    FitMappingCollection(experiment=TroughStudy),
+                    FitMappingCollection(
+                        experiment=PredoseOnly, kind=MappingKind.VALIDATION
+                    ),
+                ],
+                [volume],
+                base_path=tmp_path,
+                data_path=tmp_path,
+            ),
+            EXCLUDE_PREDOSE,
+        )
+    assert (
+        "'PredoseOnly.fm_last': the error model would leave out every row, the "
+        "rows before the first dose, the validation data keeps"
+    ) in caplog.text
+    (k,) = problem.validation_indices
+    assert problem.y_references[k].size == 1
+    assert "sigma_s__" not in noise_model_of(problem, k).formula
+    assert "sigma_s__C" in noise_model_of(problem, problem.training_indices[0]).formula
 
 
 def test_the_error_model_reinitializes_without_its_parameters(tmp_path: Path) -> None:
@@ -734,8 +1518,7 @@ def _collections_problem(
         base_path=base_path,
         data_path=base_path,
     )
-    problem.initialize(settings)
-    return problem
+    return _initialized(problem, settings)
 
 
 def test_the_noise_parameters_are_in_the_order_of_sbmlsim_core(tmp_path: Path) -> None:
@@ -985,3 +1768,50 @@ def test_an_additive_group_of_quantities_of_other_units_is_refused(
             ValueError, match=r"'pooled'.*Kind\.fm_sd.*dimensionless.*Kind\.fm_none.*l"
         ):
             problem.initialize(settings)
+
+
+def test_the_noise_parameters_are_resolved_without_the_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`noise_pids` reads the fit mappings alone: no model, no simulator.
+
+    A mapping reads the counts of its dataset when it is created, the data of
+    the experiment is read as far as the mappings read it.
+    """
+
+    class TwoGroups(ErrorExperiment):
+        ERRORS = ("sd", "none", "se")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+        MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
+            "none": {"error_model": ErrorModel(kind="combined")},
+            "se": {"noise": NoiseModel("0.5")},
+        }
+
+    (tmp_path / MODEL_FILE).write_text(sbml(DECAY), encoding="utf-8")
+    problem = OptimizationProblem(
+        opid="error_model",
+        mapping_collections=[
+            FitMappingCollection(experiment=TwoGroups, kind=MappingKind.VALIDATION),
+            FitMappingCollection(experiment=TwoGroups, mappings=["fm_sd"]),
+        ],
+        fit_parameters=[
+            FitParameter(
+                pid="k", lower_bound=0.01, upper_bound=1.0, unit="dimensionless"
+            )
+        ],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("the noise parameters loaded a model")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("sbmlsim.experiment.runner.load_model", refused)
+        patch.setattr(SimulationExperiment, "initialize", refused)
+        patch.setattr(OptimizationProblem, "initialize", refused)
+        pids = problem.noise_pids(replace(LIKELIHOOD, error_model=ErrorModel()))
+        # the group of `B` has no training data, `fm_se` has its own noise
+        assert pids == ["sigma_s__A"]
+        assert problem.noise_pids(FitSettings()) == []
+    _initialized(problem, replace(LIKELIHOOD, error_model=ErrorModel()))

@@ -57,6 +57,16 @@ SD_PLACEHOLDER = "sd"
 #: the symbol of the simulation in the noise formula of a proportional part
 OBSERVABLE_SYMBOL = "f"
 
+#: what a log-normal noise does with a row of the data which is not positive:
+#: `raise` refuses training data, naming the mapping and the row, `exclude`
+#: leaves the row out of the mapping, see `ErrorModel.on_nonpositive`
+ON_NONPOSITIVE: tuple[str, ...] = ("raise", "exclude")
+
+#: what a log-normal noise does with a row of a timecourse before the first
+#: dose, at the start of its simulation: `keep` keeps it, `exclude` leaves the
+#: row out of the mapping, see `ErrorModel.on_predose`
+ON_PREDOSE: tuple[str, ...] = ("keep", "exclude")
+
 
 @dataclass(frozen=True)
 class ErrorModel:
@@ -76,23 +86,81 @@ class ErrorModel:
             of the data of its group, without.
         start: the start values of the parameters by their role, the
             geometric mean of the bounds without.
+        on_nonpositive: what the log-normal noise of `log` does with a row
+            whose value is not positive, which it does not take: `raise` (the
+            default) refuses training data, naming the mapping and the row, and
+            an evaluated mapping of such data keeps the noise of its errors;
+            `exclude` leaves the row out of the mapping, training and evaluated
+            data alike, and logs the rows it leaves out. A predose value of 0 or
+            a value below the limit of quantification entered as 0 is such a
+            row: the data says it is below some limit, not its value. The other
+            kinds take every value and refuse `exclude`.
+        on_predose: what the log-normal noise of `log` does with a row of a
+            timecourse over time before the first dose, at the start of its
+            simulation (the doses of a simulation are changes at its start or
+            later, and a sample at the time of a dose is taken before it; in
+            the time of the data the start is shifted by the `time_shift` of
+            the simulation, so the trough before the last dose of a profile of
+            the last dose is no such row): `keep` (the default) keeps it, and
+            `exclude` leaves the row out of the mapping, training and evaluated
+            data alike, where its value is not positive or the model is 0 at
+            the start for every value of the parameters, and logs the rows it
+            leaves out. Before its first dose a drug without a baseline is
+            exactly 0 in the model: the row holds no information on the
+            parameters, and a value > 0 there (an endogenous or a dietary
+            baseline the model does not describe, a carryover, the residue of
+            the assay or of the digitization) has a log-likelihood which is not
+            finite. The model is evaluated at the start values and at the
+            middle of the bounds, a prediction of exactly 0 at both is 0 for
+            every value; a baseline of the model, a dose in the observed
+            compartment at the start and an effect keep their rows, which
+            inform the parameters. A simulation which starts before its first
+            dose (a run-in) keeps its rows before the dose, so it starts at
+            the dose. The rows of a mapping of no time (a value per simulation,
+            a scan over another dimension, a timecourse over another
+            selection) are kept, and an evaluated mapping of which every row
+            would be left out keeps them with the noise of its errors. The
+            other kinds take every row and refuse `exclude`.
     """
 
     kind: str = "log"
     bounds: Mapping[str, tuple[float, float]] = field(default_factory=dict)
     start: Mapping[str, float] = field(default_factory=dict)
+    on_nonpositive: str = "raise"
+    on_predose: str = "keep"
 
     def __post_init__(self) -> None:
         """Check the kind, the bounds and the start values.
 
         Raises:
             ValueError: for another kind, a role of another kind, bounds which
-                are not positive and ascending or a start value which is not
-                positive or outside of the bounds.
+                are not positive and ascending, a start value which is not
+                positive or outside of the bounds, another `on_nonpositive` or
+                `on_predose`, or `exclude` of a kind which is not `log`.
         """
         if self.kind not in ROLES:
             raise ValueError(
                 f"'kind' is one of {list(ROLES)}, but '{self.kind}' is given."
+            )
+        if self.on_nonpositive not in ON_NONPOSITIVE:
+            raise ValueError(
+                f"'on_nonpositive' is one of {list(ON_NONPOSITIVE)}, but "
+                f"'{self.on_nonpositive}' is given."
+            )
+        if self.on_nonpositive == "exclude" and self.kind != "log":
+            raise ValueError(
+                f"The error model '{self.kind}' takes every value of the data, "
+                f"only 'log' excludes the values which are not positive."
+            )
+        if self.on_predose not in ON_PREDOSE:
+            raise ValueError(
+                f"'on_predose' is one of {list(ON_PREDOSE)}, but "
+                f"'{self.on_predose}' is given."
+            )
+        if self.on_predose == "exclude" and self.kind != "log":
+            raise ValueError(
+                f"The error model '{self.kind}' takes every row of the data, "
+                f"only 'log' excludes the rows before the first dose."
             )
         roles = ROLES[self.kind]
         bounds = {
@@ -133,17 +201,28 @@ class ErrorModel:
                 self.kind,
                 tuple(sorted(self.bounds.items())),
                 tuple(sorted(self.start.items())),
+                self.on_nonpositive,
+                self.on_predose,
             )
         )
 
     def __str__(self) -> str:
-        """Get the kind with the bounds and the starts it gives, e.g. `log, s in [0.01, 1]`."""
+        """Get the kind with the bounds and the starts it gives, e.g. `log, s in [0.01, 1]`.
+
+        A model which excludes the values which are not positive ends with
+        `excludes values <= 0`, one which excludes the rows before the first
+        dose with `excludes predose rows`.
+        """
         parts = [self.kind]
         parts.extend(
             f"{role} in [{lower:g}, {upper:g}]"
             for role, (lower, upper) in self.bounds.items()
         )
         parts.extend(f"{role} from {value:g}" for role, value in self.start.items())
+        if self.excludes_nonpositive:
+            parts.append("excludes values <= 0")
+        if self.excludes_predose:
+            parts.append("excludes predose rows")
         return ", ".join(parts)
 
     @property
@@ -155,6 +234,16 @@ class ErrorModel:
     def is_log(self) -> bool:
         """Check whether the noise is log-normal."""
         return self.kind == "log"
+
+    @property
+    def excludes_nonpositive(self) -> bool:
+        """Check whether the rows of the data which are not positive are left out."""
+        return self.on_nonpositive == "exclude"
+
+    @property
+    def excludes_predose(self) -> bool:
+        """Check whether the rows before the first dose are left out."""
+        return self.on_predose == "exclude"
 
     def formula(self, group_id: str) -> str:
         """Get the noise formula of the mappings of a group."""
@@ -194,6 +283,8 @@ class ErrorModel:
             "kind": self.kind,
             "bounds": {role: list(bounds) for role, bounds in self.bounds.items()},
             "start": dict(self.start),
+            "on_nonpositive": self.on_nonpositive,
+            "on_predose": self.on_predose,
         }
 
     @staticmethod
@@ -203,7 +294,121 @@ class ErrorModel:
             kind=d["kind"],
             bounds={role: tuple(bounds) for role, bounds in d["bounds"].items()},
             start=dict(d["start"]),
+            on_nonpositive=d["on_nonpositive"],
+            on_predose=d["on_predose"],
         )
+
+
+@dataclass(frozen=True)
+class MappingNoise:
+    """What decides the error group of a fit mapping, see `error_groups`.
+
+    Attributes:
+        name: `<experiment>.<mapping>`, for the errors.
+        model: the error model of the mapping, `FitMapping.error_model`.
+        group: the error group of the mapping, `FitMapping.error_group`.
+        observable: the observed quantity, the group of a mapping without one.
+        own_noise: the mapping has a noise model of its own,
+            `FitMapping.noise`, which keeps it out of every group.
+    """
+
+    name: str
+    model: ErrorModel | None
+    group: str | None
+    observable: str
+    own_noise: bool
+
+
+def error_groups(
+    mappings: Sequence[MappingNoise], default: ErrorModel | None, opid: str
+) -> dict[str, tuple[str, ErrorModel, list[int]]]:
+    """Group the fit mappings by the error groups whose noise they share.
+
+    A mapping without a noise model of its own has its error model or else the
+    one of the settings (`default`); its group is its error group or else its
+    observed quantity.
+
+    Args:
+        mappings: the fit mappings of a problem, in their order.
+        default: the error model of the settings, `FitSettings.error_model`.
+        opid: the id of the problem, for the errors.
+
+    Returns:
+        The name, the error model and the indices of the mappings of every
+        group, by the id of the group (`group_id`).
+
+    Raises:
+        ValueError: for two groups of one id, or the mappings of a group with
+            different error models.
+    """
+    groups: dict[str, tuple[str, ErrorModel, list[int]]] = {}
+    for k, mapping in enumerate(mappings):
+        model = mapping.model or default
+        if mapping.own_noise or model is None:
+            continue
+        group = mapping.group or mapping.observable
+        gid = group_id(group)
+        name, first_model, members = groups.setdefault(gid, (group, model, []))
+        if name != group:
+            raise ValueError(
+                f"'{opid}': the error groups '{name}' and '{group}' have "
+                f"the same id '{gid}' of their noise parameters; rename one."
+            )
+        if model != first_model:
+            first = mappings[members[0]].name
+            raise ValueError(
+                f"'{opid}': the error group '{group}' has the mapping "
+                f"'{first}' of the error model '{first_model.kind}' "
+                f"and '{mapping.name}' of the error model '{model.kind}' "
+                f"({first_model} and {model}); the mappings of a group share "
+                f"one error model."
+            )
+        members.append(k)
+    return groups
+
+
+def estimated_groups(
+    groups: Mapping[str, tuple[str, ErrorModel, list[int]]], training: set[int]
+) -> list[str]:
+    """Get the groups whose noise a fit estimates, in the order of their parameters.
+
+    A group with training data, in the order of its first mapping of any kind,
+    which is the order sbmlsim-core joins their parameters in: at the first
+    mapping which names a parameter a training mapping estimates.
+
+    Args:
+        groups: the groups, see `error_groups`.
+        training: the indices of the training mappings.
+
+    Returns:
+        The ids of the groups.
+    """
+    return [
+        gid
+        for _, gid in sorted(
+            (min(members), gid)
+            for gid, (_, _, members) in groups.items()
+            if any(k in training for k in members)
+        )
+    ]
+
+
+def noise_parameter_ids(
+    groups: Mapping[str, tuple[str, ErrorModel, list[int]]], estimated: Sequence[str]
+) -> list[str]:
+    """Get the ids of the noise parameters of the estimated groups, in their order.
+
+    Args:
+        groups: the groups, see `error_groups`.
+        estimated: the ids of the groups whose noise is estimated, see
+            `estimated_groups`.
+
+    Returns:
+        `sigma_<role>__<group>` of every role of the error model of every group.
+    """
+    return [
+        f"sigma_{role}__{gid}" for gid in estimated for role in groups[gid][1].roles
+    ]
 
 
 def group_id(group: str) -> str:

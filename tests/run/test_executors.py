@@ -46,15 +46,12 @@ def test_a_given_executor_wins(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_slurm_settings_read_a_toml_file(tmp_path: Path) -> None:
     path = tmp_path / "slurm.toml"
     path.write_text(
-        'partition = "standard"\n'
-        'driver_partition = "longrun"\n'
-        "[merge_cpus]\n"
-        "uncertainty = 4\n",
+        'partition = "standard"\ncommand_cpus = 8\n[merge_cpus]\nuncertainty = 4\n',
         encoding="utf-8",
     )
     settings = load_slurm_settings(path)
     assert settings.partition == "standard"
-    assert settings.driver_partition == "longrun"
+    assert settings.command_cpus == 8
     assert settings.merge_cpus == {"uncertainty": 4}
     assert settings.unit_cpus == 1
 

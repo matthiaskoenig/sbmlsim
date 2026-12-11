@@ -74,7 +74,7 @@ The first form runs an analysis whole (its command is `run`, which may be left o
 | `--summary FILE` | write the summary of a successful run also into this file |
 | `--progress MODE` | how the progress is shown: `auto` (bars on a terminal, a line every 30 seconds without one), `bar`, `log` or `none`; `$SBMLSIM_PROGRESS` without, see [Progress](#progress-and-provenance) |
 
-`plan` writes the planned spec as JSON to stdout or to `-o FILE`; the messages of every command go to stderr. `unit` and `merge` take no `--workers`, `--resume` or `--provenance`: a unit runs serially in its process, a unit or a merge into an output with files continues it, and the provenance of their sources is the file of the environment variable `SIMRUN_PROVENANCE`, if set.
+`plan` writes the planned spec as JSON to stdout or to `-o FILE`; `--input PORT=PATH` gives it the inputs of the spec, which a plan may read, e.g. the records of the fit of the profiles of a stored fit (`identifiability`); the messages of every command go to stderr. `unit` and `merge` take no `--workers`, `--resume` or `--provenance`: a unit runs serially in its process, a unit or a merge into an output with files continues it, and the provenance of their sources is the file of the environment variable `SIMRUN_PROVENANCE`, if set.
 
 ## Kinds
 
@@ -125,7 +125,7 @@ A spec forbids unknown fields. The fit kinds name a fit problem, the other kinds
 | `record_adopted` | `true` | keep the adopted fits of the other subsets fixed at the values of their records, which the problem of the fit simulates as pre-initialization changes whatever its models hold (so a fit right after an adoption, before the factory rebuilt the models, simulates the adopted values; a model which holds other values is named in a warning), record the fits and the values in the provenance of the fit and name them in its report; without, the fit simulates the values of the models and records none |
 | `fixed_fits`, `fixed_values` | set by the plan | the adopted fits of the other subsets and the values of their parameters which the fit does not fit, read once by the plan with `record_adopted`, so every unit simulates and records the same |
 | `identifiability` | `false` | compute the profile likelihoods of the parameters of the best run after the fit, `<opid>/identifiability.json` |
-| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without) |
+| `profile` | the defaults | the settings of these profiles, the ones of the kind `identifiability` (`ProfileSpec`), e.g. `{"max_points": 10}`, with `pids` the parameters to profile (every parameter which is no element of a network without, the noise parameters `sigma_<role>__<group>` of a fit of the likelihood among them, of the studies of the fit) |
 | `fisher` | `true` | compute the Fisher information with the profiles, `<opid>/fisher.json` |
 | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether the jacobian of that Fisher information must be the forward sensitivities of sbmlsim-core: `true` requires them and fails naming why the problem has none (the central differences of sbmlsim-core are the jacobian of a problem without sensitivities) |
 | `posterior` | `false` | compute the [Laplace approximation of the posterior](uncertainty.md#the-posterior-of-a-fit) of the best run, `<opid>/posterior.json`, from the Fisher information of the profiles when the fit computes them |
@@ -139,7 +139,9 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 
 | field | default | meaning |
 | --- | --- | --- |
-| `pids` | set by the plan | the parameters to profile, every parameter which is no element of a network without |
+| `pids` | set by the plan | the parameters to profile, every parameter of the problem which is no element of a network without: the parameters of the definition and, for a fit of the likelihood, the noise parameters of its error models (`sigma_a__<group>`, `sigma_b__<group>`, `sigma_s__<group>`), as the profiles of a fit with `identifiability`; a noise parameter is profiled by name as well |
+| `studies` | all | the studies of the fit, as `studies` of the kind `fit`: the plan resolves the noise parameters of the problem of these studies when it plans without the records of the fit |
+| `noise_parameters` | set by the plan | the noise parameters of the problem of the fit, which a unit and the merge check against the stored fit |
 | `alpha` | 0.95 | the confidence level of the intervals |
 | `degrees_of_freedom` | 1 | the degrees of freedom of the threshold |
 | `initial_step`, `min_step`, `max_step` | 0.1, 0.01, 1.0 | the steps of a scan in decades |
@@ -149,6 +151,8 @@ The plan refuses a fit whose upper bounds let a remainder of a model of the proj
 | `timeout` | none | the seconds after which the scans which have not begun are given up, counted from the start of the scans; their parameters have no profile and are named in the result |
 | `fisher` | `true` | compute the Fisher information as well |
 | `require_sensitivities` | `false`, the sensitivities where the problem has them | whether its jacobian must be the forward sensitivities of sbmlsim-core, as for the kind `fit` |
+
+The noise parameters of a fit of the likelihood come from the fit mappings of the experiments, their error models, error groups and kinds (`OptimizationProblem.noise_pids`); the plan loads no model for them. A plan with the records of the fit, the input `fit`, resolves them on the problem of the records, the studies and the settings the fit recorded: so do a whole run, `slurm` and `plan --input fit=DIR`. A plan without them, e.g. of `simrun submit`, which plans a workflow before its fit runs, and `plan` without `--input`, resolves them on the problem of the definition and of `studies`, with the settings of the definition, which the kind `fit` runs with. A unit and the merge refuse a stored fit of other noise parameters, e.g. of a fit limited to studies which the plan did not name or of settings which have changed since, naming the parameters the plan misses and the ones it has which the fit has not (`PlanMismatch`).
 
 The settings are the ones of the [profile likelihood](identifiability.md#profile-likelihood), which sbmlsim-core walks on the threads of the run (`--workers`), one thread for a unit. A profile is computed on the problem of the studies the fit was restricted to and with the settings the fit ran with, both read from its records; the same holds for `fisher`, `report` and `petab`.
 
@@ -286,7 +290,7 @@ python -m sbmlsim.run plan fit fit.yaml -o fit-planned.json
 for i in $(seq 0 7); do python -m sbmlsim.run unit fit fit-planned.json $i --out results/fit; done
 python -m sbmlsim.run merge fit fit-planned.json --out results/fit
 
-python -m sbmlsim.run plan identifiability profiles.yaml -o profiles-planned.json
+python -m sbmlsim.run plan identifiability profiles.yaml -o profiles-planned.json --input fit=results/fit
 python -m sbmlsim.run unit identifiability profiles-planned.json 0 --out results/profiles --input fit=results/fit
 python -m sbmlsim.run merge identifiability profiles-planned.json --out results/profiles --input fit=results/fit
 ```
@@ -317,7 +321,7 @@ python -m sbmlsim.run slurm resume /lustre/me/hctz-fit --wait
 
 The merge of a fit which profiles its parameters (`identifiability: true`) computes the profiles in its pool, so it gets one CPU per profiled parameter, at most 64 and at most the CPUs of the largest node of its partition (`sinfo`), since `sbatch` refuses a job of more CPUs than a node has and its units would stay without a merge; `merge_cpus` of the settings sets it instead. Every job is submitted with `--no-requeue`, so a job which a node failure or a preemption ended stays ended and `resume` is the only resume of a run (`sbatch_args` of the settings comes after it and takes it back). A job which waits for a hand (`REQUEUE_HOLD`, `RESV_DEL_HOLD`) is named in the log of `--wait`, once, and waited for. An output directory whose path has a `%` is refused: Slurm reads it as the pattern of a log file. `--after JOBID` makes the first job wait for another one, e.g. the merge of a fit, and cancels it when that one fails. `submit` prints the jobs as JSON and returns; `--wait` waits until the final job ended and exits as `run` does: 0, or 3 for a run with a failed job, naming every failed job and array task with its state and its log. `status` lists the jobs of the run with their states from `sacct`. `resume` submits the run again into its output after its cause is fixed: the units which wrote their files skip themselves, the others run again, then the merge.
 
-The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the provenance of a whole run, which `resume` submits again with it, and the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job runs its analysis in its own process (`SBMLSIM_EXECUTOR=local`), also when it was submitted from a driver, and first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
+The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the provenance of a whole run, which `resume` submits again with it, and the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job runs its analysis in its own process (`SBMLSIM_EXECUTOR=local`), also when it was submitted from a process with `SBMLSIM_EXECUTOR=slurm`, and first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
 
 ### The task types on a cluster of simrun
 
@@ -331,7 +335,13 @@ The manifests are written from the task types with `uv run python scripts/simrun
 
 ### The executor of `execute`
 
-`sbmlsim.run.execute` runs an analysis through an executor: `LocalExecutor`, the run in this process, or `SlurmExecutor`, which submits it and waits. Without one it takes the executor `SBMLSIM_EXECUTOR` names, `local` (the default) or `slurm`. The variable reaches every process a command starts, so a command which runs its analyses with `execute`, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) and every step of its pipelines, runs them on Slurm when it runs with `SBMLSIM_EXECUTOR=slurm`. `sbmlsim.run.slurm.submit_command` submits a command line as such a job, the driver, on `driver_cpus` CPUs of `driver_partition`: the driver submits the jobs of its analyses from its node and does the rest of the command there, so the session which submitted it may end. The kinds of `local_kinds` (`adopt`, `factory`, `report`, `petab` and `fisher` by default) run in the process of the caller, they are short.
+`sbmlsim.run.execute` runs an analysis through an executor: `LocalExecutor`, the run in this process, or `SlurmExecutor`, which submits it and waits. Without one it takes the executor `SBMLSIM_EXECUTOR` names, `local` (the default) or `slurm`. The variable reaches every process a command starts, so a command which runs its analyses with `execute`, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) and every step of its pipelines, runs them on Slurm when it runs with `SBMLSIM_EXECUTOR=slurm`. The kinds of `local_kinds` (`adopt`, `factory`, `report`, `petab` and `fisher` by default) run in the process of the caller, they are short.
+
+### A command as one job
+
+`sbmlsim.run.slurm.submit_command` submits a command line as one job, which runs the command in the directory it was submitted from with `SBMLSIM_EXECUTOR=local`, so its analyses run in its processes on its own CPUs, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) with `--slurm`. The job has `cpus` CPUs (`command_cpus` of the settings without) of `mem_per_cpu` each and the time limit `time` (the one of the role `command` without), and the session which submitted it may end. On a cluster whose nodes are taken, a short job of a few CPUs starts in the gaps the scheduler keeps free for a later job (backfill), while an array job and its merge wait in the queue at every stage, so a command which fits on a node runs fastest as one job of the size it needs.
+
+`fit_job` sizes the job of a fit: a CPU per start and per scan of its profiles (two per profiled parameter), at most `command_cpus` and at most the CPUs of a node of the partition (`sinfo`), or `cpus` as it is given, and a time limit estimated from the records of an earlier fit of the problem in the engine, e.g. its adopted fit or its last fit (a fit whose optimizer ran in python, before the engine, took many times as long and estimates nothing): the starts take the mean duration of the starts of the records, side by side on the CPUs, and the longest of them at the end, the profiles the duration of the profiles of the records per round of the CPUs, as if those ran side by side, and 5 minutes for python, the models and the report (`JOB_OVERHEAD`, which leaves further analyses such as a posterior out). The starts which failed are left out, and so are records with a duration which is negative or not finite. The profiles of a fit which ran them on fewer CPUs than scans, or in the units of a split run, whose duration is the sum of their parts, are overestimated: the records do not say on how many CPUs they ran. The limit is twice the estimate (`TIME_MARGIN`), at least 15 minutes, in steps of 5 minutes (`job_time`), and at most the time limit of the partition (`sinfo`); without such records, or without profiles in the records of a fit which profiles, it is the one of the role `command`.
 
 ### Settings
 
@@ -339,8 +349,8 @@ The settings of the jobs are the user's and are read from `--config FILE`, `$SBM
 
 ```toml title="~/.config/sbmlsim/slurm.toml"
 partition = "standard"
-driver_partition = "longrun"
-mem_per_cpu = "4G"
+mem_per_cpu = "2G"
+command_cpus = 16
 
 [merge_cpus]
 uncertainty = 4
@@ -355,9 +365,9 @@ unit = "12:00:00"
 | `unit_cpus` | 1 | the CPUs of a unit |
 | `merge_cpus` | `{}` | the CPUs of the merge by kind, 1 for a kind not named and one per profiled parameter for a fit with profiles, at most 64 and at most the CPUs of a node of the partition |
 | `whole_cpus` | 4 | the CPUs of a kind which runs whole without `--workers` |
-| `mem_per_cpu` | `4G` | `--mem-per-cpu` of the jobs of an analysis |
-| `time` | 1 day per role, 4 days for a driver | `--time` by the role of a job: `unit`, `merge`, `whole`, `driver` |
-| `driver_partition`, `driver_cpus`, `driver_mem` | `partition`, 2, `8G` | the job of a command submitted with `submit_command` |
+| `mem_per_cpu` | `4G` | `--mem-per-cpu` of every job |
+| `time` | 1 day per role | `--time` by the role of a job: `unit`, `merge`, `whole`, `command` (a command of `submit_command` without a time limit of its own) |
+| `command_cpus` | 16 | the CPUs of a command submitted with `submit_command`, the most `fit_job` asks for |
 | `local_kinds` | `adopt`, `factory`, `report`, `petab`, `fisher` | the kinds which run in the process of the caller |
 | `sbatch_args` | `[]` | further arguments of every `sbatch` |
 | `env` | `{}` | environment variables of every job |

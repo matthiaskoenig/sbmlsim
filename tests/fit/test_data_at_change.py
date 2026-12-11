@@ -21,6 +21,7 @@ from sbmlsim import Q
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit import (
+    ErrorModel,
     FitData,
     FitMapping,
     FitMappingCollection,
@@ -1235,3 +1236,147 @@ def test_the_curve_of_the_evaluation_is_the_output_of_the_simulation(
     assert x.size > 10 * (len(TIMES) + 1)
     assert (x[0], x[-1]) == (0.0, 48.0)
     assert np.flatnonzero(x == 24.0).size == 2
+
+
+class UrineFromZero(UrineStudy):
+    """The urine of both collections with the `0` at the dose, as a study reports it."""
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = super().datasets()
+        datasets["from_zero"] = DataSet.from_df(
+            pd.DataFrame(
+                {"time": [0.0, *TIMES[1:]], "Aurine": [0.0, *TRUTH["urine"][1:]]}
+            ),
+            udict={"time": "hr", "Aurine": "mg"},
+            ureg=self.ureg,
+        )
+        return datasets
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        mappings = super().fit_mappings()
+        mappings["fm_from_zero"] = FitMapping(
+            self,
+            reference=FitData(self, dataset="from_zero", xid="time", yid="Aurine"),
+            observable=FitData(self, task="task_collected", xid="time", yid="Aurine"),
+        )
+        return mappings
+
+
+def test_a_left_out_start_of_a_curve_before_a_change_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The `0` at the start which a log-normal noise leaves out starts the curve.
+
+    Without it the amount at the reset would be the first point of the curve
+    and take the emptied urine after the reset, so the problem is refused;
+    sbmlsim-core finds the start of a curve in the data of the problem.
+    """
+    (tmp_path / MODEL_FILE).write_text(sbml_pk(urine=True), encoding="utf-8")
+    problem = OptimizationProblem(
+        "urine",
+        [FitMappingCollection(experiment=UrineFromZero, mappings=["fm_from_zero"])],
+        [FitParameter(pid="ke", lower_bound=0.01, upper_bound=1.0, unit="1/hr")],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    # least squares compares the amount at the reset with the collected urine
+    problem.initialize(FitSettings(parameter_scale=ParameterScaleType.LINEAR))
+    prediction = problem.predictions(np.array([TRUE_KE]), problem.indices())[0]
+    assert prediction[1] == pytest.approx(TRUTH["urine"][1], rel=STEPS_RTOL)
+    settings = FitSettings(
+        objective=ObjectiveType.LIKELIHOOD,
+        error_model=ErrorModel(on_nonpositive="exclude"),
+        parameter_scale=ParameterScaleType.LINEAR,
+    )
+    with pytest.raises(
+        ValueError,
+        match=r"'UrineFromZero\.fm_from_zero' at the times \[0\.0\].*change of \[.*Aurine",
+    ):
+        problem.initialize(settings)
+
+
+class DosedFromZero(UrineFromZero):
+    """The urine without a reset, a second dose at the end of the first collection."""
+
+    def simulations(self) -> dict[str, Simulation]:
+        simulations = super().simulations()
+        simulations["collected"] = Simulation(
+            end=48, changes=[DOSE, Change(24, {"PODOSE": Q(100, "mg")})]
+        )
+        return simulations
+
+
+def test_a_left_out_start_of_a_curve_before_a_dose_is_kept(
+    tmp_path: Path,
+) -> None:
+    """A change of parameters only, e.g. a dose, leaves the states the same.
+
+    The point after the left out `0` starts the curve and takes the state after
+    the dose, which is the state before it.
+    """
+    (tmp_path / MODEL_FILE).write_text(sbml_pk(urine=True), encoding="utf-8")
+    problem = OptimizationProblem(
+        "urine",
+        [FitMappingCollection(experiment=DosedFromZero, mappings=["fm_from_zero"])],
+        [FitParameter(pid="ke", lower_bound=0.01, upper_bound=1.0, unit="1/hr")],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(
+        FitSettings(
+            objective=ObjectiveType.LIKELIHOOD,
+            error_model=ErrorModel(on_nonpositive="exclude"),
+            parameter_scale=ParameterScaleType.LINEAR,
+        )
+    )
+    assert problem.x_references[0].tolist() == TIMES[1:]
+    prediction = problem.predictions(np.array([TRUE_KE, 0.1]), problem.indices())[0]
+    assert prediction[0] == pytest.approx(TRUTH["urine"][1], rel=STEPS_RTOL)
+
+
+class ReplicateAtTheReset(UrineFromZero):
+    """Two subjects at the end of the first collection, one of them below the LLOQ."""
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = super().datasets()
+        datasets["from_zero"] = DataSet.from_df(
+            pd.DataFrame(
+                {
+                    "time": [24.0, 24.0, 36.0, 48.0],
+                    "Aurine": [0.0, *TRUTH["urine"][1:]],
+                }
+            ),
+            udict={"time": "hr", "Aurine": "mg"},
+            ureg=self.ureg,
+        )
+        return datasets
+
+
+def test_a_left_out_replicate_at_the_start_of_a_curve_is_kept(
+    tmp_path: Path,
+) -> None:
+    """A left out row at the time of the first kept row does not move the start.
+
+    The kept row at that time starts the curve with or without the left out one,
+    so the change at its time is no reason to refuse the mapping.
+    """
+    (tmp_path / MODEL_FILE).write_text(sbml_pk(urine=True), encoding="utf-8")
+    problem = OptimizationProblem(
+        "urine",
+        [
+            FitMappingCollection(
+                experiment=ReplicateAtTheReset, mappings=["fm_from_zero"]
+            )
+        ],
+        [FitParameter(pid="ke", lower_bound=0.01, upper_bound=1.0, unit="1/hr")],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(
+        FitSettings(
+            objective=ObjectiveType.LIKELIHOOD,
+            error_model=ErrorModel(on_nonpositive="exclude"),
+            parameter_scale=ParameterScaleType.LINEAR,
+        )
+    )
+    assert problem.x_references[0].tolist() == [24.0, 36.0, 48.0]

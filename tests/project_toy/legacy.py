@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from sbmlsim.project import Project
-from tests.project_toy import PROJECT
+from tests import project_toy
 
 
 class LegacyProject(Project):
@@ -17,6 +17,16 @@ class LegacyProject(Project):
         raise AssertionError("the override of the subclass was called")
 
 
-LEGACY = LegacyProject(
-    **{name: getattr(PROJECT, name) for name in type(PROJECT).model_fields}
-)
+def __getattr__(name: str) -> Any:
+    """Get `LEGACY`, the project of the package as a `LegacyProject`.
+
+    It is made when it is asked for, of the project of the package then,
+    which a test may replace: a copy at the import would keep the project of
+    the test which imported the module first.
+    """
+    if name != "LEGACY":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    project = project_toy.PROJECT
+    return LegacyProject(
+        **{field: getattr(project, field) for field in type(project).model_fields}
+    )
