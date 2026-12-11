@@ -853,7 +853,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.observation_dims: list[str | None] = []
         self.x_references: list[Any] = []
         #: the x of the rows of every mapping which its error model left out
-        #: (`ErrorModel.on_nonpositive`), empty for none
+        #: (`ErrorModel.on_nonpositive`, `ErrorModel.on_predose`), empty for
+        #: none
         self.x_left_out: list[np.ndarray] = []
         self.y_references: list[Any] = []
         #: the error of every data point as a standard deviation, see
@@ -1460,12 +1461,14 @@ class OptimizationProblem(ObjectJSONEncoder):
                     y_ref = y_ref - y_ref[0]
 
                 # a log-normal noise which excludes the values which are not
-                # positive leaves their rows out, see `ErrorModel.on_nonpositive`;
+                # positive or the rows before the first dose leaves them out,
+                # see `ErrorModel.on_nonpositive` and `ErrorModel.on_predose`;
                 # they are left out of the errors as well, as rows of no value
                 nonpositive = self._left_out_rows(
                     settings,
                     mapping,
                     mapping_collection.kind,
+                    x_ref if timecourse else None,
                     y_ref,
                     f"{sid}.{mapping_id}",
                 )
@@ -2495,24 +2498,29 @@ class OptimizationProblem(ObjectJSONEncoder):
         settings: FitSettings,
         mapping: FitMapping,
         kind: MappingKind,
+        x: np.ndarray | None,
         y: np.ndarray,
         name: str,
     ) -> np.ndarray:
         """Get the rows of a mapping which its error model leaves out.
 
-        A log-normal noise with `on_nonpositive="exclude"` (the error model of
-        the mapping, else of the settings) leaves out the rows of a value which
-        is not positive, of a mapping without a noise of its own and of a fit
-        which is no fit of least squares (which refuses the residuals to a
-        baseline); every row it leaves out is logged.
-        An evaluated mapping (validation or outlier) of which no value is
-        positive keeps its rows with the noise of its errors, as without the
-        exclusion.
+        A log-normal noise (the error model of the mapping, else of the
+        settings) of a mapping without a noise of its own and of a fit which
+        is no fit of least squares (which refuses the residuals to a baseline)
+        leaves out the rows of a value which is not positive with
+        `on_nonpositive="exclude"`, and the rows of a timecourse before the
+        first dose, at a time <= 0, with `on_predose="exclude"`; every row it
+        leaves out is logged.
+        An evaluated mapping (validation or outlier) of which every row would
+        be left out keeps its rows with the noise of its errors, as without
+        the exclusion.
 
         Args:
             settings: the settings of the fit.
             mapping: the mapping.
             kind: the kind of the mapping.
+            x: the times of the reference of a timecourse, `None` for a mapping
+                of no time, whose rows are no rows before a dose.
             y: the values of the reference.
             name: the name of the mapping in the messages.
 
@@ -2520,7 +2528,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             The indices of the rows which are left out, sorted.
 
         Raises:
-            ValueError: for training data of which no value is positive.
+            ValueError: for training data of which every row is left out.
         """
         none = np.empty(0, dtype=int)
         error_model = mapping.error_model or settings.error_model
@@ -2528,36 +2536,66 @@ class OptimizationProblem(ObjectJSONEncoder):
             settings.objective is ObjectiveType.LEAST_SQUARES
             or mapping.noise is not None
             or error_model is None
-            or not error_model.excludes_nonpositive
         ):
             return none
         values = ~np.isnan(y)
-        nonpositive = np.flatnonzero(values & ~(y > 0.0))
-        if not nonpositive.size:
+        nonpositive = (
+            values & ~(y > 0.0)
+            if error_model.excludes_nonpositive
+            else np.zeros(y.shape, dtype=bool)
+        )
+        predose = (
+            values & (np.asarray(x, dtype=float) <= 0.0)
+            if error_model.excludes_predose and x is not None
+            else np.zeros(y.shape, dtype=bool)
+        )
+        left_out = np.flatnonzero(nonpositive | predose)
+        if not left_out.size:
             return none
-        if nonpositive.size == np.count_nonzero(values):
+        if left_out.size == np.count_nonzero(values):
+            reasons = " and ".join(
+                reason
+                for reason, rows in (
+                    ("the values which are not positive", nonpositive),
+                    ("the rows before the first dose", predose),
+                )
+                if rows.any()
+            )
             if kind is MappingKind.TRAINING:
                 raise ValueError(
                     f"'{name}': the error model leaves out all "
-                    f"{nonpositive.size} values, none is positive; leave the "
-                    "mapping out of the fit or give it an error model which "
-                    "takes its values."
+                    f"{left_out.size} values, {reasons}; leave the mapping out "
+                    "of the fit or give it an error model which takes its "
+                    "values."
                 )
             logger.info(
-                "'%s': no value is positive, the %s data keeps its rows with "
-                "the noise of its errors.",
+                "'%s': the error model would leave out every row, %s, the %s "
+                "data keeps its rows with the noise of its errors.",
                 name,
+                reasons,
                 kind.value,
             )
             return none
-        logger.info(
-            "'%s': the rows %s of the values %s are left out, the error model "
-            "leaves out the values which are not positive.",
-            name,
-            nonpositive.tolist(),
-            y[nonpositive].tolist(),
-        )
-        return nonpositive
+        if nonpositive.any():
+            rows = np.flatnonzero(nonpositive)
+            logger.info(
+                "'%s': the rows %s of the values %s are left out, the error "
+                "model leaves out the values which are not positive.",
+                name,
+                rows.tolist(),
+                y[rows].tolist(),
+            )
+        if (predose & ~nonpositive).any():
+            rows = np.flatnonzero(predose & ~nonpositive)
+            logger.info(
+                "'%s': the rows %s at the times %s of the values %s are left "
+                "out, the error model leaves out the rows before the first dose.",
+                name,
+                rows.tolist(),
+                np.asarray(x, dtype=float)[rows].tolist(),
+                y[rows].tolist(),
+            )
+        return left_out
 
     def _check_left_out_start(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
         """Refuse a left out start of a curve whose next point is at a jump.
