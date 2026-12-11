@@ -39,6 +39,7 @@ from sbmlsim.plot.points import Grids, _grid, nan_quantile
 from sbmlsim.plot.resolve import (
     AREA_Z,
     MEDIAN_Z,
+    POINTS_PREDICTION_OPACITY,
     PREDICTION_Z,
     _PlotBuilder,
     figure_chart,
@@ -485,6 +486,38 @@ def _swatch_opacities(svg: str) -> list[float]:
     ]
 
 
+def test_the_bands_of_points_keep_their_opacity_over_their_prediction_bands(
+    experiment: SimulationExperiment,
+) -> None:
+    """The areas of several doses add up, so they are as light as without noise."""
+    figure = _figure(
+        experiment,
+        lambda p: p.band(
+            x=Data("time", task="task_dose_draws"),
+            y=Data("[C]", task="task_dose_draws"),
+            across="draw",
+            over="dose",
+            name="C",
+            noise=ObservationNoise(kind="log", s=0.2, group="C"),
+        ),
+    )
+    chart = figure_chart(experiment, figure)
+    spec = chart.spec()["plots"][0]
+    predictions, bands = spec["elements"][:3], spec["elements"][3:]
+    assert all(e["z"] == PREDICTION_Z for e in predictions)
+    assert [e["style"]["fill"]["opacity"] for e in predictions] == pytest.approx(
+        [BAND_ALPHA * POINTS_PREDICTION_OPACITY] * 3
+    )
+    assert [e["style"]["fill"]["opacity"] for e in bands] == pytest.approx(
+        [BAND_ALPHA] * 3
+    )
+    # the swatch of a band is its area as it is seen over its prediction band
+    seen = over_opacity(BAND_ALPHA, BAND_ALPHA * POINTS_PREDICTION_OPACITY)
+    assert _swatch_opacities(chart.svg()) == pytest.approx(
+        [BAND_ALPHA * POINTS_PREDICTION_OPACITY] * 3 + [seen] * 3, abs=1e-2
+    )
+
+
 def test_a_band_with_and_one_without_a_prediction_band_are_two_entries(
     experiment: SimulationExperiment,
 ) -> None:
@@ -593,7 +626,10 @@ def test_a_band_of_a_noise_in_a_unit_of_other_values_draws_its_draws_alone(
                 ),
             )
     assert [e["kind"] for e in spec["elements"]] == ["band"]
-    assert "The band 'C' has no prediction band of its observations" in caplog.text
+    assert (
+        "The band 'C' of the plot 'fig__plot0' of 'ScanFigures' has no prediction "
+        "band" in caplog.text
+    )
     assert caplog.text.count("has no prediction band") == 1
 
 

@@ -38,6 +38,7 @@ with `warn_once`.
 
 import logging
 import threading
+from collections import OrderedDict
 from collections.abc import Sequence
 
 from rich.console import Console
@@ -48,9 +49,11 @@ from sbmlsim.console import console as default_console
 #: name of the logger all loggers of the package are below
 PACKAGE_LOGGER = "sbmlsim"
 
-#: the warnings `warn_once` logged, by the name of the logger and the message
-_WARNED: set[tuple[str, str]] = set()
+#: the warnings `warn_once` logged, by the name of the logger and the message,
+#: the most recent last; the oldest of more than `_WARNED_MAX` are forgotten
+_WARNED: OrderedDict[tuple[str, str], None] = OrderedDict()
 _WARNED_LOCK = threading.Lock()
+_WARNED_MAX = 4096
 
 
 def enable_rich_logging(
@@ -117,7 +120,10 @@ def warn_once(logger: logging.Logger, msg: str, *args: object) -> bool:
     and the curve: the same cause, met again by every request of a service or
     every figure of a run, is logged the first time only, another cause is
     logged on its own. A logger which does not log warnings records nothing,
-    so the warning is logged once it does.
+    so the warning is logged once it does. The causes are the ones of a
+    project (its fits, groups, panels and curves), not the values of a
+    request; the registry keeps the last `_WARNED_MAX` of them. A pool of
+    workers logs a cause once per worker process which meets it.
 
     Args:
         logger: the logger of the module.
@@ -129,11 +135,21 @@ def warn_once(logger: logging.Logger, msg: str, *args: object) -> bool:
     """
     if not logger.isEnabledFor(logging.WARNING):
         return False
-    key = (logger.name, msg % args if args else msg)
+    # the message as the handlers get it, also of one mapping of arguments
+    record = logging.LogRecord(logger.name, logging.WARNING, "", 0, msg, args, None)
+    try:
+        text = record.getMessage()
+    except TypeError, ValueError, KeyError:
+        # the handler reports the message which cannot be formatted
+        text = f"{msg} {args!r}"
+    key = (logger.name, text)
     with _WARNED_LOCK:
         if key in _WARNED:
+            _WARNED.move_to_end(key)
             return False
-        _WARNED.add(key)
+        _WARNED[key] = None
+        if len(_WARNED) > _WARNED_MAX:
+            _WARNED.popitem(last=False)
     logger.warning(msg, *args, stacklevel=2)
     return True
 

@@ -116,6 +116,7 @@ if TYPE_CHECKING:
 __all__ = [
     "AREA_Z",
     "MEDIAN_Z",
+    "POINTS_PREDICTION_OPACITY",
     "PREDICTION_Z",
     "PX_PER_INCH",
     "RULE_ABOVE_Z",
@@ -179,6 +180,13 @@ HOLLOW: Final = "none"
 #: are drawn over every area whatever their order, the areas among themselves
 #: in the order of their curves
 AREA_Z: Final = -0.5
+
+#: the opacity of the prediction band of a band over the points of a scan
+#: (`over`) relative to the one of its band, which is drawn at its own: the
+#: areas of several doses add up where they overlap, so they stay as light as
+#: the bands of the doses without one; a band of one point is drawn darker
+#: over its prediction band instead, see `over_opacity`
+POINTS_PREDICTION_OPACITY: Final = 0.5
 
 #: the drawing order of the area of a prediction band: beneath the area of
 #: every band of the draws (`AREA_Z`), so the lighter outer area of one band
@@ -1234,11 +1242,15 @@ class _PlotBuilder:
         median at `MEDIAN_Z`, the default of a line, so the area of one band
         covers neither the median of another nor a curve. A band with the
         fitted noise of its observations (`Band.noise`) first adds the
-        prediction band of every point, beneath, at the opacity of the band,
-        see `_prediction`; its own area is then drawn at the opacity of two
-        such areas, so it is seen at three, clearly darker than the lighter
-        outer prediction band in any colour of the cycle, and its legend
-        swatch at that opacity too (`over_opacity`).
+        prediction band of every point, beneath, see `_prediction`. A band of
+        one point draws it at the opacity of the band and its own area at the
+        opacity of two such areas, so the area is seen at three, clearly
+        darker than the lighter outer prediction band in any colour of the
+        cycle (an opacity of the band above about 0.3 lets the inner area
+        saturate); a band over points draws its areas at their opacity and
+        the prediction bands at `POINTS_PREDICTION_OPACITY` of it, so the
+        bands of several doses stay apart. The legend swatch of an area over
+        a prediction band is the area as it is seen (`over_opacity`).
         """
         sid = band.sid or band.name or ""
         x = self._data(band, band.x, "x")
@@ -1260,11 +1272,19 @@ class _PlotBuilder:
         if band.over:
             dimensions, units = self._scan(band, band.over)
             styles = point_styles(bands, band.over, color, dimensions, units)
-        # the prediction band is at the opacity of its band and the area of
-        # the band over it at the opacity of two such areas, so the area of
-        # the band is seen at three, see `over_opacity`
-        predicted = any(b.prediction_low is not None for b in bands)
-        inner = over_opacity(alpha, alpha)
+        # the opacities of the prediction band and of the area of the band
+        # over it: of one point the prediction band at the opacity of the band
+        # and the area over it at two such areas, so it is seen at three; over
+        # points the area at its own and the prediction band at
+        # `POINTS_PREDICTION_OPACITY`, so the areas of the points stay apart
+        outer, inner = (
+            (alpha, over_opacity(alpha, alpha))
+            if styles is None
+            else (alpha * POINTS_PREDICTION_OPACITY, alpha)
+        )
+        # the shared swatch of a colour bar is the one of points over a
+        # prediction band where every point has one
+        predicted = all(b.prediction_low is not None for b in bands)
         shared = (
             self.groups.of(
                 band_label(band.name, band.quantiles),
@@ -1277,10 +1297,10 @@ class _PlotBuilder:
         for k, b in enumerate(bands):
             if b.prediction_low is not None:
                 c = styles.colors[b.index[0]] if styles is not None else color
-                self._prediction(band, b, axis, c, fill, alpha, styles, k)
+                self._prediction(band, b, axis, c, fill, outer, styles, k)
         for k, b in enumerate(bands):
             c = styles.colors[b.index[0]] if styles is not None else color
-            beneath = alpha if b.prediction_low is not None else None
+            beneath = outer if b.prediction_low is not None else None
             arguments: dict[str, Any] = {
                 "x": b.x,
                 "low": b.low,
@@ -1313,7 +1333,7 @@ class _PlotBuilder:
             self.swatches[shared] = {
                 "color": styles.middle,
                 **({"fill": fill} if fill is not None else {}),
-                "fill_opacity": over_opacity(inner, alpha) if predicted else alpha,
+                "fill_opacity": over_opacity(inner, outer) if predicted else alpha,
             }
         if styles is not None and styles.colorbar:
             self._set_colorbar(styles, color)
@@ -1321,8 +1341,9 @@ class _PlotBuilder:
     def _noise(self, band: Band, y: Any) -> ObservationNoise | None:
         """Get the fitted noise of the observations of a band in the unit of its values.
 
-        `None` for a band without one, and, with a warning once per process
-        and band (`sbmlsim.log.warn_once`), for an additive noise in a unit
+        `None` for a band without one, and, with a warning once per process,
+        experiment, plot and band (`sbmlsim.log.warn_once`), for an additive
+        noise in a unit
         which is no unit of the values: the band of the draws is drawn alone.
         """
         if band.noise is None:
@@ -1335,8 +1356,11 @@ class _PlotBuilder:
         except ValueError as err:
             warn_once(
                 logger,
-                "The band '%s' has no prediction band of its observations: %s",
+                "The band '%s' of the plot '%s' of '%s' has no prediction band of "
+                "its observations: %s",
                 band.name or band.sid,
+                self.sid,
+                self.experiment.sid,
                 err,
             )
             return None
@@ -1356,8 +1380,8 @@ class _PlotBuilder:
 
         The area of the quantiles of the mixture of the fitted noise over the
         draws, beneath the area of every band of the draws (`PREDICTION_Z`), at
-        the opacity of its band, in its colour (of the colour cycle the one the
-        renderer gives its band, see `_cycled_groups`) and
+        the opacity `alpha` (see `_band`), in its colour (of the colour cycle
+        the one the renderer gives its band, see `_cycled_groups`) and
         without a median, labelled `<name>, observations (<low>-<high> %)`;
         over a colour bar the points share one legend entry in the middle
         colour of the bar.

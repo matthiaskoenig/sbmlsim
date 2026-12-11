@@ -5050,7 +5050,8 @@ def panel_noise(
     unit the values of the curve are delivered in. A curve of a linear
     conversion (the noise is one of the observable, not of its conversion) and
     one whose additive noise is in a unit of other dimensions get none, with
-    a warning once per process, panel and curve (`sbmlsim.log.warn_once`),
+    a warning once per process, project, panel and curve
+    (`sbmlsim.log.warn_once`),
     not one per request: they get the band of the draws alone.
 
     Args:
@@ -5064,6 +5065,7 @@ def panel_noise(
     found: dict[str, ObservationNoise] = {}
     if not noise or panel.simulation.uncertainty is None:
         return found
+    project = f" of the project '{noise.project}'" if noise.project else ""
     for curve in panel.curves:
         one = noise.of(curve.id)
         if one is None:
@@ -5071,10 +5073,11 @@ def panel_noise(
         if curve.conversion is not None:
             warn_once(
                 logger,
-                "The curve '%s' of the panel '%s' converts its values, it has no "
+                "The curve '%s' of the panel '%s'%s converts its values, it has no "
                 "prediction band of the noise of its observable.",
                 curve.id,
                 panel.id,
+                project,
             )
             continue
         try:
@@ -5082,9 +5085,10 @@ def panel_noise(
         except ValueError as err:
             warn_once(
                 logger,
-                "The curve '%s' of the panel '%s' has no prediction band: %s",
+                "The curve '%s' of the panel '%s'%s has no prediction band: %s",
                 curve.id,
                 panel.id,
+                project,
                 err,
             )
     return found

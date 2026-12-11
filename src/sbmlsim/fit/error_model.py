@@ -716,9 +716,12 @@ class FittedNoise:
     Attributes:
         entries: the experiment, the observed quantity and the noise of every
             observable of an error group.
+        project: the name of the project of the adopted fits, which the
+            warnings name, empty without one.
     """
 
     entries: tuple[tuple[str, str, ObservationNoise], ...] = ()
+    project: str = ""
 
     def __bool__(self) -> bool:
         """Check whether a fit estimated the noise of any observable."""
@@ -747,10 +750,11 @@ class FittedNoise:
             groups = sorted(f"{n.fit}/{n.group}" for n in found)
             warn_once(
                 logger,
-                "The observable '%s'%s is in the error groups %s, it has no "
+                "The observable '%s'%s%s is in the error groups %s, it has no "
                 "prediction band: one group of its observations is needed.",
                 yid,
                 "" if experiment is None else f" of '{experiment}'",
+                f" of the project '{self.project}'" if self.project else "",
                 groups,
             )
         return None

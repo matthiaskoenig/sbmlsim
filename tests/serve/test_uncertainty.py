@@ -532,7 +532,8 @@ def test_the_noise_of_an_observable_in_other_dimensions_is_left_out(
     project: Project, panel: Panel, caplog: pytest.LogCaptureFixture
 ) -> None:
     fitted = FittedNoise(
-        entries=(("E", "[Cve_hctz]", replace(PLASMA_NOISE, unit="mmol")),)
+        entries=(("E", "[Cve_hctz]", replace(PLASMA_NOISE, unit="mmol")),),
+        project="hctz",
     )
     entry = ModelEntry(id="hctz", project=project, title="H")
     model = PanelRunner(ModelRegistry({"hctz": entry})).model(entry, "default")
@@ -540,7 +541,10 @@ def test_the_noise_of_an_observable_in_other_dimensions_is_left_out(
         # every request of the panel resolves its noise, the warning is one
         for _ in range(3):
             assert panel_noise(fitted, model, panel) == {}
-    assert "The curve '[Cve_hctz]' of the panel 'renal_plasma' has no" in caplog.text
+    assert (
+        "The curve '[Cve_hctz]' of the panel 'renal_plasma' of the project 'hctz' "
+        "has no prediction band" in caplog.text
+    )
     assert caplog.text.count("has no prediction band") == 1
 
 

@@ -2570,11 +2570,13 @@ class Project(BaseModel):
         Raises:
             ValueError, FileNotFoundError: see `fit_records`.
         """
+        import dataclasses
+
         from sbmlsim.fit.error_model import FittedNoise
 
         if not self.adopted_fits():
-            return FittedNoise()
-        return self.fit_records().noise()
+            return FittedNoise(project=self.name)
+        return dataclasses.replace(self.fit_records().noise(), project=self.name)
 
     def fit_records(self) -> AdoptedRecords:
         """Get the records of the adopted fits: the fitted values and their uncertainty.

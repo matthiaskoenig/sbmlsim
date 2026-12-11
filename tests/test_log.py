@@ -63,3 +63,35 @@ def test_a_forgotten_warning_is_logged_again(caplog: pytest.LogCaptureFixture) -
         forget_warnings()
         warn_once(logger, "The group '%s' is ambiguous.", "g")
     assert len(_warnings(caplog)) == 2
+
+
+def test_a_warning_of_a_mapping_is_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One mapping of arguments is formatted by name, as `logging` does."""
+    logger = logging.getLogger("sbmlsim.tests.mapping")
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            warn_once(logger, "The curve '%(curve)s' has no band.", {"curve": "A"})
+    assert _warnings(caplog) == ["The curve 'A' has no band."]
+
+
+def test_the_oldest_causes_are_forgotten(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The registry keeps the last causes, so a process meeting new causes does not grow."""
+    from sbmlsim import log
+
+    monkeypatch.setattr(log, "_WARNED_MAX", 2)
+    logger = logging.getLogger("sbmlsim.tests.bounded")
+    with caplog.at_level(logging.WARNING):
+        for cause in ("a", "b", "a", "c", "a", "b"):
+            warn_once(logger, "The cause '%s'.", cause)
+    # a is the most recent when c comes, so b is forgotten and logged again
+    assert _warnings(caplog) == [
+        "The cause 'a'.",
+        "The cause 'b'.",
+        "The cause 'c'.",
+        "The cause 'b'.",
+    ]
+    assert len(log._WARNED) == 2

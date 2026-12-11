@@ -177,3 +177,8 @@ def test_the_noise_of_an_observable_is_the_one_of_its_group(
             assert noise.of("[A]", "E3") is None
             assert noise.of("[A]") is None
     assert caplog.text.count("is in the error groups") == 2
+    # the warning names the project of the fits
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        assert FittedNoise(entries=noise.entries, project="hctz").of("[A]") is None
+    assert "'[A]' of the project 'hctz' is in the error groups" in caplog.text
