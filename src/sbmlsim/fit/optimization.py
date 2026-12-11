@@ -877,8 +877,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: the noise model of every mapping, `None` for a mapping without one,
         #: see `sbmlsim.fit.petab_v2.likelihood`
         self.noise_models: list[NoiseModel | None] = []
-        #: the error model and the error group of every mapping whose noise is
-        #: the one of an error model, `None` for every other mapping, see
+        #: the error model and the id of the error group of every mapping whose
+        #: noise is the one of an error model (`group_id`, the group of its
+        #: noise parameters), `None` for every other mapping, see
         #: `sbmlsim.fit.error_model`
         self.error_models: list[tuple[ErrorModel, str] | None] = []
         #: the values of a parameter set which the problem does not use and
@@ -2731,7 +2732,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                     self.y_errors_log[k],
                 )
                 self.noise_models[k] = noise_model(model, gid, sd, parameters)
-                self.error_models[k] = (model, name)
+                self.error_models[k] = (model, gid)
         if not noise_parameters:
             return
         self._set_parameters([*self.parameters, *noise_parameters])
