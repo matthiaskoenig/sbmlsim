@@ -146,6 +146,7 @@ def test_every_committed_fixture_names_a_project_and_its_requests(path: Path) ->
 def test_the_repository_declares_the_fixtures_of_sbmlsim_core() -> None:
     names = [path.stem for path in _script().fixture_paths()]
     assert names == [
+        "draws-bundle",
         "equilibrium-bundle",
         "events-bundle",
         "lobule-bundle",
