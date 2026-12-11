@@ -40,6 +40,7 @@ from sbmlsim.plot.resolve import (
     AREA_Z,
     MEDIAN_Z,
     PREDICTION_OPACITY,
+    PREDICTION_Z,
     _PlotBuilder,
     figure_chart,
 )
@@ -462,8 +463,60 @@ def test_a_band_of_a_fitted_error_model_draws_the_prediction_band_beneath(
     assert prediction["style"]["fill"]["opacity"] == pytest.approx(
         BAND_ALPHA * PREDICTION_OPACITY
     )
-    assert prediction["z"] == band["z"] == AREA_Z
+    assert (prediction["z"], band["z"]) == (PREDICTION_Z, AREA_Z)
     assert _legend(chart.svg()) == ["C, observations (5-95 %)", "C (5-95 %)"]
+
+
+def test_a_prediction_band_takes_the_colour_of_its_band_of_the_cycle(
+    experiment: SimulationExperiment,
+) -> None:
+    """Bands without a colour: each prediction band in the colour of its band, beneath both."""
+    noise = ObservationNoise(kind="log", s=0.2, group="C")
+
+    def bands(p: Plot) -> None:
+        for name, task in (("C", "task_draws"), ("D", "task_draws")):
+            p.band(
+                x=Data("time", task=task),
+                y=Data("[C]", task=task),
+                across="draw",
+                name=name,
+                noise=noise,
+            )
+
+    chart = figure_chart(experiment, _figure(experiment, bands))
+    elements = chart.spec()["plots"][0]["elements"]
+    assert [e.get("label") for e in elements] == [
+        "C, observations (5-95 %)",
+        "C (5-95 %)",
+        "D, observations (5-95 %)",
+        "D (5-95 %)",
+    ]
+    predictions, draws = elements[::2], elements[1::2]
+    # the bands of the draws are the cycle, the prediction bands take their colours
+    assert all("color" not in e["style"] for e in draws)
+    core = import_core()
+    assert [e["style"]["color"] for e in predictions] == [
+        core.series_color(0, 2),
+        core.series_color(1, 2),
+    ]
+    svg = chart.svg()
+    assert core.series_color(0, 2) in svg and core.series_color(1, 2) in svg
+    # every prediction band beneath every band of the draws
+    assert all(e["z"] == PREDICTION_Z < AREA_Z for e in predictions)
+    assert all(e["z"] == AREA_Z for e in draws)
+
+
+def test_a_band_with_noise_has_quantiles_within_0_and_1(
+    experiment: SimulationExperiment,
+) -> None:
+    with pytest.raises(ValueError, match=r"within \(0, 1\)"):
+        Plot(sid="p").band(
+            x=Data("time", task="task_draws"),
+            y=Data("[C]", task="task_draws"),
+            across="draw",
+            quantiles=(0.0, 1.0),
+            noise=ObservationNoise(kind="log", s=0.2),
+        )
 
 
 def test_a_band_of_a_noise_in_a_unit_of_other_values_draws_its_draws_alone(

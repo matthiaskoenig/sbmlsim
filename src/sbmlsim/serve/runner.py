@@ -626,9 +626,23 @@ class ModelEntry:
 
         The records are read once, see `sbmlsim.project.Project.fitted_noise`;
         the prediction bands of the panels of the model, see `panel_noise`.
+        Records which cannot be read (e.g. of an older version, which
+        `sbmlsim.fit.records.migrate` rewrites) give no noise, with one
+        warning: the panels draw the bands of their draws alone, as the
+        draws come from the SBML and not from the records.
         """
         if not self._noise:
-            self._noise.append(self.project.fitted_noise())
+            try:
+                noise = self.project.fitted_noise()
+            except (ValueError, FileNotFoundError, KeyError) as err:
+                logger.warning(
+                    "The model '%s' has no prediction bands: the records of its "
+                    "adopted fits cannot be read: %s",
+                    self.id,
+                    err,
+                )
+                noise = FittedNoise()
+            self._noise.append(noise)
         return self._noise[0]
 
     def information_figure(self) -> str | None:

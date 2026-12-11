@@ -758,16 +758,20 @@ class AdoptedRecord:
             )
         noise: list[tuple[str, str, ObservationNoise]] = []
         for group in (ErrorGroup.from_dict(g) for g in result["error_groups"]):
-            roles = {
-                role: float(values[f"sigma_{role}__{group.group}"])
-                for role in ROLES[group.kind]
-            }
-            a_pid = f"sigma_a__{group.group}"
-            unit = (
-                units.get(a_pid) or fit_parameters[a_pid].get("unit")
-                if "a" in roles
-                else None
-            )
+            pids = {role: f"sigma_{role}__{group.group}" for role in ROLES[group.kind]}
+            missing = [pid for pid in pids.values() if pid not in values]
+            if missing:
+                raise ValueError(
+                    f"The best parameters of the fit '{fit_id}' lack the noise "
+                    f"parameters {missing} of its error group '{group.group}'."
+                )
+            roles = {role: float(values[pid]) for role, pid in pids.items()}
+            unit = None
+            if "a" in roles:
+                # the unit of the additive SD, of the set, else of the parameter
+                unit = units.get(pids["a"]) or fit_parameters.get(pids["a"], {}).get(
+                    "unit"
+                )
             observation = ObservationNoise(
                 kind=group.kind, unit=unit, group=group.group, fit=fit_id, **roles
             )

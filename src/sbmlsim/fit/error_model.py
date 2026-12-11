@@ -566,7 +566,9 @@ class ObservationNoise:
     """The fitted noise of the observations of an error group.
 
     The parameters of the kind at their fitted values, see the module; a
-    parameter the kind has not is 0. The prediction band of a curve over the
+    parameter the kind has not is 0. It is the estimated part of the noise
+    alone, without the known SD of a row of data (`SD_i`), which no
+    prediction of a new observation has. The prediction band of a curve over the
     draws of the fitted parameters is the quantiles of the mixture of this
     noise over the draws (`prediction_band`).
 
@@ -700,7 +702,10 @@ class FittedNoise:
     The noise of a curve is the one of the error group of its observable: the
     group of the experiment and the observed quantity (`yid`) of a mapping,
     else the one group of the observed quantity in any experiment (e.g. of an
-    experiment of the validation), else none. An observable of two groups
+    experiment of the validation), else none. The quantity is the selection
+    as written, so a quantity which an experiment defines on its own (e.g. an
+    output of the same name in two experiments) takes the group of the other
+    experiment where its own has none. An observable of two groups
     (two fits, or a quantity whose mappings name other error groups) is
     ambiguous and has none, as is a curve of no fitted error model: it gets
     no prediction band.

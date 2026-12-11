@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 from pint.errors import PintError
 
+from sbmlsim.engine import import_core
 from sbmlsim.plot.chart import Chart, ChartAxis
 from sbmlsim.plot.colors import color_alpha, normalize_color
 from sbmlsim.plot.padding import line_values, without_padding
@@ -115,6 +116,7 @@ __all__ = [
     "AREA_Z",
     "MEDIAN_Z",
     "PREDICTION_OPACITY",
+    "PREDICTION_Z",
     "PX_PER_INCH",
     "RULE_ABOVE_Z",
     "RULE_Z",
@@ -181,6 +183,11 @@ AREA_Z: Final = -0.5
 #: to the one of its band of the draws: the prediction band is wider and
 #: beneath, its own area the lighter, the area of both the darker
 PREDICTION_OPACITY: Final = 0.5
+
+#: the drawing order of the area of a prediction band: beneath the area of
+#: every band of the draws (`AREA_Z`), so the lighter outer area of one band
+#: never covers the inner area of another
+PREDICTION_Z: Final = -0.6
 
 #: the drawing order of the median of a band (`median_z` of `ChartPlot.band`,
 #: sbmlsim-core 0.51.0): the default of a line, over the area of every band
@@ -492,6 +499,9 @@ class _Mark:
     source: AbstractCurve | None = None
     point: tuple[Any, ...] = ()
     index: tuple[int, ...] = ()
+    #: the prediction band of the observations of a band, which takes the
+    #: colour of the area of its band
+    prediction: bool = False
 
 
 class _Groups:
@@ -857,8 +867,25 @@ class _PlotBuilder:
         uncoloured = [
             m
             for m in self.marks
-            if "color" not in m.arguments and m.method in CYCLED_METHODS
+            if "color" not in m.arguments
+            and m.method in CYCLED_METHODS
+            and not m.prediction
         ]
+        # a prediction band takes the colour the renderer gives its band, so
+        # it is no element of the cycle itself
+        for mark in self.marks:
+            if mark.prediction and "color" not in mark.arguments:
+                k = next(
+                    k
+                    for k, other in enumerate(uncoloured)
+                    if other.source is mark.source and other.point == mark.point
+                )
+                mark.arguments["color"] = import_core().series_color(k, len(uncoloured))
+                arguments = mark.arguments
+                if "label" in arguments and "legend" not in arguments:
+                    arguments["legend"] = self._group(
+                        arguments["label"], arguments, mark.method
+                    )
         for k, mark in enumerate(uncoloured):
             arguments = mark.arguments
             if "label" in arguments and "legend" not in arguments:
@@ -874,6 +901,7 @@ class _PlotBuilder:
         legend: str | None = None,
         source: AbstractCurve | None = None,
         line: Line | BandLine | None = None,
+        prediction: bool = False,
     ) -> str | None:
         """Add an element, in the legend group of its label and look by default.
 
@@ -889,6 +917,8 @@ class _PlotBuilder:
                 `None` for an element of the legend alone.
             line: the line of a point of the `over` dimensions it draws,
                 `None` for an element without `over`.
+            prediction: the element is the prediction band of the band of
+                the same source and point, whose colour it takes.
 
         Returns:
             The legend group of the element, `None` for an element without
@@ -903,7 +933,7 @@ class _PlotBuilder:
         elif legend is not None:
             arguments["legend"] = legend
         point, index = ((), ()) if line is None else (line.point, line.index)
-        self.marks.append(_Mark(method, arguments, source, point, index))
+        self.marks.append(_Mark(method, arguments, source, point, index, prediction))
         return arguments.get("legend")
 
     def _set_colorbar(self, styles: PointStyle, color: str | None) -> None:
@@ -1259,10 +1289,12 @@ class _PlotBuilder:
         """Add the prediction band of the observations of a point of a band.
 
         The area of the quantiles of the mixture of the fitted noise over the
-        draws, beneath the area of the band of the draws and at
-        `PREDICTION_OPACITY` of its opacity, in its colour and without a
-        median, labelled `<name>, observations (<low>-<high> %)`; over a
-        colour bar the first point alone carries the label.
+        draws, beneath the area of every band of the draws (`PREDICTION_Z`) and
+        at `PREDICTION_OPACITY` of its opacity, in its colour (of the colour
+        cycle the one the renderer gives its band, see `_cycled_groups`) and
+        without a median, labelled `<name>, observations (<low>-<high> %)`;
+        over a colour bar the points share one legend entry in the middle
+        colour of the bar.
         """
         arguments: dict[str, Any] = {
             "x": line.x,
@@ -1271,7 +1303,7 @@ class _PlotBuilder:
             "median": None,
             "fill_opacity": alpha * PREDICTION_OPACITY,
             "axis": axis,
-            "z": AREA_Z,
+            "z": PREDICTION_Z,
         }
         if color is not None:
             arguments["color"] = color
@@ -1283,9 +1315,27 @@ class _PlotBuilder:
         label = band_label(
             f"{name}, observations" if name else "observations", band.quantiles
         )
-        if styles is not None and styles.colorbar and k > 0:
-            label = None
-        self._add("band", arguments, label, source=band, line=line)
+        if styles is not None and styles.colorbar:
+            # one legend entry of the points of the colour bar, in its middle
+            # colour, as the band of the draws has
+            opacity = alpha * PREDICTION_OPACITY
+            shared = self.groups.of(label, ("prediction", opacity, fill))
+            self.swatches[shared] = {
+                "color": styles.middle,
+                **({"fill": fill} if fill is not None else {}),
+                "fill_opacity": opacity,
+            }
+            self._add(
+                "band",
+                arguments,
+                label if k == 0 else None,
+                shared,
+                band,
+                line,
+                prediction=True,
+            )
+            return
+        self._add("band", arguments, label, source=band, line=line, prediction=True)
 
     def _area(self, area: ShadedArea, axis: AxisKey) -> None:
         """Add the area of a shaded area, at `AREA_Z` beneath every line."""

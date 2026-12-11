@@ -867,7 +867,12 @@ def _run(
         # variant, which every run of another set leaves at 0
         preinit={} if selected is None else {str(held.selector): float(selected)},
         uncertainty=_uncertainty(
-            panel, path, reads, panel_noise(entry.noise(), model, panel)
+            panel,
+            path,
+            reads,
+            panel_noise(entry.noise(), model, panel)
+            if panel.simulation.uncertainty is not None
+            else {},
         ),
     )
 

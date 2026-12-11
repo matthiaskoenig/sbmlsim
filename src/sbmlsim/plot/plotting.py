@@ -1131,7 +1131,7 @@ class Band(AbstractCurve):
 
         Raises:
             ValueError: if the quantiles are not increasing within `[0, 1]`,
-                `across` is in `over`, `over` names more than one dimension,
+                within `(0, 1)` with a `noise`, `across` is in `over`, `over` names more than one dimension,
                 or the alpha is outside of `[0, 1]`.
             TypeError: if the alpha is no number.
         """
@@ -1146,6 +1146,12 @@ class Band(AbstractCurve):
         if not 0.0 <= low < high <= 1.0:
             raise ValueError(
                 f"The quantiles of a band are increasing within [0, 1], not {quantiles}."
+            )
+        if noise is not None and not 0.0 < low < high < 1.0:
+            raise ValueError(
+                f"The quantiles of a band with the noise of its observations are "
+                f"within (0, 1), not {quantiles}: the prediction band has no "
+                f"quantile 0 or 1."
             )
         self.y: Data = y
         self.across: str = across

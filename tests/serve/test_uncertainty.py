@@ -563,3 +563,27 @@ def test_the_hash_of_a_request_of_draws_covers_the_fitted_noise(
     assert noisy_hashes[0] != spec_hash(registry, drawn)
     # a request without draws answers no prediction band
     assert noisy_hashes[1] == spec_hash(registry, plain)
+
+
+def test_records_which_cannot_be_read_give_no_noise(
+    project: Project,
+    panel: Panel,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The draws come from the SBML: a model of old records keeps its band of the draws."""
+
+    def unreadable(self: Project) -> FittedNoise:
+        raise ValueError("a record of an older version, rewrite it with migrate")
+
+    monkeypatch.setattr(Project, "fitted_noise", unreadable)
+    entry = ModelEntry(id="hctz", project=project, title="H")
+    with caplog.at_level(logging.WARNING):
+        band = (
+            PanelRunner(ModelRegistry({"hctz": entry}))
+            .run("hctz", panel, {}, {}, draws=2)
+            .uncertainty
+        )
+        assert not entry.noise()
+    assert band is not None and band.band and band.prediction == {}
+    assert caplog.text.count("cannot be read") == 1

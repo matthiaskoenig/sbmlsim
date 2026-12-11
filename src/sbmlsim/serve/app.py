@@ -1607,17 +1607,23 @@ def _population_hash(
     )
 
 
-def _noise_of(entry: ModelEntry, draws: int | None) -> dict[str, Any]:
-    """Get the fitted noise of a request of draws to hash, none without."""
+def _noise_of(entry: ModelEntry, panel: Panel, draws: int | None) -> dict[str, Any]:
+    """Get the fitted noise of the curves of a request of draws to hash.
+
+    The noise of the observables of the curves of the panel, with the unit of
+    its additive SD; none without draws or without such noise, which keeps
+    the hash a request had before.
+    """
     noise = entry.noise() if draws else None
     if not noise:
         return {}
-    return {
-        "noise": [
-            [experiment, yid, {**one.to_dict(), "unit": one.unit}]
-            for experiment, yid, one in noise.entries
-        ]
-    }
+    curves = {curve.id for curve in panel.curves}
+    found = [
+        [experiment, yid, {**one.to_dict(), "unit": one.unit}]
+        for experiment, yid, one in noise.entries
+        if yid in curves
+    ]
+    return {"noise": found} if found else {}
 
 
 def _spec_hash(
@@ -1699,6 +1705,6 @@ def _spec_hash(
             # the fitted noise of the prediction bands of the draws, which
             # the records of the adopted fits give and no SBML; a request
             # without it keeps the hash it had
-            **_noise_of(entry, draws),
+            **_noise_of(entry, panel, draws),
         }
     )
