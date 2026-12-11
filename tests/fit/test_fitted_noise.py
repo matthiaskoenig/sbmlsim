@@ -171,3 +171,9 @@ def test_the_noise_of_an_observable_is_the_one_of_its_group(
         assert noise.of("[A]", "E3") is None
         assert noise.of("[A]") is None
     assert "'[A]' of 'E3' is in the error groups ['f1/A', 'f1/B']" in caplog.text
+    # once per observable: every figure and request asks for it again
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            assert noise.of("[A]", "E3") is None
+            assert noise.of("[A]") is None
+    assert caplog.text.count("is in the error groups") == 2

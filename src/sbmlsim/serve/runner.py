@@ -136,6 +136,7 @@ from sbmlsim.distrib import UNCERTAINTY_DIMENSION
 from sbmlsim.engine import CORE
 from sbmlsim.fit.error_model import FittedNoise, ObservationNoise
 from sbmlsim.hashing import canonical_json_sha256, file_sha256
+from sbmlsim.log import warn_once
 from sbmlsim.model import model_core
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
@@ -5049,7 +5050,8 @@ def panel_noise(
     unit the values of the curve are delivered in. A curve of a linear
     conversion (the noise is one of the observable, not of its conversion) and
     one whose additive noise is in a unit of other dimensions get none, with
-    a warning: they get the band of the draws alone.
+    a warning once per process, panel and curve (`sbmlsim.log.warn_once`),
+    not one per request: they get the band of the draws alone.
 
     Args:
         noise: the fitted noise of the adopted fits of the project.
@@ -5067,7 +5069,8 @@ def panel_noise(
         if one is None:
             continue
         if curve.conversion is not None:
-            logger.warning(
+            warn_once(
+                logger,
                 "The curve '%s' of the panel '%s' converts its values, it has no "
                 "prediction band of the noise of its observable.",
                 curve.id,
@@ -5077,7 +5080,8 @@ def panel_noise(
         try:
             found[curve.id] = one.in_unit(curve_unit(model, curve).unit, model.Q)
         except ValueError as err:
-            logger.warning(
+            warn_once(
+                logger,
                 "The curve '%s' of the panel '%s' has no prediction band: %s",
                 curve.id,
                 panel.id,

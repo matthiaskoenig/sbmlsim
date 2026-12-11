@@ -32,6 +32,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from sbmlsim.log import warn_once
+
 if TYPE_CHECKING:
     from sbmlsim.fit.objects import NoiseFitParameter, NoiseModel
 
@@ -707,8 +709,9 @@ class FittedNoise:
     output of the same name in two experiments) takes the group of the other
     experiment where its own has none. An observable of two groups
     (two fits, or a quantity whose mappings name other error groups) is
-    ambiguous and has none, as is a curve of no fitted error model: it gets
-    no prediction band.
+    ambiguous and has none, with a warning once per process and observable
+    (`sbmlsim.log.warn_once`), as is a curve of no fitted error model: it
+    gets no prediction band.
 
     Attributes:
         entries: the experiment, the observed quantity and the noise of every
@@ -742,7 +745,8 @@ class FittedNoise:
             return next(iter(found))
         if len(found) > 1:
             groups = sorted(f"{n.fit}/{n.group}" for n in found)
-            logger.warning(
+            warn_once(
+                logger,
                 "The observable '%s'%s is in the error groups %s, it has no "
                 "prediction band: one group of its observations is needed.",
                 yid,

@@ -30,9 +30,14 @@ from sbmlsim import log
 
 log.enable_rich_logging()
 ```
+
+A warning whose cause a process meets again and again, e.g. the curve of a
+panel which every request of the panel resolves, is logged once per process
+with `warn_once`.
 """
 
 import logging
+import threading
 from collections.abc import Sequence
 
 from rich.console import Console
@@ -42,6 +47,10 @@ from sbmlsim.console import console as default_console
 
 #: name of the logger all loggers of the package are below
 PACKAGE_LOGGER = "sbmlsim"
+
+#: the warnings `warn_once` logged, by the name of the logger and the message
+_WARNED: set[tuple[str, str]] = set()
+_WARNED_LOCK = threading.Lock()
 
 
 def enable_rich_logging(
@@ -98,3 +107,41 @@ def some_ids(ids: Sequence[str], n: int = 5) -> str:
     if len(ids) <= n:
         return str(ids)
     return f"{ids[:n]} ... ({len(ids)} in total)"
+
+
+def warn_once(logger: logging.Logger, msg: str, *args: object) -> bool:
+    """Log a warning once per process and cause.
+
+    The cause of a warning is its logger and its message with the arguments
+    in it, so a message names what it warns about, e.g. the fit, the group
+    and the curve: the same cause, met again by every request of a service or
+    every figure of a run, is logged the first time only, another cause is
+    logged on its own. A logger which does not log warnings records nothing,
+    so the warning is logged once it does.
+
+    Args:
+        logger: the logger of the module.
+        msg: the message, with `%` placeholders as `logging.Logger.warning`.
+        *args: the arguments of the message.
+
+    Returns:
+        Whether the warning was logged now.
+    """
+    if not logger.isEnabledFor(logging.WARNING):
+        return False
+    key = (logger.name, msg % args if args else msg)
+    with _WARNED_LOCK:
+        if key in _WARNED:
+            return False
+        _WARNED.add(key)
+    logger.warning(msg, *args, stacklevel=2)
+    return True
+
+
+def forget_warnings() -> None:
+    """Forget the warnings `warn_once` logged, so each is logged once more.
+
+    For a test, which expects the warnings of its own causes.
+    """
+    with _WARNED_LOCK:
+        _WARNED.clear()

@@ -537,8 +537,40 @@ def test_the_noise_of_an_observable_in_other_dimensions_is_left_out(
     entry = ModelEntry(id="hctz", project=project, title="H")
     model = PanelRunner(ModelRegistry({"hctz": entry})).model(entry, "default")
     with caplog.at_level(logging.WARNING):
-        assert panel_noise(fitted, model, panel) == {}
+        # every request of the panel resolves its noise, the warning is one
+        for _ in range(3):
+            assert panel_noise(fitted, model, panel) == {}
     assert "The curve '[Cve_hctz]' of the panel 'renal_plasma' has no" in caplog.text
+    assert caplog.text.count("has no prediction band") == 1
+
+
+def test_an_ambiguous_observable_is_named_once_over_requests_and_bundles(
+    project: Project,
+    panel: Panel,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The service and its bundle resolve the noise of every panel again, not the warning."""
+    from sbmlsim.serve.export import build_bundle
+
+    other = replace(PLASMA_NOISE, group="Cve_hctz_2", fit="HCTZ_2")
+    fitted = FittedNoise(
+        entries=(
+            ("Hctz_plasma", "[Cve_hctz]", PLASMA_NOISE),
+            ("Hctz_iv", "[Cve_hctz]", other),
+        )
+    )
+    monkeypatch.setattr(Project, "fitted_noise", lambda self: fitted)
+    registry = ModelRegistry(
+        {"hctz": ModelEntry(id="hctz", project=project, title="H")}
+    )
+    runner = PanelRunner(registry)
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            band = runner.run("hctz", panel, {}, {}, draws=2).uncertainty
+            assert band is not None and "[Cve_hctz]" not in band.noise
+        build_bundle(registry, "hctz")
+    assert caplog.text.count("'[Cve_hctz]' is in the error groups") == 1
 
 
 def test_the_hash_of_a_request_of_draws_covers_the_fitted_noise(

@@ -71,6 +71,7 @@ import numpy as np
 from pint.errors import PintError
 
 from sbmlsim.engine import import_core
+from sbmlsim.log import warn_once
 from sbmlsim.plot.chart import Chart, ChartAxis
 from sbmlsim.plot.colors import color_alpha, normalize_color
 from sbmlsim.plot.padding import line_values, without_padding
@@ -115,7 +116,6 @@ if TYPE_CHECKING:
 __all__ = [
     "AREA_Z",
     "MEDIAN_Z",
-    "PREDICTION_OPACITY",
     "PREDICTION_Z",
     "PX_PER_INCH",
     "RULE_ABOVE_Z",
@@ -123,6 +123,7 @@ __all__ = [
     "ElementOrigin",
     "figure_chart",
     "figure_elements",
+    "over_opacity",
 ]
 
 logger = logging.getLogger(__name__)
@@ -178,11 +179,6 @@ HOLLOW: Final = "none"
 #: are drawn over every area whatever their order, the areas among themselves
 #: in the order of their curves
 AREA_Z: Final = -0.5
-
-#: the opacity of the prediction band of the observations of a band relative
-#: to the one of its band of the draws: the prediction band is wider and
-#: beneath, its own area the lighter, the area of both the darker
-PREDICTION_OPACITY: Final = 0.5
 
 #: the drawing order of the area of a prediction band: beneath the area of
 #: every band of the draws (`AREA_Z`), so the lighter outer area of one band
@@ -502,6 +498,28 @@ class _Mark:
     #: the prediction band of the observations of a band, which takes the
     #: colour of the area of its band
     prediction: bool = False
+    #: the opacity of the prediction band beneath the area of a band of the
+    #: draws, `None` without one: the area is seen over it, see `over_opacity`
+    beneath: float | None = None
+
+
+def over_opacity(opacity: float, beneath: float) -> float:
+    """Get the opacity an area is seen at over an area of the same colour.
+
+    The area of a band of the draws lies over its prediction band, so it is
+    seen at `1 - (1 - opacity) (1 - beneath)`, darker than either; its legend
+    swatch is drawn at that opacity, so the legend shows the two areas as the
+    plot does. The area of a band over its prediction band is itself drawn at
+    `over_opacity(alpha, alpha)` of the opacity `alpha` of the band.
+
+    Args:
+        opacity: the opacity of the area.
+        beneath: the opacity of the area beneath it.
+
+    Returns:
+        The opacity of both.
+    """
+    return 1.0 - (1.0 - opacity) * (1.0 - beneath)
 
 
 class _Groups:
@@ -746,6 +764,7 @@ class _PlotBuilder:
         for entry in plot.legend_entries:
             self._legend_entry(entry)
         self._cycled_groups()
+        self._over_swatches()
         return right
 
     def axis(self, key: AxisKey, axis: Axis | None) -> ChartAxis:
@@ -837,12 +856,14 @@ class _PlotBuilder:
         arguments: Mapping[str, Any],
         kind: str,
         cycle: tuple[int, int] | None = None,
+        beneath: float | None = None,
     ) -> str:
         """Get the legend group of an element with a label and its arguments.
 
-        The look of an element is its kind, its style and its error bars; an
-        element without a colour takes the colour of the renderer at its
-        position, `cycle`, so that position is part of its look.
+        The look of an element is its kind, its style, its error bars and the
+        prediction band beneath the area of a band (`beneath`); an element
+        without a colour takes the colour of the renderer at its position,
+        `cycle`, so that position is part of its look.
         """
         look: tuple[Any, ...] = (
             kind,
@@ -850,6 +871,7 @@ class _PlotBuilder:
             arguments.get("xerr") is not None,
             arguments.get("yerr") is not None,
             arguments.get("median") is not None,
+            beneath,
         )
         if cycle is not None:
             look = (*look, cycle)
@@ -890,8 +912,34 @@ class _PlotBuilder:
             arguments = mark.arguments
             if "label" in arguments and "legend" not in arguments:
                 arguments["legend"] = self._group(
-                    arguments["label"], arguments, mark.method, (k, len(uncoloured))
+                    arguments["label"],
+                    arguments,
+                    mark.method,
+                    (k, len(uncoloured)),
+                    mark.beneath,
                 )
+
+    def _over_swatches(self) -> None:
+        """Give a band of the draws over a prediction band the swatch of both.
+
+        The legend swatch of the area of the band is drawn at the opacity it
+        is seen at over its prediction band (`over_opacity`), in its colour,
+        so it is the darker of the two entries, as in the plot. A swatch a
+        group has already, of the points of a colour bar, has it.
+        """
+        for mark in self.marks:
+            group = mark.arguments.get("legend")
+            if mark.beneath is None or group is None or group in self.swatches:
+                continue
+            self.swatches[group] = {
+                key: mark.arguments[key]
+                for key in ("color", "fill")
+                if key in mark.arguments
+            } | {
+                "fill_opacity": over_opacity(
+                    mark.arguments["fill_opacity"], mark.beneath
+                )
+            }
 
     def _add(
         self,
@@ -902,6 +950,7 @@ class _PlotBuilder:
         source: AbstractCurve | None = None,
         line: Line | BandLine | None = None,
         prediction: bool = False,
+        beneath: float | None = None,
     ) -> str | None:
         """Add an element, in the legend group of its label and look by default.
 
@@ -919,6 +968,8 @@ class _PlotBuilder:
                 `None` for an element without `over`.
             prediction: the element is the prediction band of the band of
                 the same source and point, whose colour it takes.
+            beneath: the opacity of the prediction band beneath the area of a
+                band of the draws, `None` without one.
 
         Returns:
             The legend group of the element, `None` for an element without
@@ -929,11 +980,15 @@ class _PlotBuilder:
             if legend is not None:
                 arguments["legend"] = legend
             elif "color" in arguments or method not in CYCLED_METHODS:
-                arguments["legend"] = self._group(label, arguments, method)
+                arguments["legend"] = self._group(
+                    label, arguments, method, beneath=beneath
+                )
         elif legend is not None:
             arguments["legend"] = legend
         point, index = ((), ()) if line is None else (line.point, line.index)
-        self.marks.append(_Mark(method, arguments, source, point, index, prediction))
+        self.marks.append(
+            _Mark(method, arguments, source, point, index, prediction, beneath)
+        )
         return arguments.get("legend")
 
     def _set_colorbar(self, styles: PointStyle, color: str | None) -> None:
@@ -1179,7 +1234,11 @@ class _PlotBuilder:
         median at `MEDIAN_Z`, the default of a line, so the area of one band
         covers neither the median of another nor a curve. A band with the
         fitted noise of its observations (`Band.noise`) first adds the
-        prediction band of every point, beneath, see `_prediction`.
+        prediction band of every point, beneath, at the opacity of the band,
+        see `_prediction`; its own area is then drawn at the opacity of two
+        such areas, so it is seen at three, clearly darker than the lighter
+        outer prediction band in any colour of the cycle, and its legend
+        swatch at that opacity too (`over_opacity`).
         """
         sid = band.sid or band.name or ""
         x = self._data(band, band.x, "x")
@@ -1201,10 +1260,15 @@ class _PlotBuilder:
         if band.over:
             dimensions, units = self._scan(band, band.over)
             styles = point_styles(bands, band.over, color, dimensions, units)
+        # the prediction band is at the opacity of its band and the area of
+        # the band over it at the opacity of two such areas, so the area of
+        # the band is seen at three, see `over_opacity`
+        predicted = any(b.prediction_low is not None for b in bands)
+        inner = over_opacity(alpha, alpha)
         shared = (
             self.groups.of(
                 band_label(band.name, band.quantiles),
-                ("bands", alpha, fill, band.median),
+                ("bands", alpha, fill, band.median, predicted),
             )
             if styles is not None and styles.colorbar and band.name
             else None
@@ -1216,12 +1280,13 @@ class _PlotBuilder:
                 self._prediction(band, b, axis, c, fill, alpha, styles, k)
         for k, b in enumerate(bands):
             c = styles.colors[b.index[0]] if styles is not None else color
+            beneath = alpha if b.prediction_low is not None else None
             arguments: dict[str, Any] = {
                 "x": b.x,
                 "low": b.low,
                 "high": b.high,
                 "median": b.median if band.median else None,
-                "fill_opacity": alpha,
+                "fill_opacity": alpha if beneath is None else inner,
                 "axis": axis,
                 "z": AREA_Z,
             }
@@ -1235,7 +1300,7 @@ class _PlotBuilder:
                 label = (
                     band_label(band.name, band.quantiles) if k == 0 and shared else None
                 )
-                self._add("band", arguments, label, shared, band, b)
+                self._add("band", arguments, label, shared, band, b, beneath=beneath)
                 continue
             name = (
                 f"{band.name}, {styles.labels[0][b.index[0]]}"
@@ -1243,12 +1308,12 @@ class _PlotBuilder:
                 else band.name
             )
             label = band_label(name, band.quantiles)
-            self._add("band", arguments, label, source=band, line=b)
+            self._add("band", arguments, label, source=band, line=b, beneath=beneath)
         if shared is not None and styles is not None:
             self.swatches[shared] = {
                 "color": styles.middle,
                 **({"fill": fill} if fill is not None else {}),
-                "fill_opacity": alpha,
+                "fill_opacity": over_opacity(inner, alpha) if predicted else alpha,
             }
         if styles is not None and styles.colorbar:
             self._set_colorbar(styles, color)
@@ -1256,9 +1321,9 @@ class _PlotBuilder:
     def _noise(self, band: Band, y: Any) -> ObservationNoise | None:
         """Get the fitted noise of the observations of a band in the unit of its values.
 
-        `None` for a band without one, and, with a warning, for an additive
-        noise in a unit which is no unit of the values: the band of the draws
-        is drawn alone.
+        `None` for a band without one, and, with a warning once per process
+        and band (`sbmlsim.log.warn_once`), for an additive noise in a unit
+        which is no unit of the values: the band of the draws is drawn alone.
         """
         if band.noise is None:
             return None
@@ -1268,7 +1333,8 @@ class _PlotBuilder:
                 None if unit is None else str(unit), self.experiment.Q
             )
         except ValueError as err:
-            logger.warning(
+            warn_once(
+                logger,
                 "The band '%s' has no prediction band of its observations: %s",
                 band.name or band.sid,
                 err,
@@ -1289,9 +1355,9 @@ class _PlotBuilder:
         """Add the prediction band of the observations of a point of a band.
 
         The area of the quantiles of the mixture of the fitted noise over the
-        draws, beneath the area of every band of the draws (`PREDICTION_Z`) and
-        at `PREDICTION_OPACITY` of its opacity, in its colour (of the colour
-        cycle the one the renderer gives its band, see `_cycled_groups`) and
+        draws, beneath the area of every band of the draws (`PREDICTION_Z`), at
+        the opacity of its band, in its colour (of the colour cycle the one the
+        renderer gives its band, see `_cycled_groups`) and
         without a median, labelled `<name>, observations (<low>-<high> %)`;
         over a colour bar the points share one legend entry in the middle
         colour of the bar.
@@ -1301,7 +1367,7 @@ class _PlotBuilder:
             "low": line.prediction_low,
             "high": line.prediction_high,
             "median": None,
-            "fill_opacity": alpha * PREDICTION_OPACITY,
+            "fill_opacity": alpha,
             "axis": axis,
             "z": PREDICTION_Z,
         }
@@ -1318,12 +1384,11 @@ class _PlotBuilder:
         if styles is not None and styles.colorbar:
             # one legend entry of the points of the colour bar, in its middle
             # colour, as the band of the draws has
-            opacity = alpha * PREDICTION_OPACITY
-            shared = self.groups.of(label, ("prediction", opacity, fill))
+            shared = self.groups.of(label, ("prediction", alpha, fill))
             self.swatches[shared] = {
                 "color": styles.middle,
                 **({"fill": fill} if fill is not None else {}),
-                "fill_opacity": opacity,
+                "fill_opacity": alpha,
             }
             self._add(
                 "band",
