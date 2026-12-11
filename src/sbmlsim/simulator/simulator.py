@@ -374,8 +374,13 @@ class Simulator:
         runtime) and keeps a later column `time` of a model with an entity
         `time` (case 01820), which the result of a scan has no column for.
 
+        The draws of distrib of the model come from the seed of the
+        simulation (`Simulation.seed`); a plan has no seed, so a model with
+        draws is simulated from a `Simulation`.
+
         Raises:
-            ValueError: if the simulation does not fit the model.
+            ValueError: if the simulation does not fit the model, or the
+                model has draws of distrib and the simulation no seed.
             RuntimeError: if the engine fails to integrate.
             NotImplementedError: for a feature the engine does not simulate.
         """
@@ -388,9 +393,12 @@ class Simulator:
         else:
             plan = self.compile(loaded, simulation)
         plan.check_model(loaded.symbols, loaded.uinfo)
+        check_draws_seed([loaded], _seed_of(simulation))
         from sbmlsim.simulator.executor_core import execute
 
-        return execute(plan, loaded, loaded.selections or [TIME])
+        return execute(
+            plan, loaded, loaded.selections or [TIME], seed=_seed_of(simulation)
+        )
 
     def sensitivities(
         self,
@@ -412,7 +420,8 @@ class Simulator:
 
         Args:
             model: the model, see `load`.
-            simulation: the simulation or a plan of it.
+            simulation: the simulation or a plan of it; the seed of a
+                simulation draws the draws of distrib of the model.
             parameters: the ids the derivatives are taken in, in their order:
                 a parameter of the model, a compartment, or a species as its
                 amount (`S`) or its concentration (`[S]`).
@@ -438,11 +447,13 @@ class Simulator:
             else self.compile(loaded, simulation)
         )
         plan.check_model(loaded.symbols, loaded.uinfo)
+        check_draws_seed([loaded], _seed_of(simulation))
         return execute_sensitivities(
             plan,
             loaded,
             selections if selections is not None else loaded.selections or [TIME],
             parameters,
+            seed=_seed_of(simulation),
         )
 
     def run(
@@ -474,6 +485,12 @@ class Simulator:
         and `interpolate` raise for a block. A run of a block allocates per
         point of the block only, also for a scan of more points than fit
         into memory.
+
+        A model with draws of distrib in its initial assignments draws them
+        from the seed of the scan (`Scan.seed`, the seed of its simulation):
+        the point of the flat index `i` from `child_seed(seed, i)` of
+        sbmlsim-core, so a block draws what the whole scan draws. A model with
+        draws refuses a scan without a seed, naming its draws.
 
         Args:
             model: the model of the run; `None` for a scan with a dimension
@@ -511,8 +528,8 @@ class Simulator:
 
         Raises:
             ValueError: if the scan does not fit its models, the integrator
-                has no setting of a name, or the points are no block of the
-                scan.
+                has no setting of a name, the points are no block of the
+                scan, or a model has draws of distrib and the scan no seed.
             ScanError: for a point which fails with `on_error="raise"`.
             UnsupportedModelError: for a model or a feature the engine does
                 not simulate.
@@ -551,6 +568,7 @@ class Simulator:
         from sbmlsim.simulator.scan_core import run_core
 
         models, _ = self._models(model, scan)
+        check_draws_seed(models, scan.seed)
         dimension = scan.dimension(DimensionKind.MODELS)
         keyed = (
             None
@@ -690,6 +708,36 @@ class Simulator:
             )
         models = [self.load(m) for m in dimension.models.values()]
         return models, [str(label) for label in dimension.labels]
+
+
+def check_draws_seed(models: Sequence[SBMLModel], seed: int | None) -> None:
+    """Refuse a simulation without a seed of a model with draws of distrib.
+
+    Args:
+        models: the models of the simulation.
+        seed: the seed of the simulation, see `Simulation.seed`.
+
+    Raises:
+        ValueError: if the seed is `None` and a model has draws of distrib in
+            its initial assignments, naming them and the seed to give.
+    """
+    if seed is not None:
+        return
+    for model in models:
+        if model.draws:
+            raise ValueError(
+                f"The model '{model.label}' draws {', '.join(model.draws)} of "
+                f"distrib in its initial assignments, which are drawn from the "
+                f"seed of the simulation: give the simulation a seed, "
+                f"`Simulation(..., seed=...)`, an integer in [0, 2^64). The points "
+                f"of a scan draw from the child seeds of the seed of its "
+                f"simulation."
+            )
+
+
+def _seed_of(simulation: Simulation | Plan) -> int | None:
+    """Get the seed of the draws of distrib of a simulation, `None` for a plan."""
+    return None if isinstance(simulation, Plan) else simulation.seed
 
 
 def scan_point_plans(

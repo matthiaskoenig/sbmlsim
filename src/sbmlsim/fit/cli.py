@@ -134,6 +134,8 @@ class FitDefinition:
         prior_correlation: the correlation of the normal scores of the priors
             of some parameters, `Covariance.correlation` by their pids, see
             `sbmlsim.fit.priors`; the priors are independent without.
+        draw_seed: the seed of the draws of distrib of the models, which a fit
+            of a model with draws needs, see `OptimizationProblem`.
     """
 
     mapping_collections: Callable[[], dict[str, list[FitMappingCollection]]]
@@ -145,6 +147,7 @@ class FitDefinition:
     description: str = ""
     groupings: Sequence[Grouping] = ()
     prior_correlation: Covariance | None = None
+    draw_seed: int | None = None
 
     def collections(
         self, study_ids: Sequence[str] | None = None
@@ -207,6 +210,7 @@ class FitDefinition:
             hybridizations=self.hybridizations,
             prior_correlation=self.prior_correlation,
             fixed_values=fixed_values,
+            draw_seed=self.draw_seed,
         )
 
 
@@ -419,6 +423,7 @@ def run_fit(
             start_values={p.pid: p.start_value for p in problem.parameters},
             fixed_values=problem.fixed_values,
             sources=sources,
+            draw_seed=problem.draw_seed,
         )
         result = run_optimization(
             problem=problem,

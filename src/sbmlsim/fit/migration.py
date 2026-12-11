@@ -143,6 +143,7 @@ _PROVENANCE_DEFAULTS: Mapping[str, Any] = {
     "start_values": {},
     "fixed_values": {},
     "sources": None,
+    "draw_seed": None,
 }
 
 #: the names of the engine core of the records of a run of sbmlsim 0.58 to

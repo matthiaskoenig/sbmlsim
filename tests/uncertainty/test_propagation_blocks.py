@@ -448,3 +448,29 @@ def test_draws_which_do_not_continue_the_asked_ones_are_refused() -> None:
     )
     with pytest.raises(RuntimeError, match=re.escape(message)):
         propagation._ask()
+
+
+def test_the_draws_of_distrib_do_not_depend_on_the_blocks() -> None:
+    """Draw `j` of a scenario of a seed draws from `child_seed(seed, j)` in every block."""
+    from tests.simulator.models import DRAWS, sbml
+    from tests.simulator.test_draws import child_seed
+
+    arguments: dict[str, Any] = {
+        "model": sbml(DRAWS),
+        "simulation": {"base": Simulation(end=1.0, steps=2, seed=7)},
+        "uq": UncertaintyModel(parameters={"x0": LogNormal(cv=0.2)}),
+        "observables": [],
+        "keep": ["k", "x"],
+        "seed": 3,
+        "simulator": Simulator(n_workers=1),
+    }
+    whole = propagate(**arguments, n=8)
+    blocks = propagate(**arguments, n=8, block_size=3)
+    _assert_equal(whole, blocks)
+    k = whole.results["base"].ds["k"].isel(time=0).values
+    assert len(set(k.tolist())) == 8
+    for j in (0, 5):
+        alone = Simulator().simulate(
+            sbml(DRAWS), Simulation(end=1.0, steps=2, seed=child_seed(7, j))
+        )
+        assert k[j] == alone.values[0, alone.columns.index("k")]

@@ -19,6 +19,14 @@ of three things:
   a path). Every point simulates its own model, which replaces the model of
   the run.
 
+A model with draws of distrib in its initial assignments draws them from the
+seed of the scan, `Scan.seed`, which is the seed of its simulation
+(`Simulation(seed=...)`): sbmlsim-core gives every point its own seed, the
+point of the flat index `i` in C order draws from `child_seed(seed, i)` and the
+point 0 from the seed itself, so a block of points draws what the whole scan
+draws. A simulation of a dimension of simulations draws from the seed of its
+point too and has no seed of its own other than the one of the scan.
+
 A dimension and a scan are validated when they are created and never change:
 the values are copied into read-only arrays, and running a scan never
 changes the objects of the user. `sbmlsim.simulator.Simulator.run` runs a
@@ -492,6 +500,20 @@ def _validate(simulation: Simulation, dimensions: tuple[Dimension, ...]) -> None
                     f"outside of the simulation [{sim.start}, {sim.end}]."
                 )
     _warn_replaced_targets(simulations, dimensions)
+    for dimension in dimensions:
+        for label, sim in dimension.simulations.items():
+            if sim.seed is not None and sim.seed != simulation.seed:
+                scan_seed = (
+                    "no seed"
+                    if simulation.seed is None
+                    else f"the seed {simulation.seed}"
+                )
+                raise ValueError(
+                    f"The simulation '{label}' of the dimension '{dimension.id}' "
+                    f"has the seed {sim.seed}, the scan {scan_seed}: every point "
+                    f"of a scan draws from the child seed of the seed of the "
+                    f"scan, give the seed to the simulation of the scan."
+                )
 
 
 def _same_value(a: Any, b: Any) -> bool:
@@ -569,7 +591,8 @@ class Scan:
     """A simulation over the points of its dimensions, see the module.
 
     Attributes:
-        simulation: the simulation, which a dimension of simulations replaces.
+        simulation: the simulation, which a dimension of simulations replaces;
+            its seed is the seed of the scan, see `seed`.
         dimensions: the dimensions, the last one fastest.
     """
 
@@ -585,9 +608,10 @@ class Scan:
             ValueError: if two dimensions have one id; if an id is in
                 `RESERVED` or a changed target; if a target is set by two
                 dimensions without `at` or by two with the same `at`; if there
-                is more than one dimension of simulations or of models; or if
+                is more than one dimension of simulations or of models; if
                 the `at` of a dimension is outside of a simulation it applies
-                to.
+                to; or if a simulation of a dimension of simulations has a seed
+                other than the one of the scan.
         """
         if not isinstance(simulation, Simulation):
             raise ValueError(f"A scan needs a Simulation, not {simulation!r}.")
@@ -604,6 +628,15 @@ class Scan:
     def __repr__(self) -> str:
         """Get the representation."""
         return f"Scan({self.simulation!r}, {list(self.dimensions)})"
+
+    @property
+    def seed(self) -> int | None:
+        """Get the seed of the draws of distrib, the seed of the simulation.
+
+        The point of the flat index `i` draws from `child_seed(seed, i)` of
+        sbmlsim-core, the point 0 from the seed itself, see the module.
+        """
+        return self.simulation.seed
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -645,4 +678,26 @@ class Scan:
             "type": self.__class__.__name__,
             "simulation": self.simulation.to_dict(),
             "dimensions": [dimension.to_dict() for dimension in self.dimensions],
+        }
+
+    def definition(self) -> dict[str, Any]:
+        """Get the scan as the planner of sbmlsim-core reads it.
+
+        The dictionary of `to_dict` with every simulation as its
+        `Simulation.definition`, without its seed: the request of a scan
+        carries the seed of the scan as its own field `seed`, see
+        `sbmlsim.simulator.scan_core.scan_request`.
+        """
+        dimensions = []
+        for dimension in self.dimensions:
+            d = dimension.to_dict()
+            d["simulations"] = {
+                label: simulation.definition()
+                for label, simulation in dimension.simulations.items()
+            }
+            dimensions.append(d)
+        return {
+            "type": self.__class__.__name__,
+            "simulation": self.simulation.definition(),
+            "dimensions": dimensions,
         }

@@ -252,7 +252,11 @@ def output_time(
 
 
 def execute(
-    plan: Plan, model: SBMLModel, selections: Sequence[str]
+    plan: Plan,
+    model: SBMLModel,
+    selections: Sequence[str],
+    *,
+    seed: int | None = None,
 ) -> TimecourseResult:
     """Run a plan on a model of sbmlsim-core.
 
@@ -266,6 +270,9 @@ def execute(
         model: the model.
         selections: the columns of the result, `time` is added as the first
             column if it is missing.
+        seed: the seed of the draws of distrib of the model, the `seed` of
+            the request, `None` without; a model with draws needs one, see
+            `sbmlsim.simulation.definition`.
 
     Returns:
         The result, with the time shifted by `plan.time_shift`.
@@ -279,7 +286,7 @@ def execute(
     """
     core = import_core()
     columns = output_columns(selections)
-    fold = _folded(plan, model, columns)
+    fold = _folded(plan, model, columns, seed=seed)
     request = fold.planned()
     # the engine is stateless, the request carries every value of the
     # simulation
@@ -300,6 +307,8 @@ def execute_sensitivities(
     model: SBMLModel,
     selections: Sequence[str],
     parameters: Sequence[str],
+    *,
+    seed: int | None = None,
 ) -> TimecourseSensitivities:
     """Run a plan with the forward sensitivities of the parameters.
 
@@ -323,6 +332,9 @@ def execute_sensitivities(
         parameters: the ids the derivatives are taken in, in their order: a
             parameter of the model, a compartment, or a species as its amount
             (`S`) or its concentration (`[S]`).
+        seed: the seed of the draws of distrib of the model, the `seed` of
+            the request, `None` without; a model with draws needs one, see
+            `sbmlsim.simulation.definition`.
 
     Returns:
         The result and the derivatives of its columns.
@@ -341,7 +353,7 @@ def execute_sensitivities(
         raise ValueError(f"The parameters of the sensitivities repeat: {ids}.")
     core = import_core()
     columns = output_columns(selections)
-    request = _folded(plan, model, columns, chain=False).planned()
+    request = _folded(plan, model, columns, chain=False, seed=seed).planned()
     request["sensitivities"] = ids
     try:
         output = model.sensitivity_instance().simulate(request)
@@ -362,15 +374,19 @@ def request_of(
     model: SBMLModel,
     selections: Sequence[str],
     settings: dict[str, object] | None = None,
+    *,
+    seed: int | None = None,
 ) -> dict[str, Any]:
     """Get the request of the contract `simulation/1` of a plan.
 
     The request carries the whole simulation, since the engine holds no state
     of its own: the interval, the values before the initialization, the steady
-    state before the start, the changes at their absolute times, the output
-    and the settings of the integrator. It has no seed, so the engine orders
-    simultaneous events of equal priority with the default of the contract; a
-    plan has none.
+    state before the start, the changes at their absolute times, the output,
+    the settings of the integrator and the seed of the simulation, which a
+    plan has none of. The seed draws the draws of distrib of the model and
+    orders simultaneous events of equal priority; without one the engine
+    orders them with the default of the contract and refuses a model with
+    draws.
 
     A value of the request is a number, so every formula of the plan is folded
     here and a plan which one request cannot carry is refused
@@ -405,6 +421,9 @@ def request_of(
             default, which computes the absolute tolerance of every state once
             per call: a caller which builds the requests of the points of a
             scan computes them once and passes them here.
+        seed: the seed of the draws of distrib of the model, the `seed` of
+            the request, `None` without; a model with draws needs one, see
+            `sbmlsim.simulation.definition`.
 
     Returns:
         The request, a dictionary of the fields of the contract.
@@ -417,7 +436,7 @@ def request_of(
         RuntimeError: if the engine fails to simulate such a segment, see
             `_failed`.
     """
-    return _folded(plan, model, selections, settings).planned()
+    return _folded(plan, model, selections, settings, seed=seed).planned()
 
 
 def _folded(
@@ -427,6 +446,7 @@ def _folded(
     settings: dict[str, object] | None = None,
     *,
     chain: bool = True,
+    seed: int | None = None,
 ) -> _Fold:
     """Get the fold of a plan with every segment it asks for simulated, see `request_of`.
 
@@ -438,6 +458,8 @@ def _folded(
         chain: whether the fold may be a chain, see `_Fold`; a request of the
             forward sensitivities is none, which the engine integrates from
             the start of the simulation only.
+        seed: the seed of the request and of every segment, see
+            `request_of`.
 
     Returns:
         The fold, whose `planned` is the request of the plan.
@@ -448,7 +470,12 @@ def _folded(
     """
     request_settings = model.request_settings() if settings is None else settings
     fold = _fold_of(
-        plan, model, output_columns(selections), request_settings, chain=chain
+        plan,
+        model,
+        output_columns(selections),
+        request_settings,
+        chain=chain,
+        seed=seed,
     )
     simulate = _segment_simulator(model)
     while (segment := fold.step()) is not None:
@@ -487,6 +514,7 @@ def _fold_of(
     settings: dict[str, object],
     *,
     chain: bool = True,
+    seed: int | None = None,
 ) -> _Fold:
     """Get the fold of the changes of a plan, its request without them.
 
@@ -496,6 +524,9 @@ def _fold_of(
         columns: the columns of the result of the point.
         settings: the settings of the request.
         chain: whether the fold may be a chain, see `_Fold`.
+        seed: the seed of the request, see `request_of`; the request of
+            every segment of the fold carries it too, so a segment draws what
+            the simulation draws.
 
     Returns:
         The fold, whose request is every field of the contract but the
@@ -526,6 +557,8 @@ def _fold_of(
         "selections": output_columns(columns),
         "settings": settings,
     }
+    if seed is not None:
+        request["seed"] = seed
     return _Fold(plan=plan, model=model, request=request, chain=chain)
 
 

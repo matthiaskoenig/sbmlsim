@@ -1,7 +1,7 @@
 """The plans of simulations and scans, compiled by sbmlsim-core.
 
 Every engine runs plans which sbmlsim-core compiled: `compile_scan` writes
-the request `scan/1` of a scan (the scan as `Scan.to_dict()` and the changes
+the request `scan/1` of a scan (the scan as `Scan.definition()` and the changes
 of the models of a dimension of models), hands it with the compiled model of
 every model of the scan to `sbmlsim_core.scan.compile_plans` and reads its
 answer, the plans `plan/1`: per simulation and model the `Plan` (every time in
@@ -238,7 +238,10 @@ def compile_scan(
         UnsupportedModelError: for a model sbmlsim-core cannot compile.
     """
     scan = Scan.of(scan)
-    request: dict[str, Any] = {"contract": CONTRACT, "scan": jsonable(scan.to_dict())}
+    request: dict[str, Any] = {
+        "contract": CONTRACT,
+        "scan": jsonable(scan.definition()),
+    }
     if model_changes:
         request.update(changes_of_models(models, keys))
     text = json.dumps(with_host_units(request), allow_nan=False)

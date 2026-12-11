@@ -305,6 +305,9 @@ def build(
             threads=n_threads,
             observe=observe_of(problem),
             derive=derive,
+            # every condition draws the draws of distrib of its model from
+            # its child seed, at every evaluation the same
+            draw_seed=problem.draw_seed,
         )
     except fitproblem.FitProblemError as err:
         if derive is not None and derive.error is not None:

@@ -150,6 +150,8 @@ C          0.244  0.487  0.974
 
 `cmax` is an observable, the peak plasma concentration of every simulation in µM, see [Observables](#observables). The table has it for every patient and dose. The points run in C order, the last dimension fastest. A sampled design, e.g. values drawn from a distribution, is one dimension with coupled values, see [Designs](#designs).
 
+A model with draws of distrib in its initial assignments draws them from the seed of the simulation of the scan, `Scan.seed`: the point of the flat index `i` in C order draws from `child_seed(seed, i)` of sbmlsim-core, the point 0 from the seed itself, so every point draws its own values and a block of points (`points=`) draws what the whole scan draws, see [Draws of distrib](simulation.md#draws-of-distrib).
+
 A dimension and a scan never change after you create them; the values are read-only copies. `dataclasses.replace(dimension, at=10)` gives a new dimension with other fields, checked like a new one. It keeps the labels, and `labels=None` takes the default labels.
 
 ### Simulations and models

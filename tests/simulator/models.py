@@ -48,6 +48,20 @@ end
 """
 
 
+#: a model with a draw of distrib in an initial assignment: `k` is drawn from
+#: `normal(1, 0.1)` when the model is initialized, `k2` follows it, and `x`
+#: decays from `x0` with the rate `k`
+DRAWS = """
+model draws
+  k = normal(1, 0.1)
+  k2 = 2 * k
+  x0 = 1
+  x = x0
+  x' = -k * x
+end
+"""
+
+
 def sbml(model: str = PROBE) -> str:
     """Get the SBML of an antimony model.
 

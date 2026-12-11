@@ -70,6 +70,7 @@ from sbmlsim.model.model_sbml import IntegratorSetting
 from sbmlsim.result.scan import TIME
 from sbmlsim.serialization import ObjectJSONEncoder, to_json
 from sbmlsim.simulation import ObservableKind, Scan, Simulation
+from sbmlsim.simulation.definition import check_seed
 from sbmlsim.simulation.scan import DimensionKind
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.observables import (
@@ -583,6 +584,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         hybridizations: Sequence[DerivedChanges] | None = None,
         prior_correlation: Covariance | None = None,
         fixed_values: Mapping[str, float] | None = None,
+        draw_seed: int | None = None,
     ):
         """Optimization problem.
 
@@ -617,6 +619,14 @@ class OptimizationProblem(ObjectJSONEncoder):
                 the model of an experiment and one of its simulation win over
                 them, and a value of an entity which a parameter of the
                 problem writes is left out, the parameter sets it.
+            draw_seed: the seed of the draws of distrib in the initial
+                assignments of the models, an integer in `[0, 2^64)`, which a
+                problem of a model with draws needs; `None` without. The
+                condition `i` of the problem draws from `child_seed(draw_seed,
+                i)` of sbmlsim-core, the same at every evaluation, in every
+                fit and in every analysis of the problem, whatever the `seed`
+                of the starts of a fit; the seeds of the simulations of the
+                experiments draw nothing in a fit.
 
         Raises:
             ValueError: if the problem has no parameters or two parameters of
@@ -682,6 +692,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: the name of the engine the models are loaded in and simulated
         #: with, the engine core, see `sbmlsim.fit.core_problem`
         self.engine: str = CORE
+        #: the seed of the draws of distrib of the models, see `__init__`
+        self.draw_seed: int | None = check_seed(draw_seed)
         #: the problem of sbmlsim-core which every evaluation runs on, built by
         #: `initialize`, see `core`
         self._core: Any = None
@@ -805,6 +817,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             hybridizations=self.hybridizations,
             prior_correlation=self.prior_correlation,
             fixed_values=self.fixed_values,
+            draw_seed=self.draw_seed,
         )
         return fresh.__dict__
 

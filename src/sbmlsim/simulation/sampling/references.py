@@ -26,7 +26,7 @@ from sbmlsim.simulator.plans import (
     scan_error,
     with_host_units,
 )
-from sbmlsim.simulator.simulator import ModelLike
+from sbmlsim.simulator.simulator import ModelLike, check_draws_seed
 from sbmlsim.units import ureg
 
 #: a reference below this magnitude is zero for `parameters_of`
@@ -75,7 +75,8 @@ def references(
         model: the model, loaded or a source.
         targets: the targets, selections, e.g. `k1`, `S` or `[S]`.
         simulation: the simulation whose pre-initialization counts,
-            `Simulation(end=1)` by default.
+            `Simulation(end=1)` by default; its seed draws the draws of
+            distrib of the model.
 
     Returns:
         Target -> its value, a quantity in the unit of the target in the model
@@ -87,12 +88,17 @@ def references(
         UnsupportedModelError: for a model the engine core does not compile.
     """
     loaded = _loaded(model)
+    simulation = simulation or Simulation(end=1.0)
+    check_draws_seed([loaded], simulation.seed)
     request: dict[str, Any] = {
         "contract": "references/1",
         "targets": list(targets),
-        "simulation": jsonable((simulation or Simulation(end=1.0)).to_dict()),
+        "simulation": jsonable(simulation.definition()),
         **changes_of_models([loaded]),
     }
+    if simulation.seed is not None:
+        # the draws of distrib of the model, see `Simulation.seed`
+        request["seed"] = simulation.seed
     with_host_units(request)
     scan = planner()
     try:

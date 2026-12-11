@@ -328,6 +328,9 @@ def _group(problem: OptimizationProblem, group: int, model: str) -> dict[str, An
     # the changes of the model are the defaults of the pre-initialization of
     # the simulation already, see `OptimizationProblem._simulation_of`
     request.pop("changes", None)
+    # the draws of a fit come from `OptimizationProblem.draw_seed`, which
+    # sbmlsim-core gives every condition as its child seed
+    request.pop("seed", None)
     points: list[int] | None = None
     positions = problem._positions[k0]
     if scan is not None and positions is not None:

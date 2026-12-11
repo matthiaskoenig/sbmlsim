@@ -279,6 +279,7 @@ def _on_grid(simulation: Simulation, n: int, at: Sequence[object]) -> Simulation
         presimulation=simulation.presimulation,
         times=sorted(times),
         time_shift=simulation.time_shift,
+        seed=simulation.seed,
     )
 
 

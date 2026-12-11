@@ -236,6 +236,21 @@ The model is initialized once, with the `preinit_changes` of the simulation and 
 
 Every state takes part in the test, also one that only grows, such as the urine volume `Vurine` in this model. Such a state passes the relative test only once it is large, so it starts the simulation at a large value.
 
+## Draws of distrib
+
+A model can draw a value of the SBML package [distrib](https://sbml.org/documents/specifications/level-3/version-1/distrib/) in an initial assignment, e.g. `k = normal(1, 0.1)`: sbmlsim-core draws it when it initializes the model. It draws `uniform`, `normal`, `lognormal` and `exponential`, the last three also truncated, see [Draws of distrib](https://matthiaskoenig.github.io/sbmlsim-core/simulating/#draws-of-distrib) of sbmlsim-core. The draws come from the `seed` of the simulation, an integer in `[0, 2^64)`:
+
+```py
+res = simulator.run(model, Simulation(end=24, seed=7))
+```
+
+- The same seed gives the same draws, on every platform, and another seed gives other draws.
+- A model with draws refuses a simulation without a seed with a `ValueError` which names its draws (`model.draws`). sbmlsim never chooses a seed, and a seed changes nothing of a model without draws.
+- A scan draws from the seed of its simulation, `Scan.seed`: the point of the flat index `i` in C order draws from `child_seed(seed, i)` of sbmlsim-core and the point 0 from the seed itself, so every point draws its own values and a block of points (`points=`) draws what the whole scan draws. A simulation of a dimension of simulations has no seed other than the one of the scan.
+- The seed is part of the simulation, `Simulation.to_dict` keeps it, so a simulation experiment and the provenance of a result record it.
+- What the draws move, e.g. `k` and a value which follows it, has no value as loaded: `model.value("k")` raises. The absolute tolerances of the states take the values of the model at the medians of its draws.
+- A fit draws from the `draw_seed` of its problem, see [Draws of distrib](fitting.md#draws-of-distrib) of the fitting.
+
 ## Selections and integrator settings
 
 By default a simulation records all species (amounts and concentrations), parameters, reactions and compartments. A compartment without a size, e.g. a membrane whose area the model never uses, is left out. Recording fewer variables makes the simulation faster:
@@ -389,7 +404,7 @@ A simulation has no wall clock deadline: the result of a simulation does not dep
 
 The engine refuses, with an `UnsupportedModelError` (a `ValueError`) that names the feature:
 
-- A model the compiler refuses, e.g. one with a fast reaction, a package it requires, a cycle of assignment rules or a draw of a distribution of `distrib`, and a model the engine cannot load.
+- A model the compiler refuses, e.g. one with a fast reaction, a package it requires, a cycle of assignment rules or a draw of a distribution of `distrib` outside of an initial assignment (see [Draws of distrib](#draws-of-distrib)), and a model the engine cannot load.
 - A value before the initialization which a plan sets by a formula, unless the formula can be evaluated without the model: a request carries numbers, and a formula of a parameter whose symbols are the values of the model as loaded or the numbers the same pre-initialization sets is folded into one.
 - A formula at a change which reads a symbol that is no output of the engine, i.e. neither a parameter, a compartment nor the amount `S` or the concentration `[S]` of a species.
 

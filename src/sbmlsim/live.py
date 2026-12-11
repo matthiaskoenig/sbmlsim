@@ -1265,8 +1265,8 @@ class _Derivation:
         Raises:
             ContractError: naming the element, for a plan of a steady state
                 with a pre-initialization of its own or after the end, of a
-                formula before its initialization or of a time which a panel
-                does not run.
+                formula before its initialization, of a time which a panel
+                does not run or of a model with draws of distrib.
         """
         if plan.steady_state_output is not None:
             raise ContractError(
@@ -1291,6 +1291,12 @@ class _Derivation:
                 f"there, and formulas at its changes."
             )
         model = self.experiment._models[self.experiment._tasks[task].model_id]
+        if getattr(model, "draws", None):
+            raise ContractError(
+                f"{where} draws a model with the draws of distrib "
+                f"{list(model.draws)} in its initial assignments, which a live "
+                f"figure has no seed for."
+            )
         if getattr(model, "parameters", None):
             raise ContractError(
                 f"{where} draws a model with the added parameters "

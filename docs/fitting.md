@@ -450,6 +450,10 @@ A run which fails with an error of its own, e.g. a hook of a hybridization which
 
 A fit which is interrupted (Ctrl-C) stops at the next iteration of its optimizers and keeps the runs which finished, its result carries `interrupted`; an interrupt before a run finished is an interrupt and no result. While the runs go on, the console shows how many are done and an estimate of the total time.
 
+### Draws of distrib
+
+A model with draws of distrib in its initial assignments, e.g. `k = normal(1, 0.1)` (see [Draws of distrib](simulation.md#draws-of-distrib)), draws them in a fit from the `draw_seed` of the problem, `OptimizationProblem(..., draw_seed=7)` or `FitDefinition(..., draw_seed=7)`, an integer in `[0, 2^64)` and separate from the `seed` of the start points. Simulation `i` of the problem (a condition of sbmlsim-core) draws from `child_seed(draw_seed, i)` of sbmlsim-core, the same at every evaluation, in every run, in the report and in the analyses of the problem, so the cost is a function of the parameters alone and a fit of the same `draw_seed` and `seed` gives the same runs. The seeds of the simulations of the experiments draw nothing in a fit. A problem of a model with draws and no `draw_seed` is refused when it is initialized (`CoreProblemError`), naming the draws and `draw_seed`.
+
 ## Results and parameter sets
 
 The `OptimizationResult` holds every run: `df_fits` is a table with the cost, the parameters and the message of every run, the best first, and `df_traces` the cost of every step of the runs of a record whose optimizer ran in python (sbmlsim 0.57 or earlier), empty for a fit of sbmlsim-core. It is saved with `to_json` and `to_tsv`, read with `OptimizationResult.from_json`, and `OptimizationResult.combine` merges the results of several fits.
