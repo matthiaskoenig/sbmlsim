@@ -246,6 +246,118 @@ class ErrorModel:
         )
 
 
+@dataclass(frozen=True)
+class MappingNoise:
+    """What decides the error group of a fit mapping, see `error_groups`.
+
+    Attributes:
+        name: `<experiment>.<mapping>`, for the errors.
+        model: the error model of the mapping, `FitMapping.error_model`.
+        group: the error group of the mapping, `FitMapping.error_group`.
+        observable: the observed quantity, the group of a mapping without one.
+        own_noise: the mapping has a noise model of its own,
+            `FitMapping.noise`, which keeps it out of every group.
+    """
+
+    name: str
+    model: ErrorModel | None
+    group: str | None
+    observable: str
+    own_noise: bool
+
+
+def error_groups(
+    mappings: Sequence[MappingNoise], default: ErrorModel | None, opid: str
+) -> dict[str, tuple[str, ErrorModel, list[int]]]:
+    """Group the fit mappings by the error groups whose noise they share.
+
+    A mapping without a noise model of its own has its error model or else the
+    one of the settings (`default`); its group is its error group or else its
+    observed quantity.
+
+    Args:
+        mappings: the fit mappings of a problem, in their order.
+        default: the error model of the settings, `FitSettings.error_model`.
+        opid: the id of the problem, for the errors.
+
+    Returns:
+        The name, the error model and the indices of the mappings of every
+        group, by the id of the group (`group_id`).
+
+    Raises:
+        ValueError: for two groups of one id, or the mappings of a group with
+            different error models.
+    """
+    groups: dict[str, tuple[str, ErrorModel, list[int]]] = {}
+    for k, mapping in enumerate(mappings):
+        model = mapping.model or default
+        if mapping.own_noise or model is None:
+            continue
+        group = mapping.group or mapping.observable
+        gid = group_id(group)
+        name, first_model, members = groups.setdefault(gid, (group, model, []))
+        if name != group:
+            raise ValueError(
+                f"'{opid}': the error groups '{name}' and '{group}' have "
+                f"the same id '{gid}' of their noise parameters; rename one."
+            )
+        if model != first_model:
+            first = mappings[members[0]].name
+            raise ValueError(
+                f"'{opid}': the error group '{group}' has the mapping "
+                f"'{first}' of the error model '{first_model.kind}' "
+                f"and '{mapping.name}' of the error model '{model.kind}' "
+                f"({first_model} and {model}); the mappings of a group share "
+                f"one error model."
+            )
+        members.append(k)
+    return groups
+
+
+def estimated_groups(
+    groups: Mapping[str, tuple[str, ErrorModel, list[int]]], training: set[int]
+) -> list[str]:
+    """Get the groups whose noise a fit estimates, in the order of their parameters.
+
+    A group with training data, in the order of its first mapping of any kind,
+    which is the order sbmlsim-core joins their parameters in: at the first
+    mapping which names a parameter a training mapping estimates.
+
+    Args:
+        groups: the groups, see `error_groups`.
+        training: the indices of the training mappings.
+
+    Returns:
+        The ids of the groups.
+    """
+    return [
+        gid
+        for _, gid in sorted(
+            (min(members), gid)
+            for gid, (_, _, members) in groups.items()
+            if any(k in training for k in members)
+        )
+    ]
+
+
+def noise_parameter_ids(
+    groups: Mapping[str, tuple[str, ErrorModel, list[int]]], estimated: Sequence[str]
+) -> list[str]:
+    """Get the ids of the noise parameters of the estimated groups, in their order.
+
+    Args:
+        groups: the groups, see `error_groups`.
+        estimated: the ids of the groups whose noise is estimated, see
+            `estimated_groups`.
+
+    Returns:
+        `sigma_<role>__<group>` of every role of the error model of every group.
+    """
+    return [
+        f"sigma_{role}__{gid}" for gid in estimated for role in groups[gid][1].roles
+    ]
+
+
 def group_id(group: str) -> str:
     """Get the id of a group in the ids of its parameters, an SId.
 
