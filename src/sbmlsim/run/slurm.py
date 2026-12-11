@@ -26,15 +26,22 @@ run never mix two environments.
 and returns the summary of the run or raises `SlurmRunFailed`, naming the jobs
 which failed with their logs. `SlurmExecutor` is both, the executor of
 `execute` (`SBMLSIM_EXECUTOR=slurm`). `resume` submits a run again into its
-output: the units which have their files skip themselves. `submit_command`
-submits a command line as a job with `SBMLSIM_EXECUTOR=slurm`, so the
-analyses the command runs go to Slurm from there.
+output: the units which have their files skip themselves.
+
+`submit_command` submits a command line as one job, which runs the analyses
+of the command in its own processes on its own CPUs (`SBMLSIM_EXECUTOR=local`):
+a short job of a few CPUs starts in the gaps of a cluster whose nodes are
+taken, where an array of units and its merge wait at every stage. `fit_job`
+sizes the job of a fit: a CPU per start and per scan of its profiles, at most
+`command_cpus`, and the time its starts and profiles took in the records of an
+earlier fit of the problem, with a margin (`job_time`).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import shlex
 import subprocess
@@ -111,6 +118,16 @@ TASK_INDEX = '"$SLURM_ARRAY_TASK_ID"'
 #: the variable of a file every submitted job id is appended to, e.g. by the
 #: runner of a pipeline, which reads the CPU time of the jobs of a step
 JOBS_FILE_VARIABLE = "SBMLSIM_SLURM_JOBS_FILE"
+#: the seconds a job of a fit needs besides its starts and its profiles: the
+#: start of python, the loading of the models and the report of the fit
+JOB_OVERHEAD = 300.0
+#: the factor of the time limit of a job over the time its records estimate,
+#: for a slower node, the variance of the starts and a busy file system
+TIME_MARGIN = 2.0
+#: the shortest time limit of a job in seconds
+MIN_TIME = 900
+#: the step the time limit of a job is rounded up to in seconds
+TIME_STEP = 300
 
 
 class SlurmRunFailed(Exception):
@@ -193,20 +210,15 @@ def _quoted(command: Sequence[str]) -> str:
     )
 
 
-def _script(
-    settings: SlurmSettings,
-    out: Path | None,
-    command: Sequence[str],
-    executor: str = "local",
-) -> str:
+def _script(settings: SlurmSettings, out: Path | None, command: Sequence[str]) -> str:
     """Write the batch script of a job: its environment, the check, the command.
 
-    The job runs its analyses with the executor `executor`: a job of an
-    analysis runs it in its own process (`local`), also when it was submitted
-    from a driver with `SBMLSIM_EXECUTOR=slurm`, which sbatch passes on.
+    The job runs its analyses in its own processes (`SBMLSIM_EXECUTOR=local`),
+    also when it was submitted from a process with `SBMLSIM_EXECUTOR=slurm`,
+    which sbatch passes on.
     """
     lines = ["#!/bin/bash", "set -euo pipefail"]
-    lines.append(f"export {EXECUTOR_VARIABLE}={executor}")
+    lines.append(f"export {EXECUTOR_VARIABLE}=local")
     lines += [f"export {name}=1" for name in THREAD_VARIABLES]
     lines += [
         f"export {name}={shlex.quote(value)}" for name, value in settings.env.items()
@@ -218,7 +230,9 @@ def _script(
     return "\n".join(lines) + "\n"
 
 
-def _resources(settings: SlurmSettings, role: str, cpus: int) -> list[str]:
+def _resources(
+    settings: SlurmSettings, role: str, cpus: int, time: str | None = None
+) -> list[str]:
     # `--no-requeue`: a job which a node failure or a preemption ends stays
     # ended, so its state is final and `wait` does not cancel a run Slurm
     # would have run again; a resume is `slurm resume` and never Slurm's
@@ -226,19 +240,11 @@ def _resources(settings: SlurmSettings, role: str, cpus: int) -> list[str]:
     args = [
         f"--cpus-per-task={cpus}",
         "--no-requeue",
-        f"--time={settings.time_of(role)}",
+        f"--time={time or settings.time_of(role)}",
     ]
-    if role == "driver":
-        args.append(f"--mem={settings.driver_mem}")
-    else:
-        args.append(f"--mem-per-cpu={settings.mem_per_cpu}")
-    partition = (
-        settings.driver_partition or settings.partition
-        if role == "driver"
-        else settings.partition
-    )
+    args.append(f"--mem-per-cpu={settings.mem_per_cpu}")
     for name, value in (
-        ("partition", partition),
+        ("partition", settings.partition),
         ("account", settings.account),
         ("qos", settings.qos),
     ):
@@ -741,15 +747,29 @@ def resume(out: Path, settings: SlurmSettings) -> Submission:
 
 
 def submit_command(
-    argv: Sequence[str], settings: SlurmSettings, *, name: str, log_dir: Path
+    argv: Sequence[str],
+    settings: SlurmSettings,
+    *,
+    name: str,
+    log_dir: Path,
+    cpus: int | None = None,
+    time: str | None = None,
 ) -> str:
-    """Submit a command line as a job whose analyses run on Slurm.
+    """Submit a command line as one job which runs its analyses on its CPUs.
 
     The job runs the command in the current directory with
-    `SBMLSIM_EXECUTOR=slurm`, so every `execute` of the command and of the
-    processes it starts submits its analysis from the job, on the CPUs and in
-    the partition of the driver (`driver_cpus`, `driver_mem`,
-    `driver_partition`).
+    `SBMLSIM_EXECUTOR=local`, so every `execute` of the command and of the
+    processes it starts runs in the job, on its `cpus` CPUs of `mem_per_cpu`
+    each in `partition`, see the module.
+
+    Args:
+        argv: the command line.
+        settings: the settings of the job.
+        name: the name of the job and of its log, `<name>-<job id>.out`.
+        log_dir: the directory of the log.
+        cpus: the CPUs of the job, `command_cpus` without.
+        time: the time limit of the job, `sbatch --time`, the one of the role
+            `command` without.
 
     Returns:
         The id of the job.
@@ -757,7 +777,7 @@ def submit_command(
     log_dir = Path(log_dir).resolve()
     _check_log_directory(log_dir, "log directory")
     log_dir.mkdir(parents=True, exist_ok=True)
-    script = _script(settings, None, argv, executor="slurm").replace(
+    script = _script(settings, None, argv).replace(
         "set -euo pipefail\n",
         f"set -euo pipefail\ncd {shlex.quote(str(Path.cwd()))}\n",
         1,
@@ -766,10 +786,115 @@ def submit_command(
         [
             f"--job-name={name}",
             f"--output={log_dir / f'{name}-%j.out'}",
-            *_resources(settings, "driver", settings.driver_cpus),
+            *_resources(settings, "command", cpus or settings.command_cpus, time),
         ],
         script,
     )
+
+
+@dataclass(frozen=True)
+class JobSize:
+    """The size of a job of a command.
+
+    Attributes:
+        cpus: the CPUs of the job.
+        time: the time limit of the job, `sbatch --time`.
+        seconds: the time the records of an earlier run estimate, `None`
+            without one, when the limit is the one of the settings.
+    """
+
+    cpus: int
+    time: str
+    seconds: float | None = None
+
+
+def job_time(seconds: float) -> str:
+    """Get the time limit of a job of an estimated time, `D-HH:MM:SS`.
+
+    The limit is `TIME_MARGIN` times the estimate, at least `MIN_TIME`,
+    rounded up to `TIME_STEP`: a tight limit lets the job start in a gap
+    which the scheduler keeps free for a later job (backfill).
+    """
+    limit = max(float(MIN_TIME), TIME_MARGIN * seconds)
+    total = int(math.ceil(limit / TIME_STEP) * TIME_STEP)
+    days, rest = divmod(total, 86400)
+    hours, rest = divmod(rest, 3600)
+    return f"{days}-{hours:02d}:{rest // 60:02d}:00"
+
+
+def _durations(records: Path) -> tuple[list[float], float | None]:
+    """Read the durations of the starts and of the profiles of a fit.
+
+    The starts and the profiles of a fit whose optimizer ran in python, the
+    fits before the engine of sbmlsim-core (`optimizer_of`, `profiles_of`),
+    took many times as long as they take now and estimate nothing.
+
+    Returns:
+        The durations of the starts, empty without a record of them in the
+        engine, and the duration of the profiles, `None` without.
+    """
+    from sbmlsim.fit.options import RUN_IN_THE_ENGINE
+    from sbmlsim.run.fit_kinds import IDENTIFIABILITY_FILE, RESULT_FILE
+
+    starts: list[float] = []
+    try:
+        result = json.loads((records / RESULT_FILE).read_text(encoding="utf-8"))
+        if result.get("optimizer_of") == RUN_IN_THE_ENGINE:
+            starts = [float(fit["duration"]) for fit in result["fits"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        logger.info("The starts of the fit '%s' are not read: %s", records, err)
+    duration = None
+    try:
+        profiles = json.loads(
+            (records / IDENTIFIABILITY_FILE).read_text(encoding="utf-8")
+        )
+        if profiles.get("profiles_of") == RUN_IN_THE_ENGINE:
+            duration = float(profiles["duration"])
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        pass
+    return starts, duration
+
+
+def fit_job(
+    settings: SlurmSettings,
+    *,
+    starts: int,
+    profiles: int = 0,
+    records: Path | None = None,
+    cpus: int | None = None,
+) -> JobSize:
+    """Size the job of a fit, see the module.
+
+    The job has a CPU per start and per scan of the profiles (two per
+    profiled parameter, one in each direction), at most `command_cpus`. Its
+    time is estimated from the records of an earlier fit of the problem, e.g.
+    the adopted one: its starts take their mean duration each, side by side on
+    the CPUs, and the longest of them at the end; its profiles take the
+    duration of the profiles of the records per round of the CPUs, as if
+    these ran side by side; and `JOB_OVERHEAD`. Without records of a fit in
+    the engine, or without its profiles for a fit which profiles, the time
+    limit is the one of the role `command`.
+
+    Args:
+        settings: the settings of the jobs.
+        starts: the number of starts of the fit.
+        profiles: the number of profiled parameters, 0 without profiles.
+        records: the records of an earlier fit of the problem.
+        cpus: the CPUs of the job, instead of the ones of the fit.
+
+    Returns:
+        The size of the job.
+    """
+    scans = 2 * profiles
+    cpus = cpus or max(1, min(settings.command_cpus, max(starts, scans)))
+    durations, profile_seconds = _durations(records) if records else ([], None)
+    if not durations or (profiles and profile_seconds is None):
+        return JobSize(cpus=cpus, time=settings.time_of("command"))
+    seconds = sum(durations) / len(durations) * starts / cpus + max(durations)
+    if profiles and profile_seconds is not None:
+        seconds += profile_seconds * math.ceil(scans / cpus)
+    seconds += JOB_OVERHEAD
+    return JobSize(cpus=cpus, time=job_time(seconds), seconds=seconds)
 
 
 class SlurmExecutor:

@@ -317,7 +317,7 @@ python -m sbmlsim.run slurm resume /lustre/me/hctz-fit --wait
 
 The merge of a fit which profiles its parameters (`identifiability: true`) computes the profiles in its pool, so it gets one CPU per profiled parameter, at most 64 and at most the CPUs of the largest node of its partition (`sinfo`), since `sbatch` refuses a job of more CPUs than a node has and its units would stay without a merge; `merge_cpus` of the settings sets it instead. Every job is submitted with `--no-requeue`, so a job which a node failure or a preemption ended stays ended and `resume` is the only resume of a run (`sbatch_args` of the settings comes after it and takes it back). A job which waits for a hand (`REQUEUE_HOLD`, `RESV_DEL_HOLD`) is named in the log of `--wait`, once, and waited for. An output directory whose path has a `%` is refused: Slurm reads it as the pattern of a log file. `--after JOBID` makes the first job wait for another one, e.g. the merge of a fit, and cancels it when that one fails. `submit` prints the jobs as JSON and returns; `--wait` waits until the final job ended and exits as `run` does: 0, or 3 for a run with a failed job, naming every failed job and array task with its state and its log. `status` lists the jobs of the run with their states from `sacct`. `resume` submits the run again into its output after its cause is fixed: the units which wrote their files skip themselves, the others run again, then the merge.
 
-The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the provenance of a whole run, which `resume` submits again with it, and the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job runs its analysis in its own process (`SBMLSIM_EXECUTOR=local`), also when it was submitted from a driver, and first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
+The jobs run the commands with the python which submitted them, so the environment and the output have to be on a file system the nodes share. The executor keeps its records in `slurm/` of the output: `jobs.json` (the kind, the spec, the jobs, the provenance of a whole run, which `resume` submits again with it, and the versions of `sbmlsim` and `sbmlsim-core`) and the log of every job. A job runs its analysis in its own process (`SBMLSIM_EXECUTOR=local`), also when it was submitted from a process with `SBMLSIM_EXECUTOR=slurm`, and first runs `python -m sbmlsim.run slurm check OUT`, which refuses an environment with other versions than the one the run was submitted from, so the units of one run never mix two environments. The run layer does not count `slurm/` as output.
 
 ### The task types on a cluster of simrun
 
@@ -331,7 +331,13 @@ The manifests are written from the task types with `uv run python scripts/simrun
 
 ### The executor of `execute`
 
-`sbmlsim.run.execute` runs an analysis through an executor: `LocalExecutor`, the run in this process, or `SlurmExecutor`, which submits it and waits. Without one it takes the executor `SBMLSIM_EXECUTOR` names, `local` (the default) or `slurm`. The variable reaches every process a command starts, so a command which runs its analyses with `execute`, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) and every step of its pipelines, runs them on Slurm when it runs with `SBMLSIM_EXECUTOR=slurm`. `sbmlsim.run.slurm.submit_command` submits a command line as such a job, the driver, on `driver_cpus` CPUs of `driver_partition`: the driver submits the jobs of its analyses from its node and does the rest of the command there, so the session which submitted it may end. The kinds of `local_kinds` (`adopt`, `factory`, `report`, `petab` and `fisher` by default) run in the process of the caller, they are short.
+`sbmlsim.run.execute` runs an analysis through an executor: `LocalExecutor`, the run in this process, or `SlurmExecutor`, which submits it and waits. Without one it takes the executor `SBMLSIM_EXECUTOR` names, `local` (the default) or `slurm`. The variable reaches every process a command starts, so a command which runs its analyses with `execute`, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) and every step of its pipelines, runs them on Slurm when it runs with `SBMLSIM_EXECUTOR=slurm`. The kinds of `local_kinds` (`adopt`, `factory`, `report`, `petab` and `fisher` by default) run in the process of the caller, they are short.
+
+### A command as one job
+
+`sbmlsim.run.slurm.submit_command` submits a command line as one job, which runs the command in the directory it was submitted from with `SBMLSIM_EXECUTOR=local`, so its analyses run in its processes on its own CPUs, e.g. a command of [pkpdsim](https://matthiaskoenig.github.io/pkpdsim) with `--slurm`. The job has `cpus` CPUs (`command_cpus` of the settings without) of `mem_per_cpu` each and the time limit `time` (the one of the role `command` without), and the session which submitted it may end. On a cluster whose nodes are taken, a short job of a few CPUs starts in the gaps the scheduler keeps free for a later job (backfill), while an array job and its merge wait in the queue at every stage, so a command which fits on a node runs fastest as one job of the size it needs.
+
+`fit_job` sizes the job of a fit: a CPU per start and per scan of its profiles (two per profiled parameter), at most `command_cpus` (`cpus` instead when it is given), and a time limit estimated from the records of an earlier fit of the problem in the engine, e.g. its adopted fit or its last fit (a fit whose optimizer ran in python, before the engine, took many times as long and estimates nothing): the starts take the mean duration of the starts of the records, side by side on the CPUs, and the longest of them at the end, the profiles the duration of the profiles of the records per round of the CPUs, as if those ran side by side, and 5 minutes for python, the models and the report (`JOB_OVERHEAD`). The limit is twice the estimate (`TIME_MARGIN`), at least 15 minutes, in steps of 5 minutes (`job_time`); without such records, or without profiles in the records of a fit which profiles, it is the one of the role `command`.
 
 ### Settings
 
@@ -339,8 +345,8 @@ The settings of the jobs are the user's and are read from `--config FILE`, `$SBM
 
 ```toml title="~/.config/sbmlsim/slurm.toml"
 partition = "standard"
-driver_partition = "longrun"
-mem_per_cpu = "4G"
+mem_per_cpu = "2G"
+command_cpus = 16
 
 [merge_cpus]
 uncertainty = 4
@@ -355,9 +361,9 @@ unit = "12:00:00"
 | `unit_cpus` | 1 | the CPUs of a unit |
 | `merge_cpus` | `{}` | the CPUs of the merge by kind, 1 for a kind not named and one per profiled parameter for a fit with profiles, at most 64 and at most the CPUs of a node of the partition |
 | `whole_cpus` | 4 | the CPUs of a kind which runs whole without `--workers` |
-| `mem_per_cpu` | `4G` | `--mem-per-cpu` of the jobs of an analysis |
-| `time` | 1 day per role, 4 days for a driver | `--time` by the role of a job: `unit`, `merge`, `whole`, `driver` |
-| `driver_partition`, `driver_cpus`, `driver_mem` | `partition`, 2, `8G` | the job of a command submitted with `submit_command` |
+| `mem_per_cpu` | `4G` | `--mem-per-cpu` of every job |
+| `time` | 1 day per role | `--time` by the role of a job: `unit`, `merge`, `whole`, `command` (a command of `submit_command` without a time limit of its own) |
+| `command_cpus` | 16 | the CPUs of a command submitted with `submit_command`, the most `fit_job` asks for |
 | `local_kinds` | `adopt`, `factory`, `report`, `petab`, `fisher` | the kinds which run in the process of the caller |
 | `sbatch_args` | `[]` | further arguments of every `sbatch` |
 | `env` | `{}` | environment variables of every job |

@@ -12,6 +12,7 @@ import pytest
 from sbmlsim import run
 from sbmlsim.run import ConfigurationError, Kind, OutInUse, PlanMismatch, cli
 from sbmlsim.run.slurm import (
+    JOB_OVERHEAD,
     NEVER_STARTED,
     SlurmExecutor,
     SlurmRunFailed,
@@ -19,6 +20,8 @@ from sbmlsim.run.slurm import (
     _warn_held,
     check_versions,
     cpu_seconds,
+    fit_job,
+    job_time,
     partition_cpus,
     resume,
     sacct_seconds,
@@ -259,19 +262,135 @@ def test_a_job_with_other_versions_is_refused(slurm: Path, tmp_path: Path) -> No
         check_versions(tmp_path / "out")
 
 
-def test_submit_command_sets_the_executor(slurm: Path, tmp_path: Path) -> None:
+def test_submit_command_runs_the_command_in_one_job(
+    slurm: Path, tmp_path: Path
+) -> None:
     marker = tmp_path / "marker.txt"
     job = submit_command(
-        ["bash", "-c", f'echo "$SBMLSIM_EXECUTOR" > "{marker}"'],
-        SETTINGS.model_copy(update={"driver_partition": "long"}),
-        name="driver",
+        ["bash", "-c", f'echo "$SBMLSIM_EXECUTOR $OMP_NUM_THREADS" > "{marker}"'],
+        SETTINGS,
+        name="command",
         log_dir=tmp_path / "logs",
+        cpus=6,
+        time="0-00:45:00",
     )
     (call,) = _calls(slurm)
     assert call["job"] == job
-    assert _option(call, "partition") == "long"
-    assert _option(call, "cpus-per-task") == "2"
-    assert marker.read_text(encoding="utf-8").strip() == "slurm"
+    assert _option(call, "partition") == "part"
+    assert _option(call, "cpus-per-task") == "6"
+    assert _option(call, "time") == "0-00:45:00"
+    assert _option(call, "mem-per-cpu") == SETTINGS.mem_per_cpu
+    assert _option(call, "mem") is None
+    assert _option(call, "output") == str(tmp_path / "logs" / "command-%j.out")
+    # the analyses of the command run on the CPUs of its job, one thread of
+    # the numerical libraries per process
+    assert marker.read_text(encoding="utf-8").split() == ["local", "1"]
+
+
+def test_submit_command_without_a_size_takes_the_settings(
+    slurm: Path, tmp_path: Path
+) -> None:
+    settings = SETTINGS.model_copy(
+        update={"command_cpus": 3, "time": {"command": "0-02:00:00"}}
+    )
+    submit_command(["true"], settings, name="command", log_dir=tmp_path / "logs")
+    (call,) = _calls(slurm)
+    assert _option(call, "cpus-per-task") == "3"
+    assert _option(call, "time") == "0-02:00:00"
+
+
+def _fit_records(
+    path: Path,
+    durations: list[float],
+    identifiability: float | None = None,
+    optimizer_of: str = "engine",
+) -> Path:
+    """Write the records of a fit with these durations of its starts."""
+    path.mkdir(parents=True)
+    fits = [{"cost": 1.0, "duration": duration} for duration in durations]
+    (path / "optimization_result.json").write_text(
+        json.dumps({"fits": fits, "optimizer_of": optimizer_of}), encoding="utf-8"
+    )
+    if identifiability is not None:
+        (path / "identifiability.json").write_text(
+            json.dumps({"duration": identifiability, "profiles_of": optimizer_of}),
+            encoding="utf-8",
+        )
+    return path
+
+
+def test_a_fit_job_asks_for_a_cpu_per_start_at_most_command_cpus() -> None:
+    settings = SETTINGS.model_copy(update={"command_cpus": 16})
+    assert fit_job(settings, starts=4).cpus == 4
+    assert fit_job(settings, starts=48).cpus == 16
+    # the profiles scan both directions of every parameter side by side
+    assert fit_job(settings, starts=4, profiles=6).cpus == 12
+    assert fit_job(settings, starts=48, cpus=32).cpus == 32
+
+
+def test_a_fit_job_without_records_has_the_time_of_a_command() -> None:
+    settings = SETTINGS.model_copy(update={"time": {"command": "0-06:00:00"}})
+    job = fit_job(settings, starts=16)
+    assert job.seconds is None
+    assert job.time == "0-06:00:00"
+
+
+def test_a_fit_job_takes_its_time_from_the_records_of_a_fit(tmp_path: Path) -> None:
+    records = _fit_records(tmp_path / "fit", [100.0, 300.0], identifiability=200.0)
+    settings = SETTINGS.model_copy(update={"command_cpus": 4})
+    job = fit_job(settings, starts=8, profiles=3, records=records)
+    assert job.cpus == 4
+    assert job.seconds is not None
+    # 8 starts of 200 s on 4 CPUs and the longest start, the 6 scans of the
+    # profiles in 2 rounds of the profiles of the records, the overhead
+    assert job.seconds == pytest.approx(
+        8 * 200.0 / 4 + 300.0 + 2 * 200.0 + JOB_OVERHEAD
+    )
+    assert job.time == job_time(job.seconds)
+
+
+def test_a_fit_job_without_profiles_ignores_the_ones_of_the_records(
+    tmp_path: Path,
+) -> None:
+    records = _fit_records(tmp_path / "fit", [60.0], identifiability=1000.0)
+    job = fit_job(SETTINGS, starts=2, records=records)
+    assert job.seconds == pytest.approx(2 * 60.0 / 2 + 60.0 + JOB_OVERHEAD)
+
+
+def test_a_fit_job_with_profiles_the_records_lack_takes_the_time_of_a_command(
+    tmp_path: Path,
+) -> None:
+    records = _fit_records(tmp_path / "fit", [60.0])
+    job = fit_job(SETTINGS, starts=2, profiles=2, records=records)
+    assert job.seconds is None
+    assert job.time == SETTINGS.time_of("command")
+
+
+def test_a_fit_of_the_optimizer_in_python_estimates_nothing(tmp_path: Path) -> None:
+    # the fits before the engine took many times as long as they take now
+    records = _fit_records(
+        tmp_path / "fit", [5000.0], identifiability=9000.0, optimizer_of="python"
+    )
+    job = fit_job(SETTINGS, starts=4, profiles=2, records=records)
+    assert job.seconds is None
+    assert job.time == SETTINGS.time_of("command")
+
+
+def test_a_fit_without_records_of_its_starts_estimates_nothing(
+    tmp_path: Path,
+) -> None:
+    records = tmp_path / "fit"
+    records.mkdir()
+    (records / "optimization_result.json").write_text("{", encoding="utf-8")
+    assert fit_job(SETTINGS, starts=4, records=records).seconds is None
+    assert fit_job(SETTINGS, starts=4, records=tmp_path / "missing").seconds is None
+
+
+def test_the_time_of_a_job_has_a_margin_a_floor_and_whole_minutes() -> None:
+    assert job_time(0.0) == "0-00:15:00"
+    assert job_time(600.0) == "0-00:20:00"
+    assert job_time(3600.0) == "0-02:00:00"
+    assert job_time(3 * 86400.0 + 1) == "6-00:05:00"
 
 
 def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
@@ -398,11 +517,11 @@ def test_the_cpu_time_of_jobs_sums_their_tasks(slurm: Path, tmp_path: Path) -> N
     assert cpu_seconds(list(submission.jobs.values())) == pytest.approx(4 * 1.5)
 
 
-def test_a_whole_job_runs_its_kind_in_its_process_under_a_slurm_driver(
+def test_a_whole_job_runs_its_kind_in_its_process_under_the_slurm_executor(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # a driver of `submit_command` runs with SBMLSIM_EXECUTOR=slurm, which
-    # sbatch passes on to the jobs it submits
+    # a process which runs with SBMLSIM_EXECUTOR=slurm submits its analyses,
+    # and sbatch passes the variable on to their jobs
     monkeypatch.setenv("SBMLSIM_EXECUTOR", "slurm")
     monkeypatch.setenv("SBMLSIM_SLURM_CONFIG", str(_config(tmp_path)))
     summary = run.execute(
