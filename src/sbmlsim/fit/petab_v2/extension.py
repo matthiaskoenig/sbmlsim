@@ -15,13 +15,18 @@ read and fit with the objective PEtab defines.
 """
 
 import importlib.util
+import os
 from collections.abc import Collection, Mapping
 from enum import Enum
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
+import yaml
 from petab.v2.extensions import ExtensionConfig
 from pydantic import Field, field_validator
+
+from sbmlsim.simulation.definition import check_seed
 
 #: id of the extension, the key of the block in the YAML of the problem
 EXTENSION_ID = "sbmlsim"
@@ -49,7 +54,8 @@ PROBLEM_ROLES: tuple[str, ...] = ("fit", "training", "validation")
 #: carries the setting `count_weighting` in `settings` and the count of every
 #: measurement of a fit mapping weighted by the counts of its rows, `counts` of
 #: its observable. 0.8.0 has no setting `variable_step_size` in `settings`.
-EXTENSION_VERSION = "0.8.0"
+#: 0.9.0 carries the seed of the draws of distrib, `draw_seed`.
+EXTENSION_VERSION = "0.9.0"
 
 
 def plain(value: Any) -> Any:
@@ -161,6 +167,11 @@ class SbmlsimExtension(ExtensionConfig):
         prior_correlation: the correlation of the priors of the parameters as
             the dictionary of its `Covariance`, by the ids of the parameters,
             see `sbmlsim.fit.priors`; `None` for independent priors.
+        draw_seed: the seed of the draws of distrib of the models,
+            `OptimizationProblem.draw_seed`, which `sbmlsim` reads back and
+            gives sbmlsim-core as the `seed` of the problem: the experiment
+            `i` of the problem (the simulation `i` of the fit) draws from
+            `child_seed(draw_seed, i)`. `None` for a problem without draws.
     """
 
     version: str = EXTENSION_VERSION
@@ -178,12 +189,36 @@ class SbmlsimExtension(ExtensionConfig):
     role: str = "fit"
     skipped: dict[str, list[str]] = Field(default_factory=dict)
     prior_correlation: dict[str, Any] | None = None
+    draw_seed: int | None = None
 
     @field_validator("*", mode="before")
     @classmethod
     def _plain(cls, value: Any) -> Any:
         """Build the extension of plain values, which the YAML writes, see `plain`."""
         return plain(value)
+
+    @field_validator("draw_seed")
+    @classmethod
+    def _draw_seed(cls, value: int | None) -> int | None:
+        """Check the draw seed as the seed of a simulation, an integer in `[0, 2^64)`."""
+        return check_seed(value)
+
+
+def _read(data: Mapping[str, Any]) -> SbmlsimExtension:
+    """Read the block of the extension of the YAML of a problem.
+
+    Raises:
+        ValueError: for an extension of another version than
+            `EXTENSION_VERSION`.
+    """
+    read = SbmlsimExtension(**data)
+    if read.version != EXTENSION_VERSION:
+        raise ValueError(
+            f"The extension '{EXTENSION_ID}' of the problem is of version "
+            f"'{read.version}', this version of sbmlsim reads "
+            f"'{EXTENSION_VERSION}': export the problem again."
+        )
+    return read
 
 
 def extension_of(config: Any) -> SbmlsimExtension | None:
@@ -211,14 +246,33 @@ def extension_of(config: Any) -> SbmlsimExtension | None:
         return extension
     # the generic `ExtensionConfig` of a problem which was read from the YAML
     data = extension.model_dump() if hasattr(extension, "model_dump") else extension
-    read = SbmlsimExtension(**data)
-    if read.version != EXTENSION_VERSION:
-        raise ValueError(
-            f"The extension '{EXTENSION_ID}' of the problem is of version "
-            f"'{read.version}', this version of sbmlsim reads "
-            f"'{EXTENSION_VERSION}': export the problem again."
-        )
-    return read
+    return _read(data)
+
+
+def draw_seed_of(yaml_file: str | os.PathLike[str]) -> int | None:
+    """Get the draw seed of the extension of a problem, without reading its tables.
+
+    sbmlsim-core reads the extension `sbmlsim` itself, except the draw seed,
+    which it takes as the `seed` of the problem, see
+    `sbmlsim.fit.petab_v2.core.read_problem`.
+
+    Args:
+        yaml_file: the YAML file of the problem.
+
+    Returns:
+        `SbmlsimExtension.draw_seed`, `None` for a problem without the
+        extension or without draws.
+
+    Raises:
+        ValueError: for an extension of another version than
+            `EXTENSION_VERSION`, or a draw seed which is no integer in
+            `[0, 2^64)`.
+    """
+    config = yaml.safe_load(Path(yaml_file).read_text(encoding="utf-8")) or {}
+    block = (config.get("extensions") or {}).get(EXTENSION_ID)
+    if block is None:
+        return None
+    return _read(block).draw_seed
 
 
 def sciml_installed() -> bool:

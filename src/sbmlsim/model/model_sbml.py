@@ -517,6 +517,47 @@ class SBMLModel(AbstractModel):
                 f"'{self.label}'."
             ) from None
 
+    def is_drawn(self, selection: str) -> bool:
+        """Check whether the draws of distrib of the model move a selection.
+
+        Such a selection has no value as loaded, see `loaded_value`.
+
+        Args:
+            selection: the selection, e.g. `k` or `[S]`.
+
+        Returns:
+            `True` for a target of a draw and every selection which follows
+            one, `False` otherwise and for a model without draws.
+        """
+        return selection in self._drawn
+
+    def draws_at(self, target: str) -> tuple[str, ...]:
+        """Get the draws of distrib whose value a symbol takes.
+
+        Args:
+            target: the id of a symbol, e.g. `k` of `k = normal(mu, 0.1)`.
+
+        Returns:
+            The ids of its draws, `<target>__<n>`, e.g. `k__0`, empty for a
+            symbol which is no target of a draw.
+        """
+        return tuple(draw for draw in self.draws if draw.rsplit("__", 1)[0] == target)
+
+    def assignment_reads(self, symbol: str) -> tuple[str, ...]:
+        """Get the symbols the initial assignment of a symbol reads.
+
+        Args:
+            symbol: the id of a symbol, e.g. `k` of `k = normal(mu, 0.1)`.
+
+        Returns:
+            The symbols, e.g. `mu`, empty for a symbol without an initial
+            assignment.
+        """
+        for entry in self._info["initial_assignments"]:
+            if entry["symbol"] == symbol:
+                return tuple(entry["reads"])
+        return ()
+
     def _check_drawn(self, selection: str) -> None:
         """Refuse a selection the draws of distrib of the model move.
 

@@ -128,8 +128,9 @@ def test_gaps_of_problem(
         "mapping-kind",
         "experiment-split",
     } <= ids
-    # and it does not use what PEtab cannot express at all
+    # and it does not use what PEtab cannot express at all, and has no draws
     assert not [gap for gap in gaps if gap.kind == GapKind.UNSUPPORTED]
+    assert not {"draw-seed", "draw-order"} & ids
     assert gaps_table(gaps).row_count == len(gaps)
 
 

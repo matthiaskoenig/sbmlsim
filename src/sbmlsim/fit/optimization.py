@@ -2172,10 +2172,13 @@ class OptimizationProblem(ObjectJSONEncoder):
         """
         changes: dict[str, float] = {}
         for target, value in self.fixed_values.items():
-            try:
-                model.loaded_value(target)
-            except KeyError:
-                continue
+            # a value the draws of distrib move is an entity without a value
+            # as loaded, which the fixed value replaces
+            if not model.is_drawn(target):
+                try:
+                    model.loaded_value(target)
+                except KeyError:
+                    continue
             changes[target] = value
         return changes
 
@@ -2732,6 +2735,44 @@ class OptimizationProblem(ObjectJSONEncoder):
         ]
         self._validate_parameters()
 
+    def _check_drawn_target(self, parameter: FitParameter, model: SBMLModel) -> None:
+        """Check a parameter whose target the draws of distrib of a model move.
+
+        The value a draw takes is no parameter of a fit: the simulation draws
+        it from its seed, and its distribution is fitted by the parameters
+        the draw reads, e.g. `mu` of `k = normal(mu, 0.1)`. A value which
+        follows a draw, e.g. `kd = 2 * k`, is fitted as any value of an
+        initial assignment, the value of the parameter replaces it; it has no
+        value as loaded, so the parameter starts from its start value.
+
+        Raises:
+            ValueError: if the target is the target of a draw, naming the
+                draw and the parameters it reads, or if a target which follows
+                a draw has no start value.
+        """
+        target = parameter.target_id
+        draws = model.draws_at(target)
+        if draws:
+            reads = model.assignment_reads(target)
+            instead = (
+                f"the parameters it reads instead, '{', '.join(reads)}'"
+                if reads
+                else "a parameter of its distribution instead"
+            )
+            raise ValueError(
+                f"'{self.opid}': FitParameter '{parameter.pid}' writes "
+                f"'{target}', the value of the draw {', '.join(draws)} of "
+                f"distrib of the model '{model}', which every simulation draws "
+                f"from its seed: a draw is no parameter of a fit. Fit {instead}."
+            )
+        if parameter.start_value is None and target not in model.changes:
+            raise ValueError(
+                f"'{self.opid}': FitParameter '{parameter.pid}' writes "
+                f"'{target}', which follows the draws of distrib "
+                f"{', '.join(model.draws)} of the model '{model}' and has no "
+                f"value as loaded, so it requires a 'start_value'."
+            )
+
     def _store_model_parameters(self) -> None:
         """Store the initial values of the fitted parameters in the models.
 
@@ -2767,21 +2808,32 @@ class OptimizationProblem(ObjectJSONEncoder):
                         )
                     self.xmodel[k] = parameter.start_value
                     continue
-                try:
-                    pid_value = model.loaded_value(target)
-                except KeyError as err:
-                    raise ValueError(
-                        f"'{self.opid}': FitParameter '{parameter.pid}' writes "
-                        f"'{target}', which is not an entity of the model "
-                        f"'{model}'. A parameter which is not an entity of a "
-                        f"model has the target '{EXTERNAL_PREFIX}<id>'."
-                    ) from err
+                drawn = model.is_drawn(target)
+                if drawn:
+                    # no value as loaded, see `_check_drawn_target`
+                    self._check_drawn_target(parameter, model)
+                    pid_value = np.nan
+                else:
+                    try:
+                        pid_value = model.loaded_value(target)
+                    except KeyError as err:
+                        raise ValueError(
+                            f"'{self.opid}': FitParameter '{parameter.pid}' writes "
+                            f"'{target}', which is not an entity of the model "
+                            f"'{model}'. A parameter which is not an entity of a "
+                            f"model has the target '{EXTERNAL_PREFIX}<id>'."
+                        ) from err
                 if target in model.changes:
                     change = model.changes[target]
                     # the changes of a loaded model are in the units of the model
                     pid_value = (
                         change.magnitude if isinstance(change, Quantity) else change
                     )
+                elif drawn:
+                    # the start value is in the unit of the parameter
+                    if k_model == 0:
+                        self.xmodel[k] = parameter.start_value
+                    continue
                 if parameter.unit is not None:
                     pid_value *= self._unit_factor(
                         k,

@@ -1530,6 +1530,7 @@ class PetabExporter:
                 if problem.prior_correlation is None
                 else problem.prior_correlation.to_dict()
             ),
+            draw_seed=problem.draw_seed,
         )
         if petab_problem.config is None:
             petab_problem.config = petab_v2.ProblemConfig(format_version="2.0.0")

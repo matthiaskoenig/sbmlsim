@@ -209,6 +209,10 @@ The noise of an [error model](fitting.md#estimated-error-models) is a noise mode
 
 The exported problem has the log-likelihood of the problem, in sbmlsim-core and read back with `from_petab`, to `1e-9` at every parameter set (`tests/fit/test_error_model.py`). The problem read back has the error models of the export: a mapping of an error model is read with its error model and error group, its standard deviations are the errors of its rows (the geometric ones of `log`), and `initialize` adds its noise parameters again as `NoiseFitParameter`s of their group and role, so `problem.noise_parameters` are the ones of the exported problem. A tool without the extension reads the noise formulas and the estimated parameters of the tables.
 
+### Draws of distrib
+
+The `draw_seed` of a problem of a model with [draws of distrib](fitting.md#draws-of-distrib) goes into the extension (`draw_seed`, the gap `draw-seed`), since PEtab has no seed. `from_petab` reads it back into the problem, and `read_problem`, `evaluate` and `log_likelihood` of the YAML file give it sbmlsim-core as the `seed` of the problem: the experiment `i`, in the order the measurements name them, draws from `child_seed(draw_seed, i)`, which is the simulation `i` of the fit. So the problem, its export in sbmlsim-core and the problem read back have the same log-likelihood to `1e-9` (`tests/fit/test_draw_seed.py`). A problem whose experiments are not the first simulations of the fit in their order, e.g. a training problem without the simulations of validation data that come before it, a simulation of several kinds written as several experiments or a left out mapping, draws other values than the fit and names the gap `draw-order`. A problem of a model with draws without a draw seed, e.g. read with `extension="ignore"` or written by another tool, fails every simulation with a message which names the draws.
+
 The other functions:
 
 - `chi2` is the sum of the squared residuals in units of the noise scale, `(m - y) / σ`, or `(log m - log y) / σ` for the logarithmic distributions.
