@@ -105,6 +105,8 @@ logging.basicConfig(level=logging.INFO)
 logging.getLogger("sbmlsim").setLevel(logging.WARNING)
 ```
 
+A warning whose cause comes back on every request of the service, every figure or every bundle, e.g. a curve whose fitted noise has no prediction band, is logged once per process and cause (`sbmlsim.log.warn_once`); a run with a pool of workers logs it once per worker which meets it.
+
 In scripts and interactive sessions you can switch on the colored output of [rich](https://rich.readthedocs.io):
 
 ```python

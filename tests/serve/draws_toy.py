@@ -11,6 +11,9 @@ project declares the seed its draws come from:
   does not hold;
 - `patients`: a population of 8 patients of the seed 13, whose `x0` is drawn,
   over a scan of `mu`;
+- the observations of `x` have the log noise of an error model of the fit
+  (`NOISE`, `NoisyProject`), so the band of `decay` carries the prediction band
+  of its observations;
 - `timecourse` and `scan`: the live figures of the experiment `Decay`, a
   simulation of the seed 7 and a scan of the seed 11 over `x0`, one line per
   point.
@@ -18,7 +21,8 @@ project declares the seed its draws come from:
 `PROJECT` is the project of the fixture `draws-bundle` of the panel endpoint
 of sbmlsim-core (`scripts/panel_fixture.py`), whose parity covers the child
 seeds of the points of a grid, of the draws of a band, of the patients of a
-population and of the points of a scan of a live figure.
+population and of the points of a scan of a live figure, and the prediction
+band of the noise of a fitted error model by its bits.
 """
 
 import atexit
@@ -33,6 +37,7 @@ import libsbml
 
 from sbmlsim.data import Data
 from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit.error_model import FittedNoise, ObservationNoise
 from sbmlsim.model import AbstractModel
 from sbmlsim.panel import (
     MAX_SEED,
@@ -228,8 +233,23 @@ FIGURES: Final = {
     )
 }
 
+#: the fitted noise of the observations of `x`, the log noise of the error
+#: group of a fit, as the records of an adopted fit give it
+NOISE: Final = FittedNoise(
+    entries=(("Decay", "x", ObservationNoise(kind="log", s=0.3, group="x", fit=FIT)),)
+)
+
+
+class NoisyProject(Project):
+    """A project whose adopted fit estimated the noise of the observations of `x`."""
+
+    @override
+    def fitted_noise(self) -> FittedNoise:
+        return NOISE
+
+
 #: the project of the toy
-PROJECT: Final = Project(
+PROJECT: Final = NoisyProject(
     name="draws",
     title="A decay at a drawn rate",
     root=MODEL_PATH.parent,

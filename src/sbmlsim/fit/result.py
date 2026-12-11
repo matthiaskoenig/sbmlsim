@@ -15,6 +15,7 @@ from scipy.optimize import OptimizeResult
 
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.console import console
+from sbmlsim.fit.error_model import ErrorGroup
 from sbmlsim.fit.objects import FitParameter, describe_array
 from sbmlsim.fit.options import (
     FitSettings,
@@ -47,6 +48,7 @@ RECORD_KEYS: tuple[str, ...] = (
     "settings",
     "provenance",
     "optimizer_of",
+    "error_groups",
 )
 
 
@@ -244,6 +246,7 @@ class OptimizationResult(ObjectJSONEncoder):
         provenance: FitProvenance | dict[str, Any] | None = None,
         prior_correlation: Covariance | Mapping[str, Any] | None = None,
         optimizer_of: str | None = None,
+        error_groups: Iterable[ErrorGroup | Mapping[str, Any]] = (),
     ):
         """Initialize optimization result.
 
@@ -271,6 +274,10 @@ class OptimizationResult(ObjectJSONEncoder):
                 result whose runs did not all run in one place, see
                 `combine`); `None` for a result which ran no optimizer, e.g.
                 one built of given parameters.
+            error_groups: the error groups whose noise the fit estimated with
+                the observables of their mappings, see
+                `OptimizationProblem.error_groups`; empty for a fit without
+                error models.
         """
         super().__init__()
         self.opid = opid
@@ -306,6 +313,12 @@ class OptimizationResult(ObjectJSONEncoder):
 
         #: where the optimizer of the fit ran, see `RUN_IN_THE_ENGINE`
         self.optimizer_of: str | None = optimizer_of
+
+        #: the error groups of the estimated noise, see `ErrorGroup`
+        self.error_groups: list[ErrorGroup] = [
+            g if isinstance(g, ErrorGroup) else ErrorGroup.from_dict(g)
+            for g in error_groups
+        ]
 
         self.fits: list[OptimizeResult] = []
         for fit in fits:
@@ -345,6 +358,7 @@ class OptimizationResult(ObjectJSONEncoder):
         provenance: FitProvenance | None = None,
         prior_correlation: Covariance | None = None,
         optimizer_of: str | None = None,
+        error_groups: Iterable[ErrorGroup] = (),
     ) -> Path:
         """Store a single optimization run as JSON.
 
@@ -369,6 +383,7 @@ class OptimizationResult(ObjectJSONEncoder):
             prior_correlation: the correlation of the priors of the problem.
             optimizer_of: where the optimizer of the run ran, see
                 `__init__`, so the merged result of the runs says it as well.
+            error_groups: the error groups of the problem, see `__init__`.
 
         Returns:
             Path of the file the run was written to.
@@ -386,6 +401,7 @@ class OptimizationResult(ObjectJSONEncoder):
             provenance=provenance,
             prior_correlation=prior_correlation,
             optimizer_of=optimizer_of,
+            error_groups=error_groups,
         ).to_json()
         write_text_atomic(path, str(text))
         return path
@@ -454,6 +470,7 @@ class OptimizationResult(ObjectJSONEncoder):
         if self.prior_correlation is not None:
             d["prior_correlation"] = self.prior_correlation.to_dict()
         d["optimizer_of"] = self.optimizer_of
+        d["error_groups"] = [g.to_dict() for g in self.error_groups]
         failed = self.failed_runs
         if failed:
             # derived from the runs and read back from them, so a reader of
@@ -566,7 +583,7 @@ class OptimizationResult(ObjectJSONEncoder):
 
         Raises:
             ValueError: if no results are given or their parameter definitions,
-                settings or units are incompatible.
+                settings, units or error groups are incompatible.
         """
         if not opt_results:
             raise ValueError("No OptimizationResults to combine.")
@@ -586,9 +603,11 @@ class OptimizationResult(ObjectJSONEncoder):
             if (
                 opt_res.settings != reference.settings
                 or opt_res.units != reference.units
+                or opt_res.error_groups != reference.error_groups
             ):
                 raise ValueError(
-                    "OptimizationResults have incompatible settings or units."
+                    "OptimizationResults have incompatible settings, units or "
+                    "error groups."
                 )
             for p in parameters:
                 other = by_pid[p.pid]
@@ -627,6 +646,7 @@ class OptimizationResult(ObjectJSONEncoder):
             # the repeats of a fit run in one place, but the pieces of a fit
             # which ran apart, e.g. a unit which the engine refused, may not
             optimizer_of=run_place(result.optimizer_of for result in opt_results),
+            error_groups=opt_results[0].error_groups,
         )
 
     @property

@@ -59,6 +59,12 @@ import libsbml
 import numpy as np
 
 from sbmlsim.engine import core_module
+from sbmlsim.fit.error_model import (
+    ROLES,
+    ErrorGroup,
+    FittedNoise,
+    ObservationNoise,
+)
 from sbmlsim.fit.fisher import FisherInformation
 from sbmlsim.fit.migration import MigrationError, MigrationResult, migrate
 from sbmlsim.fit.options import ParameterScaleType
@@ -595,6 +601,7 @@ class AdoptedRecord:
     parameters: Mapping[str, ParameterUncertainty] = field(repr=False)
     fisher: FisherInformation | None = field(default=None, repr=False)
     posterior: ParameterPosterior | None = field(default=None, repr=False)
+    noise: tuple[tuple[str, str, ObservationNoise], ...] = field(default=(), repr=False)
 
     def correlation(self, pids: Sequence[str] | None = None) -> ParameterCorrelation:
         """Get the correlation of the normal scores of fitted parameters.
@@ -633,7 +640,11 @@ class AdoptedRecord:
         profile likelihood (`identifiability.json`), the Fisher information
         (`fisher.json`) gives the standard error and is the fallback for a
         parameter without a profile. The Laplace posterior (`posterior.json`)
-        gives the correlation of the parameters, see `correlation`.
+        gives the correlation of the parameters, see `correlation`. The noise
+        of the observations of every error group of the fit is its kind at the
+        fitted values of its noise parameters, with the experiment and the
+        observed quantity of every mapping of the group (`noise`, see
+        `sbmlsim.fit.error_model.FittedNoise`).
 
         Args:
             directory: the directory of the record.
@@ -740,6 +751,31 @@ class AdoptedRecord:
                 n_data=None if fisher is None else fisher.n,
                 record=f"{fit_id}/",
             )
+        if "error_groups" not in result:
+            raise ValueError(
+                f"The result of the fit '{fit_id}' lacks 'error_groups': a record "
+                f"of an older version, rewrite it with sbmlsim.fit.records.migrate."
+            )
+        noise: list[tuple[str, str, ObservationNoise]] = []
+        for group in (ErrorGroup.from_dict(g) for g in result["error_groups"]):
+            pids = {role: f"sigma_{role}__{group.group}" for role in ROLES[group.kind]}
+            missing = [pid for pid in pids.values() if pid not in values]
+            if missing:
+                raise ValueError(
+                    f"The best parameters of the fit '{fit_id}' lack the noise "
+                    f"parameters {missing} of its error group '{group.group}'."
+                )
+            roles = {role: float(values[pid]) for role, pid in pids.items()}
+            unit = None
+            if "a" in roles:
+                # the unit of the additive SD, of the set, else of the parameter
+                unit = units.get(pids["a"]) or fit_parameters.get(pids["a"], {}).get(
+                    "unit"
+                )
+            observation = ObservationNoise(
+                kind=group.kind, unit=unit, group=group.group, fit=fit_id, **roles
+            )
+            noise.extend((e, yid, observation) for e, yid in group.observables)
         posterior: ParameterPosterior | None = None
         if (directory / POSTERIOR_FILE).exists():
             posterior = ParameterPosterior.read(directory / POSTERIOR_FILE)
@@ -749,6 +785,7 @@ class AdoptedRecord:
             parameters=parameters,
             fisher=fisher,
             posterior=posterior,
+            noise=tuple(noise),
         )
 
 
@@ -840,6 +877,20 @@ class AdoptedRecords:
                 f"No adopted fit has the parameter '{pid}', the fitted parameters "
                 f"are {sorted(self.parameters)}."
             ) from None
+
+    def noise(self) -> FittedNoise:
+        """Get the fitted noise of the observables of the adopted fits.
+
+        The noise of the observations of the error groups of every adopted fit
+        which estimated an error model, see `AdoptedRecord.load`; the
+        prediction bands of a run over the draws of the fitted parameters,
+        see `sbmlsim.experiment.draws.UncertaintyRun`.
+        """
+        return FittedNoise(
+            entries=tuple(
+                entry for record in self.records.values() for entry in record.noise
+            )
+        )
 
     def parameter(self, pid: str, unit: UnitType = None) -> dict[str, Any]:
         """Get the keyword arguments of a `sbmlutils.factory.Parameter` of a fitted parameter.

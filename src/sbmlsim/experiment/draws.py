@@ -45,13 +45,14 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import libsbml
 
 from sbmlsim.data import Data
 from sbmlsim.distrib import check_band
+from sbmlsim.fit.error_model import FittedNoise
 from sbmlsim.plot.plotting import BandStyle, Curve
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulator import OnError
@@ -106,12 +107,20 @@ class UncertaintySettings:
             draws reach the tails of the distributions of the fitted
             parameters, where a model is not always integrable, so one draw of
             a hundred should not cost the band of an experiment.
+        prediction: draw the prediction band of the observations of a curve
+            whose observable has an error model which an adopted fit
+            estimated, beneath the band of the draws: the quantiles of the
+            mixture of the fitted noise over the draws, see
+            `sbmlsim.fit.error_model.ObservationNoise.prediction_band`.
+            `False` draws the band of the draws alone. A curve without a
+            fitted error model has the band of the draws alone either way.
     """
 
     draws: int = 100
     seed: int = 1234
     quantiles: tuple[float, float] = (0.05, 0.95)
     on_error: OnError = "flag"
+    prediction: bool = True
 
     def __post_init__(self) -> None:
         """Check the settings.
@@ -132,10 +141,14 @@ class UncertaintyRun:
     Attributes:
         settings: the settings of the run.
         dimension: the draws of the fitted parameters.
+        noise: the fitted noise of the observables of the adopted fits, whose
+            curves draw a prediction band; none without
+            `UncertaintySettings.prediction`.
     """
 
     settings: UncertaintySettings
     dimension: Dimension
+    noise: FittedNoise = field(default_factory=FittedNoise)
 
     @property
     def quantiles(self) -> tuple[float, float]:
@@ -168,7 +181,9 @@ class UncertaintyRun:
                 variant without.
 
         The parameters of an adopted fit are drawn with the correlation of its
-        record, see `correlations`. A model whose fitted values or
+        record, see `correlations`. The noise of the observations of the error
+        groups of the adopted fits comes with the run, for the prediction
+        bands (`UncertaintySettings.prediction`). A model whose fitted values or
         distributions are not the ones of the records (`check_fit_parameters`),
         because the factory has not rebuilt it since a fit was adopted, is
         named in a warning: the draws are the ones of the model.
@@ -208,11 +223,13 @@ class UncertaintyRun:
                 n,
             )
             correlation = []
+        noise = project.fitted_noise() if settings.prediction else FittedNoise()
         return cls(
             settings=settings,
             dimension=uncertainty_dimension(
                 path, settings.draws, settings.seed, correlation=correlation
             ),
+            noise=noise,
         )
 
 
@@ -462,7 +479,10 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
     median, with the name, the colour and the order of the curve and the
     opacity and the colour of the area of its `BandStyle` (`Curve.band`, the
     defaults of a band without; the areas of the bands are drawn beneath
-    every line of the plot, see `sbmlsim.plot.plotting.Band`). A curve whose x is
+    every line of the plot, see `sbmlsim.plot.plotting.Band`). A curve whose
+    observable has an error model which an adopted fit estimated (`run.noise`,
+    the group of the experiment and the observed quantity of the curve)
+    draws the prediction band of its observations beneath that band. A curve whose x is
     another variable of the task (e.g. an effect over a concentration) has no
     common x across the draws: it draws the simulation with the fitted
     values, which runs once next to the draws (`<simulation>_fitted`), over a
@@ -532,6 +552,7 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
                         f"band is drawn per point of one dimension."
                     )
                 style = curve.band or BandStyle()
+                noise = run.noise.of(curve.y.selection, sid) if run.noise else None
                 plot.band(
                     x=curve.x,
                     y=curve.y,
@@ -544,6 +565,7 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
                     alpha=style.alpha,
                     order=curve.order,
                     yaxis_position=curve.yaxis_position,
+                    noise=noise,
                 )
             # the orders of the lines of the draws below every other one, so
             # the curve of the fitted values is drawn over its draws

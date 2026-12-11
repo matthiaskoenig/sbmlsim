@@ -35,6 +35,7 @@ from sbmlsim.fit import (
     ParameterSet,
     ParameterSets,
 )
+from sbmlsim.fit.error_model import ErrorGroup, ObservationNoise
 from sbmlsim.fit.identifiability import profile_likelihood
 from sbmlsim.fit.migration import migrate_settings
 from sbmlsim.fit.objects import MappingKind, NoiseFitParameter
@@ -47,6 +48,7 @@ from sbmlsim.fit.petab_v2.likelihood import (
     nominal_parameters,
 )
 from sbmlsim.fit.report import FitReport
+from sbmlsim.fit.result import OptimizationResult
 from sbmlsim.fit.runner import run_optimization
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Change, Scan, Simulation
@@ -1278,6 +1280,11 @@ def test_a_fit_recovers_the_noise_of_synthetic_data(
     settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
     problem = _problem(Synthetic, settings, tmp_path)
     result = run_optimization(problem, settings, size=3, seed=921, show_progress=False)
+    # the result records the observables of its error group, see `FittedNoise`
+    assert result.error_groups == problem.error_groups
+    assert result.error_groups[0].observables == (("Synthetic", "A"),)
+    read = OptimizationResult.from_json(result.to_json())
+    assert read.error_groups == problem.error_groups
     best = min(result.fits, key=lambda fit: fit.cost)
     values = dict(zip(problem.pids, np.asarray(best.x, dtype=float), strict=True))
     assert values["k"] == pytest.approx(RATE, rel=0.05)
@@ -1644,8 +1651,15 @@ def test_an_adopted_record_has_the_parameters_of_the_model(tmp_path: Path) -> No
         ),
         encoding="utf-8",
     )
+    groups = [g.to_dict() for g in problem.error_groups]
     (record / "optimization_result.json").write_text(
-        json.dumps({"parameters": stored, "settings": {"parameter_scale": "LOG10"}}),
+        json.dumps(
+            {
+                "parameters": stored,
+                "settings": {"parameter_scale": "LOG10"},
+                "error_groups": groups,
+            }
+        ),
         encoding="utf-8",
     )
     profile = {"ci_lower": 0.1, "ci_upper": 0.3, "identifiability": "identifiable"}
@@ -1658,7 +1672,42 @@ def test_an_adopted_record_has_the_parameters_of_the_model(tmp_path: Path) -> No
         ),
         encoding="utf-8",
     )
-    assert list(AdoptedRecord.load(record).parameters) == ["k"]
+    loaded = AdoptedRecord.load(record)
+    assert list(loaded.parameters) == ["k"]
+    # the noise of the observations of its error group, for the prediction bands
+    noise = ObservationNoise(kind="log", s=0.25, group="A", fit="fit")
+    assert loaded.noise == (("ErrorExperiment", "A", noise),)
+    # a record without its error groups is one of an older version
+    (record / "optimization_result.json").write_text(
+        json.dumps({"parameters": stored, "settings": {"parameter_scale": "LOG10"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"lacks 'error_groups'.*migrate"):
+        AdoptedRecord.load(record)
+
+
+@pytest.mark.parametrize("kind", ["additive", "log"])
+def test_the_error_groups_of_a_problem_name_the_observables_of_their_mappings(
+    kind: str, tmp_path: Path
+) -> None:
+    """A group per quantity with the experiment and the observed quantity of its mappings."""
+
+    class Grouped(ErrorExperiment):
+        KIND = kind
+        TRUTH: ClassVar[dict[str, float]] = {"s": 0.25} if kind == "log" else {"a": 0.3}
+        ERRORS = ("sd", "none", "gsd") if kind == "log" else ("sd", "none")
+        QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(kind=kind))
+    problem = _problem(Grouped, settings, tmp_path)
+    assert problem.error_groups == [
+        ErrorGroup(group="A", name="A", kind=kind, observables=(("Grouped", "A"),)),
+        ErrorGroup(group="B", name="B", kind=kind, observables=(("Grouped", "B"),)),
+    ]
+    # a problem without an error model has none
+    (tmp_path / "plain").mkdir()
+    plain = _problem(Grouped, FitSettings(), tmp_path / "plain")
+    assert plain.error_groups == []
 
 
 def test_the_priors_of_a_propagation_are_the_ones_of_the_model(tmp_path: Path) -> None:

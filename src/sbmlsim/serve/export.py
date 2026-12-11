@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/7`.
+"""The static bundle of the panels of a model, `panelbundle/8`.
 
     python -m sbmlsim.serve --model ID=REFERENCE [...] --export DIR
 
@@ -38,7 +38,11 @@ once, which an endpoint of `panelbundle/5` refuses, and an endpoint of
 which an endpoint of `panelbundle/6` would run without, so the draws of distrib
 of its model without their seeds and the ties of its events in another order:
 an endpoint of `panelbundle/6` refuses a bundle of `panelbundle/7`, and the
-other way round.
+other way round. `panelbundle/8` adds the fitted noise of the observations of
+the curves of an uncertainty (`noise` of `uncertainty`, see
+`sbmlsim.serve.runner.panel_noise`), whose prediction bands the reader answers
+next to the band of the draws, which an endpoint of `panelbundle/7` would drop:
+it refuses a bundle of `panelbundle/8`, and the other way round.
 
 Nothing of the semantics of a simulation is left to the reader of the bundle:
 the run of a panel names the model it runs on, its times, its curves with the
@@ -226,6 +230,7 @@ import numpy as np
 
 import sbmlsim
 from sbmlsim.atomic import atomic_directory
+from sbmlsim.fit.error_model import ObservationNoise
 from sbmlsim.hashing import canonical_json_sha256
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
@@ -267,6 +272,7 @@ from sbmlsim.serve.runner import (
     output_rows,
     output_times,
     panel_curve_units,
+    panel_noise,
     time_factor,
     time_unit,
 )
@@ -295,7 +301,7 @@ __all__ = [
 ]
 
 #: the version of the contract of a bundle, in its `bundle.json`
-CONTRACT: Final = "panelbundle/7"
+CONTRACT: Final = "panelbundle/8"
 #: the file of a bundle which holds its answers and its models
 BUNDLE_FILE: Final = "bundle.json"
 #: the directory of the models of a bundle, one directory per SBML
@@ -860,7 +866,14 @@ def _run(
         # the selector of the derived targets of the panel in the model of its
         # variant, which every run of another set leaves at 0
         preinit={} if selected is None else {str(held.selector): float(selected)},
-        uncertainty=_uncertainty(panel, path, reads),
+        uncertainty=_uncertainty(
+            panel,
+            path,
+            reads,
+            panel_noise(entry.noise(), model, panel)
+            if panel.simulation.uncertainty is not None
+            else {},
+        ),
     )
 
 
@@ -1219,7 +1232,12 @@ def _forms(panel: Panel) -> list[dict[str, Any]]:
     return forms
 
 
-def _uncertainty(panel: Panel, path: Path, reads: _Reads) -> dict[str, Any] | None:
+def _uncertainty(
+    panel: Panel,
+    path: Path,
+    reads: _Reads,
+    noise: Mapping[str, ObservationNoise],
+) -> dict[str, Any] | None:
     """Get the sample of the uncertainty of a panel, the draws of its band.
 
     The draws are the Latin hypercube of the distrib distributions of the
@@ -1233,6 +1251,10 @@ def _uncertainty(panel: Panel, path: Path, reads: _Reads) -> dict[str, Any] | No
         path: the SBML of the variant the panel runs on.
         reads: what the bundle has read of its models, whose sample of the
             model, draws and seed the panels share.
+        noise: the fitted noise of the observations of the curves of the
+            panel which have one, `a` in the unit of the curve, see
+            `sbmlsim.serve.runner.panel_noise`; the page answers their
+            prediction bands as the service does.
 
     Returns:
         The sample, `None` for a panel which declares no uncertainty.
@@ -1273,6 +1295,7 @@ def _uncertainty(panel: Panel, path: Path, reads: _Reads) -> dict[str, Any] | No
         "max_draws": declared.max_draws,
         "parameters": list(parameters),
         "draws": [list(row) for row in rows],
+        "noise": {curve: one.to_dict() for curve, one in noise.items()},
     }
 
 

@@ -2,6 +2,7 @@
 
 import copy
 import json
+import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
@@ -9,10 +10,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+from scipy.stats import norm
 
 from sbmlsim.data import Data
 from sbmlsim.engine import import_core
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
+from sbmlsim.fit.error_model import ObservationNoise
 from sbmlsim.plot import (
     Axis,
     Band,
@@ -33,7 +36,15 @@ from sbmlsim.plot.plotting import (
     YAxisPosition,
 )
 from sbmlsim.plot.points import Grids, _grid, nan_quantile
-from sbmlsim.plot.resolve import AREA_Z, MEDIAN_Z, _PlotBuilder, figure_chart
+from sbmlsim.plot.resolve import (
+    AREA_Z,
+    MEDIAN_Z,
+    POINTS_PREDICTION_OPACITY,
+    PREDICTION_Z,
+    _PlotBuilder,
+    figure_chart,
+    over_opacity,
+)
 from sbmlsim.simulator import Simulator
 from sbmlsim.units import short_unit
 from tests.plot.scan_experiment import ScanFigures
@@ -400,6 +411,226 @@ def test_band_quantiles_and_median(experiment: SimulationExperiment) -> None:
     # the area beneath the lines, the median at the place of a line
     assert (band["z"], band["median_z"]) == (AREA_Z, MEDIAN_Z)
     assert _legend(chart.svg()) == ["C (5-95 %)"]
+
+
+@pytest.mark.parametrize(
+    ("noise", "cdf"),
+    [
+        # the additive SD of 0.5 mg/l, in the unit of the data of its group
+        (
+            ObservationNoise(kind="additive", a=500.0, unit="µg/l", group="C"),
+            lambda q, f: norm.cdf((q - f) / 0.5),
+        ),
+        (
+            ObservationNoise(kind="log", s=0.2, group="C"),
+            lambda q, f: norm.cdf((np.log(q) - np.log(f)) / 0.2),
+        ),
+    ],
+)
+def test_a_band_of_a_fitted_error_model_draws_the_prediction_band_beneath(
+    experiment: SimulationExperiment, noise: ObservationNoise, cdf: Callable
+) -> None:
+    """The quantiles of the mixture of the noise over the draws, the lighter outer band."""
+    figure = _figure(
+        experiment,
+        lambda p: p.band(
+            x=Data("time", task="task_draws"),
+            y=Data("[C]", task="task_draws"),
+            across="draw",
+            name="C",
+            color="tab:blue",
+            noise=noise,
+        ),
+    )
+    chart = figure_chart(experiment, figure)
+    prediction, band = chart.spec()["plots"][0]["elements"]
+    assert (prediction["kind"], band["kind"]) == ("band", "band")
+    y = Data("[C]", task="task_draws").get_data(experiment, to_units="mg/l")
+    values = np.asarray(y.transpose("time", "draw").values)
+    # the band of the draws is the one without the noise
+    assert band["low"] == pytest.approx(nan_quantile(values, 0.05))
+    assert band["high"] == pytest.approx(nan_quantile(values, 0.95))
+    # the prediction band solves the distribution function of the mixture
+    low = np.asarray(prediction["low"], dtype=float)
+    high = np.asarray(prediction["high"], dtype=float)
+    positive = np.all(values > 0, axis=1)
+    for t in np.flatnonzero(positive):
+        assert np.mean(cdf(low[t], values[t])) == pytest.approx(0.05, abs=1e-9)
+        assert np.mean(cdf(high[t], values[t])) == pytest.approx(0.95, abs=1e-9)
+    assert np.all(low[positive] <= np.asarray(band["low"])[positive])
+    assert np.all(high[positive] >= np.asarray(band["high"])[positive])
+    assert "median" not in prediction
+    assert prediction["style"]["color"] == band["style"]["color"]
+    # the prediction band at the opacity of the band, the band over it at the
+    # opacity of two such areas, so it is seen at three
+    inner = over_opacity(BAND_ALPHA, BAND_ALPHA)
+    assert prediction["style"]["fill"]["opacity"] == pytest.approx(BAND_ALPHA)
+    assert band["style"]["fill"]["opacity"] == pytest.approx(inner)
+    assert (prediction["z"], band["z"]) == (PREDICTION_Z, AREA_Z)
+    svg = chart.svg()
+    assert _legend(svg) == ["C, observations (5-95 %)", "C (5-95 %)"]
+    # the swatch of the band is the area as it is seen over the prediction band
+    seen = over_opacity(inner, BAND_ALPHA)
+    assert seen == pytest.approx(1 - (1 - BAND_ALPHA) ** 3)
+    assert _swatch_opacities(svg) == pytest.approx([BAND_ALPHA, seen], abs=1e-2)
+
+
+def _swatch_opacities(svg: str) -> list[float]:
+    """The opacities of the areas of the legend swatches, in their order."""
+    root = ET.fromstring(svg)
+    return [
+        float(rect.get("fill-opacity", "1"))
+        for group in root.iter(f"{SVG}g")
+        if group.get("class") == "sbmlsim-legend-swatch"
+        for rect in group.iter(f"{SVG}rect")
+    ]
+
+
+def test_the_bands_of_points_keep_their_opacity_over_their_prediction_bands(
+    experiment: SimulationExperiment,
+) -> None:
+    """The areas of several doses add up, so they are as light as without noise."""
+    figure = _figure(
+        experiment,
+        lambda p: p.band(
+            x=Data("time", task="task_dose_draws"),
+            y=Data("[C]", task="task_dose_draws"),
+            across="draw",
+            over="dose",
+            name="C",
+            noise=ObservationNoise(kind="log", s=0.2, group="C"),
+        ),
+    )
+    chart = figure_chart(experiment, figure)
+    spec = chart.spec()["plots"][0]
+    predictions, bands = spec["elements"][:3], spec["elements"][3:]
+    assert all(e["z"] == PREDICTION_Z for e in predictions)
+    assert [e["style"]["fill"]["opacity"] for e in predictions] == pytest.approx(
+        [BAND_ALPHA * POINTS_PREDICTION_OPACITY] * 3
+    )
+    assert [e["style"]["fill"]["opacity"] for e in bands] == pytest.approx(
+        [BAND_ALPHA] * 3
+    )
+    # the swatch of a band is its area as it is seen over its prediction band
+    seen = over_opacity(BAND_ALPHA, BAND_ALPHA * POINTS_PREDICTION_OPACITY)
+    assert _swatch_opacities(chart.svg()) == pytest.approx(
+        [BAND_ALPHA * POINTS_PREDICTION_OPACITY] * 3 + [seen] * 3, abs=1e-2
+    )
+
+
+def test_a_band_with_and_one_without_a_prediction_band_are_two_entries(
+    experiment: SimulationExperiment,
+) -> None:
+    """A band over its prediction band looks darker, so it is no entry of a band without."""
+
+    def bands(p: Plot) -> None:
+        for noise in (ObservationNoise(kind="log", s=0.2, group="C"), None):
+            p.band(
+                x=Data("time", task="task_draws"),
+                y=Data("[C]", task="task_draws"),
+                across="draw",
+                name="C",
+                color="tab:blue",
+                noise=noise,
+            )
+
+    chart = figure_chart(experiment, _figure(experiment, bands))
+    spec = chart.spec()["plots"][0]
+    _, over, alone = spec["elements"]
+    assert over["legend"] != alone["legend"]
+    assert alone["style"]["fill"]["opacity"] == pytest.approx(BAND_ALPHA)
+    assert set(spec["legend_swatches"]) == {over["legend"]}
+    assert _legend(chart.svg()) == [
+        "C, observations (5-95 %)",
+        "C (5-95 %)",
+        "C (5-95 %)",
+    ]
+
+
+def test_a_prediction_band_takes_the_colour_of_its_band_of_the_cycle(
+    experiment: SimulationExperiment,
+) -> None:
+    """Bands without a colour: each prediction band in the colour of its band, beneath both."""
+    noise = ObservationNoise(kind="log", s=0.2, group="C")
+
+    def bands(p: Plot) -> None:
+        for name, task in (("C", "task_draws"), ("D", "task_draws")):
+            p.band(
+                x=Data("time", task=task),
+                y=Data("[C]", task=task),
+                across="draw",
+                name=name,
+                noise=noise,
+            )
+
+    chart = figure_chart(experiment, _figure(experiment, bands))
+    elements = chart.spec()["plots"][0]["elements"]
+    assert [e.get("label") for e in elements] == [
+        "C, observations (5-95 %)",
+        "C (5-95 %)",
+        "D, observations (5-95 %)",
+        "D (5-95 %)",
+    ]
+    predictions, draws = elements[::2], elements[1::2]
+    # the bands of the draws are the cycle, the prediction bands take their colours
+    assert all("color" not in e["style"] for e in draws)
+    core = import_core()
+    assert [e["style"]["color"] for e in predictions] == [
+        core.series_color(0, 2),
+        core.series_color(1, 2),
+    ]
+    svg = chart.svg()
+    assert core.series_color(0, 2) in svg and core.series_color(1, 2) in svg
+    # every prediction band beneath every band of the draws
+    assert all(e["z"] == PREDICTION_Z < AREA_Z for e in predictions)
+    assert all(e["z"] == AREA_Z for e in draws)
+    # the swatch of a band of the cycle over its prediction band: the area as it
+    # is seen, in the colour the renderer gives the band
+    swatches = chart.spec()["plots"][0]["legend_swatches"]
+    assert set(swatches) == {e["legend"] for e in draws}
+    assert all("color" not in swatch for swatch in swatches.values())
+    seen = 1 - (1 - BAND_ALPHA) ** 3
+    assert _swatch_opacities(svg) == pytest.approx(
+        [BAND_ALPHA, seen, BAND_ALPHA, seen], abs=1e-2
+    )
+
+
+def test_a_band_with_noise_has_quantiles_within_0_and_1(
+    experiment: SimulationExperiment,
+) -> None:
+    with pytest.raises(ValueError, match=r"within \(0, 1\)"):
+        Plot(sid="p").band(
+            x=Data("time", task="task_draws"),
+            y=Data("[C]", task="task_draws"),
+            across="draw",
+            quantiles=(0.0, 1.0),
+            noise=ObservationNoise(kind="log", s=0.2),
+        )
+
+
+def test_a_band_of_a_noise_in_a_unit_of_other_values_draws_its_draws_alone(
+    experiment: SimulationExperiment, caplog: pytest.LogCaptureFixture
+) -> None:
+    noise = ObservationNoise(kind="additive", a=1.0, unit="mmol", group="C")
+    with caplog.at_level(logging.WARNING):
+        # a figure is resolved per format and per build, the warning is one
+        for _ in range(3):
+            spec = _plot(
+                experiment,
+                lambda p: p.band(
+                    x=Data("time", task="task_draws"),
+                    y=Data("[C]", task="task_draws"),
+                    across="draw",
+                    name="C",
+                    noise=noise,
+                ),
+            )
+    assert [e["kind"] for e in spec["elements"]] == ["band"]
+    assert (
+        "The band 'C' of the plot 'fig__plot0' of 'ScanFigures' has no prediction "
+        "band" in caplog.text
+    )
+    assert caplog.text.count("has no prediction band") == 1
 
 
 def test_a_band_per_dose(experiment: SimulationExperiment) -> None:

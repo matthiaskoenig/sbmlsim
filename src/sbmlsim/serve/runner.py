@@ -134,7 +134,9 @@ from pint.facets.plain import PlainUnit
 
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
 from sbmlsim.engine import CORE
+from sbmlsim.fit.error_model import FittedNoise, ObservationNoise
 from sbmlsim.hashing import canonical_json_sha256, file_sha256
+from sbmlsim.log import warn_once
 from sbmlsim.model import model_core
 from sbmlsim.model.model_sbml import SBMLModel, load_model
 from sbmlsim.panel import (
@@ -615,6 +617,34 @@ class ModelEntry:
     _information: dict[str, str] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    #: the fitted noise of the observables of the adopted fits, read once
+    _noise: list[FittedNoise] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
+
+    def noise(self) -> FittedNoise:
+        """Get the fitted noise of the observables of the adopted fits of the project.
+
+        The records are read once, see `sbmlsim.project.Project.fitted_noise`;
+        the prediction bands of the panels of the model, see `panel_noise`.
+        Records which cannot be read (e.g. of an older version, which
+        `sbmlsim.fit.records.migrate` rewrites) give no noise, with one
+        warning: the panels draw the bands of their draws alone, as the
+        draws come from the SBML and not from the records.
+        """
+        if not self._noise:
+            try:
+                noise = self.project.fitted_noise()
+            except (ValueError, FileNotFoundError, KeyError) as err:
+                logger.warning(
+                    "The model '%s' has no prediction bands: the records of its "
+                    "adopted fits cannot be read: %s",
+                    self.id,
+                    err,
+                )
+                noise = FittedNoise()
+            self._noise.append(noise)
+        return self._noise[0]
 
     def information_figure(self) -> str | None:
         """Get the information figure of the app of the model as a data URL.
@@ -2255,6 +2285,13 @@ class PanelBand:
         failed: the flat indices in C order of the draws which did not
             integrate, over the points of the grid and their draws, and which
             are no member of the percentiles.
+        noise: the fitted noise of the observations of every curve whose
+            observable has an error model of an adopted fit, `a` in the unit
+            of the curve, see `panel_noise`.
+        prediction: the prediction band of the observations of every curve of
+            `noise`, one per point of the grid in C order: the quantiles of
+            the level of the mixture of its noise over the draws, see
+            `sbmlsim.fit.error_model.ObservationNoise.prediction_band`.
     """
 
     draws: int
@@ -2263,6 +2300,8 @@ class PanelBand:
     band: Mapping[str, tuple[CurveBand, ...]]
     curves: Mapping[str, list[list[float]]] | None
     failed: tuple[int, ...]
+    noise: Mapping[str, ObservationNoise] = field(default_factory=dict)
+    prediction: Mapping[str, tuple[CurveBand, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -2684,6 +2723,7 @@ class PanelRunner:
                     draws=draws,
                     times=len(result.x),
                     fit=sample.fit,
+                    noise=panel_noise(entry.noise(), warm.model, panel),
                 ),
             )
 
@@ -4915,6 +4955,7 @@ def _band(
     draws: int,
     times: int,
     fit: str,
+    noise: Mapping[str, ObservationNoise],
 ) -> PanelBand:
     """Reduce the draws of a run to the band of every curve of its panel.
 
@@ -4936,6 +4977,8 @@ def _band(
         draws: the draws of every point.
         times: the output times of a row.
         fit: the fit the uncertainty comes from.
+        noise: the fitted noise of the observations of the curves which have
+            one, see `panel_noise`, whose prediction bands the band carries.
 
     Returns:
         The band, see `PanelBand`.
@@ -4953,6 +4996,7 @@ def _band(
     low_level = (1.0 - declared.level) / 2.0
     high_level = (1.0 + declared.level) / 2.0
     band: dict[str, tuple[CurveBand, ...]] = {}
+    prediction: dict[str, tuple[CurveBand, ...]] = {}
     # the curves of the draws themselves travel for a request of one point,
     # where their size is bounded; over a grid the band travels alone
     curves: dict[str, list[list[float]]] | None = {} if points == 1 else None
@@ -4970,6 +5014,14 @@ def _band(
             CurveBand(low=tuple(low[point]), high=tuple(high[point]))
             for point in range(points)
         )
+        if curve.id in noise:
+            lower, upper = noise[curve.id].prediction_band(
+                over, (low_level, high_level)
+            )
+            prediction[curve.id] = tuple(
+                CurveBand(low=tuple(lower[point]), high=tuple(upper[point]))
+                for point in range(points)
+            )
     status = result.ds.get(STATUS)
     failed: tuple[int, ...] = ()
     if status is not None:
@@ -4982,7 +5034,64 @@ def _band(
         band=band,
         curves=curves,
         failed=failed,
+        noise=dict(noise),
+        prediction=prediction,
     )
+
+
+def panel_noise(
+    noise: FittedNoise, model: SBMLModel, panel: Panel
+) -> dict[str, ObservationNoise]:
+    """Get the fitted noise of the observations of the curves of a panel.
+
+    The noise of a curve is the one of the error group of its selection (the
+    id of the curve, an observed quantity of a mapping of a fit) in any
+    experiment, see `sbmlsim.fit.error_model.FittedNoise`, with `a` in the
+    unit the values of the curve are delivered in. A curve of a linear
+    conversion (the noise is one of the observable, not of its conversion) and
+    one whose additive noise is in a unit of other dimensions get none, with
+    a warning once per process, project, panel and curve
+    (`sbmlsim.log.warn_once`),
+    not one per request: they get the band of the draws alone.
+
+    Args:
+        noise: the fitted noise of the adopted fits of the project.
+        model: the model of the panel, whose unit ids a curve may name.
+        panel: the panel.
+
+    Returns:
+        The noise of every curve which has one, by the id of the curve.
+    """
+    found: dict[str, ObservationNoise] = {}
+    if not noise or panel.simulation.uncertainty is None:
+        return found
+    project = f" of the project '{noise.project}'" if noise.project else ""
+    for curve in panel.curves:
+        one = noise.of(curve.id)
+        if one is None:
+            continue
+        if curve.conversion is not None:
+            warn_once(
+                logger,
+                "The curve '%s' of the panel '%s'%s converts its values, it has no "
+                "prediction band of the noise of its observable.",
+                curve.id,
+                panel.id,
+                project,
+            )
+            continue
+        try:
+            found[curve.id] = one.in_unit(curve_unit(model, curve).unit, model.Q)
+        except ValueError as err:
+            warn_once(
+                logger,
+                "The curve '%s' of the panel '%s'%s has no prediction band: %s",
+                curve.id,
+                panel.id,
+                project,
+                err,
+            )
+    return found
 
 
 def _result(

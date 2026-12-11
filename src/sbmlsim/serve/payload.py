@@ -105,6 +105,7 @@ __all__ = [
     "LiveStatus",
     "ModelPayload",
     "ModelsResponse",
+    "NoisePayload",
     "PageScanPayload",
     "PanelDataResponse",
     "PanelSummary",
@@ -347,6 +348,29 @@ class BandPayload(BaseModel):
     high: list[float | None]
 
 
+class NoisePayload(BaseModel):
+    """The fitted noise of the observations of a curve, see `ObservationNoise`.
+
+    Attributes:
+        kind: the kind of the error model, `additive`, `proportional`,
+            `combined` or `log`.
+        a: the additive SD, in the unit of the curve.
+        b: the proportional SD.
+        s: the SD of the logarithm.
+        group: the id of the error group of the observable of the curve.
+        fit: the id of the fit which estimated it.
+    """
+
+    model_config = _CONFIG
+
+    kind: str
+    a: float
+    b: float
+    s: float
+    group: str
+    fit: str
+
+
 class UncertaintyPayload(BaseModel):
     """The band of the draws of a simulation, the payload of a `PanelBand`.
 
@@ -366,6 +390,11 @@ class UncertaintyPayload(BaseModel):
         failed: the flat indices in C order of the draws which did not
             integrate, over the points of the grid and their draws, and which
             are no member of the percentiles.
+        noise: the fitted noise of the observations of every curve whose
+            observable has an error model of an adopted fit; empty without.
+        prediction: the prediction band of the observations of every curve of
+            `noise`, one per point of the grid in C order as `band`: the
+            quantiles of the level of the mixture of its noise over the draws.
     """
 
     model_config = _CONFIG
@@ -376,6 +405,8 @@ class UncertaintyPayload(BaseModel):
     band: dict[str, list[BandPayload]]
     curves: dict[str, list[list[float | None]]] | None
     failed: list[int]
+    noise: dict[str, NoisePayload]
+    prediction: dict[str, list[BandPayload]]
 
     @classmethod
     def of(cls, band: PanelBand) -> UncertaintyPayload:
@@ -409,6 +440,19 @@ class UncertaintyPayload(BaseModel):
                 }
             ),
             failed=list(band.failed),
+            noise={
+                name: NoisePayload(**noise.to_dict())
+                for name, noise in band.noise.items()
+            },
+            prediction={
+                name: [
+                    BandPayload(
+                        low=_finite(list(one.low)), high=_finite(list(one.high))
+                    )
+                    for one in points
+                ]
+                for name, points in band.prediction.items()
+            },
         )
 
 
