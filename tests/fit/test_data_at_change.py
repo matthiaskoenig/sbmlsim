@@ -1332,3 +1332,51 @@ def test_a_left_out_start_of_a_curve_before_a_dose_is_kept(
     assert problem.x_references[0].tolist() == TIMES[1:]
     prediction = problem.predictions(np.array([TRUE_KE, 0.1]), problem.indices())[0]
     assert prediction[0] == pytest.approx(TRUTH["urine"][1], rel=STEPS_RTOL)
+
+
+class ReplicateAtTheReset(UrineFromZero):
+    """Two subjects at the end of the first collection, one of them below the LLOQ."""
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = super().datasets()
+        datasets["from_zero"] = DataSet.from_df(
+            pd.DataFrame(
+                {
+                    "time": [24.0, 24.0, 36.0, 48.0],
+                    "Aurine": [0.0, *TRUTH["urine"][1:]],
+                }
+            ),
+            udict={"time": "hr", "Aurine": "mg"},
+            ureg=self.ureg,
+        )
+        return datasets
+
+
+def test_a_left_out_replicate_at_the_start_of_a_curve_is_kept(
+    tmp_path: Path,
+) -> None:
+    """A left out row at the time of the first kept row does not move the start.
+
+    The kept row at that time starts the curve with or without the left out one,
+    so the change at its time is no reason to refuse the mapping.
+    """
+    (tmp_path / MODEL_FILE).write_text(sbml_pk(urine=True), encoding="utf-8")
+    problem = OptimizationProblem(
+        "urine",
+        [
+            FitMappingCollection(
+                experiment=ReplicateAtTheReset, mappings=["fm_from_zero"]
+            )
+        ],
+        [FitParameter(pid="ke", lower_bound=0.01, upper_bound=1.0, unit="1/hr")],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(
+        FitSettings(
+            objective=ObjectiveType.LIKELIHOOD,
+            error_model=ErrorModel(on_nonpositive="exclude"),
+            parameter_scale=ParameterScaleType.LINEAR,
+        )
+    )
+    assert problem.x_references[0].tolist() == [24.0, 36.0, 48.0]

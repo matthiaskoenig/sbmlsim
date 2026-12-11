@@ -514,10 +514,10 @@ def test_log_noise_which_excludes_leaves_out_the_rows_which_are_not_positive(
     assert problem.y_references[0].size == TIMES.size
 
 
-def test_log_noise_which_excludes_every_row_refuses_the_mapping(
+def test_log_noise_which_excludes_every_row_refuses_the_training_mapping(
     tmp_path: Path,
 ) -> None:
-    """A mapping of no positive value, e.g. a placebo arm, is refused by name."""
+    """Training data of no positive value, e.g. a placebo arm, is refused by name."""
 
     class AllZero(ErrorExperiment):
         ERRORS = ("sd",)
@@ -532,6 +532,69 @@ def test_log_noise_which_excludes_every_row_refuses_the_mapping(
         ValueError, match=r"'AllZero\.fm_sd': the error model leaves out all"
     ):
         _problem(AllZero, settings, tmp_path)
+
+
+def test_evaluated_data_of_no_positive_value_keeps_its_rows(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A validation mapping of zeros keeps its rows and the noise of its errors."""
+
+    class AllZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df["A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    with caplog.at_level(logging.INFO, logger="sbmlsim.fit.optimization"):
+        problem = _collections_problem(
+            [
+                FitMappingCollection(experiment=ErrorExperiment),
+                FitMappingCollection(experiment=AllZero, kind=MappingKind.VALIDATION),
+            ],
+            settings,
+            tmp_path,
+        )
+    assert "'AllZero.fm_sd': no value is positive, the validation data keeps" in (
+        caplog.text
+    )
+    (k,) = problem.validation_indices
+    assert problem.y_references[k].size == TIMES.size
+
+
+@pytest.mark.parametrize("error", ["sd", "se", "gsd"])
+def test_the_errors_of_the_left_out_rows_are_not_used(
+    error: str, tmp_path: Path
+) -> None:
+    """A left out row neither is refused for its error nor fills missing errors.
+
+    The `0` at the start has an error which is refused with its value (a GSD of
+    a value <= 0) or without its count (an SE), or which would be the largest
+    error of the mapping; the other rows have no error.
+    """
+
+    class StartsAtZero(ErrorExperiment):
+        ERRORS = (error,)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", error, self.TRUTH, seed=0)
+            df.loc[0, "A"] = 0.0
+            column = f"A_{error}"
+            df.loc[1:, column] = np.nan
+            df.loc[0, column] = 1e3 if error != "gsd" else np.exp(0.1)
+            if error == "se":
+                df["count"] = df["count"].astype(float)
+                df.loc[0, "count"] = np.nan
+            return {f"d_{error}": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    problem = _problem(StartsAtZero, settings, tmp_path)
+    assert problem.y_references[0].size == TIMES.size - 1
+    # the mapping has no error, the noise is the estimated one alone
+    assert problem.y_errors[0] is None
+    assert problem.y_errors_measured[0] is None
 
 
 def test_the_error_model_reinitializes_without_its_parameters(tmp_path: Path) -> None:

@@ -1459,6 +1459,20 @@ class OptimizationProblem(ObjectJSONEncoder):
                     # Changes to baseline, which is the first point
                     y_ref = y_ref - y_ref[0]
 
+                # a log-normal noise which excludes the values which are not
+                # positive leaves their rows out, see `ErrorModel.on_nonpositive`;
+                # they are left out of the errors as well, as rows of no value
+                nonpositive = self._left_out_rows(
+                    settings,
+                    mapping,
+                    mapping_collection.kind,
+                    y_ref,
+                    f"{sid}.{mapping_id}",
+                )
+                # the values of the rows which the errors are converted with
+                y_rows = np.array(data_ref.y.magnitude, dtype=float)
+                y_rows[nonpositive] = np.nan
+
                 # the errors which the data has, the others are filled for the
                 # weights, see `y_errors_measured`
                 y_measured: np.ndarray | None = None
@@ -1474,7 +1488,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 if data_ref.y_gsd is not None:
                     y_ref_log_err = _log_sd_of_gsd(
                         np.array(data_ref.y_gsd.to("dimensionless").magnitude),
-                        np.array(data_ref.y.magnitude),
+                        y_rows,
                         f"{sid}.{mapping_id}",
                     )
                     y_ref_err = np.array(y_ref_log_err)
@@ -1486,10 +1500,15 @@ class OptimizationProblem(ObjectJSONEncoder):
                     y_ref_err = _sd_of_se(
                         np.array(data_ref.y_se.to(obs_y_unit).magnitude),
                         y_counts,
-                        y_ref,
+                        np.where(np.isnan(y_rows), np.nan, y_ref),
                         f"{sid}.{mapping_id}",
                     )
                     y_ref_err_type = "SD"
+                if y_ref_err is not None and nonpositive.size:
+                    # the error of a left out row neither fills the missing
+                    # errors nor makes the mapping one with errors
+                    y_ref_err = np.array(y_ref_err, dtype=float)
+                    y_ref_err[nonpositive] = np.nan
 
                 # handle special case of all NaN
                 if y_ref_err is not None and np.all(np.isnan(y_ref_err)):
@@ -1548,38 +1567,10 @@ class OptimizationProblem(ObjectJSONEncoder):
                         mapping_id,
                         y_ref,
                     )
-                # a log-normal noise which excludes the values which are not
-                # positive leaves their rows out, see `ErrorModel.on_nonpositive`
-                error_model = mapping.error_model or settings.error_model
-                nonpositive = np.empty(0, dtype=int)
-                if (
-                    settings.objective is not ObjectiveType.LEAST_SQUARES
-                    and mapping.noise is None
-                    and error_model is not None
-                    and error_model.excludes_nonpositive
-                ):
-                    nonpositive = np.flatnonzero(nonnan_mask & ~(y_ref > 0.0))
-                    if nonpositive.size:
-                        logger.info(
-                            "'%s.%s': the rows %s of the values %s are left out, "
-                            "the log-normal noise of the error model takes only "
-                            "positive values.",
-                            sid,
-                            mapping_id,
-                            nonpositive.tolist(),
-                            y_ref[nonpositive].tolist(),
-                        )
-                        nonnan_mask[nonpositive] = False
+                nonnan_mask[nonpositive] = False
                 x_left_out = x_ref[nonpositive]
                 x_ref = x_ref[nonnan_mask]
                 y_ref = y_ref[nonnan_mask]
-                if nonpositive.size and y_ref.size == 0:
-                    raise ValueError(
-                        f"'{sid}.{mapping_id}': the error model leaves out all "
-                        f"{nonpositive.size} values, none is positive; leave the "
-                        "mapping out of the fit or give it an error model which "
-                        "takes its values."
-                    )
                 # only the training data enters the cost, the normalized
                 # residuals of other data with a zero mean are not finite
                 if (
@@ -2499,6 +2490,75 @@ class OptimizationProblem(ObjectJSONEncoder):
                 targets.append((target, index, factors[key]))
             self._group_targets.append(targets)
 
+    @staticmethod
+    def _left_out_rows(
+        settings: FitSettings,
+        mapping: FitMapping,
+        kind: MappingKind,
+        y: np.ndarray,
+        name: str,
+    ) -> np.ndarray:
+        """Get the rows of a mapping which its error model leaves out.
+
+        A log-normal noise with `on_nonpositive="exclude"` (the error model of
+        the mapping, else of the settings) leaves out the rows of a value which
+        is not positive, of a mapping without a noise of its own and of a fit
+        which is no fit of least squares (which refuses the residuals to a
+        baseline); every row it leaves out is logged.
+        An evaluated mapping (validation or outlier) of which no value is
+        positive keeps its rows with the noise of its errors, as without the
+        exclusion.
+
+        Args:
+            settings: the settings of the fit.
+            mapping: the mapping.
+            kind: the kind of the mapping.
+            y: the values of the reference.
+            name: the name of the mapping in the messages.
+
+        Returns:
+            The indices of the rows which are left out, sorted.
+
+        Raises:
+            ValueError: for training data of which no value is positive.
+        """
+        none = np.empty(0, dtype=int)
+        error_model = mapping.error_model or settings.error_model
+        if (
+            settings.objective is ObjectiveType.LEAST_SQUARES
+            or mapping.noise is not None
+            or error_model is None
+            or not error_model.excludes_nonpositive
+        ):
+            return none
+        values = ~np.isnan(y)
+        nonpositive = np.flatnonzero(values & ~(y > 0.0))
+        if not nonpositive.size:
+            return none
+        if nonpositive.size == np.count_nonzero(values):
+            if kind is MappingKind.TRAINING:
+                raise ValueError(
+                    f"'{name}': the error model leaves out all "
+                    f"{nonpositive.size} values, none is positive; leave the "
+                    "mapping out of the fit or give it an error model which "
+                    "takes its values."
+                )
+            logger.info(
+                "'%s': no value is positive, the %s data keeps its rows with "
+                "the noise of its errors.",
+                name,
+                kind.value,
+            )
+            return none
+        logger.info(
+            "'%s': the rows %s of the values %s are left out, the error model "
+            "leaves out the values which are not positive.",
+            name,
+            nonpositive.tolist(),
+            y[nonpositive].tolist(),
+        )
+        return nonpositive
+
     def _check_left_out_start(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
         """Refuse a left out start of a curve whose next point is at a jump.
 
@@ -2515,7 +2575,10 @@ class OptimizationProblem(ObjectJSONEncoder):
         well, so such a mapping is refused, naming it, until the start of a
         curve is part of the problem (#931). A change of parameters only, e.g.
         the dose of an oral or a subcutaneous application, leaves the states
-        and the quantities of them the same before and after it.
+        and the quantities of them the same before and after it. The test is
+        conservative for the states, any assigned state counts, also one the
+        observed quantity does not depend on; a parameter which the observed
+        quantity reads through a rule or an observable model is not followed.
 
         Args:
             k: the index of the mapping.
@@ -2535,7 +2598,10 @@ class OptimizationProblem(ObjectJSONEncoder):
             return
         tolerance = time_tolerance(plan.start, plan.end)
         smallest = np.min(times)
-        if np.min(left_out - plan.time_shift) > smallest + tolerance:
+        earlier = left_out[np.isfinite(left_out)] - plan.time_shift
+        if not earlier.size or np.min(earlier) >= smallest - tolerance:
+            # the left out rows are not before the first kept time, which
+            # starts the curve as it did
             return
         first = times <= smallest + tolerance
         if np.all(first):
