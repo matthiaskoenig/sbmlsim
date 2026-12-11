@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
@@ -567,8 +568,6 @@ def test_the_petab_export_of_an_error_model_has_the_log_likelihood_of_the_proble
 
 def _sbmlsim_extension(yaml_file: Path) -> dict[str, Any]:
     """The extension of sbmlsim of an exported problem."""
-    import yaml
-
     config = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))
     return config["extensions"]["sbmlsim"]
 
@@ -583,13 +582,16 @@ def test_the_petab_export_names_an_error_group_by_the_id_of_its_parameters(
         QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
         MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
             "sd": {"error_group": "[A] plasma"},
-            "none": {"error_group": "serum (B)"},
+            "none": {"error_group": "1 serum (B)"},
         }
 
     settings = replace(LIKELIHOOD, error_model=ErrorModel())
     problem = _problem(Named, settings, tmp_path)
-    assert problem.pids == ["k", "sigma_s__A_plasma", "sigma_s__serum_B"]
-    assert [spec[1] for spec in problem.error_models if spec] == ["A_plasma", "serum_B"]
+    assert problem.pids == ["k", "sigma_s__A_plasma", "sigma_s__g_1_serum_B"]
+    assert [spec[1] for spec in problem.error_models if spec] == [
+        "A_plasma",
+        "g_1_serum_B",
+    ]
 
     yaml_file = to_petab(problem, tmp_path / "petab", settings=settings)
     extension = _sbmlsim_extension(yaml_file)
@@ -598,19 +600,25 @@ def test_the_petab_export_names_an_error_group_by_the_id_of_its_parameters(
         for pid, info in extension["parameters"].items()
         if "role" in info
     }
-    assert groups == {"sigma_s__A_plasma": "A_plasma", "sigma_s__serum_B": "serum_B"}
+    assert groups == {
+        "sigma_s__A_plasma": "A_plasma",
+        "sigma_s__g_1_serum_B": "g_1_serum_B",
+    }
     assert sorted(
         info["error_group"]
         for info in extension["observables"].values()
         if "error_model" in info
-    ) == ["A_plasma", "serum_B"]
+    ) == ["A_plasma", "g_1_serum_B"]
 
     # the problem read back has the groups and the parameters of the export,
     # and its export the same error models, groups and parameters
     read, read_settings = from_petab(yaml_file, opid="error_model")
     read.initialize(read_settings)
     assert read.pids == problem.pids
-    assert [spec[1] for spec in read.error_models if spec] == ["A_plasma", "serum_B"]
+    assert [spec[1] for spec in read.error_models if spec] == [
+        "A_plasma",
+        "g_1_serum_B",
+    ]
     again = to_petab(read, tmp_path / "again", settings=read_settings)
 
     def models(extension: dict[str, Any]) -> dict[str, tuple[Any, str]]:
