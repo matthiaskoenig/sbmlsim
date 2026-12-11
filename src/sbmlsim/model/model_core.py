@@ -366,13 +366,49 @@ def _pinned_values(
     Returns:
         Selection -> its value after the initialization.
     """
+    return _initial_row(
+        loaded, [[f"{DRAW_PREFIX}{draw}", uniform] for draw in draws], PINNED_SEED
+    )
+
+
+def drawn_values(loaded: Any, seed: int) -> dict[str, float]:
+    """Get the values of the selections of a model after its initialization from a seed.
+
+    The values at the time 0 of a simulation of the seed: a model with draws
+    of distrib draws them from it, a model without has its values as loaded.
+
+    Args:
+        loaded: the `LoadedModel` of the bindings.
+        seed: the seed of the draws, an integer in `[0, 2^64)`.
+
+    Returns:
+        Selection -> its value after the initialization.
+
+    Raises:
+        SbmlsimCoreError: the error of the bindings, a `SimulationError` for a
+            draw whose initialization fails, see `load_error`.
+    """
+    return _initial_row(loaded, [], seed)
+
+
+def _initial_row(loaded: Any, preinit: list[list[Any]], seed: int) -> dict[str, float]:
+    """Get the values of the selections of a model after its initialization.
+
+    Args:
+        loaded: the `LoadedModel` of the bindings.
+        preinit: the values of the pre-initialization, `[id, value]` pairs.
+        seed: the seed of the request.
+
+    Returns:
+        Selection -> its value after the initialization.
+    """
     selections = [s["id"] for s in loaded.description["selections"]]
     request = {
         "contract": "simulation/1",
         "start": 0.0,
         "end": 1.0,
         "output": {"times": [0.0]},
-        "preinit": [[f"{DRAW_PREFIX}{draw}", uniform] for draw in draws],
+        "preinit": preinit,
         "changes": [],
         "steady_state": None,
         "steady_state_after": None,
@@ -383,7 +419,7 @@ def _pinned_values(
             **ENGINE_SETTINGS,
             "absolute_tolerance": {"scalar": 1e-12},
         },
-        "seed": PINNED_SEED,
+        "seed": seed,
     }
     output = loaded.instance().simulate(request)
     row = dict(zip(output.columns, output.values[0].tolist(), strict=True))

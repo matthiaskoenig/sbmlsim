@@ -281,6 +281,13 @@ class BatterySettings:
         steady_state: whether the model starts at its steady state, so the
             check `steady_state` runs; it is not applicable without, e.g. for
             a decay or an oscillator.
+        seed: the seed of the draws of distrib in the initial assignments of
+            a variant, an integer in `[0, 2^64)`, which a variant with draws
+            needs; `None` without. The simulation `i` of a variant, 0 the one
+            without a change and then its cases in their order, draws from
+            `child_seed(seed, i)` of sbmlsim-core, as the point `i` of a scan
+            of the seed; the values of the initial state the check
+            `plausibility` reads are the ones of the simulation 0.
     """
 
     horizon: float = HORIZON
@@ -290,14 +297,19 @@ class BatterySettings:
     steady_limit: float = STEADY_LIMIT
     bound_margin: float = BOUND_MARGIN
     steady_state: bool = False
+    seed: int | None = None
 
     def __post_init__(self) -> None:
         """Check the settings.
 
         Raises:
             ValueError: for a horizon, a tolerance or a limit which is not
-                positive and fewer than one step.
+                positive, fewer than one step and a seed which is no integer
+                in `[0, 2^64)`.
         """
+        from sbmlsim.simulation.definition import check_seed
+
+        object.__setattr__(self, "seed", check_seed(self.seed))
         for name in (
             "horizon",
             "relative_tolerance",
@@ -579,8 +591,24 @@ class BatteryRun:
             for sp in model.getListOfSpecies()
             if not sp.getBoundaryCondition()
         )
+        draws = self.model.draws
+        if draws and settings.seed is None:
+            raise ValueError(
+                f"The variant '{build.variant}' draws {', '.join(draws)} of "
+                f"distrib in its initial assignments, which every simulation "
+                f"draws from its seed: give the battery a seed, "
+                f"`CredibilitySettings(battery_settings={{'seed': ...}})` of "
+                f"the project or `seed` of the settings of its hook."
+            )
+        #: the values of the initial state, the ones of the simulation 0 of a
+        #: variant with draws, see `BatterySettings.seed`
+        self.initial: dict[str, float] = (
+            self.model.drawn_values(settings.seed)
+            if draws and settings.seed is not None
+            else {}
+        )
         self.values = {
-            p.getId(): float(self.model.value(p.getId()))
+            p.getId(): self.initial_value(p.getId())
             for p in model.getListOfParameters()
         }
         logger.info(
@@ -590,7 +618,10 @@ class BatteryRun:
             time.perf_counter() - start,
         )
         self.zero = self.run(BatteryCase(name="without a change", changes={}))
-        self.cases = {case.name: self.run(case) for case in build.cases}
+        self.cases = {
+            case.name: self.run(case, index)
+            for index, case in enumerate(build.cases, start=1)
+        }
         logger.info(
             "Simulate the %s variant '%s' in %.1f s",
             build.variant,
@@ -598,7 +629,23 @@ class BatteryRun:
             time.perf_counter() - start,
         )
 
-    def run(self, case: BatteryCase) -> np.ndarray:
+    def initial_value(self, sid: str) -> float:
+        """Get the value of a parameter, a compartment or a species in the initial state.
+
+        The value of the model as loaded, the one of the simulation 0 of a
+        variant with draws, see `BatterySettings.seed`.
+
+        Args:
+            sid: the id, the amount of a species.
+
+        Returns:
+            The value.
+        """
+        if sid in self.initial:
+            return float(self.initial[sid])
+        return float(self.model.value(sid))
+
+    def run(self, case: BatteryCase, index: int = 0) -> np.ndarray:
         """Simulate from the initial state with the changes of a case.
 
         An id of `BatteryCase.added` is increased by its change, any other id
@@ -607,6 +654,9 @@ class BatteryRun:
 
         Args:
             case: the case.
+            index: the index of the simulation of the variant, 0 the one
+                without a change, whose child seed draws the draws of distrib,
+                see `BatterySettings.seed`.
 
         Returns:
             The results on the grid, `steps + 1` rows of the columns.
@@ -627,7 +677,9 @@ class BatteryRun:
                     f"is no time of the grid of the battery before its horizon "
                     f"{horizon:g}, a multiple of {step:g}."
                 )
-        result = self.simulator.simulate(self.model, _simulation(case, self.settings))
+        result = self.simulator.simulate(
+            self.model, _simulation(case, self.settings, index)
+        )
         # the output at the time of a change after the start is two rows, the
         # state before the change and the state after it: the first is kept
         _, first = np.unique(np.asarray(result["time"], dtype=float), return_index=True)
@@ -909,6 +961,12 @@ def battery_settings(settings: BatterySettings, hook: BatteryHook | None) -> str
     )
     if settings.steady_state:
         text += " The model starts at its steady state, which is checked."
+    if settings.seed is not None:
+        text += (
+            f" A model draws the draws of distrib from the seed {settings.seed}: "
+            f"the simulation i of a variant, 0 the one without a change and then "
+            f"its cases, draws from child_seed(seed, i)."
+        )
     described = "" if hook is None else hook.describe()
     return f"{text} {described}" if described else text
 
@@ -987,7 +1045,7 @@ def _plausibility(
     for run in runs:
         name = run.build.variant
         for cid in run.compartments:
-            size = float(run.model.value(cid))
+            size = run.initial_value(cid)
             collector.cases += 1
             if not math.isfinite(size) or size <= 0.0:
                 collector.problems.append(
@@ -998,7 +1056,7 @@ def _plausibility(
             if not math.isfinite(value):
                 collector.problems.append(f"{name}: the parameter '{pid}' is {value}")
         for sid in run.floating:
-            value = float(run.model.value(sid))
+            value = run.initial_value(sid)
             collector.cases += 1
             if not math.isfinite(value) or value < 0.0:
                 collector.problems.append(
@@ -1074,9 +1132,10 @@ def _rebuild(project: Project) -> BatteryResult:
     return collector.result(REBUILD, statement)
 
 
-def _simulation(case: BatteryCase, settings: BatterySettings) -> Simulation:
-    """Get the simulation of sbmlsim of a case of the battery."""
+def _simulation(case: BatteryCase, settings: BatterySettings, index: int) -> Simulation:
+    """Get the simulation of sbmlsim of a case of the battery, the simulation `index`."""
     from sbmlsim.simulation import Change, Simulation
+    from sbmlsim.simulation.definition import child_seed
 
     changes = [
         Change(
@@ -1089,7 +1148,11 @@ def _simulation(case: BatteryCase, settings: BatterySettings) -> Simulation:
         for at, values in sorted(case.changes.items())
     ]
     return Simulation(
-        start=0.0, end=settings.horizon, changes=changes, times=list(settings.times)
+        start=0.0,
+        end=settings.horizon,
+        changes=changes,
+        times=list(settings.times),
+        seed=None if settings.seed is None else child_seed(settings.seed, index),
     )
 
 

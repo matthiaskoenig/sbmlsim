@@ -346,7 +346,10 @@ def test_the_battery_is_the_recorded_one(
     got = [d["end"] for d in sections]
     assert beyond(got, ends, ends, native=False) <= 1.0
     # the settings of the record are the ones of the battery but the retired
+    # ones; the seed of the draws of distrib is newer than the
+    # record, whose models draw nothing
     settings = dataclasses.asdict(battery_settings_of(project, project.battery_hook()))
+    assert settings.pop("seed") is None
     retired = {"cross_simulator", "engines", "compile_timeout", "integrator"}
     assert settings == {
         key: value for key, value in recorded["settings"].items() if key not in retired

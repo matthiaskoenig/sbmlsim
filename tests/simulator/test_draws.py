@@ -14,32 +14,9 @@ import pytest
 
 from sbmlsim.model import SBMLModel
 from sbmlsim.simulation import Dimension, Scan, Simulation
+from sbmlsim.simulation.definition import child_seed
 from sbmlsim.simulator import Simulator
 from tests.simulator.models import DRAWS, sbml
-
-#: the mask of a seed of 64 bits
-MASK = 2**64 - 1
-
-
-def _mix(value: int) -> int:
-    """Get the SplitMix64 finalizer of a value of 64 bits."""
-    z = value & MASK
-    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & MASK
-    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & MASK
-    return z ^ (z >> 31)
-
-
-def child_seed(seed: int, index: int) -> int:
-    """Get `child_seed` of `sbmlsim_abi::draws` of sbmlsim-core, written again.
-
-    The seed itself for the simulation 0, otherwise the SplitMix64 finalizer
-    of the seed plus the one of the index times the golden ratio of 64 bits;
-    the bindings of python do not export it, so the test writes it as
-    sbmlsim-core does and its JavaScript tests write it.
-    """
-    if index == 0:
-        return seed
-    return _mix(seed + _mix(index * 0x9E3779B97F4A7C15))
 
 
 @pytest.fixture(scope="module")

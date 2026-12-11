@@ -299,7 +299,8 @@ MAX_BANDS: Final = 4
 #: the most scalars of a population panel, see `PopulationPanel.scalars`
 MAX_SCALARS: Final = 8
 #: the largest seed of a population, the largest seed of 64 bits the designs
-#: of sbmlsim-core draw the scores of its patients with, see `PanelPopulation`
+#: of sbmlsim-core draw the scores of its patients with, see `PanelPopulation`,
+#: and of the draws of distrib of a panel, see `PanelSimulation.seed`
 MAX_SEED: Final = 2**64 - 1
 #: the most bins of a histogram of a draw of a population, see `DrawHistogram`
 MAX_BINS: Final = 100
@@ -1106,6 +1107,17 @@ class PanelSimulation(BaseModel):
             `start`, `end`, `times` and the times of the changes stay in the
             time of the simulation, and only the delivered time moves, shifted
             in the time unit of the model and then converted into `x_unit`.
+        seed: the seed of the draws of distrib in the initial assignments of
+            the model, an integer in `[0, MAX_SEED]`, which a panel of a model
+            with draws needs; `None` without. A run of a panel is a scan
+            (`sbmlsim.simulation.Scan.seed`): the point of the flat index `i`
+            of its grid and its draws of the uncertainty, or the patient `i`
+            of a population, draws from `child_seed(seed, i)` of
+            sbmlsim-core, the point 0 from the seed itself, so a state of the
+            knobs draws the same values in every run. It is neither the seed
+            of the uncertainty (`PanelUncertainty.seed`) nor the one of a
+            population (`PanelPopulation.seed`), which draw the parameters and
+            the scores of the patients.
     """
 
     model_config = _CONFIG
@@ -1124,6 +1136,10 @@ class PanelSimulation(BaseModel):
     times: tuple[_Number, ...] = Field(default=(), max_length=MAX_OUTPUT_TIMES)
     steady_state: PanelSteadyState | None = None
     time_shift: _Number = 0.0
+    # a panel without a seed has the payload of before the seed
+    seed: int | None = Field(
+        default=None, ge=0, le=MAX_SEED, exclude_if=lambda seed: seed is None
+    )
 
     @model_validator(mode="after")
     def _check_output(self) -> Self:

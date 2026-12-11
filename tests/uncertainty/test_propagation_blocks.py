@@ -452,8 +452,8 @@ def test_draws_which_do_not_continue_the_asked_ones_are_refused() -> None:
 
 def test_the_draws_of_distrib_do_not_depend_on_the_blocks() -> None:
     """Draw `j` of a scenario of a seed draws from `child_seed(seed, j)` in every block."""
+    from sbmlsim.simulation.definition import child_seed
     from tests.simulator.models import DRAWS, sbml
-    from tests.simulator.test_draws import child_seed
 
     arguments: dict[str, Any] = {
         "model": sbml(DRAWS),

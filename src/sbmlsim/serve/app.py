@@ -140,6 +140,7 @@ from sbmlsim.serve.runner import (
     ModelRegistry,
     PanelResult,
     PanelRunner,
+    SeedError,
     UnknownKnob,
     UnknownModel,
     UnknownPanel,
@@ -682,11 +683,12 @@ def create_app(
                     ),
                 )
                 body = encode_response(response)
-        except (UnknownKnob, DrawsError) as error:
+        except (UnknownKnob, DrawsError, SeedError) as error:
             # the ids which are no knobs of the panel, the values which are
-            # no values of their knobs (`KnobValueError`) and the draws the
-            # uncertainty of the panel does not have, the messages of a
-            # request which carry nothing of the service
+            # no values of their knobs (`KnobValueError`), the draws the
+            # uncertainty of the panel does not have and the seed a panel of
+            # a model with draws does not declare, the messages of a request
+            # which carry nothing of the service
             raise HTTPException(status_code=422, detail=str(error)) from None
         except ModelBusy:
             raise _overloaded() from None
@@ -1035,10 +1037,11 @@ def create_app(
                     ),
                 )
                 body = encode_response(response)
-        except UnknownKnob as error:
+        except (UnknownKnob, SeedError) as error:
             # the ids which are no knobs, the values which are no values of
             # their knobs and the values of the scan which are none of it
-            # (`KnobValueError`), the messages of a request
+            # (`KnobValueError`), and the seed a population of a model with
+            # draws does not declare, the messages of a request
             raise HTTPException(status_code=422, detail=str(error)) from None
         except ModelBusy:
             raise _overloaded() from None

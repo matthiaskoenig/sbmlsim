@@ -883,8 +883,17 @@ def _recipe(
 
     Raises:
         ValueError: naming the panel, for a unit of a curve or a knob which is
-            no factor of the unit of the model.
+            no factor of the unit of the model, and naming the draws, for a
+            model with draws of distrib.
     """
+    if model.draws:
+        # the reader of a bundle sends no seed, see `PanelSimulation.seed`
+        raise ValueError(
+            f"The panel '{panel.id}' is no bundle: its model draws "
+            f"{', '.join(model.draws)} of distrib in its initial assignments, "
+            f"which a page has no seed for; the service runs it with the seed "
+            f"of the panel."
+        )
     values = {
         target: float(value) for target, value in panel.simulation.preinit.items()
     }

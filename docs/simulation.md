@@ -250,6 +250,8 @@ res = simulator.run(model, Simulation(end=24, seed=7))
 - The seed is part of the simulation, `Simulation.to_dict` keeps it, so a simulation experiment and the provenance of a result record it.
 - What the draws move, e.g. `k` and a value which follows it, has no value as loaded: `model.value("k")` raises. The absolute tolerances of the states take the values of the model at the medians of its draws.
 - A fit draws from the `draw_seed` of its problem, see [Draws of distrib](fitting.md#draws-of-distrib) of the fitting.
+- A panel of the service draws from its seed, `PanelSimulation(seed=...)` (see [the panels](serve.md)), and the credibility battery from the setting `seed` of the project (see [Credibility](credibility.md)), every simulation from the child seed of its index.
+- `sbmlsim.simulation.definition.child_seed(seed, i)` is `child_seed` of sbmlsim-core in python, the seed of the simulation `i` of a run of many.
 
 ## Selections and integrator settings
 

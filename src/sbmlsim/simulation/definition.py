@@ -631,6 +631,43 @@ def check_seed(seed: Any) -> int | None:
     return int(seed)
 
 
+#: the mask of a seed of 64 bits
+_MASK: int = 2**64 - 1
+
+
+def _mix(value: int) -> int:
+    """Get the SplitMix64 finalizer of a value of 64 bits."""
+    z = value & _MASK
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK
+    return z ^ (z >> 31)
+
+
+def child_seed(seed: int, index: int) -> int:
+    """Get the seed of the simulation `index` of a run of many from the seed of the run.
+
+    `child_seed` of `sbmlsim_abi::draws` of sbmlsim-core, which gives the point
+    `i` of a scan, the condition `i` of a fit and the experiment `i` of a PEtab
+    problem its seed: the seed itself for the simulation 0, otherwise the
+    SplitMix64 finalizer of the seed plus the one of the index times the
+    golden ratio of 64 bits. The bindings of python do not export it; the
+    tests check this copy against the points of a scan of sbmlsim-core. A run
+    which simulates one simulation at a time, e.g. the cases of the
+    credibility battery, gives its simulations these seeds, so they draw as
+    the points of a scan of its seed.
+
+    Args:
+        seed: the seed of the run, an integer in `[0, 2^64)`.
+        index: the index of the simulation, not negative.
+
+    Returns:
+        The seed of the simulation, an integer in `[0, 2^64)`.
+    """
+    if index == 0:
+        return seed
+    return _mix(seed + _mix(index * 0x9E3779B97F4A7C15))
+
+
 def _encode(value: Any) -> Any:
     """Encode a number, a quantity, a formula or an uncertain value as a JSON type."""
     if type(value) is float:

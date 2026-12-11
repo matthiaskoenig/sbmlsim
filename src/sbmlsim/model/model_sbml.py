@@ -48,6 +48,7 @@ from sbmlsim.model.model_core import (
     compiled_model,
     deadline_error,
     drawn_selections,
+    drawn_values,
     draws_of,
     load_error,
     loaded_values,
@@ -516,6 +517,36 @@ class SBMLModel(AbstractModel):
                 f"The engine 'core' has no selection '{selection}' in the model "
                 f"'{self.label}'."
             ) from None
+
+    def drawn_values(self, seed: int) -> dict[str, float]:
+        """Get the values of the model after its initialization with the draws of a seed.
+
+        The values of the selections at the time 0 of a simulation of the
+        seed, what `loaded_value` is for a model without draws: the draws of
+        distrib of the model are drawn from the seed, as the ones of a
+        `Simulation(seed=seed)`.
+
+        Args:
+            seed: the seed, an integer in `[0, 2^64)`.
+
+        Returns:
+            Selection -> its value, e.g. `k`, `S` (the amount) and `[S]`.
+
+        Raises:
+            ValueError: for a seed which is no integer in `[0, 2^64)`.
+            RuntimeError: naming the model, for a draw whose initialization
+                fails, see `load_error`.
+        """
+        from sbmlsim.simulation.definition import check_seed
+
+        checked = check_seed(seed)
+        if checked is None:
+            raise ValueError("The values of the draws of a model need a seed.")
+        core = import_core()
+        try:
+            return drawn_values(self.loaded, checked)
+        except (core.LoadError, core.SimulationError) as err:
+            raise load_error(self.label, err) from err
 
     def is_drawn(self, selection: str) -> bool:
         """Check whether the draws of distrib of the model move a selection.

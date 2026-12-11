@@ -186,7 +186,7 @@ class TwoSimulationsExperiment(DrawsExperiment):
 
 def test_every_simulation_of_a_fit_draws_from_its_child_seed(tmp_path: Path) -> None:
     """Simulation `i` draws from `child_seed(draw_seed, i)`, not from a seed of its own."""
-    from tests.simulator.test_draws import child_seed
+    from sbmlsim.simulation.definition import child_seed
 
     problem = _problem(tmp_path, 7)
     problem.mapping_collections = [
@@ -283,7 +283,7 @@ def test_a_petab_round_trip_of_draws_keeps_the_log_likelihood(tmp_path: Path) ->
 
 def test_the_experiment_i_of_petab_draws_from_its_child_seed(tmp_path: Path) -> None:
     """sbmlsim-core simulates the experiment `i` of the export with `child_seed(draw_seed, i)`."""
-    from tests.simulator.test_draws import child_seed
+    from sbmlsim.simulation.definition import child_seed
 
     problem = _two_simulations(tmp_path, 7)
     yaml_file = to_petab(problem, tmp_path / "petab", settings=SETTINGS)
