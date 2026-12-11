@@ -575,10 +575,13 @@ def _sbmlsim_extension(yaml_file: Path) -> dict[str, Any]:
 def test_the_petab_export_names_an_error_group_by_the_id_of_its_parameters(
     tmp_path: Path,
 ) -> None:
-    """A mapping and its noise parameters name their group by one id, also read back."""
+    """A mapping and its noise parameters name their group by one id, also read back.
+
+    The group of a mapping without an `error_group` is its observed quantity.
+    """
 
     class Named(ErrorExperiment):
-        ERRORS = ("sd", "none")
+        ERRORS = ("sd", "se", "none")
         QUANTITIES: ClassVar[dict[str, str]] = {"none": "B"}
         MAPPING: ClassVar[dict[str, dict[str, Any]]] = {
             "sd": {"error_group": "[A] plasma"},
@@ -587,9 +590,15 @@ def test_the_petab_export_names_an_error_group_by_the_id_of_its_parameters(
 
     settings = replace(LIKELIHOOD, error_model=ErrorModel())
     problem = _problem(Named, settings, tmp_path)
-    assert problem.pids == ["k", "sigma_s__A_plasma", "sigma_s__g_1_serum_B"]
+    assert problem.pids == [
+        "k",
+        "sigma_s__A_plasma",
+        "sigma_s__A",
+        "sigma_s__g_1_serum_B",
+    ]
     assert [spec[1] for spec in problem.error_models if spec] == [
         "A_plasma",
+        "A",
         "g_1_serum_B",
     ]
 
@@ -602,13 +611,14 @@ def test_the_petab_export_names_an_error_group_by_the_id_of_its_parameters(
     }
     assert groups == {
         "sigma_s__A_plasma": "A_plasma",
+        "sigma_s__A": "A",
         "sigma_s__g_1_serum_B": "g_1_serum_B",
     }
     assert sorted(
         info["error_group"]
         for info in extension["observables"].values()
         if "error_model" in info
-    ) == ["A_plasma", "g_1_serum_B"]
+    ) == ["A", "A_plasma", "g_1_serum_B"]
 
     # the problem read back has the groups and the parameters of the export,
     # and its export the same error models, groups and parameters
@@ -617,8 +627,10 @@ def test_the_petab_export_names_an_error_group_by_the_id_of_its_parameters(
     assert read.pids == problem.pids
     assert [spec[1] for spec in read.error_models if spec] == [
         "A_plasma",
+        "A",
         "g_1_serum_B",
     ]
+    assert {p.group for p in read.noise_parameters} == {"A_plasma", "A", "g_1_serum_B"}
     again = to_petab(read, tmp_path / "again", settings=read_settings)
 
     def models(extension: dict[str, Any]) -> dict[str, tuple[Any, str]]:
