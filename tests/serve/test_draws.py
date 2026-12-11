@@ -7,8 +7,9 @@ whose point `i` draws from `child_seed(seed, i)` of its seed
 refused with a message which names the draws and the seed.
 """
 
+import json
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import numpy as np
 import pytest
@@ -16,14 +17,15 @@ import pytest
 from examples.panels.population import PROJECT as POPULATION_PROJECT
 from examples.panels.population import RISK
 from examples.panels.population_model import MODEL_PATH as POPULATION_MODEL
-from sbmlsim.panel import Knob, Panel, PanelCurve, PanelSimulation
+from sbmlsim.panel import ContractError, Knob, Panel, PanelCurve, PanelSimulation
 from sbmlsim.panel_sbml import panels_from_sbml, write_panels
 from sbmlsim.project import Project
 from sbmlsim.serve.export import build_bundle
 from sbmlsim.serve.runner import ModelRegistry, PanelRunner, SeedError
-from sbmlsim.simulation import Simulation
+from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulation.definition import child_seed
 from sbmlsim.simulator import Simulator
+from tests.serve.draws_toy import END, FIGURES, MODEL_PATH, Decay
 from tests.simulator.models import DRAWS, sbml
 
 #: the route of the simulation of a panel of the model `draws`
@@ -166,11 +168,63 @@ def test_a_seed_is_an_integer_of_64_bits() -> None:
         _panel(seed=2**64)
 
 
-def test_a_bundle_of_a_model_with_draws_is_refused(tmp_path: Path) -> None:
-    """A page runs a panel without a seed, so a model with draws has no bundle."""
-    registry = _registry(tmp_path, _panel())
-    with pytest.raises(ValueError, match=r"'decay' is no bundle.*k__0"):
+def test_a_bundle_of_a_panel_of_draws_without_a_seed_is_refused(
+    tmp_path: Path,
+) -> None:
+    """A page draws from the seed of a panel, so a panel without one has no bundle."""
+    registry = _registry(tmp_path, _panel(seed=None))
+    with pytest.raises(
+        SeedError, match=r"'decay'.*k__0.*PanelSimulation\(seed=\.\.\.\)"
+    ):
         build_bundle(registry, "draws")
+
+
+def test_the_run_of_a_bundle_carries_the_seed_of_its_panel(tmp_path: Path) -> None:
+    """The run of a panel of a seed carries it, the run of a panel without none."""
+    path = tmp_path / "plain.xml"
+    path.write_text(sbml(DRAWS.replace("normal(1, 0.1)", "1")), encoding="utf-8")
+    registry = _registry(tmp_path, _panel("seven", 7), _panel("largest", 2**64 - 1))
+    content = build_bundle(registry, "draws").content
+    panels = content["answers"][content["variant"]]["panels"]
+    assert panels["seven"]["run"]["seed"] == 7
+    assert panels["largest"]["run"]["seed"] == 2**64 - 1
+    # the digits of the largest seed, which no double holds
+    assert '"seed": 18446744073709551615' in json.dumps(content)
+
+    # a panel of a model without draws and without a seed runs without one
+    plain = Project(
+        name="plain",
+        root=tmp_path,
+        variants={"default": path},
+        panels={"plain": _panel("plain", None)},
+    )
+    unseeded = ModelRegistry.of_projects({"plain": plain})
+    content = build_bundle(unseeded, "plain").content
+    runs = content["answers"][content["variant"]]["panels"]
+    assert set(runs) == {"plain"}
+    assert "seed" not in runs["plain"]["run"]
+
+
+def test_a_live_figure_of_a_simulation_of_draws_without_a_seed_is_refused() -> None:
+    """The experiment of a live figure whose simulation draws without a seed does not run."""
+
+    class Unseeded(Decay):
+        @override
+        def simulations(self) -> dict[str, Simulation | Scan]:
+            return {**super().simulations(), "sim_decay": Simulation(end=END)}
+
+    figure = FIGURES["timecourse"].model_copy(update={"experiment": "Unseeded"})
+    project = Project(
+        name="draws",
+        root=MODEL_PATH.parent,
+        variants={"draws": MODEL_PATH},
+        experiments=[Unseeded],
+        live_figures={"timecourse": figure},
+    )
+    with pytest.raises(
+        ContractError, match=r"k__0 of distrib.*Simulation\(\.\.\., seed=\.\.\.\)"
+    ):
+        build_bundle(ModelRegistry.of_projects({"draws": project}), "draws")
 
 
 #: the draw of the uptake `kup` of the toy of a population, as sbmlsim-core

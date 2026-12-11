@@ -1546,7 +1546,9 @@ class PetabExporter:
         its error model and its group (`sbmlsim.fit.error_model`), whose noise
         parameters `initialize` adds as `NoiseFitParameter`s: the noise of the
         tables is the one it builds of the standard deviations of the rows,
-        which are the noise parameters of the measurements.
+        which are the noise parameters of the measurements. The group is its
+        id (`group_id`), the `group` of its parameters in the extension, e.g.
+        `Cve_cod` of the observed quantity `[Cve_cod]`.
         """
         spec = self.problem.error_models[k] if self.problem.error_models else None
         if spec is None:

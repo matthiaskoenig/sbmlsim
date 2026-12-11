@@ -8,9 +8,13 @@ of the fitted parameters which a factory writes into a model) are stripped,
 since they are metadata of the parameters and change no simulation, with the
 DOM of the standard library, which keeps every number of the model as its
 text (`_without_namespaces`), so the page simulates the SBML the service
-simulates to the bit. A math which uses a
-distribution function of `distrib` would change a simulation, so such a model
-is refused, naming the element.
+simulates to the bit. A draw of a distribution function of `distrib` in an
+initial assignment (e.g. `k = normal(1, 0.1)`) is compiled by sbmlsim-core,
+which draws it from the seed of a request, the seed of its point of the run
+of a panel or of the experiment of a live figure as the service draws it; a
+math elsewhere which uses one, a function definition an initial assignment
+calls among them, would change a simulation or is no draw sbmlsim-core reads,
+so such a model is refused, naming the element.
 
 `compile_sbml` compiles the prepared model into `model.wasm` and its
 description `model.json` (the contract `model/2` of sbmlsim-core), which
@@ -93,13 +97,23 @@ def _in_distrib(element: libsbml.SBase | None) -> bool:
 
 
 def _distrib_functions(doc: libsbml.SBMLDocument) -> list[str]:
-    """Get the elements whose math uses a distribution function of `distrib`."""
+    """Get the elements outside an initial assignment whose math draws from `distrib`.
+
+    A draw in an initial assignment is compiled by sbmlsim-core, which draws it
+    from the seed of a request, as the service draws it; a draw anywhere else
+    would change the simulation at every step and is refused.
+    """
     found = []
     elements: libsbml.SBaseList = doc.getListOfAllElements()
     for index in range(elements.getSize()):
         element: libsbml.SBase = elements.get(index)
         is_set = getattr(element, "isSetMath", None)
-        if is_set is None or not is_set() or _in_distrib(element):
+        if (
+            is_set is None
+            or not is_set()
+            or _in_distrib(element)
+            or element.getTypeCode() == libsbml.SBML_INITIAL_ASSIGNMENT
+        ):
             continue
         mathml = libsbml.writeMathMLToString(element.getMath()) or ""  # ty: ignore[missing-attribute]
         position = mathml.find(_DISTRIB_SYMBOLS)
@@ -123,7 +137,8 @@ def prepare_sbml(sbml: str, *, base_path: Path | None = None) -> str:
 
     Raises:
         WebAppError: if libsbml cannot read, flatten or convert the model, or
-            if a math uses a distribution function of `distrib`.
+            if a math outside an initial assignment uses a distribution
+            function of `distrib`.
     """
     try:
         sbml, _ = _flat(sbml, "model", None, base_path)
@@ -135,8 +150,8 @@ def prepare_sbml(sbml: str, *, base_path: Path | None = None) -> str:
     used = _distrib_functions(doc)
     if used:
         raise WebAppError(
-            "A math of the model uses a distribution function of distrib, which "
-            f"would change its simulation: {', '.join(used)}."
+            "A math of the model outside an initial assignment uses a distribution "
+            f"function of distrib, which would change its simulation: {', '.join(used)}."
         )
     uris = {
         doc.getPlugin(index).getURI()

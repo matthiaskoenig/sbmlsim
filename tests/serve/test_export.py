@@ -1,4 +1,4 @@
-"""The static bundle of the panels of a model, `panelbundle/6`.
+"""The static bundle of the panels of a model, `panelbundle/7`.
 
 The bundle carries the bodies the routes of the service answer and the recipe
 of the simulation of every panel (`sbmlsim.serve.export`). The tests export
@@ -156,7 +156,7 @@ def test_the_files_of_a_bundle_have_lf_line_ends(exported: Path) -> None:
 
 
 def test_the_bundle_has_its_contract(bundle: dict[str, Any], exported: Path) -> None:
-    assert bundle["contract"] == CONTRACT == "panelbundle/6"
+    assert bundle["contract"] == CONTRACT == "panelbundle/7"
     assert bundle["model"] == "hctz"
     assert bundle["title"] == (PROJECT.title or PROJECT.name)
     assert bundle["sbmlsim"] == sbmlsim.__version__
@@ -1269,7 +1269,7 @@ def test_the_bundle_carries_the_recipe_of_a_population(
 ) -> None:
     from examples.panels.population import RISK
 
-    assert population_bundle["contract"] == "panelbundle/6"
+    assert population_bundle["contract"] == "panelbundle/7"
     assert population_bundle["variant"] == "population"
     assert list(population_bundle["answers"]) == ["population"]
     for answer in population_bundle["answers"].values():

@@ -57,6 +57,17 @@ DRAWN = DISTRIB.replace(
     "</csymbol><cn>0</cn><cn>1</cn></apply>",
 )
 
+#: a draw of distrib in an initial assignment, which sbmlsim-core draws from a seed
+DRAWN_INITIAL = DISTRIB.replace(
+    "</listOfParameters>",
+    "</listOfParameters>"
+    '<listOfInitialAssignments><initialAssignment symbol="k">'
+    '<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><csymbol encoding="text" '
+    'definitionURL="http://www.sbml.org/sbml/symbols/distrib/normal">normal'
+    "</csymbol><cn>0.5</cn><cn>0.05</cn></apply></math>"
+    "</initialAssignment></listOfInitialAssignments>",
+)
+
 #: a math with the `delay` csymbol, which the engine simulates since 0.11.0
 DELAYED = DISTRIB.replace(
     "<apply><times/><apply><minus/><ci>k</ci></apply><ci>S</ci></apply>",
@@ -120,6 +131,12 @@ def test_a_model_below_level_3_is_compiled_as_it_is() -> None:
 def test_a_distribution_function_in_a_math_is_refused_naming_the_element() -> None:
     with pytest.raises(WebAppError, match=r"rateRule of 'S' \(normal\)"):
         prepare_sbml(DRAWN)
+
+
+def test_a_draw_in_an_initial_assignment_is_compiled() -> None:
+    """The draw stays in the model, whose description lists it."""
+    compiled = compile_sbml(DRAWN_INITIAL)
+    assert json.loads(compiled.description)["draws"] == ["k__0"]
 
 
 def test_a_model_compiles_to_wasm_and_its_description(tmp_path) -> None:

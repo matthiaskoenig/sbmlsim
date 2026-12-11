@@ -10,8 +10,10 @@ of the run, the output of the run; it delivers the x of an exact output as the
 `(t + x_shift) * x_factor`. The formulas of the bindings of a live figure are
 evaluated on the curves of the runs (`binding_values`), a binding of points
 on the row of its time of the run of every point (`point_values`). A
-population is run from its recipe alone (`run_population_recipe`): every
-patient one request of its scores, the numbers of the knobs and the flags of
+request of a run of a seed carries the seed of its point, the child seed of
+its index in the run (`child_seed`). A population is run from its recipe
+alone (`run_population_recipe`): every patient one request of its scores, of
+the child seed of its index, of the numbers of the knobs and of the flags of
 the optional knobs, its scalars the trees of the bundle evaluated on the rows
 of all patients by the reference evaluator (`scalar_values`) and multiplied by
 their factors.
@@ -28,6 +30,7 @@ from sbmlsim.engine import import_core
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
 from sbmlsim.serve.export import CONTRACT
+from sbmlsim.simulation.definition import child_seed
 from sbmlsim.simulator import Simulator
 from sbmlsim.simulator.formula import ScalarScope, scalar_values
 
@@ -193,7 +196,10 @@ def bundle_model(
 
 
 def engine_run(
-    model: SBMLModel, run: Mapping[str, Any], state: Mapping[str, float]
+    model: SBMLModel,
+    run: Mapping[str, Any],
+    state: Mapping[str, float],
+    seed: int | None = None,
 ) -> RecipeRun | None:
     """Run a recipe at a state of its knobs with one request of the engine core.
 
@@ -211,6 +217,8 @@ def engine_run(
         model: the loaded model of the run, see `bundle_model`.
         run: the recipe of the run.
         state: the number of every knob.
+        seed: the seed of the request, the `seed` of the run or a child seed
+            of it, `None` for none.
 
     Returns:
         The run, `None` for a request whose integration fails, e.g. a
@@ -269,6 +277,7 @@ def engine_run(
         "steady_state": None if steady is None else {"preinit": [], **steady},
         "selections": selections,
         "settings": model.request_settings(),
+        **({} if seed is None else {"seed": seed}),
     }
     try:
         out = model.instance().simulate(request)
@@ -436,7 +445,14 @@ def run_population_recipe(
             *flags,
             *([p, float(v)] for p, v in zip(parameters, patient, strict=True)),
         ]
-        result = engine_run(model, {**run, "preinit": preinit}, state)
+        # the patient `k` draws from the child seed `k` of the seed of the run
+        seed = run.get("seed")
+        result = engine_run(
+            model,
+            {**run, "preinit": preinit},
+            state,
+            None if seed is None else child_seed(seed, k),
+        )
         if result is None:
             failed.append(k)
         for curve in run["curves"]:

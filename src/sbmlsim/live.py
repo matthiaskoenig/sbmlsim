@@ -877,12 +877,17 @@ class _Derivation:
             ContractError: naming the element, for a point which cannot be
                 derived, see the module.
         """
+        from sbmlsim.simulation.definition import child_seed
+
         scan = located.scan
         plan = self._plan(where, located.task, scan, list(position))
-        simulation = self._panel_simulation(
-            where, located.task, plan, x_unit, grid=grid
-        )
         flat = int(np.ravel_multi_index(position, scan.shape)) if position else 0
+        # the point of the flat index `i` of the scan of the task draws from
+        # `child_seed(seed, i)` of the seed of the scan, as the experiment runs it
+        seed = None if scan.seed is None else child_seed(scan.seed, flat)
+        simulation = self._panel_simulation(
+            where, located.task, plan, x_unit, seed, grid=grid
+        )
         task = located.task
         return (task if scan.size == 1 else f"{task}[{flat}]"), simulation
 
@@ -1252,10 +1257,15 @@ class _Derivation:
         task: str,
         plan: Plan,
         x_unit: str | None,
+        seed: int | None,
         *,
         grid: bool = True,
     ) -> PanelSimulation:
         """Get the simulation of a panel of a plan, see the module.
+
+        Its `seed` is the seed of the point of the scan of the task the plan
+        is of, so a model with draws of distrib draws what the experiment
+        draws at that point.
 
         Its output is the grid of the derivation (`live_figures(points=...)`)
         if it has one and `grid`, else the output of the experiment: a
@@ -1266,7 +1276,7 @@ class _Derivation:
             ContractError: naming the element, for a plan of a steady state
                 with a pre-initialization of its own or after the end, of a
                 formula before its initialization, of a time which a panel
-                does not run or of a model with draws of distrib.
+                does not run or of a model with draws of distrib without a seed.
         """
         if plan.steady_state_output is not None:
             raise ContractError(
@@ -1291,11 +1301,11 @@ class _Derivation:
                 f"there, and formulas at its changes."
             )
         model = self.experiment._models[self.experiment._tasks[task].model_id]
-        if getattr(model, "draws", None):
+        if getattr(model, "draws", None) and seed is None:
             raise ContractError(
                 f"{where} draws a model with the draws of distrib "
-                f"{list(model.draws)} in its initial assignments, which a live "
-                f"figure has no seed for."
+                f"{list(model.draws)} in its initial assignments, whose "
+                f"simulation has no seed: give it one, `Simulation(..., seed=...)`."
             )
         if getattr(model, "parameters", None):
             raise ContractError(
@@ -1348,6 +1358,7 @@ class _Derivation:
                     )
                 ),
                 time_shift=plan.time_shift,
+                seed=seed,
             )
         except ValueError as err:
             raise ContractError(f"{where}: {err}") from err

@@ -217,18 +217,26 @@ def check_out(
     check_out_of(the_kind, spec_hash(given, the_kind.inputs), Path(out), resume)
 
 
-def plan(kind: str, spec: SpecLike) -> Spec:
+def plan(
+    kind: str, spec: SpecLike, *, inputs: Mapping[str, Path] | None = None
+) -> Spec:
     """Plan a spec: the settings every unit of a split run computes alike.
+
+    A plan may read the inputs it is given, e.g. the profiles of a stored fit
+    resolve the noise parameters from its records; a workflow plans before
+    its inputs exist, without them.
 
     Args:
         kind: the name of the kind or `module:attribute` of a kind.
         spec: the spec, its settings or a YAML or JSON file of them.
+        inputs: the paths of the input fields of the spec by their name.
 
     Returns:
-        The planned spec, e.g. with its seed and its `units`.
+        The planned spec, e.g. with its seed and its `units`, and with the
+        inputs it was given.
     """
     the_kind = get_kind(kind)
-    return planned(the_kind, load_spec(the_kind, spec))
+    return planned(the_kind, load_spec(the_kind, spec, inputs))
 
 
 def count_units(kind: str, spec: SpecLike) -> int:

@@ -275,7 +275,8 @@ def test_the_runners_are_bound_to_the_project() -> None:
         "single": PROJECT,
         "multi": PROJECT,
     }
-    assert TOY.sensitivity("decay") is SENSITIVITY
+    assert TOY.sensitivity("decay") == SENSITIVITY.bound(TOY)
+    assert TOY.sensitivity("decay").project is TOY
     with pytest.raises(KeyError, match="decay"):
         TOY.sensitivity("other")
 
@@ -285,7 +286,7 @@ def test_a_runner_of_another_project_is_refused() -> None:
         name="other",
         root=TOY.root,
         variants=TOY.variants,
-        sensitivities={"decay": SENSITIVITY},
+        sensitivities={"decay": SENSITIVITY.bound(TOY)},
     )
     with pytest.raises(ValueError, match="runs the project 'toy'"):
         other.sensitivity("decay")

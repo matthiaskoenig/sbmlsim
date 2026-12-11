@@ -14,7 +14,7 @@ from copy import copy, deepcopy
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 import scipy
@@ -31,7 +31,15 @@ from sbmlsim.fit.derived import (
     hook_summaries,
     resolve_derived_changes,
 )
-from sbmlsim.fit.error_model import ErrorModel, group_id, noise_model, sd_of_rows
+from sbmlsim.fit.error_model import (
+    ErrorModel,
+    MappingNoise,
+    error_groups,
+    estimated_groups,
+    noise_model,
+    noise_parameter_ids,
+    sd_of_rows,
+)
 from sbmlsim.fit.helpers import _filters
 from sbmlsim.fit.metrics import metadata_dict
 from sbmlsim.fit.objects import (
@@ -656,6 +664,18 @@ def _sd_of_log_sd(log_sd: np.ndarray, y: np.ndarray) -> np.ndarray:
     return np.abs(y) * np.sqrt(np.expm1(np.square(log_sd)))
 
 
+def _at_start(x: Any, start: tuple[float, float]) -> np.ndarray:
+    """Get whether the rows are at the start of their simulation.
+
+    Args:
+        x: the times of the rows in the time of the data.
+        start: the start of the simulation in the time of the data and the
+            tolerance of a time at it, see `OptimizationProblem._start_of_data`.
+    """
+    time, tolerance = start
+    return np.abs(np.asarray(x, dtype=float) - time) <= tolerance
+
+
 class OptimizationProblem(ObjectJSONEncoder):
     """Parameter optimization problem."""
 
@@ -842,6 +862,80 @@ class OptimizationProblem(ObjectJSONEncoder):
         """
         return [p for p in self.parameters if isinstance(p, NoiseFitParameter)]
 
+    def noise_pids(self, settings: FitSettings) -> list[str]:
+        """Get the ids of the noise parameters the problem has with settings.
+
+        The noise parameters which `initialize` adds with the settings, see
+        `noise_parameters`, resolved from the fit mappings of the experiments
+        alone: their error models, error groups, observed quantities and
+        kinds. The experiments are created and give their fit mappings, which
+        read what they read of the datasets (e.g. a column of counts), but no
+        model is loaded or compiled and no simulator is created, so this is
+        cheap where `initialize` is not, e.g. for the plan of the profiles of
+        a fit.
+
+        `initialize` refuses what this does not check, e.g. training data a
+        log-normal noise does not take. The ids are in the order of
+        `noise_parameters` but where `initialize` leaves out the evaluated
+        mappings of data a log-normal noise does not take, which may move the
+        first mapping of a group.
+
+        Args:
+            settings: the settings of the fit.
+
+        Returns:
+            The ids, `sigma_<role>__<group>`, none for a fit of least squares.
+
+        Raises:
+            ValueError: for a mapping which is no mapping of its experiment,
+                and the errors of `sbmlsim.fit.error_model.error_groups`.
+        """
+        from sbmlsim.units import ureg as package_ureg
+
+        if settings.objective is ObjectiveType.LEAST_SQUARES:
+            return []
+        mappings: list[MappingNoise] = []
+        training: set[int] = set()
+        experiments: dict[type[SimulationExperiment], dict[str, FitMapping]] = {}
+        for collection in self.mapping_collections:
+            if collection.kind in UNUSED_KINDS:
+                continue
+            cls = collection.experiment_class
+            if cls not in experiments:
+                experiment = cls(
+                    base_path=self.base_path,
+                    data_path=self.data_path,
+                    ureg=package_ureg,
+                )
+                experiments[cls] = experiment.fit_mappings()
+            defined = experiments[cls]
+            for mapping_id in collection.mappings or list(defined):
+                if mapping_id not in defined:
+                    raise ValueError(
+                        f"'{self.opid}': the mapping '{mapping_id}' is no fit "
+                        f"mapping of the experiment '{cls.__name__}', which has "
+                        f"{sorted(defined)}."
+                    )
+                mapping = defined[mapping_id]
+                observable = mapping.observable.y
+                if collection.kind is MappingKind.TRAINING:
+                    training.add(len(mappings))
+                mappings.append(
+                    MappingNoise(
+                        name=f"{cls.__name__}.{mapping_id}",
+                        model=mapping.error_model,
+                        group=mapping.error_group,
+                        observable=(
+                            observable.index
+                            if mapping.observable_model is not None
+                            else observable.selection
+                        ),
+                        own_noise=mapping.noise is not None,
+                    )
+                )
+        groups = error_groups(mappings, settings.error_model, self.opid)
+        return noise_parameter_ids(groups, estimated_groups(groups, training))
+
     def files(self) -> list[Path]:
         """Get the files a fit of the problem reads, the models and the data.
 
@@ -937,7 +1031,8 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.observation_dims: list[str | None] = []
         self.x_references: list[Any] = []
         #: the x of the rows of every mapping which its error model left out
-        #: (`ErrorModel.on_nonpositive`), empty for none
+        #: (`ErrorModel.on_nonpositive`, `ErrorModel.on_predose`), empty for
+        #: none
         self.x_left_out: list[np.ndarray] = []
         #: the start of the curve of every timecourse over the time, in the
         #: time of `x_references`: `FitMapping.start`, else the smallest time
@@ -946,6 +1041,14 @@ class OptimizationProblem(ObjectJSONEncoder):
         self.curve_starts: list[float] = []
         # whether a mapping has a start of its own, `FitMapping.start`
         self.mapping_starts: list[bool] = []
+        #: whether every evaluated mapping keeps the noise of its errors since
+        #: its error model would leave out every row
+        self._keeps_noise_of_errors: list[bool] = []
+        #: the rows before the first dose of a value > 0 which a first
+        #: initialization kept, by the index of the mapping: the name of the
+        #: mapping, the rows in its data and their positions in its reference,
+        #: see `_predose_zeros_at_start`
+        self._predose_candidates: dict[int, tuple[str, np.ndarray, np.ndarray]] = {}
         self.y_references: list[Any] = []
         #: the error of every data point as a standard deviation, see
         #: `y_errors_type`
@@ -972,8 +1075,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         #: the noise model of every mapping, `None` for a mapping without one,
         #: see `sbmlsim.fit.petab_v2.likelihood`
         self.noise_models: list[NoiseModel | None] = []
-        #: the error model and the error group of every mapping whose noise is
-        #: the one of an error model, `None` for every other mapping, see
+        #: the error model and the id of the error group of every mapping whose
+        #: noise is the one of an error model (`group_id`, the group of its
+        #: noise parameters), `None` for every other mapping, see
         #: `sbmlsim.fit.error_model`
         self.error_models: list[tuple[ErrorModel, str] | None] = []
         #: the values of a parameter set which the problem does not use and
@@ -1020,6 +1124,9 @@ class OptimizationProblem(ObjectJSONEncoder):
         self._simulation_cache: dict[
             tuple[str, str, str], tuple[Simulation, Scan | None]
         ] = {}
+        #: the start of every simulation in the time of the data and its
+        #: tolerance, see `_start_of_data`
+        self._data_starts: dict[tuple[int, int], tuple[float, float]] = {}
         #: the points of the scan of every mapping, see `_Observation`
         self._positions: list[np.ndarray | None] = []
         #: the values of the dimension of every mapping of values over a
@@ -1348,13 +1455,38 @@ class OptimizationProblem(ObjectJSONEncoder):
 
         # Build new runtime state without changing a usable existing problem.
         # Native models stay in the old runtime; initialization creates new ones.
+        candidate = self._candidate(None)
+        candidate._initialize_inplace(settings)
+        # the rows before the first dose of a value > 0 are left out where the
+        # model is 0 at the start of the simulation, which an initialization
+        # with them evaluates, see `ErrorModel.on_predose`
+        zeros = candidate._predose_zeros_at_start()
+        if zeros:
+            candidate = self._candidate(zeros)
+            candidate._initialize_inplace(settings)
+        self.__dict__.clear()
+        self.__dict__.update(candidate.__dict__)
+
+    #: the rows before the first dose where the model is 0 at the start of the
+    #: simulation, by the name of the mapping, `None` before they are
+    #: evaluated, see `_predose_zeros_at_start`
+    _predose_zeros: dict[str, np.ndarray] | None = None
+
+    def _candidate(self, predose_zeros: dict[str, np.ndarray] | None) -> Self:
+        """Get a copy of the problem to initialize, with its own runtime state.
+
+        Args:
+            predose_zeros: the rows before the first dose of every mapping
+                where the model is 0 at the start of the simulation, by the
+                name of the mapping, `None` before they are evaluated, see
+                `_predose_zeros_at_start`.
+        """
         candidate = object.__new__(type(self))
         candidate.__dict__ = self.__dict__.copy()
         candidate.xmodel = self.xmodel.copy()
         candidate.mapping_collections = deepcopy(self.mapping_collections)
-        candidate._initialize_inplace(settings)
-        self.__dict__.clear()
-        self.__dict__.update(candidate.__dict__)
+        candidate._predose_zeros = predose_zeros
+        return candidate
 
     def _initialize_inplace(self, settings: FitSettings) -> None:
         """Build an isolated candidate runtime, committed only after success."""
@@ -1581,12 +1713,24 @@ class OptimizationProblem(ObjectJSONEncoder):
                     y_ref = y_ref - y_ref[0]
 
                 # a log-normal noise which excludes the values which are not
-                # positive leaves their rows out, see `ErrorModel.on_nonpositive`;
+                # positive or the rows before the first dose leaves them out,
+                # see `ErrorModel.on_nonpositive` and `ErrorModel.on_predose`;
                 # they are left out of the errors as well, as rows of no value
-                nonpositive = self._left_out_rows(
+                predose_at = (
+                    self._start_of_data(model, simulation)
+                    if self._has_predose_rows(settings, mapping, timecourse, obs_xid)
+                    else None
+                )
+                zeros = np.zeros(np.shape(y_ref), dtype=bool)
+                if predose_at is not None and self._predose_zeros:
+                    zeros[self._predose_zeros.get(f"{sid}.{mapping_id}", [])] = True
+                nonpositive, keeps_errors = self._left_out_rows(
                     settings,
                     mapping,
                     mapping_collection.kind,
+                    x_ref,
+                    predose_at,
+                    zeros,
                     y_ref,
                     f"{sid}.{mapping_id}",
                 )
@@ -1696,6 +1840,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                     x_ref[~np.isnan(y_ref)] if timecourse and obs_xid == TIME else None,
                     f"{sid}.{mapping_id}",
                 )
+                x_rows_all, y_rows_all = x_ref, y_ref
                 x_ref = x_ref[nonnan_mask]
                 y_ref = y_ref[nonnan_mask]
                 # only the training data enters the cost, the normalized
@@ -1924,6 +2069,19 @@ class OptimizationProblem(ObjectJSONEncoder):
                 self.x_left_out.append(np.asarray(x_left_out, dtype=float))
                 self.curve_starts.append(curve_start)
                 self.mapping_starts.append(given_start is not None)
+                self._keeps_noise_of_errors.append(keeps_errors)
+                if predose_at is not None and self._predose_zeros is None:
+                    # the rows before the first dose of a value > 0 are kept,
+                    # the model at the start decides (`_predose_zeros_at_start`)
+                    rows = ~np.isnan(y_rows_all) & (y_rows_all > 0.0)
+                    rows &= _at_start(x_rows_all, predose_at)
+                    rows &= nonnan_mask
+                    if rows.any():
+                        self._predose_candidates[len(self.x_left_out) - 1] = (
+                            f"{sid}.{mapping_id}",
+                            np.flatnonzero(rows),
+                            np.flatnonzero(rows[nonnan_mask]),
+                        )
                 self.y_references.append(y_ref)
                 self.y_errors.append(y_ref_err)
                 self.y_errors_type.append(y_ref_err_type)
@@ -2626,37 +2784,162 @@ class OptimizationProblem(ObjectJSONEncoder):
                 targets.append((target, index, factors[key]))
             self._group_targets.append(targets)
 
+    def _predose_zeros_at_start(self) -> dict[str, np.ndarray]:
+        """Get the rows before the first dose where the model is 0 at the start.
+
+        A row before the first dose (`_start_of_data`) of a value > 0 is left
+        out where the model is 0 at the start of the simulation for every
+        value of the parameters, e.g. a drug before its first dose: the row
+        holds no information on the parameters, and its log-normal noise has
+        no finite log-likelihood. The model is evaluated at two points, the
+        start values and the middle of the bounds in the space of the
+        optimizer, and a row of a prediction of exactly 0 at both is 0 for
+        every value; a baseline of the model, a dose in the observed
+        compartment at the start (an initial value) or an observable of the
+        effect keep their rows, which inform the parameters. A point the model
+        does not simulate is left out of the decision.
+
+        Returns:
+            The rows of the data of every mapping with such rows, by its name;
+            empty if there are none.
+        """
+        if not self._predose_candidates:
+            return {}
+        starts = [
+            model if p.start_value is None else p.start_value
+            for p, model in zip(self.parameters, self.xmodel, strict=True)
+        ]
+        lower, upper = (self.to_scale(bound) for bound in self.bounds)
+        points = [self.to_scale(starts), (lower + upper) / 2.0]
+        zero = {
+            k: np.ones(positions.size, dtype=bool)
+            for k, (_, _, positions) in self._predose_candidates.items()
+        }
+        evaluated_any = False
+        for point in points:
+            try:
+                evaluated = core_call(
+                    self.opid, lambda point=point: self.core.evaluate(point), self.core
+                )
+            except (RuntimeError, ValueError) as err:
+                logger.warning(
+                    "'%s': the model at the start of the simulations is not "
+                    "evaluated at %s for the rows before the first dose: %s",
+                    self.opid,
+                    point.tolist(),
+                    err,
+                )
+                continue
+            evaluated_any = True
+            for evaluation in evaluated:
+                k = int(evaluation["mapping"])
+                if k in zero:
+                    predictions = np.asarray(evaluation["predictions"], dtype=float)
+                    positions = self._predose_candidates[k][2]
+                    zero[k] &= predictions[positions] == 0.0
+        if not evaluated_any:
+            return {}
+        return {
+            name: rows[zero[k]]
+            for k, (name, rows, _) in self._predose_candidates.items()
+            if zero[k].any()
+        }
+
+    @staticmethod
+    def _has_predose_rows(
+        settings: FitSettings, mapping: FitMapping, timecourse: bool, xid: str | None
+    ) -> bool:
+        """Check whether the error model of a mapping leaves out predose rows.
+
+        A log-normal noise with `on_predose="exclude"` (the error model of the
+        mapping, else of the settings) of a mapping without a noise of its own,
+        of a fit which is no fit of least squares, and of a timecourse over
+        time, see `ErrorModel.on_predose`.
+        """
+        error_model = mapping.error_model or settings.error_model
+        return not (
+            settings.objective is ObjectiveType.LEAST_SQUARES
+            or mapping.noise is not None
+            or error_model is None
+            or not error_model.excludes_predose
+            or not timecourse
+            or xid != TIME
+        )
+
+    def _start_of_data(self, model: SBMLModel, simulation: Any) -> tuple[float, float]:
+        """Get the start of a simulation in the time of the data, and its tolerance.
+
+        The rows at the start of the simulation of a timecourse are before its
+        first dose: the doses of a simulation are changes at its start or
+        later, and a sample at the time of the dose is taken before it. In the
+        time of the data, the start of the simulation is its start and its
+        time shift (`Plan.time_shift`), e.g. the time of the first of several
+        doses of a profile of the last dose, so the trough before the last
+        dose at the time 0 of the data is no predose row. A row is at the
+        start within the resolution of the time of the simulation
+        (`time_tolerance`); a row before the start is outside of the
+        simulation, which `_compile_plans` refuses. Cached by simulation.
+
+        Returns:
+            The start in the time of the data and the tolerance of a time at
+            it, in the time unit of the model.
+        """
+        key = (id(model), id(simulation))
+        if key not in self._data_starts:
+            plan = simulation_plan(model, simulation, model_changes=False)
+            self._data_starts[key] = (
+                plan.start + plan.time_shift,
+                time_tolerance(plan.start, plan.end),
+            )
+        return self._data_starts[key]
+
     @staticmethod
     def _left_out_rows(
         settings: FitSettings,
         mapping: FitMapping,
         kind: MappingKind,
+        x: np.ndarray,
+        predose_at: tuple[float, float] | None,
+        zeros: np.ndarray,
         y: np.ndarray,
         name: str,
-    ) -> np.ndarray:
+    ) -> tuple[np.ndarray, bool]:
         """Get the rows of a mapping which its error model leaves out.
 
-        A log-normal noise with `on_nonpositive="exclude"` (the error model of
-        the mapping, else of the settings) leaves out the rows of a value which
-        is not positive, of a mapping without a noise of its own and of a fit
-        which is no fit of least squares (which refuses the residuals to a
-        baseline); every row it leaves out is logged.
-        An evaluated mapping (validation or outlier) of which no value is
-        positive keeps its rows with the noise of its errors, as without the
-        exclusion.
+        A log-normal noise (the error model of the mapping, else of the
+        settings) of a mapping without a noise of its own and of a fit which
+        is no fit of least squares (which refuses the residuals to a baseline)
+        leaves out the rows of a value which is not positive with
+        `on_nonpositive="exclude"`, and the rows at the start of the
+        simulation of a timecourse, before its first dose, with
+        `on_predose="exclude"` (`_start_of_data`) of a value which is not
+        positive or where the model is 0 at the start (`zeros`); every row it
+        leaves out is logged.
+        An evaluated mapping (validation or outlier) of which every row would
+        be left out keeps its rows with the noise of its errors, as without
+        the exclusion.
 
         Args:
             settings: the settings of the fit.
             mapping: the mapping.
             kind: the kind of the mapping.
+            x: the x of the reference.
+            predose_at: the start of the simulation in the time of the data
+                and its tolerance, the time of the rows before the first dose,
+                `None` for a mapping without predose rows, see
+                `_start_of_data`.
+            zeros: whether the model is 0 at a row, at the start of the
+                simulation, see `_predose_zeros_at_start`.
             y: the values of the reference.
             name: the name of the mapping in the messages.
 
         Returns:
-            The indices of the rows which are left out, sorted.
+            The indices of the rows which are left out, sorted, and whether an
+            evaluated mapping keeps the noise of its errors, since every row
+            would be left out.
 
         Raises:
-            ValueError: for training data of which no value is positive.
+            ValueError: for training data of which every row is left out.
         """
         none = np.empty(0, dtype=int)
         error_model = mapping.error_model or settings.error_model
@@ -2664,36 +2947,67 @@ class OptimizationProblem(ObjectJSONEncoder):
             settings.objective is ObjectiveType.LEAST_SQUARES
             or mapping.noise is not None
             or error_model is None
-            or not error_model.excludes_nonpositive
         ):
-            return none
+            return none, False
         values = ~np.isnan(y)
-        nonpositive = np.flatnonzero(values & ~(y > 0.0))
-        if not nonpositive.size:
-            return none
-        if nonpositive.size == np.count_nonzero(values):
+        nonpositive = (
+            values & ~(y > 0.0)
+            if error_model.excludes_nonpositive
+            else np.zeros(y.shape, dtype=bool)
+        )
+        predose = (
+            values & _at_start(x, predose_at) & (~(y > 0.0) | zeros)
+            if predose_at is not None
+            else np.zeros(y.shape, dtype=bool)
+        )
+        left_out = np.flatnonzero(nonpositive | predose)
+        if not left_out.size:
+            return none, False
+        if left_out.size == np.count_nonzero(values):
+            reasons = " and ".join(
+                reason
+                for reason, rows in (
+                    ("the values which are not positive", nonpositive),
+                    ("the rows before the first dose", predose),
+                )
+                if rows.any()
+            )
             if kind is MappingKind.TRAINING:
                 raise ValueError(
                     f"'{name}': the error model leaves out all "
-                    f"{nonpositive.size} values, none is positive; leave the "
-                    "mapping out of the fit or give it an error model which "
-                    "takes its values."
+                    f"{left_out.size} values, {reasons}; leave the mapping out "
+                    "of the fit or give it an error model which takes its "
+                    "values."
                 )
             logger.info(
-                "'%s': no value is positive, the %s data keeps its rows with "
-                "the noise of its errors.",
+                "'%s': the error model would leave out every row, %s, the %s "
+                "data keeps its rows with the noise of its errors.",
                 name,
+                reasons,
                 kind.value,
             )
-            return none
-        logger.info(
-            "'%s': the rows %s of the values %s are left out, the error model "
-            "leaves out the values which are not positive.",
-            name,
-            nonpositive.tolist(),
-            y[nonpositive].tolist(),
-        )
-        return nonpositive
+            return none, True
+        if nonpositive.any():
+            rows = np.flatnonzero(nonpositive)
+            logger.info(
+                "'%s': the rows %s of the values %s are left out, the error "
+                "model leaves out the values which are not positive.",
+                name,
+                rows.tolist(),
+                y[rows].tolist(),
+            )
+        if (predose & ~nonpositive).any():
+            rows = np.flatnonzero(predose & ~nonpositive)
+            logger.info(
+                "'%s': the rows %s at the times %s of the values %s are left "
+                "out, the error model leaves out the rows before the first "
+                "dose, at the start of the simulation, where the model is 0.",
+                name,
+                rows.tolist(),
+                np.asarray(x, dtype=float)[rows].tolist(),
+                y[rows].tolist(),
+            )
+        return left_out, False
 
     def _warn_start_at_jump(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
         """Warn about a curve which starts at a jump with a value which is not 0.
@@ -2933,38 +3247,34 @@ class OptimizationProblem(ObjectJSONEncoder):
                     ", ".join(named),
                 )
             return
-        # the error model and the mappings of every group, by its id
-        groups: dict[str, tuple[str, ErrorModel, list[int]]] = {}
-        for k, (own, group, _) in enumerate(specs):
-            model = own or settings.error_model
-            if self.noise_models[k] is not None or model is None:
-                continue
-            group = group or self.yid_observable[k]
-            gid = group_id(group)
-            name, first_model, mappings = groups.setdefault(gid, (group, model, []))
-            if name != group:
-                raise ValueError(
-                    f"'{self.opid}': the error groups '{name}' and '{group}' have "
-                    f"the same id '{gid}' of their noise parameters; rename one."
-                )
-            if model != first_model:
-                first = mappings[0]
-                raise ValueError(
-                    f"'{self.opid}': the error group '{group}' has the mapping "
-                    f"'{self._name(first)}' of the error model '{first_model.kind}' "
-                    f"and '{self._name(k)}' of the error model '{model.kind}' "
-                    f"({first_model} and {model}); the mappings of a group share "
-                    f"one error model."
-                )
-            mappings.append(k)
-
         training = set(self.training_indices)
+        # the error model and the mappings of every group, by its id
+        groups = error_groups(
+            [
+                MappingNoise(
+                    name=self._name(k),
+                    model=own,
+                    group=group,
+                    observable=self.yid_observable[k],
+                    own_noise=self.noise_models[k] is not None,
+                )
+                for k, (own, group, _) in enumerate(specs)
+            ],
+            settings.error_model,
+            self.opid,
+        )
         for _, model, mappings in groups.values():
             if not model.is_log:
                 continue
             for k in list(mappings):
                 y = np.asarray(self.y_references[k], dtype=float)
                 below = np.flatnonzero(y <= 0.0)
+                if k not in training and self._keeps_noise_of_errors[k]:
+                    # evaluated data of which the error model would leave out
+                    # every row, e.g. a predose row at the start alone, keeps the
+                    # noise of its errors
+                    mappings.remove(k)
+                    continue
                 if not below.size:
                     continue
                 if k not in training:
@@ -2979,18 +3289,9 @@ class OptimizationProblem(ObjectJSONEncoder):
                     f"log-normal noise of its error model '{model.kind}' does not "
                     f"take: a log-normal noise requires positive training data."
                 )
-        # the groups with training data in the order of their first mapping of
-        # any kind, which is the order sbmlsim-core joins their parameters in:
-        # at the first mapping which names a parameter a training mapping
-        # estimates
-        ordered = sorted(
-            (min(mappings), gid)
-            for gid, (_, _, mappings) in groups.items()
-            if any(k in training for k in mappings)
-        )
         defined = set(self.pids)
         noise_parameters: list[NoiseFitParameter] = []
-        for _, gid in ordered:
+        for gid in estimated_groups(groups, training):
             name, model, mappings = groups[gid]
             units = {k: str(self.y_units[k]) or "dimensionless" for k in mappings}
             if "a" in model.roles and len(set(units.values())) > 1:
@@ -3043,7 +3344,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                     self.y_errors_log[k],
                 )
                 self.noise_models[k] = noise_model(model, gid, sd, parameters)
-                self.error_models[k] = (model, name)
+                self.error_models[k] = (model, gid)
         if not noise_parameters:
             return
         self._set_parameters([*self.parameters, *noise_parameters])
