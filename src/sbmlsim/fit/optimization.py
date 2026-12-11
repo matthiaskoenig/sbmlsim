@@ -67,6 +67,7 @@ from sbmlsim.fit.problem_contract import fit_problem
 from sbmlsim.fit.provenance import data_files
 from sbmlsim.model import SBMLModel
 from sbmlsim.model.model_sbml import IntegratorSetting
+from sbmlsim.model.symbols import TargetKind
 from sbmlsim.result.scan import TIME
 from sbmlsim.serialization import ObjectJSONEncoder, to_json
 from sbmlsim.simulation import ObservableKind, Scan, Simulation
@@ -1572,6 +1573,13 @@ class OptimizationProblem(ObjectJSONEncoder):
                 x_left_out = x_ref[nonpositive]
                 x_ref = x_ref[nonnan_mask]
                 y_ref = y_ref[nonnan_mask]
+                if nonpositive.size and y_ref.size == 0:
+                    raise ValueError(
+                        f"'{sid}.{mapping_id}': the error model leaves out all "
+                        f"{nonpositive.size} values, none is positive; leave the "
+                        "mapping out of the fit or give it an error model which "
+                        "takes its values."
+                    )
                 # only the training data enters the cost, the normalized
                 # residuals of other data with a zero mean are not finite
                 if (
@@ -2474,7 +2482,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                 if before:
                     at_change = first.at_change(times - plan.time_shift)
                     self._before_change[k] = self._first_after(k, plan, at_change)
-                    self._check_left_out_start(k, plan, at_change)
+                    self._check_left_out_start(k, first, at_change)
             self.plans.append(plan)
 
             targets: list[tuple[str, int, float]] = []
@@ -2492,7 +2500,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             self._group_targets.append(targets)
 
     def _check_left_out_start(self, k: int, plan: Plan, at_change: np.ndarray) -> None:
-        """Refuse a left out start of a curve whose next point is at a reset of it.
+        """Refuse a left out start of a curve whose next point is at a jump.
 
         The first point of a curve takes the state after a change at its time,
         the start of a collection, see `_first_after`; the start is the
@@ -2500,17 +2508,26 @@ class OptimizationProblem(ObjectJSONEncoder):
         leaves out (`ErrorModel.on_nonpositive`), e.g. the `0` at the start of
         a cumulative amount, makes the next point the start, which then takes
         the state after its change instead of the state before it. That
-        differs where the change sets the observed quantity itself, e.g. the
-        reset of a collected amount: the point would be the emptied amount
-        instead of the amount collected. sbmlsim-core finds the start of a
-        curve in the data of the problem as well, so such a mapping is
-        refused, naming it, until the start of a curve is part of the
-        problem (#931). A change of another target, e.g. a dose, leaves a quantity
-        which is continuous at it the same before and after.
+        differs where the change assigns a state or the observed quantity,
+        e.g. the reset of a collected amount or a bolus into a species: the
+        point would be the emptied amount instead of the amount collected.
+        sbmlsim-core finds the start of a curve in the data of the problem as
+        well, so such a mapping is refused, naming it, until the start of a
+        curve is part of the problem (#931). A change of parameters only, e.g.
+        the dose of an oral or a subcutaneous application, leaves the states
+        and the quantities of them the same before and after it.
+
+        Args:
+            k: the index of the mapping.
+            plan: the plan of the first point of the mapping, the plan of its
+                scan point, which `at_change` indexes.
+            at_change: the change of every time of the data, see
+                `Plan.at_change`.
 
         Raises:
             ValueError: if the rows left out of a mapping start its curve and
-                its next point is at a change which sets the observed quantity.
+                its next point is at a change which assigns a state or the
+                observed quantity.
         """
         left_out = self.x_left_out[k]
         times = np.asarray(self.x_references[k], dtype=float) - plan.time_shift
@@ -2524,18 +2541,21 @@ class OptimizationProblem(ObjectJSONEncoder):
         if np.all(first):
             # a curve of a single time takes the state before the change
             return
-        observed = self.yid_observable[k]
-        targets = {observed, observed.strip("[]")}
-        events = [event for event in plan.events if event.time > plan.start]
+        observed = self.yid_observable[k].strip("[]")
+        events = plan.change_events
         for c in set(at_change[first].tolist()) - {-1}:
-            assigned = {a.target.strip("[]") for a in events[c].assignments}
-            if targets & assigned:
+            jumps = [
+                a.target
+                for a in events[c].assignments
+                if a.kind != TargetKind.PARAMETER or a.target.strip("[]") == observed
+            ]
+            if jumps:
                 raise ValueError(
                     f"'{self.opid}': the error model leaves out the rows of "
                     f"'{self._name(k)}' at the times {left_out.tolist()}, the "
                     f"start of its curve, whose next point at the time "
                     f"{float(smallest + plan.time_shift)} is at a change of "
-                    f"'{observed}' and would take the state after it; leave "
+                    f"{jumps} and would take the state after it (#931); leave "
                     f"the mapping out of the fit or give it an error model "
                     f"which takes its values."
                 )

@@ -1290,6 +1290,45 @@ def test_a_left_out_start_of_a_curve_before_a_change_is_refused(
     )
     with pytest.raises(
         ValueError,
-        match=r"'UrineFromZero\.fm_from_zero' at the times \[0\.0\].*change of 'Aurine'",
+        match=r"'UrineFromZero\.fm_from_zero' at the times \[0\.0\].*change of \[.*Aurine",
     ):
         problem.initialize(settings)
+
+
+class DosedFromZero(UrineFromZero):
+    """The urine without a reset, a second dose at the end of the first collection."""
+
+    def simulations(self) -> dict[str, Simulation]:
+        simulations = super().simulations()
+        simulations["collected"] = Simulation(
+            end=48, changes=[DOSE, Change(24, {"PODOSE": Q(100, "mg")})]
+        )
+        return simulations
+
+
+def test_a_left_out_start_of_a_curve_before_a_dose_is_kept(
+    tmp_path: Path,
+) -> None:
+    """A change of parameters only, e.g. a dose, leaves the states the same.
+
+    The point after the left out `0` starts the curve and takes the state after
+    the dose, which is the state before it.
+    """
+    (tmp_path / MODEL_FILE).write_text(sbml_pk(urine=True), encoding="utf-8")
+    problem = OptimizationProblem(
+        "urine",
+        [FitMappingCollection(experiment=DosedFromZero, mappings=["fm_from_zero"])],
+        [FitParameter(pid="ke", lower_bound=0.01, upper_bound=1.0, unit="1/hr")],
+        base_path=tmp_path,
+        data_path=tmp_path,
+    )
+    problem.initialize(
+        FitSettings(
+            objective=ObjectiveType.LIKELIHOOD,
+            error_model=ErrorModel(on_nonpositive="exclude"),
+            parameter_scale=ParameterScaleType.LINEAR,
+        )
+    )
+    assert problem.x_references[0].tolist() == TIMES[1:]
+    prediction = problem.predictions(np.array([TRUE_KE, 0.1]), problem.indices())[0]
+    assert prediction[0] == pytest.approx(TRUTH["urine"][1], rel=STEPS_RTOL)

@@ -514,6 +514,26 @@ def test_log_noise_which_excludes_leaves_out_the_rows_which_are_not_positive(
     assert problem.y_references[0].size == TIMES.size
 
 
+def test_log_noise_which_excludes_every_row_refuses_the_mapping(
+    tmp_path: Path,
+) -> None:
+    """A mapping of no positive value, e.g. a placebo arm, is refused by name."""
+
+    class AllZero(ErrorExperiment):
+        ERRORS = ("sd",)
+
+        def datasets(self) -> dict[str, DataSet]:
+            df = _data("log", "sd", self.TRUTH, seed=0)
+            df["A"] = 0.0
+            return {"d_sd": DataSet.from_df(df, ureg=self.ureg)}
+
+    settings = replace(LIKELIHOOD, error_model=ErrorModel(on_nonpositive="exclude"))
+    with pytest.raises(
+        ValueError, match=r"'AllZero\.fm_sd': the error model leaves out all"
+    ):
+        _problem(AllZero, settings, tmp_path)
+
+
 def test_the_error_model_reinitializes_without_its_parameters(tmp_path: Path) -> None:
     settings = replace(LIKELIHOOD, error_model=ErrorModel())
     problem = _problem(ErrorExperiment, settings, tmp_path)
