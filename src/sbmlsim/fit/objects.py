@@ -9,6 +9,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from numbers import Real
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -982,7 +983,15 @@ class FitMapping:
             ValueError: for a mapping with a noise model of its own and an
                 error model or an error group, which apply to the mappings
                 without one.
+            TypeError: for a start which is no quantity and no real number.
         """
+        if start is not None and (
+            isinstance(start, bool) or not isinstance(start, Quantity | Real)
+        ):
+            raise TypeError(
+                f"The fit mapping of '{observable.y.index}' has the start "
+                f"{start!r} of its curve, which is no quantity and no number."
+            )
         if noise is not None and (error_model is not None or error_group is not None):
             raise ValueError(
                 f"The fit mapping of '{observable.y.index}' has the noise model "

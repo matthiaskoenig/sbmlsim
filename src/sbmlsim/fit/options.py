@@ -356,11 +356,16 @@ class DataAtChangeType(StrEnum):
 
     `before` (default) : a data point at the time of a change after the
     start is compared with the state before the change, also at the end of
-    the simulation, except the first point of a curve, i.e. the data point
-    or points with the smallest time of a fit mapping (replicates included)
-    which has data at a later time, which is compared with the state after
-    the change: it is the start of a collection, e.g. a cumulative amount
-    which starts at `0` at a reset after the start. A curve of a single time
+    the simulation, except the points at the start of a curve, i.e. the data
+    point or points (replicates included) at `FitMapping.start`, else at the
+    smallest time of the data of the mapping before the rows an error model
+    leaves out, of a mapping which has data at a later time, which are
+    compared with the state after the change: the start of a collection,
+    e.g. a cumulative amount which starts at `0` at a reset after the start.
+    A curve which starts before its data, e.g. urine collected from the dose
+    whose first row is the end of the first collection at the reset, has a
+    `start` of the dose and compares that row with the state before the
+    reset. A curve of a single time
     is no start of a collection, e.g. a total amount at the end of a
     collection or a pre-dose trough, and is compared with the state before
     the change. The observables of a simulation, e.g. the parameters of a

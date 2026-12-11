@@ -187,8 +187,9 @@ GAPS: tuple[Gap, ...] = (
         sbmlsim="a data point at the time of a change after the start is compared "
         "with the state before the change (`FitSettings.data_at_change`, `before` "
         "by default), e.g. cumulative urine at the end of a collection which a "
-        "change empties, except the first point of a curve with data at a later "
-        "time, the start of a collection",
+        "change empties, except the points at the start of a curve with data at a "
+        "later time (`FitMapping.start`, else the smallest time of its data "
+        "before the rows an error model leaves out), the start of a collection",
         petab="a measurement at the time of a change of the condition is the value "
         "after the change",
         detail="the setting goes to the extension, so `sbmlsim` compares these "
@@ -858,8 +859,9 @@ def measurements_at_changes(
     """Get the measurements a fit compares with the state before a change.
 
     A measurement at the time of a change after the start takes the state
-    before the change, except the first point of its curve, see
-    `sbmlsim.fit.options.FitSettings.data_at_change`.
+    before the change, except the points at the start of its curve
+    (`FitMapping.start`, else the smallest time of its data before the rows an
+    error model leaves out), see `sbmlsim.fit.options.FitSettings.data_at_change`.
 
     Args:
         problem: the initialized problem which is exported.

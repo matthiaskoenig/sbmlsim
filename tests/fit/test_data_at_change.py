@@ -44,7 +44,15 @@ from sbmlsim.fit.petab_v2.reader import PetabReader, from_petab
 from sbmlsim.fit.report import FitReport
 from sbmlsim.model import AbstractModel
 from sbmlsim.plot import Chart
-from sbmlsim.simulation import PK, Change, Formula, Observable, Simulation
+from sbmlsim.simulation import (
+    PK,
+    Change,
+    Dimension,
+    Formula,
+    Observable,
+    Scan,
+    Simulation,
+)
 from sbmlsim.simulator import Simulator
 from sbmlsim.task import Task
 from tests.simulator.models import sbml, sbml_pk
@@ -1394,8 +1402,13 @@ def test_urine_collected_from_the_dose_starts_at_the_dose(
     alone = _collected(tmp_path, settings)
     cost = alone.cost_least_square(x)
     assert np.isfinite(cost)
+    from_reset = _collected(tmp_path, settings, mappings=("fm_from_reset",))
     if settings.objective is ObjectiveType.LEAST_SQUARES:
         assert cost == pytest.approx(0.0, abs=1e-6)
+        assert from_reset.cost_least_square(x) > 0.5 * TRUTH["urine"][1] ** 2 * 0.99
+    else:
+        # the log-normal noise of the emptied urine, `0`, at the amount collected
+        assert not np.isfinite(from_reset.cost_least_square(x))
 
 
 def _predictions_at(
@@ -1408,20 +1421,170 @@ def _predictions_at(
     }
 
 
-class CollectedFromTheDoseInMinutes(CollectedFromTheDose):
-    """`CollectedFromTheDose` whose start is a quantity of another unit."""
+class StartInMinutes(CollectedFromTheDose):
+    """`CollectedFromTheDose` whose start is a quantity of another unit, 12 h."""
 
-    START = Q(0, "min")
+    START = Q(12 * 60, "min")
 
 
+class DataInMinutes(CollectedFromTheDose):
+    """`CollectedFromTheDose` of data in minutes and a number of them as the start."""
+
+    START = 12 * 60
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = super().datasets()
+        datasets["collections"] = DataSet.from_df(
+            pd.DataFrame(
+                {
+                    "time": [60 * t for t in TIMES[1:]],
+                    "Aurine": TRUTH["urine"][1:],
+                }
+            ),
+            udict={"time": "min", "Aurine": "mg"},
+            ureg=self.ureg,
+        )
+        return datasets
+
+
+@pytest.mark.parametrize("experiment", [StartInMinutes, DataInMinutes])
 def test_the_start_of_a_curve_is_a_quantity_or_a_number_of_the_unit_of_its_data(
+    tmp_path: Path, experiment: type[UrineStudy]
+) -> None:
+    """The start converts into the time of the model, hours, as the data does."""
+    settings = FitSettings(parameter_scale=ParameterScaleType.LINEAR)
+    problem = _collected(tmp_path, settings, experiment)
+    assert problem.curve_starts == [12.0]
+    assert problem.start_before_data(0) == 12.0
+    assert problem.times_before_changes(0).tolist() == [24.0]
+    prediction = _predictions_at(problem, np.array([TRUE_KE]))["fm_from_dose"]
+    np.testing.assert_allclose(prediction, TRUTH["urine"][1:], rtol=1e-5)
+
+
+class StartAtTheData(CollectedFromTheDose):
+    """A start within the resolution of the time after the first row of the data."""
+
+    START = 24.0 * (1 + 1e-12)
+
+
+def test_a_start_within_the_resolution_of_the_first_time_is_that_time(
     tmp_path: Path,
 ) -> None:
+    problem = _collected(tmp_path, FitSettings(), StartAtTheData)
+    assert problem.curve_starts == [24.0]
+    assert problem.start_before_data(0) is None
+    assert problem.times_before_changes(0).size == 0
+
+
+class StartOfText(CollectedFromTheDose):
+    """A start which is neither a quantity nor a number."""
+
+    START = "0"
+
+
+def test_a_start_of_text_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(TypeError, match=r"the start '0' of its curve, which is no"):
+        _collected(tmp_path, FitSettings(), StartOfText)
+
+
+class ShiftedFromTheDose(CollectedFromTheDose):
+    """The urine collected from the dose, simulated from -24 h shifted by 24 h."""
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        mappings = super().fit_mappings()
+        for key in ["fm_from_dose", "fm_from_reset"]:
+            mapping = mappings[key]
+            mappings[key] = FitMapping(
+                self,
+                reference=mapping.reference,
+                observable=FitData(self, task="task_shifted", xid="time", yid="Aurine"),
+                start=mapping.start,
+            )
+        return mappings
+
+
+def test_the_start_of_a_shifted_simulation_is_in_the_time_of_the_data(
+    tmp_path: Path,
+) -> None:
+    """The start at the dose, 0 h of the data, is the start of the simulation, -24 h."""
     settings = FitSettings(parameter_scale=ParameterScaleType.LINEAR)
-    for experiment in [CollectedFromTheDose, CollectedFromTheDoseInMinutes]:
-        problem = _collected(tmp_path, settings, experiment)
-        assert problem.curve_starts == [0.0]
-        assert problem.start_before_data(0) == 0.0
+    problem = _collected(
+        tmp_path, settings, ShiftedFromTheDose, ("fm_from_dose", "fm_from_reset")
+    )
+    assert problem.curve_starts == [0.0, 24.0]
+    assert problem.times_before_changes(0).tolist() == [24.0]
+    assert problem.times_before_changes(1).size == 0
+    predictions = _predictions_at(problem, np.array([TRUE_KE]))
+    np.testing.assert_allclose(
+        predictions["fm_from_dose"], TRUTH["urine"][1:], rtol=1e-5
+    )
+    assert predictions["fm_from_reset"][0] == pytest.approx(0.0, abs=1e-8)
+
+
+class StartBeforeTheSimulation(ShiftedFromTheDose):
+    """A start before the start of the shifted simulation, 0 h of the data."""
+
+    START = -1.0
+
+
+def test_a_start_before_the_simulation_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"the curve of 'StartBeforeTheSimulation\.fm_from_dose' starts at "
+        r"-1\.0, which is before its simulation \[0\.0, 48\.0\]",
+    ):
+        _collected(tmp_path, FitSettings(), StartBeforeTheSimulation)
+
+
+class ScannedFromTheDose(CollectedFromTheDose):
+    """The urine collected from the dose of the second point of a scan of the dose."""
+
+    # the scan widens the simulations of the study, which are simulations only
+    def simulations(self) -> dict[str, Simulation | Scan]:  # ty: ignore[incompatible-method-override]
+        dose = Dimension("dose", values={"PODOSE": Q([50.0, 100.0], "mg")})
+        return {
+            **super().simulations(),
+            "scanned": Scan(Simulation(end=48, changes=[RESET]), [dose]),
+        }
+
+    def tasks(self) -> dict[str, Task]:
+        return {
+            **super().tasks(),
+            "task_scanned": Task(model="m", simulation="scanned"),
+        }
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        mappings = super().fit_mappings()
+        for key in ["fm_from_dose", "fm_from_reset"]:
+            mapping = mappings[key]
+            mappings[key] = FitMapping(
+                self,
+                reference=mapping.reference,
+                observable=FitData(
+                    self,
+                    task="task_scanned",
+                    xid="time",
+                    yid="Aurine",
+                    sel={"dose": 1},
+                ),
+                start=mapping.start,
+            )
+        return mappings
+
+
+def test_the_start_of_a_curve_of_a_scan(tmp_path: Path) -> None:
+    """A curve of a point of a scan starts at its start as the one of a simulation."""
+    settings = FitSettings(parameter_scale=ParameterScaleType.LINEAR)
+    problem = _collected(
+        tmp_path, settings, ScannedFromTheDose, ("fm_from_dose", "fm_from_reset")
+    )
+    assert problem.times_before_changes(0).tolist() == [24.0]
+    assert problem.times_before_changes(1).size == 0
+    predictions = _predictions_at(problem, np.array([TRUE_KE]))
+    np.testing.assert_allclose(
+        predictions["fm_from_dose"], TRUTH["urine"][1:], rtol=1e-5
+    )
+    assert predictions["fm_from_reset"][0] == pytest.approx(0.0, abs=1e-8)
 
 
 class StartAfterTheData(CollectedFromTheDose):
@@ -1465,6 +1628,69 @@ class StartOfAValue(UrineStudy):
 def test_a_start_of_no_timecourse_over_the_time_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"fm_cmax: the start '0\.0' is the start"):
         _collected(tmp_path, FitSettings(), StartOfAValue, ("fm_cmax",))
+
+
+def test_a_curve_which_starts_at_a_reset_with_a_collected_amount_is_warned_about(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The data from a reset without a start whose first value is not `0` (#931).
+
+    Such a first point takes the emptied urine, the start of a collection; the
+    data is more likely the end of one, which the start of the curve says.
+    """
+    settings = FitSettings(parameter_scale=ParameterScaleType.LINEAR)
+    with caplog.at_level(logging.WARNING, logger="sbmlsim.fit.optimization"):
+        _collected(tmp_path, settings, mappings=("fm_from_dose", "fm_from_reset"))
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1, warnings
+    assert "CollectedFromTheDose.fm_from_reset" in warnings[0]
+    assert "FitMapping(..., start=0)" in warnings[0]
+
+
+class CollectedFromTheReset(CollectedFromTheDose):
+    """The second collection only, which starts at `0` at its reset."""
+
+    def datasets(self) -> dict[str, DataSet]:
+        datasets = super().datasets()
+        second = np.asarray(TRUTH["urine"][2:]) - 0.0
+        datasets["collections"] = DataSet.from_df(
+            pd.DataFrame({"time": TIMES[1:], "Aurine": [0.0, *second]}),
+            udict={"time": "hr", "Aurine": "mg"},
+            ureg=self.ureg,
+        )
+        return datasets
+
+
+def test_a_collection_which_starts_at_0_at_its_reset_is_quiet(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = FitSettings(parameter_scale=ParameterScaleType.LINEAR)
+    with caplog.at_level(logging.WARNING, logger="sbmlsim.fit.optimization"):
+        problem = _collected(
+            tmp_path, settings, CollectedFromTheReset, ("fm_from_reset",)
+        )
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+    prediction = _predictions_at(problem, np.array([TRUE_KE]))["fm_from_reset"]
+    np.testing.assert_allclose(prediction[1:], TRUTH["urine"][2:], rtol=1e-5)
+
+
+def test_the_round_trip_keeps_the_start_of_a_left_out_row(tmp_path: Path) -> None:
+    """The start of a curve at a row its error model leaves out goes to PEtab."""
+    problem = _from_zero(UrineFromZero, tmp_path)
+    problem.initialize(EXCLUDE)
+    yaml_file = to_petab(problem, tmp_path / "petab", settings=EXCLUDE)
+    observables = yaml.safe_load(yaml_file.read_text(encoding="utf-8"))["extensions"][
+        "sbmlsim"
+    ]["observables"]
+    assert [info.get("start") for info in observables.values()] == [0.0]
+    read, read_settings = from_petab(yaml_file, opid="read")
+    read.initialize(read_settings)
+    assert read.curve_starts == [0.0]
+    assert read.times_before_changes(0).tolist() == [24.0]
+    x = np.array([TRUE_KE, 0.1])
+    np.testing.assert_allclose(
+        read.predictions(x)[0], problem.predictions(x)[0], rtol=1e-6
+    )
 
 
 def test_the_round_trip_keeps_the_start_of_a_curve(tmp_path: Path) -> None:

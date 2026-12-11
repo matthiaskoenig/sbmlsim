@@ -322,8 +322,9 @@ def _nested_problems(value: Any, path: str) -> list[str]:
                 if FitSettings.from_dict(value).to_dict() != value:
                     problems.append(f"{path}: settings not as `to_dict` writes them")
             elif set(value) != set(SETTING_NAMES) - {"count_weighting", "error_model"}:
-                # the settings of a document `fitproblem/1.1`, `document_settings`,
-                # without `variable_step_size`, which sbmlsim-core refuses
+                # the settings of a document `fitproblem/1.<minor>`,
+                # `document_settings`, without `variable_step_size`, which
+                # sbmlsim-core refuses
                 problems.append(f"{path}: settings of a document of another schema")
         kwargs = value.get("optimizer_kwargs")
         if isinstance(kwargs, dict) and "engine" in kwargs:
@@ -341,8 +342,8 @@ def test_every_record_nested_in_a_file_of_the_repository_is_current() -> None:
 
     Every nested record which the migration recognizes is in the current
     schema, every nested settings of a fit read as `FitSettings.to_dict`
-    writes them (the settings of a document `fitproblem/1.1` the fields of the
-    contract), and no arguments of an optimizer name an engine.
+    writes them (the settings of a document `fitproblem/1.<minor>` the fields of
+    the contract), and no arguments of an optimizer name an engine.
     """
     problems = []
     for file in _repository_json():
