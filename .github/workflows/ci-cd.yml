@@ -40,18 +40,21 @@ jobs:
       fail-fast: false
       matrix:
         # continuous integration tests python 3.14 on every platform and the
-        # newest python, 3.15, on linux. Every leg runs the suite in three
-        # shares (pytest-split), balanced by the durations of the tests in
+        # newest python, 3.15, on linux. Every leg runs the suite in shares
+        # (pytest-split), balanced by the durations of the tests in
         # `.test_durations`, so that no job takes more than a few minutes;
-        # together the shares of a leg run every test. A pull request runs
-        # python 3.14 on linux and windows, a push to develop every leg: the
-        # runners of macos are few for all repositories of the account and a
-        # job waits up to half an hour for one, and a release waits for the
-        # run on develop, which has them
+        # together the shares of a leg run every test. The shares of a leg are
+        # the groups `exclude` leaves it, linux 3 and windows and macos, which
+        # are about twice as slow, 4, and the step `Test` splits the suite
+        # into as many. A pull request runs python 3.14 on linux and windows,
+        # a push to develop every leg: the runners of macos are few for all
+        # repositories of the account and a job waits up to half an hour for
+        # one, and a release waits for the run on develop, which has them
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.14", "3.15"]
-        group: [1, 2, 3]
+        group: [1, 2, 3, 4]
         exclude:
+          - {os: ubuntu-latest, group: 4}
           - {os: windows-latest, python-version: "3.15"}
           - {os: macos-latest, python-version: "3.15"}
           - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
@@ -98,10 +101,12 @@ jobs:
       # configuration of pyproject.toml
       shell: bash
       env:
+        # the number of shares of the leg, see the comment of the matrix
+        SPLITS: ${{ matrix.os == 'ubuntu-latest' && 3 || 4 }}
         GROUP: ${{ matrix.group }}
       run: |
         cp .test_durations "$RUNNER_TEMP/test_durations.json"
-        uv run --no-sync pytest --skip-slow --durations=15 --splits 3 --group "$GROUP" \
+        uv run --no-sync pytest --skip-slow --durations=15 --splits "$SPLITS" --group "$GROUP" \
           --durations-path="$RUNNER_TEMP/test_durations.json" --store-durations --clean-durations
     - name: Upload the durations of the tests of the share (windows and macos)
       if: ${{ !cancelled() && runner.os != 'Linux' }}
