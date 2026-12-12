@@ -4,10 +4,11 @@ import json
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Self, override
 
 import libsbml
 import pytest
+from pydantic import model_validator
 
 from sbmlsim.fit.error_model import ErrorGroup
 from sbmlsim.fit.objects import FitParameter, NoiseFitParameter
@@ -30,7 +31,12 @@ from sbmlsim.population import LogNormal
 from sbmlsim.project import ADOPTED_FILE, Project, write_adopted
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.webapp.__main__ import main
-from sbmlsim.webapp.assets import DEFAULT_PANEL, app_project, default_panel
+from sbmlsim.webapp.assets import (
+    DEFAULT_PANEL,
+    _rooted,
+    app_project,
+    default_panel,
+)
 from sbmlsim.webapp.page import build_app
 
 pytest.importorskip("sbmlsim_core")
@@ -511,3 +517,67 @@ def test_a_rebuild_writes_the_app_of_the_build_in_place(
         assert (noise["[A]"]["kind"], noise["[A]"]["s"]) == ("log", NOISE_S)
     # the check of a package that its tracked app is what the factory writes
     assert noisy_toy.changed_outputs(out) == []
+
+
+class AdoptingProject(Project):
+    """A project of a framework which keeps its adopted fits in a field of its own.
+
+    As the model of pkpdsim does: the adopted fits are the ids of
+    `adopted_ids` (`adopted_fits`), with no file of the adopted fits, and the
+    archive of its release is a path inside of its root, which it checks.
+    """
+
+    adopted_ids: tuple[str, ...] = ()
+    archive_path: Path | None = None
+
+    @override
+    def adopted_fits(self) -> dict[str, str]:
+        """Get the adopted fits by their subset, the prefix of their id."""
+        return {fit_id.split("_")[0]: fit_id for fit_id in self.adopted_ids}
+
+    @model_validator(mode="after")
+    def _check_archive(self) -> Self:
+        """Check that the archive lies inside of the root."""
+        if self.archive_path is not None and not self.archive_path.is_relative_to(
+            self.root
+        ):
+            raise ValueError(f"The archive {self.archive_path} is outside the root.")
+        return self
+
+
+def test_a_rebuild_keeps_the_class_of_the_project(
+    noisy_toy: Project, tmp_path: Path
+) -> None:
+    """The app of a rebuild of a subclass has the adopted fits of its own field.
+
+    The project of a rebuild keeps the class of the project, so the fields of
+    a subclass and the methods it overrides, e.g. the adopted fits of a field
+    instead of the file of the adopted fits, give the app of a rebuild the
+    fitted noise the build in place has, and a path the subclass binds to its
+    root stays the one of the package.
+    """
+    assert noisy_toy.fits_dir is not None
+    (noisy_toy.fits_dir / ADOPTED_FILE).unlink()
+    archive = noisy_toy.root / "archive.omex"
+    project = AdoptingProject(
+        **dict(noisy_toy), adopted_ids=(NOISE_FIT,), archive_path=archive
+    )
+    assert project.adopted_fits() == {"DECAY": NOISE_FIT}
+    out = tmp_path / "rebuild"
+    assert project.factory_dir is not None
+    rooted = _rooted(project, out / project.factory_dir.relative_to(project.root))
+    assert type(rooted) is AdoptingProject
+    assert (rooted.adopted_fits(), rooted.archive_path) == (
+        {"DECAY": NOISE_FIT},
+        archive,
+    )
+    built = project.create_models()
+    rebuilt = project.create_models(out)
+    app = f"{project.name}_app.html"
+    for directory in (built, rebuilt):
+        bundle = _bundle(directory / app)
+        answers = bundle["answers"][bundle["variant"]]
+        noise = answers["panels"][NOISE_PANEL.id]["run"]["uncertainty"]["noise"]
+        assert list(noise) == ["[A]"], directory
+        assert (noise["[A]"]["kind"], noise["[A]"]["s"]) == ("log", NOISE_S)
+    assert project.changed_outputs(out) == []

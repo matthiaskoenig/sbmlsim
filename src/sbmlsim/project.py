@@ -1428,6 +1428,31 @@ class Project(BaseModel):
         """
         return type(self)(**{**dict(self), **changes})
 
+    def relocated(self, **changes: Any) -> Self:
+        """Get a copy of the project with other fields, not validated again.
+
+        The copy of a rebuild into another root (`create_models(out)`), whose
+        models lie in the rebuild and whose other paths, e.g. the data and the
+        records of the adopted fits, stay the ones of the package. The copy
+        keeps the class of the project, so a subclass keeps its fields and the
+        methods it overrides, and it is not validated again, so a subclass
+        which binds more of its paths to its root neither derives them again
+        nor refuses them, unlike `replace`. The changes are the values the
+        project stores, e.g. absolute paths, and the declarations of the copy
+        are loaded again, of the files the factory wrote (`load_app`).
+
+        Args:
+            **changes: the fields and their new values, as the project stores
+                them.
+
+        Returns:
+            The new project.
+        """
+        copy = self.model_copy(update=changes)
+        copy._resolved = _Resolved()
+        copy._panels = _Panels()
+        return copy
+
     # ------------------------------------------------------------------------
     # references
     # ------------------------------------------------------------------------
