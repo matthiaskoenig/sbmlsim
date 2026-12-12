@@ -270,7 +270,7 @@ nav = [
 
 [project.theme]
 language = "en"
-# the mark and the colours of sbmlsim, see the page Brand of sbmlsim-core
+# the mark of sbmlsim, the copy of docs/images/brand/ of sbmlsim-core
 favicon = "images/favicon/favicon.ico"
 logo = "images/favicon/sbmlsim-small.svg"
 custom_dir = "overrides"
