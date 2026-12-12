@@ -47,11 +47,11 @@ WHOLE = Kind(
     plan=kinds_dummy.plan,
 )
 
-#: a fit of three repeats which stop after a few steps, profiling two parameters
+#: a fit of two repeats which stop after a few steps, profiling two parameters
 FIT: dict[str, Any] = {
     "project": PROJECT,
     "subset": "IV",
-    "repeats": 3,
+    "repeats": 2,
     "seed": 1,
     "optimizer": {"max_nfev": 3},
     "identifiability": True,
@@ -95,11 +95,11 @@ def _json(path: Path) -> Any:
 
 
 def test_a_split_kind_runs_as_an_array_and_a_merge(slurm: Path, tmp_path: Path) -> None:
-    submission = submit(DUMMY, {"n": 5, "seed": 2}, tmp_path / "out", SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     summary = wait(submission, SETTINGS)
 
     units, merge = _calls(slurm)
-    n_units = run.count_units(DUMMY, run.plan(DUMMY, {"n": 5, "seed": 2}))
+    n_units = run.count_units(DUMMY, run.plan(DUMMY, {"n": 2, "seed": 2}))
     assert _option(units, "array") == f"0-{n_units - 1}"
     assert _option(units, "cpus-per-task") == "1"
     assert _option(units, "partition") == "part"
@@ -107,7 +107,7 @@ def test_a_split_kind_runs_as_an_array_and_a_merge(slurm: Path, tmp_path: Path) 
     assert _option(merge, "kill-on-invalid-dep") == "yes"
     assert submission.final == submission.jobs["merge"]
 
-    whole = run.execute(DUMMY, {"n": 5, "seed": 2}, tmp_path / "whole")
+    whole = run.execute(DUMMY, {"n": 2, "seed": 2}, tmp_path / "whole")
     assert summary["total"] == whole["total"]
     assert _json(tmp_path / "out" / "total.json") == _json(
         tmp_path / "whole" / "total.json"
@@ -148,7 +148,7 @@ def test_a_failed_unit_cancels_the_merge_and_wait_names_it(
 ) -> None:
     os.environ["DUMMY_FAIL_UNIT"] = "1"
     try:
-        submission = submit(DUMMY, {"n": 5, "seed": 2}, tmp_path / "out", SETTINGS)
+        submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     finally:
         del os.environ["DUMMY_FAIL_UNIT"]
     with pytest.raises(SlurmRunFailed) as info:
@@ -172,7 +172,7 @@ def test_paths_are_absolute_and_quoted(
     base = tmp_path / "with space"
     base.mkdir()
     monkeypatch.chdir(base)
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, Path("out"), SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, Path("out"), SETTINGS)
     wait(submission, SETTINGS)
     assert submission.out == base / "out"
     assert (base / "out" / "total.json").exists()
@@ -182,10 +182,10 @@ def test_paths_are_absolute_and_quoted(
 def test_another_plan_in_out_is_refused_before_submitting(
     slurm: Path, tmp_path: Path
 ) -> None:
-    wait(submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS), SETTINGS)
+    wait(submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS), SETTINGS)
     n_calls = len(_calls(slurm))
     with pytest.raises(PlanMismatch):
-        submit(DUMMY, {"n": 3, "seed": 3}, tmp_path / "out", SETTINGS)
+        submit(DUMMY, {"n": 2, "seed": 3}, tmp_path / "out", SETTINGS)
     assert len(_calls(slurm)) == n_calls
 
 
@@ -215,8 +215,8 @@ def test_an_unknown_job_is_pending(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("FAKE_SLURM_LAG", "2")
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
-    assert wait(submission, SETTINGS)["total"] == 4 + 9 + 16
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
+    assert wait(submission, SETTINGS)["total"] == 4 + 9
     assert _json(slurm)["sacct_calls"] >= 3
 
 
@@ -236,13 +236,13 @@ def test_execute_goes_to_slurm_with_the_environment(
     config.write_text("poll_seconds = 0.01\n", encoding="utf-8")
     monkeypatch.setenv("SBMLSIM_EXECUTOR", "slurm")
     monkeypatch.setenv("SBMLSIM_SLURM_CONFIG", str(config))
-    summary = run.execute(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out")
-    assert summary["total"] == 4 + 9 + 16
+    summary = run.execute(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out")
+    assert summary["total"] == 4 + 9
     assert len(_calls(slurm)) == 2
 
 
 def test_jobs_are_recorded_and_their_status_listed(slurm: Path, tmp_path: Path) -> None:
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     wait(submission, SETTINGS)
     jobs = _json(tmp_path / "out" / "slurm" / "jobs.json")
     assert jobs["kind"] == DUMMY
@@ -253,7 +253,7 @@ def test_jobs_are_recorded_and_their_status_listed(slurm: Path, tmp_path: Path) 
 
 
 def test_a_job_with_other_versions_is_refused(slurm: Path, tmp_path: Path) -> None:
-    wait(submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS), SETTINGS)
+    wait(submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS), SETTINGS)
     check_versions(tmp_path / "out")
     path = tmp_path / "out" / "slurm" / "jobs.json"
     jobs = _json(path)
@@ -479,7 +479,7 @@ def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
     out = tmp_path / "out"
     os.environ["DUMMY_FAIL_UNIT"] = "1"
     try:
-        submission = submit(DUMMY, {"n": 5, "seed": 2}, out, SETTINGS)
+        submission = submit(DUMMY, {"n": 2, "seed": 2}, out, SETTINGS)
     finally:
         del os.environ["DUMMY_FAIL_UNIT"]
     with pytest.raises(SlurmRunFailed):
@@ -487,7 +487,7 @@ def test_resume_submits_again_and_finishes(slurm: Path, tmp_path: Path) -> None:
     again = resume(out, SETTINGS)
     assert (
         wait(again, SETTINGS)["total"]
-        == run.execute(DUMMY, {"n": 5, "seed": 2}, tmp_path / "whole")["total"]
+        == run.execute(DUMMY, {"n": 2, "seed": 2}, tmp_path / "whole")["total"]
     )
 
 
@@ -507,7 +507,7 @@ def test_slurm_submit_prints_the_jobs(
     slurm: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     out = tmp_path / "out"
-    spec = _spec_file(tmp_path, {"n": 3, "seed": 2})
+    spec = _spec_file(tmp_path, {"n": 2, "seed": 2})
     config = str(_config(tmp_path))
     args = ["slurm", "submit", DUMMY, str(spec), "--out", str(out), "--config", config]
     assert cli.main(args) == cli.EXIT_OK
@@ -521,7 +521,7 @@ def test_slurm_submit_wait_exits_3_on_a_failed_run(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DUMMY_FAIL_UNIT", "1")
-    spec = _spec_file(tmp_path, {"n": 5, "seed": 2})
+    spec = _spec_file(tmp_path, {"n": 2, "seed": 2})
     args = ["slurm", "submit", DUMMY, str(spec), "--out", str(tmp_path / "out")]
     args += ["--config", str(_config(tmp_path)), "--wait"]
     assert cli.main(args) == cli.EXIT_ANALYSIS
@@ -534,7 +534,7 @@ def test_slurm_status_and_resume_from_the_command_line(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     out = tmp_path / "out"
-    spec = _spec_file(tmp_path, {"n": 5, "seed": 2})
+    spec = _spec_file(tmp_path, {"n": 2, "seed": 2})
     config = str(_config(tmp_path))
     monkeypatch.setenv("DUMMY_FAIL_UNIT", "1")
     submit_args = ["slurm", "submit", DUMMY, str(spec), "--out", str(out)]
@@ -554,7 +554,7 @@ def test_slurm_submit_takes_the_jobs_to_wait_for(
     slurm: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config = str(_config(tmp_path))
-    spec = _spec_file(tmp_path, {"n": 3, "seed": 2})
+    spec = _spec_file(tmp_path, {"n": 2, "seed": 2})
     first = ["slurm", "submit", DUMMY, str(spec), "--out", str(tmp_path / "a")]
     assert cli.main([*first, "--config", config]) == cli.EXIT_OK
     merge = json.loads(capsys.readouterr().out)["final"]
@@ -569,7 +569,7 @@ def test_the_jobs_are_appended_to_the_jobs_file(
 ) -> None:
     jobs_file = tmp_path / "step.slurm-jobs"
     monkeypatch.setenv("SBMLSIM_SLURM_JOBS_FILE", str(jobs_file))
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     wait(submission, SETTINGS)
     assert jobs_file.read_text(encoding="utf-8").split() == [
         submission.jobs["units"],
@@ -592,11 +592,11 @@ def test_the_cpu_time_of_sacct_is_read(text: str, seconds: float) -> None:
 
 
 def test_the_cpu_time_of_jobs_sums_their_tasks(slurm: Path, tmp_path: Path) -> None:
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     wait(submission, SETTINGS)
     # the fake Slurm gives the batch step of every job and array task 1.5 s of
     # CPU, and its allocation the sum of its steps, as Slurm does
-    assert cpu_seconds(list(submission.jobs.values())) == pytest.approx(4 * 1.5)
+    assert cpu_seconds(list(submission.jobs.values())) == pytest.approx(3 * 1.5)
 
 
 def test_a_whole_job_runs_its_kind_in_its_process_under_the_slurm_executor(
@@ -617,7 +617,7 @@ def test_a_whole_job_runs_its_kind_in_its_process_under_the_slurm_executor(
 def test_wait_raises_when_sacct_fails(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     monkeypatch.setenv("FAKE_SLURM_SACCT_FAIL", "1")
     with pytest.raises(ConfigurationError, match="Problem talking to the database"):
         wait(submission, SETTINGS)
@@ -626,7 +626,7 @@ def test_wait_raises_when_sacct_fails(
 def test_wait_raises_when_sacct_never_lists_the_jobs(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    submission = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+    submission = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     monkeypatch.setenv("FAKE_SLURM_LAG", "1000000")
     settings = SETTINGS.model_copy(update={"unknown_seconds": 0.2})
     with pytest.raises(ConfigurationError, match="does not list"):
@@ -637,11 +637,11 @@ def test_the_first_job_is_killed_when_a_job_it_waits_for_failed(
     slurm: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DUMMY_FAIL_UNIT", "1")
-    failed = submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "first", SETTINGS)
+    failed = submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "first", SETTINGS)
     monkeypatch.delenv("DUMMY_FAIL_UNIT")
     second = submit(
         DUMMY,
-        {"n": 3, "seed": 2},
+        {"n": 2, "seed": 2},
         tmp_path / "second",
         SETTINGS,
         after=[failed.jobs["units"]],
@@ -671,7 +671,7 @@ def test_a_failed_submission_of_the_merge_cancels_the_units(
 ) -> None:
     monkeypatch.setenv("FAKE_SLURM_FAIL_SBATCH", "merge")
     with pytest.raises(ConfigurationError, match="Batch job submission failed"):
-        submit(DUMMY, {"n": 3, "seed": 2}, tmp_path / "out", SETTINGS)
+        submit(DUMMY, {"n": 2, "seed": 2}, tmp_path / "out", SETTINGS)
     (units,) = _calls(slurm)
     db = json.loads(slurm.read_text(encoding="utf-8"))
     assert units["job"] in db["scancelled"]

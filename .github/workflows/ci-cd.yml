@@ -28,35 +28,45 @@ jobs:
   test:
     # a tag is not tested again, see the job `tested`
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    name: test (${{ matrix.os }}, ${{ matrix.python-version }}${{ matrix.os != 'ubuntu-latest' && format(', share {0}', matrix.group) || '' }})
+    name: test (${{ matrix.os }}, ${{ matrix.python-version }}, share ${{ matrix.group }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
+    env:
+      # uv writes the bytecode of the environment when it installs it, on
+      # every core, instead of every worker of pytest compiling the modules it
+      # imports again
+      UV_COMPILE_BYTECODE: "1"
     strategy:
       fail-fast: false
       matrix:
         # continuous integration tests python 3.14 on every platform and the
-        # newest python, 3.15, on linux, the older versions are tested locally
-        # with `tox run-parallel`, see docs/development.md. Windows and macos
-        # are about twice as slow as linux and run the suite in shares
+        # newest python, 3.15, on linux. Every leg runs the suite in shares
         # (pytest-split), balanced by the durations of the tests in
-        # `.test_durations`, so every job takes about as long as one on linux;
-        # together the shares run every test. The shares of a leg are the
-        # groups `exclude` gives it, windows 2, macos 2 and linux 1, and the
-        # step `Test` splits the suite into as many. macos
-        # runs on a push to develop only, not on a pull request: the runners
-        # of macos are few for all repositories of the account and a job
-        # waits up to half an hour for one, and a release waits for the run
-        # on develop, which has them
+        # `.test_durations`, so that no job takes more than a few minutes;
+        # together the shares of a leg run every test. The shares of a leg are
+        # the groups `exclude` leaves it, linux 3 and windows and macos, which
+        # are about twice as slow, 4, and the step `Test` splits the suite
+        # into as many. A pull request runs python 3.14 on linux and windows,
+        # a push to develop every leg: the runners of macos are few for all
+        # repositories of the account and a job waits up to half an hour for
+        # one, and a release waits for the run on develop, which has them
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.14"]
-        group: [1, 2]
+        python-version: ["3.14", "3.15"]
+        group: [1, 2, 3, 4]
         exclude:
-          - {os: ubuntu-latest, group: 2}
+          - {os: ubuntu-latest, group: 4}
+          - {os: windows-latest, python-version: "3.15"}
+          - {os: macos-latest, python-version: "3.15"}
           - os: ${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}
-        include:
-          - {os: ubuntu-latest, python-version: "3.15", group: 1}
+          - python-version: ${{ github.event_name == 'pull_request' && '3.15' || 'none' }}
 
     steps:
+    - name: Turn off the real-time scan of Microsoft Defender (windows)
+      # Defender scans every file the tests write and every process they
+      # start, which the runner, thrown away after the job, does not need
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: Set-MpPreference -DisableRealtimeMonitoring $true
     - uses: actions/checkout@v7
       with:
         persist-credentials: false
@@ -84,7 +94,7 @@ jobs:
       # balanced by `.test_durations`, which a copy in the temporary folder
       # passes to pytest-split; the run replaces the copy with the durations
       # of the tests of its share (`--clean-durations`), of which the shares
-      # of windows, the critical path, write `.test_durations` again, see
+      # of windows and macos write `.test_durations` again, see
       # docs/development.md. The path of the copy is given with `=`: pytest
       # takes a separate argument which names a file for a path of the tests,
       # and the rootdir would move out of the repository, without the
@@ -92,17 +102,17 @@ jobs:
       shell: bash
       env:
         # the number of shares of the leg, see the comment of the matrix
-        SPLITS: ${{ matrix.os == 'ubuntu-latest' && 1 || 2 }}
+        SPLITS: ${{ matrix.os == 'ubuntu-latest' && 3 || 4 }}
         GROUP: ${{ matrix.group }}
       run: |
         cp .test_durations "$RUNNER_TEMP/test_durations.json"
         uv run --no-sync pytest --skip-slow --durations=15 --splits "$SPLITS" --group "$GROUP" \
           --durations-path="$RUNNER_TEMP/test_durations.json" --store-durations --clean-durations
-    - name: Upload the durations of the tests of the share (windows)
-      if: ${{ !cancelled() && runner.os == 'Windows' }}
+    - name: Upload the durations of the tests of the share (windows and macos)
+      if: ${{ !cancelled() && runner.os != 'Linux' }}
       uses: actions/upload-artifact@v7
       with:
-        name: test-durations-${{ matrix.group }}
+        name: test-durations-${{ runner.os }}-${{ matrix.group }}
         path: ${{ runner.temp }}/test_durations.json
         retention-days: 30
 
@@ -200,7 +210,7 @@ jobs:
         echo "waiting for $url"
         # a failed request answers nothing, which is not `completed` either
         until [ "$(gh api "$api/runs/$run_id" --jq .status || true)" = "completed" ]; do
-          sleep 30
+          sleep 10
         done
         conclusion=$(gh api "$api/runs/$run_id" --jq .conclusion)
         echo "$url: $conclusion"

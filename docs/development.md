@@ -19,7 +19,7 @@ A pull request can only be merged once the four required checks are green:
 
 | check   | workflow      | content                                                              |
 | ------- | ------------- | -------------------------------------------------------------------- |
-| `tests` | `ci-cd.yml`   | the test matrix, python 3.14 on linux and windows and python 3.15 on linux, and the plain install, see [continuous integration](#continuous-integration) |
+| `tests` | `ci-cd.yml`   | the test matrix, python 3.14 on linux and windows, and the plain install, see [continuous integration](#continuous-integration) |
 | `ruff`  | `lint.yml`    | `ruff check` and `ruff format --check`, with the ruff of `uv.lock`    |
 | `ty`    | `lint.yml`    | `ty check`                                                            |
 | `docs`  | `docs.yml`    | the zensical build including the api reference and the agent files    |
@@ -39,7 +39,7 @@ A pull request and a push to `develop` run the workflows `ci-cd.yml`, `lint.yml`
 
 | job of `ci-cd.yml`        | pull request                                   | push to `develop`                               | tag                |
 | ------------------------- | ---------------------------------------------- | ----------------------------------------------- | ------------------ |
-| `test`                    | linux 3.14, linux 3.15, windows 3.14 in 2 shares | as on a pull request, and macos 3.14 in 2 shares | no |
+| `test`                    | linux 3.14 in 3 shares, windows 3.14 in 4 shares | as on a pull request, and macos 3.14 in 4 shares and linux 3.15 in 3 shares | no |
 | `plain install`           | yes                                            | yes                                             | no                 |
 | `tests`                   | the aggregate of the two above                 | the aggregate of the two above                  | no                 |
 | `tested on develop`       | no                                             | no                                              | yes                |
@@ -47,16 +47,20 @@ A pull request and a push to `develop` run the workflows `ci-cd.yml`, `lint.yml`
 
 `tests` aggregates the test matrix and the job `plain install` into a single job, so the name of the required check stays the same when the matrix changes. `plain install` installs the package without extras, as `pip install sbmlsim` does, and runs `scripts/plain_install.py`, a scan whose result is written as netCDF and read back: the test matrix has the extras of `dev`, which would hide a dependency the package needs and does not declare. It is the one job which does not use the lock, see [Dependencies](#dependencies).
 
-The runners of windows and macos are about twice as slow as the ones of linux, so these legs run the suite in two shares, `--splits N --group i` of [pytest-split](https://github.com/jerry-git/pytest-split), each share in parallel on the cores of its runner, and take about as long as a job of linux, which runs the whole suite. The shares are balanced by the durations of the tests in `.test_durations` at the root of the repository; together they run every test, a test without a recorded duration counts with the mean of the others. The durations are the ones of windows, whose shares are the critical path of a pull request: every share stores the durations of its tests and uploads them as the artifact `test-durations-<share>` of its run. The file is written again from the shares of a recent run on `develop` when tests were added or became much faster or slower, i.e. when the shares of windows drift apart:
+Every leg runs the suite in shares, `--splits N --group i` of [pytest-split](https://github.com/jerry-git/pytest-split), each share in parallel on the cores of its runner, so that no job of the matrix takes more than a few minutes: linux in three shares, windows and macos, whose runners are about twice as slow, in four (a runner of macos has 3 or 5 cores, so its jobs vary the most). Every job pays the setup of its environment and the collection of the whole suite (half a minute on linux, up to a minute on windows) before its share runs, so more shares stop paying off; `UV_COMPILE_BYTECODE` has uv write the bytecode of the environment when it installs it, so the workers of pytest do not compile the same modules again during the collection. The shares are balanced by the durations of the tests in `.test_durations` at the root of the repository; together they run every test, a test without a recorded duration counts with the mean of the others. The durations are the ones of windows, whose shares are the critical path of a pull request, and those of macos for the tests windows skips, the tests of the Slurm executor, which start processes and run on linux and macos only. Every share of windows and macos stores the durations of its tests and uploads them as the artifact `test-durations-<os>-<share>` of its run. The file is written again from the shares of a recent run on `develop` when tests were added or became much faster or slower, i.e. when the shares drift apart:
 
 ```bash
-gh run download <run id> --pattern 'test-durations-*' --dir "$TMPDIR/durations"
-jq -S --indent 4 -s add "$TMPDIR"/durations/*/test_durations.json > .test_durations
+gh run download <run id> --pattern 'test-durations-Windows-*' --dir "$TMPDIR/windows"
+gh run download <run id> --pattern 'test-durations-macOS-*' --dir "$TMPDIR/macos"
+jq -S --indent 4 -n \
+    --slurpfile w <(jq -s add "$TMPDIR"/windows/*/test_durations.json) \
+    --slurpfile m <(jq -s add "$TMPDIR"/macos/*/test_durations.json) \
+    '$w[0] + ($m[0] | with_entries(select(($w[0][.key] // 0) < 0.1)))' > .test_durations
 ```
 
 `pytest --skip-slow --store-durations --clean-durations` writes it from a local run, whose durations balance the shares of windows less well (its long tests start processes, which takes longer on windows).
 
-macos runs on a push to `develop` only: the runners of macos are shared by all repositories of the account and few, so a job of a pull request waited up to half an hour for one. A failure on macos therefore shows up in the run of the merge, which stops the release.
+macos and python 3.15 run on a push to `develop` only: the runners of macos are shared by all repositories of the account and few, so a job of a pull request waited up to half an hour for one, and python 3.15 rarely fails where 3.14 passes. A failure there therefore shows up in the run of the merge, which stops the release. The jobs of windows turn off the real-time scan of Microsoft Defender first, which otherwise scans every file the tests write and every process they start.
 
 Every job sets up its environment with the action `.github/actions/setup`: uv with its cache of the packages and the interpreters, the python of the job and `uv sync --locked` with the extras of the job, i.e. the versions of `uv.lock`, see [Dependencies](#dependencies). The cache of a repository holds 10 GB and an entry of uv about half a GB, so only the runs of a push to `develop` save the cache, and a pull request restores the entries of `develop`. The key has the os, the python version and the hash of the lock but not the job: the first share of every os and python saves it (jobs of one key would race for it and warn `Unable to reserve cache`), every other job restores it, the jobs of linux with python 3.14 (ty, docs, the test suites) the entry of the test matrix. The jobs run the same commands as a local environment (`pytest`, `ty check`, `zensical build`), the tests against the package installed as a wheel (`uv sync --no-editable`). The release builds the distributions without the cache (`cache: "false"`).
 
@@ -143,7 +147,7 @@ and the complete matrix in parallel with
 tox run-parallel
 ```
 
-This needs the interpreters to be available, which uv installs with `uv python install 3.14 3.15`; the environment of python 3.15 builds h5py from source, which needs the headers of HDF5 (`libhdf5-dev` on linux). It is the complete test and is run before a pull request is opened: continuous integration runs python 3.14 on linux, windows and (on `develop`) macos and python 3.15 on linux, without the tests marked `slow`. It does not use tox, it runs `pytest` in an environment of the python of the job, see [continuous integration](#continuous-integration).
+This needs the interpreters to be available, which uv installs with `uv python install 3.14 3.15`; the environment of python 3.15 builds h5py from source, which needs the headers of HDF5 (`libhdf5-dev` on linux). It is the complete test and is run before a pull request is opened: continuous integration runs python 3.14 on linux, windows and (on `develop`) macos and (on `develop`) python 3.15 on linux, without the tests marked `slow`. It does not use tox, it runs `pytest` in an environment of the python of the job, see [continuous integration](#continuous-integration).
 
 To run the tests directly against the development environment use
 
@@ -271,7 +275,7 @@ A release is made from `develop`. Since `develop` only accepts pull requests, th
 
 1. branch off `develop`: `git switch -c release/x.y.z develop`
 2. write the release notes for the version in `release-notes/x.y.z.md`
-3. make sure everything passes: `tox run-parallel`, `ruff check`, `uv run ty check`
+3. make sure everything passes which continuous integration does not run: `uv run pytest -m slow` (the tests marked `slow`, a couple of minutes), `ruff check` and `uv run ty check`. The rest of the suite runs in the checks of the pull request (python 3.14 on linux and windows) and in the run of its merge on `develop` (every platform and python 3.15), which the tag waits for; a release changes no code, so `tox run-parallel`, the test before a pull request which changes code, is not repeated
 4. check the version bump: `uvx bump-my-version bump [major|minor|patch] --dry-run -vv`
 5. bump the version: `uvx bump-my-version bump [major|minor|patch]`, which updates `src/sbmlsim/__init__.py` and the version and the date of the release in `CITATION.cff` and commits. It does not create the tag; a squash or rebase merge would rewrite the commit and leave the tag behind on a commit which is not part of `develop`
 6. write the outputs of the pages again with the new version, which `installation.md` prints: `uv run python scripts/docs_outputs.py`, and commit them
