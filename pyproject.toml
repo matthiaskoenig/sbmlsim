@@ -41,7 +41,7 @@ dependencies = [
 	# the engine of sbmlsim: the compiler of SBML to WebAssembly and its runtime,
 	# the planner of the scans, fits and analyses, the renderer of every figure
 	# and the inline build of the JavaScript host of a web app
-	"sbmlsim-core>=0.82.0",
+	"sbmlsim-core>=0.83.0",
 	# data structures, units and numerics
 	"numpy>=2.5.5",
 	"pandas>=3.1.2",
