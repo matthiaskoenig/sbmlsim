@@ -208,8 +208,9 @@ def test_the_scale_of_a_field_is_the_one_of_its_own_key() -> None:
     got["problem"] = None
     got["fits"] = None
     # the cost of the information is 1.9e-6, its matrix about 2, whose
-    # magnitude would hide a change of the cost of 1e-4 relative
-    got["analyses"]["fisher"]["cost"] *= 1.0 + 1e-4
+    # magnitude would hide a change of the cost of 1e-2 relative (the rule of
+    # the analyses of the sensitivities is 1e-3 of the field)
+    got["analyses"]["fisher"]["cost"] *= 1.0 + 1e-2
 
     found = fit_fixtures.compare(got, want)
 

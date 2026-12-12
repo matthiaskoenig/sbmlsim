@@ -383,11 +383,20 @@ def test_a_jacobian_of_a_fixed_laplace_likelihood_is_the_chain_rule_of_the_engin
     np.testing.assert_array_equal(rows_normal[size:], 0.0)
     u = np.asarray(normal.residuals(x), dtype=float)[:size]
     assert np.all(np.abs(rows_normal[:size]) > 0.0)
+    # the factor of a row is the one of every parameter: the same forward
+    # sensitivities of the engine through the arithmetic of the chain rule,
+    # measured at 2e-16 relative
+    factors = rows_normal[:size] / rows_laplace[:size]
     np.testing.assert_allclose(
-        rows_laplace[:size] * np.sqrt(2.0 * np.abs(u))[:, None],
-        rows_normal[:size],
-        # the same forward sensitivities of the engine through the arithmetic
-        # of the chain rule, measured at 2e-16 relative
+        factors,
+        np.repeat(factors[:, :1], factors.shape[1], axis=1),
         rtol=1e-14,
         atol=0.0,
+    )
+    # and it is `sqrt(2 |u|)` of the residuals of the plain run, whose states
+    # are the ones of other steps than the run with the sensitivities (they
+    # take part in the error test of a step, sbmlsim-core 0.83.1): `u` of the
+    # two runs differs within the tolerances, 2.4e-4 of the factor at most
+    np.testing.assert_allclose(
+        factors[:, 0], np.sqrt(2.0 * np.abs(u)), rtol=1e-3, atol=0.0
     )

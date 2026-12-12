@@ -167,7 +167,8 @@ def test_a_model_is_loaded_without_the_derivatives_in_its_parameters() -> None:
     """`model_jac_p` is compiled for the forward sensitivities only, at their first run.
 
     The model with it simulates every timecourse bitwise as the one without
-    it, and its sensitivities are the ones of a model compiled with it.
+    it, and its sensitivities are the ones of a model compiled with it; their
+    run has the states of the plain run within the tolerances.
     """
     import numpy as np
 
@@ -209,9 +210,11 @@ def test_a_model_is_loaded_without_the_derivatives_in_its_parameters() -> None:
         model.loaded = loaded
         model._instance = None
     assert np.array_equal(with_jacobian.view(np.uint64), without.view(np.uint64))
-    assert np.array_equal(
-        sensitivities.result.values.view(np.uint64), without.view(np.uint64)
-    )
+    # the sensitivities take part in the error test of a step (sbmlsim-core
+    # 0.83.1), so the states of their run are the ones of other steps than
+    # the plain run: the two differ by their global errors at the relative
+    # tolerance 1e-10 of the simulator, 4.9e-10 of a state at most
+    np.testing.assert_allclose(sensitivities.result.values, without, rtol=1e-8, atol=0)
     assert np.isfinite(sensitivities.values).all()
 
 
