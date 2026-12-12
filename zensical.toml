@@ -270,8 +270,10 @@ nav = [
 
 [project.theme]
 language = "en"
+# the mark and the colours of sbmlsim, see the page Brand of sbmlsim-core
 favicon = "images/favicon/favicon.ico"
-logo = "images/favicon/sbmlsim-100x100-300dpi.png"
+logo = "images/favicon/sbmlsim-small.svg"
+custom_dir = "overrides"
 features = [
   "content.action.edit",
   "content.code.annotate",
@@ -297,16 +299,16 @@ toggle.name = "Switch to light mode"
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
-primary = "indigo"
-accent = "indigo"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
-primary = "indigo"
-accent = "indigo"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
