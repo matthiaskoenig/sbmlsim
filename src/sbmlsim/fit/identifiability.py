@@ -1146,6 +1146,38 @@ COLORS: dict[Identifiability, str] = {
     Identifiability.STRUCTURAL: "tab:purple",
 }
 
+#: the columns of a page of the figure of all profiles, `plot_profiles`
+PROFILE_COLUMNS = 3
+
+#: the rows of a page of the figure of all profiles: more profiles are drawn on
+#: more pages, see `profile_pages`, so that a page stays readable on a page of
+#: a document and its PNG within the size of an image of the renderer, e.g. the
+#: 39 profiles of a fit with the noise parameters of its error models (#944)
+PROFILE_ROWS = 5
+
+
+def profile_pages(result: IdentifiabilityResult) -> list[list[str]]:
+    """Get the parameters of every page of the figure of all profiles.
+
+    A page has at most `PROFILE_ROWS` rows of `PROFILE_COLUMNS` profiles, in the
+    order of the profiles of the result.
+
+    Returns:
+        The ids of the parameters of every page, no page without profiles.
+    """
+    pids = list(result.profiles)
+    size = PROFILE_ROWS * PROFILE_COLUMNS
+    return [pids[start : start + size] for start in range(0, len(pids), size)]
+
+
+def profile_page(page: int) -> str:
+    """Get the name of a page of the figure of all profiles, without its suffix.
+
+    `profiles` for the first page, `profiles_2` for the second; the figure of
+    the profile of a parameter is `profile_<pid>`.
+    """
+    return "profiles" if page == 1 else f"profiles_{page}"
+
 
 def _x_limits(
     values: np.ndarray, lower: float, upper: float, is_log: bool
@@ -1301,7 +1333,10 @@ def _profile_title(result: IdentifiabilityResult, pid: str) -> str:
 
 
 def plot_profiles(
-    result: IdentifiabilityResult, path: Path | None = None, ncols: int = 3
+    result: IdentifiabilityResult,
+    path: Path | None = None,
+    ncols: int = PROFILE_COLUMNS,
+    page: int | None = None,
 ) -> Chart:
     """Plot the profiles of all parameters, one panel per parameter.
 
@@ -1310,26 +1345,37 @@ def plot_profiles(
         path: file to save the figure to, `svg` or `png`, with its spec next
             to it, see `sbmlsim.report.figures.save_figure`.
         ncols: number of panels per row.
+        page: the page of the profiles to draw, counted from 1, see
+            `profile_pages`; its title names the page among several. All
+            profiles in one figure without.
 
     Returns:
         The figure, a chart of the renderer of sbmlsim-core.
+
+    Raises:
+        ValueError: for a page which the result does not have.
     """
     from sbmlsim.plot.chart import Chart
 
+    title = (
+        f"Profile likelihood '{result.opid}' "
+        f"({result.settings.alpha:.0%}, threshold {result.threshold:.4g})"
+    )
     pids = list(result.profiles)
+    if page is not None:
+        pages = profile_pages(result)
+        if not 1 <= page <= len(pages):
+            raise ValueError(
+                f"The profiles of '{result.opid}' have {len(pages)} pages, "
+                f"not a page {page}."
+            )
+        pids = pages[page - 1]
+        if len(pages) > 1:
+            title = f"{title}, page {page} of {len(pages)}"
     n = len(pids)
     ncols = max(1, min(ncols, n))
     nrows = int(np.ceil(n / ncols))
-    chart = Chart(
-        330.0 * ncols,
-        270.0 * nrows,
-        title=(
-            f"Profile likelihood '{result.opid}' "
-            f"({result.settings.alpha:.0%}, threshold {result.threshold:.4g})"
-        ),
-        rows=nrows,
-        columns=ncols,
-    )
+    chart = Chart(330.0 * ncols, 270.0 * nrows, title=title, rows=nrows, columns=ncols)
     for k, pid in enumerate(pids):
         x, y = _profile_axes(result, pid)
         plot = chart.plot(
@@ -1449,27 +1495,31 @@ def plot_all(
     image_format: str = "svg",
     png_dpi: float | str | None = None,
 ) -> list[Path]:
-    """Write the overview figure and the figure of every profile.
+    """Write the pages of the figure of all profiles and the figure of every profile.
 
-    Every figure is written with its spec, see
-    `sbmlsim.report.figures.save_figure`.
+    The pages are `profiles`, `profiles_2` and so on, see `profile_pages` and
+    `profile_page`, the figure of a profile `profile_<pid>`. Every figure is
+    written with its spec, see `sbmlsim.report.figures.save_figure`.
 
     Args:
         result: result of the analysis.
         output_dir: directory of the figures.
         image_format: format of the figures, `svg` or `png`.
-        png_dpi: resolution of a PNG copy of the overview figure, which is
-            written if the format is another one, e.g. for LaTeX, which
-            includes no SVG, and of the figures of the format `png`; no copy
-            by default; `"figure"` is the resolution of the figure itself.
+        png_dpi: resolution of a PNG copy of every page, which is written if
+            the format is another one, e.g. for LaTeX, which includes no SVG,
+            and of the figures of the format `png`; no copy by default;
+            `"figure"` is the resolution of the figure itself.
 
     Returns:
-        The paths of the figures, the overview first; a PNG copy and a spec
-        are not among them.
+        The paths of the figures, the pages first; a PNG copy and a spec are
+        not among them.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
-    paths = [output_dir / f"profiles.{image_format}"]
-    _save(plot_profiles(result), paths[0], png_dpi=png_dpi)
+    paths = []
+    for page in range(1, len(profile_pages(result)) + 1):
+        path = output_dir / f"{profile_page(page)}.{image_format}"
+        _save(plot_profiles(result, page=page), path, png_dpi=png_dpi)
+        paths.append(path)
     for pid in result.profiles:
         path = output_dir / f"profile_{pid}.{image_format}"
         figure = plot_profile(result, pid)

@@ -255,3 +255,38 @@ class MixedStudy(ScalarStudy):
             observable=FitData(self, task="task_single", xid="time", yid="[C]"),
         )
         return mappings
+
+
+class ChangeStudy(PKStudy):
+    """A change from baseline, whose data are all negative, in the first minutes.
+
+    The data are the shape of the changes from baseline of a pharmacodynamic
+    fit, e.g. the HbA1c of liraglutide in pkdb_models, which fall below their
+    baseline; the simulation of the first minutes after the dose is positive
+    and far below one, so the panels of the mapping have no positive data and
+    small positive predictions (#945).
+    """
+
+    def simulations(self) -> dict[str, Simulation | Scan]:
+        early = Simulation(
+            end=0.01, steps=10, changes=[Change(0, {"PODOSE": Q(100, "mg")})]
+        )
+        return {**super().simulations(), "early": early}
+
+    def tasks(self) -> dict[str, Task]:
+        return {**super().tasks(), "task_early": Task(model="m", simulation="early")}
+
+    def datasets(self) -> dict[str, DataSet]:
+        df = pd.DataFrame(
+            {"time": [0.0025, 0.005, 0.0075, 0.01], "C": [-0.5, -1.0, -1.5, -2.0]}
+        )
+        return {"change": _dataset(df, {"time": "hr", "C": "mg/l"}, self.ureg)}
+
+    def fit_mappings(self) -> dict[str, FitMapping]:
+        return {
+            "fm_change": FitMapping(
+                self,
+                reference=FitData(self, dataset="change", xid="time", yid="C"),
+                observable=FitData(self, task="task_early", xid="time", yid="[C]"),
+            )
+        }

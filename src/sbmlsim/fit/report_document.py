@@ -58,7 +58,9 @@ if TYPE_CHECKING:
 
 __all__ = ["FIGURES", "fit_document", "results_section"]
 
-#: the figures of the results, in their order; a figure is shown if its file exists
+#: the figures of the results, in their order; a figure is shown if its file
+#: exists, the figure of all profiles a figure per page, see
+#: `FitReport.profile_figures`
 FIGURES: tuple[str, ...] = (
     "traces",
     "waterfall",
@@ -553,27 +555,37 @@ def _metrics(report: FitReport, best: ParameterSet, fit_id: str) -> Section:
 
 
 def _figures(report: FitReport, plots_dir: Path, fit_id: str) -> Section | None:
-    """Write the figures of the fit whose files exist, `None` if none exists."""
+    """Write the figures of the fit whose files exist, `None` if none exists.
+
+    The figure of all profiles is a figure per page, see
+    `FitReport.profile_figures`, the hint how to read it below its first page.
+    """
     blocks: list[Block] = []
     for key in FIGURES:
-        name = f"{key}.{report.image_format}"
-        if not (Path(plots_dir) / name).exists():
-            continue
-        caption: list[Inline] = [Text(f"{report.PLOT_CAPTIONS[key]}, fit {fit_id}.")]
-        if key == "goodness_of_fit":
-            statement = report.twofold_statement()
-            if statement:
-                caption.append(Text(f" {statement}."))
-        hint = report.PLOT_HINTS.get(key, "")
-        if hint:
-            caption.extend([Text(" "), *_markup(hint)])
-        blocks.append(
-            Figure(
-                path=f"plots/{name}",
-                caption=tuple(caption),
-                label=_label(f"fig:{key}:{fit_id}"),
-            )
+        pages = (
+            report.profile_figures()
+            if key == "profiles"
+            else [(key, report.PLOT_CAPTIONS[key])]
         )
+        for page, (name, text) in enumerate(pages, start=1):
+            path = f"{name}.{report.image_format}"
+            if not (Path(plots_dir) / path).exists():
+                continue
+            caption: list[Inline] = [Text(f"{text}, fit {fit_id}.")]
+            if key == "goodness_of_fit":
+                statement = report.twofold_statement()
+                if statement:
+                    caption.append(Text(f" {statement}."))
+            hint = report.PLOT_HINTS.get(key, "") if page == 1 else ""
+            if hint:
+                caption.extend([Text(" "), *_markup(hint)])
+            blocks.append(
+                Figure(
+                    path=f"plots/{path}",
+                    caption=tuple(caption),
+                    label=_label(f"fig:{name}:{fit_id}"),
+                )
+            )
     if not blocks:
         return None
     return _section("Figures", "results:figures", blocks)

@@ -12,10 +12,12 @@ import pandas as pd
 import pytest
 from scipy.stats import chi2
 
-from sbmlsim.fit import FitSettings, ParameterSet, ParameterSets
+from sbmlsim.fit import FitSettings, ParameterSet, ParameterSets, records
 from sbmlsim.fit.cli import FitDefinition, identifiability_cli
 from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.identifiability import (
+    PROFILE_COLUMNS,
+    PROFILE_ROWS,
     Identifiability,
     IdentifiabilityResult,
     ParameterProfile,
@@ -25,6 +27,7 @@ from sbmlsim.fit.identifiability import (
     plot_profile,
     plot_profiles,
     profile_likelihood,
+    profile_pages,
 )
 from sbmlsim.fit.objects import FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
@@ -36,6 +39,7 @@ from sbmlsim.fit.options import (
 )
 from sbmlsim.fit.report import FitReport
 from sbmlsim.plot import Chart
+from sbmlsim.report.figures import MAX_PNG_PIXELS
 
 #: settings of a fast analysis of the reference problem, plain scans with a
 #: few large steps
@@ -827,6 +831,159 @@ def test_the_profile_figures_are_charts(tmp_path: Path) -> None:
     ]
     assert (tmp_path / "all" / "profiles.png").exists()
     assert (tmp_path / "all" / "profiles.json").exists()
+
+
+def _many_profiles(
+    pids: list[str],
+    parameters: list[FitParameter] | None = None,
+    optimum: dict[str, float] | None = None,
+) -> IdentifiabilityResult:
+    """Get a result of identifiable profiles of many parameters.
+
+    The parameters of a fit with the noise parameters of its error models,
+    e.g. the 39 profiles of the acetaminophen PK fit of pkdb_models (#944);
+    without parameters they are `1/min` parameters at 1 between 0.01 and 100.
+    """
+    if parameters is None:
+        parameters = [FitParameter(pid, 1.0, 0.01, 100.0, unit="1/min") for pid in pids]
+    if optimum is None:
+        optimum = dict.fromkeys(pids, 1.0)
+    factors = np.array([0.25, 0.5, 1.0, 2.0, 4.0])
+    profiles = {}
+    for k, pid in enumerate(pids):
+        values = optimum[pid] * factors
+        paths = np.tile([optimum[other] for other in pids], (factors.size, 1))
+        paths[:, k] = values
+        profiles[pid] = ParameterProfile(
+            pid=pid,
+            values=values,
+            costs=np.array([60.0, 20.0, 10.0, 20.0, 60.0]),
+            paths=paths,
+            converged=np.ones(factors.size, dtype=bool),
+            index_optimum=2,
+        )
+    return IdentifiabilityResult(
+        opid="many",
+        parameter_set=ParameterSet(sid="fit", values=optimum),
+        parameters=parameters,
+        settings=ProfileSettings(),
+        fit_settings=FitSettings(),
+        cost=10.0,
+        profiles=profiles,
+    )
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Get the width and the height of a PNG from its header."""
+    header = path.read_bytes()[:24]
+    assert header.startswith(b"\x89PNG")
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def test_the_profiles_of_many_parameters_are_drawn_on_pages(tmp_path: Path) -> None:
+    """The figure of all profiles is pages of a few rows (#944).
+
+    The figure of the 39 profiles of a fit with error models was one PNG of
+    4614 by 14625 pixels at the 300 dpi of a report, more than the 64 Mpx of
+    an image, and the report failed after the fit and its profiles had run.
+    """
+    pids = [f"p{k:02d}" for k in range(42)]
+    result = _many_profiles(pids)
+    per_page = PROFILE_ROWS * PROFILE_COLUMNS
+    assert profile_pages(result) == [
+        pids[:per_page],
+        pids[per_page : 2 * per_page],
+        pids[2 * per_page :],
+    ]
+
+    written = plot_all(result, tmp_path, "svg", png_dpi=300.0)
+
+    pages = ["profiles", "profiles_2", "profiles_3"]
+    assert [path.stem for path in written] == [
+        *pages,
+        *[f"profile_{pid}" for pid in pids],
+    ]
+    shown = []
+    for number, name in enumerate(pages, start=1):
+        spec = json.loads((tmp_path / f"{name}.json").read_text(encoding="utf-8"))
+        assert spec["title"].endswith(f", page {number} of 3")
+        assert len(spec["plots"]) <= per_page
+        shown.extend(plot["title"].split(":")[0] for plot in spec["plots"])
+        assert (tmp_path / f"{name}.svg").exists()
+        width, height = _png_size(tmp_path / f"{name}.png")
+        # the full resolution of the report: three columns of 330 px at 300 dpi
+        assert width > 3 * 330 * 300 / 72
+        assert width * height <= MAX_PNG_PIXELS
+    assert shown == pids
+    # a page has the rows of its profiles, the last one fewer
+    assert (
+        _png_size(tmp_path / "profiles_3.png")[1]
+        < _png_size(tmp_path / "profiles.png")[1]
+    )
+
+
+def test_the_profiles_of_a_page_have_no_page_in_their_title() -> None:
+    result = _many_profiles(["a", "b"])
+    assert profile_pages(result) == [["a", "b"]]
+    title = plot_profiles(result, page=1).spec()["title"]
+    assert title == plot_profiles(result).spec()["title"]
+    assert "page" not in title
+    with pytest.raises(ValueError, match="have 1 pages, not a page 2"):
+        plot_profiles(result, page=2)
+
+
+def test_the_report_of_many_profiles_shows_every_page(
+    tmp_path: Path, op_hctz_pk: OptimizationProblem, fit_settings: FitSettings
+) -> None:
+    """The report shows the pages of the figure of all profiles, the record keeps them.
+
+    The pages are figures of the HTML, of the Typst and the LaTeX source of
+    the report document and its PDF, and the record of an adopted fit copies
+    the figures its Typst source shows.
+    """
+    op_hctz_pk.initialize(fit_settings)
+    model = op_hctz_pk.parameter_set_model()
+    noise = [f"sigma_{k:02d}" for k in range(39 - len(op_hctz_pk.pids))]
+    parameters = [
+        *op_hctz_pk.parameters,
+        *[FitParameter(pid, 1.0, 0.01, 100.0, unit="dimensionless") for pid in noise],
+    ]
+    pids = [p.pid for p in parameters]
+    result = _many_profiles(
+        pids, parameters, {**model.values, **dict.fromkeys(noise, 1.0)}
+    )
+    report = FitReport(
+        problem=op_hctz_pk,
+        settings=fit_settings,
+        parameter_sets=ParameterSets([model]),
+        identifiability=result,
+        mapping_figures=False,
+    )
+    results_dir = report.create(output_dir=tmp_path, name="report")
+
+    pages = ["profiles", "profiles_2", "profiles_3"]
+    plots = results_dir / "plots"
+    assert sorted(p.stem for p in plots.glob("profiles*.svg")) == pages
+    for name in pages:
+        for suffix in ("svg", "png", "json"):
+            assert (plots / f"{name}.{suffix}").exists(), (name, suffix)
+    html = (results_dir / "index.html").read_text(encoding="utf-8")
+    typst = (results_dir / "report.typ").read_text(encoding="utf-8")
+    latex = (results_dir / "report.tex").read_text(encoding="utf-8")
+    for number, name in enumerate(pages, start=1):
+        assert f'src="plots/{name}.svg"' in html, name
+        assert f"page {number} of 3" in html
+        assert f"plots/{name}.svg" in typst, name
+        assert f"plots/{name}.png" in latex, name
+    assert f"page 3 of 3: {pids[30]} to {pids[-1]}" in html
+    # the hint how to read the profiles is below the first page only, of the
+    # results and of the report document, the two tabs of the page
+    assert typst.count("One profile per parameter.") == 1
+    assert html.count("One profile per parameter.") == 2
+    assert (results_dir / "report.pdf").exists()
+    assert {f"plots/{name}.svg" for name in pages} <= set(
+        records._report_figures(results_dir)
+    )
 
 
 def test_a_timeout_gives_up_the_scans_and_keeps_the_profiles_it_has(
