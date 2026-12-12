@@ -146,26 +146,13 @@ def _with_default_panels(project: Project, rooted: Project) -> Project:
     return rooted.replace(panels=panels, app=app, variant_panels=variant_panels)
 
 
-#: the fields of a project which its app reads: the panels, the map panels,
-#: the live figures and the app, the
-#: simulator of the runs, the data under the panels and the experiments of its
-#: live figures with their package, paths and figure settings
-_APP_FIELDS: Final = (
-    "name",
-    "title",
-    "description",
-    "package",
-    "panels",
-    "variant_panels",
-    "maps",
-    "live_figures",
-    "app",
-    "simulator",
-    "data_path",
-    "base_path",
-    "experiments",
-    "figure_settings",
-)
+#: the fields of the project of a rebuild which are bound to its root, see
+#: `_rooted`; it carries every other field of `Project` of the package: what
+#: the app reads (the declarations of the panels, the populations, the
+#: simulator, the experiments of the live figures, the data under the panels
+#: and the adopted fits with their records, whose fitted noise the bands of
+#: the panels draw) stays in the package
+_REBUILD_FIELDS: Final = frozenset({"root", "factory_dir", "variants"})
 
 
 def _rebuilt(path: Path, factory_dir: Path, directory: Path) -> Path:
@@ -197,23 +184,28 @@ def _rooted(project: Project, directory: Path) -> Project:
     of the project, which loads its declarations again (`Project.replace`),
     so a reference to a callable reads the files the factory just wrote; the
     copy resolves its other references again as well (the experiments, the
-    fits), which costs little, since their modules stay imported. A rebuild writes the layout of the package into another
-    root (`Project.create_models`), so the app is written of a project of the
-    rebuild: a `Project` of the fields the app reads (`_APP_FIELDS`, the data
-    under the panels stays in the package) whose variants and information
-    figure are the files of `_rebuilt`, a file in the directory of the factory
-    the one the factory wrote into `directory` and any other the one of the
-    package. The information figure is a path relative to the root of the
-    project, so the root is the ancestor of `directory` at the depth of the
-    directory of the factory in the package, the root of the rebuild, for an
-    information figure the factory writes (or none), and the root of the
-    package for one it does not write, e.g. a drawing the package tracks; the
-    app reads the root for nothing else. The declarations of the app and the
-    panels are loaded for the project of the rebuild root in either case, so a
-    reference to a callable (`Project.load_app`) reads the files the factory
-    wrote into the rebuild. A subclass of `Project` (e.g. the
-    model of pkpdsim) may bind more of its paths to its root, which a rebuild
-    does not move, so the project of the rebuild is a plain `Project`.
+    fits), which costs little, since their modules stay imported. A rebuild
+    writes the layout of the package into another root
+    (`Project.create_models`), so the app is written of a project of the
+    rebuild: a `Project` of every field of the project but its root, the
+    directory of its factory and its variants (`_REBUILD_FIELDS`), so the data
+    under the panels and the adopted fits with their records stay the ones of
+    the package and the app of a rebuild is the one of the build in place,
+    e.g. with the fitted noise of the bands of its panels
+    (`Project.fitted_noise`). Its variants and its information figure are the
+    files of `_rebuilt`, a file in the directory of the factory the one the
+    factory wrote into `directory` and any other the one of the package. The
+    information figure is a path relative to the root of the project, so the
+    root is the ancestor of `directory` at the depth of the directory of the
+    factory in the package, the root of the rebuild, for an information
+    figure the factory writes (or none), and the root of the package for one
+    it does not write, e.g. a drawing the package tracks; the app reads the
+    root for nothing else. The declarations of the app and the panels are
+    loaded for the project of the rebuild root in either case, so a reference
+    to a callable (`Project.load_app`) reads the files the factory wrote into
+    the rebuild. A subclass of `Project` (e.g. the model of pkpdsim) may bind
+    more of its paths to its root, which a rebuild does not move, so the
+    project of the rebuild is a plain `Project` of the fields of `Project`.
     """
     if project.factory_dir is None:
         return project.replace()
@@ -227,7 +219,11 @@ def _rooted(project: Project, directory: Path) -> Project:
         name: _rebuilt(path, factory_dir, directory)
         for name, path in project.variants.items()
     }
-    fields = {field: getattr(project, field) for field in _APP_FIELDS}
+    fields = {
+        field: getattr(project, field)
+        for field in Project.model_fields
+        if field not in _REBUILD_FIELDS
+    }
     root = directory
     for _ in factory_dir.relative_to(project.root.resolve()).parts:
         root = root.parent

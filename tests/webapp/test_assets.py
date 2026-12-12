@@ -4,13 +4,30 @@ import json
 import shutil
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import libsbml
 import pytest
 
+from sbmlsim.fit.error_model import ErrorGroup
+from sbmlsim.fit.objects import FitParameter, NoiseFitParameter
+from sbmlsim.fit.records import AdoptedRecords
 from sbmlsim.licenses import License
-from sbmlsim.panel import MAX_CURVES
-from sbmlsim.project import Project
+from sbmlsim.panel import (
+    MAX_CURVES,
+    Knob,
+    Panel,
+    PanelCurve,
+    PanelPopulation,
+    PanelScalar,
+    PanelScanAxis,
+    PanelSimulation,
+    PanelUncertainty,
+    PopulationPanel,
+    ScalarBoxPlot,
+)
+from sbmlsim.population import LogNormal
+from sbmlsim.project import ADOPTED_FILE, Project, write_adopted
 from sbmlsim.resources import REPRESSILATOR_SBML
 from sbmlsim.webapp.__main__ import main
 from sbmlsim.webapp.assets import DEFAULT_PANEL, app_project, default_panel
@@ -19,12 +36,18 @@ from sbmlsim.webapp.page import build_app
 pytest.importorskip("sbmlsim_core")
 
 from tests.project_toy import PROJECT as TOY
+from tests.project_toy.records import toy_model_file
+
+
+def _bundle(path: Path) -> dict[str, Any]:
+    """Get the bundle an app embeds."""
+    text = path.read_text(encoding="utf-8")
+    start = text.index('id="sbmlsim-bundle">') + len('id="sbmlsim-bundle">')
+    return json.loads(text[start : text.index("</script>", start)])
 
 
 def _bundle_panels(path: Path) -> list[str]:
-    text = path.read_text(encoding="utf-8")
-    start = text.index('id="sbmlsim-bundle">') + len('id="sbmlsim-bundle">')
-    bundle = json.loads(text[start : text.index("</script>", start)])
+    bundle = _bundle(path)
     return list(bundle["answers"][bundle["variant"]]["panels"])
 
 
@@ -297,7 +320,7 @@ def test_the_factory_refuses_a_default_app_without_the_data_license(
     tmp_path: Path,
 ) -> None:
     """The app of `default_app` names the license of the data of the release."""
-    from sbmlsim.panel import App, AppPage, Panel
+    from sbmlsim.panel import App, AppPage
 
     class Framework(Project):
         def default_app(self, sbml: Path) -> tuple[dict[str, Panel], App | None]:
@@ -317,7 +340,7 @@ def test_the_factory_takes_a_default_app_of_the_licenses_of_the_release(
     tmp_path: Path,
 ) -> None:
     """An app of `default_app_licenses` and the default without an app."""
-    from sbmlsim.panel import App, AppPage, Panel
+    from sbmlsim.panel import App, AppPage
 
     class Framework(Project):
         def default_app(self, sbml: Path) -> tuple[dict[str, Panel], App | None]:
@@ -341,3 +364,150 @@ def test_the_factory_takes_a_default_app_of_the_licenses_of_the_release(
     directory = project.create_models()
     assert (directory / "model_app.html").is_file()
     assert Project(name="x", root=tmp_path).default_app_licenses() == ()
+
+
+#: the adopted fit of the decay of the toy whose error model estimated the
+#: log noise of the observations of A
+NOISE_FIT = "DECAY_20261212_120000__noise"
+#: the fitted SD of the logarithm of the observations of A
+NOISE_S = 0.25
+
+
+def _write_noise_fit(fits_dir: Path) -> None:
+    """Write the record of an adopted fit of the likelihood with an error model.
+
+    The record has what an adopted fit of `run_optimization` with the log
+    error model of the observations of A gives (the parameters, the problem
+    with its error group and the profiles), and the file of the adopted fits
+    names it.
+    """
+    record = fits_dir / NOISE_FIT
+    record.mkdir(parents=True)
+    values = {"k": 0.2, "sigma_s__A": NOISE_S}
+    parameters = [
+        FitParameter(
+            pid="k", start_value=0.5, lower_bound=0.01, upper_bound=1.0, unit="1/min"
+        ),
+        NoiseFitParameter(
+            group="A",
+            role="s",
+            start_value=0.1,
+            lower_bound=0.01,
+            upper_bound=1.0,
+            unit="dimensionless",
+        ),
+    ]
+    group = ErrorGroup(
+        group="A", name="A", kind="log", observables=(("ToyDecay", "[A]"),)
+    )
+    files = {
+        "parameters.json": {
+            "sets": [
+                {
+                    "values": values,
+                    "units": {"k": "1/min", "sigma_s__A": "dimensionless"},
+                    "cost": 1.0,
+                }
+            ]
+        },
+        "optimization_result.json": {
+            "parameters": [p.to_dict() for p in parameters],
+            "settings": {"parameter_scale": "LOG10"},
+            "error_groups": [group.to_dict()],
+        },
+        "identifiability.json": {
+            "profiles": {
+                "k": {
+                    "ci_lower": 0.15,
+                    "ci_upper": 0.25,
+                    "identifiability": "identifiable",
+                },
+                "sigma_s__A": {
+                    "ci_lower": 0.2,
+                    "ci_upper": 0.3,
+                    "identifiability": "identifiable",
+                },
+            },
+            "settings": {"alpha": 0.95, "degrees_of_freedom": 1},
+        },
+    }
+    for name, content in files.items():
+        (record / name).write_text(json.dumps(content), encoding="utf-8")
+    write_adopted(fits_dir / ADOPTED_FILE, {"DECAY": NOISE_FIT})
+
+
+#: the panel of the decay of A with a band of the draws of the fitted rate
+NOISE_PANEL = Panel(
+    id="decay",
+    title="Decay of A",
+    curves=(PanelCurve(id="[A]", label="A"),),
+    simulation=PanelSimulation(
+        end=10.0, uncertainty=PanelUncertainty(draws=2, max_draws=4, seed=0)
+    ),
+)
+#: a population of the toy, whose volume is drawn
+POPULATION = PopulationPanel(
+    id="patients",
+    title="Patients of a drawn volume",
+    knobs=(Knob(id="rate", label="rate", target="k", min=0.1, max=0.4, default=0.2),),
+    simulation=PanelSimulation(end=10.0, output="times", times=(0.0, 1.0, 5.0)),
+    population=PanelPopulation(
+        n=4,
+        seed=3,
+        draws=(LogNormal(name="V", s=0.2, scale=1.0),),
+        targets={"Vc": "V"},
+    ),
+    scan=PanelScanAxis(knob="rate", values=(0.1, 0.4)),
+    scalars=(PanelScalar(id="a1", formula="at([A], 1)", label="A at 1"),),
+    plots=(ScalarBoxPlot(scalar="a1"),),
+)
+
+
+@pytest.fixture
+def noisy_toy(toy) -> Project:
+    """The toy package whose adopted fit estimated the noise of A, with panels of it.
+
+    Its factory writes the rate of the adopted fit with its uncertainty into
+    the model, as the factory of a model package takes it from the records
+    of the package, and its panel draws the band of the rate, whose
+    prediction band is the one of the fitted noise of A.
+    """
+    fits_dir = toy.root / "fits"
+    _write_noise_fit(fits_dir)
+
+    def factory(directory: Path) -> list[Path]:
+        records = AdoptedRecords(fits_dir, [NOISE_FIT])
+        return [toy_model_file(directory / "toy.xml", records)]
+
+    return toy.replace(
+        variants={"default": toy.root / "models" / "toy.xml"},
+        factory=factory,
+        factory_outputs=(),
+        fits_dir=fits_dir,
+        panels={NOISE_PANEL.id: NOISE_PANEL},
+        populations={POPULATION.id: POPULATION},
+    )
+
+
+def test_a_rebuild_writes_the_app_of_the_build_in_place(
+    noisy_toy: Project, tmp_path: Path
+) -> None:
+    """The app of a rebuild has the fitted noise and the populations of the package.
+
+    The adopted fits and the data under the panels stay in the package, so a
+    rebuild into another root writes the app the build in place writes.
+    """
+    built = noisy_toy.create_models()
+    out = tmp_path / "rebuild"
+    rebuilt = noisy_toy.create_models(out)
+    assert rebuilt != built
+    app = f"{noisy_toy.name}_app.html"
+    for directory in (built, rebuilt):
+        bundle = _bundle(directory / app)
+        answers = bundle["answers"][bundle["variant"]]
+        assert POPULATION.id in answers["populations"], directory
+        noise = answers["panels"][NOISE_PANEL.id]["run"]["uncertainty"]["noise"]
+        assert list(noise) == ["[A]"], directory
+        assert (noise["[A]"]["kind"], noise["[A]"]["s"]) == ("log", NOISE_S)
+    # the check of a package that its tracked app is what the factory writes
+    assert noisy_toy.changed_outputs(out) == []
