@@ -11,11 +11,14 @@ import numpy as np
 import pytest
 
 from sbmlsim.plot import Chart, ChartAxis
+from sbmlsim.report import figures
 from sbmlsim.report.figures import (
     FIGURE_SCRIPT,
+    MAX_PNG_PIXELS,
     SPEC_SCRIPT_SUFFIX,
     page_figure,
     page_spec,
+    png_resolution,
     save_figure,
     spec_script_path,
     write_figure_script,
@@ -56,6 +59,47 @@ def test_a_png_copy_with_a_resolution(tmp_path: Path) -> None:
     assert written[-1] == tmp_path / "f.png"
     png = save_figure(_chart(), tmp_path / "g.png", png_dpi=100.0)
     assert png == [tmp_path / "g.png", tmp_path / "g.json"]
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Get the width and the height of a PNG from its header."""
+    header = path.read_bytes()[:24]
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
+def test_the_png_of_a_figure_too_large_for_its_resolution_is_drawn_smaller(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A PNG beyond the pixels of an image takes a lower resolution (#944).
+
+    The renderer refuses an image of more than 64 Mpx; the figure is drawn at
+    the largest resolution within it, with a warning, its SVG and spec whole.
+    The limit is lowered here, a PNG of 64 Mpx takes seconds.
+    """
+    pytest.importorskip("sbmlsim_core")
+    assert MAX_PNG_PIXELS == 64 * 1024 * 1024
+    chart = _chart()
+    # the size of the chart is 640 by 480 px at 72 dpi
+    assert png_resolution(chart, 300.0) == 300.0
+    monkeypatch.setattr(figures, "MAX_PNG_PIXELS", 1_000_000)
+    dpi = png_resolution(chart, 300.0, name="f.png")
+    assert dpi == int(dpi) and 100.0 < dpi < 300.0
+    assert "'f.png' is drawn at" in caplog.text
+
+    written = save_figure(chart, tmp_path / "f.svg", png_dpi=300.0)
+    assert written[-1] == tmp_path / "f.png"
+    width, height = _png_size(tmp_path / "f.png")
+    assert width * height <= 1_000_000
+    # one dpi more would exceed the limit, the PNG is as large as it can be
+    assert (
+        math.ceil(width * (dpi + 1) / dpi) * math.ceil(height * (dpi + 1) / dpi)
+        > 1_000_000
+    )
+    assert (tmp_path / "f.svg").read_text(encoding="utf-8").startswith("<svg")
+    save_figure(chart, tmp_path / "g.png", png_dpi=300.0)
+    assert _png_size(tmp_path / "g.png") == (width, height)
 
 
 def test_another_format_is_refused(tmp_path: Path) -> None:
@@ -325,10 +369,18 @@ def test_the_spec_of_a_page_keeps_the_ends_of_the_x_axis() -> None:
 
 
 class _Saved:
-    """A chart which records the threads of the files it saves."""
+    """A chart which records the threads of the files it saves.
+
+    Its spec, which gives the size of its PNG, is the one of `_chart`.
+    """
+
+    dpi = None
 
     def __init__(self) -> None:
         self.threads: list[Any] = []
+
+    def to_json(self) -> str:
+        return _chart().to_json()
 
     def save(self, path: Path, dpi: Any = None, threads: Any = None) -> Path:
         self.threads.append(threads)

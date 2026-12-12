@@ -63,7 +63,12 @@ from sbmlsim.fit.evaluation import (
     subset_agreement,
 )
 from sbmlsim.fit.fisher import FisherInformation
-from sbmlsim.fit.identifiability import IdentifiabilityResult, plot_all
+from sbmlsim.fit.identifiability import (
+    IdentifiabilityResult,
+    plot_all,
+    profile_page,
+    profile_pages,
+)
 from sbmlsim.fit.methods import ReportContext
 from sbmlsim.fit.metrics import (
     POINT_COLUMNS,
@@ -382,6 +387,34 @@ def _cell(value: Any, spec: str) -> str:
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return "-"
     return f"{value:{spec}}"
+
+
+def axis_limits(low: float, high: float, log: bool = False) -> tuple[float, float]:
+    """Get limits of an axis which the renderer draws: the maximum above the minimum.
+
+    The renderer refuses an axis whose maximum is not above its minimum. The
+    limits of a figure of the report come from its data, and data whose values
+    are all equal or limits of two kinds of data, e.g. the bottom of the data
+    and the top of the predictions, are no range (#945): limits in the wrong
+    order are swapped and equal ones are widened around their value, by a
+    factor of 2 on a logarithmic axis and by a tenth of the value (at least
+    0.1) on a linear one.
+
+    Args:
+        low: the minimum, positive on a logarithmic axis.
+        high: the maximum, positive on a logarithmic axis.
+        log: whether the axis is logarithmic.
+
+    Returns:
+        The minimum and the maximum, the maximum above the minimum.
+    """
+    low, high = sorted((float(low), float(high)))
+    if high > low:
+        return low, high
+    if log:
+        return low / 2.0, high * 2.0
+    delta = 0.1 * abs(low) if low != 0.0 else 0.1
+    return low - delta, high + delta
 
 
 def _panel_point(panel: Mapping[str, Any], dx: float, dy: float) -> tuple[float, float]:
@@ -2175,7 +2208,7 @@ class FitReport:
             "reoptimize": str(result.settings.reoptimize),
             "duration": f"{result.duration:.1f} s",
         }
-        plots = self._plots(plots_dir, ["profiles"])
+        plots = self._profile_page_plots(plots_dir)
         profile_plots = self._plots(
             plots_dir, [f"profile_{pid}" for pid in result.profiles]
         )
@@ -2196,6 +2229,49 @@ class FitReport:
                 for pid, reason in sorted(result.incomplete.items())
             ],
         }
+
+    def profile_figures(self) -> list[tuple[str, str]]:
+        """Get the pages of the figure of all profiles with their captions.
+
+        The pages are `profiles`, `profiles_2` and so on, see
+        `sbmlsim.fit.identifiability.profile_pages`; the caption of a page
+        among several names the page and its parameters.
+
+        Returns:
+            The name of every page, its file without the suffix, and its
+            caption without a full stop; none without an analysis.
+        """
+        if self.identifiability is None:
+            return []
+        pages = profile_pages(self.identifiability)
+        caption = self.PLOT_CAPTIONS["profiles"]
+        if len(pages) == 1:
+            return [(profile_page(1), caption)]
+        return [
+            (
+                profile_page(page),
+                f"{caption}, page {page} of {len(pages)}: {pids[0]} to {pids[-1]}",
+            )
+            for page, pids in enumerate(pages, start=1)
+        ]
+
+    def _profile_page_plots(self, plots_dir: Path) -> list[dict[str, Any]]:
+        """Get the pages of the figure of all profiles which were created.
+
+        The first page has the hint how to read the profiles, see
+        `profile_figures`.
+        """
+        return [
+            self._plot(
+                plots_dir,
+                name,
+                caption=caption,
+                hint=self.PLOT_HINTS["profiles"] if page == 1 else "",
+                wide=False,
+            )
+            for page, (name, caption) in enumerate(self.profile_figures(), start=1)
+            if (plots_dir / f"{name}.{self.image_format}").exists()
+        ]
 
     def fit_info(self) -> dict[str, str]:
         """Get the key facts of the fit, the same the console reports."""
@@ -2556,10 +2632,13 @@ class FitReport:
         """Get the y axis of the curve of mapping `k`, linear or logarithmic.
 
         A logarithmic axis of a mapping without a positive value stays linear.
-        Its bottom is 0.3 times the smallest reference value, its top 1.5 times
-        the largest value of the panel, the error bars included, so the
-        markers of the data stay inside the panel also when the data spans less
-        than a decade.
+        Its bottom is 0.3 times the smallest positive reference value, its top
+        1.5 times the largest value of the panel, the error bars included, so
+        the markers of the data stay inside the panel also when the data spans
+        less than a decade. Data without a positive value, e.g. changes from
+        baseline which all fall below it, have no marker in the panel: its
+        bottom is 0.3 times the smallest positive value of the panel then, so
+        it shows the predictions (#945).
         """
         y_ref = np.asarray(self.problem.y_references[k], dtype=float)
         simulated = [
@@ -2572,8 +2651,11 @@ class FitReport:
             return ChartAxis(label=label)
         errors = self._reference_errors(k)
         upper = y_ref + errors[1] if errors is not None else y_ref
-        bottom = self._log_limits(y_ref, factor=1.0 / 0.3)[0]
-        top = self._log_limits(y_ref, upper, *simulated, factor=1.5)[1]
+        shown = (y_ref, upper, *simulated)
+        anchor = (y_ref,) if self._has_positive(y_ref) else shown
+        bottom = self._log_limits(*anchor, factor=1.0 / 0.3)[0]
+        top = self._log_limits(*shown, factor=1.5)[1]
+        bottom, top = axis_limits(bottom, top, log=True)
         return ChartAxis(label=label, scale="log", min=bottom, max=top)
 
     def plot_mapping(self, output_dir: Path) -> None:
@@ -2637,6 +2719,8 @@ class FitReport:
         limits = self._x_limits(
             k, [res_data[p.sid]["x_obs"][k] for p in self.parameter_sets]
         )
+        if limits is not None:
+            limits = axis_limits(*limits)
         x = ChartAxis(
             label=self._x_label(k),
             min=None if limits is None else limits[0],
@@ -3374,7 +3458,7 @@ class FitReport:
             y_label: show the label of the y axis, which the first panel of a
                 row does.
         """
-        low, high = limits
+        low, high = axis_limits(*limits, log=True)
         x = ChartAxis(label=GOF_X_LABEL, scale="log", min=low, max=high, grid=True)
         y = ChartAxis(
             label=GOF_Y_LABEL,
@@ -3691,7 +3775,8 @@ class FitReport:
         ]
         margin = 0.05 * max(high - low, max(bounds) - min(bounds), 1e-6)
         low, high = min(low, min(bounds) - margin), max(high, max(bounds) + margin)
-        x_low, x_high = self._altman_x_limits(points)
+        x_low, x_high = axis_limits(*self._altman_x_limits(points), log=True)
+        low, high = axis_limits(low, high)
         x = ChartAxis(
             label=ALTMAN_X_LABEL, scale="log", min=x_low, max=x_high, grid=True
         )
@@ -4252,7 +4337,9 @@ class FitReport:
         costs_ref: pd.DataFrame = self._cost_df(reference)
         other_sets = list(self.parameter_sets)[1:]
         all_costs = [costs_ref.cost, *[self._cost_df(p).cost for p in other_sets]]
-        min_cost, max_cost = self._log_limits(*all_costs, factor=2.0)
+        min_cost, max_cost = axis_limits(
+            *self._log_limits(*all_costs, factor=2.0), log=True
+        )
         chart = Chart(
             400.0,
             400.0,

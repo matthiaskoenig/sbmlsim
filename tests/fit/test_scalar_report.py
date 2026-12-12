@@ -1,5 +1,6 @@
 """The report of a fit with values per simulation and values over a dimension."""
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,11 +12,12 @@ import pytest
 from sbmlsim.fit import FitMappingCollection, FitParameter, FitSettings, ParameterSet
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
-from sbmlsim.fit.report import MAPPING_SIZE, FitReport
+from sbmlsim.fit.report import MAPPING_SIZE, FitReport, axis_limits
 from sbmlsim.plot import Chart
 from tests.fit.scalar_experiment import (
     CMAX,
     TRUE_V,
+    ChangeStudy,
     DoseStudy,
     IndividualsStudy,
     MixedStudy,
@@ -399,6 +401,67 @@ def test_a_mapping_without_positive_values_has_a_linear_log_panel(
     report.plot_mapping(tmp_path)
     plots = _plots(figures["RowsStudy_fm_rows"])[:2]
     assert [plot["y"]["scale"] for plot in plots] == ["linear", "linear"]
+
+
+def test_the_report_of_changes_from_baseline_has_the_figure_of_its_mapping(
+    tmp_path: Path,
+) -> None:
+    """Data which are all negative against small positive predictions (#945).
+
+    The report of the pharmacodynamics of liraglutide in pkdb_models failed
+    on the figure of a mapping of changes from baseline: the bottom of its log
+    panel was the default of data without a positive value, 0.3, above the
+    top of its predictions, and the renderer refused the axis. The bottom is
+    the one of the predictions, which the panel shows.
+    """
+    problem = _problem(
+        [FitMappingCollection(experiment=ChangeStudy, mappings=["fm_change"])],
+        tmp_path,
+    )
+    report = FitReport(
+        problem,
+        FitSettings(parameter_scale=ParameterScaleType.LINEAR),
+        ParameterSet(sid="fit", values={"V": TRUE_V}),
+        mapping_figures=True,
+    )
+    results_dir = report.create(output_dir=tmp_path, name="report")
+
+    spec = json.loads(
+        (results_dir / "plots" / "ChangeStudy_fm_change.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    linear, log = spec["plots"][:2]
+    assert (linear["y"]["scale"], log["y"]["scale"]) == ("linear", "log")
+    (k,) = range(len(report.problem.mapping_keys))
+    assert np.all(np.asarray(report.problem.y_references[k]) < 0.0)
+    simulated = np.asarray(report.residual_data(report.reference_set)["y_obs"][k])
+    positive = simulated[simulated > 0.0]
+    assert positive.max() < 0.3, "predictions below the default bottom"
+    assert log["y"]["min"] < positive.min() and positive.max() < log["y"]["max"]
+    assert (results_dir / "plots" / "ChangeStudy_fm_change.svg").exists()
+    assert "ChangeStudy_fm_change" in (results_dir / "index.html").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    ("low", "high", "log", "expected"),
+    [
+        (1.0, 2.0, False, (1.0, 2.0)),
+        (2.0, 1.0, False, (1.0, 2.0)),
+        (5.0, 5.0, False, (4.5, 5.5)),
+        (-5.0, -5.0, False, (-5.5, -4.5)),
+        (0.0, 0.0, False, (-0.1, 0.1)),
+        (0.3, 0.01, True, (0.01, 0.3)),
+        (0.3, 0.3, True, (0.15, 0.6)),
+    ],
+)
+def test_a_degenerate_range_of_an_axis_is_widened(
+    low: float, high: float, log: bool, expected: tuple[float, float]
+) -> None:
+    """The maximum of an axis is above its minimum, which the renderer requires."""
+    assert axis_limits(low, high, log=log) == pytest.approx(expected)
 
 
 def test_the_cost_axis_of_a_perfect_fit_starts_at_zero(

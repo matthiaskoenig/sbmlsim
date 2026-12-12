@@ -31,6 +31,7 @@ numbers of none of them.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from functools import cache
@@ -41,18 +42,22 @@ import numpy as np
 
 from sbmlsim import parallel
 from sbmlsim.atomic import write_text_atomic
-from sbmlsim.engine import core_module
+from sbmlsim.engine import core_module, import_core
 
 if TYPE_CHECKING:
     from sbmlsim.plot.chart import Chart
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "FIGURE_SCRIPT",
     "IMAGE_FORMATS",
+    "MAX_PNG_PIXELS",
     "SPEC_SCRIPT_SUFFIX",
     "figure_script",
     "page_figure",
     "page_spec",
+    "png_resolution",
     "save_figure",
     "spec_script_path",
     "write_figure_script",
@@ -75,6 +80,61 @@ SPEC_SCRIPT_SUFFIX: Final = ".spec.js"
 FIGURE_DPI: Final = "figure"
 
 
+#: the most pixels of a PNG, the limit of an image of the renderer of
+#: sbmlsim-core (64 Mpx), see `png_resolution`
+MAX_PNG_PIXELS: Final = 64 * 1024 * 1024
+
+
+def _png_pixels(width: float, height: float, dpi: float) -> int:
+    """Get the pixels of the PNG of a figure of a drawn size at a resolution."""
+    scale = dpi / 72.0
+    return math.ceil(width * scale) * math.ceil(height * scale)
+
+
+def png_resolution(chart: Chart, dpi: float | None = None, name: str = "") -> float:
+    """Get the resolution of the PNG of a figure, which the renderer draws.
+
+    A PNG has at most `MAX_PNG_PIXELS` pixels, the drawn size of the figure
+    (`figure_geometry`) times `dpi / 72` in both directions. A figure too large
+    for the resolution, e.g. one of very many panels, is drawn at the largest
+    whole resolution whose PNG has no more pixels, with a warning, instead of
+    no PNG at all; its SVG and its spec are the whole figure at any size.
+
+    Args:
+        chart: the figure.
+        dpi: the resolution, the default of the chart without, see
+            `Chart.png`.
+        name: the name of the figure in the warning, e.g. its file.
+
+    Returns:
+        The resolution, `dpi` for a PNG within the limit.
+    """
+    from sbmlsim.plot.chart import DEFAULT_DPI
+
+    if dpi is None:
+        dpi = DEFAULT_DPI if chart.dpi is None else chart.dpi
+    dpi = float(dpi)
+    geometry = import_core().figure_geometry(chart.to_json())
+    width, height = float(geometry["width"]), float(geometry["height"])
+    pixels = _png_pixels(width, height, dpi)
+    if pixels <= MAX_PNG_PIXELS:
+        return dpi
+    lower = float(math.floor(72.0 * math.sqrt(MAX_PNG_PIXELS / (width * height))))
+    while lower > 1.0 and _png_pixels(width, height, lower) > MAX_PNG_PIXELS:
+        lower -= 1.0
+    logger.warning(
+        "The PNG of the figure %sis drawn at %g dpi instead of %g dpi: it "
+        "would be %.0f Mpx, more than the %d Mpx of an image; its SVG and its "
+        "spec are the whole figure.",
+        f"'{name}' " if name else "",
+        lower,
+        dpi,
+        pixels / 2**20,
+        MAX_PNG_PIXELS // 2**20,
+    )
+    return lower
+
+
 def save_figure(
     chart: Chart, path: Path, png_dpi: float | str | None = None
 ) -> list[Path]:
@@ -87,7 +147,9 @@ def save_figure(
         png_dpi: the resolution of a PNG: of the image of a `.png` path, the
             default of the chart without, and of a PNG copy of an SVG, which
             is written only with it, e.g. for LaTeX, which includes no SVG;
-            `"figure"` is the resolution of the figure itself.
+            `"figure"` is the resolution of the figure itself. A PNG which
+            would exceed `MAX_PNG_PIXELS` at it is drawn at a lower one, see
+            `png_resolution`.
 
     Returns:
         The files written, the image first.
@@ -105,12 +167,16 @@ def save_figure(
     if isinstance(dpi, str):
         raise ValueError(f"The resolution of a PNG is a number or '{FIGURE_DPI}'.")
     threads = parallel.png_threads()
+    png = path.with_suffix(".png")
+    written_png = suffix == "png" or png_dpi is not None
+    if written_png:
+        dpi = png_resolution(chart, dpi, name=str(png))
     written = [
         chart.save(path, dpi=dpi, threads=threads),
         chart.save(path.with_suffix(".json")),
     ]
     if suffix != "png" and png_dpi is not None:
-        written.append(chart.save(path.with_suffix(".png"), dpi=dpi, threads=threads))
+        written.append(chart.save(png, dpi=dpi, threads=threads))
     return written
 
 
