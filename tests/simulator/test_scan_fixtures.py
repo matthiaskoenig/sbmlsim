@@ -56,6 +56,7 @@ DEFAULTS: dict[str, Any] = {
     "before_events": False,
     "seed": 1,
     "sensitivities": [],
+    "linear_sensitivities": [],
     "local_errors": False,
     "increments": [],
     "forms": [],
