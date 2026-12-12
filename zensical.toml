@@ -324,9 +324,9 @@ icon = "fontawesome/brands/python"
 link = "https://pypi.org/project/sbmlsim/"
 
 # `docs/superpowers` holds the design documents and plans of coding agents,
-# gitignored and no pages
+# gitignored and no pages; the note of the logo kept at its old URL is no page either
 [project.plugins.exclude]
-glob = ["superpowers/*", "superpowers/**"]
+glob = ["superpowers/*", "superpowers/**", "images/favicon/README.md"]
 
 # API reference is rendered from the docstrings, see the `docs/api` pages
 [project.plugins.mkdocstrings]
