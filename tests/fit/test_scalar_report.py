@@ -427,7 +427,9 @@ def test_the_report_of_changes_from_baseline_has_the_figure_of_its_mapping(
     results_dir = report.create(output_dir=tmp_path, name="report")
 
     spec = json.loads(
-        (results_dir / "plots" / "ChangeStudy_fm_change.json").read_text("utf-8")
+        (results_dir / "plots" / "ChangeStudy_fm_change.json").read_text(
+            encoding="utf-8"
+        )
     )
     linear, log = spec["plots"][:2]
     assert (linear["y"]["scale"], log["y"]["scale"]) == ("linear", "log")
@@ -438,7 +440,9 @@ def test_the_report_of_changes_from_baseline_has_the_figure_of_its_mapping(
     assert positive.max() < 0.3, "predictions below the default bottom"
     assert log["y"]["min"] < positive.min() and positive.max() < log["y"]["max"]
     assert (results_dir / "plots" / "ChangeStudy_fm_change.svg").exists()
-    assert "ChangeStudy_fm_change" in (results_dir / "index.html").read_text("utf-8")
+    assert "ChangeStudy_fm_change" in (results_dir / "index.html").read_text(
+        encoding="utf-8"
+    )
 
 
 @pytest.mark.parametrize(
