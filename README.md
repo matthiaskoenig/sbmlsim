@@ -1,8 +1,11 @@
-<img src="https://github.com/matthiaskoenig/sbmlsim/raw/develop/docs/images/favicon/icon-192.png" width="96" alt="sbmlsim logo">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/matthiaskoenig/sbmlsim/develop/docs/images/brand/logo-dark.svg">
+  <img src="https://raw.githubusercontent.com/matthiaskoenig/sbmlsim/develop/docs/images/brand/logo.svg" width="304" height="96" alt="sbmlsim">
+</picture>
 
 # sbmlsim: SBML simulation made easy
 [![GitHub Actions CI/CD Status](https://github.com/matthiaskoenig/sbmlsim/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/matthiaskoenig/sbmlsim/actions/workflows/ci-cd.yml)
-[![Documentation](https://img.shields.io/badge/docs-sbmlsim-12263A.svg)](https://matthiaskoenig.github.io/sbmlsim)
+[![Documentation](https://img.shields.io/badge/docs-sbmlsim-1d2024.svg)](https://matthiaskoenig.github.io/sbmlsim)
 [![Version](https://img.shields.io/pypi/v/sbmlsim.svg)](https://pypi.org/project/sbmlsim/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/sbmlsim.svg)](https://pypi.org/project/sbmlsim/)
 [![MIT License](https://img.shields.io/pypi/l/sbmlsim.svg)](https://opensource.org/licenses/MIT)
