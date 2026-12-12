@@ -1129,6 +1129,9 @@ def _fit_identifiability(
     summary: dict[str, Any] = {
         "n_identifiable": result.n_identifiable,
         "n_parameters": len(result.profiles),
+        # a better optimum beyond the threshold: no confidence intervals, and
+        # the fit is not adopted (#946)
+        "not_converged": result.not_converged,
         # where the profiles were walked, `engine` or `python`
         "profiles_of": result.profiles_of,
     }
@@ -1215,10 +1218,12 @@ def _adopt(
 
     Raises:
         ConfigurationError: if the adopted fits of the project are not read,
-            the project has adopted the fit already and `force` is not set, or
-            the fit has no record of the uncertainty of its parameters.
+            the project has adopted the fit already and `force` is not set,
+            the fit has no record of the uncertainty of its parameters, or it
+            did not converge: its profiles found a better optimum beyond the
+            threshold (`sbmlsim.fit.records.NotConvergedError`).
     """
-    from sbmlsim.fit.records import adopt_fit
+    from sbmlsim.fit.records import NotConvergedError, adopt_fit
     from sbmlsim.project import ADOPTED_FILE, write_adopted
 
     project = load_project_ref(spec.project)
@@ -1242,6 +1247,8 @@ def _adopt(
         adopt_fit(records, ctx.out / FITS_DIR, force=True, fit_id=opid)
     except FileNotFoundError as err:
         raise ConfigurationError(f"The fit '{opid}' is not adopted: {err}") from err
+    except NotConvergedError as err:
+        raise ConfigurationError(str(err)) from err
     write_adopted(ctx.out / ADOPTED_FILE, {**adopted, subset: opid})
 
 
@@ -1502,6 +1509,8 @@ def _merge_identifiability(
     summary: dict[str, Any] = {
         "n_identifiable": result.n_identifiable,
         "n_parameters": len(pids),
+        # a better optimum beyond the threshold: no confidence intervals (#946)
+        "not_converged": result.not_converged,
         "profiles_of": result.profiles_of,
     }
     if spec.fisher:

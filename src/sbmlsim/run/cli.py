@@ -29,8 +29,12 @@ schema of this one, once (`sbmlsim.fit.records.migrate`): every JSON file of
 a fit below each path, e.g. `fits/<fit id>/` of a model, in place, with the
 count weighting of settings without one (`smallest`, the rule of sbmlsim 0.59
 and earlier, unless `--count-weighting` names another); it prints every file
-it rewrote, `--dry-run` writes nothing. A record which cannot be migrated is a
-configuration error naming the file and the field, and nothing is written.
+it rewrote, `--dry-run` writes nothing. It prints the profile likelihood of
+every fit which did not converge (`did not converge: <file>`), whose profiles
+found a better optimum beyond the threshold and which has no confidence
+intervals, see `sbmlsim.fit.identifiability.IdentifiabilityResult.not_converged`.
+A record which cannot be migrated is a configuration error naming the file and
+the field, and nothing is written.
 
 A kind is the name of a registered kind or `module:attribute` of a kind, a
 spec a YAML or JSON file, an input `PORT=PATH` split at the first `=`, also
@@ -465,6 +469,9 @@ def _migrate(args: argparse.Namespace) -> None:
     for result in results:
         for file in result.changed:
             sys.stdout.write(f"{verb} {file}\n")
+        for file in result.not_converged:
+            # a better optimum beyond the threshold: no confidence intervals
+            sys.stdout.write(f"did not converge: {file}\n")
     changed = sum(len(result.changed) for result in results)
     unchanged = sum(len(result.unchanged) for result in results)
     done = "to rewrite" if args.dry_run else "rewritten"

@@ -1265,7 +1265,9 @@ class FitReport:
         "identifiability": (
             "What the profile says: identifiable if it crosses the threshold "
             "on both sides, non_identifiable if it stays below it up to a "
-            "bound of the parameter, structural if it is flat."
+            "bound of the parameter, structural if it is flat, not_converged "
+            "if a profile found a cost below the cost of the fit by more than "
+            "the threshold (the fit did not converge, no confidence interval)."
         ),
         "weight": "Weight of the fit mapping in the cost.",
         "start": "Value the optimization starts from.",
@@ -2185,12 +2187,22 @@ class FitReport:
         for pid, profile in result.profiles.items():
             p = result.parameter(pid)
             identifiability = profile.identifiability
+            # a fit which did not converge has no intervals (#946)
+            no_interval = result.not_converged
             rows.append(
                 {
                     "pid": pid,
                     "value": f"{profile.value_optimum:.5g}",
-                    "ci_lower": _bound(profile.ci_lower, p.lower_bound, "<"),
-                    "ci_upper": _bound(profile.ci_upper, p.upper_bound, ">"),
+                    "ci_lower": (
+                        "-"
+                        if no_interval
+                        else _bound(profile.ci_lower, p.lower_bound, "<")
+                    ),
+                    "ci_upper": (
+                        "-"
+                        if no_interval
+                        else _bound(profile.ci_upper, p.upper_bound, ">")
+                    ),
                     "unit": p.unit or "model",
                     "identifiability": identifiability.value if identifiability else "",
                     "label": identifiability.label if identifiability else "",
@@ -2222,6 +2234,9 @@ class FitReport:
             "plots": plots,
             "profile_plots": profile_plots,
             "better_optimum": result.better_optimum,
+            # a better optimum beyond the threshold: no intervals (#946)
+            "not_converged": result.not_converged,
+            "not_converged_message": result.not_converged_message(),
             # the parameters the analysis gave up, so the report names them
             # instead of leaving them out silently (#522)
             "incomplete": [

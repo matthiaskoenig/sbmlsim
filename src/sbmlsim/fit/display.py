@@ -49,6 +49,10 @@ ICON_DATA = ":bar_chart:"
 ICON_OPTIMIZATION = ":rocket:"
 ICON_IDENTIFIABILITY = ":mag:"
 
+#: the identifiability of every parameter of a fit which did not converge, see
+#: `sbmlsim.fit.identifiability.Identifiability.NOT_CONVERGED`
+NOT_CONVERGED = "not_converged"
+
 #: color of every identifiability, see `sbmlsim.fit.identifiability`
 IDENTIFIABILITY_STYLES: dict[str, str] = {
     "identifiable": "green",
@@ -56,6 +60,7 @@ IDENTIFIABILITY_STYLES: dict[str, str] = {
     "non_identifiable_upper": "orange3",
     "non_identifiable": "red",
     "structural": "magenta",
+    NOT_CONVERGED: "bright_black",
 }
 
 #: color of every kind of data
@@ -391,23 +396,28 @@ def identifiability_table(df: pd.DataFrame) -> Table:
     Returns:
         The table with the value, the confidence interval and the
         classification of every parameter; an open side of an interval is
-        shown as the bound of the parameter with a `<` or `>`.
+        shown as the bound of the parameter with a `<` or `>`, the interval
+        of a fit which did not converge as `-`, it has none.
     """
     table = _table(
         "parameter", "value", "ci lower", "ci upper", "unit", "identifiability"
     )
     for row in df.to_dict(orient="records"):
+        identifiability = str(row["identifiability"])
         ci_lower = (
-            f"< {row['lower_bound']:.4g}"
+            "-"
+            if identifiability == NOT_CONVERGED
+            else f"< {row['lower_bound']:.4g}"
             if pd.isna(row["ci_lower"])
             else _number(float(row["ci_lower"]))
         )
         ci_upper = (
-            f"> {row['upper_bound']:.4g}"
+            "-"
+            if identifiability == NOT_CONVERGED
+            else f"> {row['upper_bound']:.4g}"
             if pd.isna(row["ci_upper"])
             else _number(float(row["ci_upper"]))
         )
-        identifiability = str(row["identifiability"])
         style = IDENTIFIABILITY_STYLES.get(identifiability)
         table.add_row(
             str(row["parameter"]),

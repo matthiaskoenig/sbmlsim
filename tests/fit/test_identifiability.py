@@ -813,7 +813,102 @@ def test_parameter_set_of_result() -> None:
     )
     assert result.n_identifiable == 1
     assert not result.better_optimum
+    assert not result.not_converged
     assert result.summary_df().loc[0, "identifiability"] == "identifiable"
+
+
+def _result_of_a_better_optimum(cost_below: float) -> IdentifiabilityResult:
+    """Get a result whose profiles found a cost below the cost of the fit.
+
+    The fit is at `p = q = 1` with the cost 1, the profile of `p` reaches
+    `1 - cost_below` at `p = 2`, the profile of `q` is identifiable around the
+    fit.
+    """
+    p = np.array([0.5, 1.0, 2.0, 4.0])
+    q = np.array([0.1, 1.0, 10.0])
+    return IdentifiabilityResult(
+        opid="better",
+        parameter_set=ParameterSet(sid="fit", values={"p": 1.0, "q": 1.0}),
+        parameters=[
+            FitParameter("p", 1.0, 0.01, 100.0, "1/min"),
+            FitParameter("q", 1.0, 0.01, 100.0, "1/min"),
+        ],
+        settings=ProfileSettings(),
+        fit_settings=FitSettings(),
+        cost=1.0,
+        profiles={
+            "p": ParameterProfile(
+                pid="p",
+                values=p,
+                costs=np.array([8.0, 1.0, 1.0 - cost_below, 12.0]),
+                paths=np.column_stack([p, np.array([1.0, 1.0, 1.5, 2.0])]),
+                converged=np.ones(4, dtype=bool),
+                index_optimum=1,
+            ),
+            "q": ParameterProfile(
+                pid="q",
+                values=q,
+                costs=np.array([9.0, 1.0, 9.0]),
+                paths=np.column_stack([np.ones(3), q]),
+                converged=np.ones(3, dtype=bool),
+                index_optimum=1,
+            ),
+        },
+    )
+
+
+def test_a_better_optimum_beyond_the_threshold_gives_no_intervals(
+    tmp_path: Path,
+) -> None:
+    """A fit above the threshold of a better optimum did not converge (#946).
+
+    The threshold is relative to the lowest cost, so the fitted point lies
+    above it and every profile would cross it at the fitted value: the
+    intervals collapsed onto the value, and every parameter was classified
+    identifiable.
+    """
+    result = _result_of_a_better_optimum(cost_below=3.0)
+    assert result.better_optimum
+    assert result.not_converged
+    assert result.cost > result.threshold
+    for profile in result.profiles.values():
+        assert profile.identifiability is Identifiability.NOT_CONVERGED
+        assert profile.ci_lower is None
+        assert profile.ci_upper is None
+    assert result.n_identifiable == 0
+    assert not Identifiability.NOT_CONVERGED.is_identifiable
+    df = result.summary_df()
+    assert list(df["identifiability"]) == ["not_converged", "not_converged"]
+    assert df["ci_lower"].isna().all() and df["ci_upper"].isna().all()
+    assert result.better_point() == ("p", 2.0, pytest.approx(-2.0))
+    text = result.report()
+    assert "did not converge" in text
+    assert "no confidence intervals" in text
+    # the record keeps the classification, and a record which says otherwise
+    # is classified again when it is read
+    loaded = IdentifiabilityResult.from_json(result.to_json())
+    assert loaded.profiles["p"].identifiability is Identifiability.NOT_CONVERGED
+    d = result.to_dict()
+    assert d["profiles"]["q"]["identifiability"] == "not_converged"
+    assert d["profiles"]["q"]["ci_lower"] is None
+    d["profiles"]["q"].update(
+        ci_lower=1.0, ci_upper=1.0, identifiability="identifiable"
+    )
+    stale = IdentifiabilityResult.from_dict(d)
+    assert stale.profiles["q"].identifiability is Identifiability.NOT_CONVERGED
+    assert stale.profiles["q"].ci_lower is None
+
+
+def test_a_better_optimum_within_the_threshold_keeps_the_intervals() -> None:
+    """A lower cost within the threshold leaves the fitted point in the intervals."""
+    result = _result_of_a_better_optimum(cost_below=0.5)
+    assert result.better_optimum
+    assert not result.not_converged
+    q = result.profiles["q"]
+    assert q.identifiability is Identifiability.IDENTIFIABLE
+    assert q.ci_lower is not None and q.ci_upper is not None
+    assert q.ci_lower < 1.0 < q.ci_upper
+    assert "no confidence intervals" not in result.report()
 
 
 def test_the_profile_figures_are_charts(tmp_path: Path) -> None:

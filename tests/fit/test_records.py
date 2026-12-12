@@ -12,6 +12,7 @@ import shutil
 import stat
 from pathlib import Path
 
+import libsbml
 import numpy as np
 import pytest
 
@@ -20,10 +21,12 @@ from sbmlsim.fit.records import (
     RECORD_FILES,
     AdoptedRecord,
     AdoptedRecords,
+    NotConvergedError,
     ParameterUncertainty,
     UncertaintyMethod,
     adopt_fit,
     convert_value,
+    migrate,
 )
 from sbmlsim.report.render import compile_pdf
 from sbmlsim.simulation.sampling import (
@@ -92,6 +95,13 @@ def uncertainty(**changes: object) -> ParameterUncertainty:
     }
     fields.update(changes)
     return ParameterUncertainty(**fields)  # ty: ignore[invalid-argument-type]
+
+
+def formula_of(p: ParameterUncertainty) -> str:
+    """Get the distribution of a parameter which has one."""
+    distribution = p.distribution()
+    assert distribution is not None
+    return distribution
 
 
 # ----------------------------------------------------------------------------
@@ -217,6 +227,64 @@ def test_adopt_refuses_a_fit_without_uncertainty(toy_fit: Path, tmp_path: Path) 
         adopt_fit(fit, tmp_path / "fits")
 
 
+def _beyond_the_threshold(record: Path) -> float:
+    """Let the profile of a record find a cost far below the cost of its fit.
+
+    The profile likelihood is rewritten as sbmlsim 0.74 wrote it for such a
+    fit: the intervals collapsed onto the value, classified identifiable.
+
+    Returns:
+        The fitted value of `k`.
+    """
+    path = record / "identifiability.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    profile = data["profiles"]["k"]
+    k = 0 if profile["index_optimum"] > 0 else len(profile["costs"]) - 1
+    profile["costs"][k] = data["cost"] - 100.0
+    value = profile["values"][profile["index_optimum"]]
+    profile.update(ci_lower=value, ci_upper=value, identifiability="identifiable")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return value
+
+
+def test_adopt_refuses_a_fit_which_did_not_converge(
+    toy_fit: Path, tmp_path: Path
+) -> None:
+    """A better optimum beyond the threshold: the fit did not converge (#946)."""
+    fit = tmp_path / toy_fit.name
+    shutil.copytree(toy_fit, fit)
+    _beyond_the_threshold(fit)
+    with pytest.raises(NotConvergedError, match="did not converge") as info:
+        adopt_fit(fit, tmp_path / "fits")
+    message = str(info.value)
+    assert "the profile of 'k'" in message
+    assert "threshold" in message
+    assert not (tmp_path / "fits").exists()
+
+
+def test_an_adopted_record_which_did_not_converge_has_no_distribution(
+    fits_dir: Path, toy_fit: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A record of sbmlsim 0.74 above a better optimum, before and after migration."""
+    record_dir = tmp_path / toy_fit.name
+    shutil.copytree(fits_dir / toy_fit.name, record_dir)
+    _beyond_the_threshold(record_dir)
+    # the collapsed interval of the record of 0.74 draws no distribution
+    k = AdoptedRecord.load(record_dir).parameters["k"]
+    assert k.identifiability == "identifiable"
+    assert k.distribution() is None
+    # the migration classifies it as the fit which did not converge
+    result = migrate(record_dir)
+    assert result.not_converged == (record_dir / "identifiability.json",)
+    with caplog.at_level("WARNING", logger="sbmlsim.fit.records"):
+        k = AdoptedRecord.load(record_dir).parameters["k"]
+    assert "did not converge" in caplog.text
+    assert k.identifiability == "not_converged"
+    assert (k.ci_lower, k.ci_upper) == (None, None)
+    assert k.distribution() is None
+    assert k.uncertainty(U.per_min).uncertParameters == []
+
+
 # ----------------------------------------------------------------------------
 # the record and the distribution of a parameter
 # ----------------------------------------------------------------------------
@@ -236,8 +304,8 @@ def test_the_record_of_the_toy_fit(fits_dir: Path, toy_fit: Path) -> None:
     assert k.identifiability is not None
     # the data of the toy model do not close the profile within its bounds
     expected = "uniform(" if k.sigma() is None else "lognormal("
-    assert k.distribution().startswith(expected)
-    distribution_from_formula(k.distribution())
+    assert formula_of(k).startswith(expected)
+    distribution_from_formula(formula_of(k))
 
 
 def test_a_record_without_profiles_falls_back_on_the_fisher_information(
@@ -251,7 +319,7 @@ def test_a_record_without_profiles_falls_back_on_the_fisher_information(
     assert k.identifiability is None
     assert (k.ci_lower, k.ci_upper) == k.fisher_ci
     assert k.sigma() == k.standard_error
-    assert k.distribution().startswith("lognormal(")
+    assert formula_of(k).startswith("lognormal(")
     (record_dir / "fisher.json").unlink()
     with pytest.raises(FileNotFoundError, match="neither a profile"):
         AdoptedRecord.load(record_dir)
@@ -278,7 +346,7 @@ def test_an_open_side_is_truncated_at_the_bound() -> None:
     p = uncertainty(value=3.0, upper_bound=3.0, ci_lower=2.6, ci_upper=None)
     assert p.sigma() == pytest.approx(math.log10(3.0 / 2.6) / p.z)
     assert p.interval() == (2.6, 3.0)
-    d = distribution_from_formula(p.distribution())
+    d = distribution_from_formula(formula_of(p))
     assert isinstance(d, Truncated)
     sigma = p.sigma()
     assert sigma is not None
@@ -295,14 +363,14 @@ def test_a_profile_open_on_both_sides_is_uniform_in_the_bounds() -> None:
     p = uncertainty(ci_lower=None, ci_upper=None, identifiability="non_identifiable")
     assert p.sigma() is None
     assert p.distribution() == "uniform(0.01, 10.0)"
-    assert isinstance(distribution_from_formula(p.distribution()), Uniform)
+    assert isinstance(distribution_from_formula(formula_of(p)), Uniform)
 
 
 def test_a_linear_scale_gives_a_truncated_normal() -> None:
     p = uncertainty(scale=ParameterScaleType.LINEAR, ci_lower=0.8, ci_upper=1.2)
-    assert p.distribution().startswith("normal(1.0, ")
+    assert formula_of(p).startswith("normal(1.0, ")
     assert p.sigma() == pytest.approx(0.2 / p.z)
-    d = distribution_from_formula(p.distribution())
+    d = distribution_from_formula(formula_of(p))
     assert isinstance(d, Truncated)
 
 
@@ -318,7 +386,7 @@ def test_a_standard_error_which_covers_the_bounds_is_uniform() -> None:
     # 3.0 decades of standard error over bounds which span 3 decades
     p = uncertainty(method=UncertaintyMethod.FISHER, standard_error=3.0)
     assert p.distribution() == "uniform(0.01, 10.0)"
-    assert isinstance(distribution_from_formula(p.distribution()), Uniform)
+    assert isinstance(distribution_from_formula(formula_of(p)), Uniform)
     # a standard error of the size of the model is uniform as well, and no
     # lognormal of a sigma which has no variance, see `MAX_SIGMA`
     wide = uncertainty(method=UncertaintyMethod.FISHER, standard_error=694000.0)
@@ -334,6 +402,60 @@ def test_a_standard_error_which_covers_the_bounds_is_uniform_on_a_linear_scale()
         standard_error=9.99,
     )
     assert p.distribution() == "uniform(0.01, 10.0)"
+
+
+@pytest.mark.parametrize("ulps", [0, 1, 2])
+@pytest.mark.parametrize("scale", list(ParameterScaleType))
+def test_a_collapsed_interval_draws_no_distribution(
+    ulps: int, scale: ParameterScaleType
+) -> None:
+    """An interval which collapsed onto the value has no width (#946).
+
+    Its half widths are exactly zero or a few ulps of the value, depending on
+    the libm of the platform which took the logarithms; either way the
+    parameter has no distribution, so the model files do not depend on the
+    platform.
+    """
+    value = 0.36651292058166435
+    bound = value
+    lower = value
+    for _ in range(ulps):
+        bound = math.nextafter(bound, math.inf)
+        lower = math.nextafter(lower, -math.inf)
+    p = uncertainty(
+        value=value,
+        scale=scale,
+        ci_lower=lower,
+        ci_upper=bound,
+        identifiability="identifiable",
+    )
+    assert p.sigma() is None
+    assert p.distribution() is None
+    assert "none" in p.notes()
+    kinds = [c.type for c in p.uncertainty().uncertParameters]
+    assert libsbml.DISTRIB_UNCERTTYPE_DISTRIBUTION not in kinds
+
+
+def test_a_narrow_interval_keeps_its_distribution() -> None:
+    """An interval wider than the resolution of the value has its sigma."""
+    p = uncertainty(ci_lower=1.0 - 1e-9, ci_upper=1.0 + 1e-9)
+    sigma = p.sigma()
+    assert sigma is not None and sigma > 0.0
+    distribution = p.distribution()
+    assert distribution is not None and distribution.startswith("lognormal(0.0, ")
+
+
+def test_a_fit_which_did_not_converge_has_no_uncertainty() -> None:
+    """The parameters of a fit above the threshold of a better optimum (#946)."""
+    p = uncertainty(ci_lower=None, ci_upper=None, identifiability="not_converged")
+    assert p.sigma() is None
+    assert p.distribution() is None
+    notes = p.notes()
+    assert "not_converged" in notes
+    assert "did not converge" in notes
+    assert "open sides" not in notes
+    children = p.uncertainty().uncertParameters
+    assert children == []
 
 
 def test_a_lognormal_whose_sigma_has_no_variance_is_refused() -> None:
