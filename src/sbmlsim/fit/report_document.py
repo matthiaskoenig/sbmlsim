@@ -76,6 +76,7 @@ IDENTIFIABLE: dict[Identifiability, str] = {
     Identifiability.NON_IDENTIFIABLE_UPPER: "no (UB)",
     Identifiability.NON_IDENTIFIABLE: "no",
     Identifiability.STRUCTURAL: "structural",
+    Identifiability.NOT_CONVERGED: "fit not converged",
 }
 
 #: the side of a profile interval which the profile does not prove
@@ -241,8 +242,11 @@ def _interval(
     profile as the bound `LB` or `UB`; a missing side of a profile without a
     classification (a point failed or did not converge) is not proven open and
     reads `not determined`. Without a profile the Wald interval of the Fisher
-    information; else `None`.
+    information; else `None`, also for the profile of a fit which did not
+    converge, which gives no interval.
     """
+    if profile is not None and profile.identifiability is Identifiability.NOT_CONVERGED:
+        return None
     if profile is not None:
         open_lower, open_upper = (
             ("LB", "UB")
@@ -285,7 +289,9 @@ def _interval_text(
             f"{text}. Identifiable is the classification of the profile: yes, no "
             "(LB) or no (UB) if the profile does not reach the threshold towards "
             "the lower or the upper bound, no if it reaches it on neither side, "
-            "structural if it is flat."
+            "structural if it is flat, not converged if a profile found an "
+            "objective below the one of the fit by more than the threshold, a "
+            "better optimum, so the fit has no confidence intervals."
         )
         if undetermined:
             text += (

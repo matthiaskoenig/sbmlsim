@@ -37,7 +37,14 @@ The shape of the profile classifies the parameter (Raue et al. 2009):
   data does not determine the parameter towards small and/or large values,
 - structurally non-identifiable: the profile is flat over the whole scanned
   range, the parameter is compensated by the other parameters and the data
-  carries no information about it.
+  carries no information about it,
+- not converged: a profile found a cost below the cost of the fitted
+  parameter set by the threshold or more (`chi2.ppf(alpha, df) / 2`), so the
+  fitted parameter set lies outside of the confidence region of the better
+  optimum. The threshold is taken from the lowest cost, every profile would
+  cross it at the fitted value and its interval collapse onto it: the fit
+  did not converge and none of its parameters has a confidence interval
+  (#946). The fit is run again, e.g. from the better optimum.
 
 The scans run in logarithmic parameter space, as the optimization does. Every
 scan starts at the scale of its parameter, `sqrt(2 max_rise)` times the
@@ -58,7 +65,10 @@ stops when the profile crosses the threshold, at the bound of the parameter or
 after `max_points`; a bound which is reached below the threshold is an open
 interval (Borisov & Metelkin 2020). A scan which finds a lower cost than the
 optimum reports it: the fit did not converge, and the threshold is taken
-relative to the lowest cost of all profiles.
+relative to the lowest cost of all profiles. A lower cost within the threshold
+leaves the fitted parameter set inside the confidence region and its intervals
+valid; a lower cost beyond it classifies every parameter `not_converged`,
+without intervals.
 
 sbmlsim-core walks the analysis from the document of the problem
 (`profile_likelihood`, `sbmlsim.fit.core_problem.analyses`): the scans one
@@ -169,7 +179,10 @@ class Identifiability(StrEnum):
     if its profile crosses the threshold on both sides of the optimum,
     practically non-identifiable if the profile stays below the threshold up to
     a bound of the parameter, on one or both sides, and structurally
-    non-identifiable if the profile is flat on both sides.
+    non-identifiable if the profile is flat on both sides. Every parameter of
+    a fit whose profiles found a cost below its cost by the threshold or more
+    is `not_converged`: the fit did not converge and the profiles give no
+    confidence intervals, see `IdentifiabilityResult.not_converged`.
     """
 
     IDENTIFIABLE = "identifiable"
@@ -177,6 +190,7 @@ class Identifiability(StrEnum):
     NON_IDENTIFIABLE_UPPER = "non_identifiable_upper"
     NON_IDENTIFIABLE = "non_identifiable"
     STRUCTURAL = "structural"
+    NOT_CONVERGED = "not_converged"
 
     @property
     def label(self) -> str:
@@ -196,6 +210,7 @@ LABELS: dict[Identifiability, str] = {
     Identifiability.NON_IDENTIFIABLE_UPPER: "non-identifiable (upper)",
     Identifiability.NON_IDENTIFIABLE: "non-identifiable",
     Identifiability.STRUCTURAL: "structurally non-identifiable",
+    Identifiability.NOT_CONVERGED: "fit not converged",
 }
 
 
@@ -396,7 +411,8 @@ class ParameterProfile:
         ci_upper: upper bound of the confidence interval, `None` if the
             profile stays below the threshold up to the bound.
         identifiability: classification of the parameter, set by `evaluate`,
-            `None` if a point failed or did not converge.
+            `None` if a point failed or did not converge, `NOT_CONVERGED`
+            for every profile of a fit which did not converge.
     """
 
     pid: str
@@ -564,6 +580,16 @@ class ParameterProfile:
         else:
             self.identifiability = Identifiability.NON_IDENTIFIABLE_UPPER
 
+    def not_converged(self) -> None:
+        """Classify the profile of a fit which did not converge, without interval.
+
+        The fit lies above the threshold of a better optimum, so its profiles
+        give no confidence interval, see `IdentifiabilityResult.not_converged`.
+        """
+        self.ci_lower = None
+        self.ci_upper = None
+        self.identifiability = Identifiability.NOT_CONVERGED
+
     def to_dict(self) -> dict[str, Any]:
         """Convert to a dictionary of JSON serializable values."""
         return {
@@ -682,20 +708,87 @@ class IdentifiabilityResult:
     def better_optimum(self) -> bool:
         """Check whether a profile found a lower cost than the parameter set.
 
-        The threshold is relative to the lowest cost, so the intervals are
-        still valid, but the fit did not converge to the optimum.
+        The threshold is relative to the lowest cost: a lower cost within the
+        threshold leaves the parameter set inside the confidence region and
+        the intervals valid, but the fit did not converge to the optimum; a
+        lower cost beyond it gives no intervals at all, see `not_converged`.
         """
         return self.cost_min < self.cost - self.flatness_cost
 
-    def evaluate(self) -> None:
-        """Set the confidence intervals and the classifications."""
-        threshold, flatness_cost = self.threshold, self.flatness_cost
+    @property
+    def not_converged(self) -> bool:
+        """Check whether a better optimum lies beyond the threshold.
+
+        A profile found a cost below the cost of the parameter set by the
+        threshold (`chi2.ppf(alpha, df) / 2`) or more, so the parameter set
+        lies outside of the confidence region: every profile crosses the
+        threshold, which is taken from the lowest cost, at the fitted value,
+        and its interval collapses onto it. The fit did not converge, its
+        parameters have no confidence intervals and are classified
+        `Identifiability.NOT_CONVERGED` (#946).
+        """
+        return self.cost >= self.threshold
+
+    def better_point(self) -> tuple[str, float, float] | None:
+        """Get the point of the lowest cost of the profiles.
+
+        Returns:
+            The profiled parameter, its value and the cost at the point, the
+            better optimum of a fit which did not converge; `None` without a
+            converged point of finite cost.
+        """
+        best: tuple[str, float, float] | None = None
         for pid, profile in self.profiles.items():
+            valid = profile.converged & np.isfinite(profile.costs)
+            if not np.any(valid):
+                continue
+            k = int(np.argmin(np.where(valid, profile.costs, np.inf)))
+            cost = float(profile.costs[k])
+            if best is None or cost < best[2]:
+                best = (pid, float(profile.values[k]), cost)
+        return best
+
+    def evaluate(self) -> None:
+        """Set the confidence intervals and the classifications.
+
+        Every profile of a fit which did not converge (`not_converged`) is
+        `Identifiability.NOT_CONVERGED`, without interval.
+        """
+        threshold, flatness_cost = self.threshold, self.flatness_cost
+        not_converged = self.not_converged
+        for pid, profile in self.profiles.items():
+            if not_converged:
+                profile.not_converged()
+                continue
             profile.evaluate(
                 threshold=threshold,
                 flatness_cost=flatness_cost,
                 scale=self.scale(pid),
             )
+
+    def not_converged_message(self) -> str:
+        """Get why the fit did not converge, naming its better optimum.
+
+        Returns:
+            The message, empty for a fit which converged (`not_converged`).
+        """
+        if not self.not_converged:
+            return ""
+        point = self.better_point()
+        where = (
+            f"a profile found the cost {self.cost_min:.6g}"
+            if point is None
+            else f"the profile of '{point[0]}' found the cost {point[2]:.6g} at "
+            f"{point[0]} = {point[1]:.6g}"
+        )
+        return (
+            f"'{self.opid}' did not converge: {where}, below the cost "
+            f"{self.cost:.6g} of '{self.parameter_set.sid}' by more than the "
+            f"threshold {self.threshold - self.cost_min:.6g} of the "
+            f"{100 * self.settings.alpha:g} % confidence intervals (a better "
+            f"optimum), so the profiles give no confidence intervals; fit it "
+            f"again, e.g. from the better optimum."
+        )
 
     def _definition(self) -> str:
         """Get what the profiles of a result are computed around, as JSON.
@@ -871,7 +964,13 @@ class IdentifiabilityResult:
             self.summary_df().to_string(index=False),
             "-" * 80,
         ]
-        if self.better_optimum:
+        if self.not_converged:
+            info.insert(
+                -2,
+                f"!{self.not_converged_message()} Every parameter is "
+                f"'{Identifiability.NOT_CONVERGED.value}', no confidence intervals!",
+            )
+        elif self.better_optimum:
             info.insert(
                 -2,
                 f"!A profile found a cost of {self.cost_min:.6g} below the cost "
@@ -1121,7 +1220,9 @@ def profile_likelihood(
             len(pids),
             sorted(result.incomplete),
         )
-    if result.better_optimum:
+    if result.not_converged:
+        logger.warning("%s", result.not_converged_message())
+    elif result.better_optimum:
         logger.warning(
             "'%s': a profile found a cost of %.6g below the cost %.6g of '%s', "
             "the fit did not converge to the optimum.",
@@ -1144,6 +1245,7 @@ COLORS: dict[Identifiability, str] = {
     Identifiability.NON_IDENTIFIABLE_UPPER: "tab:orange",
     Identifiability.NON_IDENTIFIABLE: "tab:red",
     Identifiability.STRUCTURAL: "tab:purple",
+    Identifiability.NOT_CONVERGED: "tab:gray",
 }
 
 #: the columns of a page of the figure of all profiles, `plot_profiles`

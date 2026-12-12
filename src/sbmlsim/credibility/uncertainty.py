@@ -176,7 +176,7 @@ def parameter_draws(
     Raises:
         ValueError: if the correlation is not one of the parameters.
     """
-    from sbmlsim.simulation.sampling import distribution_from_formula
+    from sbmlsim.simulation.sampling import Fixed, distribution_from_formula
     from sbmlsim.uncertainty import Covariance
     from sbmlsim.uncertainty.draws import draw
     from sbmlsim.uncertainty.sources import Variable
@@ -191,7 +191,13 @@ def parameter_draws(
         Variable(
             key=p.pid,
             targets=(p.pid,),
-            distribution=distribution_from_formula(p.distribution()),
+            # a parameter without a distribution, e.g. of a fit which did not
+            # converge, is not drawn and keeps its value
+            distribution=(
+                Fixed(p.value)
+                if (formula := p.distribution()) is None
+                else distribution_from_formula(formula)
+            ),
             kind="uncertainty",
             source="parameter",
         )

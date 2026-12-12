@@ -6,6 +6,7 @@ adopted fit of the session fixture `credibility_project`.
 
 import json
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -117,6 +118,25 @@ def test_independent_draws() -> None:
     assert "other parameters" in other.source
     with pytest.raises(ValueError, match="not the one of the parameters"):
         parameter_draws("PK_20261001_120000__abcde", parameters, other, SETTINGS)
+
+
+def test_a_parameter_without_a_distribution_keeps_its_value() -> None:
+    """A parameter of a fit which did not converge is not drawn (#946)."""
+    fixed = replace(
+        _parameter("b", 2.0),
+        ci_lower=None,
+        ci_upper=None,
+        identifiability="not_converged",
+    )
+    assert fixed.distribution() is None
+    draws = parameter_draws(
+        "PK_20261001_120000__abcde",
+        [_parameter("a", 1.0), fixed],
+        parameter_correlation(("a", "b")),
+        SETTINGS,
+    )
+    assert np.all(draws.values[:, 1] == 2.0)
+    assert np.std(np.log(draws.values[:, 0])) > 0.1
 
 
 def test_the_settings() -> None:

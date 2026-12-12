@@ -37,7 +37,13 @@ is recognized by its fields and rewritten in place when it changes:
   `profiles/<pid>.json`): the settings of the fit as above, `profiles_of`
   (`python`), `incomplete` (none), `duration` (0), the setting `timeout` (no
   limit) and the setting `scan_timeout` of sbmlsim 0.57, which is left out
-  when it is no limit;
+  when it is no limit; the profiles of a fit which did not converge, whose
+  profiles found a better optimum beyond the threshold, get the
+  classification `not_converged` and no confidence intervals, where sbmlsim
+  0.74 and earlier wrote intervals which collapsed onto the fitted values and
+  the classification `identifiable` (#946,
+  `IdentifiabilityResult.not_converged`); the costs and values of the
+  profiles are kept;
 - the Fisher information (`fisher.json`): `alpha` (0.95), `rank_tolerance`,
   `step` (`1e-6`), `jacobian_of` (the central differences), `units`, `scales`
   and `targets` (none), `objective` (`least_squares`) and the decomposition,
@@ -104,10 +110,14 @@ class MigrationResult:
     Attributes:
         changed: the files which were rewritten (or would be, `dry_run`).
         unchanged: the files of a fit which had the schema already.
+        not_converged: the profile likelihoods, rewritten or not, of a fit
+            which did not converge: its profiles found a better optimum beyond
+            the threshold, it has no confidence intervals (#946).
     """
 
     changed: tuple[Path, ...]
     unchanged: tuple[Path, ...]
+    not_converged: tuple[Path, ...] = ()
 
 
 #: the settings which a stored dictionary of an older version may lack, with
@@ -226,7 +236,8 @@ def migrate(
         dry_run: write nothing, only report what would change.
 
     Returns:
-        The files which changed and the ones which had the schema already.
+        The files which changed and the ones which had the schema already,
+        and the profile likelihoods of fits which did not converge.
 
     Raises:
         FileNotFoundError: if `path` does not exist.
@@ -241,6 +252,7 @@ def migrate(
     files = [root] if root.is_file() else sorted(root.rglob("*.json"))
     rewritten: list[tuple[Path, str]] = []
     unchanged: list[Path] = []
+    not_converged: list[Path] = []
     for file in files:
         text = file.read_text(encoding="utf-8")
         try:
@@ -253,6 +265,8 @@ def migrate(
             raise MigrationError(f"'{file}': {err}") from err
         if migrated is None:
             continue
+        if _is_not_converged(migrated):
+            not_converged.append(file)
         if _same_json(migrated, data):
             unchanged.append(file)
             continue
@@ -273,7 +287,9 @@ def migrate(
         for file, content in rewritten:
             write_text_atomic(file, content)
     return MigrationResult(
-        changed=tuple(file for file, _ in rewritten), unchanged=tuple(unchanged)
+        changed=tuple(file for file, _ in rewritten),
+        unchanged=tuple(unchanged),
+        not_converged=tuple(not_converged),
     )
 
 
@@ -704,7 +720,54 @@ def _identifiability(
     if "profiles_of" not in out:
         # the profiles of sbmlsim 0.27 and earlier were walked in python
         out["profiles_of"] = RUN_IN_PYTHON
-    return out
+    return _classified(out)
+
+
+def _classified(data: dict[str, Any]) -> dict[str, Any]:
+    """Get a profile likelihood of the current schema classified as this version does.
+
+    A fit whose profiles found a better optimum beyond the threshold did not
+    converge: its profiles get the classification `not_converged` and no
+    confidence intervals, which sbmlsim 0.74 and earlier wrote as intervals
+    collapsed onto the fitted values, classified `identifiable` (#946). The
+    profiles of a fit which converged are kept as they are.
+
+    Raises:
+        MigrationError: for a profile likelihood which is not read.
+    """
+    from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
+
+    try:
+        result = IdentifiabilityResult.from_dict(data)
+    except (KeyError, TypeError, ValueError) as err:
+        raise MigrationError(f"the profile likelihood is not read: {err}") from err
+    if not result.not_converged:
+        return data
+    profiles = {}
+    for pid, profile in data["profiles"].items():
+        profiles[pid] = {
+            **profile,
+            "ci_lower": None,
+            "ci_upper": None,
+            "identifiability": Identifiability.NOT_CONVERGED.value,
+        }
+    return {**data, "profiles": profiles}
+
+
+def _is_not_converged(data: Any) -> bool:
+    """Check whether a migrated record is the profile likelihood of a fit which did not converge."""
+    from sbmlsim.fit.identifiability import Identifiability
+
+    return (
+        isinstance(data, dict)
+        and {"profiles", "fit_settings", "parameter_set"} <= set(data)
+        and isinstance(data["profiles"], dict)
+        and any(
+            isinstance(p, dict)
+            and p.get("identifiability") == Identifiability.NOT_CONVERGED
+            for p in data["profiles"].values()
+        )
+    )
 
 
 def _fisher(data: dict[str, Any]) -> dict[str, Any]:

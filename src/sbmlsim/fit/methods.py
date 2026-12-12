@@ -383,6 +383,12 @@ IDENTIFIABILITY_TEXT: dict[Identifiability, str] = {
     Identifiability.STRUCTURAL: (
         "structurally non-identifiable if its profile is flat on both sides"
     ),
+    Identifiability.NOT_CONVERGED: (
+        "not converged if a profile of the fit found an objective below the "
+        "objective of the fit by more than the threshold, a better optimum: the "
+        "fit did not converge, the fitted point lies outside of the confidence "
+        "region and none of its parameters has a confidence interval"
+    ),
 }
 
 

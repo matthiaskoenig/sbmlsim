@@ -7,7 +7,10 @@ A fit becomes part of a model in two steps:
    Fisher information, its report) into the directory `fits/<fit id>` of its
    output and writes `adopted.json` there, the adopted fits of the project
    with the fit adopted for its subset (`adopt_fit`). A person commits both
-   into the project (`Project.fits_dir`, `Project.adopted_file`).
+   into the project (`Project.fits_dir`, `Project.adopted_file`). A fit
+   whose profiles found a better optimum beyond the threshold of the
+   confidence intervals did not converge and is not adopted
+   (`NotConvergedError`).
 2. **Use** it in the factory: a model file takes the value of a fitted
    parameter from the record, together with its uncertainty, see
    `AdoptedRecords.parameter`:
@@ -66,6 +69,7 @@ from sbmlsim.fit.error_model import (
     ObservationNoise,
 )
 from sbmlsim.fit.fisher import FisherInformation
+from sbmlsim.fit.identifiability import Identifiability, IdentifiabilityResult
 from sbmlsim.fit.migration import MigrationError, MigrationResult, migrate
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.posterior import POSTERIOR_FILE, ParameterPosterior
@@ -85,6 +89,7 @@ __all__ = [
     "AdoptedRecords",
     "MigrationError",
     "MigrationResult",
+    "NotConvergedError",
     "ParameterCorrelation",
     "ParameterUncertainty",
     "UncertaintyMethod",
@@ -125,6 +130,19 @@ REQUIRED_FILES: tuple[str, ...] = ("parameters.json", "optimization_result.json"
 UNCERTAINTY_FILES: tuple[str, ...] = ("identifiability.json", "fisher.json")
 
 
+#: the classification of the profiles of a fit which did not converge
+NOT_CONVERGED: str = Identifiability.NOT_CONVERGED.value
+
+#: the half width of a confidence interval, relative to its value, below which
+#: the interval collapsed onto the value: a few ulps, which the platform's libm
+#: and the conversion of units leave of an interval of no width (#946)
+RESOLUTION = 8.0 * np.finfo(float).eps
+
+
+class NotConvergedError(ValueError):
+    """A fit which did not converge: a better optimum lies beyond the threshold."""
+
+
 class UncertaintyMethod(StrEnum):
     """Where the uncertainty of a fitted parameter comes from."""
 
@@ -155,6 +173,12 @@ def adopt_fit(
     reader sees no record or a complete one; a record it replaces is moved
     aside first and restored if the rename fails.
 
+    A fit whose profiles found a better optimum beyond the threshold of the
+    confidence intervals did not converge and is refused, see
+    `sbmlsim.fit.identifiability.IdentifiabilityResult.not_converged`: its
+    parameters have no confidence intervals and the values are not the
+    optimum.
+
     Args:
         fit_dir: the directory of the results of the fit, named by its id.
         fits_dir: the folder of the adopted fits of the model.
@@ -167,6 +191,8 @@ def adopt_fit(
     Raises:
         FileNotFoundError: if the fit does not exist, lacks a required file or
             has neither a profile likelihood nor a Fisher information.
+        NotConvergedError: if the profiles of the fit found a better optimum
+            beyond the threshold, naming it.
         FileExistsError: if the record exists and `force` is not set.
     """
     if not fit_dir.is_dir():
@@ -180,6 +206,7 @@ def adopt_fit(
             f"Fisher information ({list(UNCERTAINTY_FILES)}): run the fit with "
             f"its identifiability."
         )
+    _check_converged(fit_dir)
     fit_id = fit_dir.name if fit_id is None else fit_id
     target = fits_dir / fit_id
     if target.exists() and not force:
@@ -213,6 +240,26 @@ def adopt_fit(
         if temporary.exists():
             shutil.rmtree(temporary)
     return target
+
+
+def _check_converged(fit_dir: Path) -> None:
+    """Refuse a fit whose profiles found a better optimum beyond the threshold.
+
+    The profile likelihood is evaluated as this version reads it, so a record
+    which an older version classified otherwise is refused as well.
+
+    Raises:
+        NotConvergedError: if the fit did not converge, naming the better
+            optimum.
+    """
+    path = fit_dir / "identifiability.json"
+    if not path.exists():
+        return
+    result = IdentifiabilityResult.from_json(path)
+    if result.not_converged:
+        raise NotConvergedError(
+            f"The fit is not adopted: {result.not_converged_message()}"
+        )
 
 
 def _report_figures(fit_dir: Path) -> list[str]:
@@ -262,7 +309,10 @@ class ParameterUncertainty:
         ci_lower: the lower end of the confidence interval, `None` if it is
             open (the profile reaches the bound).
         ci_upper: the upper end of the confidence interval, `None` if open.
-        identifiability: the class of the profile likelihood, `None` without.
+        identifiability: the class of the profile likelihood, `None` without;
+            `not_converged` for a fit whose profiles found a better optimum
+            beyond the threshold, which has no confidence interval and no
+            distribution.
         standard_error: the standard error of the Fisher information in the
             space of the fit (`scale`), `None` without.
         fisher_ci: the confidence interval of the Fisher information.
@@ -295,22 +345,43 @@ class ParameterUncertainty:
         """Get a value in the space of the fit."""
         return float(self.scale.to_scale(x))
 
+    @property
+    def not_converged(self) -> bool:
+        """Check whether the fit did not converge, see `NOT_CONVERGED`."""
+        return self.identifiability == NOT_CONVERGED
+
+    def _collapsed(self, bound: float) -> bool:
+        """Check whether a side of the interval collapsed onto the value.
+
+        A bound within a few ulps of the value (`RESOLUTION`) is the value:
+        the width the logarithms of the two give is zero or an ulp depending
+        on the libm of the platform (#946).
+        """
+        return abs(bound - self.value) <= RESOLUTION * abs(self.value)
+
+    def _closed_sides(self) -> list[float]:
+        """Get the bounds of the closed sides of the profile interval."""
+        return [b for b in (self.ci_lower, self.ci_upper) if b is not None]
+
     def sigma(self) -> float | None:
         """Get the standard deviation of the distribution in the space of the fit.
 
         From the profile it is the mean of the closed half widths of the
-        confidence interval divided by `z`; from the Fisher information its
-        standard error. `None` if neither side of the profile is closed.
+        confidence interval divided by `z`, a side which collapsed onto the
+        value has no width; from the Fisher information its standard error.
+        `None` if neither side of the profile is closed with a width, and for
+        a fit which did not converge.
         """
+        if self.not_converged:
+            return None
         if self.method == UncertaintyMethod.FISHER:
             return self.standard_error
         center = self._to_scale(self.value)
         widths = [
             abs(center - self._to_scale(bound))
-            for bound in (self.ci_lower, self.ci_upper)
-            if bound is not None
+            for bound in self._closed_sides()
+            if not self._collapsed(bound)
         ]
-        widths = [w for w in widths if w > 0.0]
         if not widths:
             return None
         return float(np.mean(widths)) / self.z
@@ -331,7 +402,7 @@ class ParameterUncertainty:
             return self.value * self.standard_error
         return self.standard_error
 
-    def distribution(self) -> str:
+    def distribution(self) -> str | None:
         """Get the distribution of the draws as a formula of distrib.
 
         A standard deviation which covers the bounds of the fit says that the
@@ -341,15 +412,30 @@ class ParameterUncertainty:
         the directions it does not constrain, and the lognormal of one is not a
         number any sampler can draw from.
 
+        A fit which did not converge, and a profile interval whose closed sides
+        collapsed onto the value (within a few ulps of it, `RESOLUTION`), give
+        no distribution: the parameter is not drawn and keeps its value, the
+        same on every platform (#946).
+
         Returns:
             On a logarithmic scale `lognormal(ln(value), sigma, lb, ub)` with
             sigma in natural logarithms, on the linear scale `normal(value,
             sigma, lb, ub)`, both truncated to the bounds of the fit; without a
             closed side of the profile, and for a standard deviation which
-            covers the bounds, `uniform(lb, ub)`.
+            covers the bounds, `uniform(lb, ub)`; `None` for a fit which did
+            not converge and an interval which collapsed onto the value.
         """
+        if self.not_converged:
+            return None
         lb, ub = _number(self.lower_bound), _number(self.upper_bound)
         sigma = self.sigma()
+        if (
+            sigma is None
+            and self.method == UncertaintyMethod.PROFILE
+            and self._closed_sides()
+        ):
+            # closed sides without a width: the interval collapsed
+            return None
         if sigma is None or not sigma > 0.0:
             return f"uniform({lb}, {ub})"
         if self.scale.is_log:
@@ -374,6 +460,14 @@ class ParameterUncertainty:
     def notes(self) -> str:
         """Get the provenance of the value and of its uncertainty as markdown."""
         lower, upper = self.interval()
+        interval = f"[{lower:.6g}, {upper:.6g}]" + (
+            " (open sides at the bounds)"
+            if self.ci_lower is None or self.ci_upper is None
+            else ""
+        )
+        if self.not_converged:
+            interval = "none, the fit did not converge (a better optimum)"
+        distribution = self.distribution()
         rows = [
             ("fit", f"`{self.fit_id}`"),
             ("record", f"`{self.record}`"),
@@ -384,15 +478,7 @@ class ParameterUncertainty:
             ("scale", self.scale.name),
             ("method", self.method.value),
             ("identifiability", self.identifiability or ""),
-            (
-                f"{100 * self.alpha:g} % confidence interval",
-                f"[{lower:.6g}, {upper:.6g}]"
-                + (
-                    " (open sides at the bounds)"
-                    if self.ci_lower is None or self.ci_upper is None
-                    else ""
-                ),
-            ),
+            (f"{100 * self.alpha:g} % confidence interval", interval),
         ]
         if self.fisher_ci is not None:
             rows.append(
@@ -401,7 +487,14 @@ class ParameterUncertainty:
                     f"[{self.fisher_ci[0]:.6g}, {self.fisher_ci[1]:.6g}]",
                 )
             )
-        rows.append(("distribution of the draws", f"`{self.distribution()}`"))
+        rows.append(
+            (
+                "distribution of the draws",
+                "none, the value is not drawn"
+                if distribution is None
+                else f"`{distribution}`",
+            )
+        )
         table = "\n".join(f"| {key} | {value} |" for key, value in rows)
         return (
             f"The value of `{self.pid}` is the result of the fit `{self.fit_id}`, "
@@ -419,37 +512,45 @@ class ParameterUncertainty:
         Returns:
             The uncertainty: the confidence interval, the standard error of
             the Fisher information if there is one and the distribution of the
-            draws, the provenance in its notes.
+            draws if there is one, the provenance in its notes; of a fit which
+            did not converge the provenance only.
         """
         from sbmlutils.factory import Uncertainty, UncertParameter, UncertSpan
 
-        lower, upper = self.interval()
-        children: list[UncertParameter | UncertSpan] = [
-            UncertSpan(
-                type=libsbml.DISTRIB_UNCERTTYPE_CONFIDENCEINTERVAL,
-                valueLower=lower,
-                valueUpper=upper,
-                unit=unit,
-                name=f"{100 * self.alpha:g} % confidence interval ({self.method.value})",
-            )
-        ]
-        se = self.standard_error_model()
-        if se is not None and math.isfinite(se):
+        children: list[UncertParameter | UncertSpan] = []
+        if not self.not_converged:
+            lower, upper = self.interval()
             children.append(
-                UncertParameter(
-                    type=libsbml.DISTRIB_UNCERTTYPE_STANDARDERROR,
-                    value=se,
+                UncertSpan(
+                    type=libsbml.DISTRIB_UNCERTTYPE_CONFIDENCEINTERVAL,
+                    valueLower=lower,
+                    valueUpper=upper,
                     unit=unit,
-                    name="standard error (Fisher information)",
+                    name=(
+                        f"{100 * self.alpha:g} % confidence interval "
+                        f"({self.method.value})"
+                    ),
                 )
             )
-        children.append(
-            UncertParameter(
-                type=libsbml.DISTRIB_UNCERTTYPE_DISTRIBUTION,
-                math=self.distribution(),
-                name="distribution of the draws",
+            se = self.standard_error_model()
+            if se is not None and math.isfinite(se):
+                children.append(
+                    UncertParameter(
+                        type=libsbml.DISTRIB_UNCERTTYPE_STANDARDERROR,
+                        value=se,
+                        unit=unit,
+                        name="standard error (Fisher information)",
+                    )
+                )
+        distribution = self.distribution()
+        if distribution is not None:
+            children.append(
+                UncertParameter(
+                    type=libsbml.DISTRIB_UNCERTTYPE_DISTRIBUTION,
+                    math=distribution,
+                    name="distribution of the draws",
+                )
             )
-        )
         return Uncertainty(
             uncertParameters=children,
             name=f"fit {self.fit_id}",
@@ -776,6 +877,15 @@ class AdoptedRecord:
                 kind=group.kind, unit=unit, group=group.group, fit=fit_id, **roles
             )
             noise.extend((e, yid, observation) for e, yid in group.observables)
+        not_converged = sorted(p.pid for p in parameters.values() if p.not_converged)
+        if not_converged:
+            logger.warning(
+                "The adopted fit '%s' did not converge: its profiles found a better "
+                "optimum beyond the threshold, so %s have no confidence interval "
+                "and no distribution; fit it again.",
+                fit_id,
+                not_converged,
+            )
         posterior: ParameterPosterior | None = None
         if (directory / POSTERIOR_FILE).exists():
             posterior = ParameterPosterior.read(directory / POSTERIOR_FILE)

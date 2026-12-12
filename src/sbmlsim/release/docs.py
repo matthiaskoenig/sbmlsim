@@ -285,7 +285,12 @@ def _fit_entries(context: ProjectContext, release_path: Path) -> list[FitEntry]:
                 pid=pid,
                 value=_number(p.value),
                 unit=p.unit or "-",
-                interval=f"{_number(p.ci_lower)} - {_number(p.ci_upper)}",
+                # a fit which did not converge has no interval (#946)
+                interval=(
+                    "-"
+                    if p.not_converged
+                    else f"{_number(p.ci_lower)} - {_number(p.ci_upper)}"
+                ),
                 identifiability=str(p.identifiability or "-"),
             )
             for pid, p in sorted(record.parameters.items())

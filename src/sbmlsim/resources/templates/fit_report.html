@@ -413,10 +413,13 @@ figcaption .files a + a { margin-left: 4px; }
     .tag.non_identifiable_lower, .tag.non_identifiable_upper { background: var(--outlier); }
     .tag.non_identifiable { background: #c92a2a; }
     .tag.structural { background: #862e9c; }
+    .tag.not_converged { background: #868e96; }
   </style>
   <h3>Profile likelihood</h3>
-  <p>Profile likelihood of the parameters: every parameter is fixed at values around the optimum and the other parameters are optimized again. A parameter is identifiable if its profile crosses the threshold of the confidence level on both sides of the optimum, i.e., its confidence interval is finite; practically non-identifiable if the profile stays below the threshold up to a bound of the parameter; structurally non-identifiable if the profile is flat. An open side of an interval is shown as the bound of the parameter.</p>
-  {% if identifiability.better_optimum %}
+  <p>Profile likelihood of the parameters: every parameter is fixed at values around the optimum and the other parameters are optimized again. A parameter is identifiable if its profile crosses the threshold of the confidence level on both sides of the optimum, i.e., its confidence interval is finite; practically non-identifiable if the profile stays below the threshold up to a bound of the parameter; structurally non-identifiable if the profile is flat; not converged if a profile found a cost below the cost of the parameter set by more than the threshold, so the fit has no confidence intervals. An open side of an interval is shown as the bound of the parameter.</p>
+  {% if identifiability.not_converged %}
+  <p class="warn">The fit did not converge, its parameters have no confidence intervals: {{ identifiability.not_converged_message }}</p>
+  {% elif identifiability.better_optimum %}
   <p class="warn">A profile found a cost below the cost of the parameter set, the fit did not converge to the optimum. The threshold is relative to the lowest cost.</p>
   {% endif %}
   {% if identifiability.incomplete %}

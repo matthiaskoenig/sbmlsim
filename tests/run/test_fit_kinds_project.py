@@ -616,6 +616,67 @@ def test_the_adopt_kind_needs_the_id_of_a_fit(tmp_path: Path) -> None:
 
 
 # ----------------------------------------------------------------------------
+# a fit which did not converge (#946)
+# ----------------------------------------------------------------------------
+#: the fit of the toy project stopped after its first evaluation far from the
+#: optimum, with profiles at 10 % confidence: a profile finds a cost lower than
+#: the cost of the fit by more than the threshold
+UNCONVERGED: dict[str, Any] = {
+    **FIT,
+    "opid": "DECAY_20261212_120000__abcde",
+    "start": {"k": 0.9},
+    "optimizer": {"max_nfev": 1},
+    "identifiability": True,
+    "profile": {"max_points": 10, "alpha": 0.1},
+    "fisher": False,
+}
+
+
+@pytest.fixture(scope="module")
+def unconverged_out(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Get the out of a fit which stopped early, with its profiles, not adopted."""
+    out = tmp_path_factory.mktemp("unconverged") / "out"
+    summary = run.execute("fit", UNCONVERGED, out, workers=1)
+    assert summary["not_converged"] is True
+    assert summary["n_identifiable"] == 0
+    return out
+
+
+def test_the_profiles_of_a_fit_which_did_not_converge(unconverged_out: Path) -> None:
+    """Every profile is `not_converged` and has no interval, none `identifiable`."""
+    record = _json(unconverged_out / UNCONVERGED["opid"] / "identifiability.json")
+    (profile,) = record["profiles"].values()
+    assert profile["identifiability"] == "not_converged"
+    assert profile["ci_lower"] is None and profile["ci_upper"] is None
+    assert min(profile["costs"]) < record["cost"] - 1.0e-3
+
+
+def test_the_adopt_kind_refuses_a_fit_which_did_not_converge(
+    unconverged_out: Path, tmp_path: Path
+) -> None:
+    with pytest.raises(ConfigurationError, match="did not converge") as info:
+        run.execute(
+            "adopt", {"project": TOY}, tmp_path / "out", inputs={"fit": unconverged_out}
+        )
+    message = str(info.value)
+    # the message names the better optimum: the profile, its value and cost
+    assert "the profile of 'k'" in message
+    assert "threshold" in message
+    assert not (tmp_path / "out" / "fits").exists()
+
+
+def test_a_fit_which_did_not_converge_is_not_adopted(tmp_path: Path) -> None:
+    """The fit with `adopt` writes its records and refuses the adoption."""
+    out = tmp_path / "out"
+    spec = {**UNCONVERGED, "adopt": True, "report": False}
+    del spec["opid"]
+    with pytest.raises(ConfigurationError, match="did not converge"):
+        run.execute("fit", spec, out, workers=1)
+    assert not (out / "adopted.json").exists()
+    assert not (out / "fits").exists()
+
+
+# ----------------------------------------------------------------------------
 # the subset all, a project without variants
 # ----------------------------------------------------------------------------
 def test_a_subset_named_all_is_refused(

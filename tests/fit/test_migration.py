@@ -607,3 +607,91 @@ def test_a_text_which_does_not_read_back_is_refused(
         with pytest.raises(MigrationError, match=r"fisher\.json'.*does not read back"):
             migrate(record)
         assert {f.name: f.read_bytes() for f in record.glob("*.json")} == before
+
+
+# ----------------------------------------------------------------------------
+# a profile likelihood of a fit which did not converge (#946)
+# ----------------------------------------------------------------------------
+def _collapsed_record(path: Path) -> Path:
+    """Write a profile likelihood as sbmlsim 0.74 wrote one above a better optimum.
+
+    The profile of `p` found the cost -2 at `p = 2`, below the cost 1 of the fit
+    by more than the threshold: sbmlsim 0.74 took the threshold from the lowest
+    cost, so every profile crossed it at the fitted value, and classified the
+    collapsed intervals as identifiable.
+    """
+    from sbmlsim.fit import ParameterSet
+    from sbmlsim.fit.identifiability import ParameterProfile
+    from sbmlsim.fit.objects import FitParameter
+
+    p = np.array([0.5, 1.0, 2.0, 4.0])
+    q = np.array([0.1, 1.0, 10.0])
+    result = IdentifiabilityResult(
+        opid="better",
+        parameter_set=ParameterSet(sid="fit", values={"p": 1.0, "q": 1.0}),
+        parameters=[
+            FitParameter("p", 1.0, 0.01, 100.0, "1/min"),
+            FitParameter("q", 1.0, 0.01, 100.0, "1/min"),
+        ],
+        settings=ProfileSettings(),
+        fit_settings=FitSettings(),
+        cost=1.0,
+        profiles={
+            "p": ParameterProfile(
+                pid="p",
+                values=p,
+                costs=np.array([8.0, 1.0, -2.0, 12.0]),
+                paths=np.column_stack([p, np.array([1.0, 1.0, 1.5, 2.0])]),
+                converged=np.ones(4, dtype=bool),
+                index_optimum=1,
+            ),
+            "q": ParameterProfile(
+                pid="q",
+                values=q,
+                costs=np.array([9.0, 1.0, 9.0]),
+                paths=np.column_stack([np.ones(3), q]),
+                converged=np.ones(3, dtype=bool),
+                index_optimum=1,
+            ),
+        },
+    )
+    data = result.to_dict()
+    for profile in data["profiles"].values():
+        profile.update(ci_lower=1.0, ci_upper=1.0, identifiability="identifiable")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def test_a_profile_likelihood_of_a_fit_which_did_not_converge_is_migrated(
+    tmp_path: Path,
+) -> None:
+    """The collapsed intervals of sbmlsim 0.74 become `not_converged`."""
+    path = _collapsed_record(tmp_path / "identifiability.json")
+    dry = migrate(path, dry_run=True)
+    assert dry.changed == (path,)
+    assert dry.not_converged == (path,)
+    assert _read(path)["profiles"]["p"]["identifiability"] == "identifiable"
+    result = migrate(path)
+    assert result.changed == (path,)
+    assert result.not_converged == (path,)
+    for profile in _read(path)["profiles"].values():
+        assert profile["identifiability"] == "not_converged"
+        assert profile["ci_lower"] is None
+        assert profile["ci_upper"] is None
+        # the numbers of the profile are kept
+        assert len(profile["costs"]) in (3, 4)
+    again = migrate(path)
+    assert again.changed == ()
+    assert again.unchanged == (path,)
+    # a record which did not converge is reported every time
+    assert again.not_converged == (path,)
+
+
+def test_the_command_reports_a_fit_which_did_not_converge(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _collapsed_record(tmp_path / "identifiability.json")
+    assert main(["migrate", str(path), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert f"would rewrite {path}" in out
+    assert f"did not converge: {path}" in out
