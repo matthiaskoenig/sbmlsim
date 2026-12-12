@@ -16,6 +16,8 @@ from sbmlsim.fit.records import AdoptedRecords
 from sbmlsim.licenses import License
 from sbmlsim.panel import (
     MAX_CURVES,
+    App,
+    AppPage,
     Knob,
     Panel,
     PanelCurve,
@@ -581,3 +583,58 @@ def test_a_rebuild_keeps_the_class_of_the_project(
         assert list(noise) == ["[A]"], directory
         assert (noise["[A]"]["kind"], noise["[A]"]["s"]) == ("log", NOISE_S)
     assert project.changed_outputs(out) == []
+
+
+class DefaultAppProject(AdoptingProject):
+    """A framework which gives the default app of its models (pkpdsim)."""
+
+    @override
+    def default_app(self, sbml: Path) -> tuple[dict[str, Panel], App | None]:
+        """Get one panel of the species of the model on one page."""
+        panel = Panel(
+            id="readout",
+            title=sbml.stem,
+            curves=(PanelCurve(id="PX", label="X"),),
+            simulation=PanelSimulation(end=10),
+        )
+        page = AppPage(id="main", title="Main", panels=("readout",))
+        return {"readout": panel}, App(title="Framework", pages=(page,))
+
+
+def test_the_default_app_of_a_rebuild_keeps_the_paths_of_the_package(
+    tmp_path: Path,
+) -> None:
+    """The default app of a rebuild into another root is not validated again.
+
+    A release rebuilds the models of a package into the results of its build
+    (`Project.create_models(out)`). The project of the rebuild has another
+    root and keeps the other paths of the package, e.g. the archive of a
+    release which a subclass checks to lie inside of its root, so giving it
+    the default app must not validate it again.
+    """
+    from sbmlsim.webapp.assets import _with_default_panels
+
+    package = tmp_path / "package"
+    factory_dir = package / "models"
+    factory_dir.mkdir(parents=True)
+    sbml = factory_dir / "model.xml"
+    shutil.copy(REPRESSILATOR_SBML, sbml)
+    archive = package / "archive.omex"
+    project = DefaultAppProject(
+        name="model",
+        root=package,
+        factory_dir=factory_dir,
+        variants={"model": sbml},
+        archive_path=archive,
+    )
+    out = tmp_path / "rebuild" / "models"
+    out.mkdir(parents=True)
+    shutil.copy(REPRESSILATOR_SBML, out / "model.xml")
+    shown = _with_default_panels(project, _rooted(project, out))
+    assert type(shown) is DefaultAppProject
+    assert shown.root == (tmp_path / "rebuild").resolve()
+    assert shown.archive_path == archive
+    assert list(shown.load_panels()) == ["readout"]
+    app = shown.load_app()
+    assert app is not None
+    assert app.title == "Framework"

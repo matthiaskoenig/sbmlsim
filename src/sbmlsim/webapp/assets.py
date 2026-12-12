@@ -133,7 +133,11 @@ def _with_default_panels(project: Project, rooted: Project) -> Project:
     """Get the project of the app with the default panels if it declares none.
 
     The panels of a variant which declares them otherwise are the ones of
-    `Project.default_variant_panels`.
+    `Project.default_variant_panels`. The copy is not validated again
+    (`Project.relocated`): the project of a rebuild has another root and
+    keeps the other paths of the package (`_rooted`), which a subclass that
+    binds more of its paths to its root would refuse, e.g. the archive of a
+    release.
 
     Args:
         project: the project, whose `Project.default_app` gives them.
@@ -143,7 +147,7 @@ def _with_default_panels(project: Project, rooted: Project) -> Project:
         return rooted
     panels, app = project.default_app(rooted.variant_path(None))
     variant_panels = project.default_variant_panels(panels, rooted.variants)
-    return rooted.replace(panels=panels, app=app, variant_panels=variant_panels)
+    return rooted.relocated(panels=panels, app=app, variant_panels=variant_panels)
 
 
 def _rebuilt(path: Path, factory_dir: Path, directory: Path) -> Path:
