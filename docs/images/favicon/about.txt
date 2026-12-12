@@ -1,7 +1,7 @@
 The mark of sbmlsim and sbmlsim-core: sbmlsim.svg (48 px and more) and sbmlsim-small.svg
-(32 px and less). The drawings, the colours and their uses are described on the page Brand
-of sbmlsim-core (https://matthiaskoenig.github.io/sbmlsim-core/brand/, docs/brand.md of
-https://github.com/matthiaskoenig/sbmlsim-core).
+(32 px and less). The drawings live in docs/images/brand/ of
+https://github.com/matthiaskoenig/sbmlsim-core, their colours in its
+docs/stylesheets/extra.css.
 
 The raster files are rendered from the drawings by scripts/brand_icons.py of sbmlsim-core:
 
