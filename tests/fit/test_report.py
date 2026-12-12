@@ -45,6 +45,7 @@ from sbmlsim.fit.runner import run_optimization
 from sbmlsim.plot import Chart, ChartAxis
 from sbmlsim.plot.colors import normalize_color
 from sbmlsim.plot.plotting import ERROR_CAPSIZE
+from sbmlsim.units import short_unit, unit_label
 from tests.fit.test_fit_core import on_core
 
 
@@ -379,7 +380,9 @@ def test_the_limits_of_agreement_are_the_training_data(
         mapping_figures=False,
     )
     pset = report.reference_set
-    bias, half = report.agreement(pset)
+    agreement = report.agreement(pset)
+    assert agreement is not None
+    bias, half = agreement
     assert half > 0.0
 
     # the same numbers as the training data of the report
@@ -461,13 +464,16 @@ def test_both_figures_draw_the_same_band(
         mapping_figures=False,
     )
     pset = report.reference_set
-    identity, bias_label, limits_label = report._band_labels(pset)
-    assert identity == "prediction = measurement"
+    labels = report._band_labels(pset)
+    assert labels is not None
+    bias_label, limits_label = labels
     assert bias_label.startswith("bias ")
     assert limits_label.startswith("LoA ")
 
     # the labels carry the numbers of `agreement`, so both figures state them
-    bias, half = report.agreement(pset)
+    agreement = report.agreement(pset)
+    assert agreement is not None
+    bias, half = agreement
     assert f"{10**bias:.2f}x" in bias_label
     assert f"{10 ** (bias - half):.2f}-{10 ** (bias + half):.2f}x" in limits_label
 
@@ -546,7 +552,9 @@ def test_the_key_metrics_of_the_panels(
 
     # the agreement of the training panel is the band, so its bias is the bias
     # of the band and its points are inside the limits
-    bias, _half = report.agreement(pset)
+    agreement = report.agreement(pset)
+    assert agreement is not None
+    bias, _half = agreement
     altman = report.panel_metrics(kind, "bland_altman")
     assert f"bias = {10**bias:.2f}x" in altman
     assert "in LoA = " in altman
@@ -1490,7 +1498,14 @@ def test_the_figure_of_a_mapping_has_the_curve_and_the_agreement(
     report = _mapping_report(op_hctz_iv, fit_settings)
     report.plot_mapping(tmp_path)
     assert len(saved_figures) == len(op_hctz_iv.mapping_keys)
-    k = 0
+    # the first mapping with a ratio: the predictions of the feces are zero,
+    # whose agreement is the difference (#951)
+    points = report.points(report.reference_set)
+    k = next(
+        k
+        for k in range(len(op_hctz_iv.mapping_keys))
+        if report._ratio_form({"model": report._of_mapping(points, k)})
+    )
     name = f"{op_hctz_iv.experiment_keys[k]}_{op_hctz_iv.mapping_keys[k]}"
     chart = saved_figures[name]
     curve, curve_log, gof, altman = _plots(chart)
@@ -1498,6 +1513,13 @@ def test_the_figure_of_a_mapping_has_the_curve_and_the_agreement(
     assert curve_log["y"]["scale"] == "log"
     assert (gof["x"]["scale"], gof["y"]["scale"]) == ("log", "log")
     assert (altman["x"]["scale"], altman["y"]["scale"]) == ("log", "linear")
+    # the axes of a mapping have the unit of its data, the ratio has none
+    unit = short_unit(op_hctz_iv.y_units[k])
+    assert unit
+    assert gof["x"]["label"] == f"Experiment y [{unit}]"
+    assert gof["y"]["label"] == f"Prediction f(x) [{unit}]"
+    assert altman["x"]["label"] == f"Geometric mean √(f(x) · y) [{unit}]"
+    assert altman["y"]["label"] == "log10(f(x) / y)"
     box = "\n".join(_texts(gof))
     assert "GMFE" in box and "2-fold" in box and "cost" in box
     # the box is a white polygon behind its lines, inside the panel
@@ -1526,6 +1548,21 @@ def test_the_figure_of_a_mapping_has_the_curve_and_the_agreement(
     # the agreement has its identity and twofold
     assert "prediction = measurement" in _labels(gof)
     assert "2-fold" in _labels(altman)
+
+    # a mapping whose predictions are all zero has no ratio, its agreement is
+    # the difference in the unit of its data
+    j = next(
+        j
+        for j in range(k)
+        if not np.any(report._log_ratio(report._of_mapping(points, j))[2])
+    )
+    no_ratio = saved_figures[
+        f"{op_hctz_iv.experiment_keys[j]}_{op_hctz_iv.mapping_keys[j]}"
+    ]
+    _curve, _curve_log, gof, altman = _plots(no_ratio)
+    assert (gof["x"]["scale"], gof["y"]["scale"]) == ("linear", "linear")
+    assert altman["y"]["label"] == unit_label("f(x) - y", op_hctz_iv.y_units[j])
+    assert "2-fold" not in _labels(altman)
 
 
 def test_the_box_of_a_mapping_without_errors_has_no_uncertainty(

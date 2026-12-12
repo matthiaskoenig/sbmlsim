@@ -173,6 +173,9 @@ def test_text_follows_the_settings(fitted: Fitted) -> None:
 def test_only_what_the_fit_used(fitted: Fitted) -> None:
     html = _html(_section(fitted, FitSettings()))
     assert "standard least squares problem" in html
+    # the data of the fit are positive, the agreement of a difference is
+    # not described
+    assert "Data with negative values" not in html
     assert "coefficient of variation" not in html
     assert "baseline" not in html
     assert "all curves have the same weight" in html

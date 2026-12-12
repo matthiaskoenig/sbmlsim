@@ -120,7 +120,7 @@ from sbmlsim.report.render import (
     compile_pdf,
 )
 from sbmlsim.report.templates import template_environment
-from sbmlsim.units import unit_label
+from sbmlsim.units import short_unit, unit_label
 from sbmlsim.utils import paths_text
 
 logger = logging.getLogger(__name__)
@@ -331,6 +331,19 @@ GOF_X_LABEL: str = "Experiment y"
 GOF_Y_LABEL: str = "Prediction f(x)"
 ALTMAN_X_LABEL: str = "Geometric mean √(f(x) · y)"
 ALTMAN_Y_LABEL: str = "log10(f(x) / y)"
+#: the labels of the axes of the Bland-Altman panel of a mapping whose data are
+#: signed, the difference over the mean in the unit of the data, see
+#: `FitReport._ratio_form`
+DIFFERENCE_X_LABEL: str = "Mean (f(x) + y) / 2"
+DIFFERENCE_Y_LABEL: str = "f(x) - y"
+#: the legend entry of the identity of the agreement figures, no difference
+IDENTITY_LABEL: str = "prediction = measurement"
+#: the margins of the linear axes of the panels of a difference, see
+#: `FitReport._difference_axes`, as fractions of the range of their values;
+#: the top of a y axis has room for the box of metrics in the upper left
+#: corner, two lines of `BOX_LINE` over the points
+DIFFERENCE_MARGIN: float = 0.08
+DIFFERENCE_HEADROOM: float = 0.3
 
 #: colors of the parameter sets, in the order of the sets. Black is the color
 #: of the reference data of a fit mapping, so no parameter set uses it
@@ -1347,7 +1360,11 @@ class FitReport:
             "over the mean is a model which describes the large or the small "
             "values better. The box of a panel carries the bias and the SD of "
             "its own points as fold factors and the share of them inside the "
-            "limits of agreement of the training data."
+            "limits of agreement of the training data. Training data with "
+            "fewer than two points with a ratio, e.g. changes from baseline "
+            "which are all negative, have no band; the figure of such a "
+            "mapping shows the difference of prediction and measurement in "
+            "the unit of the data."
         ),
         "cost_bar": (
             "How much every fit mapping contributes to the cost, with its "
@@ -2681,8 +2698,11 @@ class FitReport:
         Bland-Altman plot of the points of the mapping, drawn as the summary
         figures draw them (`_draw_goodness_of_fit`, `_draw_bland_altman`), so
         a point reads the same in the figure of its mapping and in the summary
-        figures. The prediction at the data points are hollow markers on the
-        curve, the points of the lower panels. The box of the goodness of fit
+        figures, with the unit of the data on their axes. Data which have no
+        ratio, e.g. changes from baseline with negative values, have the
+        additive agreement instead, the difference in the unit of the data on
+        linear axes, see `_ratio_form`. The prediction at the data points are
+        hollow markers on the curve, the points of the lower panels. The box of the goodness of fit
         has the metrics of the mapping, see `mapping_text`. The figures are
         drawn in this process, one after the other: a figure of the renderer
         is milliseconds.
@@ -2752,32 +2772,51 @@ class FitReport:
             pset.sid: self._of_mapping(points[pset.sid], k)
             for pset in self.parameter_sets
         }
-        gof_limits = self._log_limits(
-            *[dp.DV for dp in of_mapping.values()],
-            *[dp.IPRED for dp in of_mapping.values()],
-        )
-        x_gof, y_gof = self._goodness_axes(gof_limits, y_label=True)
-        gof = chart.plot(1, 0, x=x_gof, y=y_gof)
-        self._draw_goodness_of_fit(
-            gof, of_mapping, gof_limits, label_band=True, point_labels=False
-        )
-        own_agreement = self.problem.mapping_kinds[k] is not MappingKind.OUTLIER
-        x_altman, y_altman = self._altman_axes(of_mapping, own_agreement, y_label=True)
-        altman = chart.plot(1, 1, x=x_altman, y=y_altman)
-        self._draw_bland_altman(
-            altman,
-            of_mapping,
-            label_band=True,
-            point_labels=False,
-            own_agreement=own_agreement,
-        )
-        self._metrics_boxes(
-            chart,
-            [
-                (gof, self.mapping_text(k)),
-                (altman, self._panel_text(of_mapping, "bland_altman")),
-            ],
-        )
+        # the agreement of data with a ratio is the ratio, of signed data,
+        # e.g. changes from baseline, the difference in the unit of the data
+        if self._ratio_form(of_mapping):
+            gof_limits = self._log_limits(
+                *[dp.DV for dp in of_mapping.values()],
+                *[dp.IPRED for dp in of_mapping.values()],
+            )
+            x_gof, y_gof = self._goodness_axes(
+                gof_limits, y_label=True, unit=self.problem.y_units[k]
+            )
+            gof = chart.plot(1, 0, x=x_gof, y=y_gof)
+            self._draw_goodness_of_fit(
+                gof, of_mapping, gof_limits, label_band=True, point_labels=False
+            )
+            own_agreement = self.problem.mapping_kinds[k] is not MappingKind.OUTLIER
+            x_altman, y_altman = self._altman_axes(
+                of_mapping, own_agreement, y_label=True, unit=self.problem.y_units[k]
+            )
+            altman = chart.plot(1, 1, x=x_altman, y=y_altman)
+            self._draw_bland_altman(
+                altman,
+                of_mapping,
+                label_band=True,
+                point_labels=False,
+                own_agreement=own_agreement,
+            )
+            altman_text = self._panel_text(of_mapping, "bland_altman")
+        else:
+            unit = short_unit(self.problem.y_units[k])
+            x_gof, y_gof = self._difference_goodness_axes(
+                of_mapping, self.problem.y_units[k]
+            )
+            gof = chart.plot(1, 0, x=x_gof, y=y_gof)
+            self._draw_difference_goodness_of_fit(
+                gof, of_mapping, (x_gof.min, x_gof.max), unit
+            )
+            x_altman, y_altman = self._difference_axes(
+                of_mapping, self.problem.y_units[k]
+            )
+            altman = chart.plot(1, 1, x=x_altman, y=y_altman)
+            self._draw_difference_bland_altman(
+                altman, of_mapping, unit, (x_altman.min, x_altman.max)
+            )
+            altman_text = self._difference_text(of_mapping, unit)
+        self._metrics_boxes(chart, [(gof, self.mapping_text(k)), (altman, altman_text)])
         self._save_chart(chart, output_dir / f"{sid}_{mapping_id}.{self.image_format}")
         return chart
 
@@ -3180,14 +3219,38 @@ class FitReport:
         """
         return "#000000" if len(self.parameter_sets) == 1 else self.color(pset)
 
-    def _band_labels(self, pset: ParameterSet) -> tuple[str, str, str]:
-        """Get the legend entries of the identity, the bias and the limits."""
-        bias, half = self.agreement(pset)
+    def _band_labels(self, pset: ParameterSet) -> tuple[str, str] | None:
+        """Get the legend entries of the bias and the limits of `agreement`.
+
+        `None` without an agreement, see `agreement`.
+        """
+        agreement = self.agreement(pset)
+        if agreement is None:
+            return None
+        bias, half = agreement
         prefix = f"{pset.sid} " if len(self.parameter_sets) > 1 else ""
         return (
-            "prediction = measurement",
             f"{prefix}bias {10**bias:.2f}x",
             f"{prefix}LoA {10 ** (bias - half):.2f}-{10 ** (bias + half):.2f}x",
+        )
+
+    def _difference_labels(
+        self, pset: ParameterSet, agreement: tuple[float, float], unit: str
+    ) -> tuple[str, str]:
+        """Get the legend entries of the bias and the limits of a difference.
+
+        Args:
+            pset: the parameter set.
+            agreement: the bias and the half width of the limits, see
+                `difference_agreement`.
+            unit: the short unit of the data, empty for none.
+        """
+        bias, half = agreement
+        prefix = f"{pset.sid} " if len(self.parameter_sets) > 1 else ""
+        suffix = f" {unit}" if unit else ""
+        return (
+            f"{prefix}bias {bias:+.3g}{suffix}",
+            f"{prefix}LoA {bias - half:+.3g} to {bias + half:+.3g}{suffix}",
         )
 
     def panel_metrics(self, kind: str, plot: str) -> str:
@@ -3256,19 +3319,23 @@ class FitReport:
             elif plot == "bland_altman":
                 _mean, difference, _mask = self._log_ratio(dp)
                 if difference.size == 0:
-                    lines.append("no ratio")
+                    lines.append("no data point with a ratio")
                     continue
-                bias_training, half = self.agreement(pset)
-                inside = np.mean(np.abs(difference - bias_training) <= half + 1e-12)
                 bias = float(np.mean(difference))
                 sd = (
                     _box_value(10 ** float(np.std(difference, ddof=1)), ".2f", "x")
                     if difference.size > 1
                     else "-"
                 )
-                lines.append(
-                    f"bias = {10**bias:.2f}x, SD = {sd}, in LoA = {inside:.0%}"
-                )
+                line = f"bias = {10**bias:.2f}x, SD = {sd}"
+                # the share inside the limits of the training data, which a
+                # report without two training points with a ratio has not
+                agreement = self.agreement(pset)
+                if agreement is not None:
+                    bias_training, half = agreement
+                    inside = np.mean(np.abs(difference - bias_training) <= half + 1e-12)
+                    line += f", in LoA = {inside:.0%}"
+                lines.append(line)
             else:
                 raise ValueError(f"Unknown plot '{plot}'.")
         return "\n".join(lines)
@@ -3464,7 +3531,7 @@ class FitReport:
 
     @staticmethod
     def _goodness_axes(
-        limits: tuple[float, float], y_label: bool
+        limits: tuple[float, float], y_label: bool, unit: str | None = None
     ) -> tuple[ChartAxis, ChartAxis]:
         """Get the logarithmic axes of a panel of the goodness of fit.
 
@@ -3472,11 +3539,19 @@ class FitReport:
             limits: the limits of both axes.
             y_label: show the label of the y axis, which the first panel of a
                 row does.
+            unit: the unit of the data of a panel of one mapping; the panels
+                of the summary figures pool data of many units and have none.
         """
         low, high = axis_limits(*limits, log=True)
-        x = ChartAxis(label=GOF_X_LABEL, scale="log", min=low, max=high, grid=True)
+        x = ChartAxis(
+            label=unit_label(GOF_X_LABEL, unit),
+            scale="log",
+            min=low,
+            max=high,
+            grid=True,
+        )
         y = ChartAxis(
-            label=GOF_Y_LABEL,
+            label=unit_label(GOF_Y_LABEL, unit),
             scale="log",
             min=low,
             max=high,
@@ -3517,9 +3592,13 @@ class FitReport:
         min_dp, max_dp = limits
         edge = np.array([min_dp, max_dp])
         for pset in self.parameter_sets:
-            bias, half = self.agreement(pset)
+            agreement = self.agreement(pset)
+            labels = self._band_labels(pset)
+            if agreement is None or labels is None:
+                continue
+            bias, half = agreement
+            bias_label, limits_label = labels
             color = self._band_color(pset)
-            _identity, bias_label, limits_label = self._band_labels(pset)
             plot.area(
                 edge,
                 edge * 10 ** (bias - half),
@@ -3544,7 +3623,7 @@ class FitReport:
                     legend=limits_label if label_band else None,
                     **LIMITS_STYLE,
                 )
-        identity = self._band_labels(self.reference_set)[0]
+        identity = IDENTITY_LABEL
         plot.curve(
             edge,
             edge,
@@ -3712,7 +3791,7 @@ class FitReport:
         dv, ipred = dv[mask], ipred[mask]
         return np.sqrt(dv * ipred), np.log10(ipred / dv), mask
 
-    def agreement(self, pset: ParameterSet) -> tuple[float, float]:
+    def agreement(self, pset: ParameterSet) -> tuple[float, float] | None:
         """Get the bias and the half width of the limits of agreement.
 
         They are calculated on the training data alone, i.e. on the data the
@@ -3728,16 +3807,95 @@ class FitReport:
 
         Returns:
             The bias `mean(log10(f(x)/y))` and `1.96 * SD` of it, both in
-            decades. `10**bias` and `10**(bias ± half)` are the fold factors.
+            decades, see `ratio_agreement`; `None` for data with fewer than
+            two points with a ratio, e.g. changes from baseline which are all
+            negative, which have no agreement as a ratio.
         """
         df = self.points(pset)
         training = df[df.kind == MappingKind.TRAINING.value]
         # a report of a problem without training data falls back to everything
-        _mean, difference, _mask = self._log_ratio(training if len(training) else df)
-        if difference.size == 0:
-            return 0.0, 0.0
-        half = 1.96 * float(np.std(difference, ddof=1)) if difference.size > 1 else 0.0
-        return float(np.mean(difference)), half
+        return self.ratio_agreement(training if len(training) else df)
+
+    @classmethod
+    def ratio_agreement(cls, points: pd.DataFrame) -> tuple[float, float] | None:
+        """Get the bias and the half width of the limits of agreement of a ratio.
+
+        Args:
+            points: data points with the columns `DV` and `IPRED`.
+
+        Returns:
+            The bias `mean(log10(f(x)/y))` and `1.96 * SD` of it of the points
+            with a ratio, both in decades: `10**bias` and `10**(bias ± half)`
+            are the fold factors. `None` for fewer than two points with a
+            ratio, whose SD and limits are not defined.
+        """
+        _mean, difference, _mask = cls._log_ratio(points)
+        return cls._agreement_of(difference)
+
+    @classmethod
+    def difference_agreement(cls, points: pd.DataFrame) -> tuple[float, float] | None:
+        """Get the bias and the half width of the limits of agreement of a difference.
+
+        The additive Bland-Altman analysis of data which are signed, e.g.
+        changes from baseline, see `_ratio_form`.
+
+        Args:
+            points: data points with the columns `DV` and `IPRED`.
+
+        Returns:
+            The bias `mean(f(x) - y)` and `1.96 * SD` of it of the points
+            with a finite value and prediction, in the unit of the data;
+            `None` for fewer than two such points.
+        """
+        _mean, difference, _mask = cls._difference(points)
+        return cls._agreement_of(difference)
+
+    @staticmethod
+    def _agreement_of(difference: np.ndarray) -> tuple[float, float] | None:
+        """Get the bias and `1.96 SD` of differences, `None` for fewer than two."""
+        if difference.size < 2:
+            return None
+        return float(np.mean(difference)), 1.96 * float(np.std(difference, ddof=1))
+
+    @staticmethod
+    def _difference(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Get the difference of prediction and measurement of the data points.
+
+        Args:
+            df: data points, see `points`.
+
+        Returns:
+            The mean of measurement and prediction, the prediction minus the
+            measurement and the mask of the points with a finite value and
+            prediction.
+        """
+        dv = np.asarray(df.DV, dtype=float)
+        ipred = np.asarray(df.IPRED, dtype=float)
+        mask = np.isfinite(dv) & np.isfinite(ipred)
+        dv, ipred = dv[mask], ipred[mask]
+        return 0.5 * (dv + ipred), ipred - dv, mask
+
+    @classmethod
+    def _ratio_form(cls, points: Mapping[str, pd.DataFrame]) -> bool:
+        """Whether the agreement of the points of a mapping is a ratio.
+
+        The data of a fit spans orders of magnitude and its agreement is
+        multiplicative, a ratio of prediction and measurement. Data with a
+        negative value are signed, e.g. changes from baseline, and a ratio of
+        them is no measure of agreement: they, and data of which no point has
+        a ratio, have the additive agreement, the difference in the unit of
+        the data. A value of zero, e.g. a concentration before the dose, has
+        no ratio and is left out of the ratio of the other points.
+
+        Args:
+            points: the data points of the mapping of every parameter set, by
+                the id of the set.
+        """
+        for dp in points.values():
+            dv = np.asarray(dp.DV, dtype=float)
+            if np.any(np.isfinite(dv) & (dv < 0.0)):
+                return False
+        return any(np.any(cls._log_ratio(dp)[2]) for dp in points.values())
 
     def _altman_x_limits(
         self, points: Mapping[str, pd.DataFrame]
@@ -3751,6 +3909,7 @@ class FitReport:
         points: Mapping[str, pd.DataFrame],
         own_agreement: bool,
         y_label: bool,
+        unit: str | None = None,
     ) -> tuple[ChartAxis, ChartAxis]:
         """Get the axes of a panel of the Bland-Altman plot.
 
@@ -3767,6 +3926,8 @@ class FitReport:
             own_agreement: whether the panel draws the agreement of its points.
             y_label: show the label of the y axis, which the first panel of a
                 row does.
+            unit: the unit of the data of a panel of one mapping, the unit of
+                its geometric mean; the ratio has none.
         """
         shown_y: list[float] = [np.log10(2.0), -np.log10(2.0)]
         for pset in self.parameter_sets:
@@ -3784,16 +3945,23 @@ class FitReport:
         pad = 0.08 * (high - low)
         low, high = low - pad, high + pad
         bounds = [
-            bias + sign * half
-            for bias, half in (self.agreement(pset) for pset in self.parameter_sets)
+            agreement[0] + sign * agreement[1]
+            for agreement in (self.agreement(pset) for pset in self.parameter_sets)
+            if agreement is not None
             for sign in (-1, 1)
         ]
-        margin = 0.05 * max(high - low, max(bounds) - min(bounds), 1e-6)
-        low, high = min(low, min(bounds) - margin), max(high, max(bounds) + margin)
+        if bounds:
+            margin = 0.05 * max(high - low, max(bounds) - min(bounds), 1e-6)
+            low = min(low, min(bounds) - margin)
+            high = max(high, max(bounds) + margin)
         x_low, x_high = axis_limits(*self._altman_x_limits(points), log=True)
         low, high = axis_limits(low, high)
         x = ChartAxis(
-            label=ALTMAN_X_LABEL, scale="log", min=x_low, max=x_high, grid=True
+            label=unit_label(ALTMAN_X_LABEL, unit),
+            scale="log",
+            min=x_low,
+            max=x_high,
+            grid=True,
         )
         y = ChartAxis(
             label=ALTMAN_Y_LABEL, min=low, max=high, grid=True, label_visible=y_label
@@ -3838,9 +4006,13 @@ class FitReport:
         # and only take a color when several sets are compared; the same band
         # as the goodness of fit, here as horizontal lines
         for pset in self.parameter_sets:
-            bias, half = self.agreement(pset)
+            agreement = self.agreement(pset)
+            labels = self._band_labels(pset)
+            if agreement is None or labels is None:
+                continue
+            bias, half = agreement
+            bias_label, limits_label = labels
             color = self._band_color(pset)
-            _identity, bias_label, limits_label = self._band_labels(pset)
             plot.area(
                 edge,
                 [bias - half] * 2,
@@ -3866,7 +4038,7 @@ class FitReport:
 
         # the identity of the goodness of fit is no difference here, its lines
         # of twofold are the differences of `±log10(2)`
-        identity = self._band_labels(self.reference_set)[0]
+        identity = IDENTITY_LABEL
         plot.rule(
             0.0,
             color="#000000",
@@ -3901,6 +4073,277 @@ class FitReport:
                 yerr_open=self._log_ratio_open(shown),
             )
 
+    @staticmethod
+    def _linear_limits(
+        values: Sequence[float], headroom: bool = False
+    ) -> tuple[float, float]:
+        """Get the limits of a linear axis of a panel of a difference.
+
+        The range of the finite values with a margin of `DIFFERENCE_MARGIN`,
+        at the top `DIFFERENCE_HEADROOM` with `headroom`, the room of the box
+        of metrics of a y axis. Values without a range are widened, see
+        `axis_limits`, no values are `(-1, 1)`.
+        """
+        finite = np.asarray(values, dtype=float)
+        finite = finite[np.isfinite(finite)]
+        if finite.size == 0:
+            return -1.0, 1.0
+        low, high = axis_limits(float(np.min(finite)), float(np.max(finite)))
+        span = high - low
+        top = DIFFERENCE_HEADROOM if headroom else DIFFERENCE_MARGIN
+        return low - DIFFERENCE_MARGIN * span, high + top * span
+
+    def _difference_goodness_axes(
+        self, points: Mapping[str, pd.DataFrame], unit: str | None
+    ) -> tuple[ChartAxis, ChartAxis]:
+        """Get the linear axes of the goodness of fit of a difference.
+
+        Both span the values and the predictions of the points of every set
+        and the standard deviations of the data, so the identity crosses the
+        panel and a point reads against both axes alike; the y axis has room
+        for the box of metrics above them.
+
+        Args:
+            points: the data points of every parameter set, by the id of the
+                set.
+            unit: the unit of the data.
+        """
+        values: list[float] = []
+        for dp in points.values():
+            dv = np.asarray(dp.DV, dtype=float)
+            sd = np.asarray(dp.DV_SD, dtype=float)
+            sd = np.where(np.isfinite(sd), sd, 0.0)
+            ipred = np.asarray(dp.IPRED, dtype=float)
+            values.extend([*dv, *ipred, *(dv - sd), *(dv + sd)])
+        x_low, x_high = self._linear_limits(values)
+        y_low, y_high = self._linear_limits(values, headroom=True)
+        x = ChartAxis(
+            label=self._with_unit(GOF_X_LABEL, unit),
+            min=x_low,
+            max=x_high,
+            grid=True,
+        )
+        y = ChartAxis(
+            label=self._with_unit(GOF_Y_LABEL, unit),
+            min=y_low,
+            max=y_high,
+            grid=True,
+        )
+        return x, y
+
+    def _difference_axes(
+        self, points: Mapping[str, pd.DataFrame], unit: str | None
+    ) -> tuple[ChartAxis, ChartAxis]:
+        """Get the linear axes of the Bland-Altman panel of a difference.
+
+        The mean of prediction and data on x and their difference on y, both
+        in the unit of the data; y shows the points, the line of no difference
+        and the limits of agreement of every set, not the error bars, and has
+        room for the box of metrics above them.
+
+        Args:
+            points: the data points of every parameter set, by the id of the
+                set.
+            unit: the unit of the data.
+        """
+        means: list[float] = []
+        shown_y: list[float] = [0.0]
+        for dp in points.values():
+            mean, difference, _mask = self._difference(dp)
+            means.extend(mean.tolist())
+            shown_y.extend(difference.tolist())
+            agreement = self.difference_agreement(dp)
+            if agreement is not None:
+                bias, half = agreement
+                shown_y.extend([bias - half, bias + half])
+        x_low, x_high = self._linear_limits(means)
+        low, high = self._linear_limits(shown_y, headroom=True)
+        x = ChartAxis(
+            label=self._with_unit(DIFFERENCE_X_LABEL, unit),
+            min=x_low,
+            max=x_high,
+            grid=True,
+        )
+        y = ChartAxis(
+            label=self._with_unit(DIFFERENCE_Y_LABEL, unit),
+            min=low,
+            max=high,
+            grid=True,
+        )
+        return x, y
+
+    def _draw_difference_goodness_of_fit(
+        self,
+        plot: ChartPlot,
+        points: Mapping[str, pd.DataFrame],
+        limits: tuple[float | None, float | None],
+        unit: str,
+    ) -> None:
+        """Draw the goodness of fit of a mapping whose agreement is a difference.
+
+        The prediction over the data on linear axes in the unit of the data,
+        the identity and the band of `difference_agreement` of the points of
+        every set as lines parallel to it, `f = y + bias` and
+        `f = y + bias ± 1.96 SD`: the same band the Bland-Altman panel draws,
+        see `_draw_difference_bland_altman`. There is no twofold, which is a
+        ratio.
+
+        Args:
+            plot: the panel.
+            points: the data points of every parameter set, by the id of the
+                set.
+            limits: the limits of the x axis, which the lines span.
+            unit: the short unit of the data, empty for none.
+        """
+        edge = np.array(limits, dtype=float)
+        for pset in self.parameter_sets:
+            agreement = self.difference_agreement(points[pset.sid])
+            if agreement is None:
+                continue
+            bias, half = agreement
+            bias_label, limits_label = self._difference_labels(pset, agreement, unit)
+            color = self._band_color(pset)
+            plot.area(
+                edge,
+                edge + bias - half,
+                edge + bias + half,
+                color=color,
+                fill_opacity=BAND_ALPHA,
+            )
+            plot.curve(
+                edge,
+                edge + bias,
+                color=color,
+                label=bias_label,
+                legend=bias_label,
+                **BIAS_STYLE,
+            )
+            for limit in (bias - half, bias + half):
+                plot.curve(
+                    edge,
+                    edge + limit,
+                    color=color,
+                    label=limits_label,
+                    legend=limits_label,
+                    **LIMITS_STYLE,
+                )
+        plot.curve(
+            edge,
+            edge,
+            color="#000000",
+            label=IDENTITY_LABEL,
+            legend=IDENTITY_LABEL,
+            **IDENTITY_STYLE,
+        )
+        for pset in self.parameter_sets:
+            _mean, _difference, mask = self._difference(points[pset.sid])
+            dp = points[pset.sid][mask]
+            sd = np.asarray(dp.DV_SD, dtype=float)
+            self._draw_points(
+                plot,
+                dp,
+                pset,
+                np.asarray(dp.DV, dtype=float),
+                np.asarray(dp.IPRED, dtype=float),
+                point_labels=False,
+                xerr=np.vstack([sd, sd]),
+            )
+
+    def _draw_difference_bland_altman(
+        self,
+        plot: ChartPlot,
+        points: Mapping[str, pd.DataFrame],
+        unit: str,
+        x_limits: tuple[float | None, float | None],
+    ) -> None:
+        """Draw the Bland-Altman panel of a mapping whose agreement is a difference.
+
+        The difference `f(x) - y` over the mean of the two in the unit of the
+        data, see `_ratio_form`, with the bias and the limits of agreement
+        `bias ± 1.96 SD` of the points of every set, `difference_agreement`,
+        and the line of no difference. The data of the mapping are its only
+        reference: the agreement of the training data of the report is a
+        ratio of data in other units.
+
+        Args:
+            plot: the panel, of the axes of `_difference_axes`.
+            points: the data points of every parameter set, by the id of the
+                set.
+            unit: the short unit of the data, empty for none.
+            x_limits: the limits of the x axis, which the band spans.
+        """
+        edge = list(x_limits)
+        for pset in self.parameter_sets:
+            agreement = self.difference_agreement(points[pset.sid])
+            if agreement is None:
+                continue
+            bias, half = agreement
+            bias_label, limits_label = self._difference_labels(pset, agreement, unit)
+            color = self._band_color(pset)
+            plot.area(
+                edge,
+                [bias - half] * 2,
+                [bias + half] * 2,
+                color=color,
+                fill_opacity=BAND_ALPHA,
+            )
+            plot.rule(
+                bias, color=color, label=bias_label, legend=bias_label, **BIAS_STYLE
+            )
+            for limit in (bias - half, bias + half):
+                plot.rule(
+                    limit,
+                    color=color,
+                    label=limits_label,
+                    legend=limits_label,
+                    **LIMITS_STYLE,
+                )
+        plot.rule(
+            0.0,
+            color="#000000",
+            label=IDENTITY_LABEL,
+            legend=IDENTITY_LABEL,
+            **IDENTITY_STYLE,
+        )
+        for pset in self.parameter_sets:
+            dp = points[pset.sid]
+            mean, difference, mask = self._difference(dp)
+            if difference.size == 0:
+                continue
+            shown = dp[mask]
+            sd = np.asarray(shown.DV_SD, dtype=float)
+            self._draw_points(
+                plot,
+                shown,
+                pset,
+                mean,
+                difference,
+                point_labels=False,
+                yerr=np.vstack([sd, sd]),
+            )
+
+    def _difference_text(self, points: Mapping[str, pd.DataFrame], unit: str) -> str:
+        """Get the box of the Bland-Altman panel of a difference, a line per set.
+
+        The bias and the SD of the differences of the points in the unit of
+        the data.
+        """
+        suffix = f" {unit}" if unit else ""
+        lines: list[str] = []
+        for pset in self.parameter_sets:
+            lines.extend(self._box_id(pset))
+            _mean, difference, _mask = self._difference(points[pset.sid])
+            if difference.size == 0:
+                lines.append("no data point")
+                continue
+            sd = (
+                _box_value(float(np.std(difference, ddof=1)), ".3g", suffix)
+                if difference.size > 1
+                else "-"
+            )
+            lines.append(f"bias = {float(np.mean(difference)):+.3g}{suffix}, SD = {sd}")
+        return "\n".join(lines)
+
     def plot_bland_altman(self, path: Path) -> Chart:
         """Plot the agreement of prediction and measurement, per kind.
 
@@ -3917,7 +4360,8 @@ class FitReport:
         same styles: the identity there is no difference here.
 
         Data points which are zero or negative have no logarithm and are left
-        out, i.e. the plot shows the points a ratio is defined for.
+        out, i.e. the plot shows the points a ratio is defined for; without
+        two training points with a ratio there is no band, see `agreement`.
 
         Args:
             path: the file of the figure, see `_save_chart`.
