@@ -445,6 +445,133 @@ def test_the_report_of_changes_from_baseline_has_the_figure_of_its_mapping(
     )
 
 
+def _change_report(tmp_path: Path) -> FitReport:
+    """The report of the changes from baseline of `ChangeStudy`, all negative."""
+    problem = _problem(
+        [FitMappingCollection(experiment=ChangeStudy, mappings=["fm_change"])],
+        tmp_path,
+    )
+    return FitReport(
+        problem,
+        FitSettings(parameter_scale=ParameterScaleType.LINEAR),
+        ParameterSet(sid="fit", values={"V": TRUE_V}),
+        mapping_figures=True,
+    )
+
+
+def _legends(plot: dict[str, Any]) -> set[str]:
+    """Get the legend entries of a plot of a figure spec."""
+    return {e["legend"] for e in plot["elements"] if e.get("legend")}
+
+
+def _texts(plot: dict[str, Any]) -> str:
+    """Get the texts of a plot of a figure spec, i.e. its box of metrics."""
+    return "\n".join(e["text"] for e in plot["elements"] if e["kind"] == "text")
+
+
+def test_the_agreement_of_changes_from_baseline_is_their_difference(
+    tmp_path: Path,
+) -> None:
+    """Data with negative values have no ratio, their agreement is additive (#951).
+
+    The legend of the Bland-Altman panel of the changes from baseline of
+    liraglutide in pkdb_models said `bias 1.00x, LoA 1.00-1.00x`, a ratio of
+    no data point. The lower panels of the figure of a mapping whose data are
+    signed are the difference of prediction and data over their mean and the
+    prediction over the data on linear axes, with the bias and the limits of
+    agreement of the differences in the unit of the data.
+    """
+    report = _change_report(tmp_path)
+    results_dir = report.create(output_dir=tmp_path, name="report")
+    spec = json.loads(
+        (results_dir / "plots" / "ChangeStudy_fm_change.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    gof, altman = spec["plots"][2:]
+    assert (gof["x"]["scale"], gof["y"]["scale"]) == ("linear", "linear")
+    assert gof["x"]["label"] == "Experiment y [mg/l]"
+    assert gof["y"]["label"] == "Prediction f(x) [mg/l]"
+    assert (altman["x"]["scale"], altman["y"]["scale"]) == ("linear", "linear")
+    assert altman["x"]["label"] == "Mean (f(x) + y) / 2 [mg/l]"
+    assert altman["y"]["label"] == "f(x) - y [mg/l]"
+
+    dp = report._of_mapping(report.points(report.reference_set), 0)
+    dv, ipred = np.asarray(dp.DV, dtype=float), np.asarray(dp.IPRED, dtype=float)
+    assert np.all(dv < 0.0) and np.all(ipred > 0.0)
+    difference = ipred - dv
+    bias = float(np.mean(difference))
+    half = 1.96 * float(np.std(difference, ddof=1))
+    for plot in (gof, altman):
+        legends = _legends(plot)
+        assert f"bias {bias:+.3g} mg/l" in legends
+        assert f"LoA {bias - half:+.3g} to {bias + half:+.3g} mg/l" in legends
+        # no fold factor, neither of the agreement nor of twofold
+        assert not any(entry.endswith("x") for entry in legends), legends
+        assert "2-fold" not in legends
+    rules = [e["value"] for e in altman["elements"] if e["kind"] == "rule"]
+    assert rules == pytest.approx([bias, bias - half, bias + half, 0.0])
+    # the axes show the points and the limits
+    low, high = altman["y"]["min"], altman["y"]["max"]
+    assert low < min(difference.min(), bias - half)
+    assert max(difference.max(), bias + half) < high
+    assert gof["x"]["min"] < dv.min() and ipred.max() < gof["x"]["max"]
+    # both axes span the same values, y with room for the box above them
+    assert gof["x"]["min"] == gof["y"]["min"] and gof["x"]["max"] < gof["y"]["max"]
+    sd = float(np.std(difference, ddof=1))
+    assert f"bias = {bias:+.3g} mg/l, SD = {sd:.3g} mg/l" in _texts(altman)
+    # the methods say so
+    html = (results_dir / "index.html").read_text(encoding="utf-8")
+    assert "Data with negative values, e.g. changes from baseline" in html
+
+
+def test_the_summary_of_data_without_a_ratio_has_no_agreement(
+    tmp_path: Path,
+) -> None:
+    """No bias and no limits of agreement of a ratio of no data point (#951).
+
+    The summary figures pool the data of every mapping in their units, so
+    their agreement is the ratio; without a training point with a ratio the
+    report has none, rather than `bias 1.00x` and `LoA 1.00-1.00x`.
+    """
+    report = _change_report(tmp_path)
+    assert report.agreement(report.reference_set) is None
+    results_dir = report.create(output_dir=tmp_path, name="report")
+    for name in ("goodness_of_fit", "bland_altman"):
+        spec = json.loads(
+            (results_dir / "plots" / f"{name}.json").read_text(encoding="utf-8")
+        )
+        (plot,) = spec["plots"]
+        legends = _legends(plot)
+        assert not any(entry.startswith(("bias", "LoA")) for entry in legends), name
+        assert "prediction = measurement" in legends
+        assert not [e for e in plot["elements"] if e["kind"] == "area"], name
+    assert "no data point with a ratio" in report.panel_metrics(
+        "training", "bland_altman"
+    )
+
+
+@pytest.mark.parametrize(
+    ("dv", "ipred", "expected"),
+    [
+        ([], [], None),
+        ([-1.0, -2.0], [1.0, 2.0], None),
+        ([1.0], [2.0], None),
+        ([1.0, 0.0, 2.0], [2.0, 1.0, 4.0], (np.log10(2.0), 0.0)),
+    ],
+)
+def test_the_agreement_of_a_ratio_needs_two_points(
+    dv: list[float], ipred: list[float], expected: tuple[float, float] | None
+) -> None:
+    """The limits of agreement need the SD of two points with a ratio at least."""
+    points = pd.DataFrame({"DV": dv, "IPRED": ipred}, dtype=float)
+    agreement = FitReport.ratio_agreement(points)
+    if expected is None:
+        assert agreement is None
+    else:
+        assert agreement == pytest.approx(expected)
+
+
 @pytest.mark.parametrize(
     ("low", "high", "log", "expected"),
     [

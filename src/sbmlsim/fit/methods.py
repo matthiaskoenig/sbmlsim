@@ -21,6 +21,7 @@ from functools import lru_cache
 from typing import Any
 
 import libsbml
+import numpy as np
 
 from sbmlsim.fit.derived import hook_summaries
 from sbmlsim.fit.fisher import SENSITIVITIES, FisherInformation
@@ -1544,7 +1545,30 @@ def _metrics(problem: OptimizationProblem, settings: FitSettings) -> Section:
             ".",
         )
     )
+    if _has_signed_data(problem):
+        blocks.append(
+            p(
+                "Data with negative values, e.g. changes from baseline, have no "
+                "ratio. The figure of a fit mapping of such data, or of data "
+                "without a point with a ratio, shows the difference ",
+                Math(r"d_i = f_i - y_i", "d_i = f_i - y_i"),
+                " against the mean ",
+                Math(r"(f_i + y_i) / 2", "(f_i + y_i) / 2"),
+                " and the predictions against the data on linear axes, with the "
+                "bias and the limits of agreement of the points of the mapping "
+                "in the unit of the data.",
+            )
+        )
     return _section("Goodness of fit", "methods:metrics", blocks)
+
+
+def _has_signed_data(problem: OptimizationProblem) -> bool:
+    """Whether a fit mapping of the problem has data with a negative value."""
+    for y_ref in problem.y_references:
+        values = np.asarray(y_ref, dtype=float)
+        if np.any(np.isfinite(values) & (values < 0.0)):
+            return True
+    return False
 
 
 def _identifiability(
