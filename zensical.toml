@@ -266,6 +266,7 @@ nav = [
     ] },
   ] },
   { "Contributing" = "development.md" },
+  { "Brand" = "brand.md" },
 ]
 
 [project.theme]
