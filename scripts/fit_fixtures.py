@@ -119,6 +119,25 @@ DIFFERENCES_OTHER_LIBC_RTOL: Final = 1e-3
 #: the optimizer
 FIT_X_RTOL: Final = 1e-3
 FIT_COST_RTOL: Final = 1e-6
+#: the relative difference, to the largest magnitude of its field, of a
+#: jacobian of the forward sensitivities: the record integrated them in the
+#: steps of the states alone, which left their error uncontrolled, and
+#: sbmlsim-core takes them into the error test of a step since 0.83.1. The
+#: jacobians of `hctz_iv` and `hctz_pk` of the record are up to `6.7e-4` of
+#: their field away from the converged ones (relative tolerance `1e-13`), the
+#: ones of sbmlsim-core `1.3e-5`; a jacobian of the PK parameters of
+#: `kept_reductions`, which does not converge better than `2.4e-4` up to
+#: the relative tolerance `1e-10`, is `1.1e-3` away from the record
+SENSITIVITIES_RTOL: Final = 2e-3
+#: the relative difference, to the largest magnitude of its field, of the
+#: Fisher information and the posterior, which are of the forward
+#: sensitivities (`SENSITIVITIES_RTOL`): the Fisher information of `hctz_pk`
+#: of the record is `7e-5` of itself away from the converged one, which
+#: sbmlsim-core gives (623.785 against the recorded 623.829), its inverse
+#: and the covariance of the posterior `3.6e-4` of their field
+SENSITIVITY_ANALYSES_RTOL: Final = 1e-3
+#: the analyses of the forward sensitivities, see `SENSITIVITY_ANALYSES_RTOL`
+SENSITIVITY_ANALYSES: Final = frozenset({"fisher", "posterior"})
 
 
 # --- encoding -----------------------------------------------------------------
@@ -1616,7 +1635,6 @@ def _rules(glibc: bool) -> dict[str, Rule]:
         request: Rule = exact
         native: Rule = {"rule": "ulps", "ulps": RESIDUAL_ULPS}
         plain: Rule = {"rule": "ulps", "ulps": ULPS}
-        sensitivities: Rule = native
         differences: Rule = {
             "rule": "rtol",
             "rtol": DIFFERENCES_RTOL,
@@ -1630,7 +1648,6 @@ def _rules(glibc: bool) -> dict[str, Rule]:
         document = plain
         request = plain
         native = plain
-        sensitivities = {"rule": "rtol", "rtol": 1e-6, "relative_to": "field"}
         differences = {
             "rule": "rtol",
             "rtol": DIFFERENCES_OTHER_LIBC_RTOL,
@@ -1642,9 +1659,18 @@ def _rules(glibc: bool) -> dict[str, Rule]:
         "request": request,
         "plain": plain,
         "native": native,
-        "sensitivities": sensitivities,
+        "sensitivities": {
+            "rule": "rtol",
+            "rtol": SENSITIVITIES_RTOL,
+            "relative_to": "field",
+        },
         "central_differences": differences,
         "analyses": analyses,
+        "sensitivity_analyses": {
+            "rule": "rtol",
+            "rtol": SENSITIVITY_ANALYSES_RTOL,
+            "relative_to": "field",
+        },
         "profile": {"rule": "rtol", "rtol": FIT_X_RTOL, "relative_to": "field"},
         "fit_x": {"rule": "rtol", "rtol": FIT_X_RTOL, "relative_to": "value"},
         "fit_cost": {"rule": "rtol", "rtol": FIT_COST_RTOL, "relative_to": "value"},
@@ -2445,7 +2471,12 @@ def _compare_analyses(
         if key == "profile" and ridge:
             found += _compare_ridge_profile(got[key], want[key], rules)
             continue
-        rule = rules["profile"] if key == "profile" else rules["analyses"]
+        if key == "profile":
+            rule = rules["profile"]
+        elif key in SENSITIVITY_ANALYSES:
+            rule = rules["sensitivity_analyses"]
+        else:
+            rule = rules["analyses"]
         if key == "metrics":
             for table in got[key]:
                 found += differences(
