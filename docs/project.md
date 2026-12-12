@@ -26,7 +26,7 @@ PROJECT = Project(
 )
 ```
 
-A relative path of a project (`variants`, `factory_dir`, `base_path`, `data_path`, `fits_dir`, `adopted`, the model of a scan) is relative to its `root` and stored absolute, so `project.replace(root=...)`, which validates a copy, does not move the paths it has; `replace` and not pydantic's `model_copy`, which validates nothing, changes a field. The module `sbmlsim.project` imports neither the experiments, the fits nor the engine, so a model package which defines its project imports fast. The outputs of a run go where the run is told: `PROJECT.run_experiments(["studies"], "results")` writes into `results` of the current directory.
+A relative path of a project (`variants`, `factory_dir`, `base_path`, `data_path`, `fits_dir`, `adopted`, the model of a scan) is relative to its `root` and stored absolute, so `project.replace(root=...)`, which validates a copy, does not move the paths it has; `replace` and not pydantic's `model_copy`, which validates nothing, changes a field; `relocated` is the copy of a rebuild into another root, which keeps the class and is not validated again (see [Web app](webapp.md)). The module `sbmlsim.project` imports neither the experiments, the fits nor the engine, so a model package which defines its project imports fast. The outputs of a run go where the run is told: `PROJECT.run_experiments(["studies"], "results")` writes into `results` of the current directory.
 
 | field | meaning |
 | --- | --- |
