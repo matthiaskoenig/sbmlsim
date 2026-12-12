@@ -1,5 +1,7 @@
 # Fit
 
+The adopted fits with their parameters and the figures of their reports. Every figure is interactive: a click on a legend entry hides its curves, a click on a curve selects it and the pointer reads out the point under it.
+
 {% for fit in fits %}
 ## {{ fit.id }}
 
@@ -11,6 +13,15 @@
 | `{{ row.pid }}` | {{ row.value }} | {{ row.unit }} | {{ row.interval }} | {{ row.identifiability }} |
 {% endfor %}
 
+{% for figure in fit.figures %}
+### {{ figure.title }}
+
+{% include "docs/_figure.md.j2" %}
+
+{% endfor %}
 {% else %}
 The model has no adopted fit.
 {% endfor %}
+{% if fits | selectattr("figures") | list %}
+{% include "docs/_figure_script.md.j2" %}
+{% endif %}

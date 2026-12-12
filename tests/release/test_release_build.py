@@ -20,6 +20,7 @@ from sbmlsim.release.build import (
     has_distributions,
     workflow,
 )
+from sbmlsim.release.settings import FigurePage
 from sbmlsim.release.source import ReleaseError
 from tests.project_toy import PROJECT
 
@@ -112,6 +113,12 @@ class FakeRunner:
                 (out / "toy.omex").write_text("omex", encoding="utf-8")
         elif kind == "simulate" and ("uncertainty" in joined or not self.no_sim):
             self._write(out / "Exp/index.html")
+        elif kind == "action" and not self.no_figures:
+            # the action of a page of figures writes its folder with an index,
+            # the step `figures_<folder>`
+            folder = out / out.name.removeprefix("figures_")
+            self._write(folder / "index.html")
+            self._write(folder / "Fig1.svg")
         elif kind == "credibility" and not self.no_credibility:
             self._write(out / "credibility/credibility.json")
         elif kind == "report":
@@ -544,3 +551,48 @@ def test_a_changed_output_of_the_factory_is_logged(
         build(project_with(tmp_path), REFERENCE, tmp_path, runner=Changed())
     (message,) = caplog.messages
     assert "'models/toy.xml' of the factory of 'toy' differs" in message
+
+
+FIGURES = FigurePage(action="rates", folder="figures-of-paper", title="Paper figures")
+
+
+def test_a_page_of_figures_is_a_step_after_the_reports(tmp_path: Path) -> None:
+    """The action of a page of figures runs after the reports of the fits."""
+    settings = dataclasses.replace(SETTINGS, figure_pages=(FIGURES,))
+    project = project_with(tmp_path).replace(release=settings)
+    steps = build_steps(project, REFERENCE)
+    assert [s.name for s in steps][-2:] == ["report", "figures_figures-of-paper"]
+    step = steps[-1]
+    assert (step.kind, step.title) == ("action", "Paper figures")
+    assert step.spec == {"project": REFERENCE, "name": "rates"}
+
+
+def test_a_page_of_figures_names_an_action_of_the_project(tmp_path: Path) -> None:
+    page = FigurePage(action="missing", folder="paper", title="Paper figures")
+    settings = dataclasses.replace(SETTINGS, figure_pages=(page,))
+    project = project_with(tmp_path).replace(release=settings)
+    with pytest.raises(ReleaseError, match="action 'missing'"):
+        build_steps(project, REFERENCE)
+
+
+def test_build_copies_the_folder_of_a_page_of_figures(tmp_path: Path) -> None:
+    """The folder the action writes is the folder of the release, with its index."""
+    settings = dataclasses.replace(SETTINGS, figure_pages=(FIGURES,))
+    project = project_with(tmp_path).replace(release=settings)
+    release = tmp_path / "release"
+    release.mkdir()
+    runner = FakeRunner()
+    result = build(project, REFERENCE, release, runner=runner)
+    assert run_command("action", "figures_figures-of-paper") in runner.commands
+    assert Path("figures-of-paper") in result.written
+    assert (release / "figures-of-paper" / "index.html").is_file()
+    assert (release / "figures-of-paper" / "Fig1.svg").is_file()
+
+
+def test_build_requires_the_folder_of_a_page_of_figures(tmp_path: Path) -> None:
+    settings = dataclasses.replace(SETTINGS, figure_pages=(FIGURES,))
+    project = project_with(tmp_path).replace(release=settings)
+    release = tmp_path / "release"
+    release.mkdir()
+    with pytest.raises(ReleaseError, match="did not create"):
+        build(project, REFERENCE, release, runner=FakeRunner(no_figures=True))

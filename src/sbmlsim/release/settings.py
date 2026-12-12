@@ -21,7 +21,9 @@ if TYPE_CHECKING:
 __all__ = [
     "DATA_LICENSES",
     "PART_LICENSES",
+    "RESERVED_FOLDERS",
     "Author",
+    "FigurePage",
     "LicensedPart",
     "ReleaseSettings",
     "app_license_problem",
@@ -39,11 +41,35 @@ _OPTIONAL = frozenset(
         "core_libraries",
         "data_license",
         "doi",
+        "figure_pages",
     }
 )
 #: the licenses the data of a model package may have: a license of data, not of
 #: software, see `ReleaseSettings.data_license`
 DATA_LICENSES = (License.CC_BY_4_0, License.CC_BY_SA_4_0)
+#: the folders of a release repository and of its site which a page of figures
+#: does not take, see `FigurePage.folder`
+RESERVED_FOLDERS = frozenset(
+    {
+        "app",
+        "credibility",
+        "data",
+        "docs",
+        "figures",
+        "fit",
+        "images",
+        "index",
+        "models",
+        "release-notes",
+        "results",
+        "running",
+        "simulations",
+        "simulations_uncertainty",
+        "site",
+        "specs",
+    }
+)
+_FOLDER = re.compile(r"^[a-z][a-z0-9_-]*$")
 
 
 class LicensedPart(NamedTuple):
@@ -107,6 +133,50 @@ class Author:
         return f"{given.strip()} {family.strip()}".strip()
 
 
+@dataclass(frozen=True)
+class FigurePage:
+    """A page of the site of a release with the figures an action writes.
+
+    An action of the project (`sbmlsim.project.Project.actions`), e.g. the
+    figures of a manuscript, writes the folder `folder` into its output, with
+    the page `index.html` of all its figures; the build of the release runs
+    the action and copies the folder into the release repository, the site has
+    the page `folder` with the title `title`, which shows every SVG of the
+    folder with the script of its spec beside it (`<stem>.spec.js`) as an
+    interactive figure and links the pages of the folder, and the docs
+    workflow copies the folder into the site.
+
+    Attributes:
+        action: the name of the action of the project.
+        folder: the folder the action writes into its output, the folder of
+            the release repository and of the site and the name of the page; a
+            lower-case name which no other folder or page of a release has
+            (`RESERVED_FOLDERS`), e.g. `manuscript`.
+        title: the title of the page, its entry in the navigation of the site,
+            e.g. `Manuscript figures`.
+    """
+
+    action: str
+    folder: str
+    title: str
+
+    def __post_init__(self) -> None:
+        """Check the folder and the title.
+
+        Raises:
+            ValueError: for a folder which is no lower-case name or a folder
+                of the release (`RESERVED_FOLDERS`), an empty action or title.
+        """
+        if not _FOLDER.match(self.folder) or self.folder in RESERVED_FOLDERS:
+            raise ValueError(
+                f"The folder of a page of figures is a lower-case name which is "
+                f"no folder of the release ({', '.join(sorted(RESERVED_FOLDERS))}), "
+                f"not '{self.folder}'."
+            )
+        if not self.action.strip() or not self.title.strip():
+            raise ValueError("A page of figures has an action and a title.")
+
+
 @dataclass(frozen=True, kw_only=True)
 class ReleaseSettings:
     """The metadata of the release of a model.
@@ -160,6 +230,9 @@ class ReleaseSettings:
             `sbmlsim.release.hooks.ReleaseHook` or a reference
             `module:attribute` to one, see `sbmlsim.project.Project.release_hook`;
             `None` for the release of sbmlsim alone.
+        figure_pages: the pages of the site with the figures of an action of
+            the project, e.g. the figures of a manuscript, in their order after
+            the pages of the simulations and the fits, see `FigurePage`.
     """
 
     title: str
@@ -178,6 +251,7 @@ class ReleaseSettings:
     archive: str | None = None
     library_owner: str = "matthiaskoenig"
     hook: object = None
+    figure_pages: Sequence[FigurePage] = ()
 
     def __post_init__(self) -> None:
         """Normalize the sequences and check the fields.
@@ -187,10 +261,17 @@ class ReleaseSettings:
                 license which is neither `None` nor a `License` of
                 `DATA_LICENSES` (MIT is a license of software, the value of a
                 license is no license), a framework or a core library which is
-                no name of a package and a hook given as a string which is no
-                reference `module:attribute`.
+                no name of a package, a hook given as a string which is no
+                reference `module:attribute` and two pages of figures with one
+                folder.
         """
-        for name in ("authors", "keywords", "exclude", "core_libraries"):
+        for name in (
+            "authors",
+            "keywords",
+            "exclude",
+            "core_libraries",
+            "figure_pages",
+        ):
             object.__setattr__(self, name, tuple(getattr(self, name)))
         if not _REPOSITORY.match(self.repository):
             raise ValueError(
@@ -213,6 +294,12 @@ class ReleaseSettings:
                 raise ValueError(f"'{package}' is no name of a package.")
         if isinstance(self.hook, str):
             check_reference(self.hook)
+        folders = [page.folder for page in self.figure_pages]
+        repeated = sorted({folder for folder in folders if folders.count(folder) > 1})
+        if repeated:
+            raise ValueError(
+                f"Two pages of figures have the folder {', '.join(repeated)}."
+            )
 
     @property
     def licenses(self) -> tuple[LicensedPart, ...]:
@@ -313,7 +400,7 @@ class ReleaseSettings:
 
         A field is missing if it is empty; `exclude` (everything is
         released), `core_libraries`, `archive`, `data_license` (no separately
-        licensed data), `hook` and `doi` may be empty, `first_year` is missing
+        licensed data), `hook`, `doi` and `figure_pages` may be empty, `first_year` is missing
         unless it is a positive int. Whether a release may lack the DOI depends
         on its repository, which only the first release may, see
         `sbmlsim.release.workflow.check_doi`.

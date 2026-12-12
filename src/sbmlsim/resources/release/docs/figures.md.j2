@@ -1,0 +1,23 @@
+# {{ page.title }}
+
+{% if page.figures %}
+All figures on one page: [{{ page.title }}]({{ settings.site_url }}{{ page.folder }}/index.html). Every figure is interactive: a click on a legend entry hides its curves, a click on a curve selects it and the pointer reads out the point under it.
+
+{% for figure in page.figures %}
+## {{ figure.title }}
+
+{% if figure.link %}
+[{{ "Open the figure" if figure.src else "Open the page of the figure" }}]({{ settings.site_url }}{{ figure.link }})
+
+{% endif %}
+{% if figure.src %}
+{% include "docs/_figure.md.j2" %}
+{% elif figure.caption %}
+<div class="release-figure"><figcaption>{{ figure.caption }}</figcaption></div>
+{% endif %}
+
+{% endfor %}
+{% include "docs/_figure_script.md.j2" %}
+{% else %}
+The release has no figures of this page.
+{% endif %}

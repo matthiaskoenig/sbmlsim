@@ -1,0 +1,5 @@
+{#- a figure of a page, `FigureEntry`: the image, drawn again as an interactive
+    SVG by the script of the figures with the script of its spec -#}
+{% if figure.src %}
+<figure class="release-figure"{% if figure.spec_src %} data-figure="{{ figure.src[:-4] }}" data-figure-spec-src="{{ figure.spec_src }}"{% endif %}><img src="{{ figure.src }}" alt="{{ figure.title }}" loading="lazy">{% if figure.caption %}<figcaption>{{ figure.caption }}</figcaption>{% endif %}</figure>
+{% endif %}

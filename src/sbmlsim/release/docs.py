@@ -7,6 +7,14 @@ the release hook of the project) with the content of the built release
 repository: the models, the experiment reports, the records of the adopted fits
 and the assessment of the credibility. The reports themselves are copied into
 the site by the docs workflow and are linked by the URL of the site.
+
+The pages of the simulations, of the fits and of the figures of an action
+(`sbmlsim.release.settings.FigurePage`, e.g. the figures of a manuscript) show
+the figures of the reports and of the action as interactive SVGs, see
+`FigureEntry`: the page holds the image of a figure and the script of its spec
+beside it in the folder of the report, which the script of the figures of the
+site (`FIGURE_SCRIPT`, written into `docs`) draws again as an interactive SVG
+when it comes near the viewport.
 """
 
 from __future__ import annotations
@@ -26,13 +34,22 @@ from sbmlsim.licenses import License
 from sbmlsim.release.build import BuildPaths, app_name, is_experiment_folder
 from sbmlsim.release.notes import NOTES_DIR, fits_prefix, version_key
 from sbmlsim.release.project import ProjectContext, render
+from sbmlsim.release.settings import FigurePage
 from sbmlsim.release.source import ReleaseError
+from sbmlsim.report.figures import (
+    FIGURE_SCRIPT,
+    SPEC_SCRIPT_SUFFIX,
+    write_figure_script,
+)
 
 __all__ = [
     "DIAGRAM_ORDER",
     "PAGES",
     "Badge",
     "Diagram",
+    "ExperimentEntry",
+    "FigureEntry",
+    "FigurePageEntry",
     "FitEntry",
     "FitRow",
     "ModelEntry",
@@ -68,6 +85,8 @@ _APP = ("app", "App")
 DIAGRAM_ORDER: tuple[str, ...] = ("_body", "_anatomy", "")
 
 _IMAGES = "images"
+#: the style of the figures of the pages, see the module
+_FIGURE_STYLE = "stylesheets/figures.css"
 _HEADING = re.compile(r"^(#+ )", re.MULTILINE)
 _VERSION = re.compile(r"^\d+(\.\d+)*$")
 
@@ -127,6 +146,56 @@ class FitRow:
 
 
 @dataclass(frozen=True)
+class FigureEntry:
+    """A figure of a report or of an action as a page of the site shows it.
+
+    An SVG of a folder of the release with the script of its spec beside it
+    (`<stem>.spec.js`), which the script of the figures of the site draws as
+    an interactive SVG; an SVG without its spec is shown as the image, a
+    figure without an SVG is the link to its page.
+
+    Attributes:
+        title: the heading of the figure.
+        src: the SVG, relative to the root of the site; None for a figure
+            which is a page only.
+        spec_src: the script of its spec, relative to the root of the site;
+            None without one.
+        caption: the text below the figure, empty without one.
+        link: the page of the figure, relative to the root of the site; None
+            without one.
+    """
+
+    title: str
+    src: str | None
+    spec_src: str | None = None
+    caption: str = ""
+    link: str | None = None
+
+
+@dataclass(frozen=True)
+class ExperimentEntry:
+    """An experiment of the simulation report as the simulations page shows it."""
+
+    id: str
+    figures: tuple[FigureEntry, ...]
+
+
+@dataclass(frozen=True)
+class FigurePageEntry:
+    """A page of the figures of an action, see `FigurePage`.
+
+    Attributes:
+        folder: the folder of the figures in the release and in the site.
+        title: the title of the page.
+        figures: the figures of the folder, see `_figure_pages`.
+    """
+
+    folder: str
+    title: str
+    figures: tuple[FigureEntry, ...]
+
+
+@dataclass(frozen=True)
 class FitEntry:
     """An adopted fit as the fit page shows it."""
 
@@ -134,6 +203,8 @@ class FitEntry:
     rows: list[FitRow]
     #: the build wrote the methods report of the fit, `fit/<fit id>/report.pdf`
     pdf: bool = False
+    #: the figures of the results of its report, `FIGURES` of the document
+    figures: tuple[FigureEntry, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -296,7 +367,166 @@ def _fit_entries(context: ProjectContext, release_path: Path) -> list[FitEntry]:
             for pid, p in sorted(record.parameters.items())
         ]
         pdf = (release_path / BuildPaths.FITS / fit_id / "report.pdf").is_file()
-        entries.append(FitEntry(fit_id, rows, pdf=pdf))
+        figures = _fit_figures(release_path, fit_id)
+        entries.append(FitEntry(fit_id, rows, pdf=pdf, figures=figures))
+    return entries
+
+
+_DIGITS = re.compile(r"(\d+)")
+#: the pages of the figure of the profiles, `profiles`, `profiles_2`, ...
+_PROFILE_PAGE = re.compile(r"^profiles(_\d+)?$")
+_TITLE = re.compile(r"<title>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_CAPTION = re.compile(r"<figcaption>(.*?)</figcaption>", re.IGNORECASE | re.DOTALL)
+#: the headings of the figures of the report of a fit, by their key
+_FIT_TITLES: Final = {
+    "traces": "Traces of the optimizers",
+    "waterfall": "Waterfall",
+    "goodness_of_fit": "Goodness of fit",
+    "bland_altman": "Bland-Altman",
+    "profiles": "Profile likelihood",
+}
+
+
+def _natural(name: str) -> tuple[Any, ...]:
+    """Sort names with their numbers by value, `Fig2` before `Fig10`."""
+    return tuple(
+        int(part) if part.isdigit() else part.lower() for part in _DIGITS.split(name)
+    )
+
+
+def _figure(
+    folder: Path,
+    site: str,
+    stem: str,
+    title: str,
+    caption: str = "",
+    link: str | None = None,
+) -> FigureEntry | None:
+    """Get the figure `<stem>.svg` of a folder of the release, None without it.
+
+    Args:
+        folder: the folder of the release with the figure.
+        site: the path of the folder in the site, e.g. `simulations/<exp>`.
+        stem: the name of the figure without its suffix.
+        title: the heading of the figure.
+        caption: the text below the figure.
+        link: the page of the figure in the site.
+    """
+    if not (folder / f"{stem}.svg").is_file():
+        return None
+    spec = f"{stem}{SPEC_SCRIPT_SUFFIX}"
+    return FigureEntry(
+        title=title,
+        src=f"{site}/{stem}.svg",
+        spec_src=f"{site}/{spec}" if (folder / spec).is_file() else None,
+        caption=caption,
+        link=link,
+    )
+
+
+def _fit_figures(release_path: Path, fit_id: str) -> tuple[FigureEntry, ...]:
+    """Get the figures of the results of the report of an adopted fit.
+
+    The figures of `sbmlsim.fit.report_document.FIGURES` whose SVG the report
+    wrote into `plots`, the figure of the profiles with all its pages
+    (`profiles`, `profiles_2`, ...), with the captions of the report.
+    """
+    from sbmlsim.fit.report import FitReport
+    from sbmlsim.fit.report_document import FIGURES
+
+    plots = release_path / BuildPaths.FITS / fit_id / "plots"
+    site = f"{BuildPaths.FITS}/{fit_id}/plots"
+    figures: list[FigureEntry] = []
+    for key in FIGURES:
+        stems = (
+            sorted(
+                (
+                    path.stem
+                    for path in plots.glob("profiles*.svg")
+                    if _PROFILE_PAGE.match(path.stem)
+                ),
+                key=_natural,
+            )
+            if key == "profiles"
+            else [key]
+        )
+        caption = FitReport.PLOT_CAPTIONS.get(key, "")
+        for page, stem in enumerate(stems, start=1):
+            title = _FIT_TITLES.get(key, key.replace("_", " ").capitalize())
+            if len(stems) > 1:
+                title = f"{title}, page {page} of {len(stems)}"
+            figure = _figure(plots, site, stem, title, f"{caption}." if caption else "")
+            if figure is not None:
+                figures.append(figure)
+    return tuple(figures)
+
+
+def _experiment_entries(release_path: Path) -> list[ExperimentEntry]:
+    """Get the figures of every experiment of the simulation report.
+
+    The SVGs of the folder of an experiment, `<experiment>_<figure>.svg`, by
+    the name of the figure.
+    """
+    entries = []
+    for exp_id in _experiments(release_path):
+        folder = release_path / BuildPaths.SIMULATIONS / exp_id
+        site = f"{BuildPaths.SIMULATIONS}/{exp_id}"
+        figures = []
+        for path in sorted(folder.glob("*.svg"), key=lambda p: _natural(p.stem)):
+            name = path.stem.removeprefix(f"{exp_id}_")
+            figure = _figure(
+                folder, site, path.stem, name, link=f"{site}/{exp_id}.html"
+            )
+            if figure is not None:
+                figures.append(figure)
+        entries.append(ExperimentEntry(exp_id, tuple(figures)))
+    return entries
+
+
+def _page_title(path: Path) -> tuple[str, str]:
+    """Get the title and the caption of the figure of a page of HTML.
+
+    Returns:
+        The title of the page, its name without one, and the HTML of its
+        first `figcaption`, empty without one.
+    """
+    text = path.read_text(encoding="utf-8")
+    title = _TITLE.search(text)
+    caption = _CAPTION.search(text)
+    return (
+        " ".join(title.group(1).split()) if title else path.stem,
+        caption.group(1).strip() if caption else "",
+    )
+
+
+def _figure_pages(
+    pages: Sequence[FigurePage], release_path: Path
+) -> list[FigurePageEntry]:
+    """Get the pages of the figures of the actions of a release.
+
+    A figure is an SVG of the folder of the page or a page of the folder
+    without an SVG of its own (a figure of HTML snippets), in the order of
+    their names, with the title and the caption of the page of the same name
+    (`<stem>.html`) where there is one; the index of the folder is no figure.
+    """
+    entries = []
+    for page in pages:
+        folder = release_path / page.folder
+        if not folder.is_dir():
+            continue
+        stems = {path.stem for path in folder.glob("*.svg")} | {
+            path.stem for path in folder.glob("*.html") if path.name != "index.html"
+        }
+        figures = []
+        for stem in sorted(stems, key=_natural):
+            html = folder / f"{stem}.html"
+            title, caption = _page_title(html) if html.is_file() else (stem, "")
+            link = f"{page.folder}/{html.name}" if html.is_file() else None
+            figure = _figure(folder, page.folder, stem, title, caption, link)
+            figures.append(
+                figure or FigureEntry(title, None, caption=caption, link=link)
+            )
+        entries.append(FigurePageEntry(page.folder, page.title, tuple(figures)))
     return entries
 
 
@@ -317,13 +547,21 @@ def pages(context: ProjectContext, release_path: Path) -> tuple[tuple[str, str],
 
     Returns:
         `PAGES`, with `app` after `index` if the factory wrote the app of
-        the model (`app_name`), with `credibility` if the release has the
+        the model (`app_name`), the pages of the figures of the release
+        settings (`ReleaseSettings.figure_pages`) after `fit`, with
+        `credibility` if the release has the
         record of the assessment of the contexts of use and then the pages of
         the release hook (`ReleaseHook.pages`) before `release-notes`.
     """
     base = PAGES
     if app_name(context, release_path) is not None:
         base = (PAGES[0], _APP, *PAGES[1:])
+    figure_pages = tuple(
+        (page.folder, page.title) for page in context.settings.figure_pages
+    )
+    if figure_pages:
+        index = [page for page, _ in base].index("fit") + 1
+        base = (*base[:index], *figure_pages, *base[index:])
     added = []
     if _credibility_file(release_path).is_file():
         added.append(_CREDIBILITY)
@@ -548,7 +786,8 @@ def write_docs(context: ProjectContext, release_path: Path) -> list[Path]:
         "authors": context.settings.author_names,
         "models": _models(release_path, images, diagrams),
         "omex": PurePosixPath(archive).name if archive is not None else None,
-        "experiments": _experiments(release_path),
+        "experiments": _experiment_entries(release_path),
+        "figure_script": FIGURE_SCRIPT,
         "fits": _fit_entries(context, release_path),
         "fit_ids": _adopted_ids(context),
         "notes": _release_notes(release_path),
@@ -558,13 +797,30 @@ def write_docs(context: ProjectContext, release_path: Path) -> list[Path]:
     }
     extra.update(context.hook.values(context, release_path))
 
+    figure_pages = {
+        entry.folder: entry
+        for entry in _figure_pages(context.settings.figure_pages, release_path)
+    }
+    extra["figure_folders"] = [page.folder for page in context.settings.figure_pages]
+
     written = []
     for page, _ in site_pages:
         path = docs / f"{page}.md"
-        path.write_text(
-            render(f"docs/{page}.md.j2", context, extra), encoding="utf-8", newline="\n"
-        )
+        if page in figure_pages:
+            text = render(
+                "docs/figures.md.j2", context, {**extra, "page": figure_pages[page]}
+            )
+        else:
+            text = render(f"docs/{page}.md.j2", context, extra)
+        path.write_text(text, encoding="utf-8", newline="\n")
         written.append(path)
+    # the script which draws the figures of the pages as interactive SVGs and
+    # their style, see the module
+    written.append(write_figure_script(docs))
+    style = docs / _FIGURE_STYLE
+    style.parent.mkdir(exist_ok=True)
+    style.write_text(render("docs/figures.css.j2", context, extra), encoding="utf-8")
+    written.append(style)
     configuration = release_path / "zensical.toml"
     configuration.write_text(
         render("zensical.toml.j2", context, extra), encoding="utf-8", newline="\n"

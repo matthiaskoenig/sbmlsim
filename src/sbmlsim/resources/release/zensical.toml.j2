@@ -10,6 +10,10 @@ copyright = {{ ("Copyright &copy; %s %s" % (copyright_years, settings.author_nam
 # the site (`simulations/`, `fit/`) do not replace the pages of the same name
 use_directory_urls = false
 
+# the style of the figures of the pages, which the script of the figures draws
+# as interactive SVGs
+extra_css = ["stylesheets/figures.css"]
+
 repo_url = "https://github.com/{{ settings.repository }}"
 repo_name = {{ settings.repository | toml }}
 

@@ -49,6 +49,7 @@ __all__ = [
     "app_name",
     "build",
     "build_steps",
+    "figure_step",
     "has_distributions",
     "is_experiment_folder",
     "skipped_steps",
@@ -148,6 +149,18 @@ class BuildStep:
         return command
 
 
+def figure_step(folder: str) -> str:
+    """Get the name of the step of the build which writes a page of figures.
+
+    Args:
+        folder: the folder of the page, `FigurePage.folder`.
+
+    Returns:
+        `figures_<folder>`, which no other step has.
+    """
+    return f"figures_{folder}"
+
+
 def build_steps(
     project: Project,
     reference: str,
@@ -167,6 +180,9 @@ def build_steps(
       the distributions of its fitted parameters (`has_distributions`, else
       the step is skipped, see `skipped_steps`).
     - `report`: the reports of the adopted fits, one folder per fit id.
+    - `figures_<folder>`: the action of a page of figures of the release
+      settings (`sbmlsim.release.settings.FigurePage`), e.g. the figures of a
+      manuscript, in their order.
     - `credibility`: the assessment of the contexts of use of a project with a
       declaration, with the commit of the source repository in its provenance.
 
@@ -183,7 +199,8 @@ def build_steps(
         The steps.
 
     Raises:
-        ReleaseError: if the adopted fits are not read.
+        ReleaseError: if the adopted fits are not read or a page of figures
+            names an action the project does not have.
     """
     try:
         adopted = bool(project.adopted_fits())
@@ -215,6 +232,22 @@ def build_steps(
     if adopted:
         report = {**base, "subset": "all", "adopted": True}
         steps.append(BuildStep("report", "report", report, "Fit reports"))
+    pages = () if project.release is None else project.release.figure_pages
+    for page in pages:
+        if page.action not in project.actions:
+            raise ReleaseError(
+                f"The page of figures '{page.folder}' names the action "
+                f"'{page.action}', which the project does not have; its actions "
+                f"are {sorted(project.actions)}."
+            )
+        steps.append(
+            BuildStep(
+                figure_step(page.folder),
+                "action",
+                {**base, "name": page.action},
+                page.title,
+            )
+        )
     if project.credibility is not None:
         credibility: dict[str, Any] = dict(base)
         if source_commit is not None:
@@ -681,6 +714,20 @@ def build(
         if step.kind == "simulate":
             collect_figure_files(release_path / target, show=False)
         written.append(Path(target))
+
+    pages = () if project.release is None else project.release.figure_pages
+    for page in pages:
+        step = by_name[figure_step(page.folder)]
+        source = _require(
+            release_path / step.out / page.folder, " ".join(step.command())
+        )
+        if not (source / "index.html").is_file():
+            raise ReleaseError(
+                f"The action '{page.action}' wrote no page 'index.html' of the "
+                f"figures into '{source}'."
+            )
+        _replace(source, release_path / page.folder)
+        written.append(Path(page.folder))
 
     fits_dir = release_path / BuildPaths.FITS
     _remove(fits_dir)

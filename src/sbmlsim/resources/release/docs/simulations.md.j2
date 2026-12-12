@@ -1,16 +1,24 @@
 # Simulations
 
-* [Simulation report]({{ settings.site_url }}simulations/index.html)
+The figures of the simulation experiments with the models of this release. Every figure is interactive: a click on a legend entry hides its curves, a click on a curve selects it and the pointer reads out the point under it.
+
+* [Simulation report]({{ settings.site_url }}simulations/index.html): the figures, models and data of every experiment
 {% if "uncertainty" in steps %}
 * [Simulation report with the confidence interval]({{ settings.site_url }}simulations_uncertainty/index.html)
 {% endif %}
 
 {% if experiments %}
-| Experiment |
-| --- |
 {% for experiment in experiments %}
-| [{{ experiment }}]({{ settings.site_url }}simulations/{{ experiment }}/{{ experiment }}.html) |
+## {{ experiment.id }}
+
+[Report of {{ experiment.id }}]({{ settings.site_url }}simulations/{{ experiment.id }}/{{ experiment.id }}.html)
+
+{% for figure in experiment.figures %}
+{% include "docs/_figure.md.j2" %}
+
 {% endfor %}
+{% endfor %}
+{% include "docs/_figure_script.md.j2" %}
 {% else %}
 The release has no experiment reports.
 {% endif %}

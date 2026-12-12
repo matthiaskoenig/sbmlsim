@@ -35,9 +35,10 @@ jobs:
 
       - name: Add the simulation, fit and credibility reports
         # a model without adopted fits has no fit folder, one without a declaration
-        # of its contexts of use no credibility folder
+        # of its contexts of use no credibility folder; the folders of the pages of
+        # figures of the release settings follow
         run: |
-          for folder in simulations simulations_uncertainty fit credibility; do
+          for folder in simulations simulations_uncertainty fit credibility{% for page in settings.figure_pages %} {{ page.folder }}{% endfor %}; do
             if [ -d "$folder" ]; then cp -r "$folder" site/; fi
           done
 
