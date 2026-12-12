@@ -28,12 +28,13 @@
 
 {% block head %}
 <style>
-  /* the figures of an experiment are thumbnails of one height, which the
-     legend entries of an interactive figure are read and hit at; a click
-     opens a figure in full size, a double click one which figures.js made
-     interactive */
-  #experiments figure img { height: 380px; object-fit: contain; }
-  #experiments figure svg { height: 380px; }
+  /* the figures of an experiment one below the other in their own size, at
+     most the width of the page, so the legend entries and the points of an
+     interactive figure are read and hit as on the page of the experiment */
+  #experiments .grid { grid-template-columns: minmax(0, 1fr); }
+  #experiments figure img, #experiments figure svg {
+    width: auto; max-width: 100%; height: auto; display: block; margin: 0 auto;
+  }
   .chip[data-kind="passed"][aria-pressed="true"] { background: var(--training); }
   .chip[data-kind="failed"][aria-pressed="true"] { background: var(--outlier); }
 </style>

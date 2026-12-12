@@ -1,0 +1,17 @@
+/* the figures of the pages of the site: the image of a figure, which the
+   script of the figures draws again as an interactive SVG in its place */
+.release-figure { margin: 1em 0 2em; }
+.release-figure img, .release-figure svg {
+  display: block; width: auto; max-width: 100%; height: auto; margin: 0 auto;
+  background: #fff; border-radius: 4px;
+}
+.release-figure[data-hydrated] > img { display: none !important; }
+/* a caption is a text to read: of the width of its figure, not centred */
+.md-typeset .release-figure figcaption {
+  max-width: none; margin: 0.6em 0 0; font-style: normal; text-align: left;
+  font-size: 0.7rem; color: var(--md-default-fg-color--light);
+}
+.md-typeset .release-figure figcaption p { margin: 0.4em 0; }
+/* the content is wider than the default, so a figure of many panels is drawn
+   in a size its labels are read at */
+.md-grid { max-width: 100rem; }

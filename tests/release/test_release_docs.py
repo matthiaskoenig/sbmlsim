@@ -26,7 +26,7 @@ from sbmlsim.release.docs import DOI_FOLLOWS, PAGES, pages, write_docs
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.notes import fits_prefix
 from sbmlsim.release.project import ProjectContext, write_project_files
-from sbmlsim.release.settings import Author
+from sbmlsim.release.settings import Author, FigurePage
 from tests.credibility.tables import (
     PROVENANCE,
     battery_of,
@@ -200,13 +200,74 @@ def test_simulations_links(release: tuple[ProjectContext, Path]) -> None:
     site = SETTINGS.site_url
     assert f"{site}simulations/index.html" in page
     assert f"{site}simulations_uncertainty/index.html" in page
-    assert f"{site}simulations/Decay/Decay.html" in page
-    assert f"{site}simulations/Slow/Slow.html" in page
-    assert "| Experiment |\n| --- |\n" in page
-    assert f"| [Decay]({site}simulations/Decay/Decay.html) |\n" in page
-    assert "`Decay`" not in page
+    assert "## Decay\n" in page
+    assert f"[Report of Decay]({site}simulations/Decay/Decay.html)" in page
+    assert f"[Report of Slow]({site}simulations/Slow/Slow.html)" in page
     assert "_figures" not in page
     assert "no experiment reports" not in page
+
+
+def test_simulations_show_the_figures_of_the_experiments(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """Every SVG of an experiment is on the page, drawn by the script of its spec."""
+    context, path = release
+    decay = path / BuildPaths.SIMULATIONS / "Decay"
+    write(decay / "Decay_Fig10.svg", "<svg/>")
+    write(decay / "Decay_Fig10.spec.js", "spec")
+    write(decay / "Decay_Fig2.svg", "<svg/>")
+    write(decay / "Decay_Fig2.spec.js", "spec")
+    write(decay / "Decay_static.svg", "<svg/>")
+    written = write_docs(context, path)
+    page = (path / "docs" / "simulations.md").read_text(encoding="utf-8")
+    fig2 = (
+        '<figure class="release-figure" data-figure="simulations/Decay/Decay_Fig2" '
+        'data-figure-spec-src="simulations/Decay/Decay_Fig2.spec.js">'
+        '<img src="simulations/Decay/Decay_Fig2.svg" alt="Fig2" loading="lazy">'
+        "</figure>"
+    )
+    assert fig2 in page
+    # in the order of their numbers; an SVG without its spec is the image only
+    assert page.index("Decay_Fig2.svg") < page.index("Decay_Fig10.svg")
+    assert (
+        '<figure class="release-figure"><img src="simulations/Decay/Decay_static.svg"'
+        in page
+    )
+    assert page.count('<script src="figures.js" defer></script>') == 1
+    assert path / "docs" / "figures.js" in written
+    assert (path / "docs" / "figures.js").stat().st_size > 0
+    style = (path / "docs" / "stylesheets" / "figures.css").read_text(encoding="utf-8")
+    assert ".release-figure[data-hydrated] > img" in style
+    configuration = tomllib.loads((path / "zensical.toml").read_text(encoding="utf-8"))
+    assert configuration["project"]["extra_css"] == ["stylesheets/figures.css"]
+
+
+def test_fit_shows_the_figures_of_its_report(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """The figures of the results of the report of a fit, the profiles by page."""
+    context, path = release
+    fit_id = adopted_ids(context)[0]
+    plots = path / BuildPaths.FITS / fit_id / "plots"
+    for stem in ("goodness_of_fit", "profiles", "profiles_2", "profile_k"):
+        write(plots / f"{stem}.svg", "<svg/>")
+        write(plots / f"{stem}.spec.js", "spec")
+    write(plots / "Decay_fm_x.svg", "<svg/>")
+    write_docs(context, path)
+    page = (path / "docs" / "fit.md").read_text(encoding="utf-8")
+    site = f"fit/{fit_id}/plots"
+    assert "### Goodness of fit\n" in page
+    assert "### Profile likelihood, page 1 of 2\n" in page
+    assert "### Profile likelihood, page 2 of 2\n" in page
+    assert f'data-figure-spec-src="{site}/profiles_2.spec.js"' in page
+    assert page.index(f"{site}/goodness_of_fit.svg") < page.index(
+        f"{site}/profiles.svg"
+    )
+    # the profile of one parameter and the figures of the mappings are in the report
+    assert "profile_k" not in page
+    assert "Decay_fm_x" not in page
+    assert "<figcaption>Prediction against the measured data points" in page
+    assert page.count('<script src="figures.js" defer></script>') == 1
 
 
 def test_fit_links_the_methods_report(release: tuple[ProjectContext, Path]) -> None:
@@ -1000,21 +1061,21 @@ def test_no_app_page_without_an_app(release: tuple[ProjectContext, Path]) -> Non
     assert "_app.html" not in readme
 
 
-def test_the_index_leads_with_the_app(release: tuple[ProjectContext, Path]) -> None:
+def test_the_index_links_the_app(release: tuple[ProjectContext, Path]) -> None:
+    """The index links the app and its page, only the page of the app embeds it."""
     context, path = release
     app = f"{context.project.name}_app.html"
     write(path / BuildPaths.MODELS / app, "<!doctype html><title>app</title>")
     write_project_files(context, path)
     write_docs(context, path)
     index = (path / "docs" / "index.md").read_text(encoding="utf-8")
-    assert index.count('<iframe id="model-app"') == 1
-    assert f'src="{app}"' in index
+    assert "iframe" not in index
+    assert f"[Open the app of the model]({app})" in index
     assert "(app.md)" in index
-    # the description, the line which offers the larger view, the app, the figure
+    # the description, the link of the app, the figure
     assert (
         index.index(context.settings.description)
-        < index.index("(app.md)")
-        < index.index("<iframe")
+        < index.index(f"]({app})")
         < index.index("![model overview]")
     )
     page = (path / "docs" / "app.md").read_text(encoding="utf-8")
@@ -1032,22 +1093,84 @@ def test_the_index_is_unchanged_without_an_app(
     assert "model-app" not in index
 
 
-def test_one_partial_embeds_the_app() -> None:
-    root = Path(__file__).parents[2] / "src/sbmlsim/resources/release/docs"
-    partial = (root / "_app_embed.md.j2").read_text(encoding="utf-8")
-    assert '<iframe id="model-app"' in partial
-    assert "ResizeObserver" in partial
-    for name in ("app.md.j2", "index.md.j2"):
-        text = (root / name).read_text(encoding="utf-8")
-        assert 'include "docs/_app_embed.md.j2"' in text
-        assert "iframe" not in text
-        assert "ResizeObserver" not in text
-
-
 def test_the_embed_measures_the_body_of_the_app() -> None:
     root = Path(__file__).parents[2] / "src/sbmlsim/resources/release/docs"
-    partial = (root / "_app_embed.md.j2").read_text(encoding="utf-8")
+    partial = (root / "app.md.j2").read_text(encoding="utf-8")
     # the document element of a framed page is as high as the frame itself
     assert "contentDocument?.body" in partial
     assert "documentElement" not in partial
     assert "if (page)" in partial
+
+
+PAPER = FigurePage(action="rates", folder="paper", title="Paper figures")
+
+
+def with_paper(context: ProjectContext) -> ProjectContext:
+    """The release with the page of the figures of a paper."""
+    settings = dataclasses.replace(context.settings, figure_pages=(PAPER,))
+    project = context.project.replace(release=settings)
+    return dataclasses.replace(context, project=project, settings=settings)
+
+
+def test_a_page_of_figures_follows_the_fit(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    context, path = release
+    names = [page for page, _ in pages(with_paper(context), path)]
+    assert names[names.index("fit") + 1] == "paper"
+    assert ("paper", "Paper figures") in pages(with_paper(context), path)
+
+
+def test_a_page_of_figures_shows_the_figures_of_its_folder(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """The SVGs of the folder are interactive figures, a page without one a link."""
+    context, path = release
+    context = with_paper(context)
+    paper = path / "paper"
+    write(paper / "index.html", "<title>The index</title>")
+    write(
+        paper / "Fig1_model.html",
+        "<title>Figure 1: the model</title><figcaption><p>The body.</p></figcaption>",
+    )
+    for stem in ("Fig2_dose", "Fig10_last"):
+        write(
+            paper / f"{stem}.html",
+            f"<title>Figure of {stem}</title><figcaption>Caption of {stem}"
+            "</figcaption>",
+        )
+        write(paper / f"{stem}.svg", "<svg/>")
+        write(paper / f"{stem}.spec.js", "spec")
+    write_docs(context, path)
+    page = (path / "docs" / "paper.md").read_text(encoding="utf-8")
+    site = SETTINGS.site_url
+    assert page.startswith("# Paper figures\n")
+    assert f"[Paper figures]({site}paper/index.html)" in page
+    assert "## Figure 1: the model\n" in page
+    assert f"[Open the page of the figure]({site}paper/Fig1_model.html)" in page
+    assert f"[Open the figure]({site}paper/Fig2_dose.html)" in page
+    assert 'data-figure-spec-src="paper/Fig2_dose.spec.js"' in page
+    assert "<figcaption>Caption of Fig2_dose</figcaption></figure>" in page
+    assert "<figcaption><p>The body.</p></figcaption>" in page
+    assert '<img src="paper/Fig2_dose.svg" alt="Figure of Fig2_dose"' in page
+    assert (
+        page.index("Figure 1: the model")
+        < page.index("Fig2_dose.svg")
+        < page.index("Fig10_last.svg")
+    )
+    assert "The index" not in page
+    assert page.count('<script src="figures.js" defer></script>') == 1
+    configuration = tomllib.loads((path / "zensical.toml").read_text(encoding="utf-8"))
+    assert {"Paper figures": "paper.md"} in configuration["project"]["nav"]
+
+
+def test_the_docs_workflow_copies_the_folder_of_a_page_of_figures(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    context, path = release
+    write_project_files(with_paper(context), path)
+    workflow = (path / ".github" / "workflows" / "docs.yml").read_text(encoding="utf-8")
+    assert (
+        "for folder in simulations simulations_uncertainty fit credibility paper;"
+        in (workflow)
+    )

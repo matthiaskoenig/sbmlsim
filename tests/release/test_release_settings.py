@@ -11,6 +11,7 @@ from sbmlsim.release.settings import (
     DATA_LICENSES,
     PART_LICENSES,
     Author,
+    FigurePage,
     LicensedPart,
     ReleaseSettings,
 )
@@ -221,3 +222,28 @@ def test_the_licenses_of_an_app() -> None:
     )
     data = make_settings(data_license=License.CC_BY_4_0).app_licenses
     assert data[-1] == "Data: CC BY 4.0"
+
+
+def test_the_pages_of_figures_are_a_tuple_and_optional() -> None:
+    page = FigurePage(action="manuscript", folder="manuscript", title="Figures")
+    settings = make_settings(figure_pages=[page])
+    assert settings.figure_pages == (page,)
+    assert make_settings().figure_pages == ()
+    assert "figure_pages" not in make_settings().missing()
+
+
+@pytest.mark.parametrize("folder", ["fit", "simulations", "docs", "Paper", "a b", ""])
+def test_a_page_of_figures_has_a_folder_of_its_own(folder: str) -> None:
+    with pytest.raises(ValueError, match="lower-case name"):
+        FigurePage(action="manuscript", folder=folder, title="Figures")
+
+
+def test_a_page_of_figures_has_an_action_and_a_title() -> None:
+    with pytest.raises(ValueError, match="an action and a title"):
+        FigurePage(action="manuscript", folder="manuscript", title=" ")
+
+
+def test_two_pages_of_figures_do_not_share_a_folder() -> None:
+    page = FigurePage(action="manuscript", folder="manuscript", title="Figures")
+    with pytest.raises(ValueError, match="folder manuscript"):
+        make_settings(figure_pages=[page, page])
