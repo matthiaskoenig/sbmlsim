@@ -305,6 +305,16 @@ def test_the_directory_of_the_repository_becomes_its_remote(record: Path) -> Non
     assert FitProvenance.from_dict(_read(path)["provenance"]).git is not None
 
 
+def test_the_start_of_a_fit_is_named_without_its_path(record: Path) -> None:
+    """sbmlsim 0.79 recorded the start of a fit as it was given, often a path."""
+    path = record / "optimization_result.json"
+    data = _read(path)
+    data["provenance"]["arguments"]["start"] = "/home/user/results/fit/PK_1"
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    migrate(record)
+    assert _read(path)["provenance"]["arguments"]["start"] == "PK_1"
+
+
 def test_a_repository_without_a_given_remote_has_none(record: Path) -> None:
     migrate(record)
     git = _read(record / "optimization_result.json")["provenance"]["git"]
