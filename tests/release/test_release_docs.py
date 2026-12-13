@@ -169,7 +169,7 @@ def test_models_links(release: tuple[ProjectContext, Path]) -> None:
     raw = SETTINGS.raw_url
     # the report of SBML4humans takes the url of the model as query parameter
     report = quote(f"{raw}models/toy.xml", safe="")
-    assert f"(https://sbml4humans.de/report?url={report})" in models
+    assert f"(https://sbml4humans.de/#/report?url={report})" in models
     assert f"({raw}models/toy.xml)" in models
     assert "https://github.com/sbmlsim/toy-model/blob/main/models/toy.md" in models
     assert (
@@ -224,7 +224,7 @@ def test_simulations_show_the_figures_of_the_experiments(
         '<figure class="release-figure" data-figure="simulations/Decay/Decay_Fig2" '
         'data-figure-spec-src="simulations/Decay/Decay_Fig2.spec.js">'
         '<img src="simulations/Decay/Decay_Fig2.svg" alt="Fig2" loading="lazy">'
-        "</figure>"
+        "<figcaption><b>Fig2</b></figcaption></figure>"
     )
     assert fig2 in page
     # in the order of their numbers; an SVG without its spec is the image only
@@ -238,6 +238,22 @@ def test_simulations_show_the_figures_of_the_experiments(
     assert (path / "docs" / "figures.js").stat().st_size > 0
     style = (path / "docs" / "stylesheets" / "figures.css").read_text(encoding="utf-8")
     assert ".release-figure[data-hydrated] > img" in style
+
+
+def test_simulations_show_the_legends_of_the_figures(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """The legend of a figure, of the serialized experiment, is its caption."""
+    context, path = release
+    decay = path / BuildPaths.SIMULATIONS / "Decay"
+    write(decay / "Decay_Fig1.svg", "<svg/>")
+    write(
+        decay / "Decay.json",
+        json.dumps({"figures": {"Fig1": {"caption": "A [mM] over time <h>."}}}),
+    )
+    write_docs(context, path)
+    page = (path / "docs" / "simulations.md").read_text(encoding="utf-8")
+    assert "<figcaption><b>Fig1</b>: A [mM] over time &lt;h&gt;.</figcaption>" in page
     configuration = tomllib.loads((path / "zensical.toml").read_text(encoding="utf-8"))
     assert configuration["project"]["extra_css"] == ["stylesheets/figures.css"]
 

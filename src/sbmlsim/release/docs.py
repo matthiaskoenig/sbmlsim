@@ -19,6 +19,8 @@ when it comes near the viewport.
 
 from __future__ import annotations
 
+import html
+import json
 import re
 import shutil
 from collections.abc import Sequence
@@ -461,21 +463,48 @@ def _fit_figures(release_path: Path, fit_id: str) -> tuple[FigureEntry, ...]:
     return tuple(figures)
 
 
+def _figure_legends(path: Path) -> dict[str, str]:
+    """Get the legends of the figures of a serialized experiment by their keys.
+
+    Empty for an experiment without its file or without figures, a figure
+    without a legend has none.
+    """
+    if not path.is_file():
+        return {}
+    figures = json.loads(path.read_text(encoding="utf-8")).get("figures") or {}
+    return {
+        key: figure["caption"]
+        for key, figure in figures.items()
+        if isinstance(figure, dict) and figure.get("caption")
+    }
+
+
 def _experiment_entries(release_path: Path) -> list[ExperimentEntry]:
     """Get the figures of every experiment of the simulation report.
 
     The SVGs of the folder of an experiment, `<experiment>_<figure>.svg`, by
-    the name of the figure.
+    the name of the figure, with the name and the legend of the figure
+    (`Figure.caption_text`) from the serialized experiment `<experiment>.json`
+    as caption.
     """
     entries = []
     for exp_id in _experiments(release_path):
         folder = release_path / BuildPaths.SIMULATIONS / exp_id
         site = f"{BuildPaths.SIMULATIONS}/{exp_id}"
+        legends = _figure_legends(folder / f"{exp_id}.json")
         figures = []
         for path in sorted(folder.glob("*.svg"), key=lambda p: _natural(p.stem)):
             name = path.stem.removeprefix(f"{exp_id}_")
+            caption = f"<b>{html.escape(name)}</b>"
+            if legends.get(name):
+                caption += f": {html.escape(legends[name])}"
             figure = _figure(
-                folder, site, path.stem, name, link=f"{site}/{exp_id}.html"
+                folder,
+                site,
+                path.stem,
+                name,
+                caption=caption,
+                link=f"{site}/{exp_id}.html",
             )
             if figure is not None:
                 figures.append(figure)

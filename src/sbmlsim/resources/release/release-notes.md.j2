@@ -27,6 +27,10 @@ Made from {{ top_package }} {{ commit }}{% if framework_version %} with {{ frame
 App: <{{ settings.site_url }}{{ app }}>
 
 {% endif %}
+{% if summary %}
+{{ summary }}
+
+{% endif %}
 {% if previous is none %}
 First release.
 {% else %}
@@ -144,13 +148,16 @@ Experiments: {{ names(experiments_added) }}.
 {% else %}
 No experiments.
 {% endif %}
-{% elif experiments_added or experiments_removed %}
+{% elif experiments_added or experiments_removed or experiments_changed %}
 {% if experiments_added %}
 - Added: {{ names(experiments_added) }}
 {% endif %}
 {% if experiments_removed %}
 - Removed: {{ names(experiments_removed) }}
 {% endif %}
+{% for parts, group in experiments_changed | groupby("parts") %}
+- Changed {{ parts | join(", ") }}: {{ names(group | map(attribute="id")) }}
+{% endfor %}
 {% else %}
 No changes.
 {% endif %}

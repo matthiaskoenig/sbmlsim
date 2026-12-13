@@ -9,7 +9,7 @@ The models are distributed in [SBML](http://sbml.org) format.
 {% if entry.equations %}
 * Equations: [`{{ entry.stem }}.md`](https://github.com/{{ settings.repository }}/blob/main/models/{{ entry.stem }}.md)
 {% endif %}
-* Report: [SBML4humans](https://sbml4humans.de/report?url={{ (settings.raw_url ~ "models/" ~ entry.file) | query }})
+* Report: [SBML4humans](https://sbml4humans.de/#/report?url={{ (settings.raw_url ~ "models/" ~ entry.file) | query }})
 {% for figure in entry.figures %}
 
 {% if figure.endswith(".svg") %}
