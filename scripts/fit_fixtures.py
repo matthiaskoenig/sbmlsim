@@ -138,6 +138,16 @@ SENSITIVITIES_RTOL: Final = 2e-3
 SENSITIVITY_ANALYSES_RTOL: Final = 1e-3
 #: the analyses of the forward sensitivities, see `SENSITIVITY_ANALYSES_RTOL`
 SENSITIVITY_ANALYSES: Final = frozenset({"fisher", "posterior"})
+#: the states above which sbmlsim-core takes its sparse linear solver
+#: (`SPARSE_THRESHOLD` of `sbmlsim-engine`, the linear solver `auto`)
+SPARSE_THRESHOLD: Final = 6
+#: the share of the relative tolerance of the integration, of the largest
+#: magnitude of its field, within which a residual, a cost, the evaluation
+#: and a metric of a record whose model takes the sparse solver agree: the
+#: record was computed with KLU, the sparse solver of sbmlsim-core until its
+#: own (0.87.0), which takes other steps (`Case::rule` of the tests of the
+#: crate `sbmlsim-fitproblem`)
+SOLVER_SHARE: Final = 10.0
 
 
 # --- encoding -----------------------------------------------------------------
@@ -1622,12 +1632,52 @@ Rule = Mapping[str, Any]
 SKIP: Final[Rule] = {"rule": "skip"}
 
 
-def _rules(glibc: bool) -> dict[str, Rule]:
+def _states(file: str) -> int:
+    """Get the number of states of a model of the record, by its file."""
+    from sbmlsim.engine import import_core
+
+    if file not in _STATES:
+        text = (FIXTURES / "models" / file).read_text(encoding="utf-8")
+        compiled = import_core().compile_sbml(text, parameter_jacobian=False)
+        _STATES[file] = len(compiled.description["states"])
+    return _STATES[file]
+
+
+#: the number of states of a model of the record by its file, see `_states`
+_STATES: dict[str, int] = {}
+
+
+def solver_share(record: Mapping[str, Any]) -> float | None:
+    """Get the share of a record whose model takes the sparse solver.
+
+    Args:
+        record: the committed record of a case.
+
+    Returns:
+        `SOLVER_SHARE` times the relative tolerance of the document of the
+        problem where a model of the case has more than `SPARSE_THRESHOLD`
+        states, else `None`: the record holds to the rules of its C library.
+    """
+    problem = record.get("problem")
+    if not problem or not problem.get("problem"):
+        return None
+    if all(
+        _states(model["file"]) <= SPARSE_THRESHOLD
+        for model in record["models"].values()
+    ):
+        return None
+    return SOLVER_SHARE * float(problem["problem"]["settings"]["relative_tolerance"])
+
+
+def _rules(glibc: bool, share: float | None = None) -> dict[str, Rule]:
     """Get the rules of the fields of a record, see the README.
 
     A rule `relative_to: field` is relative to the largest magnitude of the
     value of the innermost key a number is under (a whole matrix or array,
-    one number of its own), a column of a table of the metrics.
+    one number of its own), a column of a table of the metrics. A `share`
+    (`solver_share`) holds the residuals, the costs, the evaluation and the
+    metrics of a record whose model takes the sparse solver within that
+    share of their field, with every C library.
     """
     exact: Rule = {"rule": "ulps", "ulps": 0}
     if glibc:
@@ -1654,6 +1704,13 @@ def _rules(glibc: bool) -> dict[str, Rule]:
             "relative_to": "field",
         }
         analyses = {"rule": "rtol", "rtol": 1e-5, "relative_to": "field"}
+    if share is not None:
+        native = {"rule": "rtol", "rtol": share, "relative_to": "field"}
+        analyses = {
+            "rule": "rtol",
+            "rtol": max(share, analyses.get("rtol", 0.0)),
+            "relative_to": "field",
+        }
     return {
         "document": document,
         "request": request,
@@ -1803,7 +1860,7 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     """
     from tests.native import GLIBC
 
-    rules = _rules(GLIBC)
+    rules = _rules(GLIBC, solver_share(want))
     found: list[str] = []
     if list(got) != list(want):
         return [f"other keys {list(got)}"]
@@ -2352,9 +2409,14 @@ def _compare_ridge_fits(got: Any, want: Any, rules: Mapping[str, Rule]) -> list[
     nudged = json.loads(
         (RIDGE_DIR / "hctz_pk_second_start.json").read_text(encoding="utf-8")
     )
+    from scripts.native_oracles import read
+
+    # the runs of scipy of `lsq_cauchy` from the second start moved, with the
+    # residuals of the native engine (`native_oracles._cauchy_second_start`)
+    cauchy = read("hctz_pk_cauchy_second_start")
     moved = {
         fit["name"]: (fit["start"], [float(run["cost"]) for run in fit["runs"]])
-        for fit in nudged["fits"]
+        for fit in (*nudged["fits"], cauchy)
     }
     found: list[str] = []
     for fit, (ours, theirs) in enumerate(zip(got, want, strict=True)):

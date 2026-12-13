@@ -417,6 +417,18 @@ def _check_record(name: str, columns: list[str], values: np.ndarray) -> None:
         # archives with one ULP of each column's scale at zero, while the
         # native hash below still checks every bit of every integrated value.
         floor = np.spacing(np.max(np.abs(historical), axis=0))
+        if name == "hctz_doses":
+            # the model of HCTZ takes the sparse solver, whose own steps
+            # (sbmlsim-core 0.87.0, in place of KLU) keep every state within
+            # its absolute tolerance of the historical record
+            hctz = json.loads(
+                (DATA / "scan_fixtures/multiple_dosing.json").read_text(
+                    encoding="utf-8"
+                )
+            )
+            floor = floor + np.array(
+                [hctz_controls.state_atol(hctz, c) for c in recorded["columns"]]
+            )
         assert np.all(
             np.abs(expected - historical) <= floor + NATIVE_RTOL * np.abs(historical)
         )

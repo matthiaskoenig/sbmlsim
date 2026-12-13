@@ -141,15 +141,9 @@ def _fixture(directory: Path, case: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize("case", CASES)
 def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> None:
-    committed = _fixture(FIXTURES, case)
+    committed = native_oracles.native_scan_reference(_fixture(FIXTURES, case))
     again = _fixture(regenerated, case)
-    if case in {"multiple_dosing", "pk_oral", "tutorial_scan"}:
-        variables = committed["result"]["variables"]
-        native = native_oracles.read(case)
-        assert list(native) == list(variables)
-        for name, values in native.items():
-            variables[name]["values"] = values
-    elif case == "failing_point":
+    if case == "failing_point":
         committed["result"]["attrs"]["errors"] = native_oracles.read(case)
     elif case == "failing_point_raise":
         [committed["error"]["message"]] = native_oracles.read(case)
