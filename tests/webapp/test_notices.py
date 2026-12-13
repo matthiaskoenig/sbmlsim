@@ -77,6 +77,8 @@ def test_the_notices_of_the_engine_carry_no_markup() -> None:
     assert "SUNDIALS" in text
     assert "AMD" in text
     assert "BSD 3-Clause License" in text
+    # the notice of fdlibm, whose functions mathlib carries through the crate libm (0.88.0)
+    assert "Sun Microsystems" in text
     assert not [one for one in ("KLU", "BTF", "LGPL") if one in text]
     # the heading of the document and of its license texts, underlined
     assert text.startswith("Third-party notices\n===================")

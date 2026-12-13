@@ -1,10 +1,10 @@
 {
- "core": "0.87.0",
+ "core": "0.88.0",
  "backend": "native-c",
  "models": [
   {
-   "source_sha256": "65cada057cbd8f2b3cecc79a18da7bebd079497950b9384c06ec4890fdc89284",
-   "library_sha256": "68c538c644bcf8f45ea858b29b471a0cd0a51a8be4f53d9904e418c52f931026",
+   "source_sha256": "85114ed9df368cabe7bbe733577e0cc87d99122c4aa49a4cd6361710da0e1ae4",
+   "library_sha256": "38376031a18d1665bf869d54f42e7ccc2e89e07c1a1cc5cbe0c1faea79ad852e",
    "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
    "compiler_flags": [
     "-O3",
@@ -20,7 +20,7 @@
  "expected": {
   "scipy": "1.18.1",
   "scipy_costs": [
-   1.8835672758213463e-06,
+   1.8835672761944196e-06,
    1.8835659774089164e-06
   ]
  }
