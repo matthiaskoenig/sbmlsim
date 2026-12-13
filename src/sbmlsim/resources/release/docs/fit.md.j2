@@ -1,7 +1,10 @@
 # Fit
 
-The adopted fits with their parameters and the figures of their reports. Every figure is interactive: a click on a legend entry hides its curves, a click on a curve selects it and the pointer reads out the point under it.
+{% set figured = fits | selectattr("figures") | list %}
+{% if fits %}
+The adopted fits with their parameters and the figures of their reports.{% if figured %} Every figure is interactive: a click on a legend entry hides its curves, a click on a curve selects it and the pointer reads out the point under it.{% endif +%}
 
+{% endif %}
 {% for fit in fits %}
 ## {{ fit.id }}
 
@@ -22,6 +25,6 @@ The adopted fits with their parameters and the figures of their reports. Every f
 {% else %}
 The model has no adopted fit.
 {% endfor %}
-{% if fits | selectattr("figures") | list %}
+{% if figured %}
 {% include "docs/_figure_script.md.j2" %}
 {% endif %}
