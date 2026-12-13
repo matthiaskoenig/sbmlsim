@@ -373,11 +373,12 @@ def test_a_fit_starts_from_another_fit(adopted_out: Path, tmp_path: Path) -> Non
     run.execute("fit", {**FIT, "start": start}, out, workers=1)
     planned = FitSpec.model_validate(_json(out / "spec.json"))
     assert planned.start == {"k": pytest.approx(best, rel=1e-12)}
-    assert planned.start_from == start
+    # the provenance names the records of the fit by their name, no path
+    assert planned.start_from == fit_id
     result = OptimizationResult.from_json(out / "DECAY" / "optimization_result.json")
     assert result.provenance is not None
     assert result.provenance.start_values == {"k": pytest.approx(best, rel=1e-12)}
-    assert result.provenance.arguments["start"] == start
+    assert result.provenance.arguments["start"] == fit_id
 
 
 def test_a_relative_start_of_a_spec_file_is_relative_to_the_file(
@@ -395,7 +396,7 @@ def test_a_relative_start_of_a_spec_file_is_relative_to_the_file(
     run.execute("fit", spec, out, workers=1)
     planned = FitSpec.model_validate(_json(out / "spec.json"))
     assert planned.start == {"k": 0.3}
-    assert planned.start_from == str(specs / "start.json")
+    assert planned.start_from == "start.json"
 
     # a resume after the start file was deleted is a resume of the same spec,
     # which starts from the planned point

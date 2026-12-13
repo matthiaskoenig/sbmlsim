@@ -233,8 +233,9 @@ class FitSpec(FitProblemSpec, SplitSpec, JacobianSpec):
             every unit and a resume start from the same point, and keeps the
             given start in `start_from`; a relative path of a spec file is
             relative to the file, a fit id stays a name.
-        start_from: the start as it was given, set by the plan, which the
-            provenance of the fit records.
+        start_from: the name of the start as it was given, the fit id or the
+            name of its directory or file (`start_name`), set by the plan,
+            which the provenance of the fit records.
         record_adopted: keep the adopted fits of the other subsets of the
             project fixed at the values of their records, which the problem
             of the fit simulates whatever its models hold (a model which
@@ -908,10 +909,13 @@ def _plan_fit(spec: FitSpec) -> FitSpec:
     _check_fit_arguments(spec, definition)
     _check_start(spec, definition)
     start = None if spec.start is None else _start_point(spec, definition)
+    from sbmlsim.fit.provenance import start_name
+
+    # the provenance records the name of the start, no path of the machine
     start_from = (
         spec.start_from
         if spec.start_from is not None or not isinstance(spec.start, str)
-        else spec.start
+        else start_name(spec.start)
     )
     if spec.identifiability:
         _profile_settings(spec.profile)

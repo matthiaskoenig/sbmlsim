@@ -24,7 +24,9 @@ is recognized by its fields and rewritten in place when it changes:
   `engine_profiles` and `jit_optimization` of the provenance, the remote of
   the repository of the provenance in place of its directory (`root` of
   sbmlsim 0.78 and earlier, a path of the machine of the fit, becomes
-  `repository`, the URL the caller gives or none), and the error groups
+  `repository`, the URL the caller gives or none), the name of the start of
+  the fit in place of its path (`start_name`, a path of sbmlsim 0.79 and
+  earlier), and the error groups
   (`error_groups`, none for a result without noise parameters);
 - the settings of a fit, `FitSettings.to_dict`: `count_weighting` (`smallest`,
   the rule of sbmlsim 0.59 and earlier, for settings without; a caller who
@@ -92,7 +94,7 @@ from sbmlsim.fit.options import (
     SETTING_NAMES,
     CountWeightingType,
 )
-from sbmlsim.fit.provenance import remote_url
+from sbmlsim.fit.provenance import remote_url, start_name
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 __all__ = [
@@ -653,6 +655,9 @@ def _result(
     if out.get("provenance") is not None:
         provenance = _with_defaults(out["provenance"], _PROVENANCE_DEFAULTS)
         provenance["arguments"] = _arguments(provenance["arguments"])
+        if isinstance(start := provenance["arguments"].get("start"), str):
+            # a path of the machine of the fit, sbmlsim 0.79 and earlier
+            provenance["arguments"]["start"] = start_name(start)
         provenance["git"] = _git(provenance["git"], repository)
         out["provenance"] = provenance
     else:

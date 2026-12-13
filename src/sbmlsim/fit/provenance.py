@@ -283,6 +283,24 @@ def remote_url(url: str) -> str | None:
     return f"https://{host}/{path}" if path else None
 
 
+def start_name(start: str) -> str:
+    """Get the start of a fit as its provenance records it.
+
+    A fit starts from a fit id, a directory of the records of a fit or a JSON
+    file of values, see `sbmlsim.fit.project_fits.start_point`; the
+    provenance records the name, the fit id or the name of the directory or
+    the file, and no path of the machine of the fit: the values it started
+    from are its `start_values`.
+
+    Args:
+        start: the start as it was given.
+
+    Returns:
+        The last part of the path, the fit id as it is.
+    """
+    return re.split(r"[\\/]", start.rstrip("\\/"))[-1]
+
+
 def git_info(path: Path) -> GitInfo | None:
     """Get the revision of the git repository which contains a path.
 

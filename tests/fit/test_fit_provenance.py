@@ -21,6 +21,7 @@ from sbmlsim.fit.provenance import (
     file_checksums,
     git_info,
     remote_url,
+    start_name,
 )
 from sbmlsim.fit.result import OptimizationResult
 
@@ -249,3 +250,16 @@ def test_with_sources_git_is_not_read(
     )
     assert provenance.git is None and provenance.sources == sources
     assert FitProvenance.from_dict(provenance.to_dict()) == provenance
+
+
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        ("PK_20261212_052405__8a168", "PK_20261212_052405__8a168"),
+        ("/home/user/results/fit/PK_1/", "PK_1"),
+        ("C:\\Users\\user\\start.json", "start.json"),
+        ("starts/point.json", "point.json"),
+    ],
+)
+def test_the_start_of_a_fit_is_its_name(start: str, expected: str) -> None:
+    assert start_name(start) == expected
