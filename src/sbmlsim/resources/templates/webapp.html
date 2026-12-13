@@ -93,8 +93,10 @@ a { color: inherit; }
 <body>
 {% set about %}
 <p>Every simulation runs in this browser: the model is compiled to WebAssembly by <a href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a> {{ versions['sbmlsim-core'] }} and simulated in a pool of Web Workers, the panels are drawn by <a href="https://matthiaskoenig.github.io/sbmlsim-web/">sbmlsim-web</a> {{ versions['sbmlsim-web'] }}, and the page was written by <a href="https://matthiaskoenig.github.io/sbmlsim/">sbmlsim</a> {{ versions['sbmlsim'] }}. It is one file, which needs no server and no network.</p>
-<p>A research tool, provided as is and without warranty of any kind. It is not fit for any clinical application and does not diagnose, treat or inform dosing decisions.</p>
 {% endset %}
+{# the app ends in the footer of the lab, whose disclaimer opens with "A research tool, provided
+   as is.", so the app says only the rest of it; a page of panels has no such footer #}
+{% set clinical %}It is provided without warranty of any kind, is not fit for any clinical application and does not diagnose, treat or inform dosing decisions.{% endset %}
 <main{% if has_app %} class="app"{% endif %}>
 {% if has_app %}
 <sbmlsim-app endpoint="local:{{ model }}" model="{{ model }}">
@@ -103,7 +105,9 @@ a { color: inherit; }
 </div>
 <footer slot="footer">
 {{ about }}
+<p>{{ clinical }}</p>
 </footer>
+<a slot="footer-libraries" href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a>
 </sbmlsim-app>
 {% else %}
 <h1>{{ title }}</h1>
@@ -117,6 +121,7 @@ a { color: inherit; }
 </div>
 <footer>
 {{ about }}
+<p>A research tool, provided as is. {{ clinical }}</p>
 <div class="licenses">
 {% include "webapp_licenses.html" %}
 </div>

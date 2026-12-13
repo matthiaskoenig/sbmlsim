@@ -262,7 +262,14 @@ def test_the_footer_of_an_app_is_in_its_column(app: Path) -> None:
     assert text.index("<sbmlsim-app ") < start < text.index("</sbmlsim-app>")
     footer = text[start : text.index("</footer>", start)]
     assert "Every simulation runs in this browser" in footer
-    assert "A research tool, provided as is" in footer
+    assert "not fit for any clinical application" in footer
+    # the footer of the lab, which sbmlsim-web draws below it, opens its disclaimer with these
+    # words, so the slotted footer does not repeat them; its line names sbmlsim-core
+    assert "A research tool, provided as is" not in footer
+    assert (
+        '<a slot="footer-libraries" href="https://matthiaskoenig.github.io/sbmlsim-core/">'
+        in text
+    )
     # the page styles only the footer of a page of panels, which is its own; the slotted one
     # takes the typography of the app
     assert "main > footer {" in text
