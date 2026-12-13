@@ -10,6 +10,7 @@ from enum import Enum
 from pathlib import Path
 
 from sbmlsim.model.model_resources import Source
+from sbmlsim.serialization import relative_path
 from sbmlsim.units import UnitsInformation
 
 logger = logging.getLogger(__name__)
@@ -96,15 +97,25 @@ class AbstractModel:
         """Normalize values to model units for all changes."""
         self.changes = UnitsInformation.normalize_changes(self.changes, uinfo=uinfo)
 
-    def to_dict(self):
-        """Convert to dictionary."""
+    def to_dict(self, relative_to: Path | None = None):
+        """Convert to dictionary.
+
+        Args:
+            relative_to: the directory the paths are written relative to
+                (`sbmlsim.serialization.relative_path`), `None` for the
+                paths as they are.
+        """
         return {
             "sid": self.sid,
             "name": self.name,
             "language": self.language_type,
             "language_type": self.language_type,
-            "source": self.source.to_dict(),
-            "base_path": str(self.base_path) if self.base_path is not None else None,
+            "source": self.source.to_dict(relative_to),
+            "base_path": (
+                relative_path(self.base_path, relative_to)
+                if self.base_path is not None
+                else None
+            ),
             "changes": self.changes,
             "selections": self.selections,
             "parameters": self.parameters,

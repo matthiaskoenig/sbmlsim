@@ -7,7 +7,8 @@
     python -m sbmlsim.run merge <kind> <spec> --out DIR [--summary FILE]
         [--input PORT=PATH ...]
     python -m sbmlsim.run list <project> [--json] [--experiments]
-    python -m sbmlsim.run migrate <path> ... [--count-weighting RULE] [--dry-run]
+    python -m sbmlsim.run migrate <path> ... [--count-weighting RULE]
+        [--repository URL] [--dry-run]
     python -m sbmlsim.run verify <subcommand> ...
     python -m sbmlsim.run serve <kind>
 
@@ -28,7 +29,9 @@ which cannot be run), imported when it runs.
 schema of this one, once (`sbmlsim.fit.records.migrate`): every JSON file of
 a fit below each path, e.g. `fits/<fit id>/` of a model, in place, with the
 count weighting of settings without one (`smallest`, the rule of sbmlsim 0.59
-and earlier, unless `--count-weighting` names another); it prints every file
+and earlier, unless `--count-weighting` names another) and the URL of the
+remote of the repository (`--repository`) in place of the directory of the
+repository which sbmlsim 0.78 and earlier recorded; it prints every file
 it rewrote, `--dry-run` writes nothing. It prints the profile likelihood of
 every fit which did not converge (`did not converge: <file>`), whose profiles
 found a better optimum beyond the threshold and which has no confidence
@@ -255,6 +258,13 @@ def _parser() -> argparse.ArgumentParser:
         "(the rule of sbmlsim 0.59 and earlier)",
     )
     migrate.add_argument(
+        "--repository",
+        default=None,
+        help="the URL of the remote of the repository the fits ran in, "
+        "https://<host>/<path>, in place of the directory of the repository "
+        "(sbmlsim 0.78 and earlier); none without",
+    )
+    migrate.add_argument(
         "--dry-run", action="store_true", help="write nothing, list what changes"
     )
     slurm = commands.add_parser(
@@ -457,11 +467,14 @@ def _migrate(args: argparse.Namespace) -> None:
     from sbmlsim.fit.records import MigrationError, migrate
 
     try:
+        options = {
+            "count_weighting": args.count_weighting,
+            "repository": args.repository,
+        }
         for path in args.paths:
-            migrate(path, count_weighting=args.count_weighting, dry_run=True)
+            migrate(path, **options, dry_run=True)
         results = [
-            migrate(path, count_weighting=args.count_weighting, dry_run=args.dry_run)
-            for path in args.paths
+            migrate(path, **options, dry_run=args.dry_run) for path in args.paths
         ]
     except (FileNotFoundError, MigrationError) as err:
         raise ConfigurationError(str(err)) from err

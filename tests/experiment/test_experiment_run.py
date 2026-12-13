@@ -577,12 +577,29 @@ def test_the_json_of_an_experiment_needs_no_results(tmp_path: Path) -> None:
     assert "task" in json.loads(experiment.to_json())["tasks"]
 
 
+def test_the_json_file_names_its_paths_relative_to_itself(tmp_path: Path) -> None:
+    """A file of a run names no directory of the machine: it is published."""
+    runner = _runner(FitMappingExperiment)
+    experiment = runner.experiments["FitMappingExperiment"]
+    out = tmp_path / "results" / "run"
+    out.mkdir(parents=True)
+    experiment.to_json(out / "FitMappingExperiment.json")
+    data = json.loads((out / "FitMappingExperiment.json").read_text(encoding="utf-8"))
+    assert not Path(data["base_path"]).is_absolute()
+    assert (out / data["base_path"]).resolve() == Path(".").resolve()
+    for model in data["models"].values():
+        path = model["source"]["path"]
+        assert not Path(path).is_absolute() and (out / path).is_file()
+    # without a file the paths are as they are
+    assert json.loads(experiment.to_json())["base_path"] == str(experiment.base_path)
+
+
 class UnencodableExperiment(FitMappingExperiment):
     """An experiment with a value in its description which JSON cannot encode."""
 
     @override
-    def to_dict(self) -> dict[str, Any]:
-        return {**super().to_dict(), "tags": {"a", "b"}}
+    def to_dict(self, relative_to: Path | None = None) -> dict[str, Any]:
+        return {**super().to_dict(relative_to), "tags": {"a", "b"}}
 
 
 def test_a_value_which_cannot_be_encoded_skips_the_json_of_a_run(

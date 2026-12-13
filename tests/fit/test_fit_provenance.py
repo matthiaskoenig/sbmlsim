@@ -1,6 +1,7 @@
 """Tests of the provenance of a fit."""
 
 import importlib.metadata
+import json
 import shutil
 import subprocess
 from pathlib import Path, PureWindowsPath
@@ -19,6 +20,7 @@ from sbmlsim.fit.provenance import (
     data_files,
     file_checksums,
     git_info,
+    remote_url,
 )
 from sbmlsim.fit.result import OptimizationResult
 
@@ -61,6 +63,36 @@ def test_git_info_of_a_clean_and_a_dirty_tree(repo: Path) -> None:
     (repo / "model.xml").write_text("<sbml>changed</sbml>", encoding="utf-8")
     dirty = git_info(repo)
     assert dirty is not None and dirty.dirty
+
+
+def test_git_info_names_the_remote_and_no_directory(repo: Path) -> None:
+    """A record is published: it names the remote of the repository, no path."""
+    without = git_info(repo)
+    assert without is not None and without.repository is None
+    _git(repo, "remote", "add", "origin", "git@github.com:owner/model.git")
+    info = git_info(repo)
+    assert info is not None and info.repository == "https://github.com/owner/model"
+    assert str(repo) not in json.dumps(info.to_dict())
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("git@github.com:owner/model.git", "https://github.com/owner/model"),
+        ("https://github.com/owner/model.git", "https://github.com/owner/model"),
+        ("https://user:token@github.com/owner/model", "https://github.com/owner/model"),
+        ("ssh://git@gitlab.com:22/group/model.git", "https://gitlab.com/group/model"),
+        ("git://example.org/model.git/", "https://example.org/model"),
+        ("/home/user/git/model", None),
+        ("../model", None),
+        ("file:///home/user/git/model", None),
+        ("C:\\Users\\user\\model", None),
+    ],
+)
+def test_the_remote_is_published_without_user_and_path(
+    url: str, expected: str | None
+) -> None:
+    assert remote_url(url) == expected
 
 
 def test_git_info_outside_a_repository(tmp_path: Path) -> None:

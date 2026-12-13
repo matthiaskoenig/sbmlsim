@@ -12,12 +12,14 @@ import importlib.metadata
 import json
 import os
 import platform
+import re
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path, PurePath
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from sbmlsim.hashing import file_sha256
 
@@ -53,13 +55,20 @@ IGNORED_NAMES: frozenset[str] = frozenset(
 class GitInfo:
     """Revision of the git repository which contains the model of a fit.
 
+    The repository is named by its remote, never by its directory: a record
+    is published with the model (its release), and the directory of a
+    checkout is a path of the machine of the fit.
+
     Attributes:
-        root: top level directory of the repository.
+        repository: the URL of the remote `origin` of the repository, as
+            `https://<host>/<path>` without user, password and `.git`
+            (`remote_url`), `None` for a repository without a remote on a
+            host.
         sha: commit of the working tree.
         dirty: the working tree has uncommitted changes.
     """
 
-    root: str
+    repository: str | None
     sha: str
     dirty: bool
 
@@ -70,7 +79,12 @@ class GitInfo:
     @staticmethod
     def from_dict(d: Mapping[str, Any]) -> GitInfo:
         """Create from a dictionary of `to_dict`."""
-        return GitInfo(root=str(d["root"]), sha=str(d["sha"]), dirty=bool(d["dirty"]))
+        repository = d["repository"]
+        return GitInfo(
+            repository=str(repository) if repository is not None else None,
+            sha=str(d["sha"]),
+            dirty=bool(d["dirty"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -238,6 +252,37 @@ def snapshot_provenance(path: Path | None = None) -> list[dict[str, Any]] | None
     return sources
 
 
+def remote_url(url: str) -> str | None:
+    """Get the URL of a git remote as it can be published.
+
+    The forms of git, `git@<host>:<path>`, `ssh://[user@]<host>[:port]/<path>`
+    and `http(s)://[user[:password]@]<host>/<path>`, become
+    `https://<host>/<path>` without the suffix `.git`: no user, password or
+    token is kept. A remote on the file system (a path or `file://`) is a path
+    of the machine and gives `None`.
+
+    Args:
+        url: the URL of the remote, `git remote get-url`.
+
+    Returns:
+        The URL, `None` for a remote without a host.
+    """
+    url = url.strip()
+    if match := re.fullmatch(r"(?:[^@/]+@)?([^:/]+):(?!//)(.+)", url):
+        # the scp form of ssh, `git@github.com:owner/repo.git`; a drive of
+        # windows, `C:\\repo`, is a path
+        host, path = match.groups()
+        if len(host) == 1:
+            return None
+    else:
+        parts = urlsplit(url)
+        if parts.scheme not in {"http", "https", "ssh", "git"} or not parts.hostname:
+            return None
+        host, path = parts.hostname, parts.path
+    path = path.strip("/").removesuffix(".git")
+    return f"https://{host}/{path}" if path else None
+
+
 def git_info(path: Path) -> GitInfo | None:
     """Get the revision of the git repository which contains a path.
 
@@ -245,8 +290,8 @@ def git_info(path: Path) -> GitInfo | None:
         path: a file or directory.
 
     Returns:
-        The revision, `None` if the path is in no repository or git is not
-        installed.
+        The revision with the remote `origin` (`remote_url`), `None` if the
+        path is in no repository or git is not installed.
     """
     directory = path if path.is_dir() else path.parent
 
@@ -260,12 +305,40 @@ def git_info(path: Path) -> GitInfo | None:
         ).stdout.strip()
 
     try:
-        root = run("rev-parse", "--show-toplevel")
         sha = run("rev-parse", "HEAD")
         dirty = bool(run("status", "--porcelain", "--untracked-files=no"))
     except OSError, subprocess.CalledProcessError:
         return None
-    return GitInfo(root=root, sha=sha, dirty=dirty)
+    try:
+        repository = remote_url(run("remote", "get-url", "origin"))
+    except subprocess.CalledProcessError:
+        # a repository without the remote `origin`
+        repository = None
+    return GitInfo(repository=repository, sha=sha, dirty=dirty)
+
+
+def git_root(path: Path) -> Path | None:
+    """Get the top level directory of the git repository which contains a path.
+
+    Args:
+        path: a file or directory.
+
+    Returns:
+        The directory, `None` if the path is in no repository or git is not
+        installed.
+    """
+    directory = path if path.is_dir() else path.parent
+    try:
+        root = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=directory,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    except OSError, subprocess.CalledProcessError:
+        return None
+    return Path(root)
 
 
 def data_files(roots: Iterable[Path]) -> list[Path]:
@@ -372,7 +445,7 @@ def create_provenance(
     if sources is None:
         sources = snapshot_provenance()
     git = git_info(base_path) if sources is None else None
-    root = Path(git.root) if git else base_path
+    root = (git_root(base_path) if git else None) or base_path
     return FitProvenance(
         created=datetime.now(UTC).isoformat(timespec="seconds"),
         arguments=dict(arguments),

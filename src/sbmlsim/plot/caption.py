@@ -3,7 +3,8 @@
 A figure takes the legend it is given (`Figure(caption=...)`); without one its
 legend is described from its content, see `describe_figure`: the quantities
 over the quantities of the x axes, the panels with their titles, and what the
-curves are, the simulations of the model, the bands of the simulations over
+curves are, the simulations of the model (by their labels in a figure without
+data, e.g. the doses of a dose dependency), the bands of the simulations over
 the draws of a distribution and the measured data with their error bars.
 """
 
@@ -24,6 +25,10 @@ MAX_TITLES = 6
 
 #: the quantities a legend names, of more the first ones and the count of the rest
 MAX_QUANTITIES = 6
+
+#: the labels of the simulations a legend of a figure without data names, e.g.
+#: the doses of a dose dependency; of more it names none
+MAX_LABELS = 6
 
 
 def _unique(values: Iterable[str | None]) -> list[str]:
@@ -117,6 +122,7 @@ def describe_figure(figure: Figure) -> str:
     sentences = [what[0].upper() + what[1:] + "."]
 
     simulations: set[str] = set()
+    labels: list[str | None] = []
     data: set[str] = set()
     error_bars = scans = False
     for plot in plots:
@@ -125,6 +131,7 @@ def describe_figure(figure: Figure) -> str:
             if origin == "task":
                 simulations.add(_drawn_as(curve, "lines"))
                 scans = scans or bool(curve.over)
+                labels.append(curve.name)
             elif origin == "dataset":
                 data.add(_drawn_as(curve, "markers"))
                 error_bars = error_bars or curve.yerr is not None
@@ -136,6 +143,10 @@ def describe_figure(figure: Figure) -> str:
         text = "the simulations of the model"
         if scans:
             text += ", one per point of the scan"
+        elif not data and 1 < len(names := _unique(labels)) <= MAX_LABELS:
+            # the simulations of a figure without data, e.g. of the doses of a
+            # dose dependency, are told apart by their labels alone
+            text += f" ({_join(names)})"
         parts.append(("lines" if "lines" in simulations else "markers", text))
     if bands:
         low, high = bands[0].quantiles

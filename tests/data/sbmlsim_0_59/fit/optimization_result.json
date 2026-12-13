@@ -126,9 +126,9 @@
       "sbmlsim-core": "0.49.1"
     },
     "git": {
-      "root": "/project",
       "sha": "7ad7c2c8e48fd1ed313a6dafa1ad77e402993946",
-      "dirty": false
+      "dirty": false,
+      "repository": null
     },
     "files": {
       "tests/project_toy/models/toy.xml": "127df29798f6a448997c49cb1bb2a3d139ad8e9e10e0d8245113450e6f4dd445",

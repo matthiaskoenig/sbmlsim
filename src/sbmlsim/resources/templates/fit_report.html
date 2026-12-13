@@ -191,14 +191,16 @@ figcaption .files a + a { margin-left: 4px; }
     </table>
     {% if priors.pids %}
     <h3>Prior correlation<span class="hint" tabindex="0" data-tip="Correlation of the normal scores of the priors, a Gaussian copula of the normal and log-normal priors: the multivariate normal of the values or of their logarithms.">?</span></h3>
-    <table>
-      <thead><tr><th></th>{% for pid in priors.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for pid in priors.pids %}
-      <tr><td>{{ pid }}</td>{% for value in priors.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
-      {% endfor %}
-      </tbody>
-    </table>
+    <div class="matrix">
+      <table>
+        <thead><tr><th></th>{% for pid in priors.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for pid in priors.pids %}
+        <tr><td>{{ pid }}</td>{% for value in priors.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
     {% endif %}
   </div>
   {% endif %}
@@ -396,14 +398,16 @@ figcaption .files a + a { margin-left: 4px; }
   <div class="card">
     <h3>Correlation<span class="hint" tabindex="0" data-tip="Correlation of the parameters from the covariance. A pair at plus or minus one is a pair the data only determines together, i.e. the fit trades one against the other.">?</span></h3>
     {% if fisher.note %}<p>{{ fisher.note }}</p>{% endif %}
-    <table>
-      <thead><tr><th></th>{% for pid in fisher.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for pid in fisher.pids %}
-      <tr><td>{{ pid }}</td>{% for value in fisher.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
-      {% endfor %}
-      </tbody>
-    </table>
+    <div class="matrix">
+      <table>
+        <thead><tr><th></th>{% for pid in fisher.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for pid in fisher.pids %}
+        <tr><td>{{ pid }}</td>{% for value in fisher.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 {% endif %}
 
@@ -506,14 +510,16 @@ figcaption .files a + a { margin-left: 4px; }
   <div class="card">
     <h3>Correlation<span class="hint" tabindex="0" data-tip="Correlation of the parameters in the posterior, in the space of the optimizer. The draws of a propagation keep it.">?</span></h3>
     {% if posterior.note %}<p>{{ posterior.note }}</p>{% endif %}
-    <table>
-      <thead><tr><th></th>{% for pid in posterior.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for pid in posterior.pids %}
-      <tr><td>{{ pid }}</td>{% for value in posterior.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
-      {% endfor %}
-      </tbody>
-    </table>
+    <div class="matrix">
+      <table>
+        <thead><tr><th></th>{% for pid in posterior.pids %}<th class="num">{{ pid }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for pid in posterior.pids %}
+        <tr><td>{{ pid }}</td>{% for value in posterior.correlation[loop.index0] %}<td class="num mono">{{ value }}</td>{% endfor %}</tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </section>
 {% endif %}

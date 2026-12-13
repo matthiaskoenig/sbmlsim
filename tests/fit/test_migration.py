@@ -292,6 +292,25 @@ def test_the_level_of_roadrunner_of_a_provenance_is_dropped(record: Path) -> Non
     assert "jit_optimization" not in _read(path)["provenance"]["arguments"]
 
 
+def test_the_directory_of_the_repository_becomes_its_remote(record: Path) -> None:
+    """sbmlsim 0.78 recorded the directory of the repository, a path of the machine."""
+    path = record / "optimization_result.json"
+    assert "root" in _read(path)["provenance"]["git"]
+    with pytest.raises(MigrationError, match="no URL of a remote"):
+        migrate(record, repository="/home/user/git/pkdb_models")
+    migrate(record, repository="https://github.com/owner/pkdb_models")
+    git = _read(path)["provenance"]["git"]
+    assert "root" not in git
+    assert git["repository"] == "https://github.com/owner/pkdb_models"
+    assert FitProvenance.from_dict(_read(path)["provenance"]).git is not None
+
+
+def test_a_repository_without_a_given_remote_has_none(record: Path) -> None:
+    migrate(record)
+    git = _read(record / "optimization_result.json")["provenance"]["git"]
+    assert git["repository"] is None and "root" not in git
+
+
 def test_the_settings_refuse_the_variable_step_size() -> None:
     """`variable_step_size` set nothing in sbmlsim-core and is no setting any more."""
     with pytest.raises(TypeError, match="variable_step_size"):

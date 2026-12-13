@@ -1997,8 +1997,11 @@ def _provenance(result: OptimizationResult | None) -> Section:
             [
                 "The models and data were those of commit ",
                 Code(git.sha),
-                " of ",
-                Code(git.root),
+                *(
+                    (" of ", Code(git.repository))
+                    if git.repository is not None
+                    else (" of a repository without a remote",)
+                ),
                 " with uncommitted changes" if git.dirty else "",
             ]
         )

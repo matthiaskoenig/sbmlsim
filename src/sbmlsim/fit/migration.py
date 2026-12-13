@@ -21,8 +21,11 @@ is recognized by its fields and rewritten in place when it changes:
   without the names of the engines which left, `engine` of the optimizer
   arguments of a run (the engine core, `core` or `sbmlsim-core`, which
   `optimizer_of` states) and the arguments `engine`, `engine_fit`,
-  `engine_profiles` and `jit_optimization` of the provenance, and the error
-  groups (`error_groups`, none for a result without noise parameters);
+  `engine_profiles` and `jit_optimization` of the provenance, the remote of
+  the repository of the provenance in place of its directory (`root` of
+  sbmlsim 0.78 and earlier, a path of the machine of the fit, becomes
+  `repository`, the URL the caller gives or none), and the error groups
+  (`error_groups`, none for a result without noise parameters);
 - the settings of a fit, `FitSettings.to_dict`: `count_weighting` (`smallest`,
   the rule of sbmlsim 0.59 and earlier, for settings without; a caller who
   knows the fit weighted otherwise gives `count_weighting`), `objective`
@@ -89,6 +92,7 @@ from sbmlsim.fit.options import (
     SETTING_NAMES,
     CountWeightingType,
 )
+from sbmlsim.fit.provenance import remote_url
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
 __all__ = [
@@ -210,6 +214,7 @@ def migrate(
     path: Path | str,
     *,
     count_weighting: CountWeightingType | str | None = None,
+    repository: str | None = None,
     dry_run: bool = False,
 ) -> MigrationResult:
     """Rewrite the records of a fit to the schema of this version.
@@ -233,6 +238,10 @@ def migrate(
         count_weighting: the count weighting of settings without one, `smallest`
             (the rule of sbmlsim 0.59 and earlier) by default; a record which
             names another one than a given one is refused.
+        repository: the URL of the remote of the repository the fits ran in,
+            `https://<host>/<path>` (`sbmlsim.fit.provenance.remote_url`),
+            for a provenance which names the directory of the repository
+            (`root`); `None` records a repository without a known remote.
         dry_run: write nothing, only report what would change.
 
     Returns:
@@ -241,14 +250,20 @@ def migrate(
 
     Raises:
         FileNotFoundError: if `path` does not exist.
-        MigrationError: for a record which cannot be migrated, naming the file
-            and the field, or whose rewritten text does not read back as the
-            migrated record, naming the file, before anything is written.
+        MigrationError: for a `repository` which is no URL of a remote, for a
+            record which cannot be migrated, naming the file and the field,
+            or whose rewritten text does not read back as the migrated
+            record, naming the file, before anything is written.
     """
     root = Path(path)
     if not root.exists():
         raise FileNotFoundError(f"'{root}' does not exist.")
     weighting = None if count_weighting is None else CountWeightingType(count_weighting)
+    if repository is not None and remote_url(repository) != repository:
+        raise MigrationError(
+            f"The repository {repository!r} is no URL of a remote "
+            f"('https://<host>/<path>', see `sbmlsim.fit.provenance.remote_url`)."
+        )
     files = [root] if root.is_file() else sorted(root.rglob("*.json"))
     rewritten: list[tuple[Path, str]] = []
     unchanged: list[Path] = []
@@ -260,7 +275,7 @@ def migrate(
         except ValueError as err:
             raise MigrationError(f"'{file}' is no JSON: {err}") from err
         try:
-            migrated = _migrated(data, weighting)
+            migrated = _migrated(data, weighting, repository)
         except MigrationError as err:
             raise MigrationError(f"'{file}': {err}") from err
         if migrated is None:
@@ -591,7 +606,9 @@ def _tolerance(value: Any) -> dict[str, Any]:
     return AbsoluteTolerance.of(float(value)).to_dict()
 
 
-def _migrated(data: Any, weighting: CountWeightingType | None) -> Any:
+def _migrated(
+    data: Any, weighting: CountWeightingType | None, repository: str | None = None
+) -> Any:
     """Get a record of a fit in the schema of this version, `None` for no record.
 
     Raises:
@@ -600,7 +617,7 @@ def _migrated(data: Any, weighting: CountWeightingType | None) -> Any:
     if not isinstance(data, dict):
         return None
     if {"fits", "parameters", "trajectories"} <= set(data):
-        return _result(data, weighting)
+        return _result(data, weighting, repository)
     if {"profiles", "fit_settings", "parameter_set"} <= set(data):
         return _identifiability(data, weighting)
     if {"matrix", "pids", "scale", "cost"} <= set(data):
@@ -619,7 +636,11 @@ def _parameter_set(data: Any) -> dict[str, Any]:
     return _with_defaults(data, _PARAMETER_SET_DEFAULTS)
 
 
-def _result(data: dict[str, Any], weighting: CountWeightingType | None) -> dict:
+def _result(
+    data: dict[str, Any],
+    weighting: CountWeightingType | None,
+    repository: str | None = None,
+) -> dict:
     """Get the result of a fit, or of one of its runs, in the current schema."""
     out = dict(data)
     if out.get("settings") is not None:
@@ -632,6 +653,7 @@ def _result(data: dict[str, Any], weighting: CountWeightingType | None) -> dict:
     if out.get("provenance") is not None:
         provenance = _with_defaults(out["provenance"], _PROVENANCE_DEFAULTS)
         provenance["arguments"] = _arguments(provenance["arguments"])
+        provenance["git"] = _git(provenance["git"], repository)
         out["provenance"] = provenance
     else:
         out["provenance"] = None
@@ -677,6 +699,19 @@ def _run(fit: Any) -> Any:
         **fit,
         "optimizer_kwargs": {k: v for k, v in kwargs.items() if k != "engine"},
     }
+
+
+def _git(git: Any, repository: str | None) -> Any:
+    """Get the git revision of a provenance with the remote of its repository.
+
+    sbmlsim 0.78 and earlier recorded the directory of the repository
+    (`root`), a path of the machine of the fit; it is replaced by the URL of
+    the remote the caller gives, `None` without, in the order of `GitInfo`.
+    """
+    if not isinstance(git, Mapping) or "root" not in git:
+        return git
+    rest = {k: v for k, v in git.items() if k != "root"}
+    return {"repository": repository, **rest}
 
 
 def _arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
