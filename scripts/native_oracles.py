@@ -4,8 +4,10 @@ Run `python -m scripts.native_oracles --out tests/data/native_oracles/<release>`
 on glibc with the release of sbmlsim-core installed. The original records keep
 the requests, draws, parameters, model files and discrete choices; these
 records hold the values of the integrations which moved with the native engine
-(0.70.0) and with its own sparse solver in place of KLU (0.87.0, the models of
-more than 6 states, which the case `time_unit_hr_quantities` joined).
+(0.70.0), with its own sparse solver in place of KLU (0.87.0, the models of
+more than 6 states, which the case `time_unit_hr_quantities` joined) and with
+the functions of mathlib in the C of a native model (0.88.0, the results of the
+native engine equal the ones of engine.wasm in their last bits).
 """
 
 import argparse
@@ -25,7 +27,7 @@ from sbmlsim.fit import FitSettings
 from scripts import fit_fixtures, sampling_fixtures, scan_fixtures
 
 DATA = Path(__file__).resolve().parents[1] / "tests" / "data"
-RELEASE = "0.87.0"
+RELEASE = "0.88.0"
 ORACLES = DATA / "native_oracles" / RELEASE
 #: the scan cases whose integration is a record of its own: the result (its
 #: adaptive steps, so its sizes, and its values), its text and its table
@@ -289,7 +291,8 @@ def _cauchy_second_start() -> tuple[Path, dict[str, Any]]:
     residuals of the native engine and its own sparse solver (0.87.0) the runs
     of scipy from that start moved by the offsets of the frozen record of the
     other losses (`ridge/hctz_pk_second_start.json`) end in the minimum at the
-    upper bounds near 41.93, where the run of sbmlsim-core ends.
+    upper bounds near 41.93, where the run of sbmlsim-core ends (with the
+    functions of mathlib in a native model, 0.88.0, one of them at 11.60).
     """
     import numpy as np
     import scipy

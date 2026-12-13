@@ -310,8 +310,12 @@ def test_a_fixture_file_is_the_one_of_the_record(regenerated: Path, name: str) -
             for key, value in fields.items():
                 # This second, cross-backend check keeps discrete decisions, failure
                 # masks and historical numerical scale. The native replay below
-                # still has to meet the original four-ULP or bitwise rule.
-                rule = {"rule": "rtol", "rtol": 1e-12, "relative_to": "field"}
+                # still has to meet the original four-ULP or bitwise rule. Since
+                # sbmlsim-core 0.88.0 a native model calls the functions of mathlib,
+                # which moves a value of a sample by up to 2.1e-11 of its field (the
+                # cmax of a fast absorption of sobol_adaptive), far within the
+                # tolerances of the integration.
+                rule = {"rule": "rtol", "rtol": 1e-10, "relative_to": "field"}
                 old = theirs["output"][key]
                 assert not differences(value, old, rule, max(1.0, _scale(old)), key)
             theirs["output"].update(fields)
