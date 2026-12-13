@@ -61,7 +61,7 @@
       {% for fig_id, fig in context.figures.items() %}
       {% if fig.static or fig.png %}
       {% set src = exp_id ~ "/" ~ fig.path ~ (".svg" if fig.static else ".png") %}
-      {% call figure(fig_id, fig.spec_src, src, fig_id) %}
+      {% call figure(fig_id, fig.spec_src, src, fig_id, fig.width, fig.height) %}
         <figcaption><span class="mono">{{ fig_id }}</span>{% if fig.caption %}: {{ fig.caption }}{% endif %}</figcaption>
       {%- endcall %}
       {% endif %}
