@@ -31,7 +31,9 @@ def timeit(function):
     return timed
 
 
-def paths_text(paths: str | Path | Iterable[str | Path] | None) -> str:
+def paths_text(
+    paths: str | Path | Iterable[str | Path] | None, relative_to: Path | None = None
+) -> str:
     """Get the text of a path or of several paths, one path per line.
 
     The data path of simulation experiments is a path or several paths; `str`
@@ -40,12 +42,18 @@ def paths_text(paths: str | Path | Iterable[str | Path] | None) -> str:
 
     Args:
         paths: a path, several paths or `None`.
+        relative_to: the directory of the file the text is written in, the
+            paths are relative to it (`sbmlsim.serialization.relative_path`),
+            so a published file names no directory of the machine; `None` for
+            the paths as they are.
 
     Returns:
         The paths, one per line, `"none"` for `None`.
     """
+    from sbmlsim.serialization import relative_path
+
     if paths is None:
         return "none"
     if isinstance(paths, (str, Path)):
-        return str(paths)
-    return "\n".join(str(path) for path in paths)
+        paths = [paths]
+    return "\n".join(relative_path(path, relative_to) for path in paths)
