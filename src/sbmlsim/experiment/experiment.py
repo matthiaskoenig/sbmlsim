@@ -31,7 +31,7 @@ from sbmlsim.plot import Figure, FigureSettings
 from sbmlsim.plot.points import point_linestyles
 from sbmlsim.result import ScanResult
 from sbmlsim.result.scan import POINT, STATUS, TIME
-from sbmlsim.serialization import ObjectJSONEncoder
+from sbmlsim.serialization import ObjectJSONEncoder, relative_path
 from sbmlsim.simulation import Dimension, Scan, Simulation
 from sbmlsim.simulation.observables import PK, Observable
 from sbmlsim.simulator import OnError, Simulator
@@ -1318,13 +1318,19 @@ class SimulationExperiment:
         """Convert experiment to JSON for exchange.
 
         The experiment is encoded before the file is written, so a value which
-        cannot be encoded leaves no truncated file.
+        cannot be encoded leaves no truncated file. A file names the paths of
+        the experiment (its base path, its data, its models) relative to its
+        own directory, so it names no directory of the machine it was written
+        on and stays valid where it is published with them, see `to_dict`.
 
         :param path: path for file, if None JSON str is returned
         :return:
         :raises TypeError: for a value which `ObjectJSONEncoder` cannot encode
         """
-        text = json.dumps(self.to_dict(), cls=ObjectJSONEncoder, indent=indent)
+        relative_to = path.parent.resolve() if path is not None else None
+        text = json.dumps(
+            self.to_dict(relative_to=relative_to), cls=ObjectJSONEncoder, indent=indent
+        )
         if path is None:
             return text
         path.write_text(text, encoding="utf-8")
@@ -1353,19 +1359,31 @@ class SimulationExperiment:
                 err,
             )
 
-    def to_dict(self):
+    def to_dict(self, relative_to: Path | None = None):
         """Convert to dictionary.
 
         This is the basis for the JSON serialization. `engine` is the engine
         of the simulator which ran the tasks, `None` before they ran.
+
+        Args:
+            relative_to: the directory the paths of the experiment (its base
+                path, its data, its models) are written relative to, the
+                directory of its JSON file (`to_json`), see
+                `sbmlsim.serialization.relative_path`; `None` for the paths
+                as they are.
         """
-        # FIXME: resolve paths relative to base_paths
         return {
             "experiment_id": self.sid,
             "engine": self._engine,
-            "base_path": str(self.base_path) if self.base_path else None,
-            "data_path": [str(p) for p in self.data_path] if self.data_path else None,
-            "models": {k: v.to_dict() for k, v in self._models.items()},
+            "base_path": (
+                relative_path(self.base_path, relative_to) if self.base_path else None
+            ),
+            "data_path": (
+                [relative_path(p, relative_to) for p in self.data_path]
+                if self.data_path
+                else None
+            ),
+            "models": {k: v.to_dict(relative_to) for k, v in self._models.items()},
             "tasks": {
                 k: {
                     **v.to_dict(),

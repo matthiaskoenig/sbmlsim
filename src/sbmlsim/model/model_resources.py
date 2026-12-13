@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from pathlib import Path
 
+from sbmlsim.serialization import relative_path
+
 
 @dataclass
 class Source:
@@ -16,18 +18,22 @@ class Source:
         """Check if the source is Content."""
         return self.content is not None
 
-    def to_dict(self) -> dict[str, str | None]:
+    def to_dict(self, relative_to: Path | None = None) -> dict[str, str | None]:
         """Convert to dict.
 
         Used for serialization. The content of a source with a file is the
         SBML of the file as it was loaded, see
         `sbmlsim.model.model_sbml.description`, which the path refers to.
+
+        Args:
+            relative_to: the directory the paths are written relative to
+                (`sbmlsim.serialization.relative_path`), `None` for the
+                paths as they are.
         """
-        return {
-            "source": str(self.source),
-            "path": str(self.path) if self.path else None,
-            "content": self.content if self.path is None else None,
-        }
+        if self.path is None:
+            return {"source": str(self.source), "path": None, "content": self.content}
+        path = relative_path(self.path, relative_to)
+        return {"source": path, "path": path, "content": None}
 
     @classmethod
     def from_source(

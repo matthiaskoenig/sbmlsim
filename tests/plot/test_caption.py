@@ -88,3 +88,30 @@ def test_data_with_markers_and_lines_are_markers() -> None:
         linestyle="--",
     )
     assert figure.caption_text() == "A over time. Markers are the measured data."
+
+
+def test_the_legend_names_the_simulations_of_a_figure_without_data() -> None:
+    """The doses of a dose dependency are told apart by their labels alone."""
+    figure = Figure(experiment=None, sid="fig", num_cols=2)
+    plots = figure.create_plots(xaxis=Axis("time", unit="h"))
+    for k, plot in enumerate(plots):
+        plot.set_yaxis(f"q{k}", unit="mM")
+        for dose in (4, 8, 12):
+            plot.curve(
+                x=Data("time", task=f"t{dose}"),
+                y=Data(f"[q{k}]", task=f"t{dose}"),
+                label=f"{dose} mg",
+            )
+    assert figure.caption_text() == (
+        "Q0 [mM] and q1 [mM] over time [h] in 2 panels. Lines are the simulations"
+        " of the model (4 mg, 8 mg and 12 mg)."
+    )
+
+
+def test_the_legend_names_no_labels_of_simulations_with_data() -> None:
+    """With measured data the legend of the figure names the labels."""
+    figure = _figure()
+    figure.subplots[1].plot.curve(
+        x=Data("time", task="other"), y=Data("[A]", task="other"), label="B"
+    )
+    assert "simulations of the model and markers" in figure.caption_text()

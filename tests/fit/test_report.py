@@ -1225,8 +1225,8 @@ def test_the_document_survives_the_escaping_of_the_page(report_dir: Path) -> Non
     html = _html_of(report_dir)
     assert "&lt;math" not in html and "&lt;table" not in html
     assert '<math display="block">' in html
-    # the namespace of MathML is the one of HTML, the page names no URL
-    assert "http" not in html.split("<main>")[1]
+    # the namespace of MathML is the one of HTML, the page names none
+    assert "w3.org" not in html.split("<main>")[1]
 
 
 def _pdf_text(path: Path) -> str:

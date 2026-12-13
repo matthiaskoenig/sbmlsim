@@ -648,7 +648,12 @@ def _provenance(report: FitReport, fit_id: str) -> Section:
     else:
         rows.extend(
             [
-                ("Repository", Code(git.root)),
+                (
+                    "Repository",
+                    Code(git.repository)
+                    if git.repository is not None
+                    else "without a remote",
+                ),
                 ("Commit", Code(git.sha)),
                 ("Uncommitted changes", "yes" if git.dirty else "no"),
             ]
