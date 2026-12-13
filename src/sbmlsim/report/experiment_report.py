@@ -233,8 +233,11 @@ class ReportResults:
         figures = {}
         for key, formats in exp_result.figures.items():
             stem = f"{exp_id}_{key}"
+            figure = experiment._figures.get(key)
             figures[key] = {
                 "path": _link(rel_path / stem),
+                # the legend of the figure, what it shows
+                "caption": figure.caption_text() if figure is not None else "",
                 # which of the two backends wrote something for this figure
                 "static": "svg" in formats,
                 "png": "png" in formats,

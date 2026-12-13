@@ -13,8 +13,10 @@ from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.notes import (
     CoreSummary,
     DataChanges,
+    ExperimentChange,
     FitChange,
     LibraryChange,
+    changed_experiments,
     core_summaries,
     data_changes,
     experiment_changes,
@@ -22,6 +24,7 @@ from sbmlsim.release.notes import (
     github_releases,
     library_changes,
     model_changes,
+    release_summary,
     write_release_notes,
 )
 from sbmlsim.release.project import ProjectContext
@@ -96,6 +99,24 @@ FRAMEWORK = dataclasses.replace(
 )
 
 
+def _experiment(base: str, unit: str, caption: str | None = None) -> str:
+    """A serialized experiment with the axis unit of its figure."""
+    figure: dict = {"sid": "Fig1", "subplots": [{"yaxis": {"unit": unit}}]}
+    if caption is not None:
+        figure["caption"] = caption
+    return json.dumps(
+        {
+            "experiment_id": "A",
+            "base_path": base,
+            "models": {"model": {"source": {"path": f"{base}/model.xml"}}},
+            "simulations": {"sim": {"end": 10}},
+            "tasks": {},
+            "data": {},
+            "figures": {"Fig1": figure},
+        }
+    )
+
+
 @pytest.fixture
 def model(tmp_path: Path) -> Project:
     """The toy project with its data folder and the adopted fit `NEW_FIT`."""
@@ -116,6 +137,7 @@ def release(tmp_path: Path) -> ReleaseRepo:
     write(path / DATA_DIR / "drug" / "Removed2002" / "Removed2002.tsv", "a\n1\n")
     write(path / DATA_DIR / "collect_data.py", "print()\n")
     write(path / "simulations" / "A" / "index.html", "<html/>")
+    write(path / "simulations" / "A" / "A.json", _experiment("/old", "mM"))
     write(path / "simulations" / "B" / "index.html", "<html/>")
     write(path / "simulations" / "_figures" / "a.svg", "<svg/>")
     write(path / "simulations" / "index.html", "<html/>")
@@ -132,6 +154,7 @@ def release(tmp_path: Path) -> ReleaseRepo:
     shutil.rmtree(path / DATA_DIR / "drug" / "Removed2002")
     write(path / DATA_DIR / "other" / "Added2003" / "Added2003.tsv", "a\n1\n")
     shutil.rmtree(path / "simulations" / "B")
+    write(path / "simulations" / "A" / "A.json", _experiment("/new", "nM"))
     write(path / "simulations" / "C" / "index.html", "<html/>")
     changed = toy_sbml().replace('value="0.2"', 'value="0.3"')
     changed = changed.replace(
@@ -614,3 +637,57 @@ def test_the_release_notes_have_no_app_line_without_an_app(
     ).read_text(encoding="utf-8")
     assert "App: <" not in text
     assert "_app.html" not in text
+
+
+def test_core_summaries_of_notes_of_paragraphs() -> None:
+    """Release notes of paragraphs with a heading in bold give their headings."""
+    body = (
+        "# Release notes for sbmlsim 0.9.7\n\nThe intro. Not shown.\n\n"
+        "**Interactive figures on the pages (#966).** The text. More.\n\n"
+        "**Pages of the figures of an action (`figure_pages`).** The text.\n\n"
+        "Not a heading **in bold** in the text.\n"
+    )
+    changes = [LibraryChange("sbmlsim", "0.9.6", "0.9.7")]
+    (summary,) = core_summaries(changes, lambda _: {"0.9.7": body})
+    assert summary.bullets == [
+        "Interactive figures on the pages (#966).",
+        "Pages of the figures of an action (`figure_pages`).",
+    ]
+
+
+def test_changed_experiments(tmp_path: Path) -> None:
+    """An experiment changed if its definition changed, not by the paths of the
+    build; an experiment without its file in a release is not compared."""
+    path = tmp_path / "toy-model"
+    path.mkdir()
+    git(path, "init", "-b", "main")
+    write(path / "simulations" / "A" / "A.json", _experiment("/old", "mM"))
+    write(path / "simulations" / "B" / "B.json", _experiment("/old", "mM"))
+    write(path / "simulations" / "C" / "index.html", "<html/>")
+    release = commit_release(path, "0.1.0")
+    write(path / "simulations" / "A" / "A.json", _experiment("/new", "nM", "X."))
+    write(path / "simulations" / "B" / "B.json", _experiment("/new", "mM"))
+    write(path / "simulations" / "C" / "C.json", _experiment("/new", "mM"))
+    assert changed_experiments(release) == [ExperimentChange("A", ("figures",))]
+
+
+def test_release_summary(tmp_path: Path, model: Project) -> None:
+    project = model.relocated(root=tmp_path)
+    assert release_summary(project, "0.2.0") is None
+    write(tmp_path / "release-notes" / "0.2.0.md", "\nThe axes are fixed.\n\n")
+    assert release_summary(project, "0.2.0") == "The axes are fixed."
+
+
+def test_write_release_notes_summary_and_changed_experiments(
+    release: ReleaseRepo, model: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The summary written by hand opens the notes, the changed experiments are
+    listed by the parts of their definition which changed."""
+    monkeypatch.setattr(
+        "sbmlsim.release.notes.release_summary", lambda *_: "**Fixed axes.**"
+    )
+    text = write_release_notes(
+        context(model, "0.2.0"), release, fetch=fake_fetch
+    ).read_text(encoding="utf-8")
+    assert "\n\n**Fixed axes.**\n\nThe changes since 0.1.0.\n" in text
+    assert "- Changed figures: `A`\n" in text

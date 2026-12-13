@@ -502,3 +502,17 @@ def test_a_chart_of_the_hook_is_shown_with_its_spec(tmp_path: Path) -> None:
     html = _hooked_page(tmp_path, ["svg", "png"])
     assert 'data-figure-spec-src="Hooked_custom.spec.js"' in html
     assert 'href="Hooked_custom.png"' in html
+
+
+def test_the_figures_have_their_legends(report_dir: Path) -> None:
+    """The experiment page and the index show the legend of every figure."""
+    html = _html(report_dir / "Beermann1976" / "Beermann1976.html")
+    index = _html(report_dir / "index.html")
+    data = json.loads(
+        (report_dir / "Beermann1976" / "Beermann1976.json").read_text(encoding="utf-8")
+    )
+    for fig in FIGURES:
+        legend = data["figures"][fig]["caption"]
+        assert legend.endswith(".")
+        assert f"<figcaption>{legend}</figcaption>" in html
+        assert f'<span class="mono">{fig}</span>: {legend}</figcaption>' in index

@@ -236,7 +236,9 @@ fig_po25 = figure_chart(experiment, fig)
 
 `Figure.add_subplot(plot, row, col, row_span=2)` places a plot that spans several panels instead.
 
-An `Axis` has a label and a unit, which make up the axis label, e.g. `HCTZ [ng/ml]`. The data on an axis are converted to its unit: the time of the model is in minutes and the amount in the urine in mmol, but the axes show hours and µmol. An axis also takes `scale` (`"linear"` or `"log"`), `min`, `max`, `grid=True` and `reverse=True`. `name=` sets the whole label yourself. `plot.set_yaxis_right(...)` adds a second y axis on the right, and a curve with `yaxis_position=YAxisPosition.RIGHT` (from `sbmlsim.plot.plotting`) is drawn against it.
+An `Axis` has a label and a unit, which make up the axis label, e.g. `HCTZ [ng/ml]`. The data on an axis are converted to its unit: the time of the model is in minutes and the amount in the urine in mmol, but the axes show hours and µmol. An axis also takes `scale` (`"linear"` or `"log"`), `min`, `max`, `grid=True` and `reverse=True`. `name=` sets the whole label yourself; it converts nothing, so an axis with a unit in its name and without `unit=` shows the data in the units they come in. `plot.set_yaxis_right(...)` adds a second y axis on the right, and a curve with `yaxis_position=YAxisPosition.RIGHT` (from `sbmlsim.plot.plotting`) is drawn against it.
+
+A figure has a legend, a short text of what it shows, which the reports and the pages of a release show below the figure. `Figure(..., caption="...")` gives it; without one it is described from the content of the figure (`Figure.caption_text()`, `sbmlsim.plot.caption.describe_figure`): the quantities of the y axes over the quantities of the x axes, the panels with their titles, and what the curves are, the simulations of the model (one per point of a scan), the bands of the simulations over the draws and the measured data with their error bars, e.g. "HCTZ [ng/ml] and HCTZ [µmol] over time [h] in 2 panels (plasma; urine). Lines are the simulations of the model and markers the measured data with their error bars." The serialized experiment holds the legend of every figure (`caption`).
 
 ## Curves
 

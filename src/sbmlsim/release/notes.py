@@ -48,9 +48,11 @@ __all__ = [
     "NOTES_DIR",
     "CoreSummary",
     "DataChanges",
+    "ExperimentChange",
     "FitChange",
     "LibraryChange",
     "ModelChange",
+    "changed_experiments",
     "core_summaries",
     "data_changes",
     "data_dirs",
@@ -61,6 +63,7 @@ __all__ = [
     "github_releases",
     "library_changes",
     "model_changes",
+    "release_summary",
     "version_key",
     "write_release_notes",
 ]
@@ -72,10 +75,16 @@ MAX_BULLETS = 5
 """The maximal number of bullets of the summary of a core library."""
 
 NOTES_DIR = "release-notes"
-"""The folder of the release notes in the release repository."""
+"""The folder of the release notes in the release repository, and the folder of
+the summaries written by hand in the root of the project, see `release_summary`."""
+
+EXPERIMENT_SECTIONS = ("simulations", "tasks", "data", "observables", "figures")
+"""The parts of a serialized experiment which define it, see `changed_experiments`;
+the models and the paths are not compared, the paths are those of the build."""
 
 _HASH_CHUNK = 200
 _BULLET = re.compile(r"^- (?P<text>.+)$")
+_HEADING = re.compile(r"^\*\*(?P<text>[^*]+?)\*\*")
 _SENTENCE_END = re.compile(
     r"(?<!\be\.g)(?<!\bi\.e)(?<!\bcf)(?<!\bvs)[.!?](?:\*\*|\*|\)|`)?(?=\s)"
 )
@@ -290,12 +299,21 @@ def _first_sentence(text: str) -> str:
 
 
 def _bullets(body: str) -> list[str]:
-    """Get the first sentences of the top level bullets of release notes."""
+    """Get the items of release notes, the first sentences of their bullets.
+
+    An item is a top level bullet (`- `), its first sentence, or a paragraph
+    which starts with a heading in bold (`**The heading (#12).** The text.`),
+    its heading.
+    """
     bullets = []
     for line in body.splitlines():
         match = _BULLET.match(line.rstrip())
         if match:
             bullets.append(_first_sentence(match["text"]))
+            continue
+        heading = _HEADING.match(line)
+        if heading:
+            bullets.append(heading["text"].strip())
     return bullets
 
 
@@ -494,6 +512,78 @@ def _experiments(release: ReleaseRepo, runner: Runner) -> tuple[set[str], set[st
     return {e for e in old if is_experiment_folder(e)}, {
         e for e in new if is_experiment_folder(e)
     }
+
+
+@dataclass(frozen=True)
+class ExperimentChange:
+    """An experiment whose definition changed since the previous release.
+
+    Attributes:
+        id: the id of the experiment.
+        parts: the parts of its definition which changed, of
+            `EXPERIMENT_SECTIONS`, e.g. `("figures",)`.
+    """
+
+    id: str
+    parts: tuple[str, ...]
+
+
+def changed_experiments(
+    release: ReleaseRepo, runner: Runner = run
+) -> list[ExperimentChange]:
+    """Compare the experiments of the previous release and of the new build.
+
+    An experiment of both releases changed if a part of its serialized
+    definition, `simulations/<id>/<id>.json`, of `EXPERIMENT_SECTIONS` differs,
+    e.g. the units of the axes of its figures or the doses of its simulations.
+    An experiment without the file in either release is not compared.
+
+    Args:
+        release: the release repository.
+        runner: runs git.
+
+    Returns:
+        The changed experiments, by their ids.
+    """
+    tree = _tree(release, runner)
+    old, new = _experiments(release, runner)
+    changes = []
+    for exp_id in sorted(old & new):
+        path = f"{BuildPaths.SIMULATIONS}/{exp_id}/{exp_id}.json"
+        new_path = release.path / path
+        if path not in tree or not new_path.is_file():
+            continue
+        try:
+            before = json.loads(_show(release, path, runner))
+            after = json.loads(new_path.read_text(encoding="utf-8"))
+        except ValueError as err:
+            logger.warning("The experiment '%s' is not compared: %s", exp_id, err)
+            continue
+        parts = tuple(
+            part for part in EXPERIMENT_SECTIONS if before.get(part) != after.get(part)
+        )
+        if parts:
+            changes.append(ExperimentChange(exp_id, parts))
+    return changes
+
+
+def release_summary(project: Project, version: str) -> str | None:
+    """Get the summary of a release written by hand, `None` without one.
+
+    The summary is `release-notes/<version>.md` in the root of the project,
+    markdown which opens the release notes, e.g. what the release fixes.
+
+    Args:
+        project: the project of the release.
+        version: the version of the release.
+
+    Returns:
+        The summary without its surrounding blank lines.
+    """
+    path = Path(project.root) / NOTES_DIR / f"{version}.md"
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8").strip() or None
 
 
 def experiment_changes(
@@ -850,6 +940,8 @@ def write_release_notes(
         "models": model_changes(release, runner),
         "experiments_added": added_experiments,
         "experiments_removed": removed_experiments,
+        "experiments_changed": changed_experiments(release, runner),
+        "summary": release_summary(project, context.version),
         "fits": fit_changes(release, project, runner),
         "sections": list(hook.notes_sections(context, release, runner)),
         "app": app_name(context, release.path),

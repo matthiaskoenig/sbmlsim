@@ -2503,6 +2503,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         num_rows: int = 1,
         num_cols: int = 1,
         settings: Mapping[str, Any] | None = None,
+        caption: str | None = None,
     ):
         """Initialize Figure.
 
@@ -2520,6 +2521,9 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             settings: the settings of this figure, overrides of the settings of
                 the run and of the experiment by name, e.g.
                 `{"legend_fontsize": 10}`, see `FigureSettings`.
+            caption: the legend of the figure, a short text of what it shows;
+                without one the legend is described from the content of the
+                figure, see `caption_text`.
 
         Raises:
             TypeError: if the settings are no mapping.
@@ -2543,6 +2547,22 @@ class Figure(BasePlotObject, metaclass=_FigureType):
         self._settings: dict[str, Any] = {}
         self.settings = settings
         self._rules: list[Rule] = []
+        #: the legend the figure is given, `None` for the one described from
+        #: its content, see `caption_text`
+        self.caption: str | None = caption
+
+    def caption_text(self) -> str:
+        """Get the legend of the figure, a short text of what it shows.
+
+        Returns:
+            The legend the figure is given, else the one described from its
+            content (`sbmlsim.plot.caption.describe_figure`).
+        """
+        if self.caption:
+            return self.caption
+        from sbmlsim.plot.caption import describe_figure
+
+        return describe_figure(self)
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         """Refuse a setting of `FigureSettings` in the body of a subclass.
@@ -2879,6 +2899,7 @@ class Figure(BasePlotObject, metaclass=_FigureType):
             "width": self.width,
             "height": self.height,
             "settings": self._settings,
+            "caption": self.caption_text(),
             "subplots": self.subplots,
             "rules": self._rules,
         }
