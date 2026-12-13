@@ -162,13 +162,13 @@ print(res["pk.cmax"].round(1).to_pandas())
 ```
 
 ```text title="Output"
-ScanResult(dose: 4, renal: 3, _point: 961; cp, pk.cmax, pk.tmax, pk.cmin, pk.tmin, pk.clast, pk.clast_pred, pk.tlast, ... (45 variables))
+ScanResult(dose: 4, renal: 3, _point: 956; cp, pk.cmax, pk.tmax, pk.cmin, pk.tmin, pk.clast, pk.clast_pred, pk.tlast, ... (45 variables))
 renal    normal   mild  severe
 dose
 12.5 mg    67.3   87.1   104.5
 25 mg     134.6  174.1   208.9
 50 mg     269.2  348.2   417.9
-100 mg    538.3  696.5   835.8
+100 mg    538.4  696.5   835.8
 ```
 
 The values of the `dose` dimension replace the 25 mg of the `Change`. The peak concentration in ng/ml doubles with the dose, and it rises as the kidney function drops. Every simulation keeps its own time points, so `time` is a variable over `_point` and not one shared axis. `sel` selects points by their labels, here the curves of normal kidney function:
@@ -317,7 +317,7 @@ KI__HCTZEX_k   -       1e-05   1       1/ml
 runs                5
 workers             1 (threads of sbmlsim-core)
 converged           5/5 runs
-best cost           425.864
+best cost           425.865
 Ka_dis_hctz   0.297 / h
 KI__HCTZEX_k  0.00511 / ml
 ```
@@ -405,8 +405,8 @@ print(uncertainty.contributions("pk.auc_inf_obs", scenario="healthy").round(2))
 
 ```text title="Output"
    scenario      mean       sd    q0.05     q0.95
-0   healthy   66295.0  26230.0  33929.0  115247.0
-1  impaired  193208.0  84710.0  90008.0  350820.0
+0   healthy   66301.0  26233.0  33932.0  115259.0
+1  impaired  193228.0  84720.0  90016.0  350857.0
        variable  index  correlated
 0            BW   0.53       False
 1  KI__HCTZEX_k   0.36       False

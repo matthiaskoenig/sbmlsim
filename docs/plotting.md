@@ -191,9 +191,9 @@ for task, res in experiment.results.items():
 ```
 
 ```text title="Output"
-task_po25 ScanResult(_point: 873; cp, Aurine_hctz)
+task_po25 ScanResult(_point: 879; cp, Aurine_hctz)
 task_doses ScanResult(dose: 4, _point: 1009; cp, pk.cmax)
-task_patients ScanResult(patient: 50, _point: 911; cp)
+task_patients ScanResult(patient: 50, _point: 906; cp)
 task_chloride ScanResult(arm: 3, patient: 50, _point: 1025; [cl])
 ```
 
