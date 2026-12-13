@@ -286,6 +286,37 @@ def test_fit_shows_the_figures_of_its_report(
     assert page.count('<script src="figures.js" defer></script>') == 1
 
 
+def test_fit_without_an_adopted_fit_says_so_alone(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """A model without adopted fits has a fit page of that sentence, no intro of figures."""
+    context, path = release
+    write_docs(without_fits(context), path)
+    page = (path / "docs" / "fit.md").read_text(encoding="utf-8")
+    assert page == "# Fit\n\nThe model has no adopted fit.\n"
+
+
+def test_fit_introduces_the_interactive_figures_of_its_reports(
+    release: tuple[ProjectContext, Path],
+) -> None:
+    """The intro of the adopted fits names the interactive figures when they have some."""
+    context, path = release
+    intro = "The adopted fits with their parameters and the figures of their reports."
+    interactive = "Every figure is interactive"
+    write_docs(context, path)
+    page = (path / "docs" / "fit.md").read_text(encoding="utf-8")
+    assert page.startswith(f"# Fit\n\n{intro}\n\n## ")
+    assert interactive not in page
+    write(
+        path / BuildPaths.FITS / adopted_ids(context)[0] / "plots" / "profiles.svg",
+        "<svg/>",
+    )
+    write_docs(context, path)
+    page = (path / "docs" / "fit.md").read_text(encoding="utf-8")
+    assert page.startswith(f"# Fit\n\n{intro} {interactive}: ")
+    assert "The model has no adopted fit." not in page
+
+
 def test_fit_links_the_methods_report(release: tuple[ProjectContext, Path]) -> None:
     context, path = release
     fit_id = adopted_ids(context)[0]
