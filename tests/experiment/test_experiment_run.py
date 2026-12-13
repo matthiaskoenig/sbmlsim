@@ -589,7 +589,10 @@ def test_the_json_file_names_its_paths_relative_to_itself(tmp_path: Path) -> Non
     assert (out / data["base_path"]).resolve() == Path(".").resolve()
     for model in data["models"].values():
         path = model["source"]["path"]
-        assert not Path(path).is_absolute() and (out / path).is_file()
+        assert (out / path).is_file()
+        # on windows a model on another drive than the run has no relative path
+        if Path(path).drive in ("", out.drive):
+            assert not Path(path).is_absolute()
     # without a file the paths are as they are
     assert json.loads(experiment.to_json())["base_path"] == str(experiment.base_path)
 
