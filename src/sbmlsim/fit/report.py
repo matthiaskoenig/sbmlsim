@@ -1726,7 +1726,7 @@ class FitReport:
             "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "badges": badges,
             "kinds": kinds,
-            "fit_info": self.fit_info(),
+            "fit_info": self.fit_info(relative_to=results_dir.resolve()),
             "parameters": parameters,
             "noise_parameters": noise_parameters,
             "hooks": hooks,
@@ -2305,8 +2305,15 @@ class FitReport:
             if (plots_dir / f"{name}.{self.image_format}").exists()
         ]
 
-    def fit_info(self) -> dict[str, str]:
-        """Get the key facts of the fit, the same the console reports."""
+    def fit_info(self, relative_to: Path | None = None) -> dict[str, str]:
+        """Get the key facts of the fit, the same the console reports.
+
+        Args:
+            relative_to: the directory of the report, which names the base
+                path and the data path relative to it, so a published report
+                names no directory of the machine; `None` for the paths as
+                they are.
+        """
         info: dict[str, str] = {
             "problem": self.problem.opid,
             # the engine which simulated the evaluations of the report
@@ -2330,8 +2337,8 @@ class FitReport:
             info["networks"] = ", ".join(
                 f"{s.name} ({s.kind})" for s in self._summaries
             )
-        info["base path"] = paths_text(self.problem.base_path)
-        info["data path"] = paths_text(self.problem.data_path)
+        info["base path"] = paths_text(self.problem.base_path, relative_to)
+        info["data path"] = paths_text(self.problem.data_path, relative_to)
         if self.opt_result:
             # where the optimizer of the runs ran, for a record which says it
             place = OPTIMIZER_TEXT.get(self.opt_result.optimizer_of or "")

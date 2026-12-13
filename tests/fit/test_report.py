@@ -269,6 +269,14 @@ def test_the_report_shows_every_data_path(
         encoding="utf-8"
     )
     assert "PosixPath" not in html and "WindowsPath" not in html
+    # the page names the paths relative to itself, no directory of the machine;
+    # on windows a path on another drive than the report has no relative path
+    base = Path(str(op_hctz_iv.base_path))
+    relative = report.fit_info(relative_to=tmp_path / "paths")
+    assert (tmp_path / "paths" / relative["base path"]).resolve() == base.resolve()
+    if base.drive == (tmp_path / "paths").drive:
+        assert not Path(relative["base path"]).is_absolute()
+        assert f'<dd class="mono">{base}' not in html
 
 
 def test_the_experiments_are_those_with_fit_mappings(
