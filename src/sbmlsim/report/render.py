@@ -36,6 +36,7 @@ from sbmlsim.report.document import (
 )
 from sbmlsim.report.figures import page_figure
 from sbmlsim.report.references import BIBLIOGRAPHY_FILE, STYLE_FILE
+from sbmlsim.report.templates import favicon_uri
 
 __all__ = [
     "HTMLRenderer",
@@ -363,6 +364,7 @@ class HTMLRenderer(_Renderer):
             "<!DOCTYPE html>\n"
             '<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             f"<title>{title}</title>\n"
+            f'<link rel="icon" type="image/svg+xml" href="{favicon_uri()}">\n'
             f"<style>\n{_CSS}</style>\n</head>\n<body>\n"
             f"<h1>{title}</h1>\n{body}\n</body>\n</html>\n"
         )

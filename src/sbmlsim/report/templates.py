@@ -3,10 +3,14 @@
 The reports of the simulation experiments and of the parameter fitting share
 their design: `report_base.html` carries the style, the search, the filters and
 the sortable tables, the reports fill in its blocks. A report needs no network,
-it is opened from a file, archived or sent as it is.
+it is opened from a file, archived or sent as it is, so its favicon, the one of
+the documentation of sbmlsim, is a data URI in the page (`FAVICON`).
 """
 
+import base64
+from functools import cache
 from pathlib import Path
+from typing import Any
 
 import jinja2
 
@@ -14,6 +18,26 @@ from sbmlsim import RESOURCES_DIR
 
 #: directory of the jinja2 templates
 TEMPLATE_DIR: Path = RESOURCES_DIR / "templates"
+
+#: the favicon of sbmlsim, a copy of `docs/images/brand/favicon.svg`
+FAVICON: Path = RESOURCES_DIR / "brand" / "favicon.svg"
+
+
+@cache
+def favicon_uri() -> str:
+    """Get the favicon of sbmlsim as a data URI, the `favicon` of the templates.
+
+    A page without an icon makes the browser ask its server for
+    `/favicon.ico`, which a folder of reports does not have, so every page
+    logged a 404. The icon is embedded instead of linked: a report is opened
+    from a file and has no root to link to. The SVG follows the colour scheme
+    of the browser.
+
+    Returns:
+        The `data:image/svg+xml;base64,...` URI of the favicon.
+    """
+    data = base64.b64encode(FAVICON.read_bytes()).decode("ascii")
+    return f"data:image/svg+xml;base64,{data}"
 
 
 def template_environment(template_dir: Path | None = None) -> jinja2.Environment:
@@ -35,6 +59,9 @@ def template_environment(template_dir: Path | None = None) -> jinja2.Environment
         lstrip_blocks=True,
     )
     env.filters["basename"] = basename
+    # jinja2 types its globals by its defaults, while a global is any value
+    names: dict[str, Any] = env.globals
+    names["favicon"] = favicon_uri()
     return env
 
 

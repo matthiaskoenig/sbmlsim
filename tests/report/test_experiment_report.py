@@ -21,6 +21,7 @@ from examples.hctz_fitting.experiments.studies import Beermann1976
 from sbmlsim.experiment import ExperimentRunner, SimulationExperiment
 from sbmlsim.report.experiment_report import ExperimentReport, ReportResults
 from sbmlsim.report.figures import FIGURE_SCRIPT, page_spec
+from sbmlsim.report.templates import favicon_uri
 from sbmlsim.simulator import Simulator
 
 VOID_TAGS = {"img", "br", "hr", "meta", "link", "input", "source", "col"}
@@ -191,6 +192,13 @@ def test_pages_are_offline_and_well_formed(report_dir: Path, page: str) -> None:
 
     assert _references(path)
     assert _unresolved(path) == []
+
+
+@pytest.mark.parametrize("page", ["index.html", "Beermann1976/Beermann1976.html"])
+def test_pages_carry_the_favicon_of_sbmlsim(report_dir: Path, page: str) -> None:
+    """The icon is in the page, so the browser asks no server for `/favicon.ico`."""
+    html = _html(report_dir / page)
+    assert f'<link rel="icon" type="image/svg+xml" href="{favicon_uri()}">' in html
 
 
 def test_code_is_escaped(report_dir: Path) -> None:
@@ -427,12 +435,18 @@ def test_a_label_with_a_script_tag_stays_in_its_script(
 
 
 def test_index_thumbnails(report_dir: Path) -> None:
-    """The index keeps lazy thumbnails of the svg files, with their specs beside it."""
+    """The index keeps lazy thumbnails of the svg files, with their specs beside it.
+
+    A lazy image reserves its size, so the page does not jump as it loads.
+    """
     html = _html(report_dir / "index.html")
     assert "<svg" not in html
     for fig in FIGURES:
         name = f"Beermann1976/Beermann1976_{fig}"
-        assert f'<img loading="lazy" src="{name}.svg"' in html
+        assert re.search(
+            rf'<img loading="lazy" src="{name}\.svg" alt="{fig}" width="\d+" height="\d+">',
+            html,
+        ), fig
         assert f'data-figure-spec-src="{name}.spec.js"' in html
 
 
