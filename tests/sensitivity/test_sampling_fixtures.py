@@ -34,7 +34,7 @@ windows). A case whose numbers come from a simulation (`integrated`) has every
 number compared within the relative tolerance of `tests/native.py` and its
 messages by `native_text` there.
 
-The stored native 0.70.0 references cover backend-sensitive numerical outputs.
+The stored native references (`tests/data/native_oracles`) cover backend-sensitive numerical outputs.
 The original requests, discrete outcomes and comparison rules remain in force.
 """
 

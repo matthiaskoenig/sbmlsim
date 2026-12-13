@@ -10,7 +10,7 @@ last place, `NaN` equal to `NaN`, with the same names, dimensions,
 coordinates, units and attributes. With another C library than glibc a value
 of an integration is within a relative tolerance (`tests/native.py`).
 
-The stored native 0.70.0 references cover backend-sensitive numerical outputs.
+The stored native references (`tests/data/native_oracles`) cover backend-sensitive numerical outputs.
 The original requests, discrete outcomes and comparison rules remain in force.
 """
 
@@ -95,7 +95,7 @@ def test_the_request_is_the_one_of_the_fixture(name: str) -> None:
     "name", sorted(n for n, case in CASES.items() if not case.fails)
 )
 def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
-    expected = fixture(name)
+    expected = native_oracles.native_scan_reference(fixture(name))
     want = expected["result"]
     model, _, observables, run = _run(name)
     result = run()
@@ -148,12 +148,8 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
             assert (values.dtype.kind in "iu") == integers, cname
         else:
             assert values.tolist() == spec["values"], cname
-    if name in {"pk_oral", "multiple_dosing", "tutorial_scan"}:
+    if name in native_oracles.VALUES:
         assert model.loaded.backend == "native-c"
-        values = native_oracles.read(name)
-        assert list(values) == list(want["variables"])
-        for variable, reference in values.items():
-            want["variables"][variable]["values"] = reference
     for vname, variable in ds.data_vars.items():
         spec = want["variables"][str(vname)]
         assert [str(d) for d in variable.dims] == spec["dims"], vname
@@ -168,42 +164,17 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
         )
 
 
-@pytest.mark.parametrize(
-    ("name", "observable"),
-    [
-        ("multiple_dosing", "[Cve_hctz]"),
-        ("multiple_dosing", "Aurine_hctz"),
-        ("pk_oral", "cp"),
-        ("tutorial_scan", "cp"),
-    ],
-)
-def test_native_and_historical_trajectories_agree_at_shared_times(
-    name: str, observable: str
-) -> None:
-    """Different adaptive steps must still describe the same physical time course."""
-    legacy = fixture(name)["result"]["variables"]
-    native = native_oracles.read(name)
-    width = legacy["time"]["shape"][-1]
-    series = [
-        _numbers(values).reshape(-1, width)
-        for values in (
-            legacy["time"]["values"],
-            native["time"],
-            legacy[observable]["values"],
-            native[observable],
-        )
-    ]
-    for old_t, new_t, old_y, new_y in zip(*series, strict=True):
-        old = np.isfinite(old_t)
-        new = np.isfinite(new_t)
-        assert np.array_equal(old, new)
-        assert np.array_equal(old_t[old][[0, -1]], new_t[new][[0, -1]])
-        grid = np.linspace(old_t[old][0], old_t[old][-1], 129)
-        reference = np.interp(grid, old_t[old], old_y[old])
-        observed = np.interp(grid, new_t[new], new_y[new])
-        np.testing.assert_allclose(
-            observed, reference, rtol=0, atol=1e-8 * np.max(np.abs(reference))
-        )
+@pytest.mark.parametrize("name", native_hctz_controls.CASES)
+def test_native_and_historical_trajectories_agree_at_shared_times(name: str) -> None:
+    """Different adaptive steps must still describe the same physical time course.
+
+    The native record takes other adaptive steps than the historical one (the
+    sparse solver of sbmlsim-core in place of KLU since 0.87.0), so the two
+    agree at the times both have, the start, the changes and the end, within
+    the tolerances of the integration, `hctz_controls.adaptive`.
+    """
+    native = native_oracles.read(name)["result"]
+    hctz_controls.adaptive(native, fixture(name))
 
 
 def test_all_hctz_fixtures_have_physical_grid_controls() -> None:

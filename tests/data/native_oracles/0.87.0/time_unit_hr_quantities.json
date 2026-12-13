@@ -1,0 +1,208 @@
+{
+ "core": "0.87.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "f409fd11e661cb9df7b2639f7ad373c5c914ffff5ed4d48d9e9a64fb6a6004ae",
+   "library_sha256": "136b1df3c0b8f45b08672679f30708914423772482b515dadd49a69a246f7b3f",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "e47e40b60ff28f8d3a12b0b99d09482ed3cba8e239dcb5cd9cc14cadae48f82c",
+ "expected": {
+  "result": {
+   "sizes": [
+    [
+     "time",
+     8
+    ]
+   ],
+   "dims": [],
+   "coords": {
+    "time": {
+     "dims": [
+      "time"
+     ],
+     "values": [
+      0.0,
+      30.0,
+      30.0,
+      60.0,
+      120.0,
+      240.0,
+      480.0,
+      720.0
+     ],
+     "unit": "min"
+    }
+   },
+   "variables": {
+    "[Cve_hctz]": {
+     "dims": [
+      "time"
+     ],
+     "shape": [
+      8
+     ],
+     "unit": "mmol/litre",
+     "values": [
+      0.0,
+      0.0,
+      0.0,
+      0.0001823842378785347,
+      0.0004573654313481809,
+      0.00043056452894013673,
+      0.0002383555583429462,
+      0.00014546929696701965
+     ]
+    },
+    "Aurine_hctz": {
+     "dims": [
+      "time"
+     ],
+     "shape": [
+      8
+     ],
+     "unit": "mmol",
+     "values": [
+      0.0,
+      0.0,
+      0.0,
+      0.00039732458089381634,
+      0.0041348284144524395,
+      0.014199268125162845,
+      0.028100549796044885,
+      0.036111444473197946
+     ]
+    },
+    "PODOSE_hctz": {
+     "dims": [
+      "time"
+     ],
+     "shape": [
+      8
+     ],
+     "unit": "mg",
+     "values": [
+      0.0,
+      0.0,
+      25.0,
+      -8.245781725193307e-22,
+      1.1612154610457199e-39,
+      4.6324678677992845e-54,
+      1.0901015831051028e-74,
+      -9.428940520550384e-96
+     ]
+    }
+   },
+   "order": {
+    "coords": [
+     "time"
+    ],
+    "variables": [
+     "[Cve_hctz]",
+     "Aurine_hctz",
+     "PODOSE_hctz"
+    ]
+   },
+   "attrs": {
+    "dims": [],
+    "units": {
+     "time": "min",
+     "[Cve_hctz]": "mmol/litre",
+     "Aurine_hctz": "mmol",
+     "PODOSE_hctz": "mg"
+    },
+    "scan": {
+     "type": "Scan",
+     "simulation": {
+      "type": "Simulation",
+      "time_unit": "hr",
+      "start": 0.0,
+      "end": 12,
+      "preinit_changes": {
+       "BW": {
+        "value": 70000,
+        "unit": "gram"
+       }
+      },
+      "changes": [
+       {
+        "times": [
+         {
+          "value": 0.5,
+          "unit": "hour"
+         }
+        ],
+        "values": {
+         "PODOSE_hctz": {
+          "value": 25000,
+          "unit": "microgram"
+         }
+        }
+       }
+      ],
+      "presimulation": null,
+      "times": [
+       {
+        "value": 0.0,
+        "unit": "minute"
+       },
+       {
+        "value": 30.0,
+        "unit": "minute"
+       },
+       {
+        "value": 60.0,
+        "unit": "minute"
+       },
+       {
+        "value": 120.0,
+        "unit": "minute"
+       },
+       {
+        "value": 240.0,
+        "unit": "minute"
+       },
+       {
+        "value": 480.0,
+        "unit": "minute"
+       },
+       {
+        "value": 720.0,
+        "unit": "minute"
+       }
+      ],
+      "steps": null,
+      "time_shift": 0.0
+     },
+     "dimensions": []
+    },
+    "engine": "core",
+    "integrator_settings": {
+     "absolute_tolerance": {
+      "amount": 1e-10,
+      "concentration": 1e-10,
+      "other": 1e-10,
+      "ids": {},
+      "relative": null,
+      "scales": {}
+     },
+     "relative_tolerance": 1e-10
+    },
+    "changes": [
+     30.0
+    ]
+   }
+  },
+  "repr": "ScanResult(time: 8; [Cve_hctz], Aurine_hctz, PODOSE_hctz)"
+ }
+}

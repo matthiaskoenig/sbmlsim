@@ -1,7 +1,11 @@
-"""Generate the native 0.70.0 numerical records using the original fixture producers.
+"""Generate the native numerical records of a release of sbmlsim-core.
 
-Run `python -m scripts.native_oracles --out DIRECTORY` on glibc. The original
-records keep the requests, draws, parameters, model files and discrete choices.
+Run `python -m scripts.native_oracles --out tests/data/native_oracles/<release>`
+on glibc with the release of sbmlsim-core installed. The original records keep
+the requests, draws, parameters, model files and discrete choices; these
+records hold the values of the integrations which moved with the native engine
+(0.70.0) and with its own sparse solver in place of KLU (0.87.0, the models of
+more than 6 states, which the case `time_unit_hr_quantities` joined).
 """
 
 import argparse
@@ -17,11 +21,17 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from sbmlsim.fit import FitSettings
 from scripts import fit_fixtures, sampling_fixtures, scan_fixtures
 
 DATA = Path(__file__).resolve().parents[1] / "tests" / "data"
-ORACLES = DATA / "native_oracles" / "0.70.0"
-RELEASE = "0.70.0"
+RELEASE = "0.87.0"
+ORACLES = DATA / "native_oracles" / RELEASE
+#: the scan cases whose integration is a record of its own: the result (its
+#: adaptive steps, so its sizes, and its values), its text and its table
+VALUES = ("multiple_dosing", "pk_oral", "time_unit_hr_quantities", "tutorial_scan")
+#: the keys of a scan fixture which the record of a case of `VALUES` holds
+SCAN_KEYS = ("result", "repr", "pandas")
 
 
 def read(name: str) -> Any:
@@ -38,6 +48,16 @@ def read(name: str) -> Any:
     ):
         raise ValueError(f"Incomplete native compiler provenance in {name}")
     return document["expected"]
+
+
+def native_scan_reference(fixture: dict[str, Any]) -> dict[str, Any]:
+    """Get a scan fixture with the integration of its native record, see `VALUES`."""
+    if fixture["case"] not in VALUES:
+        return fixture
+    native = read(fixture["case"])
+    if set(native) != {key for key in SCAN_KEYS if key in fixture}:
+        raise ValueError(f"{fixture['case']}: the native record has other keys")
+    return {**fixture, **native}
 
 
 def native_fit_reference(record: dict[str, Any]) -> dict[str, Any]:
@@ -79,8 +99,8 @@ def generate(directory: Path) -> None:
     """Record the changing integrations with a verified release and model backend."""
     from sbmlsim.model import model_sbml
 
-    if (version("sbmlsim-core"), version("sbmlsim")) != (RELEASE, RELEASE):
-        raise ValueError(f"Generation requires sbmlsim and sbmlsim-core {RELEASE}")
+    if version("sbmlsim-core") != RELEASE:
+        raise ValueError(f"Generation requires sbmlsim-core {RELEASE}")
     if platform.libc_ver()[0] != "glibc":
         raise ValueError("Generate the reference on glibc")
     directory.mkdir(exist_ok=True, parents=True)
@@ -136,9 +156,7 @@ def _record(save: Callable[[str, Path, Any], None], reset: Callable[[], None]) -
         if case.name not in {
             "failing_point",
             "failing_point_raise",
-            "multiple_dosing",
-            "pk_oral",
-            "tutorial_scan",
+            *VALUES,
         }:
             continue
         reset()
@@ -148,9 +166,7 @@ def _record(save: Callable[[str, Path, Any], None], reset: Callable[[], None]) -
         elif case.name == "failing_point_raise":
             expected = [scan["error"]["message"]]
         else:
-            expected = {
-                key: var["values"] for key, var in scan["result"]["variables"].items()
-            }
+            expected = {key: scan[key] for key in SCAN_KEYS if key in scan}
         save(case.name, model, expected)
 
     for fit_case in fit_fixtures.CASES:
@@ -192,6 +208,9 @@ def _record(save: Callable[[str, Path, Any], None], reset: Callable[[], None]) -
     reset()
     model, control = _automatic_decay_fit()
     save("own_linear_scale", model, control)
+    reset()
+    model, moved = _cauchy_second_start()
+    save("hctz_pk_cauchy_second_start", model, moved)
     reset()
     propagation = sampling_fixtures._propagation_cases()
     # Blocks contain the exact sampled points. Keep comparing those to the original record.
@@ -259,6 +278,70 @@ def _automatic_decay_fit() -> tuple[Path, dict[str, Any]]:
                 raise ValueError(f"SciPy failed at {run['start']}: {solution.message}")
             costs.append(float(solution.cost))
     return model, {"scipy": scipy.__version__, "scipy_costs": costs}
+
+
+def _cauchy_second_start() -> tuple[Path, dict[str, Any]]:
+    """Get scipy's runs of `lsq_cauchy` of `hctz_pk` from its second start moved.
+
+    The second start of the fits of `hctz_pk` takes a step whose direction is
+    the noise of the integration (the README of the fit fixtures). With the
+    cauchy loss, the run of scipy of the record (0.57) ended at 11.59; with the
+    residuals of the native engine and its own sparse solver (0.87.0) the runs
+    of scipy from that start moved by the offsets of the frozen record of the
+    other losses (`ridge/hctz_pk_second_start.json`) end in the minimum at the
+    upper bounds near 41.93, where the run of sbmlsim-core ends.
+    """
+    import numpy as np
+    import scipy
+    from scipy.optimize import least_squares
+
+    case = next(c for c in fit_fixtures.CASES if c.name == "hctz_pk")
+    old = json.loads(
+        (fit_fixtures.FIXTURES / "hctz_pk.json").read_text(encoding="utf-8")
+    )
+    nudged = json.loads(
+        (fit_fixtures.RIDGE_DIR / "hctz_pk_second_start.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    offsets = [run["offset"] for run in nudged["fits"][0]["runs"]]
+    fit = next(f for f in old["fits"] if f["name"] == "lsq_cauchy")
+    run = fit["runs"][1]
+    if run["start"] != nudged["fits"][0]["start"]:
+        raise ValueError("lsq_cauchy: the second start is not the moved one")
+    parameters = old["problem"]["request"]["parameters"]
+    model = fit_fixtures.FIXTURES / "models" / old["models"]["model"]["file"]
+    runs = []
+    with tempfile.TemporaryDirectory() as work:
+        problem, _ = case.build(Path(work))
+        # the residuals of sbmlsim-core carry the loss of the settings
+        problem.initialize(FitSettings.from_dict(fit["settings"]))
+        lower, upper = [
+            problem.to_scale([p[k] for p in parameters]) for k in ("lower", "upper")
+        ]
+        for offset in offsets:
+            start = np.asarray(run["start"]) * (1.0 + offset)
+            solution = least_squares(
+                lambda x: np.asarray(problem.residuals(x)),
+                problem.to_scale(start),
+                bounds=(lower, upper),
+                **run["arguments"],
+            )
+            runs.append(
+                {
+                    "offset": offset,
+                    "cost": float(solution.cost),
+                    "status": int(solution.status),
+                    "x": [float(v) for v in problem.from_scale(solution.x)],
+                }
+            )
+    return model, {
+        "name": fit["name"],
+        "start": run["start"],
+        "arguments": run["arguments"],
+        "scipy": scipy.__version__,
+        "runs": runs,
+    }
 
 
 if __name__ == "__main__":

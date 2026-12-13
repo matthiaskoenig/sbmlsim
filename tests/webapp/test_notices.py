@@ -22,18 +22,18 @@ def test_a_table_becomes_a_block_per_row() -> None:
     text = plain_notices(
         "| Library | Version | License |\n"
         "|---|---|---|\n"
-        "| KLU (SuiteSparse) | 2.3.6 | LGPL-2.1-or-later |\n"
-        "| BTF | 2.3.3 | the same |\n"
+        "| AMD (SuiteSparse) | 3.3.4 | BSD-3-Clause |\n"
+        "| SuiteSparse_config | 7.14.1 | the same |\n"
     )
     # a block per row, its first cell its heading and every other cell a field of the header, so
     # the table reads at the width of a panel instead of wrapping its columns into each other
     assert text.splitlines() == [
-        "KLU (SuiteSparse)",
-        "  Version: 2.3.6",
-        "  License: LGPL-2.1-or-later",
+        "AMD (SuiteSparse)",
+        "  Version: 3.3.4",
+        "  License: BSD-3-Clause",
         "",
-        "BTF",
-        "  Version: 2.3.3",
+        "SuiteSparse_config",
+        "  Version: 7.14.1",
         "  License: the same",
     ]
 
@@ -73,9 +73,10 @@ def test_the_notices_of_the_engine_carry_no_markup() -> None:
         one for one in lines if one.startswith(("# ", "## ", "### ", "|", "|---"))
     ]
     assert "```" not in text
-    # the libraries which are linked and their licenses are still in it, as is the LGPL notice
+    # the libraries which are linked and their licenses are still in it, all of them permissive
     assert "SUNDIALS" in text
-    assert "LGPL-2.1-or-later" in text
+    assert "AMD" in text
     assert "BSD 3-Clause License" in text
+    assert not [one for one in ("KLU", "BTF", "LGPL") if one in text]
     # the heading of the document and of its license texts, underlined
     assert text.startswith("Third-party notices\n===================")
