@@ -7,7 +7,10 @@ records hold the values of the integrations which moved with the native engine
 (0.70.0), with its own sparse solver in place of KLU (0.87.0, the models of
 more than 6 states, which the case `time_unit_hr_quantities` joined) and with
 the functions of mathlib in the C of a native model (0.88.0, the results of the
-native engine equal the ones of engine.wasm in their last bits).
+native engine equal the ones of engine.wasm in their last bits). The records of
+0.91.0 hold the values of 0.88.0 to their bits: only the version of the
+compiler, which the C source of a native model carries, and so the digests of
+the source and the library moved.
 """
 
 import argparse
@@ -27,7 +30,7 @@ from sbmlsim.fit import FitSettings
 from scripts import fit_fixtures, sampling_fixtures, scan_fixtures
 
 DATA = Path(__file__).resolve().parents[1] / "tests" / "data"
-RELEASE = "0.88.0"
+RELEASE = "0.91.0"
 ORACLES = DATA / "native_oracles" / RELEASE
 #: the scan cases whose integration is a record of its own: the result (its
 #: adaptive steps, so its sizes, and its values), its text and its table
