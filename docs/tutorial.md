@@ -317,9 +317,9 @@ KI__HCTZEX_k   -       1e-05   1       1/ml
 runs                5
 workers             1 (threads of sbmlsim-core)
 converged           5/5 runs
-best cost           425.865
+best cost           425.863
 Ka_dis_hctz   0.297 / h
-KI__HCTZEX_k  0.00511 / ml
+KI__HCTZEX_k  0.00512 / ml
 ```
 
 To compare the fitted model with the data, set the fitted values before the start of the simulation. The data become quantities as well, so they share the axes with the simulation:
@@ -405,8 +405,8 @@ print(uncertainty.contributions("pk.auc_inf_obs", scenario="healthy").round(2))
 
 ```text title="Output"
    scenario      mean       sd    q0.05     q0.95
-0   healthy   66301.0  26233.0  33932.0  115259.0
-1  impaired  193228.0  84720.0  90016.0  350857.0
+0   healthy   66286.0  26226.0  33924.0  115230.0
+1  impaired  193177.0  84696.0  89995.0  350764.0
        variable  index  correlated
 0            BW   0.53       False
 1  KI__HCTZEX_k   0.36       False
