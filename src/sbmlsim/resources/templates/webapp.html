@@ -99,7 +99,9 @@ a { color: inherit; }
 {% set clinical %}It is provided without warranty of any kind, is not fit for any clinical application and does not diagnose, treat or inform dosing decisions.{% endset %}
 <main{% if has_app %} class="app"{% endif %}>
 {% if has_app %}
-<sbmlsim-app endpoint="local:{{ model }}" model="{{ model }}">
+{# `address`: the page shown is in the query of the address, `<name>_app.html?page=<id>` opens
+   the app on the page of that id, and a switch of the page keeps it there in place #}
+<sbmlsim-app endpoint="local:{{ model }}" model="{{ model }}" address>
 <div slot="licenses" class="licenses">
 {% include "webapp_licenses.html" %}
 </div>

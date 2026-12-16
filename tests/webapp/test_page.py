@@ -229,7 +229,22 @@ def test_the_page_names_the_versions_and_carries_the_licenses(app: Path) -> None
     assert f"sbmlsim-web</a> {web_components()['version']}" in text
     assert "SUNDIALS" in text
     assert "<title>Hydrochlorothiazide</title>" in text
-    assert '<sbmlsim-app endpoint="local:hctz" model="hctz">' in text
+    assert '<sbmlsim-app endpoint="local:hctz" model="hctz" address>' in text
+
+
+def test_an_app_opens_on_the_page_its_address_names(app: Path) -> None:
+    """`<name>_app.html?page=<id>` opens the app on that page, which sbmlsim-web keeps there."""
+    text = app.read_text(encoding="utf-8")
+    assert text.count(" address>") == 1
+    assert (
+        text.index("<sbmlsim-app ")
+        < text.index(" address>")
+        < text.index("</sbmlsim-app>")
+    )
+    # the vendored sbmlsim-web reads the page of the query and rewrites the address in place
+    folder = resources.files("sbmlsim.resources").joinpath("web/sbmlsim-web")
+    script = folder.joinpath("sbmlsim-web.iife.js").read_text(encoding="utf-8")
+    assert "replaceState" in script
 
 
 def test_the_licenses_of_an_app_are_in_its_information(app: Path) -> None:
