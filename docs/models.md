@@ -23,7 +23,13 @@ hctz_body
 
 The model is an `SBMLModel`, compiled by the engine core. `load_model(source)` of `sbmlsim.model` loads a model without a simulator, and `Project.load_model(variant)` loads a variant of a [project](project.md) with the integrator settings of the project. A hierarchical model (SBML `comp`) is flattened when it is loaded.
 
-Python simulations use native model evaluation:
+Python simulations evaluate the model natively, in the Rust/PyO3 engine of sbmlsim-core, with one of three backends which give the same results to the last bit:
+
+| backend | the model code |
+| --- | --- |
+| `native-jit` (the default) | compiled in the process with Cranelift, in milliseconds and without a C compiler. A model which reads its history (delays) takes the C target. |
+| `native-c` | compiled with the C compiler of the machine, which must be installed. It runs large models 10 to 20 % faster than the JIT, and takes seconds to a minute to compile them. |
+| `native-tiered` | starts on the JIT and switches to the C library once it is built in the background, for long fits of large models. |
 
 ```python
 native_simulator = Simulator(backend="native-c")
@@ -31,7 +37,7 @@ native_model = native_simulator.load(HCTZ_SBML)
 assert native_model.loaded.backend == "native-c"
 ```
 
-The model is compiled with the host C compiler and evaluated directly by the Rust/PyO3 engine. The compiler must be available on the host. A model the compiler cannot support raises `UnsupportedModelError`; there is no automatic backend fallback. `SBMLModel(source)` and `load_model(source)` use the same native path. WebAssembly execution is confined to the JavaScript/browser part.
+A model the engine cannot compile raises `UnsupportedModelError`; sbmlsim never retries it with another backend. `SBMLModel(source)` and `load_model(source)` use the same native path, with the JIT unless `backend` names another. WebAssembly execution is confined to the JavaScript/browser part.
 
 Loaded models keep their backend when passed to a simulator without an explicit backend. A simulator with an explicit backend rejects a loaded model of another backend. Parameter derivatives are loaded lazily for forward sensitivities; `parameter_jacobian=True` on the simulator or model loads them eagerly.
 

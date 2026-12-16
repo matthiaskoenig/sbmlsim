@@ -70,9 +70,19 @@ JACOBIAN: Final[str] = "auto"
 #: being the same
 PARAMETER_JACOBIAN: Final[bool] = False
 
-#: The model implementation loaded by a runtime. Native C is an explicit choice:
-#: a refused model is never retried with another backend.
-BACKENDS: Final[frozenset[str]] = frozenset({"native-c"})
+#: The native backends of a runtime of sbmlsim-core, which give a model the
+#: same bits: `native-jit` compiles it in the process with Cranelift and takes
+#: the C target for a model the JIT does not compile (a model with delays),
+#: `native-c` compiles it with the C compiler of the machine, and
+#: `native-tiered` starts on the JIT and switches to the C library once it is
+#: built. sbmlsim never retries a model which a runtime refuses with another
+#: backend.
+BACKENDS: Final[frozenset[str]] = frozenset({"native-jit", "native-c", "native-tiered"})
+
+#: the backend of a model without a choice: the JIT, which compiles a model in
+#: milliseconds where the C compiler takes seconds to a minute, and runs it
+#: within a few percent of the C target
+BACKEND: Final[str] = "native-jit"
 
 #: the kind of a compartment in the description of a model, `model/2`
 COMPARTMENT: Final[str] = "compartment"
@@ -489,7 +499,7 @@ class _RuntimeCache:
     def __init__(self) -> None:
         self._cached = cache(_create_runtime)
 
-    def __call__(self, backend: str = "native-c") -> Any:
+    def __call__(self, backend: str = BACKEND) -> Any:
         with _LOCK:
             return self._cached(backend)
 
@@ -512,7 +522,7 @@ def compiled_model(
     jacobian: str = JACOBIAN,
     parameter_jacobian: bool = PARAMETER_JACOBIAN,
     label: str = "model",
-    backend: str = "native-c",
+    backend: str = BACKEND,
 ) -> Any:
     """Compile an SBML with the engine and load it, once per SBML in this process.
 
@@ -530,7 +540,7 @@ def compiled_model(
             right hand side in the parameters, which the forward
             sensitivities read and nothing else, see `PARAMETER_JACOBIAN`.
         label: the name of the model in a message.
-        backend: `native-c`, the native Rust/PyO3 execution route.
+        backend: one of `BACKENDS`, `BACKEND` without a choice.
 
     Returns:
         The `LoadedModel` of the bindings.

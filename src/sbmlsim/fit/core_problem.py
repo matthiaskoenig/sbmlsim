@@ -199,7 +199,7 @@ def model_runtime(problem: OptimizationProblem, backend: str | None = None) -> A
             getattr(
                 getattr(model, "loaded", None),
                 "backend",
-                getattr(model, "backend", "native-c"),
+                getattr(model, "backend", model_core.BACKEND),
             )
             for model in models_of(problem)
         }
@@ -207,7 +207,7 @@ def model_runtime(problem: OptimizationProblem, backend: str | None = None) -> A
             raise ValueError(
                 "A fit with mixed model backends requires an explicit backend."
             )
-        backend = next(iter(backends), "native-c")
+        backend = next(iter(backends), model_core.BACKEND)
     return model_core.runtime(backend)
 
 
