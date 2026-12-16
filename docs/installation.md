@@ -41,7 +41,7 @@ print(res)
 ```
 
 ```text title="Output"
-0.80.0
+0.81.0
 ScanResult(_point: 1082; PX, PY, PZ, X, Y, Z, eff, n, ... (41 variables))
 ```
 
