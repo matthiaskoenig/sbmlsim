@@ -38,6 +38,8 @@ from pint.facets.plain import PlainUnit
 from sbmlsim.engine import CORE, UnsupportedModelError, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_core import (
+    BACKEND,
+    BACKENDS,
     COMPARTMENT,
     DEFAULT_SETTINGS,
     ENGINE_SETTINGS,
@@ -153,7 +155,7 @@ class SBMLModel(AbstractModel):
         ureg: UnitRegistry | None = None,
         settings: dict | None = None,
         parameters: dict[str, float] | None = None,
-        backend: str = "native-c",
+        backend: str = BACKEND,
         parameter_jacobian: bool = False,
     ):
         """Read the SBML of the model and compile it with the engine core.
@@ -165,7 +167,10 @@ class SBMLModel(AbstractModel):
         compiled model is shared by every model of the same SBML, see
         `sbmlsim.model.model_core.compiled_model`.
 
-        Native Rust/PyO3 execution loads host-compiled C model callbacks.
+        The model is evaluated natively by the Rust/PyO3 engine, with the
+        code of `backend`: the JIT (`native-jit`, the default), the C compiler
+        of the machine (`native-c`) or both (`native-tiered`), see
+        `sbmlsim.model.model_core.BACKENDS`.
         `parameter_jacobian=True` generates parameter
         derivatives at load time; otherwise they are loaded at the first
         forward-sensitivity simulation.
@@ -298,7 +303,7 @@ class SBMLModel(AbstractModel):
         selections: list[str] | None = None,
         ureg: UnitRegistry | None = None,
         settings: dict | None = None,
-        backend: str = "native-c",
+        backend: str = BACKEND,
         parameter_jacobian: bool = False,
     ) -> SBMLModel:
         """Create from AbstractModel, see `SBMLModel`."""
@@ -1164,7 +1169,8 @@ def load_model(
             keeps its own without one.
         reload: load a loaded model again as well, e.g. with another unit
             registry.
-        backend: `native-c` for native compiled model callbacks.
+        backend: one of the native backends `BACKENDS` of
+            `sbmlsim.model.model_core`, `BACKEND` (the JIT) by default.
         parameter_jacobian: generate parameter derivatives at load time. A
             loaded model keeps its choice when omitted.
 
@@ -1175,7 +1181,7 @@ def load_model(
         ImportError: without the bindings of sbmlsim-core.
     """
     if isinstance(model, SBMLModel):
-        if model.loaded.backend != "native-c":
+        if model.loaded.backend not in BACKENDS:
             raise ValueError(
                 "sbmlsim requires a native model; reload its SBML natively"
             )
@@ -1195,7 +1201,7 @@ def load_model(
         if ureg is None:
             ureg = model.uinfo.ureg
         model = description(model)
-    chosen_backend = "native-c" if backend is None else backend
+    chosen_backend = BACKEND if backend is None else backend
     chosen_jacobian = False if parameter_jacobian is None else parameter_jacobian
     if isinstance(model, AbstractModel):
         return SBMLModel.from_abstract_model(

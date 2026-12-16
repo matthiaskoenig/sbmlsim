@@ -1,10 +1,10 @@
 {
- "core": "0.91.1",
+ "core": "0.93.0",
  "backend": "native-c",
  "models": [
   {
-   "source_sha256": "a3cfcd4c0d607e23b8532fb24faeb844d0be9d67d8f38d8f53ca74051c15ac6c",
-   "library_sha256": "8f40d2f05b39d32d9c4f1f8bae59fa688064cc89f5a5ff463fea98ccc96b450b",
+   "source_sha256": "d28b94048a18bff05886355fabaf85ee142cb736caa8a839c57b10651d104fee",
+   "library_sha256": "ed37e058572f7cde7979bc6d0da3836250ad774fcb39f9ca8b814b8165fd18b1",
    "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
    "compiler_flags": [
     "-O3",

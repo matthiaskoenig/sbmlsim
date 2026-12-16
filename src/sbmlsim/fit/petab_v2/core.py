@@ -56,7 +56,7 @@ def read_problem(
     settings: FitSettings | None = None,
     *,
     extension: str = "read",
-    backend: str = "native-c",
+    backend: str = model_core.BACKEND,
 ) -> Any:
     """Read a problem with sbmlsim-core.
 
@@ -67,7 +67,8 @@ def read_problem(
             extension `sbmlsim` (PEtab's without it) by default. The smallest
             tolerance of the kinds of an `AbsoluteTolerance` is the absolute
             tolerance, the core has one for every state.
-        backend: `native-c`, the native Rust/PyO3 model backend.
+        backend: one of the native backends `model_core.BACKENDS`, the JIT
+            `model_core.BACKEND` by default.
         extension: `read` reads the settings of the simulation of the
             extension `sbmlsim` and its draw seed, `ignore` reads the problem
             as a tool which does not know it.
@@ -189,7 +190,9 @@ def evaluate(
     """
     if isinstance(problem, (str, os.PathLike)):
         problem = read_problem(
-            problem, settings, backend="native-c" if backend is None else backend
+            problem,
+            settings,
+            backend=model_core.BACKEND if backend is None else backend,
         )
     elif backend is not None:
         raise ValueError(

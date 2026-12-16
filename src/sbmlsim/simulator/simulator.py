@@ -164,7 +164,9 @@ class Simulator:
             n_workers: the threads of the engine core which run the points of
                 a scan in this process, `1` one thread, `None` every CPU, see
                 `sbmlsim.simulator.scan_core.core_threads`.
-            backend: `native-c` for native compiled model callbacks.
+            backend: one of the native backends `BACKENDS` of
+                `sbmlsim.model.model_core`; without one a model keeps its
+                backend and a model of a path takes `BACKEND`, the JIT.
             parameter_jacobian: generate parameter derivatives at load time;
                 when omitted, loaded models keep their compile options.
             **integrator_settings: the settings of the integrator by their

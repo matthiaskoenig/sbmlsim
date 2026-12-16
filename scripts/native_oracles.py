@@ -8,9 +8,14 @@ records hold the values of the integrations which moved with the native engine
 more than 6 states, which the case `time_unit_hr_quantities` joined) and with
 the functions of mathlib in the C of a native model (0.88.0, the results of the
 native engine equal the ones of engine.wasm in their last bits). The records of
-0.91.0 and 0.91.1 hold the values of 0.88.0 to their bits: only the version of
+0.91.0 to 0.93.0 hold the values of 0.88.0 to their bits: only the version of
 the compiler, which the C source of a native model carries, and so the digests
 of the source and the library moved.
+
+The records are written with the C target (`native-c`), whose source and
+library they name, while sbmlsim simulates with the JIT of sbmlsim-core
+(`native-jit`) by default since 0.92.0: the tests which read them check that
+the JIT gives the bits of the C target.
 """
 
 import argparse
@@ -30,7 +35,7 @@ from sbmlsim.fit import FitSettings
 from scripts import fit_fixtures, sampling_fixtures, scan_fixtures
 
 DATA = Path(__file__).resolve().parents[1] / "tests" / "data"
-RELEASE = "0.91.1"
+RELEASE = "0.93.0"
 ORACLES = DATA / "native_oracles" / RELEASE
 #: the scan cases whose integration is a record of its own: the result (its
 #: adaptive steps, so its sizes, and its values), its text and its table
@@ -114,6 +119,7 @@ def generate(directory: Path) -> None:
     compile_model = model_sbml.compiled_model
 
     def capture(*args: Any, **kwargs: Any) -> Any:
+        kwargs["backend"] = "native-c"
         loaded = compile_model(*args, **kwargs)
         if loaded.backend != "native-c" or not loaded.native_c_provenance:
             raise ValueError("The reference calculation requires native C callbacks")

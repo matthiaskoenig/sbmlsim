@@ -113,7 +113,7 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
     assert [str(n) for n in ds.data_vars] == want["order"]["variables"]
     attrs = scan_fixtures.jsonable(dict(ds.attrs))
     if name == "failing_point":
-        assert model.loaded.backend == "native-c"
+        assert model.loaded.backend == "native-jit"
         [expected_error] = native_oracles.read(name)
         [legacy_error] = want["attrs"]["errors"]
         # The singularity occurs at t=1/kb. Only the two CVODE time renderings
@@ -149,7 +149,8 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
         else:
             assert values.tolist() == spec["values"], cname
     if name in native_oracles.VALUES:
-        assert model.loaded.backend == "native-c"
+        # the records are of the C target, which the JIT gives to the bit
+        assert model.loaded.backend == "native-jit"
     for vname, variable in ds.data_vars.items():
         spec = want["variables"][str(vname)]
         assert [str(d) for d in variable.dims] == spec["dims"], vname
