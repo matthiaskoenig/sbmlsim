@@ -57,10 +57,9 @@ Loaded models keep their backend when passed to a simulator without an explicit 
 | format | converter | installation |
 | --- | --- | --- |
 | [CellML](https://www.cellml.org) | `cellml2sbml` of [sbml2cellml](https://matthiaskoenig.github.io/sbml2cellml/), CellML 2.0 to SBML Level 3 Version 2 | `pip install sbml2cellml` |
-| [XPP](https://sites.pitt.edu/~phase/bard/bardware/xpp/xpp.html) (`.ode`) | `xpp2sbml` of [sbmlutils](https://github.com/matthiaskoenig/sbmlutils) | installed with `sbmlsim` |
 | [Heta](https://hetalang.github.io/) | the [Heta compiler](https://hetalang.github.io/hetacompiler/), `heta build --export=SBML` | `npm i -g heta-compiler` or a standalone binary |
 
-`sbmlsim` reads the units of a model from its SBML, so check the units of a converted model: a model whose format has no units, e.g. XPP, is dimensionless.
+`sbmlsim` reads the units of a model from its SBML, so check the units of a converted model: a model whose format has no units is dimensionless.
 
 ### CellML
 
@@ -72,33 +71,6 @@ cellml2sbml model.cellml -o model.xml
 ```
 
 In python, `convert_cellml2sbml(Path("model.cellml"), sbml_path=Path("model.xml"))` of `sbml2cellml.cellml2sbml` does the same and returns the `libsbml.SBMLDocument`. The [documentation of sbml2cellml](https://matthiaskoenig.github.io/sbml2cellml/) lists what is not converted yet.
-
-### XPP
-
-sbmlutils, a dependency of `sbmlsim`, converts the `.ode` files of XPP with `xpp2sbml`: the parameters, initial values, differential equations, auxiliary quantities, functions and global flags, which become events. It does not convert tables, `sum`, `shift`, `set`, boundary conditions, random numbers and arrays. A decay model as an `.ode` file, converted and simulated:
-
-```python
-from pathlib import Path
-
-from sbmlutils.converters.xpp import xpp2sbml
-
-from sbmlsim.simulation import Simulation
-from sbmlsim.simulator import Simulator
-
-Path("decay.ode").write_text(
-    "# first order decay\npar k=0.5\ninit x=10\ndx/dt=-k*x\ndone\n", encoding="utf-8"
-)
-xpp2sbml(xpp_file=Path("decay.ode"), sbml_file=Path("decay.xml"))
-
-res = Simulator().run("decay.xml", Simulation(end=10, times=[0, 5, 10]))
-print(res.q["x"].round(4))
-```
-
-```text title="Output"
-XPP decay.ode to SBML decay.xml
-valid ./decay.xml
-[10.0 0.8208 0.0674] dimensionless
-```
 
 ### Heta
 

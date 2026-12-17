@@ -41,7 +41,7 @@ from pathlib import Path
 import libsbml
 import numpy as np
 import pandas as pd
-from sbmlutils.report.units import udef_to_string
+from sbmlutils.factory import udef_to_string
 
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.simulation import Dimension, Simulation

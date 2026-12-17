@@ -7,8 +7,13 @@ import libsbml
 import numpy as np
 import pandas as pd
 import pytest
-from sbmlutils.comp import flatten_sbml
-from sbmlutils.factory import InitialAssignment, Objective, Package, Parameter
+from sbmlutils.factory import (
+    InitialAssignment,
+    Objective,
+    Package,
+    Parameter,
+    flatten_sbml,
+)
 from sbmlutils.io import read_sbml
 
 from sbmlsim.interpolation import Interpolation

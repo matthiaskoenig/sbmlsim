@@ -76,8 +76,7 @@ from sbmlsim.fit.posterior import POSTERIOR_FILE, ParameterPosterior
 from sbmlsim.units import ureg
 
 if TYPE_CHECKING:
-    from sbmlutils.factory import Uncertainty
-    from sbmlutils.factory.units import UnitType
+    from sbmlutils.factory import Uncertainty, UnitType
 
 __all__ = [
     "RECORD_FILES",

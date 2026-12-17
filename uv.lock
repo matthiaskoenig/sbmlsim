@@ -1914,6 +1914,15 @@ wheels = [
 ]
 
 [[package]]
+name = "sbml4humans"
+version = "0.20.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/4f/89/173a213ce7591be7a2eae9dd6f2df958fcc8c0cdf1d7b4dbea35b8d9f460/sbml4humans-0.20.0.tar.gz", hash = "sha256:7f3b2b1cc07d1b005bfc77effbc1a12cf68f5005d9c343848ae020f4f8fa60c4", size = 9070385, upload-time = "2026-12-16T09:13:58.236Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f1/9c/1f913fdd6d0a8059592e6a08badbb86697b224d6e4a1d3bf7dd8ab8eac1e/sbml4humans-0.20.0-py3-none-any.whl", hash = "sha256:5291f1454cdc8712e17247c87af86af9e0f83462f1c008e6d07740126deaf6b7", size = 9022576, upload-time = "2026-12-16T09:13:54.648Z" },
+]
+
+[[package]]
 name = "sbmlmath"
 version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2037,7 +2046,7 @@ requires-dist = [
     { name = "salib", marker = "extra == 'dev'", specifier = ">=1.6.0" },
     { name = "sbmlmath", specifier = ">=0.6.0" },
     { name = "sbmlsim-core", specifier = ">=0.93.0" },
-    { name = "sbmlutils", specifier = ">=0.23.0" },
+    { name = "sbmlutils", specifier = ">=0.25.0" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "simrun", marker = "sys_platform != 'win32' and extra == 'dev'", specifier = ">=0.7.0" },
     { name = "simrun", marker = "sys_platform != 'win32' and extra == 'simrun'", specifier = ">=0.7.0" },
@@ -2074,24 +2083,24 @@ wheels = [
 
 [[package]]
 name = "sbmlutils"
-version = "0.23.0"
+version = "0.25.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "antimony" },
-    { name = "lxml" },
+    { name = "defusedxml" },
     { name = "markdown-it-py" },
-    { name = "numpy" },
     { name = "openpyxl" },
     { name = "pandas" },
     { name = "pint" },
     { name = "pymetadata" },
     { name = "python-libsbml" },
     { name = "rich" },
+    { name = "sbml4humans" },
     { name = "sbmlsim-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/71/26/d8368c26252a78b99b2f095384d4ebfb113dfb441918d4cf8a5ab61e8a6f/sbmlutils-0.23.0.tar.gz", hash = "sha256:7b9f90ca3b26655f85b64d5b3bdfb699e74c62632e1f2ad4704037b85ab36847", size = 3661725, upload-time = "2026-12-11T15:00:43.105Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/00/9f/2990736b71dbab6cf6311b55c512a3c52d478dea25eeff20be56925cff60/sbmlutils-0.25.0.tar.gz", hash = "sha256:9714f9c57deea9ef376271539c4987851789619e92d5f0330123cec9fefdb0ea", size = 3459411, upload-time = "2026-12-17T17:41:08.918Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/19/99/21675d2bf14e88f722fd66784f090a53b0c52063348383ca9e7e8f1b2114/sbmlutils-0.23.0-py3-none-any.whl", hash = "sha256:d10c4f2c04b0491255f2cfe9ef4770c5b2c75e7eb54272b5c933db3d4eb2bf1a", size = 3549537, upload-time = "2026-12-11T15:00:41.09Z" },
+    { url = "https://files.pythonhosted.org/packages/38/71/f049731ead3f75490d7956a2e80d3486c91b9b6abfd9bc70dcceacc75052/sbmlutils-0.25.0-py3-none-any.whl", hash = "sha256:465712c8639bbeee8cdf3d93c51f44cee93dc04127299f3c25f9fe77ed993ec0", size = 3340536, upload-time = "2026-12-17T17:41:06.857Z" },
 ]
 
 [[package]]

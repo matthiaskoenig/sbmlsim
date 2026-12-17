@@ -141,7 +141,7 @@ def write_archive(
             the suffix of an extra file has no format.
     """
     from pymetadata.omex import EntryFormat, ManifestEntry, Omex
-    from sbmlutils.comp import flatten_sbml
+    from sbmlutils.factory import flatten_sbml
     from sbmlutils.io import sbml_to_antimony
 
     from sbmlsim.engine import import_core
