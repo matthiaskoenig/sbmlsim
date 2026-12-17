@@ -104,6 +104,9 @@ STABLE_API: tuple[str, ...] = (
     "sbmlsim.simulation:Custom",
     "sbmlsim.simulation.sampling:references",
     # the simulator, the planner and the plans
+    "sbmlsim.simulator:PlanCache",
+    "sbmlsim.simulator.PlanCache:get",
+    "sbmlsim.simulator.PlanCache:count",
     "sbmlsim.simulator:Simulator",
     "sbmlsim.simulator.Simulator:simulate",
     "sbmlsim.simulator.Simulator:run",

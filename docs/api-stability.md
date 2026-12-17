@@ -30,7 +30,8 @@ A simulation, a scan over it and the values computed from every simulation, see 
 
 | Module | Names |
 |---|---|
-| `sbmlsim.simulator` | `Simulator` |
+| `sbmlsim.simulator` | `Simulator`, `PlanCache` |
+| `sbmlsim.simulator.PlanCache` | `get`, `count` |
 | `sbmlsim.simulator.Simulator` | `simulate`, `run` |
 | `sbmlsim.simulator.plans` | `compile_scan`, `simulation_plan`, `planning_model`, `SBMLPlanned` |
 | `sbmlsim.simulator.plan` | `Plan`, `PlanEvent`, `Assignment`, `SteadyStatePlan`, `OutputMode`, `TIME_RTOL`, `time_tolerance`, `preinit_targets`, `model_units` |
