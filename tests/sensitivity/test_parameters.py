@@ -37,8 +37,10 @@ def test_the_constant_parameters_and_compartments_of_the_model() -> None:
     parameters = {p.uid: p for p in parameters_from_sbml(MODEL_PATH)}
     assert set(parameters) == {"k", "Vc"}
     assert parameters["k"].value == pytest.approx(0.2)
+    assert parameters["k"].unit == "1/min"
     assert parameters["k"].name == "rate of the decay"
     assert parameters["Vc"].value == pytest.approx(1.0)
+    assert parameters["Vc"].unit == "l"
     assert math.isnan(parameters["k"].lower_bound)
     assert parameters["k"].type is ParameterType.NA
 

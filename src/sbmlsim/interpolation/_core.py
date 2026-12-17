@@ -20,7 +20,7 @@ import libsbml
 import numpy as np
 import pandas as pd
 from sbmlutils.factory import AssignmentRule, Document, Model, Package, Parameter
-from sbmlutils.io.sbml import write_sbml
+from sbmlutils.io import write_sbml
 from sbmlutils.validation import ValidationOptions, validate_doc
 
 from sbmlsim.interpolation import _driving

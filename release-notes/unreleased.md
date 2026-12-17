@@ -1,2 +1,0 @@
-- External simulation engines can use `sbmlsim.simulator.PlanCache` to reuse compiled plans with the same limits and input checks as `Simulator.simulate`.
-- Changing `model.changes` after a simulation now updates the plan for the next run. Previously a cached plan could retain the old initial values.

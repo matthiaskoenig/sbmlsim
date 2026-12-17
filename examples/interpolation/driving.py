@@ -18,7 +18,6 @@ The models and the figure are written into the current working directory.
 import logging
 from pathlib import Path
 
-from sbmlutils.comp import flatten_sbml
 from sbmlutils.factory import (
     Compartment,
     Model,
@@ -26,6 +25,7 @@ from sbmlutils.factory import (
     Reaction,
     Species,
     create_model,
+    flatten_sbml,
 )
 from sbmlutils.validation import ValidationOptions
 

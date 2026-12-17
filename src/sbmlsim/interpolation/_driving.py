@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import libsbml
-from sbmlutils.io.sbml import read_sbml, write_sbml
+from sbmlutils.io import read_sbml, write_sbml
 from sbmlutils.utils import all_elements
 from sbmlutils.validation import ValidationOptions, check, validate_doc
 
