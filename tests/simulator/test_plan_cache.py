@@ -1,7 +1,9 @@
-"""The compiled plans a simulator keeps, see `Simulator._plan_of`."""
+"""The compiled plans a simulator keeps, see `PlanCache`."""
 
 from __future__ import annotations
 
+import gc
+import weakref
 from typing import Any
 
 import numpy as np
@@ -9,6 +11,7 @@ import pytest
 
 from sbmlsim.resources import DEMO_SBML, REPRESSILATOR_SBML
 from sbmlsim.simulation.definition import Change, Simulation, SteadyState
+from sbmlsim.simulator import PlanCache
 from sbmlsim.simulator import simulator as simulator_module
 from sbmlsim.simulator.plan import Plan
 from sbmlsim.simulator.simulator import PLAN_CACHE, Simulator, plan_key
@@ -183,3 +186,61 @@ def test_a_cached_plan_gives_the_numbers_of_a_fresh_one(
     plan = fresh.compile(fresh.load(str(REPRESSILATOR_SBML)), simulation)
     expected = fresh.simulate(fresh.load(str(REPRESSILATOR_SBML)), plan)
     assert set(cached) == {expected.values.tobytes()}
+
+
+def test_changed_model_defaults_match_a_fresh_compilation(simulator: Simulator) -> None:
+    """Changing a parameter after a warm simulation must affect the result."""
+    model = simulator.load(str(REPRESSILATOR_SBML))
+    simulation = _simulation()
+    before = simulator.simulate(model, simulation)
+    model.changes["n"] = 3.1
+    after = simulator.simulate(model, simulation)
+    fresh = simulator.simulate(model, simulator.compile(model, simulation))
+    assert not np.array_equal(before.values, after.values)
+    np.testing.assert_array_equal(after.values, fresh.values)
+    model.changes.clear()
+    np.testing.assert_array_equal(
+        simulator.simulate(model, simulation).values, before.values
+    )
+
+
+def test_external_plan_cache(simulator: Simulator) -> None:
+    """A shared cache respects defaults and releases discarded models."""
+    cache = PlanCache()
+    model = simulator.load(str(REPRESSILATOR_SBML))
+    first = cache.get(model, _simulation())
+    assert first.units is not None
+    assert cache.get(model, _simulation()) is first
+    model.changes["n"] = 3.1
+    second = cache.get(model, _simulation())
+    assert second is not first
+    assert cache.get(model, _simulation()) is second
+    assert cache.count(model) == 2
+    assert (
+        cache.get(simulator.load(str(REPRESSILATOR_SBML)), _simulation()) is not first
+    )
+    ref = weakref.ref(model)
+    del model
+    gc.collect()
+    assert ref() is None
+
+
+def test_unhashable_defaults_bypass_cache(
+    simulator: Simulator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Let the planner decide whether an unhashable value is supported."""
+    model = simulator.load(str(REPRESSILATOR_SBML))
+    cache = PlanCache()
+    fresh = simulator.compile(model, _simulation())
+    calls = []
+
+    def compile_plan(*args: Any, **kwargs: Any) -> Plan:
+        calls.append(args)
+        return fresh
+
+    monkeypatch.setattr(simulator_module, "simulation_plan", compile_plan)
+    model.changes["n"] = np.array([3.1])  # ty: ignore[invalid-assignment]
+    for _ in range(2):
+        assert cache.get(model, _simulation()) is fresh
+    assert len(calls) == 2
+    assert cache.count(model) == 0

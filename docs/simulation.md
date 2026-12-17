@@ -452,3 +452,20 @@ Interpolation onto a grid (`time=` of `Simulator.run`, `ScanResult.interpolate`)
 A parameter fit compares data at the time of a change with the state before it by default, see [Parameter fitting](fitting.md#data-at-the-time-of-a-change).
 
 Some events cannot fire right after a change: an event with a delay, and an event whose math has no value at a single time, i.e. uses `rateOf` or `delay`. They are reported with a warning that names the event. During the integration the engine fires them as usual.
+
+## Reusing plans in another executor
+
+`Simulator.simulate` reuses compiled plans automatically. An executor for another engine can keep a `PlanCache` of its own. Pass the same loaded model to the cache on each call.
+
+```python
+from sbmlsim.resources import REPRESSILATOR_SBML
+from sbmlsim.simulation import Simulation
+from sbmlsim.simulator import PlanCache, Simulator
+
+model = Simulator().load(str(REPRESSILATOR_SBML))
+cache = PlanCache()
+plan = cache.get(model, Simulation(end=10, steps=100))
+assert cache.get(model, Simulation(end=10, steps=100)) is plan
+```
+
+Changing the simulation or the defaults in `model.changes` selects a new plan. Reload the model if its symbols or units change. The cache keeps up to 32 plans per model and releases them when that model is discarded. Inputs that cannot be keyed go through compilation on every call. Each call to the executor still runs the integration.

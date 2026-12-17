@@ -54,7 +54,7 @@ from sbmlsim.simulation.observables import Observable
 from sbmlsim.simulation.scan import DimensionKind, Scan
 from sbmlsim.simulator.observables import compile_observables
 from sbmlsim.simulator.plan import Plan
-from sbmlsim.simulator.plans import compile_scan, simulation_plan
+from sbmlsim.simulator.plans import PlannedModel, compile_scan, simulation_plan
 from sbmlsim.units import Quantity
 
 #: what a run does about a point which fails: raise its error or flag it
@@ -63,7 +63,7 @@ OnError = Literal["raise", "flag"]
 #: a model the simulator runs: a loaded model, its description or its path
 ModelLike = SBMLModel | AbstractModel | str | Path
 
-#: the compiled plans a simulator keeps per model, see `Simulator._plan_of`
+#: the compiled plans a simulator keeps per model, see `PlanCache`
 PLAN_CACHE = 32
 
 
@@ -137,6 +137,69 @@ def plan_key(simulation: Simulation) -> tuple[Any, ...] | None:
     return key
 
 
+class PlanCache:
+    """Reuse compiled plans across simulations of the same loaded model.
+
+    Each executor can own a cache. Keys include the simulation content and
+    the model's preinitialization defaults. Models are held weakly and the
+    least recently used plan is evicted at the per-model capacity. Model
+    structure and units must remain fixed for the loaded model's lifetime.
+    """
+
+    def __init__(self, *, include_unit_contract: bool = True) -> None:
+        """Create an empty cache.
+
+        Args:
+            include_unit_contract: keep unit checks on plans shared with other
+                models. Disable only when executing on the model used to compile.
+        """
+        self._include_unit_contract = include_unit_contract
+        self._plans: WeakKeyDictionary[PlannedModel, dict[tuple[Any, ...], Plan]] = (
+            WeakKeyDictionary()
+        )
+
+    def get(self, model: PlannedModel, simulation: Simulation) -> Plan:
+        """Get a plan, compiling afresh for inputs that cannot be cached.
+
+        Args:
+            model: the loaded model supplying symbols, units and defaults.
+            simulation: the simulation to plan.
+
+        Returns:
+            A compiled plan. Execution and result collection stay with the caller.
+        """
+        key = plan_key(simulation)
+        if key is not None:
+            try:
+                if model.changes:
+                    key = (*key, _hashable(model.changes))
+                    hash(key)
+                plans = self._plans.setdefault(model, {})
+            except TypeError:
+                # A non-hashable default or a model that cannot be weakly keyed.
+                key = None
+        if key is None:
+            return simulation_plan(
+                model, simulation, include_unit_contract=self._include_unit_contract
+            )
+        plan = plans.pop(key, None)
+        if plan is None:
+            plan = simulation_plan(
+                model, simulation, include_unit_contract=self._include_unit_contract
+            )
+            if len(plans) >= PLAN_CACHE:
+                del plans[next(iter(plans))]
+        plans[key] = plan
+        return plan
+
+    def count(self, model: PlannedModel) -> int:
+        """Return the number of cached plans for a loaded model."""
+        try:
+            return len(self._plans.get(model, {}))
+        except TypeError:
+            return 0
+
+
 class Simulator:
     """Runs simulations and scans of models, see the module.
 
@@ -196,11 +259,8 @@ class Simulator:
             "relative_tolerance": 1e-10,
             **integrator_settings,
         }
-        #: the compiled plans per model, see `_plan_of`; the models are held
-        #: weakly, so a plan is dropped with the model it was compiled against
-        self._plans: WeakKeyDictionary[SBMLModel, dict[tuple[Any, ...], Plan]] = (
-            WeakKeyDictionary()
-        )
+        # These plans are always executed on the model used to compile.
+        self._plans = PlanCache(include_unit_contract=False)
         #: the request texts per model with the objects of their keys, see
         #: `_request_of`
         self._requests: WeakKeyDictionary[
@@ -323,45 +383,9 @@ class Simulator:
         )
         return {name: graph.units[name] for name in graph.keep}
 
-    def _plan_of(self, model: SBMLModel, simulation: Simulation) -> Plan:
-        """Get the compiled plan of a simulation against a model, kept per simulator.
-
-        Compiling a plan is most of the time of a short simulation (the
-        request of the planner of sbmlsim-core, its answer and the `Plan` of
-        it), and a caller which simulates the same simulation again, e.g. an
-        experiment of a scan, a check of a fit or a request of a panel, would
-        compile it again. The plan is a function of the model and the content
-        of the simulation alone, so it is kept under `plan_key` of the
-        simulation, per model and at most `PLAN_CACHE` of them, the least
-        recently used dropped; a simulation `plan_key` cannot key is compiled
-        every time.
-
-        The plan is frozen and a run never changes it, so the plan a caller
-        gets is the one a fresh compilation gives, number for number.
-
-        Args:
-            model: the loaded model.
-            simulation: the simulation.
-
-        Returns:
-            The plan.
-        """
-        key = plan_key(simulation)
-        if key is None:
-            return simulation_plan(model, simulation, include_unit_contract=False)
-        plans = self._plans.setdefault(model, {})
-        plan = plans.pop(key, None)
-        if plan is None:
-            plan = simulation_plan(model, simulation, include_unit_contract=False)
-            while len(plans) >= PLAN_CACHE:
-                del plans[next(iter(plans))]
-        # the newest entry is the last one, so the first is the least recent
-        plans[key] = plan
-        return plan
-
     def plans(self, model: SBMLModel) -> int:
-        """Get how many compiled plans the simulator keeps for a model, see `_plan_of`."""
-        return len(self._plans.get(model, {}))
+        """Get how many compiled plans the simulator keeps for a model."""
+        return self._plans.count(model)
 
     def simulate(
         self, model: ModelLike, simulation: Simulation | Plan
@@ -391,7 +415,7 @@ class Simulator:
             plan = simulation
         elif getattr(self.compile, "__func__", None) is Simulator._default_compile:
             # This plan is consumed here on the model used to compile it.
-            plan = self._plan_of(loaded, simulation)
+            plan = self._plans.get(loaded, simulation)
         else:
             plan = self.compile(loaded, simulation)
         plan.check_model(loaded.symbols, loaded.uinfo)
