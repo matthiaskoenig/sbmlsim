@@ -1443,6 +1443,8 @@ class PetabExporter:
             for parameter in problem.parameters
             if parameter.pid not in elements
         }
+        if self.sciml is not None:
+            parameters.update(self.sciml.parameter_scales())
 
         observables: dict[str, dict[str, Any]] = {}
         for k in self.indices:

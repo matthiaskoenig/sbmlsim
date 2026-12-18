@@ -512,22 +512,20 @@ class PetabReader:
     def settings(self) -> FitSettings:
         """Get the settings of the fit, the defaults without the extension.
 
-        Without the extension the settings are the ones of PEtab: a data
-        point at the time of a change is compared with the state after the
-        change (`DataAtChangeType.AFTER`), and the fit minimizes the negative
-        log-likelihood of the noise models (`ObjectiveType.LIKELIHOOD`), so the
-        parameters of the noise are estimated as PEtab defines them.
+        Explicit settings take precedence. Otherwise use the posterior if an
+        estimated parameter has a prior, and the likelihood for data alone.
+        Measurements at a change use the state after the change.
         """
         if self.extension is None or not self.extension.settings:
-            logger.info(
-                "The PEtab problem does not carry the 'sbmlsim' extension, the "
-                "`FitSettings` of PEtab are used: the measurements at the time "
-                "of a change after the change and the negative log-likelihood "
-                "as the objective."
+            has_priors = any(
+                p.estimate and p.prior_distribution is not None
+                for p in self.petab_problem.parameters
             )
             return FitSettings(
                 data_at_change=DataAtChangeType.AFTER,
-                objective=ObjectiveType.LIKELIHOOD,
+                objective=ObjectiveType.POSTERIOR
+                if has_priors
+                else ObjectiveType.LIKELIHOOD,
             )
         return FitSettings.from_dict(self.extension.settings)
 

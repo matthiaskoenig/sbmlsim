@@ -87,9 +87,45 @@ With sbmlsim installed, `from sbmlsim.sciml import predict` provides the same fu
 | `rhs` | During integration | Rates that depend on the current state |
 | `observable` | When evaluating an observable | The prediction compared with a measurement |
 
-The native PEtab reader supports one SBML model and PEtab SciML 0.1.0. It can compile dense layers, ReLU, tanh, concatenation, simple Conv2d and flatten operations into a hybrid problem. It also evaluates network priors in the [PEtab SciML test suite](sciml_testsuite.md).
+The native reader supports one SBML model and PEtab SciML 0.1.0. Use NN YAML and HDF5 arrays in PyTorch layout.
+
+## Priors and individual weights
+
+**Priors already work in the native CPU fitter in sbmlsim-core 0.94.0.** A prior on a group applies independently to each estimated element. A fixed parameter contributes no prior term. With priors, `problem.fit()` minimizes the negative log posterior. The likelihood remains available separately.
+
+Use `problem.evaluate()` to inspect `llh`, `log_priors` by parameter, their sum `log_prior` and `unnorm_log_posterior`. PEtab assigns a uniform prior to a parameter without an explicit distribution. On an unbounded interval that density cannot be normalized. In the bundled example both prior and posterior logs are therefore `-inf`. Fitting omits this constant. Supply finite bounds or a proper prior for every unbounded weight to obtain a finite posterior at a point within the support.
+
+The [PEtab SciML tests](sciml_testsuite.md) check posterior values and gradients for cases 032 to 034. Priors are normalized over the parameter bounds. Search scales affect optimization coordinates. Specify the prior on the physical parameter.
+
+**New in the development version.** The Rust reader and the Python editor resolve the most specific row for each element. A row for a whole network can be overridden by one for a layer, then an array, then a single element. The selected row supplies the nominal value, estimation flag, bounds and prior together. `array` reads the original HDF5 value even when a broader row gives a number.
+
+For example, these two rows in the mapping table select a network and the first weight of its `fc` layer. [PEtab SciML indices](https://petab-sciml.readthedocs.io/latest/format.html#parameters) start at zero for NN YAML.
+
+| petabEntityId | modelEntityId |
+| --- | --- |
+| `weights` | `net.parameters` |
+| `first_weight` | `net.parameters[fc].weight[0,0]` |
+
+In the parameter table, set the following fields on the two rows. This freezes the first weight at its file value and estimates the rest with independent standard normal priors.
+
+| Field | `weights` | `first_weight` |
+| --- | --- | --- |
+| nominalValue | `array` | `array` |
+| estimate | `true` | `false` |
+| lowerBound | `-inf` | `-inf` |
+| upperBound | `inf` | `inf` |
+| priorDistribution | `normal` | Leave empty |
+| priorParameters | `0;1` | Leave empty |
+
+The optional editor now reads and writes priors on model parameters, network inputs and estimated weights. Without explicit fit settings, `from_petab` selects `ObjectiveType.POSTERIOR` for problems with estimated parameters carrying priors and `ObjectiveType.LIKELIHOOD` otherwise. A saved objective in the `sbmlsim` extension takes precedence. Choose `LIKELIHOOD` to fit the data alone.
 
 ## The layers
+
+**Hybrid models in 0.94.0** support Linear, ReLU, tanh, concatenation, simple Conv2d and flatten.
+
+**The development version** also compiles sigmoid, leaky ReLU, ReLU6, hardtanh, tanhshrink, softsign, SiLU, hardsigmoid, hardswish and inference-mode dropout. BatchNorm1d accepts a feature vector and BatchNorm2d a channel-first image, both with stored running statistics. AvgPool2d supports unpadded windows with floor rounding and no divisor override.
+
+For a pre-initialization network with fixed array inputs and frozen weights, the compiler can evaluate additional graphs once and use the result as an initial value. This covers, for example, a Conv1d followed by LayerNorm, MaxPool1d and Flatten. The input must be the same across conditions.
 
 Standalone prediction supports a wider set of layers than hybrid fitting. These include Linear, Bilinear, Flatten, convolution and transposed convolution, pooling, batch, instance and layer normalization, dropout in evaluation mode, concatenation and activation functions such as GELU, sigmoid and softmax. A successful standalone prediction does not guarantee that the network can be compiled into an SBML rate equation.
 
@@ -97,7 +133,7 @@ Standalone prediction supports a wider set of layers than hybrid fitting. These 
 
 For small models, the [dashboard](https://petab.de/) runs WebAssembly locally in a browser worker and uses finite differences for fitting. Native CPU fits can use forward sensitivities. For larger dense networks a native build of sbmlsim-core with the `burn` or `cuda` feature provides batched forward passes, reverse-mode derivatives and fixed-step RK4 neural ODEs. The standard PyPI wheels provide the portable CPU implementation.
 
-`sbmlsim_core.sciml.PetabObjective` differentiates a sequential dense pre-initialization network on CPU or CUDA. The mechanistic solver and its sensitivities stay on the CPU. This objective requires scalar table inputs, no condition changes and constant noise. It excludes priors.
+`sbmlsim_core.sciml.PetabObjective` differentiates a sequential dense pre-initialization network on CPU or CUDA. The mechanistic solver and its sensitivities stay on the CPU. This objective requires scalar table inputs, no condition changes and constant noise. In 0.94.0 this objective uses the likelihood alone. In the development version, `value_and_grad(x)` includes priors and their derivatives when `has_priors` is true. Use `bounds` for that fit. For likelihood alone, use `value_and_grad(x, include_priors=False)` and `likelihood_bounds`. Inputs and gradients use physical units.
 
 ### Measure local performance
 
@@ -126,31 +162,19 @@ The first example reads and re-exports a hybrid problem. The second builds a neu
 
 ## Fitting a hybrid problem
 
-To edit the problem as Python objects, read it with `from_petab`, which gives a problem you simulate, evaluate and fit like any other (see [Reading a PEtab problem](petab.md#reading-a-petab-problem)). The reader writes the model with the compiled networks as `<stem>_sciml.xml` next to the model; `derived_dir` of `from_petab` or `PetabReader.from_yaml` puts it elsewhere.
+Use [`from_petab`](petab.md#reading-a-petab-problem) to edit the problem. Set `derived_dir` to choose where to write any compiled `<stem>_sciml.xml` file. Each estimated element becomes a `FitParameter`. Parameters cannot write frozen elements or network outputs.
 
-How the reader translates a problem:
-
-- Every element of a network that is not frozen is estimated and becomes a parameter of the fit, on the linear scale.
-- A network before the simulation needs every element to come from a parameter of the fit. A parameter of the fit must not write a frozen element or a network output.
-- The inputs of a network are those of the first period of an experiment. The reader refuses a network input that a later period sets, which includes the main period after a pre-equilibration.
-- The scale of a parameter is read from the `sbmlsim` block of the problem. PEtab SciML problems still carry the `parameterScale` column of PEtab v1, which is used when the block has no scale.
-- Networks are read from the NN YAML and the array files without `torch`.
-
-You can also define a hybrid fit in Python with the same objects. `Hybridization.fit_parameters(estimate, bounds)` returns one `FitParameter` per estimated element, starting from the value the network carries, and the hybridization with every other element frozen. Pass the hybridizations to `OptimizationProblem(..., hybridizations=[...])`. `network_fit_parameters(network, estimate, bounds, external=...)` is the same for a network without a hybridization, and freezes nothing. `nominal_parameters` sets the values for a whole network, a layer or an array, and `dataclasses.replace(network, parameters=...)` gives them to the network.
+To build a hybrid fit, `Hybridization.fit_parameters(estimate, bounds)` returns one `FitParameter` per estimated element and a hybridization with the other elements frozen. Pass the hybridizations to `OptimizationProblem(..., hybridizations=[...])`.
 
 ## Writing a hybrid problem
 
-`to_petab` writes a problem with hybridizations as PEtab SciML: the model the problem was defined with, the `sciml` block of the YAML, the hybridization table, the mapping table rows for the inputs, outputs and arrays of every network, the parameter table rows that say which arrays are estimated with which bounds, the NN YAML `<net>.yaml` and the array file `<net>_arrays.hdf5`. The values of the network go into the array file. With `to_petab(..., parameter_set=...)` the values of the parameter set are written instead.
+`to_petab` writes the original model, extension, tables, NN YAML and HDF5 arrays. Use `to_petab(..., parameter_set=...)` to export fitted values. The development version groups elements with shared settings and writes indexed exceptions for different bounds, priors, scales or estimation flags. Set each estimated element’s starting value on the network before exporting.
 
-The exporter checks the following constraints.
+- A formula shared by all conditions goes into the hybridization table. A different formula for each condition goes into the condition table.
+- For pre-initialization and condition formulas, the writer adds unestimated model parameters as fixed rows. It substitutes a compartment’s numeric size only when the size is demonstrably constant across simulations.
+- The writer rejects a manually changed derived model and a simulation that changes a fit parameter through the condition table.
 
-- A model with compiled networks or formula observables records what was added to it (`sbmlsim.model.provenance`), and the exporter writes the original model. A derived model that was changed by hand afterwards is refused.
-- An input whose formula holds for every condition becomes a row of the hybridization table. An input with a formula per condition becomes a change of the conditions.
-- A condition and an input before the simulation may only use parameters of the parameter table. A model parameter the fit does not estimate is written as a parameter that is not estimated; any other model entity, e.g. a compartment, is refused (gap `sciml-input-formula`).
-- PEtab does not allow an id in both the parameter table and the conditions, so a simulation that changes a parameter of the fit is refused, with the parameter, experiment and simulation named.
-- A row of PEtab SciML describes a whole array. A fit that estimates only some elements of an array, or bounds them differently, is refused with the name of the array (gap `sciml-partial-array`). Every estimated element must start from the value of its network, on the linear scale.
-
-The round trip is exact: every case of the test suite that is read, and every problem defined in Python in the tests, reads back to the same parameters, hybridizations, data and log-likelihood.
+The tests reopen all 39 exported hybrid problems with both the editor and Rust. They compare parameter settings, predictions, likelihoods and priors.
 
 ## The report of a hybrid fit
 
@@ -160,13 +184,11 @@ Warnings and analyses summarize arrays too: a warning about parameters at a boun
 
 ## What is not supported
 
-These limits apply to the Python authoring and export path (`from_petab`, `to_petab`). The native reader above also evaluates network priors in the [PEtab SciML Test Suite](sciml_testsuite.md).
+These limits apply to the development version. The installation examples above also work with the released versions. Indexed parameter rows require the new core reader. The 0.83.0 Python editor rejects network priors and partially estimated arrays.
 
-- `priors`: the prior of a model parameter is its `FitParameter.prior`, which `log_prior` evaluates and the optimizer does not use (issue #190).
-- `sciml-priors`: priors on the parameters of a network are not supported; the reader raises. The cases with such priors state a log-posterior, which the log-likelihood is not (issue #190).
-- `sciml-model-format`: networks in the formats `pytorch`, `equinox` or `lux.jl` are not read, only the NN YAML.
-- `sciml-layer-sbml`: a layer without MathML cannot sit in the right hand side or in an observable.
-- `sciml-training-mode`: dropout and the normalization layers are evaluated in evaluation mode, while the reference values of the suite for dropout are built in training mode.
-- `parameter-scale`: the scale of a single parameter has no place in PEtab v2 and goes to the `sbmlsim` extension.
-- `sciml-partial-array`: a fit that estimates only some elements of an array, or bounds them differently, cannot be written; the export raises and names the array.
-- `sciml-input-formula`: an input of a network before the simulation, or with a formula per condition, may only use parameters of the parameter table. Any other model entity, e.g. a compartment, makes the export raise and name the network, the input and the entity.
+- **Model formats.** Use NN YAML. The reader does not load PyTorch, Equinox or Lux.jl program files. Use one SBML model per hybrid problem.
+- **Dynamic networks.** The right-hand side and observable paths require [layers supported by the hybrid compiler](#the-layers). For example, transposed convolution and layer normalization can run standalone but cannot be trained inside a rate equation. The optional Python SBML writer has its own smaller set of MathML translations.
+- **Training mode.** Fits use deterministic inference. Dropout is disabled. `predict(..., dropout_mean=True)` reproduces layer means for reference comparisons. It does not sample masks or update normalization statistics.
+- **Condition changes.** The Python editor takes inputs from the first period. A condition or pre-initialization formula must resolve to table parameters and numbers. An input that needs a changing compartment or a state value at this stage cannot be exported. A dynamic input can depend on species during integration.
+- **Portability.** PEtab v2 has no standard per-parameter search scale or correlated prior. Scales are stored in the `sbmlsim` extension. The reader also accepts the legacy `parameterScale` column. Other tools may ignore the extension and treat priors as independent.
+- **GPU scope.** The accelerated PEtab objective supports a single sequential dense pre-initialization network with scalar table inputs, constant noise and no condition changes. The SBML solver stays on the CPU. Browser fits use WebAssembly.

@@ -40,9 +40,9 @@ from petab.v2.extensions.sciml import HybridizationTable, SciMLConfig
 from petab.v2.math import sympify_petab
 from petab_sciml.constants import ALL_CONDITION_IDS, ARRAY
 
-from sbmlsim.fit.objects import EXTERNAL_PREFIX, FitParameter
+from sbmlsim.fit.objects import EXTERNAL_PREFIX, FitParameter, Prior
 from sbmlsim.fit.options import ParameterScaleType
-from sbmlsim.fit.petab_v2.extension import SCIML_EXTENSION_ID
+from sbmlsim.fit.petab_v2.extension import SCIML_EXTENSION_ID, extension_of
 from sbmlsim.sciml.backend import BackendKind
 from sbmlsim.sciml.formula import expression_to_formula, formula_symbols
 from sbmlsim.sciml.hybridization import (
@@ -81,7 +81,10 @@ ENTITY = re.compile(
 INDICES = re.compile(r"(?:\[\d+\])+")
 
 #: the layer and the array of the parameters, e.g. `[layer1].weight`
-LAYER = re.compile(r"\[(?P<layer>[^\]]+)\](?:\.(?P<array>[^.\[\]\s]+))?")
+LAYER = re.compile(
+    r"\[(?P<layer>[^\[\]]+)\]"
+    r"(?:\.(?P<array>[^.\[\]\s]+)(?:\[(?P<indices>\d+(?:\s*,\s*\d+)*)\])?)?"
+)
 
 #: the scales of the column `parameterScale`, which PEtab v2 dropped and the
 #: problems of PEtab SciML carry
@@ -121,8 +124,8 @@ class NetworkEntity:
         network: id of the network.
         kind: `inputs`, `outputs` or `parameters`.
         k: position of the input or output, `None` for parameters.
-        index: index of the element, `None` for an input which is an array
-            and for parameters.
+        index: zero-based element coordinates, `None` for a whole input
+            or a parameter group.
         key: the key of the parameters, e.g. `net1.layer1.weight`, see
             `sbmlsim.sciml.parameters`, `None` for an input or output.
     """
@@ -142,7 +145,8 @@ def parse_entity(petab_id: str, model_entity_id: str) -> NetworkEntity | None:
         petab_id: the `petabEntityId` of the row.
         model_entity_id: the `modelEntityId`, e.g. `net1.inputs[0][1]`,
             `net1.inputs[0]`, `net1.outputs[0][0]`, `net1.parameters`,
-            `net1.parameters[layer1]` or `net1.parameters[layer1].weight`.
+            `net1.parameters[layer1]`, `net1.parameters[layer1].weight` or
+            `net1.parameters[layer1].weight[0,1]`.
 
     Returns:
         The part of the network, `None` for a row which names an entity of a
@@ -161,7 +165,7 @@ def parse_entity(petab_id: str, model_entity_id: str) -> NetworkEntity | None:
         f"network: an input is '{network}.inputs[0][1]' or '{network}.inputs[0]', "
         f"an output '{network}.outputs[0][0]' and the parameters "
         f"'{network}.parameters', '{network}.parameters[layer1]' or "
-        f"'{network}.parameters[layer1].weight'"
+        f"'{network}.parameters[layer1].weight' with an optional index '[0,1]'"
     )
     if kind == "parameters":
         if not rest:
@@ -172,7 +176,11 @@ def parse_entity(petab_id: str, model_entity_id: str) -> NetworkEntity | None:
         key = f"{network}.{layer.group('layer')}"
         if layer.group("array"):
             key = f"{key}.{layer.group('array')}"
-        return NetworkEntity(petab_id, network, kind, key=key)
+        index = None
+        if indices := layer.group("indices"):
+            index = tuple(int(i) for i in indices.split(","))
+            key += "[" + ",".join(map(str, index)) + "]"
+        return NetworkEntity(petab_id, network, kind, index=index, key=key)
 
     if INDICES.fullmatch(rest) is None:
         raise error
@@ -253,7 +261,7 @@ class SciMLReader:
                 than an input of a network or an output of a network to an
                 entity of the model, if a period after the first of an
                 experiment sets an input of a network, if an input has no
-                value, or if a parameter of a network has a prior.
+                value, or if multiple rows set the same network parameter.
             NetworkImportError: if a network or its arrays cannot be read.
         """
         self.petab_problem = petab_problem
@@ -272,6 +280,8 @@ class SciMLReader:
         self.model = petab_problem.models[0]
         self.model_id: str = self.model.model_id
         self._parameters = {p.id: p for p in petab_problem.parameters}
+        extension = extension_of(petab_problem.config)
+        self._parameter_info = extension.parameters if extension else {}
 
         self._arrays = [
             load_array_data(self.base_path / str(path)) for path in config.array_files
@@ -287,6 +297,8 @@ class SciMLReader:
                     f"'{entity.network}', the networks of the problem are "
                     f"{sorted(config.neural_networks or {})}"
                 )
+            if entity.petab_id in self.entities:
+                raise SciMLProblemError(f"Duplicate mapping for '{entity.petab_id}'")
             self.entities[entity.petab_id] = entity
 
         self._hybridization: dict[str, sympy.Basic] = {}
@@ -467,8 +479,8 @@ class SciMLReader:
 
         Raises:
             SciMLProblemError: if the network is not in the format `YAML`, if
-                two array files hold its arrays, or if a parameter of the
-                network has a prior.
+                two array files hold its arrays, or if multiple rows set
+                the same network parameter.
             NetworkImportError: if the network or its arrays cannot be read.
         """
         network_config = (self.config.neural_networks or {})[sid]
@@ -495,21 +507,19 @@ class SciMLReader:
             network = replace(
                 network, parameters=network.read_arrays(self.base_path / files[0])
             )
-        values: dict[str, float] = {}
+        values: dict[str, float | None] = {}
         for entity in self._entities(sid, "parameters"):
             parameter = self._parameters.get(entity.petab_id)
             if parameter is None or entity.key is None:
                 continue
-            if getattr(parameter, "prior_distribution", None) is not None:
+            if entity.key in values:
                 raise SciMLProblemError(
-                    f"Network '{sid}': the parameter '{parameter.id}' has the "
-                    f"prior '{parameter.prior_distribution}', priors of the "
-                    f"parameters of a network are not read",
-                    gap="sciml-priors",
+                    f"Network '{sid}': duplicate parameter mapping '{entity.key}'"
                 )
             value = parameter.nominal_value
-            if value is not None and value != ARRAY:
-                values[entity.key] = float(value)
+            values[entity.key] = (
+                None if value is None or value == ARRAY else float(value)
+            )
         return replace(network, parameters=nominal_parameters(network, values))
 
     def is_pre_initialization(self, sid: str) -> bool:
@@ -845,15 +855,32 @@ class SciMLReader:
             self._network_parameters[sid] = self._resolve_network_parameters(sid)
         return [copy.copy(p) for p in self._network_parameters[sid]]
 
+    def _scale(self, parameter: Any) -> ParameterScaleType:
+        """Prefer the exported optimization scale to the PEtab table column."""
+        name = self._parameter_info.get(parameter.id, {}).get("scale")
+        if name is None:
+            return parameter_scale(parameter) or ParameterScaleType.LINEAR
+        if name not in ParameterScaleType.__members__:
+            raise SciMLProblemError(
+                f"The parameter '{parameter.id}' has unknown scale '{name}'"
+            )
+        return ParameterScaleType[name]
+
     def _resolve_network_parameters(self, sid: str) -> list[FitParameter]:
         """Resolve the parameters of the fit of a network, see `network_parameters`."""
+        from sbmlsim.fit.petab_v2.reader import _prior
+
         estimate: dict[str, bool] = {}
+        scales: dict[str, ParameterScaleType] = {}
+        priors: dict[str, Prior | None] = {}
         bounds: dict[str, tuple[float, float]] = {}
         for entity in self._entities(sid, "parameters"):
             parameter = self._parameters.get(entity.petab_id)
             if parameter is None or entity.key is None:
                 continue
             estimate[entity.key] = bool(parameter.estimate)
+            scales[entity.key] = self._scale(parameter)
+            priors[entity.key] = _prior(parameter)
             bounds[entity.key] = (
                 -np.inf if parameter.lb is None else float(parameter.lb),
                 np.inf if parameter.ub is None else float(parameter.ub),
@@ -862,6 +889,8 @@ class SciMLReader:
             self.networks[sid],
             estimate=estimate,
             bounds=bounds,
+            scales=scales,
+            priors=priors,
             external=self.is_pre_initialization(sid),
         )
 
@@ -881,6 +910,8 @@ class SciMLReader:
             The parameters, the inputs first and the elements in the order of
             the networks.
         """
+        from sbmlsim.fit.petab_v2.reader import _prior
+
         parameters: list[FitParameter] = []
         symbols = {
             symbol
@@ -907,7 +938,8 @@ class SciMLReader:
                     target=None
                     if self.is_compiled_symbol(symbol)
                     else f"{EXTERNAL_PREFIX}{symbol}",
-                    scale=parameter_scale(parameter) or ParameterScaleType.LINEAR,
+                    scale=self._scale(parameter),
+                    prior=_prior(parameter),
                 )
             )
         for sid in self.networks:
