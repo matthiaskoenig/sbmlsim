@@ -1074,11 +1074,25 @@ def test_an_extension_before_0_4_0_compares_the_data_after_a_change(
         PetabReader.from_yaml(yaml_file)
 
 
-def test_a_problem_without_the_extension_has_the_semantics_of_petab() -> None:
-    """A PEtab problem of another tool compares the data after the change."""
-    reader = PetabReader.__new__(PetabReader)
-    reader.extension = None
+@pytest.mark.parametrize("with_prior", [False, True])
+def test_a_problem_without_the_extension_has_the_semantics_of_petab(
+    tmp_path: Path, with_prior: bool
+) -> None:
+    """Measurements at a change use the later state for either objective."""
+    from tests.fit.test_petab_v2_reader import _with_priors, write_problem
+
+    directory = tmp_path / "problem"
+    path = (
+        _with_priors(directory)
+        if with_prior
+        else write_problem(directory, {"prey_o": "prey"}, {"e1": None})
+    )
+    reader = PetabReader.from_yaml(path)
+    assert reader.extension is None
     assert reader.settings.data_at_change is DataAtChangeType.AFTER
+    assert reader.settings.objective is (
+        ObjectiveType.POSTERIOR if with_prior else ObjectiveType.LIKELIHOOD
+    )
 
 
 #: the file of the sawtooth model in the base path of a problem
