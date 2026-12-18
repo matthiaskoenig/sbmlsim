@@ -16,7 +16,7 @@ from sbmlsim.fit import FitSettings
 from sbmlsim.fit.objects import EXTERNAL_PREFIX
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import DataAtChangeType, ObjectiveType, ParameterScaleType
-from sbmlsim.fit.petab_v2 import GapKind, from_petab, gaps_of_problem
+from sbmlsim.fit.petab_v2 import GapKind, from_petab, gaps_of_problem, read_problem
 from sbmlsim.fit.petab_v2.gaps import GAPS_BY_ID
 from sbmlsim.fit.petab_v2.likelihood import gradient, log_likelihood
 from sbmlsim.fit.petab_v2.reader import PetabReader
@@ -851,6 +851,30 @@ def test_a_gelu_in_the_right_hand_side(tmp_path: Path) -> None:
     ) as excinfo:
         reader.model_source()
     assert excinfo.value.gap == "sciml-layer-sbml"
+
+
+def test_native_fit_reloads_the_fitted_network(tmp_path: Path) -> None:
+    """The HDF5 contains the fitted neural parameters, leaving the model TSV intact."""
+    path = _problem(tmp_path)
+    problem = read_problem(path, SETTINGS, parameter_jacobian=True)
+    [network] = problem.networks
+    assert (network["id"], network["pattern"], network["estimated"]) == (
+        "net1",
+        "rhs",
+        13,
+    )
+    point = problem.fit({"max_iterations": 2})["x"]
+    assert problem.llh(point) > problem.llh()
+
+    (path.parent / "arrays.hdf5").write_bytes(problem.network_arrays(point))
+    reloaded = read_problem(path, SETTINGS)
+    assert reloaded.parameters == problem.parameters
+    assert reloaded.parameters[:3] == ["alpha", "beta", "delta"]
+    assert reloaded.nominal[:3] == problem.nominal[:3]
+    assert reloaded.nominal[3:] == point[3:]
+    assert reloaded.llh([*point[:3], *reloaded.nominal[3:]]) == pytest.approx(
+        problem.llh(point)
+    )
 
 
 def test_from_petab(tmp_path: Path) -> None:

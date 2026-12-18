@@ -143,9 +143,7 @@ def _fixture(directory: Path, case: str) -> dict[str, Any]:
 def test_a_fixture_is_the_one_of_the_record(regenerated: Path, case: str) -> None:
     committed = native_oracles.native_scan_reference(_fixture(FIXTURES, case))
     again = _fixture(regenerated, case)
-    if case == "failing_point":
-        committed["result"]["attrs"]["errors"] = native_oracles.read(case)
-    elif case == "failing_point_raise":
+    if case == "failing_point_raise":
         [committed["error"]["message"]] = native_oracles.read(case)
     assert [k for k in again if k not in UNRECORDED] == [
         k for k in committed if k not in UNRECORDED
@@ -278,6 +276,13 @@ def test_the_rounds_of_the_engine_are_the_ones_of_the_record(
     """
     committed = _fixture(FIXTURES, case)["engine_rounds"]
     again = _fixture(regenerated, case)["engine_rounds"]
+    if case == "events_times":
+        # The second round carries a rate derived from the first trajectory.
+        rate = committed[1][0]["changes"][1]["values"][0]
+        assert rate[0] == "k"
+        native = native_oracles.read("events_fold")
+        assert native == pytest.approx(rate[1], abs=1e-10)
+        rate[1] = native
     if _resumes(again) and not _resumes(committed):
         committed = chained(committed, again)
     assert [len(r) for r in again] == [len(r) for r in committed], (

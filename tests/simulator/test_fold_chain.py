@@ -263,6 +263,15 @@ CASES: Final[dict[str, Callable[[], Simulation]]] = {
     "mp_q3_mc2": lambda: Simulation.from_dict(FLOW["simulations"]["q3_mc2"]),
 }
 
+#: Small folds on a prescribed output grid. The first step changed in 0.94.0.
+GRID_CASES = tuple(
+    name
+    for name in CASES
+    if name.startswith("fold_times_")
+    or name.endswith("_times")
+    or name in {"fold_presimulation", "fold_steady_state_after", "rate_rule_c3"}
+)
+
 #: the cases of the machine perfusion model, a second each
 SLOW: Final[set[str]] = {"mp_q3_mc1", "mp_q3_mc2"}
 
@@ -433,6 +442,18 @@ def _check_record(name: str, columns: list[str], values: np.ndarray) -> None:
             np.abs(expected - historical) <= floor + NATIVE_RTOL * np.abs(historical)
         )
         recorded = native
+    if name in GRID_CASES:
+        # Check the historical trajectory at all requested times and, on
+        # glibc, every bit against the C integration from the start.
+        assert columns == recorded["columns"]
+        historical = np.asarray(recorded["values"])
+        np.testing.assert_array_equal(
+            values[:, columns.index("time")], historical[:, columns.index("time")]
+        )
+        np.testing.assert_allclose(values, historical, rtol=NATIVE_RTOL, atol=1e-10)
+        if GLIBC:
+            assert _sha256(values) == native_oracles.read("fold_grid")[name]
+        return
     assert list(values.shape) == recorded["shape"]
     if GLIBC:
         assert _sha256(values) == recorded["sha256"]

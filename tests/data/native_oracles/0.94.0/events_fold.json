@@ -1,0 +1,21 @@
+{
+ "core": "0.94.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "983fcaf8a434deaa101ffdb8a5ee84aafd07865d1e65a98d88293077a82685f2",
+   "library_sha256": "0662958564db00e94ea3c22edfd0d46a574358af841b1a9888001b3376a49b21",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "199c3e7c95df56fa9a0c736a06366211135b952b85a588938e1ee5b8a4c4a636",
+ "expected": 0.5310117254334046
+}

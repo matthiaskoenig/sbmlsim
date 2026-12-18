@@ -1,0 +1,111 @@
+{
+ "core": "0.94.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "b71e940c717a55b9ec6b963be4dfefd9ab5d8c791eaa3a59ac4e37d9bb48b36c",
+   "library_sha256": "f5bcb11ba3cc19a19214a16c41f6dc3e31527f8596825b86ed8712277af22ad3",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  },
+  {
+   "source_sha256": "ea9dc6a8f54d79fd89aa672d793b54d8871db52efcdc18d17de2dfc97eec6ecb",
+   "library_sha256": "73bd3ba6cbe4a7e337df6fed2f493faabd301eeb5aa38de76d8f7d3742e12d2b",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  },
+  {
+   "source_sha256": "94430bc38009a63fb5235119d50320feb17dbb0b934ef8cdbadbf30a4e3da49e",
+   "library_sha256": "e972990379329de08ea9f06b2adaf1a6f4b23bbd8858b48d6397e63f4c0281b6",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  },
+  {
+   "source_sha256": "2630c54d7a617d952eca24ae386fb6c8711a6cdec2d3a555cf581d7074a4d29f",
+   "library_sha256": "6b08d53b891e9fe152ad45884d242ff02fa6ee64c078e0fe192610345eaad0d5",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  },
+  {
+   "source_sha256": "8d12f0d93e5dc2a4f60e0523db95ad1c720c1ea07f48537885fe14c26ecb44ab",
+   "library_sha256": "f44f11364211b2e7e1c43d16df9bb47e7e62958892bfc5d916ea5e3114ce10a1",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  },
+  {
+   "source_sha256": "c470421d795cfc0c78108b1092c563fb89f516350fae7dde915a2ad740d0d44c",
+   "library_sha256": "1f890625df8cc0f8b6b12212a269c79b732a55a93f28814e28da9d4b6f15aae5",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  },
+  {
+   "source_sha256": "86babbdff7aeb3cc1070681df2a188b006c3beb31015f61612d5afa1618e7a84",
+   "library_sha256": "0bca0571fce04bec0b9b1c47602dc911f63a941586d6e31024ed19d6a4d836d7",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "f9cf1e355d67a38f64f7e59809cb91e7b729509b7eb04fa1375666ea143b70ff",
+ "expected": {
+  "fold_times_at_changes": "3ee9cce6928bb6705a1a60e9295f4e30c735d0ddcc8ebd6d6b5dac995cb10c73",
+  "fold_times_between_changes": "bc4f4035d5f7a0b159e57f0a38cfb7b1b73baceebdadd45be72989fd92918b00",
+  "fold_mixed_times": "4126b886955f331b938970bdf5f367f684db186ad5313e3dbd04a9f8351a6393",
+  "fold_presimulation": "f25ed1d8fea737df17708ca2b2c2e457af953e9cabd43f75dd9156866565e905",
+  "fold_steady_state_after": "b7fe0b3ad70bd93212a3fd045e2f1630f784e3875724a931d43769591f8ae76b",
+  "piecewise_times": "0505f033de852012dcb3b1592df2c101128b3c06c871075c258fb7a4d6539360",
+  "rate_rule_c3": "47cbab6a16fc4b7f2887d0efe9c51098f5ceb496c418b98796a22a44bedf028e",
+  "kind_parameter_rate_rule_times": "50494050c0296e3d6fda1732d3c4eea4fa6675c79be95c1e083a38c28b37838c",
+  "kind_compartment_rate_rule_times": "9f0a16150240aae4a11a127c41411c54b6de13d87b930f34f13de4222728b5ea",
+  "kind_variable_concentration_times": "bb262768320fe0821255129475f6d94140bae8f7e68aa53d412985a216d8a7f6",
+  "kind_initial_assignment_times": "c0642d8ec5fd01686b5fbe783fd74ac1d3f7eb8bdee1e96e39b9bd524e709ed3"
+ }
+}

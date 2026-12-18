@@ -56,6 +56,7 @@ def read_problem(
     settings: FitSettings | None = None,
     *,
     extension: str = "read",
+    parameter_jacobian: bool = False,
     backend: str = model_core.BACKEND,
 ) -> Any:
     """Read a problem with sbmlsim-core.
@@ -69,6 +70,7 @@ def read_problem(
             tolerance, the core has one for every state.
         backend: one of the native backends `model_core.BACKENDS`, the JIT
             `model_core.BACKEND` by default.
+        parameter_jacobian: compile parameter derivatives for forward sensitivities.
         extension: `read` reads the settings of the simulation of the
             extension `sbmlsim` and its draw seed, `ignore` reads the problem
             as a tool which does not know it.
@@ -92,6 +94,7 @@ def read_problem(
 
     options: dict[str, Any] = {
         "extension": extension,
+        "parameter_jacobian": parameter_jacobian,
         "runtime": model_core.runtime(backend),
     }
     if extension == "read":

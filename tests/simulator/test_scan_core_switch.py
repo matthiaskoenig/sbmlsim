@@ -114,8 +114,8 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
     attrs = scan_fixtures.jsonable(dict(ds.attrs))
     if name == "failing_point":
         assert model.loaded.backend == "native-jit"
-        [expected_error] = native_oracles.read(name)
-        [legacy_error] = want["attrs"]["errors"]
+        [expected_error] = want["attrs"]["errors"]
+        [legacy_error] = fixture(name)["result"]["attrs"]["errors"]
         # The singularity occurs at t=1/kb. Only the two CVODE time renderings
         # can move. The point, error type, status flag and cause stay exact.
         pattern = r"(?<=t = )[-+.0-9eE]+"
@@ -129,7 +129,7 @@ def test_the_result_is_the_one_of_the_fixture(name: str) -> None:
         )
         [observed_error] = attrs["errors"]
         assert native_text(observed_error, expected_error)
-        attrs["errors"] = [legacy_error]
+        attrs["errors"] = [expected_error]
     assert attrs == want["attrs"]
     assert list(ds.attrs["units"]) == list(want["attrs"]["units"])
     gridded = expected["request"]["time"] is not None

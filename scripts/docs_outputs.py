@@ -74,6 +74,7 @@ PAGES: list[str] = [
     "uncertainty.md",
     "sensitivity.md",
     "fitting.md",
+    "petab_sciml.md",
     "credibility.md",
     "release.md",
     "licenses.md",

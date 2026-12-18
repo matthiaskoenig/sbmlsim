@@ -2540,13 +2540,31 @@ def _compare_analyses(
         else:
             rule = rules["analyses"]
         if key == "metrics":
+            from scripts import native_oracles
+
+            # CVODES 0.94.0 bounds its first step by the stop time. Compare
+            # HCTZ to the frozen trajectory using the measured native C error
+            # per column (as in sbmlsim-core's converged_field_differences).
+            errors = native_oracles.read("hctz_metric_errors") if ridge else {}
             for table in got[key]:
-                found += differences(
-                    _columns(got[key][table]),
-                    _columns(want[key][table]),
-                    rule,
-                    f"analyses.metrics.{table}",
-                )
+                ours = _columns(got[key][table])
+                theirs = _columns(want[key][table])
+                if list(ours) != list(theirs):
+                    found.append(f"analyses.metrics.{table}: other columns")
+                    continue
+                for column, values in theirs.items():
+                    error = errors.get(table, {}).get(column, 0.0)
+                    scale = _scale(values)
+                    tolerance = rule["rtol"]
+                    if error and scale:
+                        tolerance = max(tolerance, min(100 * error / scale, 1e-3))
+                    found += differences(
+                        ours[column],
+                        values,
+                        {**rule, "rtol": tolerance},
+                        f"analyses.metrics.{table}.{column}",
+                        scale,
+                    )
             continue
         found += differences(got[key], want[key], rule, f"analyses.{key}")
     return found

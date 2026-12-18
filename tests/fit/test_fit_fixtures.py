@@ -69,29 +69,29 @@ def _check(got: dict[str, Any], name: str) -> None:
         # sbmlsim-core 0.87.0 are others than the ones of KLU of the record
         share = fit_fixtures.solver_share(expected)
         assert share is not None
-        for point, native in zip(
+        for point, native, errors in zip(
             expected["problem"]["points"],
             native_oracles.read(name),
+            native_oracles.read(f"{name}_errors"),
             strict=True,
         ):
             # Compare integrations across backends as an independent accuracy check,
             # then apply the original fit fixture rules to the native replay.
-            for field in ("residuals", "cost"):
+            # CVODES now bounds its first step by the stop time. Use the
+            # same convergence check as sbmlsim-core, capped at 0.1% for
+            # the trajectory and 1% for its finite differences.
+            for field in ("residuals", "cost", "jacobian"):
+                scale = np.max(np.abs(point[field]))
+                if field == "jacobian":
+                    floor, cap = fit_fixtures.SENSITIVITIES_RTOL, 1e-2
+                else:
+                    floor, cap = share, 1e-3
                 np.testing.assert_allclose(
                     native[field],
                     point[field],
                     rtol=0,
-                    atol=share * np.max(np.abs(point[field])),
+                    atol=max(floor * scale, min(100 * errors[field], cap * scale)),
                 )
-            # the forward sensitivities in the error test of a step since
-            # sbmlsim-core 0.83.1, see `SENSITIVITIES_RTOL`
-            jacobian = np.asarray(point["jacobian"])
-            np.testing.assert_allclose(
-                native["jacobian"],
-                jacobian,
-                rtol=0,
-                atol=fit_fixtures.SENSITIVITIES_RTOL * np.max(np.abs(jacobian)),
-            )
             assert native["cost"] == pytest.approx(
                 sum(r * r for r in native["residuals"]) / 2, rel=1e-14
             )
@@ -103,7 +103,7 @@ def _check(got: dict[str, Any], name: str) -> None:
         np.testing.assert_allclose(
             np.linalg.eigvalsh(matrix)[::-1], fisher["spectrum"], rtol=1e-12
         )
-        sigma2 = expected["analyses"]["posterior"]["sigma2"]
+        sigma2 = fields["posterior"]["sigma2"]
         np.testing.assert_allclose(
             inverse * sigma2, fields["posterior"]["covariance"], rtol=1e-7
         )

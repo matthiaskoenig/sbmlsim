@@ -21,9 +21,8 @@ name the axes of the arrays as they are stored, nothing is permuted.
 from __future__ import annotations
 
 import logging
-import tempfile
 from collections.abc import Iterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib.util import find_spec
 from pathlib import Path
@@ -34,32 +33,25 @@ import numpy as np
 import pandas as pd
 import yaml
 from petab import v2 as petab_v2
-from petab.v2.core import MappingTable, ParameterTable, ProblemConfig
-from petab.v2.extensions.sciml import SciMLConfig
 from petab.v2.lint import ValidationIssueSeverity
-from petab_sciml.constants import ARRAY
 
+from sbmlsim.engine import core_module
 from sbmlsim.fit.objects import FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import DataAtChangeType, FitSettings, ParameterScaleType
+from sbmlsim.fit.petab_v2 import core
 from sbmlsim.fit.petab_v2.export import to_petab
 from sbmlsim.fit.petab_v2.likelihood import (
-    gradient,
     log_likelihood,
 )
-from sbmlsim.fit.petab_v2.likelihood import (
-    nominal_parameters as nominal_parameter_set,
-)
-from sbmlsim.fit.petab_v2.reader import DEFAULT_EXPERIMENT, PetabReader
-from sbmlsim.fit.petab_v2.sciml import SciMLProblemError
-from sbmlsim.sciml.errors import NetworkImportError, UnsupportedLayerError
+from sbmlsim.fit.petab_v2.reader import PetabReader
+from sbmlsim.sciml.errors import UnsupportedLayerError
 from sbmlsim.sciml.network import (
     Network,
     NetworkParameters,
     element_id,
     load_array_data,
 )
-from sbmlsim.sciml.parameters import nominal_parameters
 from sbmlsim.testsuite import cache
 from sbmlsim.testsuite.baseline import CaseOutcome
 
@@ -108,11 +100,6 @@ DROPOUT_TOLERANCE = 1e-2
 #: multiplied by the sensitivities of the log-likelihood, which are of the
 #: order `1e4`
 PROBLEM_IMPORT_TOLERANCE = 1e-13
-
-#: relative step and order of the differences of the gradient. The reference
-#: values are central differences of five points
-GRADIENT_STEP = 1e-6
-GRADIENT_ORDER = 4
 
 #: the key of the gradient of the parameters which are not elements of a
 #: network in the `grad_files` of a case
@@ -374,7 +361,14 @@ class ModelImportCase:
     @property
     def tolerance(self) -> float:
         """Get the absolute tolerance of the outputs."""
-        return MODEL_IMPORT_TOLERANCE if self.dropout is None else DROPOUT_TOLERANCE
+        if self.dropout is None:
+            return MODEL_IMPORT_TOLERANCE
+        # The upstream AlphaDropout generator compares its Monte Carlo
+        # average with atol=2e-2 (ml_model_import/020/create_testdata/net.py).
+        model = yaml.safe_load(self.net_file.read_bytes())
+        if any(layer["layer_type"] == "AlphaDropout" for layer in model["layers"]):
+            return 2e-2
+        return DROPOUT_TOLERANCE
 
     def network(self, i: int) -> Network:
         """Get the network with the arrays of a combination.
@@ -396,7 +390,12 @@ class ModelImportCase:
             implementation is `UNSUPPORTED` and any other error is `ERROR`.
         """
         outcomes: list[tuple[CaseStatus, str, float | None]] = []
+        if not self.outputs:
+            return _worst(MODEL_IMPORT, self.cid, outcomes)
         try:
+            predict = core_module("sciml").predict
+            graph = self.net_file.read_bytes()
+            tolerance = self.tolerance
             for i, output_path in enumerate(self.outputs):
                 inputs = [read_array(path, "inputs") for path in self.inputs[i]]
                 expected = read_array(output_path, "outputs")
@@ -409,8 +408,16 @@ class ModelImportCase:
                             f"an array with {array.ndim} axes does not have "
                             f"the axes {order}"
                         )
-                (observed,) = self.network(i).forward(*inputs)
-                outcomes.append(compare_arrays(observed, expected, self.tolerance))
+                weights = self.parameters[i].read_bytes() if self.parameters else None
+                try:
+                    (observed,) = predict(
+                        graph, inputs, weights, dropout_mean=self.dropout is not None
+                    )
+                except ValueError:
+                    # Preserve the detailed exception for an unsupported layer.
+                    self.network(i).check_forward()
+                    raise
+                outcomes.append(compare_arrays(observed, expected, tolerance))
         except UnsupportedLayerError as err:
             return CaseResult(MODEL_IMPORT, self.cid, CaseStatus.UNSUPPORTED, str(err))
         except Exception as err:
@@ -498,69 +505,8 @@ class InitializationCase:
         )
 
     def nominal(self) -> dict[str, NetworkParameters]:
-        """Import the networks of the problem with their nominal values.
-
-        The problem is read with the classes of `petab` which need no
-        `torch`: the configuration, the parameter table and the mapping
-        table. The rows of the parameter table which the mapping table
-        resolves to the parameters of a network are the entries of
-        `nominal_parameters`; the `nominalValue` `array` keeps the values of
-        the array file.
-
-        Returns:
-            id of the network -> the arrays of the network.
-
-        Raises:
-            NetworkImportError: if the problem is not a PEtab SciML problem,
-                a network is not in the format `YAML` or an array has no
-                values.
-        """
-        base = self.problem_path.parent
-        raw = yaml.safe_load(self.problem_path.read_text(encoding="utf-8"))
-        config = ProblemConfig(**raw, base_path=base)
-        sciml = (config.extensions or {}).get("sciml")
-        if not isinstance(sciml, SciMLConfig):
-            raise NetworkImportError(f"'{self.problem_path}' has no 'sciml' extension")
-
-        keys: dict[str, str] = {}
-        for mapping_file in config.mapping_files:
-            table = MappingTable.from_tsv(base / str(mapping_file))
-            for mapping in table.elements:
-                key = parameter_key(mapping.model_id or "")
-                if key is not None:
-                    keys[mapping.petab_id] = key
-        values: dict[str, float] = {}
-        for parameter_file in config.parameter_files:
-            for parameter in ParameterTable.from_tsv(
-                base / str(parameter_file)
-            ).elements:
-                value = parameter.nominal_value
-                if parameter.id in keys and value is not None and value != ARRAY:
-                    values[keys[parameter.id]] = float(value)
-
-        nominal: dict[str, NetworkParameters] = {}
-        for sid, network_config in (sciml.neural_networks or {}).items():
-            if network_config.format.lower() != "yaml":
-                raise NetworkImportError(
-                    f"Network '{sid}': the format '{network_config.format}' "
-                    f"is not supported, only 'YAML'"
-                )
-            network = Network.from_files(base / str(network_config.location), sid=sid)
-            for array_file in sciml.array_files:
-                array_path = base / str(array_file)
-                if sid in load_array_data(array_path).parameters:
-                    network = replace(
-                        network, parameters=network.read_arrays(array_path)
-                    )
-            nominal[sid] = nominal_parameters(
-                network,
-                {
-                    key: value
-                    for key, value in values.items()
-                    if key == sid or key.startswith(f"{sid}.")
-                },
-            )
-        return nominal
+        """Read the nominal network arrays and the PEtab overrides in Rust."""
+        return core_module("sciml").nominal_parameters(self.problem_path)
 
     def expected(self) -> dict[str, NetworkParameters]:
         """Read the reference values of the arrays.
@@ -652,9 +598,9 @@ def nothing_to_compare(problem: OptimizationProblem) -> list[str]:
 class ProblemImportCase:
     """A case of the group `sciml_problem_import`.
 
-    A case is a PEtab SciML problem with the log-likelihood, the simulations
-    at the measurements and the gradient of the log-likelihood at the nominal
-    values of its parameters. The reference values of the gradient are the
+    A case gives the likelihood or posterior, the predictions at measurements
+    and the gradient of the log objective at the nominal parameter values.
+    The reference values of the gradient are the
     central differences of five points of a simulation with the tolerances
     `1e-12`.
 
@@ -810,35 +756,9 @@ class ProblemImportCase:
         return expected
 
     def run(self) -> CaseResult:
-        """Read the problem and compare its values with the reference values.
-
-        The log-likelihood, the simulations at the measurements and the
-        gradient of the log-likelihood are compared, each with its tolerance.
-        The models the problem is simulated with are written into a
-        temporary directory.
-
-        Returns:
-            The outcome of the case. It does not raise: a problem with a gap
-            or a layer without an implementation is `UNSUPPORTED` and any
-            other error is `ERROR`.
-        """
-        if self.llh is None:
-            return CaseResult(
-                PROBLEM_IMPORT,
-                self.cid,
-                CaseStatus.UNSUPPORTED,
-                "the case states the log-posterior of a problem with priors, "
-                "which are not a part of the log-likelihood (gap 'sciml-priors')",
-            )
+        """Check the Rust reader, simulations and forward sensitivities."""
         try:
-            with tempfile.TemporaryDirectory(prefix="sbmlsim-sciml-") as directory:
-                outcomes = self._compare(Path(directory))
-        except (UnsupportedLayerError, SciMLProblemError) as err:
-            if isinstance(err, SciMLProblemError) and err.gap is None:
-                return CaseResult(PROBLEM_IMPORT, self.cid, CaseStatus.ERROR, str(err))
-            return CaseResult(
-                PROBLEM_IMPORT, self.cid, CaseStatus.UNSUPPORTED, str(err)
-            )
+            outcomes = self._compare()
         except Exception as err:
             return CaseResult(
                 PROBLEM_IMPORT,
@@ -848,20 +768,14 @@ class ProblemImportCase:
             )
         return _worst(PROBLEM_IMPORT, self.cid, outcomes)
 
-    def _compare(self, directory: Path) -> list[tuple[CaseStatus, str, float | None]]:
-        """Compare the values of the problem with the reference values.
-
-        Args:
-            directory: the directory the models of the problem are written to.
-
-        Returns:
-            Outcome, message and largest difference of every comparison.
-        """
-        reader = PetabReader.from_yaml(self.problem_path)
-        reader.derived_dir = directory
-        problem = reader.to_optimization_problem(opid=f"case_{self.cid}")
-        problem.initialize(self.settings())
-        parameters = nominal_parameter_set(problem)
+    def _compare(self) -> list[tuple[CaseStatus, str, float | None]]:
+        """Compare reference values on their original PEtab scales."""
+        problem = core.read_problem(
+            self.problem_path, self.settings(), parameter_jacobian=True
+        )
+        result = core.evaluate(problem)
+        if result.failures:
+            raise ValueError("; ".join(result.failures))
 
         def outcome(
             what: str, observed: Any, expected: Any, tolerance: float
@@ -873,75 +787,60 @@ class ProblemImportCase:
             )
             return status, f"{what}: {message}" if message else "", difference
 
+        posterior = self.llh is None
         outcomes = [
             outcome(
-                "the log-likelihood",
-                log_likelihood(problem, parameters),
-                self.llh,
+                "the log-posterior" if posterior else "the log-likelihood",
+                result.unnorm_log_posterior if posterior else result.llh,
+                self.log_posterior if posterior else self.llh,
                 self.tol_llh,
             )
         ]
-
-        expected = self.expected_simulations()
-        predictions = problem.predictions(parameters.x(problem.pids))
-        # a measurement without an experiment has a row without one
-        experiment_ids = expected["experimentId"].map(
-            lambda value: "" if pd.isna(value) else str(value)
+        # Replicates at the same time are separate rows.
+        keys = ["observableId", "experimentId", "time"]
+        expected = (
+            self.expected_simulations()
+            .astype({"experimentId": "string"})
+            .fillna({"experimentId": ""})
         )
-        matched: set[int] = set()
-        for k, prediction in predictions.items():
-            key = problem.mapping_keys[k]
-            observable_id = reader.observable_id(key)
-            experiment_id = problem.simulation_keys[k]
-            selected = (expected["observableId"] == observable_id) & (
-                experiment_ids == experiment_id
-            )
-            if experiment_id == DEFAULT_EXPERIMENT:
-                selected |= (expected["observableId"] == observable_id) & (
-                    experiment_ids == ""
-                )
-            rows = expected[selected].sort_values("time")
-            what = f"the simulations of '{observable_id}' in '{experiment_id}'"
-            twice = sorted(matched & set(rows.index))
-            if twice:
-                outcomes.append(
-                    (
-                        CaseStatus.ERROR,
-                        f"{what}: the reference values {twice} belong to "
-                        f"another fit mapping as well",
-                        None,
-                    )
-                )
-            matched |= set(rows.index)
-            outcomes.append(
-                outcome(
-                    f"{what}, times",
-                    problem.x_references[k],
-                    rows["time"].to_numpy(),
-                    0.0,
-                )
-            )
-            outcomes.append(
-                outcome(
-                    what,
-                    prediction,
-                    rows["simulation"].to_numpy(),
-                    self.tol_simulations,
-                )
-            )
-        if len(matched) != len(expected):
+        actual = result.simulations
+        for frame in (expected, actual):
+            frame["replicate"] = frame.groupby(keys).cumcount()
+        keys.append("replicate")
+        expected_values = expected.set_index(keys)["simulation"]
+        actual_values = actual.set_index(keys)["simulation"]
+        unmatched = len(expected_values.index.difference(actual_values.index))
+        if unmatched or len(actual_values) != len(expected_values):
             outcomes.append(
                 (
                     CaseStatus.ERROR,
-                    f"{len(expected) - len(matched)} of the {len(expected)} "
-                    f"reference values of the simulations belong to no fit mapping",
+                    f"{unmatched} of the {len(expected)} reference values have no measurement "
+                    f"among {len(actual_values)} predictions",
                     None,
                 )
             )
+        else:
+            outcomes.append(
+                outcome(
+                    "the simulations",
+                    actual_values.reindex(expected_values.index),
+                    expected_values,
+                    self.tol_simulations,
+                )
+            )
 
-        observed = gradient(
-            problem, parameters, step=GRADIENT_STEP, order=GRADIENT_ORDER
-        )
+        fit = problem.fit_problem(jacobian="sensitivities")
+        evaluated = fit.evaluate(fit.start, jacobian=True)
+        if evaluated["failed"]:
+            raise ValueError("the gradient simulation failed")
+        # The fit minimizes negative log density in search coordinates.
+        derivatives = -evaluated["jacobian"].T @ evaluated["residuals"]
+        for k, (scale, value) in enumerate(
+            zip(fit.scales, problem.nominal, strict=True)
+        ):
+            if scale != "lin":
+                derivatives[k] /= value * (np.log(10.0) if scale == "log10" else 1.0)
+        observed = pd.Series(derivatives, index=problem.parameters)
         reference = self.expected_gradient()
         missing = sorted(set(reference) - set(observed.index))
         extra = sorted(set(observed.index) - set(reference))

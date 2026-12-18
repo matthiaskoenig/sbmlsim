@@ -1,0 +1,223 @@
+{
+ "core": "0.94.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "b71e940c717a55b9ec6b963be4dfefd9ab5d8c791eaa3a59ac4e37d9bb48b36c",
+   "library_sha256": "f5bcb11ba3cc19a19214a16c41f6dc3e31527f8596825b86ed8712277af22ad3",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "4bce9c9ea435c083147722be0ed9c8d829721ab68c82c069d8a93c4dbd8e1c78",
+ "expected": {
+  "result": {
+   "sizes": [
+    [
+     "rate",
+     2
+    ],
+    [
+     "time",
+     11
+    ]
+   ],
+   "dims": [
+    "rate"
+   ],
+   "coords": {
+    "rate": {
+     "dims": [
+      "rate"
+     ],
+     "values": [
+      0,
+      1
+     ],
+     "unit": ""
+    },
+    "k": {
+     "dims": [
+      "rate"
+     ],
+     "values": [
+      0.1,
+      0.3
+     ],
+     "unit": ""
+    },
+    "time": {
+     "dims": [
+      "time"
+     ],
+     "values": [
+      0.0,
+      0.5,
+      1.0,
+      1.5,
+      2.0,
+      2.5,
+      3.0,
+      3.5,
+      4.0,
+      4.5,
+      5.0
+     ],
+     "unit": "second"
+    }
+   },
+   "variables": {
+    "twice": {
+     "dims": [
+      "rate",
+      "time"
+     ],
+     "shape": [
+      2,
+      11
+     ],
+     "unit": "dimensionless",
+     "values": [
+      8.0,
+      7.609835396420892,
+      7.238699343737985,
+      6.885663808881224,
+      6.549846022265385,
+      6.230406262496067,
+      5.92654576514404,
+      5.637504717968712,
+      5.36256036926907,
+      5.101025214788065,
+      4.852245279505433,
+      8.0,
+      6.885663808859893,
+      5.926545761325822,
+      5.101025212555403,
+      4.390493091513379,
+      3.778932426941151,
+      3.252557284518944,
+      2.799502000529229,
+      2.409553703591431,
+      2.0739220937795815,
+      1.7850412898100716
+     ]
+    },
+    "auc": {
+     "dims": [
+      "rate"
+     ],
+     "shape": [
+      2
+     ],
+     "unit": "dimensionless",
+     "values": [
+      15.74205238518104,
+      10.377679007129968
+     ]
+    }
+   },
+   "order": {
+    "coords": [
+     "rate",
+     "k",
+     "time"
+    ],
+    "variables": [
+     "twice",
+     "auc"
+    ]
+   },
+   "attrs": {
+    "dims": [
+     "rate"
+    ],
+    "units": {
+     "time": "second",
+     "twice": "dimensionless",
+     "auc": "dimensionless",
+     "rate": "",
+     "k": ""
+    },
+    "scan": {
+     "type": "Scan",
+     "simulation": {
+      "type": "Simulation",
+      "time_unit": null,
+      "start": 0.0,
+      "end": 5,
+      "preinit_changes": {},
+      "changes": [],
+      "presimulation": null,
+      "times": null,
+      "steps": 10,
+      "time_shift": 0.0
+     },
+     "dimensions": [
+      {
+       "id": "rate",
+       "kind": "values",
+       "labels": [
+        0,
+        1
+       ],
+       "values": {
+        "k": [
+         0.1,
+         0.3
+        ]
+       },
+       "simulations": {},
+       "models": {},
+       "at": null,
+       "design": null,
+       "coordinates": {}
+      }
+     ]
+    },
+    "engine": "core",
+    "integrator_settings": {
+     "absolute_tolerance": {
+      "amount": 1e-10,
+      "concentration": 1e-10,
+      "other": 1e-10,
+      "ids": {},
+      "relative": null,
+      "scales": {}
+     },
+     "relative_tolerance": 1e-10
+    },
+    "changes": [],
+    "observables": [
+     {
+      "type": "Custom",
+      "id": "auc",
+      "function": "scripts.scan_fixtures:auc_of_c",
+      "unit": "dimensionless",
+      "symbols": [
+       "[C]"
+      ],
+      "kind": "scalar"
+     },
+     {
+      "type": "Custom",
+      "id": "twice",
+      "function": "scripts.scan_fixtures:doubled_c",
+      "unit": "dimensionless",
+      "symbols": [
+       "[C]"
+      ],
+      "kind": "timecourse"
+     }
+    ]
+   }
+  },
+  "repr": "ScanResult(rate: 2, time: 11; twice, auc)"
+ }
+}

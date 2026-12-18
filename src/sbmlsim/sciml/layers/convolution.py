@@ -1,10 +1,4 @@
-"""The convolution and the transposed convolution layers, in numpy only.
-
-A convolution is the tensor product of the windows of the kernel with the
-weight. A transposed convolution is a convolution of the input with zeros
-between its elements and the kernel flipped, which is what the gradient of a
-convolution is.
-"""
+"""PEtab convolution shapes and validation for the Rust kernels."""
 
 from __future__ import annotations
 
@@ -13,9 +7,10 @@ from typing import Any
 
 import numpy as np
 
+from sbmlsim.engine import core_module
 from sbmlsim.sciml.backend import NUMPY_ONLY, Backend
 from sbmlsim.sciml.layers.registry import ArraySpec, as_tuple, layer_nd
-from sbmlsim.sciml.layers.windows import add_batch, pad_spatial, windows
+from sbmlsim.sciml.layers.windows import add_batch
 
 #: the modes of `numpy.pad` for the `padding_mode` of a convolution
 PADDING_MODES: dict[str, str] = {
@@ -145,50 +140,6 @@ def check_padding_mode(
             )
 
 
-def add_bias(y: np.ndarray, arrays: Mapping[str, np.ndarray]) -> np.ndarray:
-    """Add the bias of a layer per output channel, if it has one."""
-    if "bias" not in arrays:
-        return y
-    return y + arrays["bias"].reshape((1, -1) + (1,) * (y.ndim - 2))
-
-
-def correlate(
-    x: np.ndarray,
-    weight: np.ndarray,
-    stride: Sequence[int],
-    dilation: Sequence[int],
-    groups: int,
-) -> np.ndarray:
-    """Calculate the cross correlation of a padded input with a kernel.
-
-    Args:
-        x: input of shape `(N, C_in, *spatial)`, already padded.
-        weight: kernel of shape `(C_out, C_in / groups, *kernel_size)`.
-        stride: the step between two windows per spatial axis.
-        dilation: the step between two elements of the kernel per spatial axis.
-        groups: the number of groups the channels are split into.
-
-    Returns:
-        The output of shape `(N, C_out, *output)`.
-    """
-    n = len(stride)
-    c_out = weight.shape[0]
-    c_in_group = weight.shape[1]
-    c_out_group = c_out // groups
-    view = windows(x, weight.shape[2:], stride, dilation)
-    kernel_axes = list(range(2 + n, 2 + 2 * n))
-    outputs = []
-    for g in range(groups):
-        view_g = view[:, g * c_in_group : (g + 1) * c_in_group]
-        weight_g = weight[g * c_out_group : (g + 1) * c_out_group]
-        # (N, C_in, *output, *kernel) . (C_out, C_in, *kernel) -> (N, *output, C_out)
-        y = np.tensordot(
-            view_g, weight_g, axes=([1, *kernel_axes], list(range(1, 2 + n)))
-        )
-        outputs.append(np.moveaxis(y, -1, 1))
-    return np.concatenate(outputs, axis=1)
-
-
 @layer_nd("Conv{n}d", arrays=conv_arrays, backends=NUMPY_ONLY)
 def conv(
     n: int,
@@ -225,7 +176,7 @@ def conv(
     weight = arrays["weight"]
     x, unbatched = add_batch(x, n, "Conv")
     check_channels(x, args, "Conv")
-    groups = check_groups(args)
+    check_groups(args)
     stride = as_tuple(args.get("stride", 1), n)
     dilation = as_tuple(args.get("dilation", 1), n)
     padding = args.get("padding", 0)
@@ -252,11 +203,9 @@ def conv(
         # modes crop it
         check_padding(before, "padding")
     check_padding_mode(x.shape[2:], before, after, padding_mode)
-    x = pad_spatial(x, before, after, mode=PADDING_MODES[padding_mode])
-
-    y = correlate(x, weight, stride, dilation, groups)
-    y = add_bias(y, arrays)
-    return y[0] if unbatched else y
+    return core_module("sciml").apply_layer(
+        f"Conv{n}d", dict(args), dict(arrays), x[0] if unbatched else x
+    )
 
 
 @layer_nd("ConvTranspose{n}d", arrays=conv_transpose_arrays, backends=NUMPY_ONLY)
@@ -291,10 +240,9 @@ def conv_transpose(
             `zeros`, the padding is a string or negative, the output padding is
             negative or not smaller than either the stride or the dilation.
     """
-    weight = arrays["weight"]
     x, unbatched = add_batch(x, n, "ConvTranspose")
     check_channels(x, args, "ConvTranspose")
-    groups = check_groups(args)
+    check_groups(args)
     if args.get("padding_mode", "zeros") != "zeros":
         raise ValueError("ConvTranspose: only the padding_mode 'zeros' exists")
     stride = as_tuple(args.get("stride", 1), n)
@@ -316,29 +264,6 @@ def conv_transpose(
             f"than either stride {list(stride)} or dilation {list(dilation)}"
         )
 
-    # the input with `stride - 1` zeros between its elements
-    shape = (
-        *x.shape[:2],
-        *((s - 1) * st + 1 for s, st in zip(x.shape[2:], stride, strict=True)),
+    return core_module("sciml").apply_layer(
+        f"ConvTranspose{n}d", dict(args), dict(arrays), x[0] if unbatched else x
     )
-    spread = np.zeros(shape, dtype=x.dtype)
-    spread[(slice(None), slice(None), *(slice(None, None, st) for st in stride))] = x
-
-    extent = [d * (k - 1) for k, d in zip(weight.shape[2:], dilation, strict=True)]
-    before = [e - p for e, p in zip(extent, padding, strict=True)]
-    after = [e - p + o for e, p, o in zip(extent, padding, output_padding, strict=True)]
-    spread = pad_spatial(spread, before, after)
-
-    # the kernel of the convolution: the channels of every group swapped and
-    # the spatial axes flipped
-    c_in_group = weight.shape[0] // groups
-    flip = (slice(None), slice(None), *(slice(None, None, -1) for _ in range(n)))
-    kernels = [
-        np.swapaxes(weight[g * c_in_group : (g + 1) * c_in_group], 0, 1)[flip]
-        for g in range(groups)
-    ]
-    kernel = np.concatenate(kernels, axis=0)
-
-    y = correlate(spread, kernel, (1,) * n, dilation, groups)
-    y = add_bias(y, arrays)
-    return y[0] if unbatched else y
