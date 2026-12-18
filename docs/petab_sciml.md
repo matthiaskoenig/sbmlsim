@@ -2,6 +2,17 @@
 
 [PEtab SciML](https://github.com/PEtab-dev/petab_sciml) adds neural networks to [PEtab v2](petab.md) models. [Fit a small example in your browser](https://petab.de/?example=sciml_decay) or use the same Rust engine from Python. The example learns a weight and a bias from 16 measurements. On the Results page, choose **Weights** to download the fitted HDF5 file.
 
+## Support status
+
+| Task | Released packages | Added on `develop` |
+| --- | --- | --- |
+| [Fit a saved problem](#fit-a-problem-on-disk) | CPU fitting with priors and HDF5 export | Individual weight settings and more hybrid layers |
+| [Edit and export](#add-priors-and-export-a-problem) | Python authoring with the optional extra | Network priors, frozen subsets and per-element bounds and scales |
+| [Run in a browser](https://petab.de/?example=sciml_decay) | WebAssembly fitting with finite differences | Updated Rust reader and layers |
+| [Accelerate dense networks](#the-size-of-a-network) | Native Burn likelihood gradients | Gradients including priors |
+
+The released versions here are sbmlsim 0.83.0 and sbmlsim-core 0.94.0. The `develop` column describes source builds. For JavaScript code, the supported network layers and native CPU or CUDA builds, see [PEtab SciML in sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/petab_sciml/). See also [remaining limitations](#what-is-not-supported) and [test suite results](sciml_testsuite.md).
+
 ## Choose an installation
 
 **Fit a saved problem or evaluate a network.** Both examples below run with the core wheel alone.
@@ -157,6 +168,43 @@ python -m examples.sciml.neural_ode.fitting --runs=2 --cores=2
 ```
 
 The first example reads and re-exports a hybrid problem. The second builds a neural ODE with 57 parameters, trains it on four seconds of data and validates it on the next two seconds.
+
+## Add priors and export a problem
+
+This example uses the **development version of sbmlsim** with the authoring extra. Run it from the repository root. It assigns an independent standard normal prior to each of the 51 network weights and biases in the Lotka-Volterra example. It then exports a new problem and checks the posterior with the Rust reader. The original problem stays unchanged.
+
+```python
+from dataclasses import replace
+from pathlib import Path
+
+from sbmlsim.fit.objects import Prior, PriorDistribution
+from sbmlsim.fit.options import ObjectiveType
+from sbmlsim.fit.petab_v2 import from_petab, to_petab
+from sbmlsim_core.petab import Problem
+
+source = Path("examples/sciml/lotka_volterra/problem.yaml")
+model, settings = from_petab(source, derived_dir=Path("results/derived"))
+for parameter in model.parameters:
+    if parameter.pid.startswith("net1__"):
+        parameter.prior = Prior(PriorDistribution.NORMAL, (0.0, 1.0))
+
+model.initialize(replace(settings, objective=ObjectiveType.POSTERIOR))
+saved = to_petab(model, Path("results/with_priors"))
+checked = Problem.from_yaml(
+    saved, relative_tolerance=1e-8, absolute_tolerance=1e-12
+).evaluate()
+print(round(checked["llh"], 4))
+print(round(checked["log_prior"], 4))
+print(round(checked["unnorm_log_posterior"], 4))
+```
+
+```text title="Output"
+33.0291
+-144.8165
+-111.7874
+```
+
+The example sets the objective explicitly because the original file had no priors. For this problem the exported parameter table needs just one network row. Its prior applies independently to each element. The three model parameters keep their bounded uniform priors.
 
 ## Fitting a hybrid problem
 
