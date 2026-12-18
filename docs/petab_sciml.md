@@ -4,13 +4,25 @@
 
 ## Choose an installation
 
-| Task | Install | Entry point |
-| --- | --- | --- |
-| Fit saved problems or evaluate a network with the fewest packages | `pip install "sbmlsim-core>=0.94.0"` | `from sbmlsim_core.petab import Problem` |
-| Use the same engine within sbmlsim | `pip install "sbmlsim>=0.83.0"` | `from sbmlsim.sciml import Problem` |
-| Edit Python network objects and export PEtab files | `pip install "sbmlsim[sciml-authoring]>=0.83.0"` | `from sbmlsim.fit.petab_v2 import from_petab, to_petab` |
+**Fit a saved problem or evaluate a network.** Both examples below run with the core wheel alone.
 
-The core wheel requires only NumPy for its Python array interface. Rust reads the NN YAML, hybridization tables and HDF5 files, evaluates the network, solves the model and fits the parameters. This workflow does not import SymPy, h5py, PyTorch or the Python PEtab packages. The full sbmlsim distribution installs other libraries for units, reports, model editing and result files.
+```bash
+pip install "sbmlsim-core>=0.94.0"
+```
+
+NumPy is the wheel's only dependency and provides the Python array interface. Rust reads the NN YAML, hybridization tables and HDF5 files, evaluates the network, solves the model and fits the parameters. This workflow does not import SymPy, h5py, PyTorch or the Python PEtab packages.
+
+**Use the engine within sbmlsim.** The full package adds units, reports, model editing and result files. Import the same problem class with `from sbmlsim.sciml import Problem`.
+
+```bash
+pip install "sbmlsim>=0.83.0"
+```
+
+**Edit networks in Python.** Install the authoring tools to use `from_petab` and `to_petab` with hybrid models.
+
+```bash
+pip install "sbmlsim[sciml-authoring]>=0.83.0"
+```
 
 In sbmlsim 0.83, the `sciml` extra adds no dependencies. If you previously used it to construct a `Network` or edit a `Hybridization`, switch to `sciml-authoring`.
 
