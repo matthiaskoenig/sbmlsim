@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 __author__ = "Matthias Koenig"
-__version__ = "0.82.1"
+__version__ = "0.83.0"
 
 
 BASE_PATH = Path(__file__).parent
