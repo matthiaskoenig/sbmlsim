@@ -101,14 +101,12 @@ The [PEtab SciML tests](sciml_testsuite.md) check posterior values and gradients
 
 For example, these two rows in the mapping table select a network and the first weight of its `fc` layer. [PEtab SciML indices](https://petab-sciml.readthedocs.io/latest/format.html#parameters) start at zero for NN YAML.
 
-| petabEntityId | modelEntityId |
-| --- | --- |
-| `weights` | `net.parameters` |
-| `first_weight` | `net.parameters[fc].weight[0,0]` |
+- Map `weights` to `net.parameters`.
+- Map `w00` to `net.parameters[fc].weight[0,0]`.
 
 In the parameter table, set the following fields on the two rows. This freezes the first weight at its file value and estimates the rest with independent standard normal priors.
 
-| Field | `weights` | `first_weight` |
+| Field | `weights` | `w00` |
 | --- | --- | --- |
 | nominalValue | `array` | `array` |
 | estimate | `true` | `false` |

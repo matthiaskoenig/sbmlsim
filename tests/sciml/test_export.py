@@ -716,6 +716,23 @@ def test_a_partially_frozen_array_round_trips(tmp_path: Path) -> None:
     assert sum(rows.index.str.startswith("net1__")) == 2
 
 
+def test_linear_network_overrides_global_log_scale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for parameter in MECHANISTIC:
+        monkeypatch.setattr(parameter, "lower_bound", 1e-6)
+    network = feed_forward()
+    problem = _problem([_before(network)], _elements(network))
+    problem.initialize(
+        dataclasses.replace(SETTINGS, parameter_scale=ParameterScaleType.LOG10)
+    )
+    to_petab(problem, tmp_path / "petab")
+    scales = _tables(tmp_path / "petab")["config"]["extensions"]["sbmlsim"][
+        "parameters"
+    ]
+    assert scales[parameters_id("net1")]["scale"] == "LINEAR"
+
+
 def test_an_element_on_another_scale_round_trips(tmp_path: Path) -> None:
     network = feed_forward()
     elements = network_fit_parameters(

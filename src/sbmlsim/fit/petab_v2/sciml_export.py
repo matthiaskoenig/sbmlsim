@@ -813,12 +813,18 @@ class SciMLExporter:
         Include linear rows explicitly. A global log scale may apply to
         mechanistic parameters while the network also has negative weights.
         """
-        return {
-            pid: {"scale": row.scale.name}
-            for exported in self.networks.values()
-            for pid, (_, row) in exported.parameter_rows.items()
-            if row.estimate
-        }
+        scales = {}
+        linear = ParameterScaleType.LINEAR
+        for exported in self.networks.values():
+            rows = exported.parameter_rows
+            if self.problem.settings_initialized.parameter_scale == linear and all(
+                row.scale == linear for _, row in rows.values()
+            ):
+                continue
+            for pid, (_, row) in rows.items():
+                if row.estimate:
+                    scales[pid] = {"scale": row.scale.name}
+        return scales
 
     # --- THE TABLES ---
 
