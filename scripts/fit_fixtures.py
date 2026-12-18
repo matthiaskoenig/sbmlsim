@@ -1887,6 +1887,26 @@ def compare(got: Mapping[str, Any], want: Mapping[str, Any]) -> list[str]:
     return found
 
 
+def _scan_roundoff(
+    row: dict[str, Any], field: str, values: list[float]
+) -> dict[str, Any]:
+    """Compare the exact fit of the interpolated scan at measurement precision.
+
+    On macOS interpolating between doses can leave one ULP of the measured
+    value after subtraction. A relative tolerance at zero cannot express
+    that. Check the actual least-squares cost before comparing with zero.
+    """
+    residuals = row[field]
+    if len(residuals) != len(values) or not all(
+        isinstance(r, float) and abs(r) <= math.ulp(y)
+        for r, y in zip(residuals, values, strict=True)
+    ):
+        return row
+    if row["cost"] != sum(r * r for r in residuals) / 2:
+        return row
+    return {**row, field: [0.0] * len(values), "cost": 0.0}
+
+
 def _compare_problem(
     got: Any, want: Any, rules: Mapping[str, Rule], case: str
 ) -> list[str]:
@@ -1904,6 +1924,19 @@ def _compare_problem(
     order = list(want)
     if [key for key in order if key in got] != list(got):
         return [f"problem: other keys {list(got)}"]
+    if case == "scan_between":
+        got = dict(got)
+        values = want["request"]["curves"][0]["values"]
+        if got.get("points"):
+            first, *rest = got["points"]
+            got["points"] = [_scan_roundoff(first, "residuals", values), *rest]
+        if got.get("evaluation"):
+            evaluation = got["evaluation"]
+            mappings = [
+                _scan_roundoff(row, "residuals_weighted", values)
+                for row in evaluation["mappings"]
+            ]
+            got["evaluation"] = {**evaluation, "mappings": mappings}
     found: list[str] = []
     for key in got:
         if key == "points":

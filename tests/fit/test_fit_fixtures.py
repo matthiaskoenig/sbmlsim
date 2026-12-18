@@ -18,6 +18,7 @@ The original requests, discrete outcomes and comparison rules remain in force.
 
 import hashlib
 import json
+import math
 import subprocess
 import sys
 from dataclasses import replace
@@ -136,6 +137,24 @@ def _check(got: dict[str, Any], name: str) -> None:
             assert abs(run["cost"] - exact) < 1e-9
     found = fit_fixtures.compare(got, native_oracles.native_fit_reference(expected))
     assert not found, f"{name}: {STALE}:\n" + "\n".join(found[:20])
+
+
+def test_scan_interpolation_roundoff() -> None:
+    """Replay the macOS residual at an exact fit, keeping the cost check."""
+    want = native_oracles.native_fit_reference(_committed("scan_between"))
+    got = json.loads(json.dumps(want))
+    mapping = got["problem"]["evaluation"]["mappings"][0]
+    point = got["problem"]["points"][0]
+    step = math.ulp(mapping["prediction"][1])
+    mapping["prediction"][1] -= step
+    point["residuals"][1] = mapping["residuals_weighted"][1] = -step
+    point["cost"] = mapping["cost"] = step**2 / 2
+    assert not fit_fixtures.compare(got, want)
+    point["cost"] = 0.0
+    assert fit_fixtures.compare(got, want)
+    point["residuals"][1] = -2 * step
+    point["cost"] = (2 * step) ** 2 / 2
+    assert fit_fixtures.compare(got, want)
 
 
 def test_the_record_has_a_file_per_case_and_nothing_else() -> None:
