@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, TypedDict
 
 import numpy as np
@@ -140,6 +140,11 @@ class FitDraws:
         correlated: whether the draws have the correlation of the posterior
             or of the Fisher information of the fit.
         note: where the dependence comes from, or why there is none.
+        fixed: the parameters of the fit which are not drawn, at their fitted
+            value: the noise parameters of its error models, which are no
+            parameter of the model and have no distribution, and a parameter
+            whose profile did not converge. The cost of a draw is evaluated on
+            the whole parameter vector of the problem, so a draw carries them.
     """
 
     fit_id: str
@@ -148,6 +153,7 @@ class FitDraws:
     units: Mapping[str, str | None]
     correlated: bool
     note: str
+    fixed: Mapping[str, float] = field(default_factory=dict, repr=False)
 
     @property
     def subset(self) -> str:
@@ -311,7 +317,10 @@ def _evaluate_draws(
         row = draws.values[k]
         pset = ParameterSet(
             sid=f"draw_{k}",
-            values=dict(zip(draws.pids, row.tolist(), strict=True)),
+            values={
+                **draws.fixed,
+                **dict(zip(draws.pids, row.tolist(), strict=True)),
+            },
             units=dict(draws.units),
             provenance=f"draw {k} of the uncertainty of {draws.fit_id}",
         )
@@ -368,6 +377,17 @@ def propagate_fits(
         record = AdoptedRecord.load(project.adopted_record(fit_id))
         draws = parameter_draws(
             fit_id, list(record.parameters.values()), record.correlation(), settings
+        )
+        # the parameters of the fit which are not drawn stay at their fitted
+        # value: the noise parameters of the error models, which are no
+        # parameter of the model, and a parameter without a distribution
+        fixed = {
+            pid: value for pid, value in record.values.items() if pid not in draws.pids
+        }
+        draws = replace(
+            draws,
+            fixed=fixed,
+            units={**draws.units, **{pid: record.units.get(pid) for pid in fixed}},
         )
         rows = table.index[table["fit"] == subset]
         start = time.perf_counter()

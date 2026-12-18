@@ -55,6 +55,7 @@ import argparse
 import dataclasses
 import hashlib
 import logging
+import math
 import os
 import warnings
 from abc import ABC, abstractmethod
@@ -474,6 +475,9 @@ FIGURE_DPI = 300
 PANEL_SIZE = 288.0
 """The width and height of a panel of a figure of the sampling in pixels (4 inches)."""
 
+MAX_PIXELS = 64 * 1024 * 1024
+"""The pixels of the largest image the renderer draws (64 Mpx)."""
+
 
 def _figshape(n: int) -> tuple[int, int]:
     """Get the rows and columns of a figure of `n` panels, as sbmlsim 0.8.5 did."""
@@ -485,6 +489,37 @@ def _figshape(n: int) -> tuple[int, int]:
     return int(nrows), int(ncols)
 
 
+def _dpi(chart: Chart) -> float:
+    """Get the resolution of the PNG of a figure, within the limit of the renderer.
+
+    `FIGURE_DPI`, lowered for a figure whose PNG would be larger than the
+    largest image the renderer draws: a figure of the sampling has a panel of
+    four inches per parameter, so a design of 43 parameters or more reaches
+    the limit at 300 dpi. The SVG is not affected.
+
+    Args:
+        chart: the figure.
+
+    Returns:
+        The resolution of its PNG.
+    """
+    area = (chart.width / 72.0) * (chart.height / 72.0)
+    if area <= 0.0:
+        return FIGURE_DPI
+    dpi = min(FIGURE_DPI, float(int(math.sqrt(MAX_PIXELS / area))))
+    if dpi < FIGURE_DPI:
+        logger.info(
+            "The figure of %.0f by %.0f pixels is drawn at %g dpi, not at %g: its "
+            "PNG would be larger than the %s pixels of an image.",
+            chart.width,
+            chart.height,
+            dpi,
+            FIGURE_DPI,
+            MAX_PIXELS,
+        )
+    return dpi
+
+
 def _save(chart: Chart, path: Path) -> None:
     """Save a figure as SVG and as the PNG of sbmlsim 0.8.5, which manuscripts read.
 
@@ -494,7 +529,7 @@ def _save(chart: Chart, path: Path) -> None:
             SVG is written next to it.
     """
     chart.save(path.with_suffix(".svg"))
-    chart.save(path, dpi=FIGURE_DPI)
+    chart.save(path, dpi=_dpi(chart))
 
 
 def _plot_groups(
