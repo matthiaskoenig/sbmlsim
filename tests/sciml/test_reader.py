@@ -764,13 +764,13 @@ def test_sparse_parameter_overrides(tmp_path: Path) -> None:
             },
         ],
     )
-    config = yaml.safe_load(path.read_text())
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
     config["extensions"]["sbmlsim"] = {
         "version": EXTENSION_VERSION,
         "required": False,
         "parameters": {"element": {"scale": "LOG10"}},
     }
-    path.write_text(yaml.safe_dump(config))
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
     reader = _read(path)
     assert reader.sciml is not None
     original = feed_forward().parameters["layer1"]["weight"]
