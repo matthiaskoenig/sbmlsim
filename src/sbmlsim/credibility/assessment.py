@@ -1767,7 +1767,7 @@ def _vpc_points(table: pd.DataFrame, checks: PredictiveChecks) -> list[VpcPoint]
             DV=float(row["DV"]),
             N=int(row["N"]),
             statistic=str(row["statistic"]),
-            PRED=float(row["PRED"]),
+            PRED=_optional(row["PRED"]),
             low=_optional(row["low"]),
             median=_optional(row["median"]),
             high=_optional(row["high"]),
