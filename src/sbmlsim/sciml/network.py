@@ -2,7 +2,7 @@
 
 `Network` holds the architecture of a network as the `NNModel` of
 `petab_sciml`, i.e. the content of the NN YAML, and the arrays of its layers
-in the PyTorch layout. `Network.forward` evaluates it with numpy.
+in the PyTorch layout. `Network.forward` runs it in sbmlsim-core.
 
 Every element of an array has an id, `<net>__<layer>__<array>__<index>` with
 the PyTorch index of the element and `_` between the axes, e.g.
@@ -22,27 +22,33 @@ and the hybridization of a problem share these functions.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from functools import cached_property
+from io import BytesIO
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+import h5py
 import numpy as np
 import yaml
 from petab_sciml import ArrayData, ArrayDataStandard, NNModel, NNModelStandard
 
-from sbmlsim.sciml.backend import ALL_BACKENDS, BackendKind, NumpyBackend
+from sbmlsim.engine import core_module
+from sbmlsim.sciml.backend import ALL_BACKENDS, BackendKind
 from sbmlsim.sciml.errors import NetworkImportError, UnsupportedLayerError
 from sbmlsim.sciml.interpreter import (
     CALL_FUNCTION,
     CALL_METHOD,
     CALL_MODULE,
     OUTPUT,
-    evaluate,
+    PLACEHOLDER,
+    _effective_kwargs,
+    _signature,
 )
 from sbmlsim.sciml.layers import FUNCTIONS, LAYERS, ArraySpec
 
@@ -659,7 +665,7 @@ class Network:
     def forward(
         self, *inputs: np.ndarray, parameters: NetworkParameters | None = None
     ) -> tuple[np.ndarray, ...]:
-        """Evaluate the network with numpy, in evaluation mode.
+        """Evaluate the network with sbmlsim-core, in evaluation mode.
 
         Args:
             *inputs: the inputs in the PyTorch layout, one per input of the
@@ -683,7 +689,128 @@ class Network:
             self._check_nominal_arrays()
         else:
             self.check_arrays(arrays)
-        return evaluate(self.model, arrays, inputs, NumpyBackend())
+        count = sum(n.op == PLACEHOLDER for n in self.model.forward)
+        if len(inputs) != count:
+            raise ValueError(
+                f"Network '{self.sid}': {len(inputs)} inputs were given for the {count} inputs"
+            )
+        core = core_module("sciml")
+        if self._chain:
+            value = inputs[0]
+            for node, kind, options, layer in self._chain:
+                try:
+                    value = core.apply_layer(
+                        kind, options, dict(arrays.get(layer, {})), value
+                    )
+                except ValueError as err:
+                    raise ValueError(
+                        f"Network '{self.sid}', node '{node}': {err}"
+                    ) from err
+                if not np.isfinite(value).all():
+                    raise ValueError(
+                        f"Network '{self.sid}', node '{node}': result is not a finite number"
+                    )
+            return (value,)
+        weights = (
+            self._weights if arrays is self.parameters else self._encode_weights(arrays)
+        )
+        try:
+            return core.predict(self._graph, inputs, weights)
+        except ValueError as err:
+            target = str(err).split(":", 1)[0].split(" (", 1)[0]
+            node = next(
+                (n.name for n in self.model.forward if n.target == target), target
+            )
+            raise ValueError(f"Network '{self.sid}', node '{node}': {err}") from err
+
+    @cached_property
+    def _model_data(self) -> dict[str, Any]:
+        """Encode tensor references as operands and Python literals as options."""
+        model = self.model.model_dump(mode="json", exclude_none=True)
+        for node in model["forward"]:
+            args = node.setdefault("args", [])
+            kwargs = _effective_kwargs(node.get("kwargs", {}))
+            target = node["target"]
+            if node["op"] == CALL_MODULE and kwargs:
+                raise UnsupportedLayerError(
+                    self.sid,
+                    node["name"],
+                    target,
+                    f"unexpected options {sorted(kwargs)}",
+                )
+            if node["op"] not in (CALL_FUNCTION, CALL_METHOD):
+                continue
+            if target not in FUNCTIONS:
+                raise UnsupportedLayerError(
+                    self.sid, node["name"], target, "the function is not implemented"
+                )
+            try:
+                bound = _signature(FUNCTIONS[target].function).bind(
+                    None, *args, **kwargs
+                )
+            except TypeError as err:
+                raise UnsupportedLayerError(
+                    self.sid, node["name"], target, str(err)
+                ) from err
+            bound.apply_defaults()
+            _, operand, *options = bound.arguments.items()
+            node.update(args=[operand[1]], kwargs=dict(options))
+            if target in ("concat", "concatenate"):
+                node["target"] = "cat"
+        model["inputs"] = [
+            {"input_id": node["name"]}
+            for node in model["forward"]
+            if node["op"] == PLACEHOLDER
+        ]
+        return model
+
+    @cached_property
+    def _graph(self) -> bytes:
+        """Use the native graph interpreter for branching and multi-input models."""
+        return json.dumps(self._model_data, allow_nan=False).encode()
+
+    @cached_property
+    def _chain(self) -> list[tuple[str, str, dict[str, Any], str]]:
+        """Bind sequential layers once and pass updated weights directly to Rust."""
+        layers = {layer.layer_id: layer for layer in self.model.layers}
+        steps = self._model_data["forward"]
+        if len(steps) < 3 or steps[0]["op"] != PLACEHOLDER or steps[-1]["op"] != OUTPUT:
+            return []
+        previous = steps[0]["name"]
+        chain = []
+        for step in steps[1:-1]:
+            if step["args"] != [previous]:
+                return []
+            target = step["target"]
+            if step["op"] == CALL_MODULE:
+                layer = layers[target]
+                if layer.layer_type == "Bilinear":
+                    return []
+                kind, options, key = layer.layer_type, layer.args or {}, target
+            elif step["op"] in (CALL_METHOD, CALL_FUNCTION) and target != "cat":
+                kind, options, key = target, step["kwargs"], ""
+            else:
+                return []
+            previous = step["name"]
+            chain.append((previous, kind, options, key))
+        return chain if steps[-1]["args"] == [previous] else []
+
+    def _encode_weights(self, arrays: FrozenParameters) -> bytes | None:
+        """Pack the editor's arrays in the interchange layout accepted by core."""
+        if not any(arrays.values()):
+            return None
+        buffer = BytesIO()
+        with h5py.File(buffer, "w") as data:
+            data["metadata/pytorch_format"] = True
+            for layer, params in arrays.items():
+                for name, value in params.items():
+                    data[f"parameters/{self.sid}/{layer}/{name}"] = value
+        return buffer.getvalue()
+
+    @cached_property
+    def _weights(self) -> bytes | None:
+        """Reuse the immutable nominal weights across predictions."""
+        return self._encode_weights(self.parameters)
 
     @cached_property
     def _parameter_ids(self) -> ParameterIds:

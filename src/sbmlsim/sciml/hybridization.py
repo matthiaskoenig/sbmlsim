@@ -5,7 +5,7 @@ entities of the model its outputs set, and in which of three places it runs.
 
 | pattern | inputs | outputs | executed by |
 | --- | --- | --- | --- |
-| `PRE_INITIALIZATION` | constants: formulas of parameters, arrays | parameters and initial values, set before the simulation | numpy, once per simulation |
+| `PRE_INITIALIZATION` | constants: formulas of parameters, arrays | parameters and initial values, set before the simulation | sbmlsim-core, once per simulation |
 | `RHS` | formulas of species, parameters and time, arrays | parameters of the rate equations | the engine, as assignment rules |
 | `OBSERVABLE` | formulas of species, parameters and time, arrays | symbols of an observable | the engine, as assignment rules |
 
@@ -836,9 +836,12 @@ class Hybridization:
                 f"which are not frozen are estimated, the fit gives their values"
             )
         elements = {sid: float(values[sid]) for sid in estimated}
-        outputs = self.network.forward(
-            *inputs, parameters=self.network.with_values(elements)
-        )
+        try:
+            outputs = self.network.forward(
+                *inputs, parameters=self.network.with_values(elements)
+            )
+        except ValueError as err:
+            raise self.error(f"condition '{condition}': {err}") from err
         changes: dict[str, float] = {}
         for key, target in self.outputs.items():
             k, index = parse_io_id(self.network.sid, "output", key)

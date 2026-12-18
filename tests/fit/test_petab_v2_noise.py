@@ -324,11 +324,11 @@ def test_the_missing_extra_is_named_and_not_a_missing_module(
     """The extensions are checked before `petab` reads their files."""
     _add_extension(petab_iv, SCIML_EXTENSION_ID, SCIML_BLOCK)
     monkeypatch.setattr(extension, "sciml_installed", lambda: False)
-    with pytest.raises(ImportError, match=r"pip install sbmlsim\[sciml\]"):
+    with pytest.raises(ImportError, match=r"pip install sbmlsim\[sciml-authoring\]"):
         from_petab(petab_iv / "problem.yaml")
     # the other extensions which are required are still named
     _add_extension(petab_iv, "tool_a", {"version": "1.0.0", "required": True})
-    with pytest.raises(ImportError, match=r"pip install sbmlsim\[sciml\]"):
+    with pytest.raises(ImportError, match=r"pip install sbmlsim\[sciml-authoring\]"):
         from_petab(petab_iv / "problem.yaml")
 
 

@@ -81,6 +81,27 @@ def test_the_forward_pass() -> None:
     assert y.dtype == float
 
 
+def test_native_chain_and_graph_agree_with_replaced_weights() -> None:
+    """Changing a parameter after a nominal prediction must reach both paths."""
+    model = _model()
+    chain = Network(sid="net1", model=model, parameters=_parameters())
+    graph_model = model.model_copy(deep=True)
+    graph_model.forward[-1] = _node(
+        "output", "output", "output", [["layer1", "layer2"]]
+    )
+    graph = Network(sid="net1", model=graph_model, parameters=_parameters())
+    x = np.array([0.5, -0.25])
+    nominal = chain.forward(x)[0]
+    np.testing.assert_array_equal(graph.forward(x)[1], nominal)
+    other = _parameters()
+    other["layer2"]["weight"] *= 2
+    for network in (chain, graph):
+        np.testing.assert_allclose(
+            network.forward(x, parameters=other)[-1], 2 * nominal
+        )
+        np.testing.assert_array_equal(network.forward(x)[-1], nominal)
+
+
 def test_a_network_is_read_from_its_files(tmp_path: Path) -> None:
     """The YAML and the HDF5 file give the network."""
     _write(tmp_path, _parameters())
@@ -275,7 +296,7 @@ def test_the_number_of_inputs() -> None:
 
 
 def test_an_input_of_the_wrong_size() -> None:
-    """The error of numpy names the network and the node."""
+    """A native shape error names the network and the node."""
     network = Network(sid="net1", model=_model(), parameters=_parameters())
     with pytest.raises(ValueError, match=r"Network 'net1', node 'layer1'"):
         network.forward(np.zeros(3))

@@ -200,18 +200,18 @@ The credibility of a model for its contexts of use, see [Credibility](../credibi
 
 ## sbmlsim.sciml
 
-The neural networks of hybrid problems, see [PEtab SciML](../petab_sciml.md). The package needs the extra `sciml`.
+The neural networks of hybrid problems, see [PEtab SciML](../petab_sciml.md). Execution uses sbmlsim-core. Editing and export require `sciml-authoring`.
 
 | module | description |
 | --- | --- |
-| [sciml](sciml.md) | the package: `Network`, `Hybridization`, `NetworkInput`, `NetworkPattern`, `compile_network`, `network_fit_parameters`, `nominal_parameters`, the id functions and the errors |
+| [sciml](sciml.md) | native `Problem`, `predict` and `PetabObjective`, plus `Network`, `Hybridization`, `NetworkInput`, `NetworkPattern`, `compile_network`, `network_fit_parameters`, `nominal_parameters`, the id functions and the errors |
 | [sciml.network](sciml.network.md) | `Network`, the architecture and the arrays of a network, its forward pass and the ids of its elements, inputs and outputs |
 | [sciml.hybridization](sciml.hybridization.md) | `Hybridization`, where a network sits, its inputs and outputs, its fit parameters and the derived changes of a network before the simulation |
 | [sciml.compiler](sciml.compiler.md) | `compile_network`, a network in the right hand side or in an observable written into the model as assignment rules |
 | [sciml.formula](sciml.formula.md) | the math of SBML as sympy expressions, read with libsbml and sbmlmath, and written back, for the compiler and the hybridization |
 | [sciml.parameters](sciml.parameters.md) | the nominal values and the fit parameters of a network per network, layer or array |
 | [sciml.interpreter](sciml.interpreter.md) | the walk over the forward pass of the NN YAML with a backend |
-| [sciml.backend](sciml.backend.md) | the numpy backend of the forward pass and the sympy backend of the compiler |
+| [sciml.backend](sciml.backend.md) | array and symbolic operations used by the authoring tools |
 | [sciml.layers](sciml.layers.md) | the layers and functions of PEtab SciML with the backends they support |
 | [sciml.errors](sciml.errors.md) | the errors of the package |
 | [sciml.testsuite](sciml.testsuite.md) | the [PEtab SciML Test Suite](../sciml_testsuite.md): its cases, their comparison and the round trip |

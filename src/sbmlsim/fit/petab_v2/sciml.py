@@ -14,7 +14,7 @@ neural networks. This module translates the extension into the objects of
 | an array of a condition | an array of the simulation of an experiment |
 
 The module imports `sbmlsim.sciml` and with it `petab_sciml`, which is the
-extra `sciml`. `sbmlsim.fit.petab_v2.reader` imports it only for a problem
+extra `sciml-authoring`. `sbmlsim.fit.petab_v2.reader` imports it only for a problem
 with the extension.
 
 `petab.v2.Problem.from_yaml` of `petab` 0.9.0 reads the networks of a problem

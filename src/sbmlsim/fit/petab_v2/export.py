@@ -405,7 +405,7 @@ class PetabExporter:
         #: the networks of the problem, `None` for a problem without them
         self.sciml: Any = None
         if problem.hybridizations:
-            # the import needs the extra `sciml`
+            # the import needs the extra `sciml-authoring`
             from sbmlsim.fit.petab_v2.sciml_export import SciMLExporter
 
             self.sciml = SciMLExporter(

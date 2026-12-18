@@ -6,7 +6,7 @@ All 96 cases of the pinned commit pass with the [native SciML reader](petab_scim
 
 ## Run it
 
-The suite needs the `sciml` extra (`pip install sbmlsim[sciml]`, included in `dev`).
+The suite needs the `sciml-authoring` extra (`pip install sbmlsim[sciml-authoring]`, included in `dev`).
 
 ```bash
 uv run python scripts/sciml_testsuite.py download    # download the pinned commit
