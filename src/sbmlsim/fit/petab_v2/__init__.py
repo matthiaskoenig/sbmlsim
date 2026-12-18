@@ -16,6 +16,7 @@ A problem on disk is read, simulated and evaluated by sbmlsim-core, see
 file, while `from_petab` builds the problem of `sbmlsim` from it.
 """
 
+from sbmlsim.fit.petab_v2.core import read_problem
 from sbmlsim.fit.petab_v2.export import PetabExporter, to_petab, to_petab_problems
 from sbmlsim.fit.petab_v2.extension import (
     EXTENSION_ID,
@@ -54,6 +55,7 @@ __all__ = [
     "gradient",
     "log_likelihood",
     "log_prior",
+    "read_problem",
     "to_petab",
     "to_petab_problems",
     "unnorm_log_posterior",

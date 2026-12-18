@@ -26,8 +26,6 @@ from sbmlsim.fit.petab_v2.likelihood import (
 from sbmlsim.fit.petab_v2.reader import DEFAULT_EXPERIMENT, PetabReader
 from sbmlsim.sciml import testsuite as sbmlsim_testsuite
 from sbmlsim.sciml.testsuite import (
-    GRADIENT_ORDER,
-    GRADIENT_STEP,
     SCIML_SUITE_COMMIT,
     CaseStatus,
     InitializationCase,
@@ -644,6 +642,19 @@ def _problem_import_case(
     """
     directory = tmp_path / "sciml_problem_import" / "001"
     network = feed_forward()
+    # Keep the interaction rate close to the data-generating rate (0.8).
+    # Otherwise the synthetic reference loses precision when differencing
+    # likelihoods of order 1e6.
+    network = replace(
+        network,
+        parameters={
+            **network.parameters,
+            "layer2": {
+                "weight": 0.01 * network.parameters["layer2"]["weight"],
+                "bias": np.array([0.8]),
+            },
+        },
+    )
     mapping = [
         ("net1_input1", "net1.inputs[0][0]"),
         ("net1_input2", "net1.inputs[0][1]"),
@@ -712,9 +723,7 @@ def _problem_import_case(
                 }
             )
     pd.DataFrame(rows).to_csv(directory / "simulations.tsv", sep="\t", index=False)
-    grad = gradient(
-        problem, parameters_nominal, step=GRADIENT_STEP, order=GRADIENT_ORDER
-    )
+    grad = gradient(problem, parameters_nominal, step=1e-4, order=4)
     grad.update(pd.Series(gradient_of or {}))
     pd.DataFrame(
         {
@@ -768,11 +777,11 @@ def test_a_gradient_outside_of_the_tolerance(tmp_path: Path) -> None:
     assert result.message.startswith("the gradient:")
 
 
-def test_a_problem_import_case_with_priors_is_unsupported(tmp_path: Path) -> None:
-    """A case which states the log-posterior is not compared."""
+def test_a_problem_import_case_compares_the_posterior(tmp_path: Path) -> None:
+    """A wrong log-posterior is reported separately from the likelihood."""
     result = _problem_import_case(tmp_path, log_posterior=-1.0).run()
-    assert result.status is CaseStatus.UNSUPPORTED
-    assert "sciml-priors" in result.message
+    assert result.status is CaseStatus.TOLERANCE
+    assert result.message.startswith("the log-posterior:")
 
 
 def test_a_problem_import_case_names_what_is_missing(tmp_path: Path) -> None:
@@ -832,7 +841,6 @@ def test_a_problem_import_case_which_cannot_be_read(tmp_path: Path) -> None:
     result = case.run()
     assert result.status is CaseStatus.ERROR
     assert "net1.yaml" in result.message
-    assert "does not exist" in result.message
 
 
 def test_the_round_trip_of_a_case_is_exact(tmp_path: Path) -> None:

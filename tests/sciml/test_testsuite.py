@@ -16,6 +16,8 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
+from sbmlsim_core import petab
 
 from sbmlsim.sciml.testsuite import (
     INITIALIZATION,
@@ -50,8 +52,9 @@ MODEL_IMPORT_IDS = _case_ids(MODEL_IMPORT)
 INITIALIZATION_IDS = _case_ids(INITIALIZATION)
 PROBLEM_IMPORT_IDS = _case_ids(PROBLEM_IMPORT)
 
-#: the cases with priors, which state a log-posterior and are not round tripped
-PRIORS = {"032", "033", "034"}
+# The Python authoring API cannot yet write network priors. All cases,
+# including these three, also exercise the native HDF5 export below.
+AUTHORING_IDS = [cid for cid in PROBLEM_IMPORT_IDS if cid not in {"032", "033", "034"}]
 
 
 @pytest.fixture(scope="session")
@@ -111,13 +114,31 @@ def test_problem_import(cid: str, suite: SciMLSuite, baseline: dict) -> None:
 
 
 @pytest.mark.parametrize("cid", PROBLEM_IMPORT_IDS)
+def test_network_round_trip(cid: str, suite: SciMLSuite) -> None:
+    """Combine the weights into one HDF5, keeping the original input arrays."""
+    directory = suite.path / PROBLEM_IMPORT / cid / "petab"
+    files = {
+        path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()
+    }
+    problem = petab.Problem.from_files(files, "problem.yaml")
+    config = yaml.safe_load(files["problem.yaml"])
+    sciml = config["extensions"]["sciml"]
+    inputs = [p for p in sciml["array_files"] if not p.endswith("_ps.hdf5")]
+    sciml["array_files"] = [*inputs, "weights.hdf5"]
+    files["problem.yaml"] = yaml.safe_dump(config).encode()
+    files["weights.hdf5"] = problem.network_arrays()
+    restored = petab.Problem.from_files(files, "problem.yaml")
+    assert restored.networks == problem.networks
+    assert restored.parameters == problem.parameters
+    assert restored.nominal == problem.nominal
+    assert restored.llh() == pytest.approx(problem.llh(), abs=1e-10, rel=0)
+
+
+@pytest.mark.parametrize("cid", AUTHORING_IDS)
 def test_problem_round_trip(cid: str, suite: SciMLSuite, tmp_path: Path) -> None:
-    """A case which is read is written as PEtab SciML and read back exactly."""
+    """A problem supported by the Python writer is read back exactly."""
     pytest.importorskip("torch")
     case = ProblemImportCase.from_directory(suite.path / PROBLEM_IMPORT / cid)
-    assert (case.llh is None) == (cid in PRIORS), f"case {cid} states {case.llh}"
-    if case.llh is None:
-        pytest.skip("the case states a log-posterior and is not read (sciml-priors)")
     assert case.round_trip(tmp_path) == []
 
 

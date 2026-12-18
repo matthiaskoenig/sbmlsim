@@ -1,4 +1,4 @@
-"""The normalization layers, in numpy only and in evaluation mode.
+"""The normalization layers, evaluated by the Rust engine.
 
 A normalization layer is `y = (x - mean) / sqrt(var + eps) * weight + bias`.
 `BatchNorm` and `InstanceNorm` use the stored statistics, i.e. the arrays
@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from sbmlsim.engine import core_module
 from sbmlsim.sciml.backend import NUMPY_ONLY, Backend
 from sbmlsim.sciml.layers.registry import ArraySpec, layer, layer_nd
 
@@ -90,32 +91,15 @@ def normalize(
             f"{name}: the input has {x.shape[channel_axis]} channels on axis "
             f"{channel_axis}, expected num_features {args['num_features']}"
         )
-    shape = [1] * x.ndim
-    shape[channel_axis] = -1
     stored = [key for key in ("running_mean", "running_var") if key in arrays]
     if len(stored) == 1:
         raise ValueError(
             f"{name}: the arrays hold {stored[0]} but not the other running "
             "statistic, running_mean and running_var are stored together"
         )
-    if stored:
-        mean = arrays["running_mean"].reshape(shape)
-        var = arrays["running_var"].reshape(shape)
-    else:
-        size = int(np.prod([x.shape[axis] for axis in axes]))
-        if size == 1:
-            raise ValueError(
-                f"{name}: without stored statistics the input needs more than "
-                f"one value per channel, got input of shape {x.shape}"
-            )
-        mean = x.mean(axis=axes, keepdims=True)
-        var = x.var(axis=axes, keepdims=True)
-    y = (x - mean) / np.sqrt(var + args.get("eps", 1e-5))
-    if "weight" in arrays:
-        y = y * arrays["weight"].reshape(shape)
-    if "bias" in arrays:
-        y = y + arrays["bias"].reshape(shape)
-    return y
+    if not stored and all(x.shape[axis] == 1 for axis in axes):
+        raise ValueError(f"{name}: the input needs more than one value per channel")
+    return core_module("sciml").apply_layer(name, dict(args), dict(arrays), x)
 
 
 @layer_nd("BatchNorm{n}d", arrays=batch_norm_arrays, backends=NUMPY_ONLY)
@@ -243,12 +227,4 @@ def layer_norm(
             f"LayerNorm: the input of shape {x.shape} does not end with the "
             f"normalized_shape {shape}"
         )
-    axes = tuple(range(x.ndim - len(shape), x.ndim))
-    mean = x.mean(axis=axes, keepdims=True)
-    var = x.var(axis=axes, keepdims=True)
-    y = (x - mean) / np.sqrt(var + args.get("eps", 1e-5))
-    if "weight" in arrays:
-        y = y * arrays["weight"]
-    if "bias" in arrays:
-        y = y + arrays["bias"]
-    return y
+    return core_module("sciml").apply_layer("LayerNorm", dict(args), dict(arrays), x)

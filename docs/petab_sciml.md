@@ -1,6 +1,37 @@
 # PEtab SciML
 
-[PEtab SciML](https://github.com/PEtab-dev/petab_sciml) extends [PEtab v2](petab.md) to hybrid problems, in which a model is combined with neural networks. `sbmlsim` reads, simulates, fits and writes such problems. You need the `sciml` extra, which installs `petab-sciml`:
+[PEtab SciML](https://github.com/PEtab-dev/petab_sciml) extends [PEtab v2](petab.md) to hybrid problems, in which a model is combined with neural networks.
+
+## Fit a problem on disk
+
+Use `read_problem` to compile the problem once in Rust. This path reads the NN YAML, hybridization tables and HDF5 files directly. The standard installation includes this support through `sbmlsim-core` 0.94.0 or later.
+
+```python
+from pathlib import Path
+from sbmlsim.fit.petab_v2 import read_problem
+
+
+def fit_networks(yaml_path: Path, output: Path) -> None:
+    problem = read_problem(yaml_path, parameter_jacobian=True)
+    print(problem.networks)
+    print(problem.llh())
+    fit = problem.fit({"max_iterations": 50})
+    output.write_bytes(problem.network_arrays(fit["x"]))
+```
+
+Call `fit_networks(Path("problem.yaml"), Path("fitted.hdf5"))` in your problem directory. The HDF5 contains every network's weights and biases, including frozen ones. In a copy of the problem, replace the weight files in `extensions.sciml.array_files` with `fitted.hdf5`. Keep the input datasets. Update estimated model parameters in the TSV using `problem.parameters` and `fit["x"]`. A numeric nominal value for a network group overrides its file values, so set it to `array` when reloading fitted weights.
+
+For a custom optimizer, `problem.fit_problem(jacobian="sensitivities")` gives the residuals and Jacobian, including supported prior terms. Check `fallbacks` on each evaluation for simulations that needed finite differences. The native reader supports one SBML model and PEtab SciML 0.1.0 networks with dense, ReLU, tanh, concatenation, simple Conv2d and flatten operations. It handles initialization, rate equations and observable formulas. The compiled problem stays in memory.
+
+For a larger dense network before initialization, the optional Burn backend in `sbmlsim_core.sciml` exposes `PetabObjective`. It differentiates the network on CPU or CUDA and the mechanistic model on CPU. It requires one sequential network, scalar table inputs, no condition changes and constant noise. Its objective excludes priors.
+
+### Measure local performance
+
+Run `uv run --extra sciml python scripts/sciml_benchmark.py` with the SciML extra. It varies the two hidden widths of reference case 001, using reproducible synthetic weights. It reports the median time to read and compile the in-memory files over three loads and the median time for a likelihood evaluation over twenty calls on the loaded problem. Both solver tolerances are `1e-10`. Parameter Jacobians are off for this benchmark.
+
+## Author a model in Python
+
+Use the `sciml` extra for the Python objects, symbolic compiler and PEtab writer described below.
 
 ```bash
 pip install sbmlsim[sciml]
@@ -35,7 +66,7 @@ A compiled network costs time at load and at every step. As measured: a `Linear`
 
 ## Fitting a hybrid problem
 
-The simplest way is to read a PEtab SciML problem with `from_petab`, which gives a problem you simulate, evaluate and fit like any other (see [Reading a PEtab problem](petab.md#reading-a-petab-problem)). The reader writes the model with the compiled networks as `<stem>_sciml.xml` next to the model; `derived_dir` of `from_petab` or `PetabReader.from_yaml` puts it elsewhere.
+To edit the problem as Python objects, read it with `from_petab`, which gives a problem you simulate, evaluate and fit like any other (see [Reading a PEtab problem](petab.md#reading-a-petab-problem)). The reader writes the model with the compiled networks as `<stem>_sciml.xml` next to the model; `derived_dir` of `from_petab` or `PetabReader.from_yaml` puts it elsewhere.
 
 How the reader translates a problem:
 
@@ -63,7 +94,7 @@ The round trip is exact: every case of the test suite that is read, and every pr
 
 ## The size of a network
 
-The optimizer is a least squares fit with a jacobian from finite differences, so one iteration costs one simulation per parameter: a network with `n` elements costs `n + 1` simulations per iteration. Measured on the neural ODE example with tolerances of `1e-10`:
+The Python authoring examples use a least squares fit with a Jacobian from finite differences, so one iteration costs one simulation per parameter: a network with `n` elements costs `n + 1` simulations per iteration. Measured on the neural ODE example with tolerances of `1e-10`:
 
 - 57 elements: a simulation takes 2 ms and an iteration 0.15 s. A fit of the first four seconds from a random start converges in 80 evaluations, about 15 s.
 - 162 elements: a simulation takes 4 ms and an iteration 0.7 s. A fit over three oscillations does not converge from a random start within 150 iterations, which is the usual difficulty of a neural ODE over a long window.
@@ -118,7 +149,7 @@ Every network is evaluated in evaluation mode (gap `sciml-training-mode`): dropo
 
 ## What is not supported
 
-The differences between `sbmlsim` and PEtab SciML are listed in the catalogue of gaps, `sbmlsim.fit.petab_v2.gaps`. The cases of the [PEtab SciML Test Suite](sciml_testsuite.md) that do not pass are listed with the gap they run into.
+These limits apply to the Python authoring and export path (`from_petab`, `to_petab`). The native reader above also evaluates network priors in the [PEtab SciML Test Suite](sciml_testsuite.md).
 
 - `priors`: the prior of a model parameter is its `FitParameter.prior`, which `log_prior` evaluates and the optimizer does not use (issue #190).
 - `sciml-priors`: priors on the parameters of a network are not supported; the reader raises. The cases with such priors state a log-posterior, which the log-likelihood is not (issue #190).
