@@ -317,7 +317,7 @@ KI__HCTZEX_k   -       1e-05   1       1/ml
 runs                5
 workers             1 (threads of sbmlsim-core)
 converged           5/5 runs
-best cost           425.863
+best cost           425.868
 Ka_dis_hctz   0.297 / h
 KI__HCTZEX_k  0.00512 / ml
 ```
@@ -405,8 +405,8 @@ print(uncertainty.contributions("pk.auc_inf_obs", scenario="healthy").round(2))
 
 ```text title="Output"
    scenario      mean       sd    q0.05     q0.95
-0   healthy   66286.0  26226.0  33924.0  115230.0
-1  impaired  193177.0  84696.0  89995.0  350764.0
+0   healthy   66290.0  26228.0  33925.0  115239.0
+1  impaired  193192.0  84702.0  90001.0  350793.0
        variable  index  correlated
 0            BW   0.53       False
 1  KI__HCTZEX_k   0.36       False
