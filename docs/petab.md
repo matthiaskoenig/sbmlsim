@@ -140,7 +140,7 @@ The full catalogue is `sbmlsim.fit.petab_v2.gaps`. Each gap has one of three kin
 
 ## The log-likelihood
 
-PEtab defines the objective as the likelihood of the measurements under a noise model. A fit of `sbmlsim` minimizes it with `FitSettings(objective="likelihood")`, or the posterior with the priors with `"posterior"`, which a problem read without the `sbmlsim` extension does by default; the default of a fit defined in python is the weighted least squares, see [The objective](fitting.md#the-objective). `sbmlsim.fit.petab_v2` calculates the log-likelihood and related values so you can evaluate a problem and compare a parameter set with the results of other tools, whatever the objective of the fit.
+Without explicit fit settings, `from_petab` selects `ObjectiveType.POSTERIOR` when an estimated parameter has a prior and `ObjectiveType.LIKELIHOOD` otherwise. The `sbmlsim` extension can specify a different objective. A fit defined directly in Python defaults to weighted least squares. See [The objective](fitting.md#the-objective). `sbmlsim.fit.petab_v2` calculates the log-likelihood and related values so you can evaluate a problem and compare a parameter set with the results of other tools, whatever the objective of the fit.
 
 ```py
 from dataclasses import replace

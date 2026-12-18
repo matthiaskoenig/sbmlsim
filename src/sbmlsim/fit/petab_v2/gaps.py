@@ -277,8 +277,8 @@ GAPS: tuple[Gap, ...] = (
         "SBML expresses",
         petab="a layer of the NN YAML is any layer of PEtab SciML, and a "
         "network of any layers sits in the right hand side",
-        detail="a convolution, a pooling or a normalization layer, and `gelu` "
-        "with the error function, have no MathML: the reader raises for such a "
+        detail="the Python SBML writer lacks rules for convolution, pooling, "
+        "normalization and `gelu`. It raises for such a "
         "network in the right hand side or in an observable and names the "
         "network and the node. Such a network runs before the simulation",
     ),
@@ -294,16 +294,6 @@ GAPS: tuple[Gap, ...] = (
         "of a tool which evaluates in training mode",
     ),
     Gap(
-        id="sciml-priors",
-        kind=GapKind.UNSUPPORTED,
-        sbmlsim="the objective of a fit has no priors (issue #190)",
-        petab="`priorDistribution` and `priorParameters` of a parameter of a "
-        "network, i.e. of all elements a row covers",
-        detail="the reader raises for a prior on the parameters of a network "
-        "and names the parameter. A problem with priors states a log-posterior, "
-        "which the log-likelihood is not",
-    ),
-    Gap(
         id="priors",
         kind=GapKind.LOSSY,
         sbmlsim="the objective of a fit of weighted least squares or of the "
@@ -314,8 +304,7 @@ GAPS: tuple[Gap, ...] = (
         "and is written as it was read; `log_prior` and `unnorm_log_posterior` "
         "evaluate it truncated at the bounds. A fit with "
         "`ObjectiveType.POSTERIOR` minimizes the negative log posterior with the "
-        "priors and has no such gap. A prior on the parameters of a network is "
-        "the gap `sciml-priors`, which raises",
+        "priors and has no such gap. The same applies to network elements",
     ),
     Gap(
         id="prior-correlation",
@@ -357,29 +346,11 @@ GAPS: tuple[Gap, ...] = (
     Gap(
         id="parameter-scale",
         kind=GapKind.EXTENSION,
-        sbmlsim="`FitParameter.scale`, the space the optimizer searches one "
-        "parameter in: the elements of a network are negative and zero, and a "
-        "parameter which a problem estimates as its logarithm, `log10_k`, has "
-        "bounds which are not positive; both are searched on the linear scale",
-        petab="PEtab v2 has no scale of a parameter. The problems of PEtab "
-        "SciML carry the column `parameterScale` of PEtab v1",
-        detail="the reader reads the column of a problem of PEtab SciML, the "
-        "elements of a network are on the linear scale, as is a parameter "
-        "whose lower bound is not positive, and the scale of a parameter goes "
-        "to the extension",
-    ),
-    Gap(
-        id="sciml-partial-array",
-        kind=GapKind.UNSUPPORTED,
-        sbmlsim="every element of a network is its own `FitParameter`, so a "
-        "fit can estimate some elements of an array or bound them differently",
-        petab="a row of the parameter table of PEtab SciML describes the "
-        "network, a layer or an array as a whole",
-        detail="the export raises for an array whose elements differ in "
-        "whether they are estimated or in their bounds and names the array. "
-        "`network_fit_parameters` and `Hybridization.fit_parameters` describe "
-        "the elements per network, layer and array, which is what PEtab "
-        "expresses",
+        sbmlsim="the search scale of each model parameter or network element",
+        petab="PEtab v2 has no standard parameter scale column",
+        detail="SciML imports also accept the legacy parameterScale column. "
+        "The writer stores scales by parameter ID in the sbmlsim extension. "
+        "Tools that ignore it may search on a different scale",
     ),
     Gap(
         id="sciml-input-formula",
@@ -391,7 +362,8 @@ GAPS: tuple[Gap, ...] = (
         "only the parameters of the parameter table",
         detail="the export writes a parameter of the model which the fit does "
         "not estimate as a row of the parameter table which is not estimated, "
-        "and raises for any other entity of the model and names the network, "
+        "and substitutes the size of fixed compartments when safe. It rejects "
+        "other non-table inputs and names the network, "
         "the input and the entity",
     ),
     Gap(

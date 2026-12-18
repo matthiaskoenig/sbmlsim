@@ -12,6 +12,7 @@ import logging
 from pathlib import Path
 from typing import Any, ClassVar
 
+import libsbml
 import numpy as np
 import pandas as pd
 import petab.v2 as petab_v2
@@ -21,7 +22,7 @@ import yaml
 
 from sbmlsim import Q
 from sbmlsim.fit import FitMappingCollection, FitParameter
-from sbmlsim.fit.objects import EXTERNAL_PREFIX
+from sbmlsim.fit.objects import EXTERNAL_PREFIX, Prior, PriorDistribution
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
@@ -98,6 +99,7 @@ def _tuple(p: FitParameter) -> tuple:
         p.upper_bound,
         p.unit,
         p.scale,
+        p.prior,
         p.target,
         p.is_versioned,
     )
@@ -140,7 +142,10 @@ def assert_same_hybridizations(restored: list[Any], expected: list[Any]) -> None
 
 
 def assert_round_trip(
-    problem: OptimizationProblem, tmp_path: Path
+    problem: OptimizationProblem,
+    tmp_path: Path,
+    *,
+    expected_hybridizations: list[Hybridization] | None = None,
 ) -> OptimizationProblem:
     """Write the problem, read it back and compare the two."""
     problem.initialize(SETTINGS)
@@ -150,7 +155,12 @@ def assert_round_trip(
     assert [_tuple(p) for p in restored.parameters] == [
         _tuple(p) for p in problem.parameters
     ]
-    assert_same_hybridizations(restored.hybridizations, problem.hybridizations)
+    assert_same_hybridizations(
+        restored.hybridizations,
+        problem.hybridizations
+        if expected_hybridizations is None
+        else expected_hybridizations,
+    )
     assert len(restored.mapping_keys) == len(problem.mapping_keys)
 
     keys = {
@@ -684,10 +694,10 @@ def test_the_case_006_is_valid_petab(tmp_path: Path) -> None:
     _validate(to_petab(problem, tmp_path / "petab"))
 
 
-# --- WHAT IS REFUSED ---
+# --- PER-ELEMENT SETTINGS ---
 
 
-def test_a_partial_array_is_refused(tmp_path: Path) -> None:
+def test_a_partially_frozen_array_round_trips(tmp_path: Path) -> None:
     network = feed_forward()
     elements = network_fit_parameters(
         network, estimate={"net1": True}, bounds={}, external=True
@@ -695,26 +705,35 @@ def test_a_partial_array_is_refused(tmp_path: Path) -> None:
     # one element of the bias of the first layer is frozen
     elements = [p for p in elements if p.pid != "net1__layer1__bias__0"]
     problem = _problem([_before(network, frozen={"net1__layer1__bias__0"})], elements)
-    problem.initialize(SETTINGS)
-    with pytest.raises(ValueError, match="sciml-partial-array"):
-        to_petab(problem, tmp_path / "petab")
+    assert_round_trip(problem, tmp_path)
+    tables = _tables(tmp_path / "petab")
+    rows = tables["parameters"].set_index("parameterId")
+    mapping = tables["mapping"].set_index("petabEntityId")
+    frozen = "net1__layer1__bias__0"
+    assert rows.loc[frozen, "estimate"] == "false"
+    assert rows.loc[frozen, "nominalValue"] == "array"
+    assert mapping.loc[frozen, "modelEntityId"] == "net1.parameters[layer1].bias[0]"
+    assert sum(rows.index.str.startswith("net1__")) == 2
 
 
-def test_an_element_which_differs_from_the_network_is_refused(tmp_path: Path) -> None:
+def test_linear_network_overrides_global_log_scale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for parameter in MECHANISTIC:
+        monkeypatch.setattr(parameter, "lower_bound", 1e-6)
     network = feed_forward()
-    elements = network_fit_parameters(
-        network, estimate={"net1": True}, bounds={}, external=True
+    problem = _problem([_before(network)], _elements(network))
+    problem.initialize(
+        dataclasses.replace(SETTINGS, parameter_scale=ParameterScaleType.LOG10)
     )
-    elements[0] = FitParameter(
-        elements[0].pid, 99.0, unit="dimensionless", target=elements[0].target
-    )
-    problem = _problem([_before(network)], elements)
-    problem.initialize(SETTINGS)
-    with pytest.raises(ValueError, match=r"starts from 99\.0, but the network 'net1'"):
-        to_petab(problem, tmp_path / "petab")
+    to_petab(problem, tmp_path / "petab")
+    scales = _tables(tmp_path / "petab")["config"]["extensions"]["sbmlsim"][
+        "parameters"
+    ]
+    assert scales[parameters_id("net1")]["scale"] == "LINEAR"
 
 
-def test_an_element_on_another_scale_is_refused(tmp_path: Path) -> None:
+def test_an_element_on_another_scale_round_trips(tmp_path: Path) -> None:
     network = feed_forward()
     elements = network_fit_parameters(
         network, estimate={"net1": True}, bounds={}, external=True
@@ -732,29 +751,136 @@ def test_an_element_on_another_scale_is_refused(tmp_path: Path) -> None:
         scale=ParameterScaleType.LOG10,
     )
     problem = _problem([_before(network)], elements)
+    assert_round_trip(problem, tmp_path)
+    tables = _tables(tmp_path / "petab")
+    scales = tables["config"]["extensions"]["sbmlsim"]["parameters"]
+    assert scales[first.pid]["scale"] == "LOG10"
+    assert scales[parameters_id("net1")]["scale"] == "LINEAR"
+    mapping = tables["mapping"].set_index("petabEntityId")
+    assert (
+        mapping.loc[first.pid, "modelEntityId"] == "net1.parameters[layer1].weight[0,0]"
+    )
+
+
+def test_group_prior_and_indexed_override_round_trip(tmp_path: Path) -> None:
+    network = feed_forward()
+    elements = _elements(network)
+    shared = Prior(PriorDistribution.NORMAL, (0.0, 0.8))
+    override = Prior(PriorDistribution.LAPLACE, (0.1, 0.5))
+    special = "net1__layer1__weight__1_0"
+    for parameter in elements:
+        parameter.prior = override if parameter.pid == special else shared
+    assert_round_trip(_problem([_before(network)], elements), tmp_path)
+    tables = _tables(tmp_path / "petab")
+    rows = tables["parameters"].set_index("parameterId")
+    mapping = tables["mapping"].set_index("petabEntityId")
+    assert sum(rows.index.str.startswith("net1__")) == 2
+    assert rows.loc[parameters_id("net1"), "priorDistribution"] == "normal"
+    assert rows.loc[special, "priorDistribution"] == "laplace"
+    assert (
+        mapping.loc[special, "modelEntityId"] == "net1.parameters[layer1].weight[1,0]"
+    )
+
+
+def test_linear_exception_to_a_logarithmic_array_round_trips(tmp_path: Path) -> None:
+    network = feed_forward()
+    elements = _elements(network)
+    for p in elements:
+        if p.pid in {"net1__layer2__weight__0_0", "net1__layer2__weight__0_1"}:
+            p.scale = ParameterScaleType.LOG10
+            p.lower_bound, p.upper_bound = 1e-6, 10.0
+    assert_round_trip(_problem([_before(network)], elements), tmp_path)
+    scales = _tables(tmp_path / "petab")["config"]["extensions"]["sbmlsim"][
+        "parameters"
+    ]
+    assert scales[parameters_id("net1", "layer2", "weight")]["scale"] == "LOG10"
+    assert scales["net1__layer2__weight__0_2"]["scale"] == "LINEAR"
+
+
+@pytest.mark.parametrize("conditional", [True, False])
+def test_constant_compartment_input_round_trips(
+    tmp_path: Path, conditional: bool
+) -> None:
+    network = feed_forward()
+
+    def before(symbol: str) -> Hybridization:
+        return _before(
+            network,
+            inputs=_inputs(
+                input0__0=NetworkInput(formulas={"e1": symbol, "e2": f"2 * {symbol}"})
+                if conditional
+                else NetworkInput(formula=f"alpha + {symbol}"),
+                input0__1=NetworkInput(formula="k"),
+            ),
+        )
+
+    problem = _problem([before("default")], _elements(network))
+    assert_round_trip(problem, tmp_path, expected_hybridizations=[before("1.0")])
+    assert "default" not in set(
+        _tables(tmp_path / "petab")["parameters"]["parameterId"]
+    )
+
+
+# --- WHAT IS REFUSED ---
+
+
+def test_an_element_which_differs_from_the_network_is_refused(tmp_path: Path) -> None:
+    network = feed_forward()
+    elements = network_fit_parameters(
+        network, estimate={"net1": True}, bounds={}, external=True
+    )
+    elements[0] = FitParameter(
+        elements[0].pid, 99.0, unit="dimensionless", target=elements[0].target
+    )
+    problem = _problem([_before(network)], elements)
     problem.initialize(SETTINGS)
-    with pytest.raises(ValueError, match="has the scale 'LOG10'"):
+    with pytest.raises(ValueError, match=r"starts from 99\.0, but the network 'net1'"):
         to_petab(problem, tmp_path / "petab")
 
 
-def test_an_input_of_an_entity_outside_the_parameter_table_is_refused(
-    tmp_path: Path,
-) -> None:
-    """The compartment is a constant of the simulation, but no parameter of PEtab."""
+@pytest.mark.parametrize("change", ["mutable", "initial_assignment", "condition"])
+def test_a_variable_compartment_is_not_substituted(tmp_path: Path, change: str) -> None:
+    path = tmp_path / "variable.xml"
+    doc = libsbml.readSBMLFromFile(str(MODEL_PATH))
+    model = doc.getModel()
+    if change == "mutable":
+        model.getCompartment("default").setConstant(False)
+    elif change == "initial_assignment":
+        assignment = model.createInitialAssignment()
+        assignment.setSymbol("default")
+        assignment.setMath(libsbml.parseL3Formula("2"))
+    libsbml.writeSBMLToFile(doc, str(path))
+
+    class Variable(LotkaVolterra):
+        model_path: ClassVar[Path] = path
+
+        def simulations(self) -> dict[str, Simulation]:
+            simulations = super().simulations()
+            if change == "condition":
+                simulations["e1"] = Simulation(
+                    start=0.0,
+                    end=10.0,
+                    steps=100,
+                    preinit_changes={"default": Q(2.0, "dimensionless")},
+                )
+            return simulations
+
     network = feed_forward()
     hybridization = _before(
         network,
         inputs=_inputs(
-            input0__0=NetworkInput(formulas={"e1": "default", "e2": "2 * default"}),
+            input0__0=NetworkInput(formula="default"),
             input0__1=NetworkInput(formula="k"),
         ),
     )
-    problem = _problem([hybridization], _elements(network))
+    problem = _problem([hybridization], _elements(network), experiment=Variable)
     problem.initialize(SETTINGS)
-    with pytest.raises(
-        ValueError,
-        match=r"'net1__input0__0' of the network 'net1'.*'default'.*sciml-input-formula",
-    ):
+    reason = (
+        "condition-parameter"
+        if change == "condition"
+        else r"compartment 'default'.*sciml-input-formula"
+    )
+    with pytest.raises(ValueError, match=reason):
         to_petab(problem, tmp_path / "petab")
 
 

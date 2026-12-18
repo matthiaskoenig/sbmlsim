@@ -34,7 +34,7 @@ A problem is simulated with integrator tolerances of `1e-13`. The reference valu
 
 For dropout reference data the runner uses the expected output of each dropout layer in training mode. Case 020 compares the AlphaDropout mean to the sampled reference with absolute tolerance `0.02`, as in the upstream `create_testdata/net.py`. Ordinary inference uses evaluation mode. The expected output of a layer does not in general give the mean after subsequent nonlinear layers.
 
-For each hybrid problem a second test combines its network parameters into a single HDF5 file and checks that reopening it preserves the parameters, network descriptions and likelihood. The Python authoring API also round trips the 36 problems without network priors through `to_petab`.
+For each hybrid problem a second test combines its network parameters into a single HDF5 file and checks that reopening it preserves the parameters, network descriptions and likelihood. The Python authoring API also round trips all 39 problems through `to_petab`, comparing prior distributions and parameters as well as predictions.
 
 The outcome of a case that does not pass is `tolerance` (the values are wrong), `shape` (the arrays do not have the shape of the reference), `unsupported` (the case needs something `sbmlsim` does not support, see [What is not supported](petab_sciml.md#what-is-not-supported)) or `error`.
 

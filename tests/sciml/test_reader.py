@@ -13,10 +13,11 @@ from petab_sciml import Layer, Node
 from petab_sciml.constants import ALL_CONDITION_IDS
 
 from sbmlsim.fit import FitSettings
-from sbmlsim.fit.objects import EXTERNAL_PREFIX
+from sbmlsim.fit.objects import EXTERNAL_PREFIX, Prior, PriorDistribution
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import DataAtChangeType, ObjectiveType, ParameterScaleType
 from sbmlsim.fit.petab_v2 import GapKind, from_petab, gaps_of_problem, read_problem
+from sbmlsim.fit.petab_v2.extension import EXTENSION_VERSION
 from sbmlsim.fit.petab_v2.gaps import GAPS_BY_ID
 from sbmlsim.fit.petab_v2.likelihood import gradient, log_likelihood
 from sbmlsim.fit.petab_v2.reader import PetabReader
@@ -94,6 +95,12 @@ def _read(path: Path) -> PetabReader:
             "net1.parameters[block.0].weight",
             NetworkEntity("x", "net1", "parameters", key="net1.block.0.weight"),
         ),
+        (
+            "net1.parameters[block.0].weight[1, 0]",
+            NetworkEntity(
+                "x", "net1", "parameters", index=(1, 0), key="net1.block.0.weight[1,0]"
+            ),
+        ),
         ("prey", None),
         ("compartment.default", None),
     ],
@@ -115,6 +122,9 @@ def test_the_parts_of_a_network_of_the_mapping_table(
         "net1.parameters.weight",
         "net1.parameters[layer1]weight",
         "net1.parameters[]",
+        "net1.parameters[layer1][1]",
+        "net1.parameters[layer1].weight[-1,0]",
+        "net1.parameters[layer1].weight[1,]",
     ],
 )
 def test_a_part_which_is_not_one(model_id: str) -> None:
@@ -140,6 +150,7 @@ def test_a_network_in_the_right_hand_side(tmp_path: Path) -> None:
         hybridization=[*SPECIES, ("gamma", "net1_output1")],
     )
     reader = _read(path)
+    assert reader.settings.objective is ObjectiveType.LIKELIHOOD
     assert reader.sciml is not None
     assert reader.sciml.networks["net1"] == network
     (hybridization,) = reader.sciml.hybridizations()
@@ -691,7 +702,7 @@ def test_two_array_files_of_a_network(tmp_path: Path) -> None:
 
 
 def test_a_prior_of_a_network(tmp_path: Path) -> None:
-    """Priors on the parameters of a network are not read (#190)."""
+    """A prior on a layer applies independently to each of its elements."""
     path = _problem(
         tmp_path,
         parameters=[
@@ -707,11 +718,92 @@ def test_a_prior_of_a_network(tmp_path: Path) -> None:
         ],
         mapping=[*INPUTS, *OUTPUT, ("net1_layer1", "net1.parameters[layer1]")],
     )
-    with pytest.raises(
-        SciMLProblemError, match=r"prior 'normal'.*sciml-priors"
-    ) as excinfo:
+    reader = _read(path)
+    assert reader.settings.objective is ObjectiveType.POSTERIOR
+    problem = reader.to_optimization_problem()
+    elements = [p for p in problem.parameters if p.pid.startswith("net1__")]
+    assert elements
+    for p in elements:
+        assert p.prior == (
+            Prior(PriorDistribution.NORMAL, (0.0, 1.0)) if "layer1" in p.pid else None
+        )
+
+
+def test_sparse_parameter_overrides(tmp_path: Path) -> None:
+    """An indexed row overrides an array, even if it occurs first."""
+    path = _problem(
+        tmp_path,
+        mapping=[
+            *INPUTS,
+            *OUTPUT,
+            ("element", "net1.parameters[layer1].weight[0,1]"),
+            ("fixed", "net1.parameters[layer1].weight[2,0]"),
+            ("weights", "net1.parameters[layer1].weight"),
+        ],
+        parameters=[
+            {
+                "parameterId": "element",
+                "nominalValue": "array",
+                "estimate": True,
+                "parameterScale": "lin",
+                "lowerBound": 0.1,
+                "upperBound": 1.0,
+                "priorDistribution": "normal",
+                "priorParameters": "0.5;0.1",
+            },
+            {"parameterId": "fixed", "nominalValue": -0.125, "estimate": False},
+            {
+                "parameterId": "weights",
+                "nominalValue": 0.25,
+                "estimate": True,
+                "lowerBound": 0.01,
+                "upperBound": 2.0,
+                "parameterScale": "log",
+                "priorDistribution": "uniform",
+                "priorParameters": "0.01;2.0",
+            },
+        ],
+    )
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config["extensions"]["sbmlsim"] = {
+        "version": EXTENSION_VERSION,
+        "required": False,
+        "parameters": {"element": {"scale": "LOG10"}},
+    }
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    reader = _read(path)
+    assert reader.sciml is not None
+    original = feed_forward().parameters["layer1"]["weight"]
+    expected = np.full_like(original, 0.25)
+    expected[0, 1] = original[0, 1]
+    expected[2, 0] = -0.125
+    np.testing.assert_array_equal(
+        reader.sciml.networks["net1"].parameters["layer1"]["weight"], expected
+    )
+    params = {p.pid: p for p in reader.to_optimization_problem().parameters}
+    assert "net1__layer1__weight__2_0" not in params
+    element = params["net1__layer1__weight__0_1"]
+    assert element.start_value == original[0, 1]
+    assert element.scale is ParameterScaleType.LOG10
+    assert (element.lower_bound, element.upper_bound) == (0.1, 1.0)
+    assert element.prior == Prior(PriorDistribution.NORMAL, (0.5, 0.1))
+    other = params["net1__layer1__weight__0_0"]
+    assert other.scale is ParameterScaleType.LOG
+    assert other.prior == Prior(PriorDistribution.UNIFORM, (0.01, 2.0))
+
+
+@pytest.mark.parametrize("index", ["0", "3,0", "0,2", "0,0,0"])
+def test_sparse_index_needs_a_valid_coordinate(tmp_path: Path, index: str) -> None:
+    """Check coordinate count and bounds against the network architecture."""
+    from sbmlsim.sciml.errors import NetworkImportError
+
+    path = _problem(
+        tmp_path,
+        mapping=[*INPUTS, *OUTPUT, ("one", f"net1.parameters[layer1].weight[{index}]")],
+        parameters=[{"parameterId": "one", "nominalValue": "array", "estimate": False}],
+    )
+    with pytest.raises(NetworkImportError, match=r"outside shape"):
         _read(path)
-    assert excinfo.value.gap == "sciml-priors"
 
 
 @pytest.mark.parametrize(
@@ -901,7 +993,7 @@ def test_the_gaps_of_a_hybrid_problem(tmp_path: Path) -> None:
     assert "parameter-scale" in ids
     assert "sciml-training-mode" not in ids
     assert GAPS_BY_ID["parameter-scale"].kind is GapKind.EXTENSION
-    for gap_id in ("sciml-model-format", "sciml-layer-sbml", "sciml-priors"):
+    for gap_id in ("sciml-model-format", "sciml-layer-sbml"):
         assert GAPS_BY_ID[gap_id].kind is GapKind.UNSUPPORTED
     assert GAPS_BY_ID["sciml-training-mode"].kind is GapKind.LOSSY
 

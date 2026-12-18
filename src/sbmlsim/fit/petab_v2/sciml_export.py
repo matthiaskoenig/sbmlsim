@@ -17,7 +17,8 @@ network with its arrays and the arrays of its inputs.
 | an input which is arrays | `array` in the hybridization table, the arrays in the array file by condition |
 | an output of `RHS` or `PRE_INITIALIZATION` | a row of the hybridization table which assigns the target |
 | an output of `OBSERVABLE` | the symbol of the observable formula, mapped to the output |
-| `frozen` and the bounds of the elements | the most general rows of the parameter table |
+| element estimates, bounds and priors | shared parameter rows and indexed overrides |
+| element search scales | the parameter rows in the `sbmlsim` extension |
 | `constants` | rows of the parameter table which are not estimated |
 | a parameter of the model an input before the simulation or per condition uses | a row of the parameter table which is not estimated |
 
@@ -35,10 +36,10 @@ cases of PEtab SciML write it), and such a parameter in a row of the
 hybridization table gets a row of the mapping table without a
 `modelEntityId`, an annotation. An input before the simulation and a
 condition use only parameters of the table: a parameter of the model which
-the fit does not estimate is written as a row which is not estimated, any
-other entity of the model is refused (gap `sciml-input-formula`). The formula
-of an input for the conditions without a formula of their own is written
-into the conditions of those experiments and into the block `sbmlsim`, from
+the fit does not estimate is written as a row which is not estimated. A
+fixed compartment is replaced by its size. Other entities are refused
+(gap `sciml-input-formula`). The fallback formula of an input is written
+into the conditions that use it and into the block `sbmlsim`, from
 which the reader gives the input back as it was.
 
 The module imports `sbmlsim.sciml` and with it `petab_sciml`, which is the
@@ -68,7 +69,7 @@ from petab.v2.math import petab_math_str
 from petab_sciml import ArrayData, ArrayDataStandard, Metadata, NNModelStandard
 from petab_sciml.constants import ALL_CONDITION_IDS, ARRAY
 
-from sbmlsim.fit.objects import FitParameter
+from sbmlsim.fit.objects import FitParameter, Prior
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.petab_v2.export import period_condition_id, petab_id
 from sbmlsim.fit.petab_v2.sciml import YAML_FORMAT
@@ -107,11 +108,12 @@ def network_arrays(sid: str) -> str:
     return f"{sid}_arrays.hdf5"
 
 
-def petab_math(formula: str) -> str:
+def petab_math(formula: str, sizes: Mapping[str, float] | None = None) -> str:
     """Get the math of PEtab of an L3 formula of SBML.
 
     Args:
         formula: the formula, e.g. `alpha + (prey - 1.3)`.
+        sizes: fixed compartment sizes to substitute for their symbols.
 
     Returns:
         The expression in the math of PEtab, in which `log` is the natural
@@ -122,6 +124,14 @@ def petab_math(formula: str) -> str:
         ValueError: if the formula is not valid math.
     """
     expression = formula_expression(formula)
+    if sizes:
+        expression = expression.xreplace(
+            {
+                symbol: sympy.Float(sizes[str(symbol)])
+                for symbol in expression.free_symbols
+                if str(symbol) in sizes
+            }
+        )
 
     def is_decimal(atom: sympy.Basic) -> bool:
         if not isinstance(atom, sympy.Rational) or atom.is_Integer:
@@ -211,17 +221,15 @@ def table_rows(problem: OptimizationProblem) -> set[str]:
     return rows - parameters
 
 
-@dataclass
+@dataclass(frozen=True)
 class ArrayRow:
     """The row of the parameter table an array of a network is described by."""
 
     estimate: bool
     lower: float
     upper: float
-
-    def key(self) -> tuple[bool, float, float]:
-        """Get the row as a hashable key."""
-        return (self.estimate, self.lower, self.upper)
+    prior: Prior | None = None
+    scale: ParameterScaleType = ParameterScaleType.LINEAR
 
 
 @dataclass
@@ -251,17 +259,16 @@ class SciMLExporter:
     hybridizations and fills the tables of the problem it builds. It
     validates the hybridizations against the fit parameters of the problem:
     every element of a network which is a fit parameter has the value of the
-    network as its start value, the linear scale and the unit
-    `dimensionless`, and the elements of one array are either all estimated
-    with one pair of bounds or all frozen.
+    network as its start value and the unit `dimensionless`. A parameter
+    row can describe a network, layer, array or individual element.
 
     Attributes:
         problem: the problem which is exported.
         simulation_ids: id of the simulation of a fit mapping -> ids of its
             PEtab experiments.
         networks: the networks by their id.
-        element_ids: the ids of the elements of all networks, which are no
-            rows of the parameter table and no part of the `sbmlsim` block.
+        element_ids: the ids of the elements of all networks. Only indexed
+            overrides have rows of their own in the parameter table.
         constants: the constants of the hybridizations which are rows of
             the parameter table, id -> value.
         input_ids: id of an input -> its `petabEntityId`, which is the
@@ -310,8 +317,7 @@ class SciMLExporter:
                 `sbmlsim.sciml`, if a network is before the simulation and in
                 the model, if two hybridizations of a network differ in the
                 network, the model or the inputs, if an element which is a
-                fit parameter differs from the network, if the elements of an
-                array are not described by one row, if two hybridizations
+                fit parameter differs from the network, if two hybridizations
                 give a constant different values, if an input has no
                 formula for a simulation of the problem, or if the parameter
                 set has a value for an element which is no parameter of the fit.
@@ -477,9 +483,8 @@ class SciMLExporter:
             ValueError: if an input has no formula for a simulation of the
                 problem, if the model of a network is not a model of the
                 problem, or if an input which a condition sets or which
-                runs before the simulation uses an entity of the model which
-                is no parameter of the parameter table (gap
-                'sciml-input-formula').
+                runs before the simulation uses a model entity other than
+                a parameter or a fixed compartment (gap 'sciml-input-formula').
         """
         simulations = list(self.simulation_ids)
         # the parameters of the parameter table which the model does not
@@ -520,13 +525,14 @@ class SciMLExporter:
                 # a row of the hybridization table, which is evaluated along
                 # the trajectory; the linter counts a parameter the model
                 # does not have as used where the mapping table names it
-                self.row_inputs[key] = fallback
+                sizes = {}
                 for symbol in sorted(formula_symbols(fallback) & own):
                     self.annotations.setdefault(symbol, key)
                 if self.networks[sid].pre_initialization:
-                    self._fix_symbols(
+                    sizes = self._fix_symbols(
                         sid, key, [fallback], table, models, model_changes
                     )
+                self.row_inputs[key] = petab_math(fallback, sizes)
                 continue
             by_simulation: dict[str, str] = {}
             for simulation in simulations:
@@ -540,12 +546,18 @@ class SciMLExporter:
                 by_simulation[simulation] = formula
             # a condition is applied at the start of a period and uses only
             # the parameters of the parameter table
-            self._fix_symbols(
-                sid, key, list(by_simulation.values()), table, models, model_changes
-            )
-            self.input_formulas[key] = by_simulation
+            expressions = list(by_simulation.values())
             if fallback is not None:
-                self.fallbacks[key] = petab_math(fallback)
+                expressions.append(fallback)
+            sizes = self._fix_symbols(
+                sid, key, expressions, table, models, model_changes
+            )
+            self.input_formulas[key] = {
+                simulation: petab_math(formula, sizes)
+                for simulation, formula in by_simulation.items()
+            }
+            if fallback is not None:
+                self.fallbacks[key] = petab_math(fallback, sizes)
         # built once: the arrays of the inputs go into the array files while
         # the rows are built
         self.hybridization_rows = self._hybridization_rows()
@@ -558,8 +570,8 @@ class SciMLExporter:
         table: set[str],
         models: Mapping[str, Any],
         model_changes: Mapping[str, Mapping[str, float]],
-    ) -> None:
-        """Make the parameters of the model an input uses rows of the table.
+    ) -> dict[str, float]:
+        """Resolve model symbols for an input evaluated at initialization.
 
         A condition and an input of a network before the simulation use only
         the parameters of the parameter table. A parameter of the model
@@ -573,6 +585,9 @@ class SciMLExporter:
             table: the ids of the parameter table without the fixed rows.
             models: id of a model -> its `SbmlModel` of `petab`.
             model_changes: id of a model -> the changes of the fit.
+
+        Returns:
+            Fixed compartment sizes to substitute in the exported formulas.
 
         Raises:
             ValueError: if the model of the network is not a model of the
@@ -592,9 +607,26 @@ class SciMLExporter:
         }
         missing = sorted(symbols - table - set(self.fixed))
         if not missing:
-            return
+            return {}
         valid = set(model.get_valid_parameters_for_parameter_table())
-        refused = [symbol for symbol in missing if symbol not in valid]
+        changes = model_changes.get(model_id, {})
+        sizes: dict[str, float] = {}
+        for symbol in missing:
+            compartment = model.sbml_model.getCompartment(symbol)
+            if compartment is None:
+                continue
+            if symbol in changes or not self._fixed_compartment(
+                model.sbml_model, compartment
+            ):
+                raise ValueError(
+                    f"'{self.problem.opid}': the input '{key}' of the network "
+                    f"'{sid}' uses compartment '{symbol}' without a fixed size "
+                    f"(gap 'sciml-input-formula')."
+                )
+            sizes[symbol] = float(compartment.getSize())
+        refused = [
+            symbol for symbol in missing if symbol not in valid and symbol not in sizes
+        ]
         if refused:
             raise ValueError(
                 f"'{self.problem.opid}': the input '{key}' of the network "
@@ -603,12 +635,53 @@ class SciMLExporter:
                 f"before the simulation use only parameters of the table "
                 f"(gap 'sciml-input-formula')."
             )
-        changes = model_changes.get(model_id, {})
         for symbol in missing:
+            if symbol in sizes:
+                continue
             value = changes.get(symbol)
             if value is None:
                 value = float(model.sbml_model.getParameter(symbol).getValue())
             self.fixed[symbol] = float(value)
+        return sizes
+
+    def _fixed_compartment(self, model: Any, compartment: Any) -> bool:
+        """Check that the SBML size is the same in every simulation and fit."""
+        symbol = compartment.getId()
+        if (
+            not compartment.getConstant()
+            or not compartment.isSetSize()
+            or not np.isfinite(compartment.getSize())
+            or model.getInitialAssignmentBySymbol(symbol) is not None
+            or model.getRuleByVariable(symbol) is not None
+            or any(
+                event.getEventAssignment(symbol) is not None
+                for event in model.getListOfEvents()
+            )
+        ):
+            return False
+        return not (
+            any(
+                entity_of(p.target_id) == symbol
+                for p in self.problem.parameters
+                if not p.is_external
+            )
+            or any(
+                entity_of(target) == symbol
+                for m in self.problem.models
+                for target in m.changes or {}
+            )
+            or any(
+                entity_of(target) == symbol
+                for plan in self.problem.plans
+                for target in plan.assigned
+            )
+            or any(
+                entity_of(target) == symbol
+                for network in self.networks.values()
+                for h in network.hybridizations
+                for target in h.outputs.values()
+            )
+        )
 
     def _drop_unknown(
         self, sid: str, key: str, values: Mapping[str, Any], what: str
@@ -656,19 +729,18 @@ class SciMLExporter:
         Returns:
             `petabEntityId` -> `modelEntityId` and the row: one row for the
             network with the most common description of its arrays, and rows
-            for the layers or the arrays which differ from it.
+            for the layers, arrays and indexed elements which differ from it.
 
         Raises:
             ValueError: if an element which is a fit parameter does not carry
-                the value of the network, the linear scale and the unit
-                `dimensionless`, if an element is neither frozen nor a fit
-                parameter, or if the elements of one array differ in whether
-                they are estimated or in their bounds.
+                the value of the network and the unit `dimensionless`, or if
+                an element is neither frozen nor a fit parameter.
         """
         sid = network.sid
         used = set(network.used_layers())
-        rows: dict[tuple[str, str], ArrayRow] = {}
-        for element, (layer, name, index) in network.parameter_ids().items():
+        ids = network.parameter_ids()
+        groups: dict[tuple[str, str], dict[ArrayRow, list[str]]] = {}
+        for element, (layer, name, index) in ids.items():
             if element in frozen or layer not in used:
                 row = ArrayRow(False, -np.inf, np.inf)
             elif element in parameters:
@@ -681,62 +753,78 @@ class SciMLExporter:
                         f"carries {value}. The values of a network are the start "
                         f"values of its elements, set them on the network."
                     )
-                if parameter.scale not in (None, ParameterScaleType.LINEAR):
-                    raise ValueError(
-                        f"'{self.problem.opid}': the element '{element}' has the "
-                        f"scale '{parameter.scale.name}', the elements of a "
-                        f"network are on the linear scale."
-                    )
                 if parameter.unit not in (None, ELEMENT_UNIT):
                     raise ValueError(
                         f"'{self.problem.opid}': the element '{element}' has the "
                         f"unit '{parameter.unit}', the elements of a network are "
                         f"'{ELEMENT_UNIT}'."
                     )
-                row = ArrayRow(True, parameter.lower_bound, parameter.upper_bound)
+                row = ArrayRow(
+                    True,
+                    parameter.lower_bound,
+                    parameter.upper_bound,
+                    parameter.prior,
+                    parameter.scale or ParameterScaleType.LINEAR,
+                )
             else:
                 raise ValueError(
                     f"'{self.problem.opid}': the element '{element}' of the "
                     f"network '{sid}' is neither frozen nor a parameter of the fit."
                 )
-            first = rows.setdefault((layer, name), row)
-            if first.key() != row.key():
-                raise ValueError(
-                    f"'{self.problem.opid}': the elements of the array '{name}' "
-                    f"of the layer '{layer}' of the network '{sid}' differ in "
-                    f"whether they are estimated or in their bounds "
-                    f"({first} and {row} for '{element}'). A row of the parameter "
-                    f"table of PEtab SciML describes an array as a whole "
-                    f"(gap 'sciml-partial-array')."
-                )
+            groups.setdefault((layer, name), {}).setdefault(row, []).append(element)
 
-        # the most common row is the row of the network, the layers and the
-        # arrays which differ get rows of their own
-        counts = Counter(row.key() for row in rows.values())
-        network_key = counts.most_common(1)[0][0]
-        result: dict[str, tuple[str, ArrayRow]] = {
-            parameters_id(sid): (model_entity_id(sid), ArrayRow(*network_key))
+        if not groups:
+            return {}
+        # Count each array once when choosing the network default. Break ties
+        # by parameter order, preferring the inherited row within an array.
+        defaults = {
+            key: max(rows, key=lambda r: len(rows[r])) for key, rows in groups.items()
         }
-        layers: dict[str, list[tuple[str, ArrayRow]]] = {}
-        for (layer, name), row in rows.items():
-            layers.setdefault(layer, []).append((name, row))
-        for layer, arrays in layers.items():
-            keys = {row.key() for _, row in arrays}
-            if keys == {network_key}:
-                continue
-            if len(keys) == 1:
+        default = Counter(defaults.values()).most_common(1)[0][0]
+        result = {parameters_id(sid): (model_entity_id(sid), default)}
+        layers: dict[str, set[ArrayRow]] = {}
+        for (layer, name), row in defaults.items():
+            elements = groups[layer, name]
+            if len(elements.get(default, ())) == len(elements[row]):
+                defaults[layer, name] = default
+            layers.setdefault(layer, set()).add(defaults[layer, name])
+        for layer, settings in layers.items():
+            if len(settings) == 1 and default not in settings:
                 result[parameters_id(sid, layer)] = (
                     model_entity_id(sid, layer),
-                    ArrayRow(*next(iter(keys))),
+                    next(iter(settings)),
                 )
-                continue
-            for name, row in arrays:
-                if row.key() != network_key:
-                    result[parameters_id(sid, layer, name)] = (
-                        model_entity_id(sid, layer, name),
-                        row,
-                    )
+        for (layer, name), rows in groups.items():
+            base = defaults[layer, name]
+            path = model_entity_id(sid, layer, name)
+            if base != default and len(layers[layer]) > 1:
+                result[parameters_id(sid, layer, name)] = (path, base)
+            for setting, elements in rows.items():
+                if setting == base:
+                    continue
+                for element in elements:
+                    index = ",".join(map(str, ids[element][2]))
+                    result[element] = (f"{path}[{index}]", setting)
         return result
+
+    def parameter_scales(self) -> dict[str, dict[str, str]]:
+        """Return scale settings keyed by the exported PEtab parameter ids.
+
+        Include linear rows explicitly. A global log scale may apply to
+        mechanistic parameters while the network also has negative weights.
+        """
+        scales = {}
+        linear = ParameterScaleType.LINEAR
+        for exported in self.networks.values():
+            rows = exported.parameter_rows
+            if self.problem.settings_initialized.parameter_scale == linear and all(
+                row.scale == linear for _, row in rows.values()
+            ):
+                continue
+            for pid, (_, row) in rows.items():
+                if row.estimate:
+                    scales[pid] = {"scale": row.scale.name}
+        return scales
 
     # --- THE TABLES ---
 
@@ -767,7 +855,7 @@ class SciMLExporter:
             conditions, see `place_inputs`.
         """
         return [
-            petab_v2.Change(target_id=key, target_value=petab_math(formula))
+            petab_v2.Change(target_id=key, target_value=formula)
             for key, by_simulation in self.input_formulas.items()
             if (formula := by_simulation.get(simulation)) is not None
         ]
@@ -853,7 +941,7 @@ class SciMLExporter:
                     rows.append(
                         HybridizationRow(
                             target_id=key,
-                            target_value=petab_math(self.row_inputs[key]),
+                            target_value=self.row_inputs[key],
                         )
                     )
                 elif network_input.arrays is not None:
@@ -896,6 +984,12 @@ class SciMLExporter:
                         ub=row.upper if row.estimate else None,
                         nominal_value=ARRAY,
                         estimate=row.estimate,
+                        prior_distribution=row.prior.distribution.value
+                        if row.prior
+                        else None,
+                        prior_parameters=list(row.prior.parameters)
+                        if row.prior
+                        else [],
                     )
                 )
         for key, value in {**self.constants, **self.fixed}.items():

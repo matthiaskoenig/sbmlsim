@@ -878,7 +878,7 @@ class ProblemImportCase:
         Returns:
             What differs between the problem of the case and the problem
             which is read back, one line each: the parameters (id, start
-            value, bounds, unit, scale, target), the hybridizations, the
+            value, bounds, unit, scale, prior, target), the hybridizations, the
             data, the kinds and the weights of the fit mappings, the
             predictions and the log-likelihood. What `petab` finds wrong
             with the export is listed too, or that it was not validated
@@ -922,6 +922,7 @@ class ProblemImportCase:
                 p.upper_bound,
                 p.unit,
                 p.scale,
+                p.prior,
                 p.target,
                 p.is_versioned,
             )

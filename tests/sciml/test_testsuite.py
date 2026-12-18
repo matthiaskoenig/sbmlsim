@@ -52,10 +52,6 @@ MODEL_IMPORT_IDS = _case_ids(MODEL_IMPORT)
 INITIALIZATION_IDS = _case_ids(INITIALIZATION)
 PROBLEM_IMPORT_IDS = _case_ids(PROBLEM_IMPORT)
 
-# The Python authoring API cannot yet write network priors. All cases,
-# including these three, also exercise the native HDF5 export below.
-AUTHORING_IDS = [cid for cid in PROBLEM_IMPORT_IDS if cid not in {"032", "033", "034"}]
-
 
 @pytest.fixture(scope="session")
 def baseline() -> dict:
@@ -131,15 +127,29 @@ def test_network_round_trip(cid: str, suite: SciMLSuite) -> None:
     assert restored.networks == problem.networks
     assert restored.parameters == problem.parameters
     assert restored.nominal == problem.nominal
-    assert restored.llh() == pytest.approx(problem.llh(), abs=1e-10, rel=0)
+    before, after = problem.evaluate(), restored.evaluate()
+    for key in ("llh", "log_prior"):
+        assert after[key] == pytest.approx(before[key], abs=1e-10, rel=0)
 
 
-@pytest.mark.parametrize("cid", AUTHORING_IDS)
+@pytest.mark.parametrize("cid", PROBLEM_IMPORT_IDS)
 def test_problem_round_trip(cid: str, suite: SciMLSuite, tmp_path: Path) -> None:
     """A problem supported by the Python writer is read back exactly."""
     pytest.importorskip("torch")
     case = ProblemImportCase.from_directory(suite.path / PROBLEM_IMPORT / cid)
     assert case.round_trip(tmp_path) == []
+
+    # The exported problem must also execute in the native reader. Use the
+    # same tolerances on both sides, independent of any exported settings.
+    def evaluate(path: Path) -> dict:
+        return petab.Problem.from_yaml(
+            path, relative_tolerance=1e-13, absolute_tolerance=1e-13
+        ).evaluate()
+
+    original = evaluate(case.problem_path)
+    restored = evaluate(tmp_path / "petab" / "problem.yaml")
+    for key in ("llh", "log_prior"):
+        assert restored[key] == pytest.approx(original[key], abs=1e-8, rel=1e-9)
 
 
 def test_the_baseline_matches_the_suite(suite: SciMLSuite, baseline: dict) -> None:
