@@ -1,0 +1,23 @@
+{
+ "core": "0.94.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "b71e940c717a55b9ec6b963be4dfefd9ab5d8c791eaa3a59ac4e37d9bb48b36c",
+   "library_sha256": "f5bcb11ba3cc19a19214a16c41f6dc3e31527f8596825b86ed8712277af22ad3",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "4bce9c9ea435c083147722be0ed9c8d829721ab68c82c069d8a93c4dbd8e1c78",
+ "expected": [
+  "The point blowup=1, kb=2.0 of the scan failed: RuntimeError: The engine 'core' failed to simulate the model 'scan_fold': integration failed at t = 0.49999998904686754 (flag -1): CVode: At t = 0.499999989046868, mxstep steps taken before reaching tout."
+ ]
+}

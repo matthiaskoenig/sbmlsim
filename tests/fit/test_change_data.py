@@ -158,13 +158,22 @@ def test_the_residuals_of_a_negative_mean_are_the_ones_of_sbmlsim_058(
     # the residuals of sbmlsim 0.58: divided by the mean, which is negative
     expected = (predictions - reference) / np.mean(reference) * np.sqrt(weights)
     np.testing.assert_allclose(residuals, expected, rtol=1e-12, atol=1e-15)
-    np.testing.assert_allclose(residuals, RESIDUALS_058[k], rtol=1e-6, atol=1e-12)
+    # The first CVODES step changed in 0.94.0. Test each integration
+    # against the exact pressure curve. Subtraction can make the residual
+    # much smaller than the integration error relative to the pressure.
+    exact = 10 * np.expm1(-k * TIMES)
+    np.testing.assert_allclose(predictions, exact, rtol=5e-6)
+    exact_residuals = (exact - reference) / np.mean(reference) * np.sqrt(weights)
+    error = 5e-6 * np.abs(exact / np.mean(reference)) * np.sqrt(weights)
+    assert np.all(np.abs(RESIDUALS_058[k] - exact_residuals) <= error)
     # the point of the weight 0 carries no information: `0.0`, never `-0.0`
     assert residuals[0] == 0.0
     assert np.copysign(1.0, residuals[0]) == 1.0
     cost = 0.5 * float(np.sum(np.square(expected)))
     assert problem.cost_least_square(x) == pytest.approx(cost, rel=1e-12)
-    assert cost == pytest.approx(COSTS_058[k], rel=1e-6)
+    # Propagate the trajectory error through the sum of squares.
+    bound = np.dot(error, np.abs(residuals) + np.abs(RESIDUALS_058[k]))
+    assert cost == pytest.approx(COSTS_058[k], abs=bound)
     # the residuals of the complete data are the residuals, with their sign
     np.testing.assert_array_equal(data["residuals_weighted"][0], residuals)
     assert data["cost"][0] == pytest.approx(cost, rel=1e-12)
@@ -183,7 +192,8 @@ def test_the_residuals_of_a_negative_mean_are_the_ones_of_sbmlsim_058(
         .datapoints_df()["IWRES"]
         .to_numpy()
     )
-    np.testing.assert_allclose(iwres, IWRES_058[k], rtol=1e-6, atol=1e-12)
+    np.testing.assert_allclose(iwres, -residuals, rtol=1e-12, atol=1e-15)
+    assert np.all(np.abs(iwres - IWRES_058[k]) <= 2 * error)
     assert np.copysign(1.0, iwres[0]) == 1.0
 
 

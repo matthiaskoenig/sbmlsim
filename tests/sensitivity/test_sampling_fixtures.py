@@ -304,22 +304,43 @@ def test_a_fixture_file_is_the_one_of_the_record(regenerated: Path, name: str) -
         f"the cases of {name}: {STALE}"
     )
     native = native_oracles.read("propagation") if name == "propagation.json" else {}
+    local = {}
+    if name == "local.json":
+        local = {
+            **native_oracles.read("local_domains"),
+            **native_oracles.read("local_chain"),
+        }
+
+    def check_history(value: Any, old: Any, key: str, tolerance: float) -> None:
+        # The changed CVODES initial step in 0.94.0 moves integrated samples.
+        # Derived indices and adaptive convergence statistics amplify the
+        # integration error. Keep discrete decisions and failure masks exact.
+        rule = {"rule": "rtol", "rtol": tolerance, "relative_to": "field"}
+        assert not differences(value, old, rule, max(1.0, _scale(old)), key)
+
     for ours, theirs in zip(again["cases"], committed["cases"], strict=True):
         if native:
             fields = native[theirs["case"]]
             for key, value in fields.items():
-                # This second, cross-backend check keeps discrete decisions, failure
-                # masks and historical numerical scale. The native replay below
-                # still has to meet the original four-ULP or bitwise rule. Since
-                # sbmlsim-core 0.88.0 a native model calls the functions of mathlib,
-                # which moves a value of a sample by up to 2.1e-11 of its field (the
-                # cmax of a fast absorption of sobol_adaptive), far within the
-                # tolerances of the integration.
-                rule = {"rule": "rtol", "rtol": 1e-10, "relative_to": "field"}
-                old = theirs["output"][key]
-                assert not differences(value, old, rule, max(1.0, _scale(old)), key)
+                tolerance = {"rounds": 1e-8, "outputs": 1e-9, "summary": 1e-9}.get(
+                    key, 1e-10
+                )
+                check_history(value, theirs["output"][key], key, tolerance)
             theirs["output"].update(fields)
             _check_one_compartment(theirs["output"])
+        if theirs["case"] in local:
+            fields = local[theirs["case"]]
+            check_history(
+                fields["observables"],
+                theirs["input"]["observables"],
+                "observables",
+                1e-10,
+            )
+            theirs["input"]["observables"] = fields["observables"]
+            for key, value in fields["indices"].items():
+                check_history(value, theirs["output"][key], key, 1e-8)
+                theirs["output"][key] = value
+        # Replay against native C with the original bitwise and ULP rules.
         found = case_differences(ours, theirs)
         assert not found, f"the case '{theirs['case']}' of {name}: {found[:5]}: {STALE}"
 

@@ -1,0 +1,32 @@
+{
+ "core": "0.94.0",
+ "backend": "native-c",
+ "models": [
+  {
+   "source_sha256": "3ddb5999a478f008ce10041d0c9053f48b2a007437fa44e6852444725ec6ce54",
+   "library_sha256": "ba492efec93cbcbc771594a383e36f54f5e47fdf35fe31c39c2dcc1f5578f6b3",
+   "compiler": "cc: cc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0",
+   "compiler_flags": [
+    "-O3",
+    "-march=native",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fPIC",
+    "-shared"
+   ]
+  }
+ ],
+ "model_sha256": "e47e40b60ff28f8d3a12b0b99d09482ed3cba8e239dcb5cd9cc14cadae48f82c",
+ "expected": [
+  {
+   "residuals": 0.0003652955963243665,
+   "jacobian": 3.7602062908259626e-05,
+   "cost": 0.00023755343303832888
+  },
+  {
+   "residuals": 0.0011247628412819066,
+   "jacobian": 0.00010377826957919112,
+   "cost": 0.0017451014688845135
+  }
+ ]
+}
