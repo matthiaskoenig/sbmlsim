@@ -1,6 +1,6 @@
 """Measure native PEtab SciML compilation and repeated likelihood evaluation.
 
-Run `python scripts/sciml_benchmark.py` with the SciML test suite available.
+Run `python scripts/sciml_benchmark.py` from a checkout.
 The in-memory problems use case 001 with synthetic weights and a variable
 hidden width. The original files stay untouched.
 """
@@ -17,8 +17,6 @@ import h5py
 import numpy as np
 import yaml
 from sbmlsim_core import petab
-
-from sbmlsim.sciml.testsuite import PROBLEM_IMPORT, SciMLSuite
 
 
 def problem_files(directory: Path, width: int) -> dict[str, bytes]:
@@ -71,7 +69,7 @@ def benchmark(directory: Path, width: int) -> None:
 
 
 if __name__ == "__main__":
-    case = SciMLSuite.load().path / PROBLEM_IMPORT / "001" / "petab"
+    case = Path(__file__).resolve().parents[1] / "examples/sciml/lotka_volterra"
     print("width parameters    load_ms     llh_ms")
     for size in (5, 20, 50):
         benchmark(case, size)

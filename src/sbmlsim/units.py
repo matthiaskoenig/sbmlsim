@@ -23,10 +23,6 @@ from tokenize import TokenError
 from typing import Any, ClassVar, Final
 
 import libsbml
-
-# Disable Pint's old fallback behavior (must come before importing Pint)
-os.environ["PINT_ARRAY_PROTOCOL_FALLBACK"] = "0"
-
 import pint
 from pint import UnitRegistry
 from pint.errors import DimensionalityError, PintError, UndefinedUnitError

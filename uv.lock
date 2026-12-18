@@ -1993,7 +1993,7 @@ dev = [
     { name = "uvicorn" },
     { name = "zensical" },
 ]
-sciml = [
+sciml-authoring = [
     { name = "petab-sciml" },
 ]
 simrun = [
@@ -2028,7 +2028,7 @@ requires-dist = [
     { name = "pandas", specifier = ">=3.1.2" },
     { name = "petab", specifier = ">=0.11.0" },
     { name = "petab-sciml", marker = "extra == 'dev'", specifier = ">=0.0.3" },
-    { name = "petab-sciml", marker = "extra == 'sciml'", specifier = ">=0.0.3" },
+    { name = "petab-sciml", marker = "extra == 'sciml-authoring'", specifier = ">=0.0.3" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pint", specifier = ">=0.26.2" },
     { name = "pkpdutils", specifier = ">=2.0.2" },
@@ -2064,7 +2064,7 @@ requires-dist = [
     { name = "xarray", specifier = ">=2026.12.0" },
     { name = "zensical", marker = "extra == 'dev'", specifier = ">=0.1.6" },
 ]
-provides-extras = ["dev", "sciml", "simrun", "web"]
+provides-extras = ["dev", "sciml", "sciml-authoring", "simrun", "web"]
 
 [[package]]
 name = "sbmlsim-core"

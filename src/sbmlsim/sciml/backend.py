@@ -1,15 +1,8 @@
-"""The backends the layers and functions of a network are written against.
+"""Backends for the optional Python authoring tools.
 
-A layer is implemented once. It uses the array operations of numpy (`@`,
-`reshape`, `sum`, `concatenate`), which work on arrays of numbers and on
-`object` arrays of expressions alike, and takes everything which differs
-between the two from a `Backend`: the elementwise functions, the functions
-with a condition and the normalization of `softmax`.
-
-`NumpyBackend` works on `float` arrays and is the forward pass.
-`SympyBackend` works on `object` arrays of sympy expressions and is the first
-half of the compilation of a network into an SBML model, see
-`sbmlsim.sciml.compiler`. The layers are the same for both.
+`SympyBackend` builds expressions for the SBML compiler. `NumpyBackend`
+provides a numerical reference for checking those expressions. Both
+`Network.forward` and native PEtab inference execute in sbmlsim-core.
 """
 
 from __future__ import annotations
@@ -148,7 +141,7 @@ class Backend(ABC):
 
 
 class NumpyBackend(Backend):
-    """The backend on arrays of numbers, i.e. the forward pass."""
+    """Reference operations for testing the symbolic compiler."""
 
     kind: ClassVar[BackendKind] = BackendKind.NUMPY
     dtype: ClassVar[type] = float

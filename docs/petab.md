@@ -248,7 +248,7 @@ The reader of the core is part of sbmlsim-core from 0.38.0 on, the floor of sbml
 
 ## Extensions of other tools
 
-A problem can carry extensions of any tool in the `extensions` block of its YAML, each marked as `required` or not. The reader knows the `sbmlsim` extension and, with the `sciml` extra installed, the `sciml` extension of [PEtab SciML](petab_sciml.md). An extension that is not required is ignored, with a message in the log. For a problem that requires an unknown extension, `from_petab` raises a `ValueError` naming it. A problem that requires `sciml` without the extra raises an `ImportError` that tells you to `pip install sbmlsim[sciml]`.
+The Rust reader handles the `sciml` extension directly. See [PEtab SciML](petab_sciml.md) for a complete fit and weight export. The Python object reader `from_petab` supports the `sbmlsim` extension and loads the `sciml` schema from `sbmlsim[sciml-authoring]`. It logs and ignores unknown optional extensions. It raises a `ValueError` for an unknown required extension or an `ImportError` when required authoring tools are missing.
 
 ## The tutorial of PEtab v2
 

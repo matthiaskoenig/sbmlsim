@@ -85,9 +85,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# the networks of a hybrid problem (PEtab SciML), see sbmlsim.sciml: the one
-# package it imports which is no dependency of sbmlsim
-sciml = [
+# Native PEtab SciML is included with sbmlsim-core. Keep the extra name
+# for projects which request it for execution.
+sciml = []
+# The Python editor and exporter use the PEtab SciML schema classes.
+sciml-authoring = [
 	"petab-sciml>=0.0.3",
 ]
 # the task types of simrun, which runs the analyses of `python -m sbmlsim.run`
@@ -109,7 +111,7 @@ web = [
 	"httpx2>=2.18.1",
 ]
 dev = [
-	"sbmlsim[sciml,simrun,web]",
+	"sbmlsim[sciml-authoring,simrun,web]",
 	# the reference of the forward pass in the tests, never imported by the package
 	"torch>=2.15.0",
 	"bump-my-version>=1.8.7",

@@ -248,7 +248,7 @@ class PetabReader:
 
         Raises:
             ImportError: if the problem has neural networks and the extra
-                `sciml` is not installed.
+                `sciml-authoring` is not installed.
             ValueError: if the problem has no model or no measurements, if
                 it requires an extension `sbmlsim` does not know, or if its
                 networks cannot be read, see
@@ -379,7 +379,7 @@ class PetabReader:
 
         Raises:
             ImportError: if the problem has neural networks and the extra
-                `sciml` is not installed.
+                `sciml-authoring` is not installed.
             ValueError: if the problem is a problem of PEtab v1, which is
                 converted first, or requires an extension `sbmlsim` does
                 not know. The extensions are checked on the YAML, before
@@ -430,7 +430,7 @@ class PetabReader:
         Returns:
             The reader of the networks, `None` for a problem without the
             extension and for a problem whose extension is not required
-            while the extra `sciml` is not installed.
+            while the extra `sciml-authoring` is not installed.
 
         Raises:
             ValueError: if the networks cannot be read.
@@ -440,7 +440,7 @@ class PetabReader:
             or SCIML_EXTENSION_ID not in known_extensions()
         ):
             return None
-        # the import needs the extra `sciml`
+        # the import needs the extra `sciml-authoring`
         from sbmlsim.fit.petab_v2 import sciml
 
         config = sciml.read_sciml_config(extensions)
@@ -716,7 +716,7 @@ class PetabReader:
         derived_dir = self.derived_dir or path.parent
         source = path
         if self.sciml is not None:
-            # the import needs the extra `sciml`
+            # the import needs the extra `sciml-authoring`
             from sbmlsim.fit.petab_v2.sciml import SciMLProblemError
             from sbmlsim.sciml.compiler import compile_network, compiled_path
             from sbmlsim.sciml.errors import NetworkCompilationError
@@ -1981,7 +1981,7 @@ class PetabReader:
                 )
             return ParameterScaleType[name]
         if self.sciml is not None:
-            # the import needs the extra `sciml`
+            # the import needs the extra `sciml-authoring`
             from sbmlsim.fit.petab_v2.sciml import parameter_scale
 
             return parameter_scale(parameter)

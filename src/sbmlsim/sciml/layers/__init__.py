@@ -1,16 +1,9 @@
-"""The layers and functions of the forward pass of a network.
+"""Layer metadata and operations for Python authoring.
 
-Every layer and every function of the NN YAML is implemented once, against a
-backend, and registered under its PyTorch name in `LAYERS` or `FUNCTIONS`
-with the backends it supports. Importing this package registers all of them.
-
-| module | content | backends |
-| --- | --- | --- |
-| `core` | `Linear`, `Bilinear`, `Flatten`, the dropout layers | numpy, sympy |
-| `functions` | the activation functions, `flatten`, `cat` | numpy, sympy |
-| `convolution` | `Conv1-3d`, `ConvTranspose1-3d` | numpy |
-| `pooling` | `MaxPool`, `AvgPool`, `LPPool` and the adaptive pools, `1-3d` | numpy |
-| `normalization` | `BatchNorm1-3d`, `InstanceNorm1-3d`, `LayerNorm` | numpy |
+The editor registers layers and functions by their PyTorch names in
+`LAYERS` and `FUNCTIONS`. It checks input shapes and uses the symbolic
+implementations to write SBML assignment rules. Network inference uses
+the Rust kernels in sbmlsim-core.
 """
 
 from sbmlsim.sciml.layers import (

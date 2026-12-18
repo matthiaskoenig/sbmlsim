@@ -3,8 +3,8 @@
 The forward pass of the NN YAML is the list of the nodes of a `torch.fx`
 graph: `placeholder` (an input), `call_module` (a layer), `call_function` and
 `call_method` (a function), and `output`. `evaluate` walks the list once with
-a backend, so the forward pass in numpy and the compilation into expressions
-are the same interpreter and the same layers.
+an authoring backend for symbolic compilation or reference checks.
+The public numerical forward pass uses the Rust implementation.
 
 The NN YAML writes a reference to a node as the name of the node, so a
 reference and a string literal look the same. The arguments of a layer and of

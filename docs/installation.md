@@ -49,11 +49,11 @@ Now continue with the [Tutorial](tutorial.md).
 
 ## Optional packages
 
-Three features need packages which are not installed with `sbmlsim`:
+The default install runs [PEtab SciML](petab_sciml.md) problems through sbmlsim-core. For a minimal environment, install `sbmlsim-core` alone. The following extensions add Python tools.
 
 | feature | install |
 | --- | --- |
-| hybrid models with neural networks ([PEtab SciML](petab_sciml.md)) | `pip install "sbmlsim[sciml]"` |
+| editing and exporting [PEtab SciML](petab_sciml.md) models | `pip install "sbmlsim[sciml-authoring]"` |
 | the analyses as task types of [simrun](https://github.com/matthiaskoenig/simrun), which runs them on a cluster (see [simrun](run.md#simrun)) | `pip install "sbmlsim[simrun]"` |
 | the service of the interactive panels of a model, `python -m sbmlsim.serve` ([fastapi](https://fastapi.tiangolo.com), [uvicorn](https://www.uvicorn.org), [anyio](https://anyio.readthedocs.io) and [httpx2](https://pypi.org/project/httpx2/), see [Interactive panels](serve.md)) | `pip install "sbmlsim[web]"` |
 

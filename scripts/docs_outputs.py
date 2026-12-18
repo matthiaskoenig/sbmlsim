@@ -41,6 +41,7 @@ import io
 import logging
 import os
 import re
+import shutil
 import sys
 import tempfile
 from dataclasses import dataclass, field
@@ -272,6 +273,9 @@ def run_page(page: str, workdir: Path) -> list[BlockResult]:
     # handler writes to the console: the next page starts without it
     loggers = [logging.getLogger(), logging.getLogger("sbmlsim")]
     states = [(lg.handlers[:], lg.level) for lg in loggers]
+    if page == "petab_sciml.md":
+        example = Path("examples/sciml/lotka_volterra")
+        shutil.copytree(REPO_DIR / example, workdir / example, dirs_exist_ok=True)
     os.chdir(workdir)
     try:
         with pd.option_context("display.width", 100, "display.max_columns", 20):

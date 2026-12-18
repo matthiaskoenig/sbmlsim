@@ -42,7 +42,7 @@ into the conditions of those experiments and into the block `sbmlsim`, from
 which the reader gives the input back as it was.
 
 The module imports `sbmlsim.sciml` and with it `petab_sciml`, which is the
-extra `sciml`. `sbmlsim.fit.petab_v2.export` imports it only for a problem
+extra `sciml-authoring`. `sbmlsim.fit.petab_v2.export` imports it only for a problem
 with hybridizations.
 """
 

@@ -36,7 +36,7 @@ EXTENSION_ID = "sbmlsim"
 SCIML_EXTENSION_ID = "sciml"
 
 #: the extra of `sbmlsim` which reads the extension of PEtab SciML
-SCIML_EXTRA = "pip install sbmlsim[sciml]"
+SCIML_EXTRA = "pip install sbmlsim[sciml-authoring]"
 
 #: the extensions the reader interprets without an extra. A problem which
 #: requires another one is rejected, see `known_extensions` and
@@ -279,7 +279,7 @@ def draw_seed_of(yaml_file: str | os.PathLike[str]) -> int | None:
 
 
 def sciml_installed() -> bool:
-    """Check whether the extra `sciml` is installed, i.e. `petab_sciml`."""
+    """Check whether the extra `sciml-authoring` is installed, i.e. `petab_sciml`."""
     return importlib.util.find_spec("petab_sciml") is not None
 
 
@@ -288,7 +288,7 @@ def known_extensions() -> frozenset[str]:
 
     Returns:
         `KNOWN_EXTENSIONS`, and the extension of PEtab SciML when the extra
-        `sciml` is installed.
+        `sciml-authoring` is installed.
     """
     if sciml_installed():
         return KNOWN_EXTENSIONS | {SCIML_EXTENSION_ID}
@@ -321,7 +321,7 @@ def check_extensions(
 
     Raises:
         ImportError: if the problem requires the extension of PEtab SciML
-            and the extra `sciml` is not installed. The message names the
+            and the extra `sciml-authoring` is not installed. The message names the
             extra.
         ValueError: if the problem requires an extension which is not known.
     """
@@ -346,7 +346,7 @@ def check_extensions(
             f"The PEtab problem requires the extension '{SCIML_EXTENSION_ID}', "
             f"i.e. it is a problem of PEtab SciML with neural networks. "
             f"`sbmlsim` reads it with the package 'petab_sciml', which is "
-            f"installed with the extra 'sciml': {SCIML_EXTRA}"
+            f"installed with the extra 'sciml-authoring': {SCIML_EXTRA}"
         )
     if required:
         raise ValueError(
