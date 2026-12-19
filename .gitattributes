@@ -8,3 +8,6 @@ tests/data/fit_fixtures/** -text
 # the durations of the tests which balance the shares of continuous integration,
 # written by `pytest --skip-slow --store-durations --clean-durations`
 .test_durations linguist-generated
+
+# The project tests compare the native writer output byte for byte on Windows.
+tests/project_toy/models/*.xml -text
