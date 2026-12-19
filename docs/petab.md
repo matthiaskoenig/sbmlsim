@@ -1,10 +1,12 @@
 # PEtab
 
+![PEtab](images/PEtab.png){ .petab-logo width="228" height="71" }
+
 [PEtab](https://petab.readthedocs.io) is a table based format for parameter estimation problems of systems biology models. `sbmlsim.fit.petab_v2` writes a fit of `sbmlsim` as a PEtab v2 problem and reads a PEtab v2 problem into a fit. With it you can hand a fit to other tools of the PEtab ecosystem, and fit problems from others, such as those of the [benchmark collection](petab_benchmark.md), with `sbmlsim`.
 
 Problems that combine a model with neural networks use the extension PEtab SciML, see [PEtab SciML](petab_sciml.md). The [PEtab Test Suite](petab_testsuite.md) checks that the reader follows the standard.
 
-You can fit a PEtab v2 problem without installing anything: the [PEtab dashboard](https://matthiaskoenig.github.io/sbmlsim-core/petab_app/) of sbmlsim-core opens a problem in the browser, links its tables, fits it with the engine of `sbmlsim` and draws the plots of the fit, on one of its example problems or on a problem of your own. Its page in the documentation of sbmlsim-core is [PEtab in the browser](https://matthiaskoenig.github.io/sbmlsim-core/petab_dashboard/) (`docs/petab_dashboard.md`).
+The [PEtab dashboard](https://petab.de/) lets you open a PEtab v2 problem, inspect the linked tables, fit the model and plot results in your browser. The [web guide](https://petab.de/docs/opening/) shows how to load an example or your own files.
 
 ## Writing a fit as PEtab
 

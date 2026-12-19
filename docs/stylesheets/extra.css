@@ -11,3 +11,7 @@
 [data-md-color-scheme="slate"] img[src$="#only-light"] {
   display: none;
 }
+
+[data-md-color-scheme="slate"] .petab-logo {
+  filter: brightness(1.5) contrast(0.85);
+}
