@@ -4,21 +4,21 @@
 
 ## Support status
 
-| Task | Released packages | Added on `develop` |
+| Task | Available in 0.83 | New in 0.84 |
 | --- | --- | --- |
 | [Fit a saved problem](#fit-a-problem-on-disk) | CPU fitting with priors and HDF5 export | Individual weight settings and more hybrid layers |
 | [Edit and export](#add-priors-and-export-a-problem) | Python authoring with the optional extra | Network priors, frozen subsets and per-element bounds and scales |
 | [Run in a browser](https://petab.de/?example=sciml_decay) | WebAssembly fitting with finite differences | Updated Rust reader and layers |
 | [Accelerate dense networks](#the-size-of-a-network) | Native Burn likelihood gradients | Gradients including priors |
 
-The released versions here are sbmlsim 0.83.0 and sbmlsim-core 0.94.0. The `develop` column describes source builds. For JavaScript code, the supported network layers and native CPU or CUDA builds, see [PEtab SciML in sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/petab_sciml/). See also [remaining limitations](#what-is-not-supported) and [test suite results](sciml_testsuite.md).
+sbmlsim 0.84.0 uses sbmlsim-core 0.95.0 or later. The standard wheels include CPU execution. Burn and CUDA require a native source build. For JavaScript code, the supported network layers and native CPU or CUDA builds, see [PEtab SciML in sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/petab_sciml/). See also [remaining limitations](#what-is-not-supported) and [test suite results](sciml_testsuite.md).
 
 ## Choose an installation
 
 **Fit a saved problem or evaluate a network.** Both examples below run with the core wheel alone.
 
 ```bash
-pip install "sbmlsim-core>=0.94.0"
+pip install "sbmlsim-core>=0.95.0"
 ```
 
 NumPy is the wheel's only dependency and provides the Python array interface. Rust reads the NN YAML, hybridization tables and HDF5 files, evaluates the network, solves the model and fits the parameters. This workflow does not import SymPy, h5py, PyTorch or the Python PEtab packages.
@@ -26,16 +26,16 @@ NumPy is the wheel's only dependency and provides the Python array interface. Ru
 **Use the engine within sbmlsim.** The full package adds units, reports, model editing and result files. Import the same problem class with `from sbmlsim.sciml import Problem`.
 
 ```bash
-pip install "sbmlsim>=0.83.0"
+pip install "sbmlsim>=0.84.0"
 ```
 
 **Edit networks in Python.** Install the authoring tools to use `from_petab` and `to_petab` with hybrid models.
 
 ```bash
-pip install "sbmlsim[sciml-authoring]>=0.83.0"
+pip install "sbmlsim[sciml-authoring]>=0.84.0"
 ```
 
-In sbmlsim 0.83, the `sciml` extra adds no dependencies. If you previously used it to construct a `Network` or edit a `Hybridization`, switch to `sciml-authoring`.
+Since sbmlsim 0.83, the `sciml` extra adds no dependencies. If you previously used it to construct a `Network` or edit a `Hybridization`, switch to `sciml-authoring`.
 
 ## Fit a problem on disk
 
@@ -108,7 +108,7 @@ Use `problem.evaluate()` to inspect `llh`, `log_priors` by parameter, their sum 
 
 The [PEtab SciML tests](sciml_testsuite.md) check posterior values and gradients for cases 032 to 034. Priors are normalized over the parameter bounds. Search scales affect optimization coordinates. Specify the prior on the physical parameter.
 
-**New in the development version.** The Rust reader and the Python editor resolve the most specific row for each element. A row for a whole network can be overridden by one for a layer, then an array, then a single element. The selected row supplies the nominal value, estimation flag, bounds and prior together. `array` reads the original HDF5 value even when a broader row gives a number.
+**New in sbmlsim 0.84.0 and sbmlsim-core 0.95.0.** The Rust reader and the Python editor resolve the most specific row for each element. A row for a whole network can be overridden by one for a layer, then an array, then a single element. The selected row supplies the nominal value, estimation flag, bounds and prior together. `array` reads the original HDF5 value even when a broader row gives a number.
 
 For example, these two rows in the mapping table select a network and the first weight of its `fc` layer. [PEtab SciML indices](https://petab-sciml.readthedocs.io/latest/format.html#parameters) start at zero for NN YAML.
 
@@ -132,7 +132,7 @@ The optional editor now reads and writes priors on model parameters, network inp
 
 **Hybrid models in 0.94.0** support Linear, ReLU, tanh, concatenation, simple Conv2d and flatten.
 
-**The development version** also compiles sigmoid, leaky ReLU, ReLU6, hardtanh, tanhshrink, softsign, SiLU, hardsigmoid, hardswish and inference-mode dropout. BatchNorm1d accepts a feature vector and BatchNorm2d a channel-first image, both with stored running statistics. AvgPool2d supports unpadded windows with floor rounding and no divisor override.
+**sbmlsim-core 0.95.0** also compiles sigmoid, leaky ReLU, ReLU6, hardtanh, tanhshrink, softsign, SiLU, hardsigmoid, hardswish and inference-mode dropout. BatchNorm1d accepts a feature vector and BatchNorm2d a channel-first image, both with stored running statistics. AvgPool2d supports unpadded windows with floor rounding and no divisor override.
 
 For a pre-initialization network with fixed array inputs and frozen weights, the compiler can evaluate additional graphs once and use the result as an initial value. This covers, for example, a Conv1d followed by LayerNorm, MaxPool1d and Flatten. The input must be the same across conditions.
 
@@ -142,7 +142,7 @@ Standalone prediction supports a wider set of layers than hybrid fitting. These 
 
 For small models, the [dashboard](https://petab.de/) runs WebAssembly locally in a browser worker and uses finite differences for fitting. Native CPU fits can use forward sensitivities. For larger dense networks a native build of sbmlsim-core with the `burn` or `cuda` feature provides batched forward passes, reverse-mode derivatives and fixed-step RK4 neural ODEs. The standard PyPI wheels provide the portable CPU implementation.
 
-`sbmlsim_core.sciml.PetabObjective` differentiates a sequential dense pre-initialization network on CPU or CUDA. The mechanistic solver and its sensitivities stay on the CPU. This objective requires scalar table inputs, no condition changes and constant noise. In 0.94.0 this objective uses the likelihood alone. In the development version, `value_and_grad(x)` includes priors and their derivatives when `has_priors` is true. Use `bounds` for that fit. For likelihood alone, use `value_and_grad(x, include_priors=False)` and `likelihood_bounds`. Inputs and gradients use physical units.
+`sbmlsim_core.sciml.PetabObjective` differentiates a sequential dense pre-initialization network on CPU or CUDA. The mechanistic solver and its sensitivities stay on the CPU. This objective requires scalar table inputs, no condition changes and constant noise. In 0.94.0 this objective uses the likelihood alone. In 0.95.0, `value_and_grad(x)` includes priors and their derivatives when `has_priors` is true. Use `bounds` for that fit. For likelihood alone, use `value_and_grad(x, include_priors=False)` and `likelihood_bounds`. Inputs and gradients use physical units.
 
 ### Measure local performance
 
@@ -171,7 +171,7 @@ The first example reads and re-exports a hybrid problem. The second builds a neu
 
 ## Add priors and export a problem
 
-This example uses the **development version of sbmlsim** with the authoring extra. Run it from the repository root. It assigns an independent standard normal prior to each of the 51 network weights and biases in the Lotka-Volterra example. It then exports a new problem and checks the posterior with the Rust reader. The original problem stays unchanged.
+This example uses **sbmlsim 0.84.0** with the authoring extra. Run it from the repository root. It assigns an independent standard normal prior to each of the 51 network weights and biases in the Lotka-Volterra example. It then exports a new problem and checks the posterior with the Rust reader. The original problem stays unchanged.
 
 ```python
 from dataclasses import replace
@@ -214,7 +214,7 @@ To build a hybrid fit, `Hybridization.fit_parameters(estimate, bounds)` returns 
 
 ## Writing a hybrid problem
 
-`to_petab` writes the original model, extension, tables, NN YAML and HDF5 arrays. Use `to_petab(..., parameter_set=...)` to export fitted values. The development version groups elements with shared settings and writes indexed exceptions for different bounds, priors, scales or estimation flags. Set each estimated element’s starting value on the network before exporting.
+`to_petab` writes the original model, extension, tables, NN YAML and HDF5 arrays. Use `to_petab(..., parameter_set=...)` to export fitted values. The exporter groups elements with shared settings and writes indexed exceptions for different bounds, priors, scales or estimation flags. Set each estimated element’s starting value on the network before exporting.
 
 - A formula shared by all conditions goes into the hybridization table. A different formula for each condition goes into the condition table.
 - For pre-initialization and condition formulas, the writer adds unestimated model parameters as fixed rows. It substitutes a compartment’s numeric size only when the size is demonstrably constant across simulations.
@@ -230,7 +230,7 @@ Warnings and analyses summarize arrays too: a warning about parameters at a boun
 
 ## What is not supported
 
-These limits apply to the development version. The installation examples above also work with the released versions. Indexed parameter rows require the new core reader. The 0.83.0 Python editor rejects network priors and partially estimated arrays.
+These limits apply to sbmlsim 0.84.0 and sbmlsim-core 0.95.0.
 
 - **Model formats.** Use NN YAML. The reader does not load PyTorch, Equinox or Lux.jl program files. Use one SBML model per hybrid problem.
 - **Dynamic networks.** The right-hand side and observable paths require [layers supported by the hybrid compiler](#the-layers). For example, transposed convolution and layer normalization can run standalone but cannot be trained inside a rate equation. The optional Python SBML writer has its own smaller set of MathML translations.
