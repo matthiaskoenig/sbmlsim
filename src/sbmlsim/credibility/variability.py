@@ -140,7 +140,8 @@ class VpcPoint(TypedDict):
         DV: the observation.
         N: the subjects of the observation, 1 for an individual.
         statistic: `individual`, `mean` or `gmean`.
-        PRED: the prediction of the typical subject.
+        PRED: the prediction of the typical subject, `None` where the
+            simulation gives no finite value.
         low: the low quantile of the band.
         median: the median of the band.
         high: the high quantile of the band.
@@ -154,7 +155,7 @@ class VpcPoint(TypedDict):
     DV: float
     N: int
     statistic: str
-    PRED: float
+    PRED: float | None
     low: float | None
     median: float | None
     high: float | None

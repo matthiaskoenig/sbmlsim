@@ -33,10 +33,11 @@ from sbmlsim.credibility import (
     scorecard,
     write_outputs,
 )
+from sbmlsim.credibility.assessment import _vpc_points
 from sbmlsim.credibility.lock import LOCK_FILE, LOCK_REMEDY
 from sbmlsim.credibility.report import variability_table
 from sbmlsim.credibility.uncertainty import FitDraws
-from sbmlsim.credibility.variability import variability_statement
+from sbmlsim.credibility.variability import PredictiveChecks, variability_statement
 from sbmlsim.fit.variability import Variability
 from sbmlsim.project import Project
 from sbmlsim.simulation.sampling import LogNormal
@@ -198,6 +199,42 @@ def test_the_variability_in_the_assessment(credibility_project: Project) -> None
         assert record["n_points"] <= context.n_evaluable
         assert _factor(context, "equivalency_of_inputs")["status"] == "assessed"
     assert len(assessment.vpc) == len(evaluate_fits(project).table)
+    assert all(point["PRED"] is not None for point in assessment.vpc)
+
+
+def test_a_vpc_point_without_a_finite_prediction_is_none() -> None:
+    """A prediction which is not finite is `None`, and the JSON is written."""
+    table = pd.DataFrame(
+        {
+            "fit": ["PK"],
+            "experiment": ["E"],
+            "mapping": ["fm"],
+            "x": [1.0],
+            "DV": [2.0],
+        }
+    )
+    points = pd.DataFrame(
+        {
+            "N": [1],
+            "statistic": ["individual"],
+            "PRED": [float("nan")],
+            "low": [float("nan")],
+            "median": [float("nan")],
+            "high": [float("nan")],
+            "inside": [float("nan")],
+        }
+    )
+    checks = PredictiveChecks(
+        settings=VariabilitySettings(),
+        variability=Variability({"k": LogNormal(cv=0.1)}),
+        points=points,
+        vectors={},
+        studies={},
+        failed={},
+    )
+    (point,) = _vpc_points(table, checks)
+    assert point["PRED"] is None
+    assert json.loads(json.dumps([point], allow_nan=False))[0]["PRED"] is None
 
 
 def test_the_variability_between_the_studies(credibility_project: Project) -> None:
