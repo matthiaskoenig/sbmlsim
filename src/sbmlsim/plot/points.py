@@ -400,6 +400,7 @@ def band_lines(
     y: xr.DataArray,
     grids: Grids | None = None,
     noise: ObservationNoise | None = None,
+    observations: xr.DataArray | None = None,
 ) -> list[BandLine]:
     """Reduce the dimension `across` of the data of a band to quantiles and the median.
 
@@ -417,6 +418,8 @@ def band_lines(
         grids: the grids of the x data of a ragged result, see `onto_grid`.
         noise: the fitted noise of the observations of y, in its unit; `None`
             for the band of the draws alone.
+        observations: sampled readouts on the common x grid, for a formula
+            evaluated after drawing the source noise.
 
     Returns:
         One band per point of `over`.
@@ -446,14 +449,24 @@ def band_lines(
     medians = curve_lines(sid, over, x, median)
     highs = curve_lines(sid, over, x, high)
     predictions: list[tuple[Any, Any]] = [(None, None)] * len(lows)
-    if noise is not None:
-        prediction_low, prediction_high = xr.apply_ufunc(
-            noise.prediction_band,
-            y,
-            input_core_dims=[[across]],
-            output_core_dims=[[], []],
-            kwargs={"quantiles": quantiles},
-        )
+    if observations is not None or noise is not None:
+        if observations is not None:
+            prediction_low, prediction_high = xr.apply_ufunc(
+                nan_quantiles,
+                observations,
+                input_core_dims=[[across]],
+                output_core_dims=[[], []],
+                kwargs={"qs": quantiles},
+            )
+        else:
+            assert noise is not None
+            prediction_low, prediction_high = xr.apply_ufunc(
+                noise.prediction_band,
+                y,
+                input_core_dims=[[across]],
+                output_core_dims=[[], []],
+                kwargs={"quantiles": quantiles},
+            )
         predictions = [
             (lo.y, hi.y)
             for lo, hi in zip(

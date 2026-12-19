@@ -748,6 +748,34 @@ def test_ragged_scan_nan_padding_renders(experiment: SimulationExperiment) -> No
     ET.fromstring(chart.svg())
 
 
+def test_ragged_observation_readout_renders_on_the_figure_grid(
+    experiment: SimulationExperiment,
+) -> None:
+    def draw(plot: Plot) -> None:
+        plot.band(
+            x=Data("time", task="task_ragged"),
+            y=Data("[C]", task="task_ragged"),
+            across="dose",
+            name="signed C",
+            noise=ObservationNoise("additive", a=0.2, unit="mg/l"),
+            readout="-y",
+        )
+
+    chart = figure_chart(experiment, _figure(experiment, draw))
+    prediction, confidence = chart.spec()["plots"][0]["elements"]
+    # The renderer can simplify the smooth confidence band more aggressively.
+    for element in (prediction, confidence):
+        assert np.all(np.diff(element["x"]) > 0)
+    assert prediction["x"][0] == confidence["x"][0]
+    assert prediction["x"][-1] == confidence["x"][-1]
+    assert confidence["median"][0] == pytest.approx(0)
+    assert prediction["low"][0] != prediction["high"][0]
+    assert _legend(chart.svg()) == [
+        "signed C, observations (5-95 %)",
+        "signed C (5-95 %)",
+    ]
+
+
 def test_settings_map(experiment: SimulationExperiment) -> None:
     spec = figure_chart(experiment, _figure(experiment, _doses)).spec()
     defaults = FigureSettings()

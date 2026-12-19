@@ -458,6 +458,7 @@ def _draw_curves(curve: Curve, run: UncertaintyRun) -> list[Curve]:
         Curve(
             x=_draw_data(curve.x, run.id, k),
             y=_draw_data(curve.y, run.id, k),
+            readout=curve.readout,
             yaxis_position=curve.yaxis_position,
             **kwargs,
         )
@@ -566,6 +567,7 @@ def apply_uncertainty(experiment: SimulationExperiment, run: UncertaintyRun) -> 
                     order=curve.order,
                     yaxis_position=curve.yaxis_position,
                     noise=noise,
+                    readout=curve.readout,
                 )
             # the orders of the lines of the draws below every other one, so
             # the curve of the fitted values is drawn over its draws

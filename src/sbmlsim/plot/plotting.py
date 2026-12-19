@@ -836,6 +836,7 @@ class Curve(AbstractCurve):
         over: str | Sequence[str] | None = None,
         band: BandStyle | None = None,
         capsize: float | None = None,
+        readout: str | None = None,
         **kwargs: Any,
     ):
         """Initialize Curve.
@@ -859,6 +860,9 @@ class Curve(AbstractCurve):
             capsize: the size of the caps of its error bars in points, a cap
                 reaching it to each side of a bar, matplotlib's `capsize`, 0
                 for none; `None` for `FigureSettings.errorbar_capsize`
+            readout: formula of the plotted quantity in terms of the source
+                observable `y`. An uncertainty run applies its fitted noise
+                before evaluating the formula. Give y errors in readout units.
             **kwargs: matplotlib styling arguments, `label` sets the name
 
         Raises:
@@ -876,6 +880,7 @@ class Curve(AbstractCurve):
         )
         self.y: Data = y
         self.band: BandStyle | None = band
+        self.readout = readout
         self.capsize: float | None = _check_capsize(
             capsize, f"the curve '{sid or self.name}'"
         )
@@ -979,6 +984,7 @@ class Curve(AbstractCurve):
             "yaxis_position": self.yaxis_position,
             "style": self.style,
             "band": self.band,
+            **({"readout": self.readout} if self.readout is not None else {}),
             "capsize": self.capsize,
             "order": self.order,
         }
@@ -1104,6 +1110,7 @@ class Band(AbstractCurve):
         yaxis_position: YAxisPosition | None = None,
         fill: str | None = None,
         noise: ObservationNoise | None = None,
+        readout: str | None = None,
     ):
         """Initialize a band.
 
@@ -1128,6 +1135,8 @@ class Band(AbstractCurve):
             noise: the fitted noise of the observations of y, which draws the
                 prediction band of the quantiles beneath the band; `None` for
                 the band of the draws alone.
+            readout: formula applied to each draw and each sampled observation
+                of `y` before reducing the draws to quantiles.
 
         Raises:
             ValueError: if the quantiles are not increasing within `[0, 1]`,
@@ -1171,6 +1180,7 @@ class Band(AbstractCurve):
         self.fill: str | None = fill
         self.alpha: float | None = _check_alpha(alpha, f"the band '{label}'")
         self.noise: ObservationNoise | None = noise
+        self.readout = readout
 
     def __repr__(self) -> str:
         """Get representation string."""
@@ -1196,6 +1206,7 @@ class Band(AbstractCurve):
             "yaxis_position": self.yaxis_position,
             "order": self.order,
             "noise": None if self.noise is None else self.noise.to_dict(),
+            **({"readout": self.readout} if self.readout is not None else {}),
         }
 
 
@@ -1955,6 +1966,7 @@ class Plot(BasePlotObject):
         order: int | None = None,
         fill: str | None = None,
         noise: ObservationNoise | None = None,
+        readout: str | None = None,
     ) -> Band:
         """Create a band of the median and the quantiles of y over `across` and add it.
 
@@ -1978,6 +1990,7 @@ class Plot(BasePlotObject):
             yaxis_position=yaxis_position,
             fill=fill,
             noise=noise,
+            readout=readout,
         )
         self.add_band(band)
         return band
@@ -1993,6 +2006,7 @@ class Plot(BasePlotObject):
         yaxis_position: YAxisPosition | None = None,
         over: str | Sequence[str] | None = None,
         band: BandStyle | None = None,
+        readout: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Create curve and add to plot.
@@ -2007,6 +2021,7 @@ class Plot(BasePlotObject):
             yaxis_position: position of yaxis for this curve
             over: the dimensions of a scan with one line per point
             band: the style of the band a run over draws makes of the curve
+            readout: formula of the source observable `y`, see `Curve`.
             **kwargs: matplotlib styling kwargs, `capsize` the caps of its
                 error bars, see `Curve`
         """
@@ -2020,6 +2035,7 @@ class Plot(BasePlotObject):
             yaxis_position=yaxis_position,
             over=over,
             band=band,
+            readout=readout,
             **kwargs,
         )
         self.add_curve(curve)
@@ -2042,6 +2058,7 @@ class Plot(BasePlotObject):
         sel: Mapping[str, Any] | None = None,
         over: str | Sequence[str] | None = None,
         band: BandStyle | None = None,
+        readout: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Add a data curve to the plot.
@@ -2068,6 +2085,7 @@ class Plot(BasePlotObject):
             over: the dimensions of a scan with one line per point
             band: the style of the band a run over draws makes of the curve
                 of a task, see `BandStyle`
+            readout: formula of the source observable `y`, see `Curve`.
             **kwargs: matplotlib styling kwargs, `capsize` the caps of the
                 error bars (see `Curve`), `order` the order of the
                 curve in the plot
@@ -2174,6 +2192,7 @@ class Plot(BasePlotObject):
             yaxis_position=yaxis_position,
             over=over,
             band=band,
+            readout=readout,
             **kwargs,
         )
 
