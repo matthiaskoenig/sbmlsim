@@ -1,5 +1,8 @@
 # PEtab SciML
 
+![PEtab SciML](images/petab-sciml/logo_light.png#only-light){ width="228" height="84" }
+![PEtab SciML](images/petab-sciml/logo_dark.png#only-dark){ width="228" height="84" }
+
 [PEtab SciML](https://github.com/PEtab-dev/petab_sciml) adds neural networks to [PEtab v2](petab.md) models. [Fit a small example in your browser](https://petab.de/?example=sciml_decay) or use the same Rust engine from Python. The example learns a weight and a bias from 16 measurements. On the Results page, choose **Weights** to download the fitted HDF5 file.
 
 ## Support status
