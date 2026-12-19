@@ -695,6 +695,11 @@ class AdoptedRecord:
         parameters: the uncertainty of every fitted parameter by pid.
         fisher: the Fisher information of the fit, `fisher.json`.
         posterior: the Laplace posterior of the fit, `posterior.json`.
+        values: the fitted value of every parameter of the fit, the noise
+            parameters of its error models included, so a caller which needs
+            the whole parameter vector of the problem has it; `parameters`
+            holds the subset which has an uncertainty.
+        units: the unit of every parameter of `values`, `None` if unknown.
     """
 
     directory: Path
@@ -702,6 +707,8 @@ class AdoptedRecord:
     fisher: FisherInformation | None = field(default=None, repr=False)
     posterior: ParameterPosterior | None = field(default=None, repr=False)
     noise: tuple[tuple[str, str, ObservationNoise], ...] = field(default=(), repr=False)
+    values: Mapping[str, float] = field(default_factory=dict, repr=False)
+    units: Mapping[str, str | None] = field(default_factory=dict, repr=False)
 
     def correlation(self, pids: Sequence[str] | None = None) -> ParameterCorrelation:
         """Get the correlation of the normal scores of fitted parameters.
@@ -895,6 +902,8 @@ class AdoptedRecord:
             fisher=fisher,
             posterior=posterior,
             noise=tuple(noise),
+            values=values,
+            units=units,
         )
 
 

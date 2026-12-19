@@ -265,7 +265,10 @@ def _vectors(
     for k, row in enumerate(draws.values):
         pset = ParameterSet(
             sid=f"draw_{k}",
-            values=dict(zip(draws.pids, row.tolist(), strict=True)),
+            values={
+                **draws.fixed,
+                **dict(zip(draws.pids, row.tolist(), strict=True)),
+            },
             units=dict(draws.units),
             provenance=f"draw {k} of the uncertainty of {draws.fit_id}",
         )
