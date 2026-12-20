@@ -221,6 +221,8 @@ An example writes what it creates into the current working directory and never o
 
 The documentation is built with [Zensical](https://zensical.org/), the static site generator of the Material for MkDocs authors. The sources are markdown files in `docs/`, the site is configured in `zensical.toml` in the repository root. Nothing rendered is committed: the site is built by the `documentation` workflow on every push and published to [matthiaskoenig.github.io/sbmlsim](https://matthiaskoenig.github.io/sbmlsim) from the `develop` branch.
 
+The documentation workflow installs the `docs` extra with `uv sync --locked --extra docs`. It includes the PEtab SciML authoring tools, Zensical and mkdocstrings. The full `dev` extra includes `docs` as well.
+
 Build the site into `site/`:
 
 ```bash

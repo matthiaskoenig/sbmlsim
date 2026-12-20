@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal, Unpack
+from typing import Any, Literal, Unpack, cast
 from weakref import WeakKeyDictionary
 
 import numpy as np
@@ -257,7 +257,8 @@ class Simulator:
         self.integrator_settings: dict[str, IntegratorSetting] = {
             "absolute_tolerance": AbsoluteTolerance(),
             "relative_tolerance": 1e-10,
-            **integrator_settings,
+            # check_setting_names excluded extra keys of the open TypedDict.
+            **cast(Mapping[str, IntegratorSetting], integrator_settings),
         }
         # These plans are always executed on the model used to compile.
         self._plans = PlanCache(include_unit_contract=False)

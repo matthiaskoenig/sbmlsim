@@ -224,13 +224,20 @@ WALL_CLOCK: re.Pattern[str] = re.compile(r"^optimizer time\s+\d+(?:\.\d+)? s$")
 #: or of a written SBML file (`valid model.xml  0.002 s`, `SBML written to
 #: model.xml  model 'm', 0.00 s`), which differs from run to run and is cut off
 DURATION: re.Pattern[str] = re.compile(
-    r"^((?:valid|invalid|SBML written|Flat SBML written)\b.*?),?\s+\d+\.\d+ s$"
+    r"^((?:valid|invalid|Partial Rust screening|SBML written|Flat SBML written)\b.*?),?\s+\d+\.\d+ s$"
 )
 
 
 def _clean(stdout: str, workdir: Path) -> str:
     """Get the printed text without the working directory, wall clock times and blank edges."""
     text = stdout.replace(str(workdir.resolve()), ".").replace(str(workdir), ".")
+    # Rich can wrap a long temporary path and the Rust validation counts.
+    # Rejoin the summary before stripping the variable duration.
+    text = re.sub(
+        r"(?m)^(Partial Rust screening [^\n]+?)\s+(\d+)\s+error\(s\),\s+(\d+)\s+warning\(s\),\s+\d+\.\d+ s$",
+        r"\1  \2 error(s), \3 warning(s)",
+        text,
+    )
     lines = [
         DURATION.sub(r"\1", line.rstrip())
         for line in text.splitlines()

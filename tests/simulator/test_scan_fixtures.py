@@ -25,6 +25,8 @@ part of it, every expression with the same factor and dimensions.
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -78,9 +80,9 @@ def regenerated(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Write every fixture and the units corpus into a temporary directory."""
     pytest.importorskip("sbmlsim_core")
     out = tmp_path_factory.mktemp("scan_fixtures")
-    scan_fixtures.write(
-        out, out / "units_corpus.json", model_units_dir=out / "model_units"
-    )
+    # Run the documented command with a fresh unit registry. Other tests can
+    # register units, e.g. IU_insulin in the executable units guide.
+    subprocess.run([sys.executable, scan_fixtures.__file__, "--out", out], check=True)
     return out
 
 

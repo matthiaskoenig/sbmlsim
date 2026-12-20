@@ -35,7 +35,7 @@ keywords = [
 ]
 dependencies = [
 	# SBML: the models, their formulas and the COMBINE archives
-	"sbmlutils>=0.29.0",
+	"sbmlutils[antimony]>=0.30.0",
 	"pymetadata>=0.10.0",
 	"python-libsbml>=5.22.0",
 	# the engine of sbmlsim: the compiler of SBML to WebAssembly and its runtime,
@@ -52,7 +52,7 @@ dependencies = [
 	"pydantic>=2.14.4",
 	# the netCDF files of a `ScanResult`: h5netcdf, h5py, which h5netcdf installs
 	# only as its extra `h5py`, and the zstd filter the files are compressed with
-	"h5netcdf>=1.8.3",
+	"h5netcdf>=1.9.0",
 	"h5py>=3.16.0",
 	"hdf5plugin>=7.1.0",
 	# the math of SBML as sympy expressions; `sbmlsim.sciml.formula` overrides
@@ -65,10 +65,10 @@ dependencies = [
 	"petab>=0.11.0",
 	# the non-compartmental analysis of the `PK` observables of a scan, imported
 	# when a PK observable is compiled
-	"pkpdutils>=2.0.2",
+	"pkpdutils>=2.1.0",
 	# the specs of the run layer, the files of the PEtab test suite, of the
 	# benchmark collection and of the networks
-	"pyyaml>=6.0.4",
+	"pyyaml>=6.0.5",
 	# the reports: their templates, the MathML of the formulas of the HTML report
 	# and the compiler of the Typst report to PDF (the figures are drawn by the
 	# renderer of sbmlsim-core)
@@ -104,39 +104,42 @@ simrun = [
 # the release which takes httpx2 (httpx is deprecated there, a warning which
 # fails the tests)
 web = [
-	"fastapi>=0.166.0",
-	"starlette>=1.10.0",
-	"uvicorn>=0.56.0",
+	"fastapi>=0.168.3",
+	"starlette>=1.11.2",
+	"uvicorn>=0.58.0",
 	"anyio>=4.16.0",
 	"httpx2>=2.18.1",
 ]
-dev = [
+docs = [
 	"sbmlsim[sciml-authoring,simrun,web]",
+	# the documentation and its API reference
+	"zensical>=0.1.7",
+	"mkdocstrings-python>=2.0.11",
+]
+dev = [
+	"sbmlsim[docs]",
 	# the reference of the forward pass in the tests, never imported by the package
-	"torch>=2.15.0",
-	"bump-my-version>=1.8.7",
-	"ruff>=0.17.6",
+	"torch>=2.16.0",
+	"bump-my-version>=1.8.8",
+	"ruff>=0.17.8",
 	"pre-commit>=4.7.0",
-	"ty>=1.3.0",
-	"tox>=4.68.3",
+	"ty>=1.5.0",
+	"tox>=4.71.1",
 	# tox creates its environments with uv, as the continuous integration does;
 	# without the plugin it installs with pip, whose resolver fails on python 3.14
-	"tox-uv>=1.38.0",
+	"tox-uv>=1.40.1",
 	"pytest>=9.2.0",
 	# the reference of the designs and the estimators of the global sensitivity
 	# analysis in the tests, never imported by the package
 	"SALib>=1.6.0",
 	# the probe models of the tests of the simulator are written in antimony
 	"antimony>=3.3.0",
-	# the documentation and its API reference
-	"zensical>=0.1.6",
-	"mkdocstrings-python>=2.0.11",
-	"pytest-xdist>=3.8.0",
+	"pytest-xdist>=3.9.0",
 	# the shares of the test suite in continuous integration, balanced by the
 	# durations of `.test_durations` (`--splits`, `--group`)
 	"pytest-split>=0.11.0",
 	# the text of the PDF reports in the tests
-	"pypdf>=7.3.1",
+	"pypdf>=7.4.2",
 ]
 
 # the kinds of `python -m sbmlsim.run` as task types of simrun
