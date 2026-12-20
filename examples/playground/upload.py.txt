@@ -1,0 +1,19 @@
+"""Start with up to four species. Edit selections to compare other outputs."""
+
+from defusedxml.ElementTree import fromstring
+
+from sbmlsim.browser import simulate_sbml
+from sbmlsim.simulation import Simulation
+
+sbml = uploaded_sbml
+model = fromstring(sbml, forbid_dtd=True).find("{*}model")
+if model is None:
+    raise ValueError("The uploaded file has no SBML model.")
+species = [s.attrib["id"] for s in model.findall("{*}listOfSpecies/{*}species[@id]")]
+targets = [r.attrib["variable"] for r in model.findall("{*}listOfRules/*[@variable]")]
+print("Species:", ", ".join(species))
+print("Rule targets:", ", ".join(targets))
+selections = (species or targets)[:4]
+simulation = Simulation(end=100, steps=200)
+result = await simulate_sbml(sbml, simulation, selections=selections)
+title = model.get("name") or model.get("id") or "Uploaded model"

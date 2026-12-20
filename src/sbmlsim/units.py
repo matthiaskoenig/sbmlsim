@@ -20,15 +20,17 @@ import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from pathlib import Path
 from tokenize import TokenError
-from typing import Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
-import libsbml
 import pint
 from pint import UnitRegistry
 from pint.errors import DimensionalityError, PintError, UndefinedUnitError
 from pint.facets.plain import PlainQuantity, PlainUnit
 
 from sbmlsim.engine import core_module
+
+if TYPE_CHECKING:
+    import libsbml
 
 #: type of the quantities of a unit registry; `pint.Quantity` is a subclass, the
 #: registry itself creates `PlainQuantity` instances
@@ -932,6 +934,8 @@ class UnitsInformation(MutableMapping):
         Returns:
             The units information.
         """
+        import libsbml
+
         return UnitsInformation.from_sbml(libsbml.writeSBMLToString(doc), ureg=ureg)
 
     sbml_uids: ClassVar[list[str]] = [
