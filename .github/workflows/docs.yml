@@ -34,7 +34,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           python-version: "3.14"
-          sync: --extra dev
+          sync: --extra docs
       - name: Write the outputs of the code of the pages
         # what the code of a page prints and draws is written below it again,
         # so the published pages show the outputs of the code they were built
