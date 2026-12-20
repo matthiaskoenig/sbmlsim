@@ -2046,7 +2046,7 @@ requires-dist = [
     { name = "salib", marker = "extra == 'dev'", specifier = ">=1.6.0" },
     { name = "sbmlmath", specifier = ">=0.6.0" },
     { name = "sbmlsim-core", specifier = ">=0.99.0" },
-    { name = "sbmlutils", specifier = ">=0.28.0" },
+    { name = "sbmlutils", specifier = ">=0.29.0" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "simrun", marker = "sys_platform != 'win32' and extra == 'dev'", specifier = ">=0.7.0" },
     { name = "simrun", marker = "sys_platform != 'win32' and extra == 'simrun'", specifier = ">=0.7.0" },
@@ -2083,7 +2083,7 @@ wheels = [
 
 [[package]]
 name = "sbmlutils"
-version = "0.28.0"
+version = "0.29.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "antimony" },
@@ -2098,9 +2098,9 @@ dependencies = [
     { name = "sbml4humans" },
     { name = "sbmlsim-core" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5d/67/4b02a58314bc942643083ff5bc182d300479024ad2367f76e6023fe99c15/sbmlutils-0.28.0.tar.gz", hash = "sha256:73c33494ec4c4c1668b244ba668c913901262a916f62a9aa715d3760e76459f1", size = 3559541, upload-time = "2026-12-20T03:03:55.875Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/26/aa/e21a1c517f97365766bff9af5c48eb9b36c94963ef7a29eebc392ae081da/sbmlutils-0.29.0.tar.gz", hash = "sha256:90dfee5e5754aca48f78d163731a7ee1edc83ba17d58ba40dce4fb4e542ac5da", size = 3568714, upload-time = "2026-12-20T10:17:09.706Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cc/c5/e9a0157fb5f1a38df9b06b951692c56d7a14c29d4c8af2da1f30466ad5ca/sbmlutils-0.28.0-py3-none-any.whl", hash = "sha256:48449e2d5785f22d25797e62960261139289cdaec8a00fd7b7d28270695e5eaa", size = 3397508, upload-time = "2026-12-20T03:03:54.22Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/17/4603f4d11ef9b719b36a353cbc6b5246f58a2b95b4be674f271f0d306a3f/sbmlutils-0.29.0-py3-none-any.whl", hash = "sha256:4b370ba0d8c2d432f5b70a11dadb168e23005110cca32eb66f5989ad07e3e74a", size = 3403689, upload-time = "2026-12-20T10:17:07.827Z" },
 ]
 
 [[package]]
