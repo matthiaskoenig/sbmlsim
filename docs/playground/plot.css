@@ -1,0 +1,45 @@
+python-scratchpad time-plot {
+  display: block;
+  background: white;
+  color: #1d2024;
+  border: 1px solid var(--brand-rule, #d6d9dc);
+  margin: 10px;
+  padding: 8px;
+  font: 13px/1.5 "Public Sans", sans-serif;
+  color-scheme: light;
+}
+python-scratchpad time-plot > svg {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+python-scratchpad time-plot > svg:active { cursor: grabbing; }
+python-scratchpad time-plot .chart-tools,
+python-scratchpad time-plot .chart-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+python-scratchpad time-plot b { margin-right: auto; overflow-wrap: anywhere; }
+python-scratchpad time-plot button {
+  background: white;
+  color: #1d2024;
+  border: 1px solid #d6d9dc;
+  border-radius: 2px;
+  padding: 3px 8px;
+  font: inherit;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+python-scratchpad time-plot button:hover { background: #f0f3f5; }
+python-scratchpad time-plot .chart-legend button { border-left: 4px solid var(--series); box-shadow: none; }
+python-scratchpad time-plot button[aria-pressed=false] { text-decoration: line-through; color: #69747e; }
+python-scratchpad time-plot output {
+  display: block;
+  margin-top: 6px;
+  color: #4a5157;
+  font: 12px/1.5 "JetBrains Mono", monospace;
+  overflow-wrap: anywhere;
+}

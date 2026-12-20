@@ -9,10 +9,12 @@ copyright = 'Copyright &copy; 2019-2026 <a href="https://livermetabolism.com">Ma
 repo_url = "https://github.com/matthiaskoenig/sbmlsim"
 repo_name = "matthiaskoenig/sbmlsim"
 edit_uri = "edit/develop/docs/"
-extra_css = ["stylesheets/brand.css", "stylesheets/extra.css"]
+extra_css = ["stylesheets/brand.css", "stylesheets/extra.css", "playground/scratchpad.css"]
+extra_javascript = ["playground/scratchpad.mjs"]
 
 nav = [
   { "Home" = "index.md" },
+  { "Browser scratchpad" = "playground.md" },
   { "Installation" = "installation.md" },
   { "Tutorial" = "tutorial.md" },
   { "Core" = [

@@ -39,6 +39,8 @@ import threading
 from functools import cache
 from typing import Any, Final
 
+from sbmlsim.engine import DEFAULT_SETTINGS as DEFAULT_SETTINGS
+from sbmlsim.engine import ENGINE_SETTINGS as ENGINE_SETTINGS
 from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.units import sbml_unit_kinds
 
@@ -125,23 +127,6 @@ REQUEST_SETTINGS: Final[frozenset[str]] = frozenset(
 ORDER_SETTINGS: Final[frozenset[str]] = frozenset(
     {"maximum_adams_order", "maximum_bdf_order"}
 )
-
-#: the settings of the integrator of a request which a model does not set, the
-#: defaults of `simulation/1`
-DEFAULT_SETTINGS: Final[dict[str, float | int | bool]] = {
-    "relative_tolerance": 1e-6,
-    "maximum_num_steps": 20000,
-    "maximum_time_step": 0.0,
-    "initial_time_step": 0.0,
-    "stiff": True,
-}
-
-#: the settings of a request which a model does not set, left at the choice of
-#: the engine: the linear solver and the Jacobian of the integration
-ENGINE_SETTINGS: Final[dict[str, str]] = {
-    "linear_solver": "auto",
-    "jacobian": "auto",
-}
 
 #: the models which were compiled and loaded in this process, by the SBML and
 #: the compile options (the optimization, the Jacobian and the parameter

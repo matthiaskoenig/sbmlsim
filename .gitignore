@@ -43,3 +43,5 @@ docs/superpowers/
 
 # personal notes next to the sources, never part of the library
 /src/roadmap.md
+
+/scripts/playground/node_modules/

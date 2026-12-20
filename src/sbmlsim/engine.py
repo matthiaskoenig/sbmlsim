@@ -20,6 +20,23 @@ from typing import Final
 #: the name of the engine of sbmlsim, sbmlsim-core
 CORE: Final[str] = "core"
 
+#: the settings of the integrator of a request which a model does not set, the
+#: defaults of `simulation/1`
+DEFAULT_SETTINGS: Final[dict[str, float | int | bool]] = {
+    "relative_tolerance": 1e-6,
+    "maximum_num_steps": 20000,
+    "maximum_time_step": 0.0,
+    "initial_time_step": 0.0,
+    "stiff": True,
+}
+
+#: the settings of a request which a model does not set, left at the choice of
+#: the engine: the linear solver and the Jacobian of the integration
+ENGINE_SETTINGS: Final[dict[str, str]] = {
+    "linear_solver": "auto",
+    "jacobian": "auto",
+}
+
 #: where the engine core is compared with other simulators, which the factor
 #: of numerical code verification of a credibility assessment cites
 COMPARE: Final[str] = (

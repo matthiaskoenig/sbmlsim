@@ -1,0 +1,214 @@
+@import url("./footer.css");
+
+@import url("./plot.css");
+
+python-scratchpad {
+  --brand-canvas: #f7f7f5;
+  --brand-surface: #fff;
+  --brand-rule: #d6d9dc;
+  --brand-ink: #1d2024;
+  --brand-ink-muted: #4a5157;
+  --brand-accent: #d2462a;
+  --brand-code-string: #156a41;
+  --brand-code-number: #964600;
+  display: block;
+  background: var(--brand-surface);
+  border: 1px solid var(--brand-rule);
+  color: var(--brand-ink);
+  overflow: hidden;
+  font: 14px/1.5 "Public Sans", sans-serif;
+  margin: 1rem 0;
+  scroll-margin-top: 3rem;
+  color-scheme: light;
+}
+[data-md-color-scheme="slate"] python-scratchpad { color-scheme: dark;
+  --brand-canvas: #121416;
+  --brand-surface: #1b1e21;
+  --brand-rule: #383d43;
+  --brand-ink: #eceef0;
+  --brand-ink-muted: #aab2b9;
+  --brand-accent: #e5553a;
+  --brand-code-string: #74dca5;
+  --brand-code-number: #fac35d;
+}
+python-scratchpad [hidden] { display: none !important; }
+python-scratchpad .sp-tools, python-scratchpad .sp-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+}
+python-scratchpad .sp-tools { border-bottom: 1px solid var(--brand-rule); }
+python-scratchpad .sp-tools :is(select, button, label) {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  border-radius: 2px;
+  padding: 4px 8px;
+  min-height: 32px;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+python-scratchpad .sp-tools select {
+  max-width: 40%;
+  border-color: var(--brand-rule);
+  background: var(--brand-surface);
+  text-overflow: ellipsis;
+}
+python-scratchpad .sp-tools button:hover:not(:disabled) { background: var(--brand-canvas); border-color: var(--brand-rule); }
+python-scratchpad .sp-tools [aria-pressed=true] { box-shadow: inset 0 -2px var(--brand-accent); }
+python-scratchpad .sp-tools button[data-run],
+python-scratchpad button[data-run]:hover:not(:disabled) {
+  justify-content: center;
+  min-width: 76px;
+  color: var(--brand-surface);
+  background: var(--brand-ink);
+}
+python-scratchpad [data-run]:hover { box-shadow: inset 0 -3px var(--brand-accent); }
+python-scratchpad .sp-tools :is([data-screen], label) { margin-left: auto; }
+python-scratchpad input[type=checkbox] {
+  margin: 0;
+  accent-color: var(--brand-ink);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+python-scratchpad :disabled { opacity: .55; cursor: default; }
+python-scratchpad :is(button, select, input, pre):focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: -2px;
+}
+python-scratchpad .sp-source, python-scratchpad section { min-width: 0; min-height: 0; }
+python-scratchpad section { border-top: 1px solid var(--brand-rule); }
+python-scratchpad .sp-source strong {
+  font: 500 13px "JetBrains Mono", monospace;
+  letter-spacing: .01em;
+}
+python-scratchpad .sp-editor { height: 364px; }
+python-scratchpad .cm-editor { height: 100%; }
+python-scratchpad .cm-editor.cm-focused { outline: 2px solid var(--brand-accent); outline-offset: -2px; }
+python-scratchpad .cm-editor .cm-scroller, .md-typeset python-scratchpad pre {
+  font: 14px/1.5 "JetBrains Mono", monospace;
+  font-variant-ligatures: none;
+  color: var(--brand-ink);
+  overflow: auto;
+  tab-size: 4;
+}
+python-scratchpad .cm-editor .cm-content { padding: 8px 0; caret-color: var(--brand-ink); }
+python-scratchpad .cm-editor .cm-line { padding: 0 12px; }
+python-scratchpad .cm-editor .cm-gutters {
+  border-right: 1px solid var(--brand-rule);
+  background: var(--brand-canvas);
+  color: var(--brand-ink-muted);
+}
+python-scratchpad .cm-editor .cm-lineNumbers .cm-gutterElement { padding: 0 9px; }
+python-scratchpad .tok-keyword { font-weight: 700; }
+python-scratchpad :is(.tok-string,.tok-string2) { color: var(--brand-code-string); }
+python-scratchpad :is(.tok-number,.tok-bool,.tok-atom,.tok-literal) { color: var(--brand-code-number); }
+python-scratchpad .tok-comment { color: var(--brand-ink-muted); font-style: italic; }
+python-scratchpad :is(.tok-typeName,.tok-className,.tok-variableName.tok-definition) { font-weight: 600; }
+python-scratchpad .cm-editor .cm-matchingBracket { box-shadow: inset 0 -2px var(--brand-accent); }
+python-scratchpad .sp-results { min-height: 6rem; max-height: 27rem; overflow: auto; }
+python-scratchpad .sp-results[aria-busy=true] { opacity: .6; }
+.md-typeset python-scratchpad pre {
+  width: 100%;
+  margin: 0;
+  padding: 14px;
+  white-space: pre;
+  background: var(--brand-surface);
+}
+.md-typeset python-scratchpad .sp-error { border-left: 3px solid var(--brand-accent); }
+python-scratchpad .sp-status {
+  justify-content: space-between;
+  color: var(--brand-ink-muted);
+  background: var(--brand-canvas);
+  border-top: 1px solid var(--brand-rule);
+  font-size: 13px;
+}
+python-scratchpad [role=status]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  background: var(--brand-ink-muted);
+}
+python-scratchpad [data-outcome=ok]::before { background: var(--brand-code-string); }
+python-scratchpad [data-outcome=issues]::before,
+python-scratchpad [data-outcome=running]::before { background: var(--brand-accent); }
+python-scratchpad:is(:fullscreen,.sp-expanded) {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  z-index: 20;
+  width: 100%;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto auto;
+}
+body:has(python-scratchpad.sp-expanded) { overflow: hidden; }
+python-scratchpad:is(:fullscreen,.sp-expanded) .sp-workspace {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  min-height: 0;
+}
+python-scratchpad:is(:fullscreen,.sp-expanded) :is(.sp-source,section) {
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr);
+}
+python-scratchpad:is(:fullscreen,.sp-expanded) section {
+  border-top: none;
+  border-left: 1px solid var(--brand-rule);
+}
+python-scratchpad:is(:fullscreen,.sp-expanded) :is(.sp-editor,.sp-results) {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+}
+@media (max-width: 850px) {
+  python-scratchpad:is(:fullscreen,.sp-expanded) .sp-workspace {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-rows: repeat(2,minmax(0,1fr));
+  }
+  python-scratchpad:is(:fullscreen,.sp-expanded) section {
+    border-left: none;
+    border-top: 1px solid var(--brand-rule);
+  }
+}
+@media (max-width: 600px) {
+  python-scratchpad .sp-tools svg { display: none; }
+  python-scratchpad .sp-tools select { width: 100%; max-width: 100%; }
+  python-scratchpad .sp-tools { padding: 6px; gap: 2px; }
+  python-scratchpad .sp-tools button { font-size: 13px; padding-inline: 5px; }
+  python-scratchpad .sp-status kbd { display: none; }
+  python-scratchpad .sp-editor { height: 310px; }
+}
+python-scratchpad .sp-exception { color: #b02b19; font-weight: 600; }
+[data-md-color-scheme="slate"] python-scratchpad .sp-exception { color: #ff9584; }
+python-scratchpad .sp-error .tok-keyword { color: var(--brand-code-number); }
+python-scratchpad [data-panel=sbml] :is(.tok-typeName,.tok-meta) { color: var(--brand-code-number); }
+python-scratchpad [data-panel=sbml] .tok-propertyName { color: #833593; }
+[data-md-color-scheme="slate"] python-scratchpad [data-panel=sbml] .tok-propertyName { color: #e595f4; }
+python-scratchpad [data-panel=sbml] .tok-punctuation { color: var(--brand-ink-muted); }
+python-scratchpad .cm-tooltip-autocomplete {
+  color: var(--brand-ink);
+  background: var(--brand-surface);
+  border: 1px solid var(--brand-rule);
+}
+python-scratchpad .cm-tooltip-autocomplete ul { margin: 0; padding: 0; }
+python-scratchpad .cm-tooltip-autocomplete ul li { margin: 0; padding: 2px 8px; }
+python-scratchpad .cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--brand-ink);
+  color: var(--brand-surface);
+}
+python-scratchpad .sp-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+python-scratchpad [data-panel=table] { padding: 12px; }
+python-scratchpad table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+python-scratchpad table caption { font-weight: bold; text-align: left; }
+python-scratchpad :is(td,th) { padding: 5px 10px; white-space: nowrap; text-align: right; }
+python-scratchpad tr:nth-child(even), python-scratchpad th { background: var(--brand-canvas); }

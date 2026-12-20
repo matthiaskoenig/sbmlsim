@@ -48,6 +48,19 @@ jobs:
       - name: Generate the agent facing files
         # llms.txt, llms-full.txt and the markdown of every page
         run: uv run --no-sync python scripts/llms_txt.py
+      - name: Build the browser scratchpad from this checkout
+        run: |
+          npm ci --prefix scripts/playground --ignore-scripts
+          node scripts/playground/build.mjs site/playground
+          uv run --no-sync python scripts/build_playground.py
+      - name: Exercise the examples, interactive charts and SBML upload in Chrome
+        run: |
+          preview=$(mktemp -d)
+          ln -s "$PWD/site" "$preview/sbmlsim"
+          python -m http.server 8792 --bind 127.0.0.1 --directory "$preview" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          npm test --prefix scripts/playground -- http://127.0.0.1:8792/sbmlsim/
       - name: Run the SBML Test Suite and write its report
         # the interactive report is generated into the site and not committed,
         # so the published one always describes the code it was built from.
