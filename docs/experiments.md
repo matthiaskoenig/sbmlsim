@@ -214,7 +214,7 @@ plot.curve(
 )
 ```
 
-The inner band summarizes the formula evaluated on the simulated draws. For the outer band the plot samples one independent observation per draw and time point on the source scale, evaluates the same formula, converts to the axis unit, and takes pointwise quantiles. A ragged simulation is interpolated onto the figure grid before sampling. Re-rendering a run with the same seed reproduces the band. The formula defines the reference for this example.
+The inner band summarizes the formula evaluated on the simulated draws. The reference stays fixed at 1. For shifts and scales such as `y - 1` or `-y`, the outer band transforms the exact prediction quantiles of the source. A decreasing readout reverses the tails. For more general formulas the plot samples one independent observation per draw and time point on the source scale, evaluates the formula, converts to the axis unit, and takes pointwise quantiles. Use enough draws to resolve the tails. A ragged simulation is interpolated onto the figure grid before sampling. Re-rendering a run with the same seed reproduces the band.
 
 The bands of several doses with a shared baseline overlap there. A placebo with a black median over a light grey area, beneath the bands of the doses, is a style of its curve:
 

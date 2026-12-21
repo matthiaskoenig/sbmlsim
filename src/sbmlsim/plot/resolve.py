@@ -105,10 +105,13 @@ from sbmlsim.plot.points import (
     band_lines,
     colorbar_arguments,
     curve_lines,
+    nan_quantiles,
     onto_grid,
     point_styles,
+    prediction_bounds,
 )
 from sbmlsim.result.scan import POINT
+from sbmlsim.simulator.formula import affine_direction
 from sbmlsim.units import short_unit
 
 if TYPE_CHECKING:
@@ -875,6 +878,37 @@ class _PlotBuilder:
             values.attrs["units"] = target
         return values
 
+    def _readout_prediction(
+        self, band: Band, source: xr.DataArray, noise: ObservationNoise, axis: AxisKey
+    ) -> tuple[xr.DataArray, xr.DataArray]:
+        """Apply the readout after observation noise, in the fitted unit."""
+        import xarray as xr
+
+        formula = band.readout
+        assert formula is not None
+        direction = affine_direction(formula, "y")
+        if direction:
+            low, high = band.quantiles
+            qs = (low, high) if direction > 0 else (1 - high, 1 - low)
+            a, b = prediction_bounds(noise, source, band.across, qs)
+            if direction < 0:
+                a, b = b, a
+            return self._readout(formula, a, axis), self._readout(formula, b, axis)
+
+        # A nonmonotone transformation can put both tails on the same side.
+        run = self.experiment.uncertainty
+        seed = run.settings.seed if run is not None else 0
+        key = (self.experiment.sid, band.y.task_id, band.y.selection)
+        rng = np.random.default_rng([seed, crc32(repr(key).encode())])
+        measured = source.copy(data=noise.sample(source.values, rng))
+        return xr.apply_ufunc(
+            nan_quantiles,
+            self._readout(formula, measured, axis),
+            input_core_dims=[[band.across]],
+            output_core_dims=[[], []],
+            kwargs={"qs": band.quantiles},
+        )
+
     def _group(
         self,
         label: str,
@@ -1280,7 +1314,7 @@ class _PlotBuilder:
         """
         sid = band.sid or band.name or ""
         x = self._data(band, band.x, "x")
-        observations = None
+        prediction = None
         if band.readout is None:
             y = self._data(band, band.y, axis)
             noise = self._noise(band, y)
@@ -1289,17 +1323,10 @@ class _PlotBuilder:
             noise = self._noise(band, source)
             if POINT in source.dims or POINT in x.dims:
                 # Interpolate simulations, before drawing independent measurement errors.
-                attrs = source.attrs
                 x, source = onto_grid(sid, x, source, grids=self.grids)
-                source.attrs = attrs
             y = self._readout(band.readout, source, axis)
             if noise is not None:
-                run = self.experiment.uncertainty
-                seed = run.settings.seed if run is not None else 0
-                key = (self.experiment.sid, band.y.task_id, band.y.selection)
-                rng = np.random.default_rng([seed, crc32(repr(key).encode())])
-                measured = source.copy(data=noise.sample(source.values, rng))
-                observations = self._readout(band.readout, measured, axis)
+                prediction = self._readout_prediction(band, source, noise, axis)
             noise = None
         bands: list[BandLine] = band_lines(
             sid,
@@ -1310,7 +1337,7 @@ class _PlotBuilder:
             y,
             grids=self.grids,
             noise=noise,
-            observations=observations,
+            prediction=prediction,
         )
         color = normalize_color(band.color) if band.color else None
         fill = normalize_color(band.fill) if band.fill else None
