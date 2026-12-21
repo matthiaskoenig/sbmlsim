@@ -202,6 +202,23 @@ A run can repeat the experiments over draws of the fitted parameters of the mode
 - the curves of the data stay,
 - a draw which the engine cannot simulate is `NaN` and does not end the experiment: the quantiles of a band ignore it, so the band is the one of the draws which ran, and the run logs how many draws of which task failed (`UncertaintySettings(on_error="raise")` ends the experiment at the first draw which fails instead; a task every draw of which fails is an error either way). The draws reach the tails of the distributions of the fitted parameters, where a model is not always integrable.
 
+A curve can display a derived quantity and take its observation noise from the original observable. Supply the source as `y` and a formula in `y` as `readout`. For example, for a dimensionless ratio with a known reference of 1, use the following curve on an axis with `unit="percent"`.
+
+```python
+from sbmlsim.data import Data
+from sbmlsim.plot import Curve
+
+change_axis = Axis("Change from reference", unit="percent")
+change_curve = Curve(
+    x=Data("time", task="task"),
+    y=Data("ratio", task="task"),
+    readout="y - 1",
+    name="Change from reference",
+)
+```
+
+Use `change_axis` as the y axis and add the curve with `plot.add_curve(change_curve)`. The inner band summarizes the formula evaluated on the simulated draws. The reference stays fixed at 1. For shifts and scales such as `y - 1` or `-y`, the outer band transforms the exact prediction quantiles of the source. A decreasing readout reverses the tails. For more general formulas the plot samples one independent observation per draw and time point on the source scale, evaluates the formula, converts to the axis unit, and takes pointwise quantiles. Use enough draws to resolve the tails. A ragged simulation is interpolated onto the figure grid before sampling. Re-rendering a run with the same seed reproduces the band.
+
 The bands of several doses with a shared baseline overlap there. A placebo with a black median over a light grey area, beneath the bands of the doses, is a style of its curve:
 
 ```py

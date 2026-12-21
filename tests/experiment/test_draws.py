@@ -375,6 +375,53 @@ def test_the_settings_may_leave_out_the_prediction_bands(
     assert not UncertaintyRun.create(project, left_out).noise
 
 
+@pytest.mark.parametrize("mode", ["nominal", "draws", "observations"])
+def test_a_derived_readout_is_drawn_in_axis_units(
+    toy_with_uncertainty: Path, mode: str
+) -> None:
+    class DerivedDecay(ToyDecay):
+        @override
+        def figures(self) -> dict[str, Figure]:
+            figures = super().figures()
+            (plot,) = figures["fig_decay"].get_plots()
+            plot.curves.clear()
+            assert plot.yaxis is not None
+            plot.yaxis.unit = "uM"
+            plot.curve(
+                x=Data("time", task="task_decay"),
+                y=Data("[A]", task="task_decay"),
+                name="signed A",
+                readout="-y",
+            )
+            return figures
+
+    noise = ObservationNoise("log", s=0.3)
+    settings = UncertaintySettings(draws=50, prediction=mode == "observations")
+    run_ = UncertaintyRun(
+        settings,
+        uncertainty_dimension(toy_with_uncertainty, settings.draws, seed=1),
+        FittedNoise(entries=(("DerivedDecay", "[A]", noise),))
+        if settings.prediction
+        else FittedNoise(),
+    )
+    exp = initialized(DerivedDecay, None if mode == "nominal" else run_)
+    exp.run(Simulator(n_workers=1), output_path=None)
+    figure = exp._figures["fig_decay"]
+    elements = figure_chart(exp, figure).spec()["plots"][0]["elements"]
+    if mode == "nominal":
+        (line,) = elements
+        assert line["y"][0] == pytest.approx(-1000)
+        return
+    assert len(elements) == (2 if settings.prediction else 1)
+    confidence = elements[-1]
+    assert confidence["low"][0] == confidence["high"][0] == pytest.approx(-1000)
+    if settings.prediction:
+        prediction = elements[0]
+        assert prediction["low"][0] < -1000 < prediction["high"][0] < 0
+        assert prediction["z"] < confidence["z"]
+        assert figure_chart(exp, figure).spec()["plots"][0]["elements"] == elements
+
+
 def test_a_parameter_which_a_simulation_sets_is_not_drawn(
     toy_with_uncertainty: Path,
 ) -> None:

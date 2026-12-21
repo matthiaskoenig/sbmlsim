@@ -66,10 +66,12 @@ from collections.abc import Hashable, Mapping, Sequence
 from dataclasses import dataclass, field
 from tokenize import TokenError
 from typing import TYPE_CHECKING, Any, Final, Literal
+from zlib import crc32
 
 import numpy as np
 from pint.errors import PintError
 
+from sbmlsim.data import evaluate_function, to_quantity
 from sbmlsim.engine import import_core
 from sbmlsim.log import warn_once
 from sbmlsim.plot.chart import Chart, ChartAxis
@@ -103,8 +105,13 @@ from sbmlsim.plot.points import (
     band_lines,
     colorbar_arguments,
     curve_lines,
+    nan_quantiles,
+    onto_grid,
     point_styles,
+    prediction_bounds,
 )
+from sbmlsim.result.scan import POINT
+from sbmlsim.simulator.formula import affine_direction
 from sbmlsim.units import short_unit
 
 if TYPE_CHECKING:
@@ -858,6 +865,50 @@ class _PlotBuilder:
             self.names.add(axis)
         return values
 
+    def _readout(
+        self, formula: str, source: xr.DataArray, axis: AxisKey
+    ) -> xr.DataArray:
+        """Evaluate the readout in the source unit, then convert to the axis unit."""
+        values = evaluate_function(formula, {"y": source}, self.experiment.ureg)
+        target = self.units[axis].convert
+        if target is not None:
+            values = values.copy(
+                data=to_quantity(values, self.experiment.ureg).m_as(target)
+            )
+            values.attrs["units"] = target
+        return values
+
+    def _readout_prediction(
+        self, band: Band, source: xr.DataArray, noise: ObservationNoise, axis: AxisKey
+    ) -> tuple[xr.DataArray, xr.DataArray]:
+        """Apply the readout after observation noise, in the fitted unit."""
+        import xarray as xr
+
+        formula = band.readout
+        assert formula is not None
+        direction = affine_direction(formula, "y")
+        if direction:
+            low, high = band.quantiles
+            qs = (low, high) if direction > 0 else (1 - high, 1 - low)
+            a, b = prediction_bounds(noise, source, band.across, qs)
+            if direction < 0:
+                a, b = b, a
+            return self._readout(formula, a, axis), self._readout(formula, b, axis)
+
+        # A nonmonotone transformation can put both tails on the same side.
+        run = self.experiment.uncertainty
+        seed = run.settings.seed if run is not None else 0
+        key = (self.experiment.sid, band.y.task_id, band.y.selection)
+        rng = np.random.default_rng([seed, crc32(repr(key).encode())])
+        measured = source.copy(data=noise.sample(source.values, rng))
+        return xr.apply_ufunc(
+            nan_quantiles,
+            self._readout(formula, measured, axis),
+            input_core_dims=[[band.across]],
+            output_core_dims=[[], []],
+            kwargs={"qs": band.quantiles},
+        )
+
     def _group(
         self,
         label: str,
@@ -1041,7 +1092,11 @@ class _PlotBuilder:
             lines = [line]
         else:
             x = self._data(curve, curve.x, "x")
-            y = self._data(curve, curve.y, axis)
+            if curve.readout is None:
+                y = self._data(curve, curve.y, axis)
+            else:
+                source = curve.y.get_data(self.experiment, arrays=self.arrays)
+                y = self._readout(curve.readout, source, axis)
             xerr = self._data(curve, curve.xerr, "x")
             yerr = self._data(curve, curve.yerr, axis)
             lines = curve_lines(sid, curve.over, x, y, xerr, yerr)
@@ -1093,7 +1148,12 @@ class _PlotBuilder:
         the arrays of the figure, without an array of their coordinates
         (`Data.selected_values`). The other curves are `None`.
         """
-        if curve.over or curve.xerr is not None or curve.yerr is not None:
+        if (
+            curve.readout is not None
+            or curve.over
+            or curve.xerr is not None
+            or curve.yerr is not None
+        ):
             return None
         task = curve.x.task_id
         if task is None or task != curve.y.task_id:
@@ -1254,7 +1314,20 @@ class _PlotBuilder:
         """
         sid = band.sid or band.name or ""
         x = self._data(band, band.x, "x")
-        y = self._data(band, band.y, axis)
+        prediction = None
+        if band.readout is None:
+            y = self._data(band, band.y, axis)
+            noise = self._noise(band, y)
+        else:
+            source = band.y.get_data(self.experiment, arrays=self.arrays)
+            noise = self._noise(band, source)
+            if POINT in source.dims or POINT in x.dims:
+                # Interpolate simulations, before drawing independent measurement errors.
+                x, source = onto_grid(sid, x, source, grids=self.grids)
+            y = self._readout(band.readout, source, axis)
+            if noise is not None:
+                prediction = self._readout_prediction(band, source, noise, axis)
+            noise = None
         bands: list[BandLine] = band_lines(
             sid,
             band.over,
@@ -1263,7 +1336,8 @@ class _PlotBuilder:
             x,
             y,
             grids=self.grids,
-            noise=self._noise(band, y),
+            noise=noise,
+            prediction=prediction,
         )
         color = normalize_color(band.color) if band.color else None
         fill = normalize_color(band.fill) if band.fill else None

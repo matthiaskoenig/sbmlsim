@@ -748,6 +748,34 @@ def test_ragged_scan_nan_padding_renders(experiment: SimulationExperiment) -> No
     ET.fromstring(chart.svg())
 
 
+def test_ragged_observation_readout_renders_on_the_figure_grid(
+    experiment: SimulationExperiment,
+) -> None:
+    def draw(plot: Plot) -> None:
+        plot.band(
+            x=Data("time", task="task_ragged"),
+            y=Data("[C]", task="task_ragged"),
+            across="dose",
+            name="signed C",
+            noise=ObservationNoise("additive", a=0.2, unit="mg/l"),
+            readout="-abs(y)",
+        )
+
+    chart = figure_chart(experiment, _figure(experiment, draw))
+    prediction, confidence = chart.spec()["plots"][0]["elements"]
+    # The renderer can simplify the smooth confidence band more aggressively.
+    for element in (prediction, confidence):
+        assert np.all(np.diff(element["x"]) > 0)
+    assert prediction["x"][0] == confidence["x"][0]
+    assert prediction["x"][-1] == confidence["x"][-1]
+    assert confidence["median"][0] == pytest.approx(0)
+    assert prediction["low"][0] != prediction["high"][0]
+    assert _legend(chart.svg()) == [
+        "signed C, observations (5-95 %)",
+        "signed C (5-95 %)",
+    ]
+
+
 def test_settings_map(experiment: SimulationExperiment) -> None:
     spec = figure_chart(experiment, _figure(experiment, _doses)).spec()
     defaults = FigureSettings()
@@ -2025,3 +2053,30 @@ def test_an_axis_below_0_or_declared_keeps_its_lower_limit(
         _figure(experiment, _below_zero, yaxis=Axis("C", unit="mg/l", scale="log")),
     )
     assert low > 0.0
+
+
+@pytest.mark.parametrize(("formula", "direction"), [("y - 1", 1), ("1 - y", -1)])
+def test_percent_change_uses_exact_ratio_quantiles(
+    experiment: SimulationExperiment, formula: str, direction: int
+) -> None:
+    """A fixed reference gives zero change with a nonzero prediction interval."""
+    data = Data("[C]", task="task_draws")
+    ratio = Data("ratio", function="1 + 0 * c / max(c)", variables={"c": data})
+    qs = (0.1, 0.75)
+    plot = _plot(
+        experiment,
+        lambda p: p.band(
+            x=Data("time", task="task_draws"),
+            y=ratio,
+            across="draw",
+            quantiles=qs,
+            noise=ObservationNoise("log", s=0.3),
+            readout=formula,
+        ),
+        yaxis=Axis("Change", unit="percent"),
+    )
+    prediction, confidence = plot["elements"]
+    np.testing.assert_allclose(confidence["median"], 0)
+    for bound, q in zip(("low", "high"), qs, strict=True):
+        expected = direction * 100 * np.expm1(direction * 0.3 * norm.ppf(q))
+        np.testing.assert_allclose(prediction[bound], expected, rtol=1e-10)

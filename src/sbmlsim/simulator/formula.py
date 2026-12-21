@@ -371,6 +371,38 @@ def _expression_tree(formula: str) -> _Node:
     return tree
 
 
+@functools.lru_cache(maxsize=256)
+def affine_direction(formula: str, symbol: str) -> int:
+    """Return +1 or -1 for a shifted or scaled symbol, 0 if not established.
+
+    Only prove monotonicity for translations, negations and scaling by
+    nonzero numeric literals. A reduction or a nonlinear formula needs the
+    full observations, even if it happens to be monotone on the simulations.
+    """
+
+    def direction(node: _Node) -> int:
+        if node.kind == "Var":
+            return int(node.text == symbol)
+        if node.kind == "ParenExpr":
+            return direction(node.children[1])
+        if node.kind == "UnaryExpr":
+            sign, operand = node.children
+            return (-1 if sign.text == "-" else 1) * direction(operand)
+        if node.kind in ("AddExpr", "MultExpr"):
+            left, op, right = node.children
+            if right.kind == "Number" and (
+                node.kind == "AddExpr" or float(right.text) > 0
+            ):
+                return direction(left)
+            if left.kind == "Number" and op.text in ("+", "-", "*"):
+                if op.text == "*" and float(left.text) == 0:
+                    return 0
+                return (-1 if op.text == "-" else 1) * direction(right)
+        return 0
+
+    return direction(_expression_tree(formula))
+
+
 #: the precedences of python of the code of `_NumpyCode`, lowest first
 _ADD, _MUL, _UNARY, _POW, _ATOM = range(5)
 

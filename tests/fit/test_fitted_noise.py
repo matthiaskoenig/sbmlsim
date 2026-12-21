@@ -55,6 +55,28 @@ def test_the_band_of_equal_draws_is_the_one_of_one_draw() -> None:
     np.testing.assert_allclose(many, one, rtol=1e-13)
 
 
+@pytest.mark.parametrize("kind", list(KINDS))
+def test_observations_are_drawn_on_the_source_scale_at_each_point(kind: str) -> None:
+    noise = ObservationNoise(kind=kind, **KINDS[kind])
+    source = np.array([[0.8, 0.8], [1.0, 1.0], [-1.0, 0.0], [np.nan, 1.2]])
+    errors = np.random.default_rng(17).standard_normal(source.shape)
+    if kind == "log":
+        expected = np.where(source > 0, source, np.nan) * np.exp(0.3 * errors)
+    else:
+        expected = source + sd(kind, source) * errors
+    observed = noise.sample(source, np.random.default_rng(17))
+    np.testing.assert_allclose(observed, expected)
+
+
+def test_change_from_a_fixed_baseline_has_observation_noise_at_zero_change() -> None:
+    rng = np.random.default_rng(23)
+    noise = ObservationNoise(kind="log", s=0.3)
+    ratios = np.ones(100_000)
+    change = 100 * (noise.sample(ratios, rng) - 1)
+    expected = 100 * (np.exp(0.3 * norm.ppf(QUANTILES)) - 1)
+    np.testing.assert_allclose(np.quantile(change, QUANTILES), expected, atol=1.0)
+
+
 def test_the_band_of_draws_is_the_quantile_of_their_mixture() -> None:
     """The mixture of the members at the ends is the quantile, and wider than the draws."""
     noise = ObservationNoise(kind="additive", a=0.4)

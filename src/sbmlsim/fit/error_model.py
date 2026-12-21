@@ -660,6 +660,31 @@ class ObservationNoise:
             "fit": self.fit,
         }
 
+    def sample(self, values: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        """Draw one observation per simulated value, independently at each point.
+
+        Apply a derived readout to the returned observations. For example, a
+        percent change of a ratio takes its log noise on the positive ratio.
+
+        Args:
+            values: simulated values of the fitted observable, in the unit of
+                the additive SD where applicable. Any array shape is accepted.
+            rng: random generator for the observation errors.
+
+        Returns:
+            Observations of the same shape. Missing values stay missing and
+            nonpositive values under log noise give NaN, as in `prediction_band`.
+        """
+        values = np.asarray(values, dtype=float)
+        errors = rng.standard_normal(values.shape)
+        if self.kind == "log":
+            return np.where(values > 0, values, np.nan) * np.exp(self.s * errors)
+        if self.kind == "additive":
+            return values + self.a * errors
+        proportional = self.b * np.abs(values)
+        sd = np.hypot(self.a, proportional) if self.kind == "combined" else proportional
+        return values + sd * errors
+
     def prediction_band(
         self, values: np.ndarray, quantiles: tuple[float, float]
     ) -> tuple[np.ndarray, np.ndarray]:

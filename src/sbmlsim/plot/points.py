@@ -386,8 +386,28 @@ def onto_grid(
     return (
         xr.DataArray(grid.times, dims=(TIME,)),
         xr.DataArray(
-            values.reshape(*shape, grid.times.size), dims=(*dims, TIME), coords=coords
+            values.reshape(*shape, grid.times.size),
+            dims=(*dims, TIME),
+            coords=coords,
+            attrs=y.attrs,
         ),
+    )
+
+
+def prediction_bounds(
+    noise: ObservationNoise,
+    source: xr.DataArray,
+    across: str,
+    quantiles: tuple[float, float],
+) -> tuple[xr.DataArray, xr.DataArray]:
+    """Get exact mixture quantiles in the unit of the fitted observable."""
+    return xr.apply_ufunc(
+        noise.prediction_band,
+        source,
+        input_core_dims=[[across]],
+        output_core_dims=[[], []],
+        kwargs={"quantiles": quantiles},
+        keep_attrs=True,
     )
 
 
@@ -400,6 +420,7 @@ def band_lines(
     y: xr.DataArray,
     grids: Grids | None = None,
     noise: ObservationNoise | None = None,
+    prediction: tuple[xr.DataArray, xr.DataArray] | None = None,
 ) -> list[BandLine]:
     """Reduce the dimension `across` of the data of a band to quantiles and the median.
 
@@ -417,6 +438,7 @@ def band_lines(
         grids: the grids of the x data of a ragged result, see `onto_grid`.
         noise: the fitted noise of the observations of y, in its unit; `None`
             for the band of the draws alone.
+        prediction: prediction bounds of a derived readout on the common x grid.
 
     Returns:
         One band per point of `over`.
@@ -447,13 +469,9 @@ def band_lines(
     highs = curve_lines(sid, over, x, high)
     predictions: list[tuple[Any, Any]] = [(None, None)] * len(lows)
     if noise is not None:
-        prediction_low, prediction_high = xr.apply_ufunc(
-            noise.prediction_band,
-            y,
-            input_core_dims=[[across]],
-            output_core_dims=[[], []],
-            kwargs={"quantiles": quantiles},
-        )
+        prediction = prediction_bounds(noise, y, across, quantiles)
+    if prediction is not None:
+        prediction_low, prediction_high = prediction
         predictions = [
             (lo.y, hi.y)
             for lo, hi in zip(
