@@ -280,6 +280,25 @@ def test_the_annotated_initial_assignment_of_a_model_is_its_content() -> None:
     assert f == f"piecewise(panel_knob__x * 2, {SELECTOR} == 1, 2 * k)"
 
 
+def test_prefixed_math_survives_the_replacement_of_its_wrapper() -> None:
+    """The fallback expression inherits its prefix from a discarded wrapper."""
+    body = '<apply><times/><cn type="integer"> 2 </cn><ci> k </ci></apply>'
+    annotated = SBML.replace(
+        body,
+        '<semantics xmlns:m="http://www.w3.org/1998/Math/MathML">'
+        '<m:apply><m:times/><m:cn type="integer">2</m:cn><m:ci>k</m:ci></m:apply>'
+        "</semantics>",
+    )
+    text = _variant_sbml(_held(annotated))
+    assert "<m:apply" in text
+    doc = libsbml.readSBMLFromString(text)
+    assert doc.getNumErrors() == 0
+    assignment = doc.getModel().getInitialAssignmentBySymbol("f")
+    assert libsbml.formulaToL3String(assignment.getMath()) == (
+        f"piecewise(panel_knob__x * 2, {SELECTOR} == 1, 2 * k)"
+    )
+
+
 def test_an_initial_assignment_without_math_is_named() -> None:
     math = '<math xmlns="http://www.w3.org/1998/Math/MathML"><apply><times/><cn type="integer"> 2 </cn><ci> k </ci></apply></math>'
     empty = SBML.replace(math, '<math xmlns="http://www.w3.org/1998/Math/MathML"/>')

@@ -8,6 +8,8 @@ Problems that combine a model with neural networks use the extension PEtab SciML
 
 The [PEtab dashboard](https://petab.de/) lets you open a PEtab v2 problem, inspect the linked tables, fit the model and plot results in your browser. The [web guide](https://petab.de/docs/opening/) shows how to load an example or your own files.
 
+The default installation includes `read_problem`, `log_likelihood`, `from_petab`, `to_petab` and `to_petab_problems`. The Rust core reads the model, formulas and tables and writes the YAML and TSV files.
+
 ## Writing a fit as PEtab
 
 `to_petab` writes the YAML file of the problem, its tables and its models into a directory and returns the path of the YAML file:
@@ -108,7 +110,7 @@ The reader builds a `SimulationExperiment` from the tables: the models of the pr
 
 Some things to know about reading:
 
-- `sbmlsim` reads PEtab v2 only, a problem of PEtab v1 raises. Convert it first: `sbmlsim.fit.petab_v2.conversion.convert_v1(yaml_file, output_dir)` runs `petab.v2.petab1to2` and converts tables of reference simulations of PEtab v1 with it, which is how the [test suite](petab_testsuite.md) and the [benchmark collection](petab_benchmark.md) read their problems of PEtab v1.
+- `sbmlsim` reads PEtab v2 only, a problem of PEtab v1 raises. Convert it first: `sbmlsim.fit.petab_v2.conversion.convert_v1(yaml_file, output_dir)` converts a single SBML problem and its reference simulations using the native table reader and writer, which is how the [test suite](petab_testsuite.md) and the [benchmark collection](petab_benchmark.md) read their problems of PEtab v1.
 - PEtab v2 has no scale of a parameter. A parameter without one in the `sbmlsim` extension is searched in `FitSettings.parameter_scale`, unless its lower bound is not positive: a parameter which the problem estimates as its logarithm, e.g. `log10_k_phos` with the bounds `-5` and `5`, is searched on the linear scale.
 
 - A problem with the `sbmlsim` extension gets the settings it was written with. A problem without it gets the default `FitSettings`, except that a measurement at the time of a change is compared with the state after the change, as PEtab defines it (`data_at_change=DataAtChangeType.AFTER`, see [Data at the time of a change](fitting.md#data-at-the-time-of-a-change)).
@@ -250,7 +252,7 @@ The reader of the core is part of sbmlsim-core from 0.38.0 on, the floor of sbml
 
 ## Extensions of other tools
 
-The Rust reader handles the `sciml` extension directly. See [PEtab SciML](petab_sciml.md) for a complete fit and weight export. The Python object reader `from_petab` supports the `sbmlsim` extension and loads the `sciml` schema from `sbmlsim[sciml-authoring]`. It logs and ignores unknown optional extensions. It raises a `ValueError` for an unknown required extension or an `ImportError` when required authoring tools are missing.
+The Rust reader handles the `sciml` extension directly. See [PEtab SciML](petab_sciml.md) for a complete fit and weight export. The Python object reader `from_petab` supports the `sbmlsim` and `sciml` extensions. It logs and ignores unknown optional extensions. It raises a `ValueError` for an unknown required extension.
 
 ## The tutorial of PEtab v2
 

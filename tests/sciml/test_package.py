@@ -12,10 +12,8 @@ import sbmlsim.sciml
 from sbmlsim.sciml import NetworkError, NetworkImportError, UnsupportedLayerError
 
 
-def _python(code: str, path: Path | None = None) -> subprocess.CompletedProcess[str]:
+def _python(code: str) -> subprocess.CompletedProcess[str]:
     """Run code in a new interpreter, the imports of the tests do not count."""
-    if path is not None:
-        code = f"import sys; sys.path.insert(0, {str(path)!r})\n{code}"
     return subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
@@ -52,36 +50,31 @@ assert abs(y[0] - 0.26135195) < 1e-7
     assert result.returncode == 0, result.stderr
 
 
-def test_the_missing_extra_is_named() -> None:
-    """Without `petab_sciml` the import says how to install it."""
-    result = _python(
-        "import sys; sys.modules['petab_sciml'] = None; from sbmlsim.sciml import Network"
-    )
-    assert result.returncode != 0
-    assert "ImportError" in result.stderr
-    assert "pip install sbmlsim[sciml-authoring]" in result.stderr
-
-
-def test_a_missing_module_of_the_extra_is_not_the_extra(tmp_path: Path) -> None:
-    """A module which `petab_sciml` misses is reported as it is."""
-    (tmp_path / "petab_sciml").mkdir()
-    (tmp_path / "petab_sciml" / "__init__.py").write_text(
-        "import not_a_module_xyz\n", encoding="utf-8"
-    )
-    result = _python("from sbmlsim.sciml import Network", path=tmp_path)
-    assert result.returncode != 0
-    assert "No module named 'not_a_module_xyz'" in result.stderr
-    assert "sbmlsim[sciml-authoring]" not in result.stderr
+def test_network_authoring_without_optional_packages() -> None:
+    """Network graphs and weights can be edited without the reference libraries."""
+    directory = Path(__file__).resolve().parents[2] / "examples/sciml/lotka_volterra"
+    result = _python(f"""
+import sys
+from pathlib import Path
+for module in ("petab", "petab_sciml", "libsbml", "sbmlmath", "torch"):
+    sys.modules[module] = None
+from sbmlsim.sciml import Network
+root = Path({str(directory)!r})
+network = Network.from_files(root / "net1.yaml", root / "net1_ps.hdf5")
+assert network.model.nn_model_id == "net1"
+assert len(network.parameter_ids()) == 51
+""")
+    assert result.returncode == 0, result.stderr
 
 
 def test_the_package_does_not_import_the_networks() -> None:
-    """`sbmlsim` works without the extra, nothing imports `sbmlsim.sciml`."""
+    """The extension is recognized without importing its implementation."""
     result = _python(
         "import sys; sys.modules['petab_sciml'] = None\n"
         "import sbmlsim, sbmlsim.fit, sbmlsim.testsuite, sbmlsim.fit.petab_v2\n"
         "import sbmlsim.fit.cli, sbmlsim.fit.derived, sbmlsim.fit.runner\n"
         "from sbmlsim.fit.petab_v2.extension import known_extensions\n"
-        "assert known_extensions() == {'sbmlsim'}, known_extensions()\n"
+        "assert known_extensions() == {'sbmlsim', 'sciml'}, known_extensions()\n"
         "assert 'sbmlsim.sciml' not in sys.modules\n"
         "assert 'sbmlsim.fit.petab_v2.sciml' not in sys.modules\n"
     )

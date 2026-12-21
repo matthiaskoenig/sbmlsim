@@ -8,11 +8,13 @@ pass of the network at the same inputs.
 from pathlib import Path
 from time import perf_counter
 from typing import Any
+from xml.dom.minidom import Element
 
-import libsbml
 import numpy as np
 import pytest
 
+from sbmlsim.engine import core_module
+from sbmlsim.model.provenance import entries, model_element
 from sbmlsim.sciml import (
     Hybridization,
     Network,
@@ -31,7 +33,17 @@ from sbmlsim.sciml.layers import FUNCTIONS
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulation.sampling import references
 from sbmlsim.simulator import Simulator
-from tests.sciml.hybrid import convolution, feed_forward, two_inputs, write_model
+from tests.sciml.hybrid import (
+    add_event,
+    add_rule,
+    append_element,
+    convolution,
+    feed_forward,
+    group,
+    set_formula,
+    two_inputs,
+    write_model,
+)
 
 PRE = NetworkPattern.PRE_INITIALIZATION
 RHS = NetworkPattern.RHS
@@ -129,10 +141,10 @@ def _load(path: Path) -> _Run:
 
 def _edit(path: Path, tmp_path: Path, edit: Any) -> Path:
     """Write a copy of the model which was changed."""
-    document = libsbml.readSBMLFromFile(str(path))
-    edit(document.getModel())
+    model = model_element(path)
+    edit(model)
     edited = tmp_path / "edited.xml"
-    libsbml.writeSBMLToFile(document, str(edited))
+    edited.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     return edited
 
 
@@ -197,9 +209,9 @@ def test_the_parameters_of_the_compiled_model(model_path: Path) -> None:
     compiled = compile_network(
         model_path, [_hybridization(network)], compiled_path(model_path)
     )
-    document = libsbml.readSBMLFromFile(str(compiled))
-    model = document.getModel()
-    ids = {model.getParameter(k).getId() for k in range(model.getNumParameters())} - {
+    model = model_element(compiled)
+    parameters = {p.getAttribute("id"): p for p in entries(model, "listOfParameters")}
+    ids = set(parameters) - {
         "alpha",
         "beta",
         "gamma",
@@ -213,22 +225,18 @@ def test_the_parameters_of_the_compiled_model(model_path: Path) -> None:
     assert ids == elements | inputs | units | {"net1__output0__0"}
 
     for sid, (layer, name, index) in network.parameter_ids().items():
-        parameter = model.getParameter(sid)
-        assert parameter.getConstant()
-        # libsbml writes a number with 15 digits
-        assert parameter.getValue() == pytest.approx(
+        parameter = parameters[sid]
+        assert parameter.getAttribute("constant") == "true"
+        assert float(parameter.getAttribute("value")) == pytest.approx(
             network.parameters[layer][name][index], rel=1e-14
         )
-        assert parameter.getUnits() == "dimensionless"
+        assert parameter.getAttribute("units") == "dimensionless"
     for sid in inputs | units | {"net1__output0__0", "gamma"}:
-        assert not model.getParameter(sid).getConstant()
-        assert model.getRuleByVariable(sid) is not None
-    # one layer deep: the rule of a unit names the units of the node before
-    rule = libsbml.formulaToL3String(model.getRuleByVariable("net1__act__1").getMath())
+        assert parameters[sid].getAttribute("constant") == "false"
+        assert _rules(compiled, [sid])[0]
+    rule, target = _rules(compiled, ["net1__act__1", "gamma"])
     assert rule == "tanh(net1__layer1__1)"
-    assert libsbml.formulaToL3String(model.getRuleByVariable("gamma").getMath()) == (
-        "net1__output0__0"
-    )
+    assert target == "net1__output0__0"
 
 
 def test_an_element_of_the_model_is_a_parameter_of_a_fit(model_path: Path) -> None:
@@ -429,9 +437,15 @@ def _tanh_load_time(tmp_path: Path, level: int, version: int, n_hidden: int) -> 
 
 
 def _rules(compiled: Path, ids: list[str]) -> list[str]:
-    model = libsbml.readSBMLFromFile(str(compiled)).getModel()
+    rules = {
+        r.getAttribute("variable"): r
+        for r in entries(model_element(compiled), "listOfRules")
+    }
     return [
-        libsbml.formulaToL3String(model.getRuleByVariable(sid).getMath()) for sid in ids
+        core_module("sbml").mathml_formula(
+            rules[sid].getElementsByTagName("math")[0].toxml()
+        )
+        for sid in ids
     ]
 
 
@@ -468,8 +482,10 @@ def test_a_log_softmax_of_large_values(
     _compare_large_values(network, _load(compiled))
     (maximum,) = _rules(compiled, ["net1__act__max__0"])
     assert maximum.startswith("max(" if (level, version) >= (3, 2) else "piecewise(")
-    model = libsbml.readSBMLFromFile(str(compiled)).getModel()
-    assert model.getParameter("net1__act__max__1") is None
+    assert "net1__act__max__1" not in {
+        p.getAttribute("id")
+        for p in entries(model_element(compiled), "listOfParameters")
+    }
     for rule in _rules(compiled, [f"net1__act__{k}" for k in range(4)]):
         assert "net1__act__max__0" in rule
         assert "max(" not in rule and "piecewise(" not in rule
@@ -582,11 +598,14 @@ def test_an_id_of_the_model_which_is_an_id_of_the_network(
 ) -> None:
     """An entity of the model named like a part of a network is an error."""
 
-    def add(model: libsbml.Model) -> None:
-        parameter = model.createParameter()
-        parameter.setId(sid)
-        parameter.setValue(1.0)
-        parameter.setConstant(True)
+    def add(model: Element) -> None:
+        append_element(
+            group(model, "listOfParameters"),
+            "parameter",
+            id=sid,
+            value="1",
+            constant="true",
+        )
 
     path = _edit(model_path, tmp_path, add)
     hybridization = _hybridization(constants={"q": 1.0} if sid == "k" else {"k": 1.0})
@@ -620,31 +639,23 @@ def test_two_parts_of_a_network_with_one_id(model_path: Path) -> None:
         )
 
 
-def _rule(model: libsbml.Model) -> None:
-    model.getParameter("gamma").setConstant(False)
-    rule = model.createAssignmentRule()
-    rule.setVariable("gamma")
-    rule.setMath(libsbml.parseL3Formula("2 * alpha"))
+def _rule(model: Element) -> None:
+    add_rule(model, "gamma", "2 * alpha")
 
 
-def _initial_assignment(model: libsbml.Model) -> None:
-    assignment = model.createInitialAssignment()
-    assignment.setSymbol("gamma")
-    assignment.setMath(libsbml.parseL3Formula("2 * alpha"))
+def _initial_assignment(model: Element) -> None:
+    set_formula(
+        append_element(
+            group(model, "listOfInitialAssignments"),
+            "initialAssignment",
+            symbol="gamma",
+        ),
+        "2 * alpha",
+    )
 
 
-def _event(model: libsbml.Model) -> None:
-    model.getParameter("gamma").setConstant(False)
-    event = model.createEvent()
-    event.setId("e1")
-    event.setUseValuesFromTriggerTime(True)
-    trigger = event.createTrigger()
-    trigger.setMath(libsbml.parseL3Formula("time > 1"))
-    trigger.setInitialValue(True)
-    trigger.setPersistent(True)
-    assignment = event.createEventAssignment()
-    assignment.setVariable("gamma")
-    assignment.setMath(libsbml.parseL3Formula("1"))
+def _event(model: Element) -> None:
+    add_event(model, "time > 1", {"gamma": "1"}, "e1")
 
 
 @pytest.mark.parametrize(
@@ -680,14 +691,17 @@ def test_a_target_which_the_model_sets(
     assert not compiled_path(path).exists()
 
 
-def _food(model: libsbml.Model) -> None:
-    species = model.createSpecies()
-    species.setId("food")
-    species.setCompartment("default")
-    species.setInitialAmount(1.0)
-    species.setHasOnlySubstanceUnits(True)
-    species.setBoundaryCondition(True)
-    species.setConstant(True)
+def _food(model: Element) -> None:
+    append_element(
+        group(model, "listOfSpecies"),
+        "species",
+        id="food",
+        compartment="default",
+        initialAmount="1",
+        hasOnlySubstanceUnits="true",
+        boundaryCondition="true",
+        constant="true",
+    )
 
 
 @pytest.mark.parametrize(
@@ -737,30 +751,27 @@ def test_a_formula_with_a_symbol_the_model_does_not_have(model_path: Path) -> No
         compile_network(model_path, [hybridization], compiled_path(model_path))
 
 
-def _local_parameter(model: libsbml.Model) -> None:
-    local = model.getReaction("v1").getKineticLaw().createLocalParameter()
-    local.setId("k1")
-    local.setValue(2.0)
+def _local_parameter(model: Element) -> None:
+    law = model.getElementsByTagName("kineticLaw")[0]
+    append_element(
+        append_element(law, "listOfLocalParameters"),
+        "localParameter",
+        id="k1",
+        value="2",
+    )
 
 
-def _event_id(model: libsbml.Model) -> None:
-    event = model.createEvent()
-    event.setId("k1")
-    event.setUseValuesFromTriggerTime(True)
-    trigger = event.createTrigger()
-    trigger.setMath(libsbml.parseL3Formula("time > 100"))
-    trigger.setInitialValue(True)
-    trigger.setPersistent(True)
-    assignment = event.createEventAssignment()
-    assignment.setVariable("delta")
-    assignment.setMath(libsbml.parseL3Formula("1"))
-    model.getParameter("delta").setConstant(False)
+def _event_id(model: Element) -> None:
+    add_event(model, "time > 100", {"delta": "1"}, "k1")
 
 
-def _function_definition(model: libsbml.Model) -> None:
-    definition = model.createFunctionDefinition()
-    definition.setId("k1")
-    definition.setMath(libsbml.parseL3Formula("lambda(x, 2 * x)"))
+def _function_definition(model: Element) -> None:
+    set_formula(
+        append_element(
+            group(model, "listOfFunctionDefinitions"), "functionDefinition", id="k1"
+        ),
+        "lambda(x, 2 * x)",
+    )
 
 
 @pytest.mark.parametrize("edit", [_local_parameter, _event_id, _function_definition])
@@ -786,8 +797,10 @@ def test_a_formula_with_an_id_which_has_no_value(
         compile_network(path, [hybridization], compiled_path(path))
 
 
-def _species_reference(model: libsbml.Model) -> None:
-    model.getReaction("v1").getProduct(0).setId("sr1")
+def _species_reference(model: Element) -> None:
+    model.getElementsByTagName("listOfProducts")[0].getElementsByTagName(
+        "speciesReference"
+    )[0].setAttribute("id", "sr1")
 
 
 @pytest.mark.parametrize(

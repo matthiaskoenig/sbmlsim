@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Literal
 
-import libsbml
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.fit.result import fit_subset
 from sbmlsim.release.build import BuildPaths, app_name, is_experiment_folder
@@ -616,24 +616,24 @@ def _model_elements(text: str | None, name: str) -> dict[str, dict[str, Any]]:
     }
     if text is None:
         return elements
-    model = libsbml.readSBMLFromString(text).getModel()
-    if model is None:
-        raise ReleaseError(f"The model '{name}' of the release is no SBML model.")
-    elements["species"] = {s.getId(): None for s in model.getListOfSpecies()}
-    elements["reactions"] = {r.getId(): None for r in model.getListOfReactions()}
-    elements["parameters"] = {p.getId(): _value(p) for p in model.getListOfParameters()}
+    try:
+        model = inspect_sbml(text)
+    except ValueError as exc:
+        raise ReleaseError(
+            f"The model '{name}' of the release is no SBML model."
+        ) from exc
+    for kind in ("species", "reactions"):
+        elements[kind] = dict.fromkeys(item["id"] for item in model[kind])
+    for param in model["parameters"]:
+        value = None if param["value"] is None else float(param["value"])
+        elements["parameters"][param["id"]] = (
+            None if value is None or math.isnan(value) else value
+        )
     elements["computed"] = {
-        **{r.getVariable(): None for r in model.getListOfRules() if r.isAssignment()},
-        **{a.getSymbol(): None for a in model.getListOfInitialAssignments()},
+        **{r["variable"]: None for r in model["rules"] if r["kind"] == "assignment"},
+        **{a["symbol"]: None for a in model["assignments"]},
     }
     return elements
-
-
-def _value(parameter: libsbml.Parameter) -> float | None:
-    """Get the value of a parameter, `None` if it is not set or not a number."""
-    if not parameter.isSetValue() or math.isnan(parameter.getValue()):
-        return None
-    return parameter.getValue()
 
 
 def model_changes(release: ReleaseRepo, runner: Runner = run) -> list[ModelChange]:

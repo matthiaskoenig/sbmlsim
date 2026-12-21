@@ -80,6 +80,7 @@ import pandas as pd
 import xarray as xr
 from numpy.typing import ArrayLike
 
+from sbmlsim._optional import optional
 from sbmlsim.engine import core_module
 from sbmlsim.result.netcdf import (
     Compression,
@@ -461,7 +462,8 @@ class ScanResult:
         Raises:
             KeyError: if the result does not keep the flags of the observable.
         """
-        from pkpdutils import NCAFlag, NCAResult
+        with optional("pk", "pkpdutils"):
+            from pkpdutils import NCAFlag, NCAResult
 
         prefix = f"{observable}."
         flags = f"{prefix}{FLAGS}"
@@ -500,7 +502,8 @@ class ScanResult:
         Raises:
             ValueError: if the variable is no timecourse of the result.
         """
-        from pkpdutils import Timecourses
+        with optional("pk", "pkpdutils"):
+            from pkpdutils import Timecourses
 
         tdim = POINT if self.ragged else TIME
         if key not in self.ds.data_vars or tdim not in self.ds[key].dims:
@@ -829,7 +832,7 @@ class ScanResult:
             summary.attrs["statistic_units"] = {"cv": "dimensionless"}
         return ScanResult(summary)
 
-    def to_netcdf(self, path: str | Path, compression: Compression = "zstd") -> None:
+    def to_netcdf(self, path: str | Path, compression: Compression = "gzip") -> None:
         """Write the result as compressed netCDF4, the attributes as JSON.
 
         The attributes must be JSON serializable, numpy scalars and arrays
@@ -837,8 +840,8 @@ class ScanResult:
 
         Args:
             path: the file.
-            compression: `"zstd"`, `"gzip"`, which every reader of HDF5 reads,
-                or `None`, see `sbmlsim.result.netcdf`.
+            compression: `"gzip"` by default, `"zstd"` with `sbmlsim[zstd]`,
+                or `None`. See `sbmlsim.result.netcdf`.
         """
         write_netcdf(self.ds, path, compression)
 

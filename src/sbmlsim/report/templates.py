@@ -10,11 +10,13 @@ the documentation of sbmlsim, is a data URI in the page (`FAVICON`).
 import base64
 from functools import cache
 from pathlib import Path
-from typing import Any
-
-import jinja2
+from typing import TYPE_CHECKING, Any
 
 from sbmlsim import RESOURCES_DIR
+from sbmlsim._optional import optional
+
+if TYPE_CHECKING:
+    import jinja2
 
 #: directory of the jinja2 templates
 TEMPLATE_DIR: Path = RESOURCES_DIR / "templates"
@@ -52,6 +54,9 @@ def template_environment(template_dir: Path | None = None) -> jinja2.Environment
     Returns:
         The environment the reports are rendered with.
     """
+    with optional("reports", "jinja2"):
+        import jinja2
+
     env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(template_dir or TEMPLATE_DIR)),
         autoescape=jinja2.select_autoescape(["html"]),

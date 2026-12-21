@@ -200,7 +200,7 @@ The credibility of a model for its contexts of use, see [Credibility](../credibi
 
 ## sbmlsim.sciml
 
-The neural networks of hybrid problems, see [PEtab SciML](../petab_sciml.md). Execution uses sbmlsim-core. Editing and export require `sciml-authoring`.
+The neural networks of hybrid problems, see [PEtab SciML](../petab_sciml.md). The default installation includes execution, editing and export.
 
 | module | description |
 | --- | --- |
@@ -208,7 +208,7 @@ The neural networks of hybrid problems, see [PEtab SciML](../petab_sciml.md). Ex
 | [sciml.network](sciml.network.md) | `Network`, the architecture and the arrays of a network, its forward pass and the ids of its elements, inputs and outputs |
 | [sciml.hybridization](sciml.hybridization.md) | `Hybridization`, where a network sits, its inputs and outputs, its fit parameters and the derived changes of a network before the simulation |
 | [sciml.compiler](sciml.compiler.md) | `compile_network`, a network in the right hand side or in an observable written into the model as assignment rules |
-| [sciml.formula](sciml.formula.md) | the math of SBML as sympy expressions, read with libsbml and sbmlmath, and written back, for the compiler and the hybridization |
+| [sciml.formula](sciml.formula.md) | SBML formulas read through sbmlsim-core as SymPy expressions and written back with the SciML authoring extra |
 | [sciml.parameters](sciml.parameters.md) | the nominal values and the fit parameters of a network per network, layer or array |
 | [sciml.interpreter](sciml.interpreter.md) | the walk over the forward pass of the NN YAML with a backend |
 | [sciml.backend](sciml.backend.md) | array and symbolic operations used by the authoring tools |

@@ -172,7 +172,7 @@ A random design draws from the distributions it is given, which state their own 
 `correlation` is a matrix of Spearman rank correlations between the parameters, in the order of the distributions. `random` correlates its draws with a Gaussian copula, `lhs` reorders its points (Iman and Conover), which keeps the even coverage of each parameter:
 
 ```python
-from scipy.stats import spearmanr
+import pandas as pd
 
 correlated = sampling.lhs(
     {"Ka_dis_hctz": LogNormal(cv=0.3), "KI__HCTZEX_k": LogNormal(cv=0.3)},
@@ -181,8 +181,10 @@ correlated = sampling.lhs(
     correlation=[[1.0, -0.6], [-0.6, 1.0]],
     model=model,
 )
-values = [correlated.values[pid].magnitude for pid in correlated.values]
-print(round(spearmanr(*values).statistic, 2))
+values = pd.DataFrame(
+    {pid: draws.magnitude for pid, draws in correlated.values.items()}
+)
+print(round(values.corr(method="spearman").iloc[0, 1], 2))
 ```
 
 ```text title="Output"

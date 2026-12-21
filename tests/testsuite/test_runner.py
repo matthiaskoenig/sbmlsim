@@ -311,7 +311,7 @@ def test_the_submission_holds_the_cases_which_could_be_simulated(
     assert manifest["n_submitted"] == 3
     assert manifest["suite_commit"] == "test"
     assert manifest["engine"] == "core"
-    assert sorted(manifest["versions"]) == ["libsbml", "sbmlsim", "sbmlsim-core"]
+    assert sorted(manifest["versions"]) == ["sbmlsim", "sbmlsim-core", "sbmlutils"]
 
 
 def test_the_command_line_refuses_another_engine(

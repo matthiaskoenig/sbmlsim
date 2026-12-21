@@ -24,36 +24,28 @@ import logging
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
-from importlib.util import find_spec
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import h5py
 import numpy as np
 import pandas as pd
 import yaml
-from petab import v2 as petab_v2
-from petab.v2.lint import ValidationIssueSeverity
 
+from sbmlsim._optional import optional
 from sbmlsim.engine import core_module
 from sbmlsim.fit.objects import FitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import DataAtChangeType, FitSettings, ParameterScaleType
 from sbmlsim.fit.petab_v2 import core
-from sbmlsim.fit.petab_v2.export import to_petab
 from sbmlsim.fit.petab_v2.likelihood import (
     log_likelihood,
 )
-from sbmlsim.fit.petab_v2.reader import PetabReader
 from sbmlsim.sciml.errors import UnsupportedLayerError
-from sbmlsim.sciml.network import (
-    Network,
-    NetworkParameters,
-    element_id,
-    load_array_data,
-)
 from sbmlsim.testsuite import cache
 from sbmlsim.testsuite.baseline import CaseOutcome
+
+if TYPE_CHECKING:
+    from sbmlsim.sciml.network import Network, NetworkParameters
 
 logger = logging.getLogger(__name__)
 
@@ -188,6 +180,9 @@ def read_array(path: Path, group: str) -> np.ndarray:
     """
     arrays: list[np.ndarray] = []
     pytorch_format: list[bool] = []
+
+    with optional("io", "h5py"):
+        import h5py
 
     def collect(name: str, item: object) -> None:
         if not isinstance(item, h5py.Dataset):
@@ -379,6 +374,8 @@ class ModelImportCase:
         Returns:
             The network.
         """
+        from sbmlsim.sciml.network import Network
+
         array_path = self.parameters[i] if self.parameters else None
         return Network.from_files(self.net_file, array_path)
 
@@ -517,6 +514,8 @@ class InitializationCase:
         Raises:
             ValueError: if a reference file has no arrays of its network.
         """
+        from sbmlsim.sciml.network import load_array_data
+
         expected: dict[str, NetworkParameters] = {}
         for sid, path in self.parameter_files.items():
             data = load_array_data(path)
@@ -728,6 +727,8 @@ class ProblemImportCase:
             ValueError: if the case has no gradient of the mechanistic
                 parameters, or if a file cannot be read.
         """
+        from sbmlsim.sciml.network import element_id, load_array_data
+
         if MECHANISTIC not in self.gradient_files:
             raise ValueError(
                 f"The case '{self.path}' has no gradient of the mechanistic "
@@ -880,12 +881,13 @@ class ProblemImportCase:
             which is read back, one line each: the parameters (id, start
             value, bounds, unit, scale, prior, target), the hybridizations, the
             data, the kinds and the weights of the fit mappings, the
-            predictions and the log-likelihood. What `petab` finds wrong
-            with the export is listed too, or that it was not validated
-            because torch is missing. A case without parameters, fit
+            predictions and the log-likelihood. The Rust reader also checks
+            the exported problem. A case without parameters, fit
             mappings or hybridizations is a difference, it compares nothing.
             Empty when the round trip is exact.
         """
+        from sbmlsim.fit.petab_v2 import PetabReader, to_petab
+
         settings = self.settings()
 
         def read(path: Path, derived: Path) -> tuple[PetabReader, OptimizationProblem]:
@@ -903,16 +905,10 @@ class ProblemImportCase:
         differences: list[str] = nothing_to_compare(original)
         if differences:
             return differences
-        if find_spec("torch") is None:
-            # `petab` reads the networks of the SciML block with torch
-            differences.append("the export was not validated, torch is missing")
-        else:
-            issues = petab_v2.Problem.from_yaml(yaml_file).validate()
-            differences.extend(
-                f"the export is not valid: {issue.message} [{issue.task}]"
-                for issue in issues
-                if issue.level >= ValidationIssueSeverity.ERROR
-            )
+        try:
+            core.read_problem(yaml_file)
+        except ValueError as err:
+            differences.append(f"the export is not valid: {err}")
 
         def parameter(p: FitParameter) -> tuple[Any, ...]:
             return (

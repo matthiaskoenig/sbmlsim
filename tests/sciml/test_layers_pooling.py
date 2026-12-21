@@ -5,13 +5,13 @@ from typing import Any
 
 import numpy as np
 import pytest
-from petab_sciml import NNModel
 
 from sbmlsim.sciml.backend import NUMPY_ONLY
 from sbmlsim.sciml.layers import LAYERS
+from sbmlsim.sciml.schema import NNModel
 
 POOL_CASES: list[tuple[str, dict[str, Any], tuple[int, ...]]] = [
-    # the arguments as `petab_sciml` writes them, without a batch
+    # the arguments in NN YAML, without a batch
     (
         "MaxPool3d",
         {

@@ -21,12 +21,11 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from scipy.optimize import OptimizeResult
-
 from sbmlsim import cgroup
 from sbmlsim.events import emit
 from sbmlsim.fit import display
 from sbmlsim.fit.derived import hook_summaries
+from sbmlsim.fit.objects import OptimizeResult
 from sbmlsim.fit.optimization import OptimizationProblem, run_indices
 from sbmlsim.fit.options import (
     RUN_IN_THE_ENGINE,

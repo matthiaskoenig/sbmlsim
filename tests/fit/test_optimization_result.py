@@ -6,9 +6,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.optimize import OptimizeResult
 
 from sbmlsim.fit import FitParameter, FitSettings
+from sbmlsim.fit.objects import OptimizeResult
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
     RUN_IN_PYTHON,
@@ -19,6 +19,19 @@ from sbmlsim.fit.options import (
 )
 from sbmlsim.fit.result import OptimizationResult, bound_warnings
 from sbmlsim.fit.runner import run_optimization
+
+
+def test_solver_record_fields() -> None:
+    """Attributes and mapping keys refer to the same solver fields."""
+    fit = OptimizeResult(success=True)
+    fit.cost = 1.5
+    assert fit["cost"] == 1.5
+    assert fit.success
+    assert "cost" in dir(fit)
+    del fit.cost
+    assert "cost" not in fit
+    with pytest.raises(AttributeError):
+        _ = fit.cost
 
 
 def test_serialization(

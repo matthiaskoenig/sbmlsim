@@ -26,13 +26,18 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from scipy.optimize import OptimizeResult
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
 from sbmlsim.fit.cli import FitRecords, settings_of
 from sbmlsim.fit.methods import ReportContext, methods_section
-from sbmlsim.fit.objects import FitData, FitMapping, FitMappingCollection, FitParameter
+from sbmlsim.fit.objects import (
+    FitData,
+    FitMapping,
+    FitMappingCollection,
+    FitParameter,
+    OptimizeResult,
+)
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import (
     CountWeightingType,

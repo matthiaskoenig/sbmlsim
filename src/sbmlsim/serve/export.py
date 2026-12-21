@@ -223,12 +223,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
-from xml.dom import minidom
 
-import libsbml
 import numpy as np
+from sbmlsim_core.sbml import augment
+from sbmlutils.native import inspect_sbml
 
 import sbmlsim
+from sbmlsim._inspection import ModelFields, entity_index
 from sbmlsim.atomic import atomic_directory
 from sbmlsim.fit.error_model import ObservationNoise
 from sbmlsim.hashing import canonical_json_sha256
@@ -245,17 +246,7 @@ from sbmlsim.panel import (
 )
 from sbmlsim.panel_sbml import rule_variables
 from sbmlsim.population.symbols import KNOWN_SYMBOL
-from sbmlsim.serve.augment import (
-    KEY_DIGITS,
-    KNOB_PREFIX,
-    check_target,
-    children,
-    elements,
-    math_body,
-    model_dom,
-    model_value,
-    number,
-)
+from sbmlsim.serve.augment import KEY_DIGITS, KNOB_PREFIX, check_target
 from sbmlsim.serve.data import panel_data
 from sbmlsim.serve.payload import AppResponse, PanelDataResponse, SeriesPayload
 from sbmlsim.serve.runner import (
@@ -278,7 +269,6 @@ from sbmlsim.serve.runner import (
 )
 from sbmlsim.simulation.sampling.model_distributions import ModelDistributions
 from sbmlsim.simulator.formula import (
-    MATHML_NS,
     LinearForm,
     compile_formula,
     formula_mathml,
@@ -453,14 +443,14 @@ class _Reads:
             targets of a variant share.
     """
 
-    documents: dict[str, libsbml.SBMLDocument] = field(default_factory=dict)
+    documents: dict[str, ModelFields] = field(default_factory=dict)
     distributions: dict[Path, ModelDistributions] = field(default_factory=dict)
     samples: dict[tuple[Path, int, int], tuple[list[str], list[list[float]]]] = field(
         default_factory=dict
     )
     tolerances: dict[Path, dict[str, float]] = field(default_factory=dict)
 
-    def document(self, sbml: str) -> libsbml.SBMLDocument:
+    def document(self, sbml: str) -> ModelFields:
         """Get the document of an SBML, parsed on its first use.
 
         Raises:
@@ -1341,13 +1331,15 @@ def _derived_set(
         }
     )
     key = f"{variant}-{digest[:KEY_DIGITS]}"
-    sbml_model: libsbml.Model = reads.document(model.sbml).getModel()
+    sbml_model = reads.document(model.sbml)
+    entities = entity_index(sbml_model)
+    assigned = {a["symbol"] for a in sbml_model["assignments"]}
     taken = {*held.parameters.values(), *([held.selector] if held.selector else [])}
 
     def free(name: str) -> str:
         """Get a free id of the prefix `name`, no id of the model or of the bundle."""
         candidate, suffix = name, 1
-        while sbml_model.getElementBySId(candidate) is not None or candidate in taken:
+        while candidate in entities or candidate in taken:
             suffix += 1
             candidate = f"{name}_{suffix}"
         taken.add(candidate)
@@ -1370,12 +1362,8 @@ def _derived_set(
                 target,
                 f"The derived target '{target}' of the panel '{panel.id}'",
             )
-            unset = (
-                not element.isSetValue()
-                if isinstance(element, libsbml.Parameter)
-                else not element.isSetSize()
-            )
-            if unset and sbml_model.getInitialAssignmentBySymbol(target) is None:
+            unset = element.get("value", element.get("size")) is None
+            if unset and target not in assigned:
                 # every other run of the variant runs on its value in the model
                 raise ValueError(
                     f"The derived target '{target}' of the panel '{panel.id}' has no "
@@ -1405,13 +1393,8 @@ def _variant_sbml(held: _VariantModel) -> str:
     A knob which sets a derived target sets it before the initialization,
     which no initial assignment of it overrides.
 
-    The SBML is written into the text of the variant with the DOM of the
-    standard library (`ModelDom.text`, the encoding of the text in its
-    declaration), which keeps every number of it as its text: libsbml
-    writes a double with 15 significant digits, which is not the double of a
-    number of 17 digits. A formula is the MathML of
-    `sbmlsim.simulator.formula.formula_mathml`, its numbers the doubles of
-    their texts.
+    The native editor inserts the MathML into the source text so every
+    existing number retains its full precision.
 
     Args:
         held: the model of the variant.
@@ -1422,87 +1405,21 @@ def _variant_sbml(held: _VariantModel) -> str:
     if not held.sets:
         return held.sbml
     selector = str(held.selector)
-    written = model_dom(held.sbml)
-    dom, model, sbml_element = written.dom, written.model, written.element
-
-    def math_element(name: str) -> minidom.Element:
-        return dom.createElementNS(MATHML_NS, name)
-
-    written.add_parameters([*held.defaults.items(), (selector, 0.0)])
-    assignments = written.list_of("listOfInitialAssignments")
     branches: dict[str, list[tuple[int, str]]] = {}
     for one in held.sets.values():
         for target, formula in one.formulas.items():
             branches.setdefault(target, []).append((one.number, formula))
-    for target, pieces in branches.items():
-        piecewise = math_element("piecewise")
-        for selected, formula in pieces:
-            piece = math_element("piece")
-            piece.appendChild(math_body(dom, formula))
-            piece.appendChild(
-                math_body(
-                    dom,
-                    f'<math xmlns="{MATHML_NS}"><apply><eq/><ci> {selector} </ci>'
-                    f'<cn type="integer"> {selected} </cn></apply></math>',
-                )
-            )
-            piecewise.appendChild(piece)
-        otherwise = math_element("otherwise")
-        piecewise.appendChild(otherwise)
-        root = math_element("math")
-        root.setAttribute("xmlns", MATHML_NS)
-        root.appendChild(piecewise)
-        assignment = next(
-            (
-                one
-                for one in children(assignments, "initialAssignment")
-                if one.getAttribute("symbol") == target
-            ),
-            None,
-        )
-        if assignment is None:
-            otherwise.appendChild(number(dom, model_value(model, target)))
-            assignment = sbml_element("initialAssignment")
-            assignment.setAttribute("symbol", target)
-            assignments.appendChild(assignment)
-        else:
-            # the initial assignment of the model, its MathML as written
-            old = next(
-                (
-                    n
-                    for n in elements(assignment)
-                    if n.localName == "math" and n.namespaceURI == MATHML_NS
-                ),
-                None,
-            )
-            body = None if old is None else next(iter(elements(old)), None)
-            if old is None or body is None:
-                raise ValueError(
-                    f"The initial assignment of '{target}' of the model has no math."
-                )
-            if body.localName == "semantics" and body.namespaceURI == MATHML_NS:
-                # the content of an annotated math, its first element
-                content = next(iter(elements(body)), None)
-                if content is None:
-                    raise ValueError(
-                        f"The initial assignment of '{target}' of the model has no "
-                        f"math in its semantics."
-                    )
-                body = content
-            otherwise.appendChild(body)
-            # the declarations of namespaces of its math, e.g. of a prefix
-            for index in range(old.attributes.length if old.attributes else 0):
-                declared = old.attributes.item(index)
-                if isinstance(declared, minidom.Attr) and declared.name.startswith(
-                    "xmlns:"
-                ):
-                    root.setAttribute(declared.name, declared.value)
-            assignment.removeChild(old)
-        assignment.appendChild(root)
-    return written.text()
+    return augment(
+        held.sbml,
+        {
+            "parameters": [*held.defaults.items(), (selector, 0.0)],
+            "selector": selector,
+            "branches": list(branches.items()),
+        },
+    )
 
 
-def _document(sbml: str) -> libsbml.SBMLDocument:
+def _document(sbml: str) -> ModelFields:
     """Read an SBML document.
 
     Args:
@@ -1514,10 +1431,10 @@ def _document(sbml: str) -> libsbml.SBMLDocument:
     Raises:
         ValueError: for SBML without a model.
     """
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml)
-    if doc.getModel() is None:
-        raise ValueError("The SBML of the model has no model.")
-    return doc
+    try:
+        return inspect_sbml(sbml)
+    except ValueError as exc:
+        raise ValueError("The SBML of the model has no model.") from exc
 
 
 def _tolerances(model: SBMLModel) -> dict[str, float]:

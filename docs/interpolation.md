@@ -1,6 +1,6 @@
 # Interpolation
 
-A model often has to follow measured data: a plasma concentration over time, a dose response curve, an input which was recorded rather than computed. `sbmlsim.interpolation` turns a table of data points into assignment rules which evaluate an interpolation of the data, so the data drives a simulation like any other quantity. The rules make a model of their own, drive the quantities of an existing model in place, drive it through a comp model which leaves the original untouched, or go into a model definition of the [sbmlutils factory](https://matthiaskoenig.github.io/sbmlutils/creation/).
+A model often has to follow measured data: a plasma concentration over time, a dose response curve, an input which was recorded rather than computed. `sbmlsim.interpolation` turns a table of data points into assignment rules which evaluate an interpolation of the data, so the data drives a simulation like any other quantity. The rules make a model of their own, drive the quantities directly in a copy of an existing model, drive it through a comp model which leaves the original untouched, or go into a model definition of the [sbmlutils factory](https://matthiaskoenig.github.io/sbmlutils/creation/).
 
 ## From a data frame
 
@@ -19,10 +19,6 @@ data = pd.DataFrame(
 
 interpolation = Interpolation(data=data, method=InterpolationMethod.LINEAR)
 interpolation.write_sbml_to_file("interpolation.xml")
-```
-
-```text title="Output"
-Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s)
 ```
 
 The first column is x, every other column is interpolated against it. x named `time` is the simulation time, any other name is the quantity of that id in the model the interpolation runs in. Each column becomes a parameter with an assignment rule which evaluates the interpolation, so simulating the model at time `t` gives the interpolated `y` and `z`. The model is SBML Level 3 Version 2, and every interpolated parameter has a port (and x too, when it is not the time), so the model can be used as a submodel. `write_sbml_to_string()` returns the SBML instead of writing a file.
@@ -49,7 +45,7 @@ The methods are the members of the `InterpolationMethod` string enum of `sbmlsim
 | `InterpolationMethod.LINEAR` | `"linear"` | a straight line between two data points |
 | `InterpolationMethod.CUBIC_SPLINE` | `"cubic spline"` | a natural cubic spline through all data points |
 
-All three go exactly through the data points; they differ in what happens between them. Outside the data every method holds the first value before it and the last value after it. The formulas use SBML piecewise expressions over x. The numbers of the data are held exactly in the formula; the MathML libsbml writes keeps 15 significant digits of them.
+All three go exactly through the data points; they differ in what happens between them. Outside the data every method holds the first value before it and the last value after it. The formulas use SBML piecewise expressions over x. The native formula parser preserves the data values in MathML. `Interpolator.ast()` returns this MathML as a string.
 
 The data is checked when the `Interpolation` is created, and data which cannot be interpolated raises a `ValueError` which names the column: fewer than 2 columns, a column name which is not a string (read the data with its header) or which repeats, a first column whose name is not an SBML id, a column which is not numeric, a missing or an infinite value, a value of x which repeats, and fewer than 2 data points (3 for the cubic spline). Data whose first column is not ascending is sorted, with a warning.
 
@@ -84,7 +80,7 @@ for column, color in [("y", "#1f77b4"), ("z", "#ff7f0e")]:
 
 ![Output figure](images/outputs/interpolation-03.svg)
 
-## Driving a model in place
+## Driving a model directly
 
 The model of glucose uptake of `examples/interpolation/driving.py` has the plasma glucose `glc_ext` as a species:
 
@@ -141,11 +137,7 @@ loaded.set_selections(["time", "[glc_ext]", "[glc]"])
 in_place = simulator.simulate(loaded, Simulation(end=120, steps=120))
 ```
 
-```text title="Output"
-Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s)
-```
-
-The source is an SBML file, an SBML string or a `libsbml.SBMLDocument`, which is changed and returned; `filepath` writes the driven model in addition, its SBML Level and Version are kept. What `drive` does:
+Pass an SBML file, XML string or immutable snapshot from `sbmlutils.native.open_document`. Both `drive` and `drive_comp` return new native documents. The XML is available as `doc.xml`. Use `filepath` to save a copy. Direct driving preserves the SBML level and version.
 
 - A parameter or a compartment becomes non constant, a species a non constant boundary species, so it stays a reactant or a product of its reactions. Only these three can be driven.
 - The data is in the units of the element it drives, and x in the units of x in the model (the time in the time unit of the model). Nothing is converted.
@@ -162,10 +154,6 @@ Interpolation(dose_response, method="linear").drive(
 )
 ```
 
-```text title="Output"
-Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s)
-```
-
 ## Driving a model through comp
 
 `drive_comp` leaves the original untouched and writes a comp model which drives it:
@@ -173,10 +161,11 @@ Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s)
 ```python
 from numpy.testing import assert_allclose
 
-from sbmlutils.comp import flatten_sbml
+from sbmlutils.native import flatten_document
 
-interpolation.drive_comp("uptake.xml", filepath=Path("uptake_driven_comp.xml"))
-flatten_sbml(Path("uptake_driven_comp.xml"), Path("uptake_driven_flat.xml"))
+driven = interpolation.drive_comp("uptake.xml", filepath=Path("uptake_driven_comp.xml"))
+flat = flatten_document(driven, sources={"uptake.xml": Path("uptake.xml")})
+Path("uptake_driven_flat.xml").write_text(flat, encoding="utf-8")
 
 loaded = simulator.load(Path("uptake_driven_flat.xml"))
 loaded.set_selections(["time", "[glc_ext]", "[uptake__glc]"])
@@ -185,17 +174,12 @@ assert_allclose(composed["[glc_ext]"], in_place["[glc_ext]"])
 assert_allclose(composed["[uptake__glc]"], in_place["[glc]"], rtol=1e-5)
 ```
 
-```text title="Output"
-Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s)
-Flat SBML written to uptake_driven_flat.xml
-```
-
 The comp document has the original as the submodel `uptake` of the top model `uptake_driven`, which holds the assignment rules. comp requires an element to be replaced by one of its own class (except a parameter, which anything with a value may replace), so every driven element gets a placeholder of its class in the top model, which replaces it in the original: a parameter for a parameter, a compartment for a compartment, and for a species a species in a compartment which reads the compartment of the original. x other than the time is a parameter of the top model which reads x of the original. A reference into the original goes through its port when it declares one for the element, else by the id.
 
-After flattening the elements of the original are named after the submodel, `uptake__glc`, while the driven elements and x keep their ids, and the flattened model simulates as the model driven in place. An original without an id is named `model`, or `model_1`, ... if one of its elements is `model`. The rest behaves as `drive`:
+After flattening the elements of the original are named after the submodel, `uptake__glc`, while the driven elements and x keep their ids, and the flattened model simulates as the model driven directly. An original without an id is named `model`, or `model_1`, ... if one of its elements is `model`. The rest behaves as `drive`:
 
-- The original is referenced by an external model definition, relative to the directory of `filepath`, so the two files can be moved together; without `filepath` the reference is absolute. `embed=True` copies the original into the comp document as a model definition instead, which is needed for an SBML string or a document, which have no file to reference. An embedded model with fbc content is copied with its `fbc:strict`, which the top model takes over, so the comp document is valid (libsbml writes it once on a model definition since 5.22.0). A hierarchical model (one with submodels or model definitions) is referenced, it cannot be embedded.
-- The original has to be SBML Level 3, comp is a Level 3 package; `drive` in place supports Level 2 as well.
+- The original is referenced by an external model definition, relative to the directory of `filepath`, so the two files can be moved together; without `filepath` the reference is absolute. `embed=True` copies the original into the comp document as a model definition instead, which is needed for an SBML string or a document, which have no file to reference. An embedded model with fbc content is copied with its `fbc:strict`, which the top model takes over, so the comp document is valid. A hierarchical model (one with submodels or model definitions) is referenced, it cannot be embedded.
+- The original has to be SBML Level 3, comp is a Level 3 package; `drive` supports Level 2 as well.
 - The top model takes over the units of the original, so the placeholders have the units of the elements they replace.
 - An initial assignment of a driven element cannot be removed without changing the original: if it has a metaid it is deleted in the submodel, otherwise `drive_comp` raises a `ValueError` and `drive` is the way to go.
 

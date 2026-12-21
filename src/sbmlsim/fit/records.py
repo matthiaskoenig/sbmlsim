@@ -58,7 +58,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import libsbml
 import numpy as np
 
 from sbmlsim.engine import core_module
@@ -514,14 +513,21 @@ class ParameterUncertainty:
             draws if there is one, the provenance in its notes; of a fit which
             did not converge the provenance only.
         """
-        from sbmlutils.factory import Uncertainty, UncertParameter, UncertSpan
+        from sbmlutils.factory import (
+            DISTRIB_UNCERTTYPE_CONFIDENCEINTERVAL,
+            DISTRIB_UNCERTTYPE_DISTRIBUTION,
+            DISTRIB_UNCERTTYPE_STANDARDERROR,
+            Uncertainty,
+            UncertParameter,
+            UncertSpan,
+        )
 
         children: list[UncertParameter | UncertSpan] = []
         if not self.not_converged:
             lower, upper = self.interval()
             children.append(
                 UncertSpan(
-                    type=libsbml.DISTRIB_UNCERTTYPE_CONFIDENCEINTERVAL,
+                    type=DISTRIB_UNCERTTYPE_CONFIDENCEINTERVAL,
                     valueLower=lower,
                     valueUpper=upper,
                     unit=unit,
@@ -535,7 +541,7 @@ class ParameterUncertainty:
             if se is not None and math.isfinite(se):
                 children.append(
                     UncertParameter(
-                        type=libsbml.DISTRIB_UNCERTTYPE_STANDARDERROR,
+                        type=DISTRIB_UNCERTTYPE_STANDARDERROR,
                         value=se,
                         unit=unit,
                         name="standard error (Fisher information)",
@@ -545,7 +551,7 @@ class ParameterUncertainty:
         if distribution is not None:
             children.append(
                 UncertParameter(
-                    type=libsbml.DISTRIB_UNCERTTYPE_DISTRIBUTION,
+                    type=DISTRIB_UNCERTTYPE_DISTRIBUTION,
                     math=distribution,
                     name="distribution of the draws",
                 )

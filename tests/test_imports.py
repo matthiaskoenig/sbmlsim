@@ -37,11 +37,32 @@ def test_the_core_does_not_import_petab(module: str) -> None:
     assert result.stdout.strip() == "[]"
 
 
+def test_native_scan_without_python_sbml_packages() -> None:
+    """The runtime must work even when development extras are unavailable."""
+    code = """
+import sys
+sys.modules.update(dict.fromkeys(("libsbml", "petab", "sbmlmath", "petab_sciml")))
+import sbmlsim.credibility
+import sbmlsim.fit.petab_v2
+import sbmlsim.panel_sbml
+import sbmlsim.webapp
+from sbmlsim.model import SBMLModel
+from sbmlsim.resources import REPRESSILATOR_SBML
+from sbmlsim.simulation import Dimension, Scan, Simulation
+from sbmlsim.simulator import Simulator
+
+scan = Scan(Simulation(end=10, steps=10), [Dimension("d", values={"n": [1.5, 2.0]})])
+result = Simulator(n_workers=1).run(SBMLModel(source=REPRESSILATOR_SBML), scan)
+assert result.ds.sizes["d"] == 2
+assert result.ds.sizes["time"] == 11
+"""
+    subprocess.run([sys.executable, "-c", code], check=True, timeout=300)
+
+
 def test_a_run_without_uncertain_values_does_not_import_the_uncertainty() -> None:
     """The record of a scan checks its values for uncertain ones (#413).
 
-    `sbmlsim.uncertainty` imports the fit and scipy.stats, about a
-    second which a run without an uncertain value does not pay.
+    A scan without uncertain values can skip importing the fit modules.
     """
     code = (
         "import sys\n"
@@ -172,9 +193,8 @@ def test_a_light_module_does_not_import_the_engine(module: str) -> None:
     The PBPK library of pkpdsim reads the support of a distrib formula, the
     domains its models state for their quantities and the start values of a
     scan result, defines units and writes the license texts of a model without
-    loading the engine; a model package defines the release
-    metadata of its project, and the panels of a model are read from and
-    written into its SBML with libsbml alone.
+    loading the engine. A model package can also declare its release metadata
+    and panels before it needs the engine to edit the SBML.
     """
     code = (
         f"import sys, {module}; "

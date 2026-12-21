@@ -46,7 +46,7 @@ from sbmlsim.atomic import atomic_directory
 from sbmlsim.fit.options import DataAtChangeType, FitSettings, ParameterScaleType
 from sbmlsim.fit.petab_v2 import core
 from sbmlsim.fit.petab_v2.conversion import convert_v1
-from sbmlsim.fit.petab_v2.reader import DEFAULT_EXPERIMENT
+from sbmlsim.fit.petab_v2.core import DEFAULT_EXPERIMENT
 from sbmlsim.simulator.formula import compile_formula
 from sbmlsim.testsuite import cache
 from sbmlsim.testsuite.baseline import CaseOutcome

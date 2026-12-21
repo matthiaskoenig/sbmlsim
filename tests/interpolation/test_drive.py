@@ -3,9 +3,9 @@
 from collections.abc import Callable
 from pathlib import Path
 
-import libsbml
 import pandas as pd
 import pytest
+from lxml import etree
 from sbmlutils.factory import (
     AlgebraicRule,
     AssignmentRule,
@@ -14,11 +14,13 @@ from sbmlutils.factory import (
     Model,
     RateRule,
 )
+from sbmlutils.native import inspect_sbml, open_document, validate_document
 
 from sbmlsim.interpolation import Interpolation
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
-from tests.interpolation.interpolation_models import uptake_model, write_model
+from tests.interpolation.interpolation_models import OPTIONS, uptake_model, write_model
+from tests.unit_models import find_element
 
 TIMECOURSE = pd.DataFrame(
     {
@@ -39,27 +41,32 @@ def test_drive_parameter(tmp_path: Path) -> None:
     """A parameter becomes non constant and follows the data."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
     doc = _interpolation("f").drive(path)
-    model = doc.getModel()
-    assert not model.getParameter("f").getConstant()
-    assert model.getAssignmentRuleByVariable("f") is not None
-    assert doc.getNumErrors(libsbml.LIBSBML_SEV_ERROR) == 0
+    model = inspect_sbml(doc)
+    assert not next(p["constant"] for p in model["parameters"] if p["id"] == "f")
+    assert model["rules"][0]["variable"] == "f"
+    assert not validate_document(doc, validation_options=OPTIONS)["findings"]
 
 
 def test_drive_species(tmp_path: Path) -> None:
     """A species becomes a boundary species and keeps its reactions."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
-    model = _interpolation("glc_ext").drive(path).getModel()
-    species = model.getSpecies("glc_ext")
-    assert species.getBoundaryCondition()
-    assert not species.getConstant()
-    assert model.getReaction("UPTAKE").getReactant(0).getSpecies() == "glc_ext"
+    model = etree.fromstring(_interpolation("glc_ext").drive(path).xml.encode())
+    species = find_element(model, ".//{*}species[@id='glc_ext']")
+    assert species.get("boundaryCondition") == "true"
+    assert species.get("constant") == "false"
+    assert (
+        find_element(
+            model, ".//{*}reaction[@id='UPTAKE']/{*}listOfReactants/{*}speciesReference"
+        ).get("species")
+        == "glc_ext"
+    )
 
 
 def test_drive_compartment(tmp_path: Path) -> None:
     """A compartment becomes non constant."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
-    model = _interpolation("ext").drive(path).getModel()
-    assert not model.getCompartment("ext").getConstant()
+    model = inspect_sbml(_interpolation("ext").drive(path))
+    assert not next(c["constant"] for c in model["compartments"] if c["id"] == "ext")
 
 
 @pytest.mark.parametrize("only_substance", [False, True])
@@ -93,27 +100,29 @@ def test_drive_by_mapping_with_model_quantity_as_x(tmp_path: Path) -> None:
     assert simulator.simulate(model, simulation)["k"][0] == pytest.approx(0.625)
 
 
-def test_drive_document_in_place(tmp_path: Path) -> None:
-    """A document is changed and returned, not copied."""
+def test_drive_document_snapshot(tmp_path: Path) -> None:
+    """The source snapshot stays intact and the result holds the new rule."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
-    doc = libsbml.readSBMLFromFile(str(path))
-    assert _interpolation("f").drive(doc) is doc
-    assert doc.getModel().getAssignmentRuleByVariable("f") is not None
+    doc = open_document(path)
+    driven = _interpolation("f").drive(doc)
+    assert inspect_sbml(doc)["rules"] == []
+    assert inspect_sbml(driven)["rules"][0]["variable"] == "f"
 
 
 def test_drive_sbml_string(tmp_path: Path) -> None:
     """An SBML string is read."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
     doc = _interpolation("f").drive(path.read_text(encoding="utf-8"))
-    assert doc.getModel().getAssignmentRuleByVariable("f") is not None
+    assert inspect_sbml(doc)["rules"][0]["variable"] == "f"
 
 
 def test_drive_level_2(tmp_path: Path) -> None:
     """A Level 2 model is driven and keeps its level."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml", level=2, version=4)
     doc = _interpolation("f").drive(path)
-    assert (doc.getLevel(), doc.getVersion()) == (2, 4)
-    assert doc.getNumErrors(libsbml.LIBSBML_SEV_ERROR) == 0
+    root = etree.fromstring(doc.xml.encode())
+    assert (root.get("level"), root.get("version")) == ("2", "4")
+    assert find_element(root, ".//{*}assignmentRule").get("variable") == "f"
 
 
 def test_initial_assignment_is_removed(
@@ -124,8 +133,8 @@ def test_initial_assignment_is_removed(
     model.assignments = [InitialAssignment("f", "2 * k")]
     path = write_model(model, tmp_path / "uptake.xml")
     with caplog.at_level("INFO"):
-        driven = _interpolation("f").drive(path).getModel()
-    assert driven.getInitialAssignmentBySymbol("f") is None
+        driven = inspect_sbml(_interpolation("f").drive(path))
+    assert not driven["assignments"]
     assert "initial assignment of 'f'" in caplog.text
 
 
@@ -194,7 +203,43 @@ def test_drive_twice_raises_and_leaves_document(tmp_path: Path) -> None:
     """Driving the driven target again names its rule and changes nothing."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
     doc = _interpolation("f").drive(path)
-    before = libsbml.writeSBMLToString(doc)
+    before = doc.xml
     with pytest.raises(ValueError, match="an assignment rule"):
         _interpolation("glc_ext", "f").drive(doc)
-    assert libsbml.writeSBMLToString(doc) == before
+    assert doc.xml == before
+
+
+def test_native_edit_keeps_unrelated_xml(tmp_path: Path) -> None:
+    """Preserve comments, package data and literal formatting outside the edit."""
+    annotation = """<annotation><!--keep--><ext:record xmlns:ext='urn:test'
+      ext:id='f' ext:constant='true'>f &amp; k</ext:record></annotation>"""
+    xml = f"""<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core"
+      level="3" version="2">
+      <model id="m">{annotation}
+        <listOfParameters>
+          <parameter id="f" value="0" constant="true"/>
+          <parameter id="k" value="1.0000" constant="true"/>
+          <parameter id="unused" constant="false"/>
+        </listOfParameters>
+        <listOfRules><assignmentRule variable="unused">
+          <math xmlns="http://www.w3.org/1998/Math/MathML"><cn>1</cn></math>
+        </assignmentRule></listOfRules>
+      </model>
+    </sbml>"""
+    output = tmp_path / "driven.xml"
+    doc = _interpolation("f").drive(xml, filepath=output)
+    assert annotation in doc.xml
+    assert '<parameter id="k" value="1.0000" constant="true"/>' in doc.xml
+    assert output.read_text(encoding="utf-8") == doc.xml
+    assert [r["variable"] for r in inspect_sbml(doc)["rules"]] == ["unused", "f"]
+
+
+def test_rejected_native_edit_does_not_replace_file(tmp_path: Path) -> None:
+    """A missing target must leave an existing destination intact."""
+    source = write_model(uptake_model(), tmp_path / "uptake.xml")
+    original = source.read_bytes()
+    with pytest.raises(ValueError, match="'unknown' is not an element"):
+        _interpolation("f", "ext").drive(
+            source, targets={"f": "f", "ext": "unknown"}, filepath=source
+        )
+    assert source.read_bytes() == original

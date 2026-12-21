@@ -50,6 +50,14 @@ from sbmlsim.fit.petab_v2.extension import draw_seed_of
 from sbmlsim.model import model_core
 from sbmlsim.model.tolerances import AbsoluteTolerance
 
+#: id of the experiment of the measurements which name none. PEtab reads an
+#: empty `experimentId` as "use the model as is", i.e. a simulation from the
+#: initial time of the model without conditions. It is not `model`, the id the
+#: PEtab documentation and the helpers of `petab_sciml` give the model, because
+#: the keys of the models, the simulations and the tasks of an experiment share
+#: one namespace
+DEFAULT_EXPERIMENT = "default_experiment"
+
 
 def read_problem(
     yaml_file: str | os.PathLike[str],

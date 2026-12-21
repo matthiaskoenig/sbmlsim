@@ -6,9 +6,10 @@ import argparse
 import math
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
-import libsbml
 import numpy as np
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.verify.common import UsageError, report
 
@@ -47,7 +48,14 @@ def png(args: argparse.Namespace) -> int:
         UsageError: if a directory does not exist, no figure was found or two
             old figures have the same SId.
     """
-    from PIL import Image
+    try:
+        from PIL import Image
+    except ModuleNotFoundError as error:
+        if error.name != "PIL":
+            raise
+        raise UsageError(
+            "PNG comparison requires Pillow. Install it with pip install 'sbmlsim[png]'."
+        ) from error
 
     old, new = Path(args.old), Path(args.new)
     if message := _directories(old, new):
@@ -103,60 +111,52 @@ def sbml_elements(path: Path) -> dict[str, object] | None:
         layouts the factories write next to the models are no SBML).
     """
 
-    def formula(math_: libsbml.ASTNode | None) -> str | None:
-        return libsbml.formulaToL3String(math_) if math_ is not None else None
+    def references(items: Iterable[dict[str, Any]]) -> tuple:
+        return tuple(sorted((r["species"], r["stoichiometry"]) for r in items))
 
-    def references(items: Iterable[libsbml.SpeciesReference]) -> tuple:
-        return tuple(sorted((r.getSpecies(), r.getStoichiometry()) for r in items))
-
-    # the document owns the model, it has to stay referenced while the model is read
-    document = libsbml.readSBMLFromFile(str(path))
-    model = document.getModel()
-    if model is None:
+    try:
+        model = inspect_sbml(path)
+    except ValueError:
         return None
     elements: dict[str, object] = {}
-    for p in model.getListOfParameters():
-        # an unset value is NaN, as a value of NaN
-        value = p.getValue()
-        elements[f"parameter {p.getId()}"] = (value, p.getConstant(), p.getUnits())
-    for s in model.getListOfSpecies():
-        elements[f"species {s.getId()}"] = (
-            s.getInitialAmount() if s.isSetInitialAmount() else None,
-            s.getInitialConcentration() if s.isSetInitialConcentration() else None,
-            s.getCompartment(),
-            s.getHasOnlySubstanceUnits(),
-            s.getBoundaryCondition(),
-            s.getConstant(),
-            s.getSubstanceUnits(),
+    for p in model["parameters"]:
+        elements[f"parameter {p['id']}"] = (p["value"], p["constant"], p["units"])
+    for sp in model["species"]:
+        elements[f"species {sp['id']}"] = tuple(
+            sp[key]
+            for key in (
+                "initial_amount",
+                "initial_concentration",
+                "compartment",
+                "has_only_substance_units",
+                "boundary_condition",
+                "constant",
+                "substance_units",
+            )
         )
-    for c in model.getListOfCompartments():
-        size = c.getSize()
-        elements[f"compartment {c.getId()}"] = (size, c.getConstant(), c.getUnits())
-    for r in model.getListOfRules():
-        elements[f"rule {r.getVariable()} {r.getTypeCode()}"] = formula(r.getMath())
-    for a in model.getListOfInitialAssignments():
-        elements[f"initial assignment {a.getSymbol()}"] = formula(a.getMath())
-    for r in model.getListOfReactions():
-        law = r.getKineticLaw()
-        elements[f"reaction {r.getId()}"] = (
-            formula(law.getMath()) if law else None,
-            references(r.getListOfReactants()),
-            references(r.getListOfProducts()),
-            tuple(sorted(m.getSpecies() for m in r.getListOfModifiers())),
+    for c in model["compartments"]:
+        elements[f"compartment {c['id']}"] = (c["size"], c["constant"], c["units"])
+    for rule in model["rules"]:
+        elements[f"rule {rule['variable']} {rule['kind']}"] = rule["math"]
+    for a in model["assignments"]:
+        elements[f"initial assignment {a['symbol']}"] = a["math"]
+    for r in model["reactions"]:
+        elements[f"reaction {r['id']}"] = (
+            r.get("math"),
+            references(r["reactants"]),
+            references(r["products"]),
+            tuple(sorted(r["modifiers"])),
         )
-    for e in model.getListOfEvents():
-        elements[f"event {e.getId()}"] = (
-            formula(e.getTrigger().getMath()),
-            tuple(
-                (a.getVariable(), formula(a.getMath()))
-                for a in e.getListOfEventAssignments()
-            ),
+    for e in model["events"]:
+        elements[f"event {e['id']}"] = (
+            e["trigger"],
+            tuple((a["variable"], a["math"]) for a in e["assignments"]),
         )
-    for u in model.getListOfUnitDefinitions():
-        elements[f"unit {u.getId()}"] = tuple(
+    for unit in model["units"]:
+        elements[f"unit {unit['id']}"] = tuple(
             sorted(
-                (x.getKind(), x.getExponent(), x.getScale(), x.getMultiplier())
-                for x in u.getListOfUnits()
+                (x["kind"], x["exponent"], x["scale"], x["multiplier"])
+                for x in unit["factors"]
             )
         )
     return {k: _nan_equal(v) for k, v in elements.items()}

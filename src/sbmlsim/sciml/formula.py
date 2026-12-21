@@ -1,9 +1,9 @@
 """The math of SBML as sympy expressions for the network compiler and hybridization.
 
 `formula_expression`, `formula_symbols` and `evaluate_formula` read a formula
-with libsbml and `sbmlmath`, which make a symbol of every identifier, also of
+with the native SBML parser, which makes a symbol of every identifier, also of
 `beta`, `gamma`, `lambda`, `S` or `I`, which `sympify` would read as the
-functions and constants of sympy. `expression_to_astnode` and
+functions and constants of sympy. `expression_to_mathml` and
 `expression_to_formula` are the way back, from a sympy expression to the math
 of SBML.
 """
@@ -12,13 +12,16 @@ import functools
 from collections.abc import Mapping
 from typing import Any
 
-import libsbml
 import numpy as np
 import sympy
-from sbmlmath import SBMLMathMLPrinter, TimeSymbol
-from sbmlmath.csymbol import CSymbol
 
-from sbmlsim.sbml_math import MathMLParser, log_quotient, math_function
+from sbmlsim.engine import core_module
+from sbmlsim.sbml_math import (
+    AVOGADRO_SYMBOL,
+    log_quotient,
+    math_expression,
+    math_function,
+)
 
 #: the name of the time of the model in the variables of a formula
 TIME = "time"
@@ -33,17 +36,13 @@ def _mathml(formula: str) -> str:
     """
     if not isinstance(formula, str) or not formula.strip():
         raise ValueError(f"The formula '{formula}' is empty")
-    settings = libsbml.L3ParserSettings()
-    settings.setParseUnits(False)
-    astnode: libsbml.ASTNode | None = libsbml.parseL3FormulaWithSettings(
-        formula, settings
-    )
-    if astnode is None:
-        raise ValueError(
-            f"The formula '{formula}' is not valid math: "
-            f"{libsbml.getLastParseL3Error()}"
-        )
-    return str(libsbml.writeMathMLToString(astnode))
+    try:
+        mathml = core_module("sbml").formula_mathml(formula)
+        if "sbml:units=" in mathml:
+            raise ValueError("Units on numbers are not allowed")
+        return mathml
+    except ValueError as err:
+        raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
 
 
 def formula_expression(formula: str) -> sympy.Basic:
@@ -70,8 +69,7 @@ def formula_expression(formula: str) -> sympy.Basic:
     """
     mathml = _mathml(formula)
     try:
-        # through the text of the MathML, which sbmlmath parses
-        expression = sympy.sympify(MathMLParser(ignore_units=True).parse_str(mathml))
+        expression = math_expression(mathml, exact_decimals=True)
     except Exception as err:
         raise ValueError(
             f"The formula '{formula}' cannot be evaluated: {type(err).__name__}: {err}"
@@ -89,33 +87,7 @@ def formula_expression(formula: str) -> sympy.Basic:
             f"have no value: they are not functions of the MathML of SBML, or "
             f"functions of a simulation"
         )
-    expression = log_quotient(expression)
-    return expression.subs(
-        {
-            symbol: sympy.Symbol(TIME)
-            for symbol in expression.free_symbols
-            if isinstance(symbol, TimeSymbol)
-        }
-    )
-
-
-def _identifiers(expression: sympy.Basic) -> list[sympy.Basic]:
-    """Get the identifiers of an expression, sorted by their names.
-
-    Args:
-        expression: the expression.
-
-    Returns:
-        The symbols of the expression which are not constants of SBML.
-    """
-    return sorted(
-        (
-            symbol
-            for symbol in expression.free_symbols
-            if not isinstance(symbol, CSymbol)
-        ),
-        key=str,
-    )
+    return log_quotient(expression)
 
 
 def formula_symbols(formula: str) -> set[str]:
@@ -132,7 +104,11 @@ def formula_symbols(formula: str) -> set[str]:
         ValueError: if the formula is not valid math, see
             `formula_expression`.
     """
-    return {str(symbol) for symbol in _identifiers(formula_expression(formula))}
+    return {
+        str(symbol)
+        for symbol in formula_expression(formula).free_symbols
+        if symbol != AVOGADRO_SYMBOL
+    }
 
 
 @functools.lru_cache(maxsize=1024)
@@ -207,109 +183,93 @@ def evaluate_formula(formula: str, variables: Mapping[str, Any]) -> Any:
     return np.array(np.broadcast_to(value, np.broadcast_shapes(shape, value.shape)))
 
 
-class _ExpressionPrinter(SBMLMathMLPrinter):
-    """The MathML printer of `sbmlmath` for the math of SBML."""
+_CALLS = {
+    sympy.log: "ln",
+    sympy.Abs: "abs",
+    sympy.Max: "max",
+    sympy.Min: "min",
+    sympy.Eq: "eq",
+    sympy.Ne: "neq",
+    sympy.Lt: "lt",
+    sympy.Le: "leq",
+    sympy.Gt: "gt",
+    sympy.Ge: "geq",
+    sympy.Not: "not",
+    sympy.And: "and",
+    sympy.Or: "or",
+    sympy.Xor: "xor",
+    sympy.Implies: "implies",
+    sympy.floor: "floor",
+    sympy.ceiling: "ceiling",
+    sympy.exp: "exp",
+    sympy.factorial: "factorial",
+}
+for _base in ("sin", "cos", "tan", "sec", "csc", "cot"):
+    for _suffix in ("", "h"):
+        _name = _base + _suffix
+        _CALLS[getattr(sympy, _name)] = _name
+        _CALLS[getattr(sympy, "a" + _name)] = "arc" + _name
 
-    def _element(self, expr: sympy.Basic) -> Any:
-        """Print an expression as a DOM element.
-
-        Args:
-            expr: the expression.
-
-        Returns:
-            The element.
-        """
-        return self._print(expr)
-
-    def _print_Piecewise(self, expr: sympy.Piecewise) -> Any:
-        """Print a piecewise, with an `otherwise` only if it has a default.
-
-        The printer of sympy insists on a default, while the MathML of SBML
-        leaves the value undefined outside of the pieces without one.
-
-        Args:
-            expr: the piecewise.
-
-        Returns:
-            The `piecewise` element.
-        """
-        root = self.dom.createElement("piecewise")
-        pieces: Any = expr.args
-        for value, condition in pieces:
-            if condition == True:  # noqa: E712 - sympy's `true`
-                child = self.dom.createElement("otherwise")
-                child.appendChild(self._element(value))
-            else:
-                child = self.dom.createElement("piece")
-                child.appendChild(self._element(value))
-                child.appendChild(self._element(condition))
-            root.appendChild(child)
-        return root
+_LITERALS = {
+    sympy.true: "true",
+    sympy.false: "false",
+    sympy.E: "exponentiale",
+    sympy.pi: "pi",
+    AVOGADRO_SYMBOL: "avogadro",
+    sympy.oo: "infinity",
+    -sympy.oo: "-infinity",
+    sympy.nan: "notanumber",
+}
 
 
-def expression_to_astnode(expression: sympy.Basic) -> libsbml.ASTNode:
-    """Convert a sympy expression into the math of SBML.
+def _infix(expr: sympy.Basic) -> str:
+    """Spell a SymPy tree in L3 notation for the native MathML writer."""
+    if expr in _LITERALS:
+        return _LITERALS[expr]
+    if isinstance(expr, sympy.Symbol):
+        return expr.name
+    if isinstance(expr, sympy.Float):
+        return f"({float(expr)!r})"
+    if isinstance(expr, sympy.Rational):
+        return f"({expr})"
+    if isinstance(expr, sympy.Piecewise):
+        pieces = []
+        for pair in expr.args:
+            value, condition = pair.args
+            pieces.append(_infix(value))
+            if condition is not sympy.true:
+                pieces.append(_infix(condition))
+        return f"piecewise({', '.join(pieces)})"
+    args = [_infix(arg) for arg in expr.args]
+    if isinstance(expr, sympy.Mul) and expr.args[0] == -1:
+        return f"(-({' * '.join(args[1:])}))"
+    if expr.func in (sympy.Add, sympy.Mul, sympy.Pow):
+        operator = {sympy.Add: "+", sympy.Mul: "*", sympy.Pow: "^"}[expr.func]
+        return "(" + operator.join(args) + ")"
+    if expr.func == sympy.log and len(args) == 2:
+        return f"log({args[1]}, {args[0]})"
+    if expr.func not in _CALLS:
+        raise ValueError(f"Unsupported function {expr.func}")
+    return f"{_CALLS[expr.func]}({', '.join(args)})"
 
-    The numbers of the expression carry no units, so the math is valid in
-    every level of SBML. The symbol `time` is the time of the model.
 
-    Args:
-        expression: the expression.
-
-    Returns:
-        The syntax tree of the MathML of the expression.
-
-    Raises:
-        ValueError: if the expression uses a function the MathML of SBML does
-            not have, e.g. the error function.
-    """
-    functions = sorted({str(f.func) for f in expression.atoms(sympy.Function)})
+def expression_to_mathml(expression: sympy.Basic) -> str:
+    """Write SBML MathML without units on literals, also for Level 2 models."""
+    symbols = [
+        s.name
+        for s in expression.free_symbols
+        if isinstance(s, sympy.Symbol) and s != AVOGADRO_SYMBOL and s.name != TIME
+    ]
     try:
-        time = TimeSymbol(TIME)
-        mathml = _ExpressionPrinter(literals_dimensionless=False).doprint(
-            expression.xreplace(
-                {
-                    symbol: time
-                    for symbol in expression.free_symbols
-                    if isinstance(symbol, sympy.Symbol)
-                    and not isinstance(symbol, CSymbol)
-                    and symbol.name == TIME
-                }
-            )
-        )
-        astnode: libsbml.ASTNode | None = libsbml.readMathMLFromString(mathml)
-    except Exception as err:
+        return core_module("sbml").formula_mathml(_infix(expression), symbols=symbols)
+    except ValueError as err:
+        functions = sorted({str(f.func) for f in expression.atoms(sympy.Function)})
         raise ValueError(
             f"The expression '{expression}' has no MathML of SBML, its "
-            f"functions are {functions}: {type(err).__name__}: {err}"
+            f"functions are {functions}: {err}"
         ) from err
-    if astnode is None or not astnode.isWellFormedASTNode():
-        raise ValueError(
-            f"The expression '{expression}' has no MathML of SBML, its "
-            f"functions are {functions}"
-        )
-    return astnode
 
 
 def expression_to_formula(expression: sympy.Basic) -> str:
-    """Write a sympy expression as an L3 formula of SBML.
-
-    Args:
-        expression: the expression.
-
-    Returns:
-        The formula, which `formula_expression` and libsbml read. The
-        natural logarithm is `ln`: `log` is the logarithm to the base 10 in a
-        formula of SBML.
-
-    Raises:
-        ValueError: if the expression has no MathML of SBML, see
-            `expression_to_astnode`.
-    """
-    settings = libsbml.L3ParserSettings()
-    settings.setParseUnits(False)
-    return str(
-        libsbml.formulaToL3StringWithSettings(
-            expression_to_astnode(expression), settings
-        )
-    )
+    """Write a SymPy expression as an L3 formula of SBML."""
+    return core_module("sbml").mathml_formula(expression_to_mathml(expression))

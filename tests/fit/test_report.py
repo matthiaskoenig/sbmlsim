@@ -1164,6 +1164,20 @@ def test_report_writes_all_formats(report_dir: Path) -> None:
     assert "<math" in html
 
 
+def test_html_report_without_typst(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fitted_report
+) -> None:
+    """The reports extra writes HTML and sources without a PDF compiler."""
+    monkeypatch.setitem(sys.modules, "typst", None)
+    report, _ = fitted_report
+    out = report.create(output_dir=tmp_path, name="html")
+    html = _html_of(out)
+    assert "sbmlsim[pdf]" in html
+    assert 'href="report.pdf"' not in html
+    assert (out / "report.typ").is_file()
+    assert (out / "report.tex").is_file()
+
+
 def test_a_failed_pdf_is_stated_with_its_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fitted_report
 ) -> None:

@@ -30,21 +30,21 @@ reads a domain is the sampler, which keeps the values of a design inside it
 The checks of a domain, `clip`, `contains`, its text and `domains` are the ones
 of sbmlsim-core (`sbmlsim_core.sampling`), which reads the SBML with its own
 reader; the import of this module does not load the bindings.
-`domain_of` reads the domain of an element of libsbml.
+`domain_of` reads the domain of an element by id from a native snapshot.
 """
 
 from __future__ import annotations
 
 import logging
-import math
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, overload
-
-import libsbml
+from typing import TYPE_CHECKING, Any, overload
 
 from sbmlsim.engine import core_module
+
+if TYPE_CHECKING:
+    from sbmlutils.native import RustDocument
 
 __all__ = [
     "DOMAIN",
@@ -190,54 +190,9 @@ class Domain:
         return str(core_module("sampling").domain_text(self._dict()))
 
 
-def _values_of(uncertainty: libsbml.Uncertainty) -> Values:
-    """Get the value set a domain states, by the URL of its child.
-
-    Args:
-        uncertainty: the uncertainty which carries the domain.
-
-    Returns:
-        The value set; `CONTINUOUS` for a domain with no such child.
-    """
-    by_url = {url: values for values, url in VALUE_SET_URL.items()}
-    for j in range(uncertainty.getNumUncertParameters()):
-        child: libsbml.UncertParameter = uncertainty.getUncertParameter(j)
-        if child.getType() != libsbml.DISTRIB_UNCERTTYPE_EXTERNALPARAMETER:
-            continue
-        values = by_url.get(child.getDefinitionURL())
-        if values is not None:
-            return values
-    return Values.CONTINUOUS
-
-
-def domain_of(sbase: libsbml.SBase) -> Domain | None:
-    """Read the domain of an element of a model.
-
-    Args:
-        sbase: a parameter, compartment or species.
-
-    Returns:
-        The domain, or `None` if the element states none. A bound which is not
-        set reads as the infinity on its side.
-    """
-    plugin = sbase.getPlugin("distrib")
-    if plugin is None:
-        return None
-    for i in range(plugin.getNumUncertainties()):
-        uncertainty: libsbml.Uncertainty = plugin.getUncertainty(i)
-        if uncertainty.getName() != DOMAIN:
-            continue
-        values = _values_of(uncertainty)
-        for j in range(uncertainty.getNumUncertParameters()):
-            span = uncertainty.getUncertParameter(j)
-            if not isinstance(span, libsbml.UncertSpan):
-                continue
-            if span.getType() != libsbml.DISTRIB_UNCERTTYPE_RANGE:
-                continue
-            lower = span.getValueLower() if span.isSetValueLower() else -math.inf
-            upper = span.getValueUpper() if span.isSetValueUpper() else math.inf
-            return Domain(float(lower), float(upper), values)
-    return None
+def domain_of(document: RustDocument, sid: str) -> Domain | None:
+    """Read the domain of a parameter, compartment or species by id."""
+    return domains(document.xml).get(sid)
 
 
 def domains(sbml: str | Path) -> dict[str, Domain]:

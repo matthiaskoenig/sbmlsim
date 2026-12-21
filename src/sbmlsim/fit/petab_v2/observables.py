@@ -19,7 +19,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
 import sympy as sp
-from petab.v2.math import petab_math_str, sympify_petab
 
 from sbmlsim.fit.petab_v2.symbols import formula_of_selections
 from sbmlsim.simulation.observables import Formula, Observable
@@ -109,7 +108,7 @@ def experiment_formula(
         observables: the observable and the observables it reads, see
             `experiment_observables`.
         model: the model of the fit mapping, for the units of its selections.
-        sbml_model: `libsbml.Model` of the problem, for the math of the
+        sbml_model: inspected SBML model of the problem, for the math of the
             selections, see `sbmlsim.fit.petab_v2.symbols`.
 
     Returns:
@@ -119,6 +118,8 @@ def experiment_formula(
         ValueError: if an observable it reads has no formula of PEtab, see
             `inexpressible`.
     """
+    from sbmlsim.fit.petab_v2._authoring import petab_math_str, sympify_petab
+
     missing = inexpressible(observables)
     if missing:
         raise ValueError(
@@ -138,7 +139,7 @@ def experiment_formula(
                 sympify_petab(formula_of_selections(observable.formula, sbml_model)),
             )
             pairs: list[tuple[sp.Basic, sp.Basic]] = [
-                (sp.Symbol(symbol, real=True), expression(symbol))
+                (sp.Symbol(symbol), expression(symbol))
                 for symbol in reduce_formula(observable.formula).symbols
                 if symbol in observables
             ]

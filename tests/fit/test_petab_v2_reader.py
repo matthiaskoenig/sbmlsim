@@ -425,8 +425,9 @@ def test_the_log_prior_of_a_problem(tmp_path: Path) -> None:
 
 def _read_with_base_path(tmp_path: Path, base_path: str) -> PetabReader:
     """Read the problem with `petab` and give its configuration `base_path`."""
-    from petab.v2 import Problem as PetabProblem
     from pydantic import AnyUrl
+
+    from sbmlsim.fit.petab_v2._authoring import PetabProblem
 
     path = write_problem(
         tmp_path, observables={"prey_o": "prey"}, experiments={"e1": None}
@@ -749,5 +750,5 @@ def test_a_problem_of_petab_v1_is_refused(tmp_path: Path) -> None:
     yaml_file.write_text(
         "format_version: 1\nparameter_file: parameters.tsv\n", encoding="utf-8"
     )
-    with pytest.raises(ValueError, match="petab1to2"):
+    with pytest.raises(ValueError, match="convert_v1"):
         PetabReader.from_yaml(yaml_file)

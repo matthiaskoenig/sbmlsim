@@ -22,6 +22,8 @@ import logging
 import re
 from typing import Any
 
+from sbmlsim._inspection import entity_index, model_fields
+
 logger = logging.getLogger(__name__)
 
 #: a selection of a concentration, i.e. `[S1]`
@@ -48,7 +50,9 @@ def _species(sbml_model: Any, sid: str) -> Any | None:
     """Get the species of the model, `None` if the entity is not a species."""
     if sbml_model is None:
         return None
-    return sbml_model.getSpecies(sid)
+    return next(
+        (sp for sp in model_fields(sbml_model)["species"] if sp["id"] == sid), None
+    )
 
 
 def observable_formula(selection: str, sbml_model: Any = None) -> str:
@@ -56,7 +60,7 @@ def observable_formula(selection: str, sbml_model: Any = None) -> str:
 
     Args:
         selection: selection, e.g. `[S1]` or `Aurine`.
-        sbml_model: `libsbml.Model` of the problem. Without it the brackets are
+        sbml_model: inspected SBML model of the problem. Without it the brackets are
             dropped, which is right when the selection and the model agree on
             amount and concentration.
 
@@ -70,8 +74,8 @@ def observable_formula(selection: str, sbml_model: Any = None) -> str:
         # a parameter, a compartment or a reaction, which has one value
         return sid
 
-    amount_based = bool(species.getHasOnlySubstanceUnits())
-    compartment = species.getCompartment()
+    amount_based = bool(species["has_only_substance_units"])
+    compartment = species["compartment"]
     if is_concentration and amount_based:
         # the model says amount, the fit wants the concentration
         return f"{sid} / {compartment}"
@@ -90,7 +94,7 @@ def condition_target(selection: str, sbml_model: Any = None) -> str:
 
     Args:
         selection: selection which the change applies to.
-        sbml_model: `libsbml.Model` of the problem.
+        sbml_model: inspected SBML model of the problem.
 
     Returns:
         The identifier of the entity the condition changes.
@@ -105,7 +109,7 @@ def condition_target(selection: str, sbml_model: Any = None) -> str:
     if species is None:
         return sid
 
-    amount_based = bool(species.getHasOnlySubstanceUnits())
+    amount_based = bool(species["has_only_substance_units"])
     if is_concentration and amount_based:
         raise ValueError(
             f"The change '{selection}' sets the concentration of the amount "
@@ -133,7 +137,7 @@ def selection_of_formula(formula: str, sbml_model: Any = None) -> str:
 
     Args:
         formula: the `observableFormula` of an observable.
-        sbml_model: `libsbml.Model` of the problem.
+        sbml_model: inspected SBML model of the problem.
 
     Returns:
         The selection which has the value of the expression.
@@ -150,7 +154,7 @@ def selection_of_formula(formula: str, sbml_model: Any = None) -> str:
             f"an observable which is a formula is not supported."
         )
     species = _species(sbml_model, sid)
-    if species is not None and not species.getHasOnlySubstanceUnits():
+    if species is not None and not species["has_only_substance_units"]:
         # a concentration based species is its concentration in the math of
         # SBML, which a selection names with brackets
         return f"[{sid}]"
@@ -169,13 +173,13 @@ def selection_of_target(target: str, sbml_model: Any = None) -> str:
 
     Args:
         target: the `targetId` of a change of a condition.
-        sbml_model: `libsbml.Model` of the problem.
+        sbml_model: inspected SBML model of the problem.
 
     Returns:
         The selection, `[S]` for a concentration based species.
     """
     species = _species(sbml_model, target)
-    if species is not None and not species.getHasOnlySubstanceUnits():
+    if species is not None and not species["has_only_substance_units"]:
         return f"[{target}]"
     return target
 
@@ -189,7 +193,7 @@ def selections_of_formula(formula: str, sbml_model: Any = None) -> str:
 
     Args:
         formula: a math expression of PEtab, e.g. a `targetValue`.
-        sbml_model: `libsbml.Model` of the problem.
+        sbml_model: inspected SBML model of the problem.
 
     Returns:
         The formula, see `sbmlsim.simulator.formula`.
@@ -204,7 +208,7 @@ def is_entity(formula: str, sbml_model: Any = None) -> bool:
 
     Args:
         formula: the `observableFormula` of an observable.
-        sbml_model: `libsbml.Model` of the problem.
+        sbml_model: inspected SBML model of the problem.
 
     Returns:
         Whether the formula is the identifier of an entity, i.e. whether the
@@ -216,7 +220,7 @@ def is_entity(formula: str, sbml_model: Any = None) -> bool:
         return False
     if sbml_model is None:
         return True
-    return sbml_model.getElementBySId(sid) is not None
+    return sid in entity_index(model_fields(sbml_model))
 
 
 #: a selection in a formula, i.e. `[S]` or an identifier
@@ -232,7 +236,7 @@ def formula_of_selections(formula: str, sbml_model: Any = None) -> str:
 
     Args:
         formula: a formula of selections, see `sbmlsim.simulator.formula`.
-        sbml_model: `libsbml.Model` of the problem.
+        sbml_model: inspected SBML model of the problem.
 
     Returns:
         The math expression of PEtab.

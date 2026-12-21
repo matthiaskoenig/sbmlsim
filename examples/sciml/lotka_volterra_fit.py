@@ -1,6 +1,6 @@
 """A PEtab SciML problem read, fitted, reported and written again.
 
-    pip install sbmlsim[sciml-authoring]
+    pip install sbmlsim
     python -m examples.sciml.lotka_volterra_fit
 
 The problem is the case 001 of the PEtab SciML test suite,

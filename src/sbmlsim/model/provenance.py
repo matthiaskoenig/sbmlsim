@@ -17,9 +17,8 @@ of `constant` they had. `strip_derivation` undoes both, which gives the source
 model. A derivation of a derived model extends the record, so the source is
 always the model the problem was defined with.
 
-The element is added to the annotation of the model in place: libsbml checks
-an annotation it is given as a whole against the `metaid` of the model, and
-the RDF annotation of a model of the wild does not always have one.
+Only the derivation element is changed in an existing annotation. Other
+namespaces, in particular RDF, are preserved.
 """
 
 from __future__ import annotations
@@ -28,10 +27,13 @@ import logging
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from xml.dom.minidom import Element, Text, parseString
+from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import escape, quoteattr
 
-import libsbml
+from sbmlutils.native import RustDocument, open_document
+
+from sbmlsim.engine import core_module
 
 logger = logging.getLogger(__name__)
 
@@ -83,19 +85,67 @@ class Derivation:
         )
 
 
-def _record_index(model: libsbml.Model) -> int:
-    """Get the index of the record in the annotation of a model, `-1` for none."""
-    if not model.isSetAnnotation():
-        return -1
-    annotation: libsbml.XMLNode = model.getAnnotation()
-    for k in range(annotation.getNumChildren()):
-        child: libsbml.XMLNode = annotation.getChild(k)
-        if child.getName() == ELEMENT and child.getURI() == NAMESPACE:
-            return k
-    return -1
+def model_element(source: Path | str | RustDocument) -> Element:
+    """Open SBML natively and expose the model for annotation-preserving edits."""
+    if isinstance(source, Path):
+        xml = source.read_bytes()
+    else:
+        xml = source if isinstance(source, str) else source.xml
+    try:
+        root = parseString(xml).documentElement
+    except ExpatError as err:
+        raise ValueError(f"Invalid SBML XML: {err}") from err
+    if (
+        root is None
+        or root.localName != "sbml"
+        or root.getAttribute("level") not in {"2", "3"}
+    ):
+        raise ValueError("No Level 2 or Level 3 SBML document")
+    model = child(root, "model")
+    if model is None:
+        raise ValueError("No SBML model")
+    if root.getAttribute("level") == "3":
+        open_document(root.ownerDocument.toxml())
+    return model
 
 
-def derivation_of(model: libsbml.Model) -> Derivation | None:
+def children(parent: Element, name: str | None = None) -> Iterator[Element]:
+    """Iterate direct children in the parent's namespace."""
+    for node in parent.childNodes:
+        if (
+            isinstance(node, Element)
+            and node.namespaceURI == parent.namespaceURI
+            and (name is None or node.localName == name)
+        ):
+            yield node
+
+
+def child(parent: Element, name: str) -> Element | None:
+    """Get the first SBML child of a given name."""
+    return next(children(parent, name), None)
+
+
+def entries(model: Element, group: str) -> Iterator[Element]:
+    """Iterate a model's list of SBML elements."""
+    container = child(model, group)
+    if container is not None:
+        yield from children(container)
+
+
+def _record(model: Element) -> Element | None:
+    annotation = child(model, "annotation")
+    if annotation is not None:
+        for node in annotation.childNodes:
+            if (
+                isinstance(node, Element)
+                and node.namespaceURI == NAMESPACE
+                and node.localName == ELEMENT
+            ):
+                return node
+    return None
+
+
+def derivation_of(model: Path | str | RustDocument | Element) -> Derivation | None:
     """Read the record of a model.
 
     Args:
@@ -107,29 +157,28 @@ def derivation_of(model: libsbml.Model) -> Derivation | None:
     Raises:
         ValueError: if the record is not valid.
     """
-    k = _record_index(model)
-    if k < 0:
+    if not isinstance(model, Element):
+        model = model_element(model)
+    record = _record(model)
+    if record is None:
         return None
-    record: libsbml.XMLNode = model.getAnnotation().getChild(k)
-    source = record.getAttrValue("source")
+    source = record.getAttribute("source")
     if not source:
         raise ValueError(
-            f"The model '{model.getId()}' has a record of its derivation without "
+            f"The model '{model.getAttribute('id')}' has a record of its derivation without "
             f"the source"
         )
     created: list[str] = []
     targets: dict[str, bool] = {}
-    for i in range(record.getNumChildren()):
-        child: libsbml.XMLNode = record.getChild(i)
-        if child.getName() == "created":
-            text = child.getChild(0).getCharacters() if child.getNumChildren() else ""
-            created.extend(text.split())
-        elif child.getName() == "target":
-            sid = child.getAttrValue("id")
-            constant = child.getAttrValue("constant")
+    for item in children(record):
+        if item.localName == "created":
+            created.extend(_text(item).split())
+        elif item.localName == "target":
+            sid = item.getAttribute("id")
+            constant = item.getAttribute("constant")
             if not sid or constant not in ("true", "false"):
                 raise ValueError(
-                    f"The model '{model.getId()}' has a record of its derivation "
+                    f"The model '{model.getAttribute('id')}' has a record of its derivation "
                     f"with the target '{sid}' and constant '{constant}'"
                 )
             targets[sid] = constant == "true"
@@ -138,24 +187,13 @@ def derivation_of(model: libsbml.Model) -> Derivation | None:
     )
 
 
-def _remove_record(model: libsbml.Model) -> None:
-    """Remove the record from the annotation of a model, if it has one."""
-    k = _record_index(model)
-    if k < 0:
-        return
-    annotation: libsbml.XMLNode = model.getAnnotation()
-    annotation.removeChild(k)
-    if annotation.getNumChildren() == 0:
-        model.unsetAnnotation()
-
-
 def record_derivation(
-    model: libsbml.Model,
+    model: Element,
     source: Path,
     created: Iterable[str],
     targets: Mapping[str, bool],
 ) -> Derivation:
-    """Write the record of a derivation into a model.
+    """Build the record to write with a model's new network elements.
 
     A record the model has is extended: the source stays, the created ids
     and the targets are added. A target which the earlier record created is
@@ -169,10 +207,10 @@ def record_derivation(
             constant.
 
     Returns:
-        The record which was written.
+        The record to supply to the native network edit.
 
     Raises:
-        ValueError: if the record cannot be written.
+        ValueError: if an existing record is malformed.
     """
     earlier = derivation_of(model)
     if earlier is None:
@@ -196,47 +234,23 @@ def record_derivation(
                 }.items()
             ),
         )
-        _remove_record(model)
-    if model.isSetAnnotation():
-        node = libsbml.XMLNode.convertStringToXMLNode(derivation.xml())
-    else:
-        node = libsbml.XMLNode.convertStringToXMLNode(
-            f"<annotation>{derivation.xml()}</annotation>"
-        )
-    if node is None:
-        raise ValueError(
-            f"The record of the derivation of '{source}' is not XML: {derivation.xml()}"
-        )
-    if model.isSetAnnotation():
-        success = model.getAnnotation().addChild(node)
-    else:
-        success = model.setAnnotation(node)
-    if success != libsbml.LIBSBML_OPERATION_SUCCESS:
-        raise ValueError(
-            f"The record of the derivation of '{source}' cannot be written into "
-            f"the model '{model.getId()}': "
-            f"{libsbml.OperationReturnValue_toString(success)}"
-        )
     return derivation
 
 
-def _symbols_of(math: libsbml.ASTNode | None) -> set[str]:
-    """Get the names in a math expression, i.e. its `ci` elements."""
-    if math is None:
-        return set()
-    names: set[str] = set()
-    stack: list[libsbml.ASTNode] = [math]
-    while stack:
-        node = stack.pop()
-        if node.isName():
-            names.add(node.getName())
-        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
-    return names
+def _text(element: Element) -> str:
+    return "".join(node.data for node in element.childNodes if isinstance(node, Text))
 
 
-def _check_target_rule(
-    model: libsbml.Model, sid: str, created: set[str], name: str
-) -> None:
+def _symbols_of(element: Element) -> set[str]:
+    return {
+        _text(node).strip()
+        for node in element.getElementsByTagNameNS(
+            "http://www.w3.org/1998/Math/MathML", "ci"
+        )
+    }
+
+
+def _check_target_rule(model: Element, sid: str, created: set[str], name: str) -> None:
     """Check that the rule of a target is the one the derivation wrote.
 
     The rule of a target sets it to an output of a network, i.e. to a
@@ -253,13 +267,16 @@ def _check_target_rule(
         ValueError: if the target has no rule, or its rule does not refer to
             an output of a network only.
     """
-    rule: libsbml.Rule | None = model.getRuleByVariable(sid)
+    rule = next(
+        (r for r in entries(model, "listOfRules") if r.getAttribute("variable") == sid),
+        None,
+    )
     if rule is None:
         raise ValueError(
             f"The model '{name}' has no rule for the target '{sid}', which its "
             f"derivation set"
         )
-    symbols = _symbols_of(rule.getMath())
+    symbols = _symbols_of(rule)
     if not symbols:
         raise ValueError(
             f"The rule of the target '{sid}' of the model '{name}' does not refer "
@@ -273,43 +290,34 @@ def _check_target_rule(
         )
 
 
-def _math_elements(model: libsbml.Model) -> Iterator[tuple[str, Any]]:
-    """Iterate the elements of a model which have math or refer to a variable.
-
-    Yields:
-        The description of the element for a message and the element.
-    """
-    for rule in model.getListOfRules():
-        yield f"{rule.getElementName()} '{rule.getVariable()}'", rule
-    for assignment in model.getListOfInitialAssignments():
-        yield f"initialAssignment of '{assignment.getSymbol()}'", assignment
-    for constraint in model.getListOfConstraints():
+def _math_elements(model: Element) -> Iterator[tuple[str, Element]]:
+    """Identify references in the SBML core model after removing network rules."""
+    for rule in entries(model, "listOfRules"):
+        yield f"{rule.localName} '{rule.getAttribute('variable')}'", rule
+    for assignment in entries(model, "listOfInitialAssignments"):
+        yield f"initialAssignment of '{assignment.getAttribute('symbol')}'", assignment
+    for constraint in entries(model, "listOfConstraints"):
         yield "constraint", constraint
-    for function in model.getListOfFunctionDefinitions():
-        yield f"functionDefinition '{function.getId()}'", function
-    for reaction in model.getListOfReactions():
-        if reaction.isSetKineticLaw():
+    for function in entries(model, "listOfFunctionDefinitions"):
+        yield f"functionDefinition '{function.getAttribute('id')}'", function
+    for reaction in entries(model, "listOfReactions"):
+        law = child(reaction, "kineticLaw")
+        if law is not None:
+            yield f"kineticLaw of the reaction '{reaction.getAttribute('id')}'", law
+    for k, event in enumerate(entries(model, "listOfEvents"), 1):
+        label = event.getAttribute("id") or f"#{k}"
+        for part in ("trigger", "delay", "priority"):
+            element = child(event, part)
+            if element is not None:
+                yield f"{part} of the event '{label}'", element
+        for assignment in entries(event, "listOfEventAssignments"):
             yield (
-                f"kineticLaw of the reaction '{reaction.getId()}'",
-                reaction.getKineticLaw(),
-            )
-    for k, event in enumerate(model.getListOfEvents()):
-        label = event.getId() or f"#{k + 1}"
-        for part in ("Trigger", "Delay", "Priority"):
-            if getattr(event, f"isSet{part}")():
-                yield (
-                    f"{part.lower()} of the event '{label}'",
-                    getattr(event, f"get{part}")(),
-                )
-        for assignment in event.getListOfEventAssignments():
-            yield (
-                f"eventAssignment of '{assignment.getVariable()}' of the event "
-                f"'{label}'",
+                f"eventAssignment of '{assignment.getAttribute('variable')}' of the event '{label}'",
                 assignment,
             )
 
 
-def _check_references(model: libsbml.Model, removed: set[str], name: str) -> None:
+def _check_references(model: Element, removed: set[str], name: str) -> None:
     """Check that nothing in the model refers to a removed parameter.
 
     Args:
@@ -323,10 +331,8 @@ def _check_references(model: libsbml.Model, removed: set[str], name: str) -> Non
             happens if the model was changed by hand after the derivation.
     """
     for what, element in _math_elements(model):
-        names = _symbols_of(element.getMath())
-        for getter in ("getVariable", "getSymbol"):
-            if hasattr(element, getter):
-                names.add(getattr(element, getter)())
+        names = _symbols_of(element)
+        names.update(element.getAttribute(key) for key in ("variable", "symbol"))
         for sid in sorted(names & removed):
             raise ValueError(
                 f"The {what} of the model '{name}' refers to '{sid}', which its "
@@ -334,14 +340,14 @@ def _check_references(model: libsbml.Model, removed: set[str], name: str) -> Non
             )
 
 
-def strip_derivation(sbml_path: Path) -> tuple[libsbml.SBMLDocument, Derivation]:
+def strip_derivation(sbml_path: Path) -> tuple[str, Derivation]:
     """Undo the derivation of a model.
 
     Args:
         sbml_path: the derived model.
 
     Returns:
-        The document of the source model, i.e. the model without the
+        The XML of the source model, i.e. the model without the
         parameters and rules which were added and without the record, and
         the record.
 
@@ -352,39 +358,43 @@ def strip_derivation(sbml_path: Path) -> tuple[libsbml.SBMLDocument, Derivation]
             parameter outside of the parts the derivation wrote, i.e. it was
             changed by hand after the derivation.
     """
-    document: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(sbml_path))
-    model: libsbml.Model | None = document.getModel()
-    if model is None:
-        raise ValueError(f"'{sbml_path}' is not an SBML model")
+    try:
+        source_xml = Path(sbml_path).read_bytes().decode("utf-8")
+        model = model_element(source_xml)
+    except ValueError as err:
+        raise ValueError(f"'{sbml_path}' is not an SBML model") from err
+    parameters = {p.getAttribute("id"): p for p in entries(model, "listOfParameters")}
     derivation = derivation_of(model)
     if derivation is None:
         raise ValueError(f"The model '{sbml_path}' is not derived from a model")
     for sid in derivation.created:
-        if model.getParameter(sid) is None:
+        if sid not in parameters:
             raise ValueError(
                 f"The model '{sbml_path}' has no parameter '{sid}', which its "
                 f"derivation created"
             )
     created = set(derivation.created)
     for sid, _ in derivation.targets:
-        if model.getParameter(sid) is None:
+        if sid not in parameters:
             raise ValueError(
                 f"The model '{sbml_path}' has no parameter '{sid}', which its "
                 f"derivation set"
             )
         _check_target_rule(model, sid, created, Path(sbml_path).name)
-    for sid in derivation.created:
-        model.removeRuleByVariable(sid)
-        model.removeParameter(sid)
-    for sid, constant in derivation.targets:
-        model.removeRuleByVariable(sid)
-        model.getParameter(sid).setConstant(constant)
-    _check_references(model, created, Path(sbml_path).name)
-    _remove_record(model)
+    targets = dict(derivation.targets)
+    xml = core_module("sbml").network_edit(
+        source_xml,
+        {
+            "remove_rules": sorted(created | targets.keys()),
+            "remove_parameters": list(derivation.created),
+            "constants": targets,
+        },
+    )
+    _check_references(model_element(xml), created, Path(sbml_path).name)
     logger.info(
         "The model '%s' is the model '%s' without %d parameters",
         Path(sbml_path).name,
         derivation.source,
         len(derivation.created),
     )
-    return document, derivation
+    return xml, derivation

@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
-import scipy
 
 from sbmlsim.console import console
 from sbmlsim.engine import CORE, check_removed, core_module, import_core
@@ -55,6 +54,7 @@ from sbmlsim.fit.objects import (
     NoiseFitParameter,
     NoiseModel,
     ObservableModel,
+    OptimizeResult,
     describe_array,
 )
 from sbmlsim.fit.options import (
@@ -3635,12 +3635,12 @@ class OptimizationProblem(ObjectJSONEncoder):
         seed: int | None = None,
         timeout: float | None = None,
         on_run_finished: (
-            Callable[[int, scipy.optimize.OptimizeResult, list[float]], None] | None
+            Callable[[int, OptimizeResult, list[float]], None] | None
         ) = None,
         indices: Sequence[int] | None = None,
         threads: int | None = None,
         **kwargs: Any,
-    ) -> tuple[list[scipy.optimize.OptimizeResult], list[list[float]]]:
+    ) -> tuple[list[OptimizeResult], list[list[float]]]:
         """Run the parameter optimization in sbmlsim-core.
 
         The problem must be initialized, i.e., the settings of the fit are the
@@ -3724,7 +3724,7 @@ class OptimizationProblem(ObjectJSONEncoder):
             options["indices"] = selected
         handle = self._fit_handle(threads)
         recorded = _option_metadata(self.optimizer_metadata(algorithm, kwargs))
-        fits: dict[int, scipy.optimize.OptimizeResult] = {}
+        fits: dict[int, OptimizeResult] = {}
 
         def report(k: int, run: Mapping[str, Any]) -> None:
             """Keep a run which the engine reported and pass it on."""
@@ -3756,7 +3756,7 @@ class OptimizationProblem(ObjectJSONEncoder):
         run: Mapping[str, Any],
         algorithm: OptimizationAlgorithmType,
         recorded: Mapping[str, Any],
-    ) -> scipy.optimize.OptimizeResult:
+    ) -> OptimizeResult:
         """Get a run of sbmlsim-core as the run of a fit, see `optimize`.
 
         The values of a run of the engine are the values of the entities of
@@ -3815,7 +3815,7 @@ class OptimizationProblem(ObjectJSONEncoder):
                         f"{status}: the optimum is a failed simulation or a cost "
                         f"which is not finite"
                     )
-        fit = scipy.optimize.OptimizeResult(
+        fit = OptimizeResult(
             x=x,
             x0=None
             if algorithm is OptimizationAlgorithmType.DIFFERENTIAL_EVOLUTION

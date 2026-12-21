@@ -8,7 +8,6 @@ import h5py
 import numpy as np
 import pandas as pd
 import yaml
-from petab_sciml import NNModelStandard
 
 from sbmlsim.sciml import Network
 from tests.sciml.experiment import DATA
@@ -99,9 +98,7 @@ def write_problem(
     model_path = directory / "lv.xml"
     model_path.write_bytes(MODEL_PATH.read_bytes())
     for network in networks:
-        NNModelStandard.save_data(
-            data=network.model, filename=str(directory / f"{network.sid}.yaml")
-        )
+        network.model.to_yaml(directory / f"{network.sid}.yaml")
     array_files = [write_arrays(directory / "arrays.hdf5", networks, inputs).name]
 
     observables = observables or {"prey_o": "prey", "predator_o": "predator"}

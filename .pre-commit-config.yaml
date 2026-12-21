@@ -61,7 +61,6 @@ repos:
   rev: v1.5.0
   hooks:
     # Run the type checker on the whole project (see `[tool.ty]` in pyproject.toml).
-    # `--extra dev` syncs the environment with the dev dependencies, so that the
-    # test imports (pytest) resolve.
+    # Match CI so the independent readers used by the tests resolve.
     - id: ty
-      args: [ --extra, dev ]
+      args: [ --extra, dev, --group, reference-tests ]

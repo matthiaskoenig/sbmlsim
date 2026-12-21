@@ -66,11 +66,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Final
 
 import pandas as pd
-from markupsafe import Markup
 from rich import box
 from rich.markup import escape
 from rich.table import Table
 
+from sbmlsim._optional import optional
 from sbmlsim.console import console
 from sbmlsim.credibility.assessment import (
     ContextResult,
@@ -86,6 +86,8 @@ from sbmlsim.report.templates import template_environment
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from markupsafe import Markup
 
     from sbmlsim.credibility.battery import BatteryHook
     from sbmlsim.credibility.extensions import EvidenceExtension
@@ -603,6 +605,9 @@ def _blocks(
 ) -> dict[str, Markup]:
     """Get the blocks of the extensions in the card of a context, by the block they follow."""
     record = context.to_dict()
+    with optional("reports", "markupsafe"):
+        from markupsafe import Markup
+
     html: dict[str, list[str]] = {after: [] for after in CONTEXT_BLOCKS}
     for extension in extensions:
         for block in extension.context_report_blocks(
@@ -637,6 +642,9 @@ def _sections(
         ValueError: if a section takes the anchor of a section of the core or
             of another extension.
     """
+    with optional("reports", "markupsafe"):
+        from markupsafe import Markup
+
     taken = {
         "overview",
         "contexts",
@@ -690,6 +698,9 @@ def render_html(
     Returns:
         The HTML of the report.
     """
+    with optional("reports", "markupsafe"):
+        from markupsafe import Markup
+
     env = template_environment()
     env.filters["number"] = _number
     verdicts = [v for v in Verdict if any(c.verdict is v for c in assessment.contexts)]

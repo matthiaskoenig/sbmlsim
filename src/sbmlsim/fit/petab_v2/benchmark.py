@@ -6,7 +6,7 @@ is a set of published parameter estimation problems, each in
 the nominal parameters, `simulations.tsv`, and some also in
 `problems/<name>/v2` in PEtab v2. `sbmlsim` reads PEtab v2 only: a problem is
 its encoding in PEtab v2 where the collection has one, otherwise it is
-converted from PEtab v1 with `petab.v2.petab1to2`; its simulations are
+converted from PEtab v1 with `sbmlsim.fit.petab_v2.conversion.convert_v1`; its simulations are
 converted with it, see `sbmlsim.fit.petab_v2.conversion`. The problem is read
 and simulated at the nominal values of its parameter table in sbmlsim-core
 (`sbmlsim.fit.petab_v2.core`) and compared with the simulations of the
@@ -20,7 +20,7 @@ long and are left out.
 | --- | --- |
 | `pass` | the simulations and the log-likelihood agree |
 | `tolerance` | a simulation or the log-likelihood is outside of its tolerance |
-| `conversion` | `petab1to2` cannot convert the problem |
+| `conversion` | `convert_v1` cannot convert the problem |
 | `error` | the problem cannot be read or simulated |
 | `skipped` | the core does not run the problem yet, a gap of `CORE_GAPS` |
 
@@ -724,7 +724,7 @@ class BenchmarkCollection:
         """Write the problems in PEtab v2 which are not written yet.
 
         A problem is its encoding in PEtab v2 of the collection or, without
-        one, its encoding in PEtab v1 converted with `petab1to2`; the
+        one, its encoding in PEtab v1 converted with `convert_v1`; the
         simulations of the collection are converted from PEtab v1 in both
         cases, see `sbmlsim.fit.petab_v2.conversion`. A problem which cannot
         be converted gets the file `v2/<name>.error` with the reason, see

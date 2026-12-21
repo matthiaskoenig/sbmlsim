@@ -593,9 +593,9 @@ class FitSettings:
                 WeightingCurvesType[w] for w in d["weighting_curves"]
             ),
             weighting_points=WeightingPointsType[d["weighting_points"]],
-            relative_tolerance=d["relative_tolerance"],
+            relative_tolerance=float(d["relative_tolerance"]),
             absolute_tolerance=AbsoluteTolerance.from_dict(d["absolute_tolerance"]),
-            initial_time_step=d["initial_time_step"],
+            initial_time_step=float(d["initial_time_step"]),
             data_at_change=d["data_at_change"],
             objective=d["objective"],
             count_weighting=d["count_weighting"],

@@ -20,7 +20,7 @@ rule:
    target of `OBSERVABLE` is a parameter which is added.
 
 The ids of the parameters are the ids of `sbmlsim.sciml.network`. The
-expressions are written as the MathML of SBML by `sbmlmath`.
+expressions are written as the MathML of SBML by the native SBML writer.
 
 A simulator which inlines the assignment rules when it compiles a model, e.g.
 libroadrunner, takes a time to load the model which grows with the size of the rules as
@@ -38,15 +38,18 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
-import libsbml
 import numpy as np
 import sympy
-from petab_sciml import Node
+from sbmlutils.native import open_document
 
-from sbmlsim.model.provenance import record_derivation
+from sbmlsim.engine import core_module
+from sbmlsim.model.provenance import (
+    entries,
+    record_derivation,
+)
 from sbmlsim.sciml.backend import SympyBackend
 from sbmlsim.sciml.errors import NetworkCompilationError, NetworkHybridizationError
-from sbmlsim.sciml.formula import TIME, expression_to_astnode, formula_symbols
+from sbmlsim.sciml.formula import TIME, expression_to_mathml, formula_symbols
 from sbmlsim.sciml.hybridization import (
     ALL_CONDITIONS,
     Hybridization,
@@ -63,23 +66,21 @@ from sbmlsim.sciml.network import (
     parse_io_id,
     unit_id,
 )
+from sbmlsim.sciml.schema import Node
 
 logger = logging.getLogger(__name__)
 
 #: suffix of the model which carries the networks
 MODEL_SUFFIX = "_sciml"
 
-#: the unit of the parameters of a network
-UNIT = "dimensionless"
-
 #: the entities whose id is a value in the math of a model -> the first level
 #: and version of SBML in which it is
-_VALUES: dict[int, tuple[int, int]] = {
-    libsbml.SBML_PARAMETER: (1, 1),
-    libsbml.SBML_SPECIES: (1, 1),
-    libsbml.SBML_COMPARTMENT: (1, 1),
-    libsbml.SBML_REACTION: (2, 2),
-    libsbml.SBML_SPECIES_REFERENCE: (3, 1),
+_VALUES: dict[str, tuple[int, int]] = {
+    "parameter": (1, 1),
+    "species": (1, 1),
+    "compartment": (1, 1),
+    "reaction": (2, 2),
+    "speciesReference": (3, 1),
 }
 
 #: the first level and version of SBML whose math has `max`
@@ -106,7 +107,8 @@ class _Model:
     """The model the networks are written into.
 
     Attributes:
-        document: the SBML document.
+        parameters: the parameters to add in model order.
+        rules: the assignment targets and their MathML.
         model: its model.
         name: the name of the file of the model, for the messages.
         source_path: the file of the model without the networks.
@@ -130,44 +132,55 @@ class _Model:
                 valid SBML.
         """
         try:
-            self.document, self.model = read_model(sbml_path, network)
+            self.index = read_model(sbml_path, network)
+            self.model = self.index.model
         except NetworkHybridizationError as err:
             raise NetworkCompilationError(str(err)) from err
         self.name = Path(sbml_path).name
         self.source_path = Path(sbml_path)
         self.created: dict[str, str] = {}
+        self.parameters: list[tuple[str, float | None]] = []
+        self.rules: list[tuple[str, str]] = []
         self.rule_targets: dict[str, bool] = {}
         self.constants: dict[str, float] = {}
         self.targets: dict[str, tuple[str, str]] = {}
-        level: int = self.document.getLevel()
-        version: int = self.document.getVersion()
+        level = int(self.model.ownerDocument.documentElement.getAttribute("level"))
+        version = int(self.model.ownerDocument.documentElement.getAttribute("version"))
         self.level_version = (level, version)
         self.has_max = self.level_version >= _MAX_LEVEL
-        errors = self.errors()
+        errors = self.errors(self.index.xml)
         if errors:
             raise NetworkCompilationError(
                 f"Network '{network}': the model '{self.name}' is not valid SBML: "
                 f"{errors}"
             )
 
-    def errors(self) -> str:
+    def errors(self, xml: str) -> str:
         """Check the model for consistency.
 
         Returns:
             The messages of the errors of the model, empty for a valid model.
         """
-        self.document.getErrorLog().clearLog()
-        self.document.checkConsistency()
-        errors = [
-            self.document.getError(k)
-            for k in range(self.document.getNumErrors())
-            if self.document.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_ERROR
-        ]
-        return "; ".join(error.getMessage().strip() for error in errors)
+        # Level 2 models retain their original XML. The native validator
+        # implements the Level 3 specifications.
+        if self.level_version[0] != 3:
+            return ""
+        try:
+            document = open_document(xml)
+            report = document.validate(
+                options={"units_consistency": False, "modeling_practice": False}
+            )
+        except ValueError as err:
+            return str(err)
+        return "; ".join(
+            f["message"]
+            for f in report["findings"]
+            if f["severity"] in ("error", "fatal")
+        )
 
     def has(self, sid: str) -> bool:
         """Check whether the model has an element of an id, of any kind."""
-        return self.model.getElementBySId(sid) is not None
+        return sid in self.created or sid in self.index.entities
 
     def is_value(self, sid: str) -> bool:
         """Check whether an id is a value in the math of the model.
@@ -178,15 +191,17 @@ class _Model:
             reference from L3 on. A local parameter of a reaction, an event or
             a function definition has an id, but no value in a rule.
         """
-        element: libsbml.SBase | None = self.model.getElementBySId(sid)
+        if sid in self.created:
+            return True
+        element = self.index.entities.get(sid)
         if element is None:
             return False
-        since = _VALUES.get(element.getTypeCode())
+        since = _VALUES.get(element.localName)
         return since is not None and self.level_version >= since
 
     def add_parameter(
         self, network: str, sid: str, what: str, value: float | None = None
-    ) -> libsbml.Parameter:
+    ) -> None:
         """Add a parameter of a network to the model.
 
         Args:
@@ -195,9 +210,6 @@ class _Model:
             what: what the parameter is, for the messages.
             value: the value of a constant parameter, `None` for a parameter
                 which an assignment rule sets.
-
-        Returns:
-            The parameter.
 
         Raises:
             NetworkCompilationError: if the model has an entity of the id, or
@@ -213,14 +225,8 @@ class _Model:
                 f"Network '{network}': {what} has the id '{sid}', which is the id "
                 f"of an entity of the model '{self.name}'"
             )
-        parameter: libsbml.Parameter = self.model.createParameter()
-        parameter.setId(sid)
-        parameter.setUnits(UNIT)
-        parameter.setConstant(value is not None)
-        if value is not None:
-            parameter.setValue(float(value))
+        self.parameters.append((sid, float(value) if value is not None else None))
         self.created[sid] = what
-        return parameter
 
     def add_constant(self, network: str, sid: str, value: float) -> None:
         """Add a constant of a hybridization, once for all networks.
@@ -245,34 +251,30 @@ class _Model:
         self.add_parameter(network, sid, f"the constant '{sid}'", value=value)
         self.constants[sid] = value
 
-    def add_rule(self, network: str, sid: str, what: str, math: Any) -> None:
+    def add_rule(
+        self, network: str, sid: str, what: str, math: str | sympy.Basic
+    ) -> None:
         """Add the assignment rule of an entity.
 
         Args:
             network: id of the network.
             sid: id of the entity the rule sets.
             what: what the entity is, for the messages.
-            math: the expression of the rule, or its syntax tree.
+            math: the expression of the rule, or its MathML.
 
         Raises:
             NetworkCompilationError: if the expression has no MathML of SBML.
         """
-        rule: libsbml.AssignmentRule = self.model.createAssignmentRule()
-        rule.setVariable(sid)
         if isinstance(math, sympy.Basic):
             if not self.has_max:
                 math = math.replace(sympy.Max, _piecewise_max)
             try:
-                math = expression_to_astnode(math)
+                math = expression_to_mathml(math)
             except ValueError as err:
                 raise NetworkCompilationError(
                     f"Network '{network}', {what}: {err}"
                 ) from err
-        if rule.setMath(math) != libsbml.LIBSBML_OPERATION_SUCCESS:
-            raise NetworkCompilationError(
-                f"Network '{network}', {what}: the math of the rule of '{sid}' "
-                f"is not math of the model '{self.name}'"
-            )
+        self.rules.append((sid, math))
 
     def write(self, output_path: Path) -> Path:
         """Check the model and write it.
@@ -287,25 +289,36 @@ class _Model:
             NetworkCompilationError: if the model is not valid SBML.
         """
         try:
-            record_derivation(
+            record = record_derivation(
                 self.model, self.source_path, list(self.created), self.rule_targets
+            )
+            xml = core_module("sbml").network_edit(
+                self.index.xml,
+                {
+                    "parameters": self.parameters,
+                    "rules": self.rules,
+                    "constants": dict.fromkeys(self.rule_targets, False),
+                    "derivation": record.xml(),
+                },
             )
         except ValueError as err:
             raise NetworkCompilationError(
                 f"The model '{self.name}' with the networks cannot record its "
                 f"derivation: {err}"
             ) from err
-        errors = self.errors()
+        errors = self.errors(xml)
         if errors:
             raise NetworkCompilationError(
                 f"The model '{self.name}' with the networks is not valid SBML: {errors}"
             )
         output_path = Path(output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        if not libsbml.writeSBMLToFile(self.document, str(output_path)):
+        try:
+            output_path.write_bytes(xml.encode("utf-8"))
+        except OSError as err:
             raise NetworkCompilationError(
                 f"The model with the networks cannot be written to '{output_path}'"
-            )
+            ) from err
         return output_path
 
 
@@ -412,19 +425,28 @@ def _check_target(model: _Model, network: str, key: str, target: str) -> None:
         NetworkCompilationError: if the target is not a parameter of the
             model, or if an initial assignment sets it.
     """
-    parameter: libsbml.Parameter | None = model.model.getParameter(target)
+    parameter = model.index.entities.get(target)
     prefix = f"Network '{network}': the target '{target}' of '{key}'"
-    if parameter is None or target in model.created:
+    if (
+        parameter is None
+        or parameter.localName != "parameter"
+        or target in model.created
+    ):
         raise NetworkCompilationError(
             f"{prefix} is not a parameter of the model '{model.name}'"
         )
-    if model.model.getInitialAssignmentBySymbol(target) is not None:
+    if any(
+        a.getAttribute("symbol") == target
+        for a in entries(model.model, "listOfInitialAssignments")
+    ):
         raise NetworkCompilationError(
             f"{prefix} has an initial assignment in the model '{model.name}', "
             f"which the assignment rule of the network replaces"
         )
-    model.rule_targets[target] = bool(parameter.getConstant())
-    parameter.setConstant(False)
+    model.rule_targets[target] = parameter.getAttribute("constant") not in (
+        "false",
+        "0",
+    )
 
 
 def _symbols(ids: np.ndarray) -> np.ndarray:
@@ -485,14 +507,15 @@ def _input_symbols(model: _Model, hybridization: Hybridization) -> list[np.ndarr
                 f"the model '{model.name}' (L{level}V{version}) nor constants of "
                 f"the hybridization"
             )
-        math: libsbml.ASTNode | None = libsbml.parseL3FormulaWithModel(
-            formula, model.model
-        )
-        if math is None:
+        try:
+            math = core_module("sbml").formula_mathml(
+                formula, symbols=[*model.index.entities, *model.created]
+            )
+        except ValueError as err:
             raise NetworkCompilationError(
                 f"Network '{sid}', input '{key}': the formula '{formula}' is not "
-                f"valid math: {libsbml.getLastParseL3Error()}"
-            )
+                f"valid math: {err}"
+            ) from err
         model.add_parameter(sid, ids[k][index], f"the input '{key}'")
         model.add_rule(sid, ids[k][index], f"input '{key}'", math)
     return [_symbols(array) for array in ids]

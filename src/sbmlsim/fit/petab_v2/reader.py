@@ -24,13 +24,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast, override
 from urllib.request import url2pathname
 
-import libsbml
 import numpy as np
 import pandas as pd
-import petab.v2 as petab_v2
-from petab.v2 import Problem as PetabProblem
-from petab.v2.math import petab_math_str, sympify_petab
 from pydantic import AnyUrl
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.data import DataSet
 from sbmlsim.experiment import SimulationExperiment
@@ -56,6 +53,13 @@ from sbmlsim.fit.options import (
     ParameterScaleType,
 )
 from sbmlsim.fit.parameters import ParameterSet
+from sbmlsim.fit.petab_v2 import _authoring as petab_v2
+from sbmlsim.fit.petab_v2._authoring import (
+    PetabProblem,
+    petab_math_str,
+    sympify_petab,
+)
+from sbmlsim.fit.petab_v2.core import DEFAULT_EXPERIMENT as DEFAULT_EXPERIMENT
 from sbmlsim.fit.petab_v2.extension import (
     EXTENSION_ID,
     SCIML_EXTENSION_ID,
@@ -82,9 +86,8 @@ from sbmlsim.units import Quantity, UnitRegistry, UnitsInformation
 from sbmlsim.units import ureg as package_ureg
 
 if TYPE_CHECKING:
-    from petab.v2.extensions.sciml import SciMLConfig
-
     from sbmlsim.fit.petab_v2.sciml import SciMLReader
+    from sbmlsim.sciml.schema import SciMLConfig
     from sbmlsim.uncertainty.covariance import Covariance
 
 logger = logging.getLogger(__name__)
@@ -99,14 +102,6 @@ DEFAULT_VALUE_UNIT = "dimensionless"
 #: duration of a simulation whose measurements are all at its start, a
 #: simulation needs an end after its start
 MINIMAL_DURATION = 1.0
-
-#: id of the experiment of the measurements which name none. PEtab reads an
-#: empty `experimentId` as "use the model as is", i.e. a simulation from the
-#: initial time of the model without conditions. It is not `model`, the id the
-#: PEtab documentation and the helpers of `petab_sciml` give the model, because
-#: the keys of the models, the simulations and the tasks of an experiment share
-#: one namespace
-DEFAULT_EXPERIMENT = "default_experiment"
 
 #: prefix of the dataset of an observable. The keys of the datasets, the
 #: simulations, the tasks and the fit mappings of a simulation experiment share
@@ -247,8 +242,6 @@ class PetabReader:
                 reads the tables without the block and hands it over.
 
         Raises:
-            ImportError: if the problem has neural networks and the extra
-                `sciml-authoring` is not installed.
             ValueError: if the problem has no model or no measurements, if
                 it requires an extension `sbmlsim` does not know, or if its
                 networks cannot be read, see
@@ -378,13 +371,9 @@ class PetabReader:
             The reader of the problem.
 
         Raises:
-            ImportError: if the problem has neural networks and the extra
-                `sciml-authoring` is not installed.
             ValueError: if the problem is a problem of PEtab v1, which is
                 converted first, or requires an extension `sbmlsim` does
-                not know. The extensions are checked on the YAML, before
-                `petab` reads the problem: it needs the package of an
-                extension to read its files.
+                not know. The reader checks required extensions before reading files.
         """
         yaml_file = Path(yaml_file)
         config = petab_v2.load_yaml(yaml_file) or {}
@@ -392,33 +381,18 @@ class PetabReader:
         if version.split(".")[0] == "1":
             raise ValueError(
                 f"'{yaml_file}' is a problem of PEtab '{version}', sbmlsim reads "
-                f"PEtab v2: convert it with `petab.v2.petab1to2`, see "
+                f"PEtab v2: convert it with "
                 f"`sbmlsim.fit.petab_v2.conversion.convert_v1`."
             )
         extensions = dict(config.get("extensions") or {})
         check_extensions(extensions)
-        sciml = extensions.pop(SCIML_EXTENSION_ID, None)
-        if sciml is None:
-            petab_problem = PetabProblem.from_yaml(yaml_file)
-            return PetabReader(
-                petab_problem,
-                base_path=yaml_file.parent,
-                name=name,
-                derived_dir=derived_dir,
-            )
-        # `petab` reads the networks of a problem through PyTorch, which is
-        # no dependency, and needs `petab_sciml` for the block, which is the
-        # extra: it reads the tables, `SciMLReader` the networks, and a block
-        # which is not required is ignored without the extra
-        petab_problem = PetabProblem.from_yaml(
-            {**config, "extensions": extensions}, base_path=yaml_file.parent
-        )
+        petab_problem = PetabProblem.from_yaml(config, base_path=yaml_file.parent)
+        petab_problem.config.filepath = Path(yaml_file.name)
         return PetabReader(
             petab_problem,
             base_path=yaml_file.parent,
             name=name,
             derived_dir=derived_dir,
-            sciml=sciml,
         )
 
     def _read_sciml(self, extensions: dict[str, Any]) -> SciMLReader | None:
@@ -429,8 +403,7 @@ class PetabReader:
 
         Returns:
             The reader of the networks, `None` for a problem without the
-            extension and for a problem whose extension is not required
-            while the extra `sciml-authoring` is not installed.
+            extension.
 
         Raises:
             ValueError: if the networks cannot be read.
@@ -440,7 +413,6 @@ class PetabReader:
             or SCIML_EXTENSION_ID not in known_extensions()
         ):
             return None
-        # the import needs the extra `sciml-authoring`
         from sbmlsim.fit.petab_v2 import sciml
 
         config = sciml.read_sciml_config(extensions)
@@ -639,16 +611,17 @@ class PetabReader:
         """
         # the model the fit simulates, which may be derived from the model of
         # the problem, e.g. with the networks of PEtab SciML
-        document: libsbml.SBMLDocument = libsbml.readSBMLFromFile(
-            str(self._model_source(model))
-        )
-        source_model: libsbml.Model = document.getModel()
+        source = inspect_sbml(self._model_source(model))
+        source_ids = {
+            element["id"]
+            for elements in source.values()
+            if isinstance(elements, list)
+            for element in elements
+            if isinstance(element, dict) and element.get("id")
+        }
         added: dict[str, float] = {}
         for parameter in self.petab_problem.parameters:
-            if model.has_entity_with_id(parameter.id) or (
-                source_model is not None
-                and source_model.getElementBySId(parameter.id) is not None
-            ):
+            if model.has_entity_with_id(parameter.id) or parameter.id in source_ids:
                 continue
             if self.sciml is not None and parameter.id in self.sciml.parameter_ids:
                 # an array of a network, which its hybridization holds
@@ -714,7 +687,6 @@ class PetabReader:
         derived_dir = self.derived_dir or path.parent
         source = path
         if self.sciml is not None:
-            # the import needs the extra `sciml-authoring`
             from sbmlsim.fit.petab_v2.sciml import SciMLProblemError
             from sbmlsim.sciml.compiler import compile_network, compiled_path
             from sbmlsim.sciml.errors import NetworkCompilationError
@@ -956,9 +928,10 @@ class PetabReader:
                 return bool(np.isclose(left, right, rtol=1e-12, atol=0))
             if isinstance(left, str) and isinstance(right, str):
                 model = self._sbml_model(model_id)
-                return sympify_petab(
-                    formula_of_selections(left, model)
-                ) == sympify_petab(formula_of_selections(right, model))
+                # Normalize commutative operations only for this comparison.
+                lhs = sympify_petab(formula_of_selections(left, model))
+                rhs = sympify_petab(formula_of_selections(right, model))
+                return lhs == rhs or lhs.doit() == rhs.doit()
             return left == right
 
         differences: set[str] = set()
@@ -1669,7 +1642,7 @@ class PetabReader:
         return any(model.has_entity_with_id(sid) for model in self.petab_problem.models)
 
     def _sbml_model(self, model_id: str) -> Any:
-        """Get the `libsbml.Model` for the selected model of an experiment."""
+        """Get the inspected SBML model for the selected model of an experiment."""
         for model in self.petab_problem.models:
             if model.model_id == model_id:
                 return getattr(model, "sbml_model", None)
@@ -1869,6 +1842,8 @@ class PetabReader:
             )
             nominal = parameter.nominal_value
             start_value = info.get("start_value")
+            if start_value is not None:
+                start_value = float(start_value)
             if start_value is None and isinstance(nominal, int | float):
                 start_value = float(nominal)
             lower_bound = float(parameter.lb) if parameter.lb is not None else -np.inf
@@ -1954,7 +1929,7 @@ class PetabReader:
         positive is searched on the linear scale, which the logarithmic
         scales of the settings do not allow: e.g. a parameter which a problem
         estimates as its logarithm, `log10_k`, as the encodings of PEtab v2 of
-        the benchmark collection and `petab1to2` with `reparametrize` do.
+        the benchmark collection and `convert_v1` with `reparametrize` do.
 
         Args:
             parameter: parameter of the parameter table.
@@ -1979,7 +1954,6 @@ class PetabReader:
                 )
             return ParameterScaleType[name]
         if self.sciml is not None:
-            # the import needs the extra `sciml-authoring`
             from sbmlsim.fit.petab_v2.sciml import parameter_scale
 
             return parameter_scale(parameter)

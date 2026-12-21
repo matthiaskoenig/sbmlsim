@@ -5,8 +5,9 @@ import math
 from pathlib import Path
 
 import pytest
+from sbmlutils.native import open_document
 
-from sbmlsim.domains import Domain, Values, domains
+from sbmlsim.domains import Domain, Values, domain_of, domains
 from tests.simulator.models import FRACTION, sbml, with_domains
 
 
@@ -28,6 +29,12 @@ def test_the_domains_of_a_model_are_read_by_id(sbml_with_domains: str) -> None:
         "stage": Domain(0.0, 3.0, Values.INTEGER),
         "C": Domain(0.0, math.inf),
     }
+
+
+def test_domain_of_one_element(sbml_with_domains: str) -> None:
+    doc = open_document(sbml_with_domains)
+    assert domain_of(doc, "stage") == Domain(0.0, 3.0, Values.INTEGER)
+    assert domain_of(doc, "missing") is None
 
 
 def test_a_model_without_domains_states_none() -> None:

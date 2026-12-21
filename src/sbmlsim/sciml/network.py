@@ -1,8 +1,7 @@
 """The architecture and the arrays of a neural network.
 
-`Network` holds the architecture of a network as the `NNModel` of
-`petab_sciml`, i.e. the content of the NN YAML, and the arrays of its layers
-in the PyTorch layout. `Network.forward` runs it in sbmlsim-core.
+`Network` holds the NN YAML architecture as an `NNModel` and the arrays of
+its layers in PyTorch layout. `Network.forward` runs it in sbmlsim-core.
 
 Every element of an array has an id, `<net>__<layer>__<array>__<index>` with
 the PyTorch index of the element and `_` between the axes, e.g.
@@ -33,10 +32,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-import h5py
 import numpy as np
 import yaml
-from petab_sciml import ArrayData, ArrayDataStandard, NNModel, NNModelStandard
 
 from sbmlsim.engine import core_module
 from sbmlsim.sciml.backend import ALL_BACKENDS, BackendKind
@@ -51,6 +48,7 @@ from sbmlsim.sciml.interpreter import (
     _signature,
 )
 from sbmlsim.sciml.layers import FUNCTIONS, LAYERS, ArraySpec
+from sbmlsim.sciml.schema import ArrayData, NNModel
 
 logger = logging.getLogger(__name__)
 
@@ -262,13 +260,11 @@ def load_array_data(path: Path) -> ArrayData:
     if not path.is_file():
         raise NetworkImportError(f"The array file '{path}' does not exist")
     try:
-        data = ArrayDataStandard.load_data(str(path))
+        data = ArrayData.from_hdf5(path)
     except (OSError, KeyError, TypeError, ValueError) as err:
         raise NetworkImportError(
             f"The array file '{path}' cannot be read: {err}"
         ) from err
-    if not isinstance(data, ArrayData):
-        raise NetworkImportError(f"'{path}' is not an array file")
     return data
 
 
@@ -427,11 +423,9 @@ class Network:
         if not yaml_path.is_file():
             raise NetworkImportError(f"The NN YAML '{yaml_path}' does not exist")
         try:
-            model = NNModelStandard.load_data(str(yaml_path))
+            model = NNModel.from_yaml(yaml_path)
         except (yaml.YAMLError, TypeError, ValueError) as err:
             raise NetworkImportError(f"'{yaml_path}' is not a NN YAML: {err}") from err
-        if not isinstance(model, NNModel):
-            raise NetworkImportError(f"'{yaml_path}' is not a NN YAML")
         if sid is not None:
             model = model.model_copy(update={"nn_model_id": sid})
         network = cls(sid=model.nn_model_id, model=model)
@@ -464,7 +458,7 @@ class Network:
                 f"Network '{self.sid}': the array file '{array_path}' has no "
                 f"parameters of the network, it has {sorted(data.parameters)}"
             )
-        pytorch_format = data.metadata.pytorch_format
+        pytorch_format = data.pytorch_format
         if not pytorch_format:
             logger.info(
                 "Network '%s': the arrays of '%s' are permuted into the PyTorch layout",
@@ -800,11 +794,7 @@ class Network:
         if not any(arrays.values()):
             return None
         buffer = BytesIO()
-        with h5py.File(buffer, "w") as data:
-            data["metadata/pytorch_format"] = True
-            for layer, params in arrays.items():
-                for name, value in params.items():
-                    data[f"parameters/{self.sid}/{layer}/{name}"] = value
+        ArrayData(pytorch_format=True, parameters={self.sid: arrays}).to_hdf5(buffer)
         return buffer.getvalue()
 
     @cached_property

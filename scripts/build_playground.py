@@ -19,10 +19,10 @@ from sbmlsim.console import console
 
 ROOT = Path(__file__).resolve().parents[1]
 PYODIDE = "314.0.8"
-CORE = "0.99.0"
+CORE = "0.100.0"
 # npm integrity pins include the Python ABI and the Rust ABI respectively.
 PYODIDE_INTEGRITY = "74Wq1kXOC+CCEzAfxuRAO701nAcCMLjf8NrwvWpu8S41dVMXwXmLQ05dYB+F4e46AdnGo0oq7YHSVUpHsoarLQ=="
-CORE_INTEGRITY = "R2AzR21OEVwibxCQxYlLJg40hEvM3tc06WmATqKILPhbbSF3/8xdzgQ6xYVmM4b7TxyjHY2pvv9+7Fb9AaU3+w=="
+CORE_INTEGRITY = "aQbZ3QS1Rgjqng3VmU/8WIi53SpgmtSrbgbQDVhD12Y0HAyI9MRdwDQLx2X6jvT55aBYF4ZPAa2ajI1zdo3j5g=="
 RUNTIME_FILES = (
     "pyodide.mjs",
     "pyodide.asm.mjs",
@@ -36,6 +36,8 @@ CORE_FILES = (
     "calls.mjs",
     "pool.mjs",
     "scan.mjs",
+    "petab.mjs",
+    "fitproblem.mjs",
     "stepper.mjs",
     "runtime/compiler.wasm",
     "runtime/engine.wasm",
@@ -139,6 +141,29 @@ def project_wheels(directory: Path) -> list[str]:
     return names
 
 
+def _examples(directory: Path) -> None:
+    """Bundle the Python cells and the PEtab example fetched by its cell."""
+    examples = ROOT / "examples" / "playground"
+    snippets = {
+        label: (examples / f"{stem}.py.txt").read_text(encoding="utf-8")
+        for label, stem in (
+            ("Repressilator", "repressilator"),
+            ("Midazolam doses", "midazolam"),
+            ("Dose scan", "dose_scan"),
+            ("PEtab fit", "petab"),
+        )
+    }
+    (directory / "examples.json").write_text(json.dumps(snippets), encoding="utf-8")
+    shutil.copyfile(examples / "upload.py.txt", directory / "upload.py")
+    problem = examples.parent / "petab" / "Perelson_Science1996"
+    files = {
+        file.name: file.read_text(encoding="utf-8")
+        for file in sorted(problem.iterdir())
+        if file.suffix in {".yaml", ".tsv", ".xml"}
+    }
+    (directory / "perelson.json").write_text(json.dumps(files), encoding="utf-8")
+
+
 def build(directory: Path) -> None:
     """Create the local runtime and example manifest beside the editor."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -154,17 +179,7 @@ def build(directory: Path) -> None:
         "https://raw.githubusercontent.com/python/cpython/v3.14.2/LICENSE",
         "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231",
     )
-    examples = ROOT / "examples" / "playground"
-    snippets = {
-        label: (examples / f"{stem}.py.txt").read_text(encoding="utf-8")
-        for label, stem in (
-            ("Repressilator", "repressilator"),
-            ("Midazolam doses", "midazolam"),
-            ("Dose scan", "dose_scan"),
-        )
-    }
-    (directory / "examples.json").write_text(json.dumps(snippets), encoding="utf-8")
-    shutil.copyfile(examples / "upload.py.txt", directory / "upload.py")
+    _examples(directory)
     shutil.copyfile(ROOT / "scripts" / "playground_runner.py", directory / "runner.py")
     manifest = {
         "pyodideVersion": PYODIDE,

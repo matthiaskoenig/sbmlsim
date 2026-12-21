@@ -7,7 +7,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-from petab_sciml import Input, Layer, NNModel, Node
 
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.sciml import Network, NetworkImportError
@@ -17,6 +16,7 @@ from sbmlsim.sciml.parameters import (
     nominal_parameters,
     resolve_entries,
 )
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 
 
 def _network(with_values: bool = True) -> Network:

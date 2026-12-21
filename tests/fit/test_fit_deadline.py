@@ -26,12 +26,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-from scipy.optimize import OptimizeResult
 
 from sbmlsim.engine import core_module, import_core
 from sbmlsim.fit.cli import EXIT_FIT_FAILED, RESULT_FILE, FitDefinition, fit_cli
 from sbmlsim.fit.fisher import fisher_information
-from sbmlsim.fit.objects import FitParameter
+from sbmlsim.fit.objects import FitParameter, OptimizeResult
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.result import FAILED_RUNS, OptimizationResult

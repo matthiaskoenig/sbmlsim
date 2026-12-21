@@ -459,6 +459,24 @@ def test_a_long_first_observable_is_vertical() -> None:
     assert _plot(chart)["x"]["tick_rotation"] == 45.0
 
 
+def test_single_linkage_ties() -> None:
+    """Equal distances retain the single-linkage merge order of SciPy."""
+    values = np.array([[np.inf, np.nan], [1, 1], [1, 0], [0, 1], [0.5, 0.5]])
+    np.testing.assert_array_equal(plots._order(values, True), [3, 2, 1, 0, 4])
+    np.testing.assert_array_equal(plots._order(np.zeros((4, 2)), True), [3, 2, 0, 1])
+    np.testing.assert_array_equal(plots._order(values, False), np.arange(5))
+
+
+def test_violin_density_with_repeated_observations() -> None:
+    """Scott's rule counts duplicate values in the sample."""
+    curve = plots.density([1.0, -2.0, 1.0, 5.0, -1.0, 4.0, 5.0, 7.0])
+    np.testing.assert_allclose(
+        curve["density"][[0, 50, 127]],
+        [0.0625210482757736, 0.08812143691146694, 0.06321498908165661],
+        rtol=1e-13,
+    )
+
+
 def test_an_infinite_value_is_clustered_like_nan() -> None:
     values = np.array([[1.0, np.inf], [1.2, 0.0], [np.nan, 0.5]])
     chart = plot_heatmap(_table(values), "mu_star", cutoff=0)

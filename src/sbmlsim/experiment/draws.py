@@ -48,7 +48,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import libsbml
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.data import Data
 from sbmlsim.distrib import check_band
@@ -617,22 +617,24 @@ def check_fit_parameters(project: Project) -> list[str]:
         if not path.exists():
             problems.append(f"the {name} {path} does not exist")
             continue
-        sbml_model = libsbml.readSBMLFromFile(str(path)).getModel()
+        model_values = {p["id"]: p["value"] for p in inspect_sbml(path)["parameters"]}
         distributions = parameter_distributions(path)
         if index == 0:
             default = distributions
         where = "" if single else f" (the {name}, {path.name})"
         for pid, parameter in records.parameters.items():
-            p = sbml_model.getParameter(pid) if sbml_model is not None else None
-            if p is None:
+            if pid not in model_values:
                 problems.append(
                     f"the parameter '{pid}' of the fit '{parameter.fit_id}' is no "
                     f"parameter of {path.name}{where}"
                 )
                 continue
-            if not math.isclose(p.getValue(), parameter.value, rel_tol=VALUE_RTOL):
+            value = model_values[pid]
+            if value is None or not math.isclose(
+                value, parameter.value, rel_tol=VALUE_RTOL
+            ):
                 problems.append(
-                    f"the parameter '{pid}' is {p.getValue()!r} in the model, the "
+                    f"the parameter '{pid}' is {value!r} in the model, the "
                     f"fit '{parameter.fit_id}' gives {parameter.value!r}: take it "
                     f"from the record (`AdoptedRecords.parameter`){where}"
                 )

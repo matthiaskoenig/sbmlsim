@@ -11,12 +11,12 @@ from typing import Any
 import h5py
 import numpy as np
 import pytest
-from petab_sciml import Input, Layer, NNModel, NNModelStandard, Node
 
 from sbmlsim.sciml import Network, NetworkImportError, UnsupportedLayerError
 from sbmlsim.sciml.backend import BackendKind
 from sbmlsim.sciml.layers import LAYERS, ArraySpec
 from sbmlsim.sciml.network import element_id
+from sbmlsim.sciml.schema import ArrayData, Input, Layer, NNModel, Node
 
 
 def _node(name: str, op: str, target: str, args: list) -> Node:
@@ -62,7 +62,7 @@ def _parameters() -> dict[str, dict[str, np.ndarray]]:
 
 def _write(path: Path, parameters: dict, pytorch_format: bool = True) -> Path:
     """Write the YAML and the array file of the network into a directory."""
-    NNModelStandard.save_data(data=_model(), filename=str(path / "net1.yaml"))
+    _model().to_yaml(path / "net1.yaml")
     with h5py.File(path / "net1_ps.hdf5", "w") as f:
         f.create_group("metadata")["pytorch_format"] = pytorch_format
         for layer, arrays in parameters.items():
@@ -119,7 +119,7 @@ def test_a_network_is_read_from_its_files(tmp_path: Path) -> None:
 
 def test_the_id_of_a_problem_replaces_the_id_of_the_yaml(tmp_path: Path) -> None:
     """A problem names its networks, the arrays are read under that name."""
-    NNModelStandard.save_data(data=_model(), filename=str(tmp_path / "net.yaml"))
+    _model().to_yaml(tmp_path / "net.yaml")
     with h5py.File(tmp_path / "ps.hdf5", "w") as f:
         f.create_group("metadata")["pytorch_format"] = True
         f["parameters/net7/layer2/weight"] = np.ones((1, 3))
@@ -340,6 +340,34 @@ def test_an_array_file_which_is_not_hdf5(tmp_path: Path) -> None:
     with pytest.raises(NetworkImportError, match=r"ps\.hdf5") as e:
         Network.from_files(tmp_path / "net1.yaml", tmp_path / "ps.hdf5")
     assert isinstance(e.value.__cause__, OSError)
+
+
+def test_graph_and_condition_arrays_round_trip(tmp_path: Path) -> None:
+    """The Rust graph receives the same weights that the file reader restores."""
+    graph = tmp_path / "network.yaml"
+    weights = tmp_path / "arrays.hdf5"
+    _model().to_yaml(graph)
+    inputs = {"x": {"first": np.array([4.5, 6.0]), "second": np.array([1.0, 2.0])}}
+    ArrayData(True, {"net1": _parameters()}, inputs).to_hdf5(weights)
+    stored = ArrayData.from_hdf5(weights)
+    assert stored.pytorch_format
+    network = Network.from_files(graph, weights)
+    expected = Network(sid="net1", model=_model(), parameters=_parameters())
+    for condition, values in inputs["x"].items():
+        restored = stored.inputs["x"][condition]
+        np.testing.assert_array_equal(restored, values)
+        np.testing.assert_allclose(
+            network.forward(restored)[0], expected.forward(values)[0]
+        )
+
+
+def test_hdf5_parameter_must_be_a_dataset(tmp_path: Path) -> None:
+    """Name the bad HDF5 entry in the network import error."""
+    _write(tmp_path, _parameters())
+    with h5py.File(tmp_path / "net1_ps.hdf5", "a") as data:
+        data.create_group("parameters/net1/layer1/bad")
+    with pytest.raises(NetworkImportError, match="parameters/net1/layer1/bad"):
+        Network.from_files(tmp_path / "net1.yaml", tmp_path / "net1_ps.hdf5")
 
 
 def test_a_layer_without_a_required_argument() -> None:

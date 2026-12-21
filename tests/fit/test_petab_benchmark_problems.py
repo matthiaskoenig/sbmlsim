@@ -6,10 +6,9 @@ collection compares with, converted to PEtab v2 as `BenchmarkCollection`
 converts them; a problem of PEtab v1 is converted as the collection is.
 """
 
-import gc
 import logging
 import signal
-import warnings
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -142,7 +141,7 @@ def test_the_log_likelihood_of_amici(tmp_path: Path) -> None:
 
 
 def test_a_problem_which_was_not_converted(tmp_path: Path) -> None:
-    """A problem which `petab1to2` cannot convert is the status `conversion`."""
+    """A problem which `convert_v1` cannot convert is the status `conversion`."""
     problem = _problem(tmp_path)
     error = problem.v2_dir.parent / f"{NAME}.error"
     for path in problem.v2_dir.iterdir():
@@ -321,7 +320,7 @@ def test_simulations_of_conditions_which_were_renamed(tmp_path: Path) -> None:
     """The conditions of simulations the problem renamed are the measurements' ones.
 
     `Fujita_SciSignal2010` renamed its conditions after the simulations were
-    written, which `petab1to2` cannot convert.
+    written, which `convert_v1` cannot convert.
     """
     v1_dir = _v1_collection(tmp_path)
     simulations = pd.read_csv(v1_dir / "simulations.tsv", sep="\t")
@@ -337,21 +336,22 @@ def test_simulations_of_conditions_which_were_renamed(tmp_path: Path) -> None:
 @pytest.mark.skipif(
     not hasattr(signal, "setitimer"), reason="the time limit needs a POSIX timer"
 )
-def test_a_problem_which_takes_too_long(tmp_path: Path) -> None:
-    """A problem which takes longer than its time is the status `error`."""
+def test_a_problem_which_takes_too_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The real POSIX timer interrupts a slow simulation and restores the handler."""
     problem = _problem(tmp_path)
-    # the timer raises the timeout wherever the problem is, also between the
-    # `open` of a reader and the `with` which closes it (`load_yaml` of petab
-    # reads the YAML of a problem through `pandas.io.common.get_handle`) or in
-    # a walk of a directory: such a handle is unreachable instead of closed,
-    # and its finalization raises a `ResourceWarning`, which `filterwarnings =
-    # error` turns into an unraisable exception of this test or of whichever
-    # test runs when the garbage is collected. The handles of the interrupted
-    # run are collected here while the warning is ignored
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", ResourceWarning)
-        result = problem.run(timeout=1e-4)
-        gc.collect()
+    previous = signal.getsignal(signal.SIGALRM)
+
+    def slow_simulation(*args: object) -> None:
+        # Interrupt a predictable wait. A sub-millisecond alarm in the real
+        # reader can interrupt imports or runtime initialization in this worker.
+        time.sleep(1)
+        pytest.fail("The benchmark timer did not interrupt the simulation.")
+
+    monkeypatch.setattr(benchmark, "_core_simulations", slow_simulation)
+    result = problem.run(timeout=0.05)
+    assert signal.getsignal(signal.SIGALRM) == previous
     assert result.status is BenchmarkStatus.ERROR
     assert result.message.startswith("ProblemTimeout")
 

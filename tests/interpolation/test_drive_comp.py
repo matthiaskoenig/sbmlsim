@@ -3,23 +3,28 @@
 import os
 from pathlib import Path
 
-import libsbml
 import numpy as np
 import pandas as pd
 import pytest
+from lxml import etree
 from sbmlutils.factory import (
     InitialAssignment,
     Objective,
     Package,
     Parameter,
-    flatten_sbml,
 )
-from sbmlutils.io import read_sbml
+from sbmlutils.native import (
+    RustDocument,
+    flatten_document,
+    open_document,
+    validate_document,
+)
 
 from sbmlsim.interpolation import Interpolation
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
-from tests.interpolation.interpolation_models import uptake_model, write_model
+from tests.interpolation.interpolation_models import OPTIONS, uptake_model, write_model
+from tests.unit_models import find_element
 
 TIMECOURSE = pd.DataFrame(
     {
@@ -36,19 +41,43 @@ def _interpolation(*columns: str) -> Interpolation:
     return Interpolation(TIMECOURSE[["time", *columns]], method="linear")
 
 
-def _errors(doc: libsbml.SBMLDocument) -> list[str]:
-    """The errors of a full consistency check of a document."""
-    doc.checkConsistency()
+_C = "{http://www.sbml.org/sbml/level3/version1/comp/version1}"
+_FBC = "{http://www.sbml.org/sbml/level3/version1/fbc/version2}"
+
+
+def _root(doc: RustDocument) -> etree._Element:
+    return etree.fromstring(doc.xml.encode())
+
+
+def _sources(doc: RustDocument, directory: Path) -> dict[str, Path]:
+    return {
+        source: directory / source
+        for external in _root(doc).iter(_C + "externalModelDefinition")
+        if (source := external.get(_C + "source"))
+    }
+
+
+def _errors(doc: RustDocument, directory: Path) -> list[str]:
+    """Get validation errors including external dependencies."""
+    report = validate_document(
+        doc, sources=_sources(doc, directory), validation_options=OPTIONS
+    )
     return [
-        doc.getError(k).getMessage()
-        for k in range(doc.getNumErrors())
-        if doc.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_ERROR
+        f["message"] for f in report["findings"] if f["severity"] in {"error", "fatal"}
     ]
 
 
-def _flat_id(flat: libsbml.Model, sid: str) -> str:
+def _flatten(source: Path, out: Path) -> etree._Element:
+    """Flatten using the Rust reader and pass the same XML to the simulator."""
+    doc = open_document(source)
+    xml = flatten_document(doc, sources=_sources(doc, source.parent))
+    out.write_text(xml, encoding="utf-8")
+    return find_element(etree.fromstring(xml.encode()), "{*}model")
+
+
+def _flat_id(flat: etree._Element, sid: str) -> str:
     """The id of an element of the original in the flattened model."""
-    return sid if flat.getElementBySId(sid) is not None else f"uptake__{sid}"
+    return sid if flat.find(f".//*[@id='{sid}']") is not None else f"uptake__{sid}"
 
 
 def test_external_reference(tmp_path: Path) -> None:
@@ -58,13 +87,13 @@ def test_external_reference(tmp_path: Path) -> None:
     doc = _interpolation("glc_ext").drive_comp(path, filepath=tmp_path / "driven.xml")
     assert path.read_bytes() == original
     assert (tmp_path / "driven.xml").exists()
-    emd = doc.getPlugin("comp").getExternalModelDefinition("uptake")
-    assert emd.getSource() == "uptake.xml"
-    assert emd.getModelRef() == "uptake"
-    top = doc.getModel()
-    assert top.getId() == "uptake_driven"
-    assert top.getPlugin("comp").getSubmodel("uptake").getModelRef() == "uptake"
-    assert _errors(doc) == []
+    emd = find_element(_root(doc), ".//" + _C + "externalModelDefinition")
+    assert emd.get(_C + "source") == "uptake.xml"
+    assert emd.get(_C + "modelRef") == "uptake"
+    top = find_element(_root(doc), "{*}model")
+    assert top.get("id") == "uptake_driven"
+    assert find_element(top, ".//" + _C + "submodel").get(_C + "modelRef") == "uptake"
+    assert _errors(doc, tmp_path) == []
 
 
 def test_external_reference_in_other_directory(tmp_path: Path) -> None:
@@ -73,19 +102,19 @@ def test_external_reference_in_other_directory(tmp_path: Path) -> None:
     out = tmp_path / "out" / "driven.xml"
     out.parent.mkdir()
     doc = _interpolation("f").drive_comp(path, filepath=out)
-    emd = doc.getPlugin("comp").getExternalModelDefinition("uptake")
-    assert emd.getSource() == "../models/uptake.xml"
-    flat = flatten_sbml(out, tmp_path / "flat.xml")
-    assert flat.getModel().getAssignmentRuleByVariable("f") is not None
+    emd = find_element(_root(doc), ".//" + _C + "externalModelDefinition")
+    assert emd.get(_C + "source") == "../models/uptake.xml"
+    flat = _flatten(out, tmp_path / "flat.xml")
+    assert flat.find(".//{*}assignmentRule[@variable='f']") is not None
 
 
 def test_absolute_reference_without_filepath(tmp_path: Path) -> None:
     """Without a file the source is absolute and the document checks."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
     doc = _interpolation("f").drive_comp(path)
-    emd = doc.getPlugin("comp").getExternalModelDefinition("uptake")
-    assert Path(emd.getSource()) == path.resolve()
-    assert _errors(doc) == []
+    emd = find_element(_root(doc), ".//" + _C + "externalModelDefinition")
+    assert Path(emd.attrib[_C + "source"]) == path.resolve()
+    assert _errors(doc, tmp_path) == []
 
 
 def test_embed(tmp_path: Path) -> None:
@@ -94,13 +123,13 @@ def test_embed(tmp_path: Path) -> None:
     for source in (
         path,
         path.read_text(encoding="utf-8"),
-        libsbml.readSBMLFromFile(str(path)),
+        open_document(path),
     ):
         doc = _interpolation("f").drive_comp(source, embed=True)
-        plugin = doc.getPlugin("comp")
-        assert plugin.getNumExternalModelDefinitions() == 0
-        assert plugin.getModelDefinition("uptake").getNumReactions() == 2
-        assert _errors(doc) == []
+        plugin = _root(doc)
+        assert plugin.find(".//" + _C + "externalModelDefinition") is None
+        assert len(plugin.findall(".//" + _C + "modelDefinition//{*}reaction")) == 2
+        assert _errors(doc, tmp_path) == []
 
 
 def test_string_without_embed_raises(tmp_path: Path) -> None:
@@ -113,15 +142,21 @@ def test_string_without_embed_raises(tmp_path: Path) -> None:
 def test_species_target_placeholders(tmp_path: Path) -> None:
     """A species is replaced by a species, its compartment by the original's."""
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
-    top = _interpolation("glc_ext").drive_comp(path).getModel()
-    species = top.getSpecies("glc_ext")
-    assert species.getBoundaryCondition()
-    assert not species.getConstant()
-    replaced = species.getPlugin("comp").getReplacedElement(0)
-    assert (replaced.getSubmodelRef(), replaced.getIdRef()) == ("uptake", "glc_ext")
-    compartment = top.getCompartment("ext")
-    replaced_by = compartment.getPlugin("comp").getReplacedBy()
-    assert (replaced_by.getSubmodelRef(), replaced_by.getIdRef()) == ("uptake", "ext")
+    top = find_element(_root(_interpolation("glc_ext").drive_comp(path)), "{*}model")
+    species = find_element(top, ".//{*}species[@id='glc_ext']")
+    assert species.get("boundaryCondition") == "true"
+    assert species.get("constant") == "false"
+    replaced = find_element(species, ".//" + _C + "replacedElement")
+    assert (replaced.get(_C + "submodelRef"), replaced.get(_C + "idRef")) == (
+        "uptake",
+        "glc_ext",
+    )
+    compartment = find_element(top, ".//{*}compartment[@id='ext']")
+    replaced_by = find_element(compartment, _C + "replacedBy")
+    assert (replaced_by.get(_C + "submodelRef"), replaced_by.get(_C + "idRef")) == (
+        "uptake",
+        "ext",
+    )
 
 
 def test_reference_through_port(tmp_path: Path) -> None:
@@ -129,9 +164,9 @@ def test_reference_through_port(tmp_path: Path) -> None:
     model = uptake_model()
     model.parameters[1].port = True
     path = write_model(model, tmp_path / "uptake.xml")
-    top = _interpolation("f").drive_comp(path).getModel()
-    replaced = top.getParameter("f").getPlugin("comp").getReplacedElement(0)
-    assert replaced.getPortRef() == "f_port"
+    top = find_element(_root(_interpolation("f").drive_comp(path)), "{*}model")
+    replaced = find_element(top, ".//{*}parameter[@id='f']//" + _C + "replacedElement")
+    assert replaced.get(_C + "portRef") == "f_port"
 
 
 def test_initial_assignment_with_metaid_is_deleted(tmp_path: Path) -> None:
@@ -140,9 +175,12 @@ def test_initial_assignment_with_metaid_is_deleted(tmp_path: Path) -> None:
     model.assignments = [InitialAssignment("f", "2 * k", metaId="meta_ia_f")]
     path = write_model(model, tmp_path / "uptake.xml")
     doc = _interpolation("f").drive_comp(path)
-    submodel = doc.getModel().getPlugin("comp").getSubmodel("uptake")
-    assert submodel.getDeletion(0).getMetaIdRef() == "meta_ia_f"
-    assert _errors(doc) == []
+    submodel = find_element(_root(doc), ".//" + _C + "submodel")
+    assert (
+        find_element(submodel, ".//" + _C + "deletion").get(_C + "metaIdRef")
+        == "meta_ia_f"
+    )
+    assert _errors(doc, tmp_path) == []
 
 
 def test_initial_assignment_without_metaid_raises(tmp_path: Path) -> None:
@@ -150,9 +188,9 @@ def test_initial_assignment_without_metaid_raises(tmp_path: Path) -> None:
     model = uptake_model()
     model.assignments = [InitialAssignment("f", "2 * k")]
     path = write_model(model, tmp_path / "uptake.xml")
-    doc = libsbml.readSBMLFromFile(str(path))
-    doc.getModel().getInitialAssignmentBySymbol("f").unsetMetaId()
-    libsbml.writeSBMLToFile(doc, str(path))
+    doc = etree.parse(str(path)).getroot()
+    find_element(doc, ".//{*}initialAssignment").attrib.pop("metaid", None)
+    doc.getroottree().write(str(path))
     with pytest.raises(ValueError, match="`drive`"):
         _interpolation("f").drive_comp(path)
 
@@ -196,9 +234,9 @@ def test_comp_equals_in_place(tmp_path: Path, scenario: str, embed: bool) -> Non
     interpolation.drive(path, targets, filepath=in_place)
     comp = tmp_path / "comp.xml"
     doc = interpolation.drive_comp(path, targets, filepath=comp, embed=embed)
-    assert _errors(doc) == []
+    assert _errors(doc, tmp_path) == []
     flat = tmp_path / "flat.xml"
-    flat_model = flatten_sbml(comp, flat).getModel()
+    flat_model = _flatten(comp, flat)
 
     simulator = Simulator(n_workers=1)
     in_place_loaded = simulator.load(in_place)
@@ -224,20 +262,13 @@ def test_embed_fbc_model_is_readable(tmp_path: Path) -> None:
     path = write_model(model, tmp_path / "uptake.xml")
     comp = tmp_path / "driven.xml"
     _interpolation("f").drive_comp(path, filepath=comp, embed=True)
-    doc = read_sbml(comp)
-    # libsbml writes `fbc:strict` once on a model definition since 5.22.0
-    doc.checkConsistency()
-    errors = {
-        doc.getError(k).getErrorId()
-        for k in range(doc.getNumErrors())
-        if doc.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_ERROR
-    }
-    assert errors == set()
-    definition = doc.getPlugin("comp").getModelDefinition("uptake")
-    assert definition.getPlugin("fbc").isSetStrict()
-    assert doc.getModel().getPlugin("fbc").isSetStrict()
-    assert definition.getPlugin("fbc").getNumObjectives() == 1
-    assert definition.getNumReactions() == 2
+    doc = open_document(comp)
+    assert _errors(doc, tmp_path) == []
+    definition = find_element(_root(doc), ".//" + _C + "modelDefinition")
+    assert _FBC + "strict" in definition.attrib
+    assert _FBC + "strict" in find_element(_root(doc), "{*}model").attrib
+    assert len(definition.findall(".//" + _FBC + "objective")) == 1
+    assert len(definition.findall(".//{*}reaction")) == 2
 
 
 def test_embed_keeps_ports(tmp_path: Path) -> None:
@@ -247,10 +278,10 @@ def test_embed_keeps_ports(tmp_path: Path) -> None:
     path = write_model(model, tmp_path / "uptake.xml")
     comp = tmp_path / "driven.xml"
     doc = _interpolation("f").drive_comp(path, filepath=comp, embed=True)
-    definition = doc.getPlugin("comp").getModelDefinition("uptake")
-    assert definition.getPlugin("comp").getPort("f_port") is not None
-    assert _errors(read_sbml(comp)) == []
-    assert flatten_sbml(comp, tmp_path / "flat.xml").getModel() is not None
+    definition = find_element(_root(doc), ".//" + _C + "modelDefinition")
+    assert find_element(definition, ".//" + _C + "port").get(_C + "id") == "f_port"
+    assert _errors(open_document(comp), tmp_path) == []
+    assert _flatten(comp, tmp_path / "flat.xml") is not None
 
 
 @pytest.mark.parametrize("embed", [False, True])
@@ -263,17 +294,17 @@ def test_submodel_id_equal_to_element_id(tmp_path: Path, embed: bool) -> None:
     model = uptake_model()
     model.parameters.append(Parameter("model", 1.0))
     path = write_model(model, tmp_path / "uptake.xml")
-    doc = libsbml.readSBMLFromFile(str(path))
-    doc.getModel().unsetId()
-    libsbml.writeSBMLToFile(doc, str(path))
+    doc = etree.parse(str(path)).getroot()
+    find_element(doc, "{*}model").attrib.pop("id")
+    doc.getroottree().write(str(path))
     data = pd.DataFrame({"time": [0.0, 1.0], "model": [1.0, 2.0]})
     comp = tmp_path / "driven.xml"
     driven = Interpolation(data).drive_comp(path, filepath=comp, embed=embed)
-    assert _errors(driven) == []
-    submodel = driven.getModel().getPlugin("comp").getSubmodel(0)
-    assert submodel.getId() == "model_1"
-    assert driven.getModel().getId() == "model_1_driven"
-    assert flatten_sbml(comp, tmp_path / "flat.xml").getModel() is not None
+    assert _errors(driven, tmp_path) == []
+    submodel = find_element(_root(driven), ".//" + _C + "submodel")
+    assert submodel.get(_C + "id") == "model_1"
+    assert find_element(_root(driven), "{*}model").get("id") == "model_1_driven"
+    assert _flatten(comp, tmp_path / "flat.xml") is not None
 
 
 def test_reference_on_other_drive_is_absolute(
@@ -287,5 +318,5 @@ def test_reference_on_other_drive_is_absolute(
     monkeypatch.setattr(os.path, "relpath", relpath)
     path = write_model(uptake_model(), tmp_path / "uptake.xml")
     doc = _interpolation("f").drive_comp(path, filepath=tmp_path / "driven.xml")
-    emd = doc.getPlugin("comp").getExternalModelDefinition("uptake")
-    assert Path(emd.getSource()) == path.resolve()
+    emd = find_element(_root(doc), ".//" + _C + "externalModelDefinition")
+    assert Path(emd.attrib[_C + "source"]) == path.resolve()

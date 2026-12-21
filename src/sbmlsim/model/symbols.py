@@ -19,7 +19,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-import libsbml
+from sbmlutils.native import RustDocument, open_document
+
+from sbmlsim.engine import core_module
 
 #: the prefix of the id sbmlsim gives an event of a model without one, by its
 #: position among the events of the model, see `EventSymbols.eid`
@@ -72,53 +74,28 @@ class TargetKind(StrEnum):
 
 
 class _LastRead(threading.local):
-    """The SBML read last by a thread and its document, see `read_document`.
+    """The SBML read last by a thread and its document, see `read_document`."""
 
-    A document of libsbml is not safe to share between threads (libsbml frees
-    its elements with it and fills caches on a read), and the service loads
-    models from the threads of its server, so every thread keeps its own.
-    """
-
-    value: tuple[str, libsbml.SBMLDocument] | None = None
+    value: tuple[str, RustDocument] | None = None
 
 
 #: the SBML read last by this thread and its document, see `read_document`
 _LAST_READ = _LastRead()
 
 
-def read_document(sbml: str) -> libsbml.SBMLDocument:
+def read_document(sbml: str) -> RustDocument:
     """Read the document of SBML text, once for the reads of a model.
 
-    The load of a model reads its SBML for its level, the package `comp`, its
-    symbols, its units, its name and its selections, and the key of a run of
-    experiments reads it for `comp` again: every read of a large model took
-    a tenth of a second (0.11 s for the HCTZ model of pkdb_models), half the
-    load of a model in the engine core. The document of the SBML read last
-    is kept, so these reads parse the text once; the text is compared, not
-    its path, so a file which changed is read again. One document is kept,
-    so the memory of the documents of a thread stays that of one model
-    (about twenty times its text).
-
-    The document is shared within the thread which read it: a caller reads it and never changes it, e.g. a
-    conversion of its level or the parameters added to a model work on a
-    document of their own (`libsbml.readSBMLFromString`). A caller keeps the
-    document while it uses an element of it, e.g. the model, since libsbml
-    frees the elements with their document.
-
-    Args:
-        sbml: the SBML.
-
-    Returns:
-        The document of the SBML, with the errors libsbml reported reading it.
+    Each thread keeps one immutable snapshot, keyed by its SBML text.
     """
     doc = kept_document(sbml)
     if doc is None:
-        doc = libsbml.readSBMLFromString(sbml)
+        doc = open_document(sbml)
         keep_document(sbml, doc)
     return doc
 
 
-def kept_document(sbml: str) -> libsbml.SBMLDocument | None:
+def kept_document(sbml: str) -> RustDocument | None:
     """Get the document `read_document` keeps for SBML text, `None` if it keeps another.
 
     Args:
@@ -131,18 +108,8 @@ def kept_document(sbml: str) -> libsbml.SBMLDocument | None:
     return last[1] if last is not None and last[0] == sbml else None
 
 
-def keep_document(sbml: str, doc: libsbml.SBMLDocument) -> None:
-    """Keep the document of SBML text as `read_document` keeps the one it read.
-
-    A caller which read a document with `libsbml.readSBMLFromString` and did
-    not change it hands it over, so the next read of the same text does not
-    parse it again, e.g. `sbmlsim.model.model_sbml.to_level3` for a document of
-    level 3, which it reads for its level and does not convert.
-
-    Args:
-        sbml: the SBML.
-        doc: its document as `libsbml.readSBMLFromString` read it, unchanged.
-    """
+def keep_document(sbml: str, doc: RustDocument) -> None:
+    """Keep the document of SBML text as `read_document` keeps the one it read."""
     _LAST_READ.value = (sbml, doc)
 
 
@@ -406,9 +373,9 @@ def _order(dependencies: dict[str, frozenset[str]]) -> tuple[str, ...]:
 
 
 def selection_math(
-    math: libsbml.ASTNode | None,
+    math: str | None,
     concentrations: frozenset[str],
-    functions: libsbml.ListOfFunctionDefinitions,
+    functions: Mapping[str, str],
 ) -> str | None:
     """Get the math of a model as MathML of selections.
 
@@ -421,27 +388,13 @@ def selection_math(
     Args:
         math: the math.
         concentrations: the species which are concentrations in the math.
-        functions: the function definitions of the model.
+        functions: function id to its MathML lambda expression.
 
     Returns:
         The MathML, `None` without math.
     """
     if math is None:
         return None
-    node: libsbml.ASTNode = math.deepCopy()
-    if functions.size():
-        libsbml.SBMLTransforms.replaceFD(node, functions)
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        stack.extend(n.getChild(k) for k in range(n.getNumChildren()))
-        # `isName` and not the type, see `_names`; a csymbol has a definition
-        if (
-            n.isName()
-            and not n.getDefinitionURLString()
-            and n.getName() in concentrations
-        ):
-            n.setName(f"[{n.getName()}]")
-        if n.isSetUnits():
-            n.unsetUnits()
-    return str(libsbml.writeMathMLToString(node))
+    return core_module("sbml").selection_math(
+        math, sorted(concentrations), dict(functions)
+    )

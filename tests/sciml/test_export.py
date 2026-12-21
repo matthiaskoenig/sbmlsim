@@ -12,10 +12,8 @@ import logging
 from pathlib import Path
 from typing import Any, ClassVar
 
-import libsbml
 import numpy as np
 import pandas as pd
-import petab.v2 as petab_v2
 import pytest
 import sympy
 import yaml
@@ -26,7 +24,7 @@ from sbmlsim.fit.objects import EXTERNAL_PREFIX, Prior, PriorDistribution
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet
-from sbmlsim.fit.petab_v2 import to_petab
+from sbmlsim.fit.petab_v2 import read_problem, to_petab
 from sbmlsim.fit.petab_v2.export import PetabExporter
 from sbmlsim.fit.petab_v2.likelihood import log_likelihood, nominal_parameters
 from sbmlsim.fit.petab_v2.reader import PetabReader
@@ -60,11 +58,7 @@ def _read(
 
 
 def _tables(petab_dir: Path) -> dict[str, Any]:
-    """Read the tables of an exported problem with pandas.
-
-    `petab.v2.Problem.from_yaml` reads the networks of the problem through
-    torch, which the tests of the tables do not need.
-    """
+    """Read the exported tables independently with pandas."""
     tables = {
         name: pd.read_csv(
             petab_dir / f"{name}.tsv", sep="\t", dtype=str, keep_default_na=False
@@ -78,10 +72,8 @@ def _tables(petab_dir: Path) -> dict[str, Any]:
 
 
 def _validate(yaml_file: Path) -> None:
-    """Validate an exported problem with `petab`, which reads the networks with torch."""
-    pytest.importorskip("torch")
-    issues = petab_v2.Problem.from_yaml(yaml_file).validate()
-    assert not issues.has_errors(), str(issues)
+    """Check that the Rust PEtab reader accepts the exported problem."""
+    read_problem(yaml_file)
 
 
 def _condition_targets(petab_dir: Path) -> set[str]:
@@ -841,15 +833,25 @@ def test_an_element_which_differs_from_the_network_is_refused(tmp_path: Path) ->
 @pytest.mark.parametrize("change", ["mutable", "initial_assignment", "condition"])
 def test_a_variable_compartment_is_not_substituted(tmp_path: Path, change: str) -> None:
     path = tmp_path / "variable.xml"
-    doc = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    model = doc.getModel()
+    from xml.dom.minidom import parseString
+
+    from sbmlsim_core.sbml import formula_mathml
+
+    doc = parseString(MODEL_PATH.read_bytes())
     if change == "mutable":
-        model.getCompartment("default").setConstant(False)
+        doc.getElementsByTagName("compartment")[0].setAttribute("constant", "false")
     elif change == "initial_assignment":
-        assignment = model.createInitialAssignment()
-        assignment.setSymbol("default")
-        assignment.setMath(libsbml.parseL3Formula("2"))
-    libsbml.writeSBMLToFile(doc, str(path))
+        assignments = doc.createElement("listOfInitialAssignments")
+        assignment = doc.createElement("initialAssignment")
+        assignment.setAttribute("symbol", "default")
+        math = parseString(formula_mathml("2")).documentElement
+        assert math is not None
+        assignment.appendChild(math)
+        assignments.appendChild(assignment)
+        doc.getElementsByTagName("model")[0].insertBefore(
+            assignments, doc.getElementsByTagName("listOfReactions")[0]
+        )
+    path.write_bytes(doc.toxml(encoding="UTF-8"))
 
     class Variable(LotkaVolterra):
         model_path: ClassVar[Path] = path

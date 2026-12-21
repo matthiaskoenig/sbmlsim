@@ -22,8 +22,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from xml.etree import ElementTree as ET
 
-import libsbml
 import numpy as np
 
 from sbmlsim.distrib import UNCERTAINTY_DIMENSION
@@ -99,8 +99,7 @@ def parameter_distributions(sbml_path: Path) -> dict[str, Distribution]:
             supported, see `distribution_from_formula`, or a parameter states
             two.
     """
-    doc = _document(sbml_path)
-    return _distributions(doc.getModel())
+    return _distributions(_uncertainties(sbml_path))
 
 
 def uncertainty_name(sbml_path: Path) -> str:
@@ -124,8 +123,7 @@ def uncertainty_name(sbml_path: Path) -> str:
     Raises:
         ValueError: if the file has no model.
     """
-    doc = _document(sbml_path)
-    return _name(doc.getModel())
+    return _name(_uncertainties(sbml_path))
 
 
 def uncertainty_dimension(
@@ -208,10 +206,11 @@ class ModelDistributions:
                 supported, see `distribution_from_formula`, or a parameter
                 states two.
         """
-        doc = _document(sbml_path)
-        model: libsbml.Model = doc.getModel()
+        uncertainties = _uncertainties(sbml_path)
         return cls(
-            path=sbml_path, distributions=_distributions(model), name=_name(model)
+            path=sbml_path,
+            distributions=_distributions(uncertainties),
+            name=_name(uncertainties),
         )
 
     def dimension(
@@ -241,80 +240,66 @@ class ModelDistributions:
         )
 
 
-def _document(sbml_path: Path) -> libsbml.SBMLDocument:
-    """Read an SBML file which has a model.
+_DISTRIB = "{http://www.sbml.org/sbml/level3/version1/distrib/version1}"
+_MATH = "{http://www.w3.org/1998/Math/MathML}math"
 
-    Args:
-        sbml_path: the SBML file.
 
-    Returns:
-        The document, whose model is set.
+def _uncertainties(sbml_path: Path) -> list[tuple[str, ET.Element]]:
+    """Read parameter uncertainties in document order, excluding domains.
 
-    Raises:
-        ValueError: if the file has no model.
+    The native document decoder rejects some distrib annotations, including
+    unqualified names written by libSBML. Read the extension elements directly
+    and pass their MathML to the native formula reader.
     """
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(sbml_path))
-    if doc.getModel() is None:
+    try:
+        model = ET.parse(sbml_path).getroot().find("{*}model")
+    except ET.ParseError as exc:
+        raise ValueError(f"'{sbml_path}' has no SBML model.") from exc
+    if model is None:
         raise ValueError(f"'{sbml_path}' has no SBML model.")
-    return doc
+    return [
+        (parameter.attrib["id"], uncertainty)
+        for parameter in model.findall("{*}listOfParameters/{*}parameter")
+        for uncertainty in parameter.findall(
+            f"{_DISTRIB}listOfUncertainties/{_DISTRIB}uncertainty"
+        )
+        if _uncertainty_name(uncertainty) != DOMAIN
+    ]
 
 
-def _uncertainties(plugin: libsbml.DistribSBasePlugin) -> list[libsbml.Uncertainty]:
-    """Get the distrib uncertainties of an element which are no domain.
-
-    The domain of a quantity is a distrib uncertainty named `DOMAIN` of one
-    `range` span (`sbmlsim.domains`), the values a model accepts and no
-    uncertainty of a fit: it is neither drawn nor part of the name the
-    uncertainties of a model share, also where a model has many more domains
-    than fitted parameters, or a domain on a fitted parameter.
-
-    Args:
-        plugin: the distrib plugin of the element.
-
-    Returns:
-        Its uncertainties without its domain, in their order.
-    """
-    found: list[libsbml.Uncertainty] = []
-    for k in range(plugin.getNumUncertainties()):
-        uncertainty: libsbml.Uncertainty = plugin.getUncertainty(k)
-        if uncertainty.isSetName() and uncertainty.getName() == DOMAIN:
-            continue
-        found.append(uncertainty)
-    return found
+def _uncertainty_name(uncertainty: ET.Element) -> str:
+    """Get the name written with or without the distrib prefix."""
+    return uncertainty.get(f"{_DISTRIB}name") or uncertainty.get("name", "")
 
 
-def _distributions(model: libsbml.Model) -> dict[str, Distribution]:
-    """Get the distributions of the parameters of a model, see `parameter_distributions`."""
+def _distributions(
+    uncertainties: list[tuple[str, ET.Element]],
+) -> dict[str, Distribution]:
+    """Get the distributions of the parameters of a model."""
     distributions: dict[str, Distribution] = {}
-    for parameter in model.getListOfParameters():
-        plugin = parameter.getPlugin("distrib")
-        if plugin is None:
-            continue
-        for uncertainty in _uncertainties(plugin):
-            for j in range(uncertainty.getNumUncertParameters()):
-                child = uncertainty.getUncertParameter(j)
-                if child.getType() != libsbml.DISTRIB_UNCERTTYPE_DISTRIBUTION:
-                    continue
-                if not child.isSetMath():
-                    continue
-                pid = parameter.getId()
-                if pid in distributions:
-                    raise ValueError(f"The parameter '{pid}' states two distributions.")
-                formula = libsbml.formulaToL3String(child.getMath())
-                distributions[pid] = distribution_from_formula(formula)
+    for pid, uncertainty in uncertainties:
+        for child in uncertainty.findall(f"{_DISTRIB}uncertParameter"):
+            if child.get(f"{_DISTRIB}type") != "distribution":
+                continue
+            math = child.find(_MATH)
+            if math is None:
+                continue
+            if pid in distributions:
+                raise ValueError(f"The parameter '{pid}' states two distributions.")
+            formula = core_module("sbml").mathml_formula(
+                ET.tostring(math, encoding="unicode")
+            )
+            distributions[pid] = distribution_from_formula(formula)
     return distributions
 
 
-def _name(model: libsbml.Model) -> str:
-    """Get the name the uncertainties of a model share, see `uncertainty_name`."""
-    names: set[str] = set()
-    for parameter in model.getListOfParameters():
-        plugin = parameter.getPlugin("distrib")
-        if plugin is None:
-            continue
-        for uncertainty in _uncertainties(plugin):
-            if uncertainty.isSetName():
-                names.add(uncertainty.getName())
+def _name(uncertainties: list[tuple[str, ET.Element]]) -> str:
+    """Get the name shared by the named uncertainties."""
+    names = {
+        name
+        for _, uncertainty in uncertainties
+        if (name := _uncertainty_name(uncertainty))
+    }
     return names.pop() if len(names) == 1 else ""
 
 

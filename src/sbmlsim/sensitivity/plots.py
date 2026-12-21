@@ -23,9 +23,6 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 import xarray as xr
-from scipy.cluster.hierarchy import leaves_list, linkage
-from scipy.spatial.distance import pdist
-from scipy.stats import gaussian_kde
 
 from sbmlsim.engine import import_core
 from sbmlsim.plot.chart import Chart, ChartAxis, ChartPlot
@@ -306,12 +303,12 @@ def density(sample: Any) -> dict[str, np.ndarray]:
 
     Returns:
         The `values` from the smallest to the largest value at
-        `DENSITY_POINTS` points and the `density` of
-        `scipy.stats.gaussian_kde` at them.
+        `DENSITY_POINTS` points and the Gaussian kernel density estimate
+        with Scott's bandwidth at those points.
     """
     x = np.asarray(sample, dtype=float).ravel()
     values = np.linspace(x.min(), x.max(), DENSITY_POINTS)
-    return {"values": values, "density": gaussian_kde(x)(values)}
+    return {"values": values, "density": import_core().gaussian_kde_1d(x, values)}
 
 
 def color_scale(cmap: str) -> str:
@@ -388,7 +385,7 @@ def _order(values: np.ndarray, cluster: bool) -> np.ndarray:
     if not cluster or values.shape[0] < 2:
         return np.arange(values.shape[0])
     finite = np.where(np.isfinite(values), values, 0.0)
-    return leaves_list(linkage(pdist(finite), method="single"))
+    return import_core().single_linkage_order(finite)
 
 
 def _text_width(text: str) -> float:

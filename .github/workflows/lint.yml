@@ -61,6 +61,6 @@ jobs:
         uses: ./.github/actions/setup
         with:
           python-version: "3.14"
-          sync: --extra dev
+          sync: --extra dev --group reference-tests
       - name: Type check
         run: uv run --no-sync ty check --output-format github

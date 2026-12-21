@@ -408,7 +408,7 @@ def test_a_formula_change_is_written_as_a_formula(tmp_path: Path) -> None:
     )
 
     yaml_file = to_petab(problem, tmp_path / "export")
-    petab_problem = petab_v2.Problem.from_yaml(yaml_file)
+    petab_problem = PetabReader.from_yaml(yaml_file).petab_problem
     values = [
         str(change.target_value)
         for condition in petab_problem.conditions

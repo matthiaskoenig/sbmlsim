@@ -45,7 +45,7 @@ A pull request and a push to `develop` run the workflows `ci-cd.yml`, `lint.yml`
 | `tested on develop`       | no                                             | no                                              | yes                |
 | the test suites, the submission, the release, `published install`, `sync-main` | no | no                                    | yes                |
 
-`tests` aggregates the test matrix and the job `plain install` into a single job, so the name of the required check stays the same when the matrix changes. `plain install` installs the package without extras, as `pip install sbmlsim` does, and runs `scripts/plain_install.py`, a scan whose result is written as netCDF and read back: the test matrix has the extras of `dev`, which would hide a dependency the package needs and does not declare. It is the one job which does not use the lock, see [Dependencies](#dependencies).
+`tests` aggregates the test matrix and the job `plain install` into a single job, so the name of the required check stays the same when the matrix changes. `plain install` runs `scripts/plain_install.py` with the base package to check a scan, a truncated prior and the absence of optional dependencies. It then installs `sbmlsim[io]` and checks a gzip netCDF round trip with `--io`. The job resolves from package metadata, see [Dependencies](#dependencies).
 
 Every leg runs the suite in shares, `--splits N --group i` of [pytest-split](https://github.com/jerry-git/pytest-split), each share in parallel on the cores of its runner, so that no job of the matrix takes more than a few minutes: linux in three shares, windows and macos, whose runners are about twice as slow, in four (a runner of macos has 3 or 5 cores, so its jobs vary the most). Every job pays the setup of its environment and the collection of the whole suite (half a minute on linux, up to a minute on windows) before its share runs, so more shares stop paying off; `UV_COMPILE_BYTECODE` has uv write the bytecode of the environment when it installs it, so the workers of pytest do not compile the same modules again during the collection. The shares are balanced by the durations of the tests in `.test_durations` at the root of the repository; together they run every test, a test without a recorded duration counts with the mean of the others. The durations are the ones of windows, whose shares are the critical path of a pull request, and those of macos for the tests windows skips, the tests of the Slurm executor, which start processes and run on linux and macos only. Every share of windows and macos stores the durations of its tests and uploads them as the artifact `test-durations-<os>-<share>` of its run. The file is written again from the shares of a recent run on `develop` when tests were added or became much faster or slower, i.e. when the shares drift apart:
 
@@ -98,10 +98,10 @@ cd sbmlsim
 A single sync creates the virtual environment in `.venv`, installs `sbmlsim` into it in editable mode and adds the complete tooling, in the versions of `uv.lock`:
 
 ```bash
-uv sync --extra dev
+uv sync --extra dev --group reference-tests
 ```
 
-The `dev` extra contains everything used below, i.e., pytest, ruff, ty, tox with tox-uv, pre-commit, zensical and bump-my-version, so nothing has to be installed separately. The python version is taken from `.python-version` (3.14, the oldest supported version); to work against python 3.15 instead use `uv sync --extra dev --python 3.15`, which replaces the environment.
+The `reference-tests` group installs independent PEtab and SBML readers to check interoperability. The `dev` extra supplies pytest, ruff, ty, tox with tox-uv, pre-commit, zensical and bump-my-version, so nothing has to be installed separately. The python version is taken from `.python-version` (3.14, the oldest supported version); to work against python 3.15 instead use `uv sync --extra dev --group reference-tests --python 3.15`, which replaces the environment.
 
 The tools are then run either with `uv run <command>`, which uses the environment without activating it, or from the activated environment:
 
@@ -123,9 +123,9 @@ From now on every commit is checked with ruff (lint and format) and ty, i.e., th
 
 ## Dependencies
 
-The environment is resolved from `uv.lock`, which is committed. It pins every package of the environment, i.e. the dependencies, the `sciml-authoring` extra and the tools of `dev` (ruff, ty, pytest, zensical, ...), for linux, macOS and windows, so a local `uv sync` and continuous integration install the same versions and a result can be reproduced. Every job which syncs through the action `.github/actions/setup` runs against the lock, i.e. the test matrix, `ty`, the documentation, the test suites and the submission of a release and the pin of the SBML Test Suite, and the `ruff` check installs the ruff version of the lock (`version-file: uv.lock`), so continuous integration and `uv run ruff` agree.
+The environment is resolved from `uv.lock`, which is committed. It pins every package of the environment, i.e. the dependencies, the `reference-tests` group and the tools of `dev` (ruff, ty, pytest, zensical, ...), for linux, macOS and windows, so a local `uv sync` and continuous integration install the same versions and a result can be reproduced. Every job which syncs through the action `.github/actions/setup` runs against the lock, i.e. the test matrix, `ty`, the documentation, the test suites and the submission of a release and the pin of the SBML Test Suite, and the `ruff` check installs the ruff version of the lock (`version-file: uv.lock`), so continuous integration and `uv run ruff` agree.
 
-Three things do not use the lock on purpose. The job `plain install` resolves from `pyproject.toml` as the install of a user does, i.e. the newest releases within the bounds, without the sources (`uv pip install --no-sources .`), so a release of a dependency which breaks sbmlsim shows up there before the lock is moved to it. After a release the job `published install` installs the released version from PyPI as [Installation](installation.md) describes it, with pip and with uv on linux, macOS and windows (python 3.15 on linux only, h5py has no wheels for it yet), and runs `scripts/plain_install.py` (`scripts/published_install.py`). The tox environments resolve from `pyproject.toml` as well. The release builds and checks the package with `uvx hatch` and `uvx twine`. The lower bounds in `pyproject.toml` are what a user of the library installs against, the lock only records the versions the development runs with.
+Three things do not use the lock on purpose. The job `plain install` resolves from `pyproject.toml` as the install of a user does, i.e. the newest releases within the bounds, without the sources (`uv pip install --no-sources .`), so a release of a dependency which breaks sbmlsim shows up there before the lock is moved to it. After a release the job `published install` installs the released version from PyPI as [Installation](installation.md) describes it, with pip and with uv on linux, macOS and windows (Python 3.15 on Linux only), and runs `scripts/plain_install.py` (`scripts/published_install.py`). The tox environments resolve from `pyproject.toml` as well. The release builds and checks the package with `uvx hatch` and `uvx twine`. The lower bounds in `pyproject.toml` are what a user of the library installs against, the lock only records the versions the development runs with.
 
 After changing a dependency in `pyproject.toml` run `uv lock`: the action syncs with `uv sync --locked`, which fails when `pyproject.toml` and the lock disagree, so the change and the `uv lock` which records it go into the same pull request. `uv lock --upgrade` moves every package of the lock to its newest release, `uv lock --upgrade-package <name>` a single one.
 
@@ -200,11 +200,11 @@ Type checking is performed with [ty](https://docs.astral.sh/ty/):
 uv run ty check
 ```
 
-ty resolves the imports in the environment of the project, which `uv sync --extra dev` creates; the `ty` check of continuous integration runs the same command and the pre-commit hook runs it on every commit.
+ty resolves the imports in the environment of the project, which `uv sync --extra dev --group reference-tests` creates; the `ty` check of continuous integration runs the same command and the pre-commit hook runs it on every commit.
 
 The configuration lives in `[tool.ty]` in `pyproject.toml`. Warnings are treated as errors, so the codebase is kept free of diagnostics. Suppress an unavoidable diagnostic with a rule specific `# ty: ignore[rule-name]` rather than a blanket comment.
 
-libsbml has no type stubs and creates its objects through a SWIG layer, so ty sees an untyped API. Annotate its objects (`doc: libsbml.SBMLDocument = ...`) and use the explicit getters (`getVariable()`) rather than the attributes the SWIG layer synthesizes (`variable`), which the type checker cannot see.
+The `reference-tests` group supplies independent readers and numerical references for tests. Keep imports of SciPy, lxml, python-libsbml, PEtab and sbmlmath out of `src/sbmlsim`. Use the Rust core for SBML edits and numerical kernels.
 
 ## Examples
 

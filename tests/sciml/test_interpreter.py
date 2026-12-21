@@ -5,13 +5,13 @@ import weakref
 
 import numpy as np
 import pytest
-from petab_sciml import Input, Layer, NNModel, Node
 
 from sbmlsim.sciml import UnsupportedLayerError
 from sbmlsim.sciml.backend import NUMPY_ONLY, Backend, BackendKind, NumpyBackend
 from sbmlsim.sciml.interpreter import _array_parameters, evaluate
 from sbmlsim.sciml.layers import FUNCTIONS, LAYERS
 from sbmlsim.sciml.layers.registry import FunctionType, function
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 
 WEIGHT = np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
 BIAS = np.array([0.1, 0.2, 0.3])

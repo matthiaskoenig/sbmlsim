@@ -3,15 +3,18 @@
 import math
 from pathlib import Path
 
-import libsbml
 import numpy as np
 import pandas as pd
 import pytest
+from lxml import etree
+from sbmlutils.native import inspect_sbml, validate_document
 
 from sbmlsim import interpolation as ip
 from sbmlsim.model import AbstractModel
 from sbmlsim.simulation import Simulation
 from sbmlsim.simulator import Simulator
+from tests.interpolation.interpolation_models import OPTIONS
+from tests.unit_models import find_element
 
 x = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
 y = [0.0, 2.0, 1.0, 1.5, 2.5, 3.5]
@@ -121,8 +124,9 @@ def test_interpolation_model_id_is_valid(method: str) -> None:
     interpolation = ip.Interpolation(data=data1, method=method)
     sbml_str = interpolation.write_sbml_to_string()
     assert sbml_str is not None
-    doc = libsbml.readSBMLFromString(sbml_str)
-    assert doc.getModel().getId() == "Interpolation_" + method.replace(" ", "_")
+    from sbmlutils.native import inspect_sbml
+
+    assert inspect_sbml(sbml_str)["id"] == "Interpolation_" + method.replace(" ", "_")
 
 
 METHODS = [
@@ -175,16 +179,31 @@ def test_formula_between_points() -> None:
     assert _evaluate(linear, 3.0) == pytest.approx(2.5)
 
 
+def test_native_interpolation() -> None:
+    """Standalone models and rules work through the native writer."""
+    interpolation = ip.Interpolation(data=data1, method="linear")
+    assert len(interpolation.assignment_rules()) == 2
+    xml = interpolation.write_sbml_to_string()
+    assert {rule["variable"] for rule in inspect_sbml(xml)["rules"]} == {"y", "z"}
+
+
 def test_ast_holds_numbers_exactly() -> None:
     """The AST holds the numbers of the data exactly, `time` is the csymbol."""
     x_ser = pd.Series([0.0, 1.0 / 3.0], name="time")
     y_ser = pd.Series([0.1 + 0.2, -2.5e-12], name="y")
     ast = ip.Interpolator(x=x_ser, y=y_ser, method="constant").ast()
-    assert ast.getType() == libsbml.AST_FUNCTION_PIECEWISE
-    assert ast.getChild(0).getValue() == 0.1 + 0.2
-    assert ast.getChild(1).getChild(0).getType() == libsbml.AST_NAME_TIME
-    assert ast.getChild(1).getChild(1).getValue() == 1.0 / 3.0
-    assert ast.getChild(2).getValue() == -2.5e-12
+    tree = etree.fromstring(ast.encode())
+    piece = find_element(tree, "{*}piecewise/{*}piece")
+    assert piece[0].text and piece[1][2].text
+    assert float(piece[0].text) == 0.1 + 0.2
+    assert piece[1][1].get("definitionURL") == "http://www.sbml.org/sbml/symbols/time"
+    assert float(piece[1][2].text) == 1.0 / 3.0
+    negative = find_element(tree, "{*}piecewise/{*}otherwise/{*}apply")
+    assert negative[1].text and negative[1][0].tail
+    assert etree.QName(negative[0]).localname == "minus"
+    assert (
+        -float(negative[1].text.strip() + "e" + negative[1][0].tail.strip()) == -2.5e-12
+    )
 
 
 @pytest.mark.parametrize(
@@ -250,36 +269,54 @@ def test_unsorted_data_is_sorted_with_warning(caplog: pytest.LogCaptureFixture) 
     assert "ascending" in caplog.text
 
 
-def _standalone(method: str, data: pd.DataFrame = data1) -> libsbml.Model:
+def _standalone(method: str, data: pd.DataFrame = data1) -> etree._Element:
     """The model of the standalone SBML of an interpolation."""
     sbml = ip.Interpolation(data=data, method=method).write_sbml_to_string()
     assert sbml is not None
-    doc = libsbml.readSBMLFromString(sbml)
-    assert doc.getNumErrors(libsbml.LIBSBML_SEV_ERROR) == 0
-    return doc.getModel()
+    assert not validate_document(sbml, validation_options=OPTIONS)["findings"]
+    return find_element(etree.fromstring(sbml.encode()), "{*}model")
 
 
 @pytest.mark.parametrize("method", METHODS)
 def test_standalone_model(method: str) -> None:
     """L3V2, a non constant parameter with a port per column, a rule each."""
     model = _standalone(method)
-    assert (model.getLevel(), model.getVersion()) == (3, 2)
-    ports = {p.getIdRef() for p in model.getPlugin("comp").getListOfPorts()}
+    assert (
+        model.getroottree().getroot().get("level"),
+        model.getroottree().getroot().get("version"),
+    ) == (
+        "3",
+        "2",
+    )
+    ports = {
+        p.get("{http://www.sbml.org/sbml/level3/version1/comp/version1}idRef")
+        for p in model.findall(".//{*}port")
+    }
     assert ports == {"y", "z"}
     for sid in ("y", "z"):
-        assert not model.getParameter(sid).getConstant()
-        assert model.getAssignmentRuleByVariable(sid) is not None
-    assert "sbmlsim" in model.getNotesString()
-    assert "Copyright" not in model.getNotesString()
+        assert (
+            find_element(model, f".//{{*}}parameter[@id='{sid}']").get("constant")
+            == "false"
+        )
+        assert model.find(f".//{{*}}assignmentRule[@variable='{sid}']") is not None
+    assert "sbmlsim" in etree.tostring(
+        find_element(model, "{*}notes"), encoding="unicode"
+    )
+    assert "Copyright" not in etree.tostring(
+        find_element(model, "{*}notes"), encoding="unicode"
+    )
 
 
 def test_standalone_model_with_x_quantity() -> None:
     """A quantity as x is a parameter with a port, which a parent replaces."""
     data = data1.rename(columns={"time": "glc"})
     model = _standalone("linear", data)
-    x_parameter = model.getParameter("glc")
-    assert x_parameter.getValue() == 0.0
-    ports = {p.getIdRef() for p in model.getPlugin("comp").getListOfPorts()}
+    x_parameter = find_element(model, ".//{*}parameter[@id='glc']")
+    assert float(x_parameter.attrib["value"]) == 0.0
+    ports = {
+        p.get("{http://www.sbml.org/sbml/level3/version1/comp/version1}idRef")
+        for p in model.findall(".//{*}port")
+    }
     assert ports == {"glc", "y", "z"}
 
 
