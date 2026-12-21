@@ -5,8 +5,6 @@ quantity in a unit of pint which the unit table of sbmlsim-core lacks. Both
 reach the engine as units of the host, so the two tables need not agree.
 """
 
-from importlib.metadata import version
-
 import numpy as np
 import pytest
 
@@ -160,11 +158,6 @@ def test_an_observable_in_a_unit_of_neither_names_it(
         simulator.run(model, scan, [Formula("f", "max(P)", unit="furlongs_per_blob")])
 
 
-@pytest.mark.xfail(
-    version("sbmlsim-core") == "0.101.0",
-    strict=True,
-    reason="sbmlsim-core#369 is fixed after 0.101.0",
-)
 @pytest.mark.parametrize("source", ["pascal", "pressure"])
 def test_a_formula_converts_between_model_units(
     source: str,
