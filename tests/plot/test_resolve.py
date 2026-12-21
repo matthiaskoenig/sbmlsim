@@ -782,6 +782,7 @@ def test_settings_map(experiment: SimulationExperiment) -> None:
     assert (spec["width"], spec["height"]) == (504.0, 360.0)
     assert spec["fonts"] == {
         "title": defaults.fig_titlesize,
+        "plot_title": defaults.axes_titlesize,
         "label": defaults.axes_labelsize,
         "tick": defaults.xtick_labelsize,
         "tick_y": defaults.ytick_labelsize,
@@ -1260,29 +1261,30 @@ def _title_figure(
     return figure
 
 
-@pytest.mark.parametrize(
-    ("figure_title", "plot_title", "size", "warned"),
-    [
-        (False, True, 11.0, False),
-        (True, False, 22.0, False),
-        (True, True, 22.0, True),
-        (False, False, 22.0, False),
-    ],
-)
-def test_the_one_title_size(
+@pytest.mark.parametrize("figure_title", [True, False])
+@pytest.mark.parametrize("plot_title", [True, False])
+def test_independent_title_sizes(
     experiment: SimulationExperiment,
     caplog: pytest.LogCaptureFixture,
     figure_title: bool,
     plot_title: bool,
-    size: float,
-    warned: bool,
 ) -> None:
-    """The renderer has one title size, chosen by which titles the figure has."""
     figure = _title_figure(experiment, figure_title, plot_title)
     with caplog.at_level("WARNING"):
-        spec = figure_chart(experiment, figure).spec()
-    assert spec["fonts"]["title"] == size
-    assert any("one title size" in r.getMessage() for r in caplog.records) is warned
+        chart = figure_chart(experiment, figure)
+    fonts = chart.spec()["fonts"]
+    assert fonts["title"] == 22.0
+    assert fonts["plot_title"] == 11.0
+    assert "one title size" not in caplog.text
+    if figure_title and plot_title:
+        root = ET.fromstring(chart.svg())
+        sizes = {
+            "".join(node.itertext()): node.attrib["font-size"]
+            for node in root.iter(f"{SVG}text")
+        }
+        assert float(sizes["Figure"]) == 22.0
+        assert float(sizes["Plot"]) == 11.0
+        assert chart.png().startswith(b"\x89PNG")
 
 
 def test_unsupported_settings_warn(
