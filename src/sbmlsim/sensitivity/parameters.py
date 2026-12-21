@@ -37,13 +37,14 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from enum import StrEnum
 from pathlib import Path
+from typing import Any
 
-import libsbml
 import numpy as np
 import pandas as pd
-from sbmlutils.factory import udef_to_string
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.atomic import write_text_atomic
+from sbmlsim.engine import core_module
 from sbmlsim.simulation import Dimension, Simulation
 from sbmlsim.simulation.sampling import Uniform
 
@@ -112,6 +113,47 @@ class SensitivityParameter:
     reference: str = ""
 
 
+def _parameter_units(model: dict[str, Any]) -> dict[str, str]:
+    """Format the SBML units of each symbol, before selection conversions."""
+    definitions = {u["id"]: u["factors"] for u in model["units"]}
+    format_unit = core_module("sbml").format_unit
+
+    def factors(unit: str | None) -> list[dict[str, Any]]:
+        return definitions.get(unit, [{"kind": unit}]) if unit else []
+
+    units = {p["id"]: format_unit(factors(p["units"])) for p in model["parameters"]}
+    compartments = {}
+    for c in model["compartments"]:
+        dimensions = c["spatial_dimensions"]
+        if dimensions is None and model["level"] < 3:
+            dimensions = 3
+        dimension = {1: "length", 2: "area", 3: "volume"}.get(dimensions)
+        parts = factors(c["units"] or model.get(f"{dimension}_units"))
+        if model["level"] < 3 and dimension and not c["units"]:
+            parts = definitions.get(
+                dimension,
+                [
+                    {"kind": "litre"}
+                    if dimensions == 3
+                    else {"kind": "metre", "exponent": dimensions}
+                ],
+            )
+        compartments[c["id"]] = parts
+        units[c["id"]] = format_unit(parts)
+    for species in model["species"]:
+        substance = species["substance_units"] or model["substance_units"]
+        if not substance and model["level"] < 3:
+            substance = "substance" if "substance" in definitions else "mole"
+        parts = list(factors(substance))
+        if not species["has_only_substance_units"]:
+            parts.extend(
+                {**part, "exponent": -part.get("exponent", 1)}
+                for part in compartments.get(species["compartment"], [])
+            )
+        units[species["id"]] = format_unit(parts)
+    return units
+
+
 def parameters_from_sbml(
     sbml_path: Path,
     exclude_ids: Iterable[str] | None = None,
@@ -147,78 +189,52 @@ def parameters_from_sbml(
     """
     from sbmlsim.simulation.sampling.references import references
 
-    model: libsbml.Model = libsbml.readSBMLFromFile(str(sbml_path)).getModel()
+    model = inspect_sbml(sbml_path)
+    units = _parameter_units(model)
     excluded = set(exclude_ids or ())
     parameters: list[SensitivityParameter] = []
-
-    def selection(sbase: libsbml.SBase) -> str:
-        """Get the selection of a parameter, the concentration of a species."""
-        uid = sbase.getId()
-        if isinstance(sbase, libsbml.Species) and sbase.getHasOnlySubstanceUnits():
-            return f"[{uid}]"
-        return uid
-
-    candidates: list[libsbml.SBase] = [
-        *(p for p in model.getListOfParameters() if p.getConstant()),
-        *(c for c in model.getListOfCompartments() if c.getConstant()),
-        *(
-            s
-            for s in model.getListOfSpecies()
-            if s.getConstant() or s.getBoundaryCondition()
-        ),
+    candidates = [
+        *(p for p in model["parameters"] if p["constant"]),
+        *(c for c in model["compartments"] if c["constant"]),
+        *(s for s in model["species"] if s["constant"] or s["boundary_condition"]),
     ]
-    # the values after the initialization, computed by the engine core in one
-    # request (`references/1`), as the references of a design
-    found = references(sbml_path, sorted({selection(sbase) for sbase in candidates}))
-    values = {
-        target: float(getattr(value, "magnitude", value))
-        for target, value in found.items()
+    selections = {
+        item["id"]: f"[{item['id']}]"
+        if item.get("has_only_substance_units")
+        else item["id"]
+        for item in candidates
     }
-
-    def parameter(sbase: libsbml.SBase) -> SensitivityParameter:
-        uid = sbase.getId()
-        return SensitivityParameter(
-            uid=uid,
-            name=sbase.getName() if sbase.isSetName() else uid,
-            value=values[selection(sbase)],
-            unit=udef_to_string(
-                sbase.getDerivedUnitDefinition(), model=None, format="str"
-            ),
+    found = references(sbml_path, sorted(selections.values()))
+    for item in candidates:
+        uid = item["id"]
+        reference = found[selections[uid]]
+        value = float(getattr(reference, "magnitude", reference))
+        if "compartment" in item:
+            initial = item["initial_amount"]
+            if initial is None:
+                initial = item["initial_concentration"]
+            zero_check = initial
+        else:
+            initial = item.get("value", item.get("size"))
+            zero_check = value
+        if exclude_na and (initial is None or np.isnan(float(initial))):
+            excluded.add(uid)
+        if (
+            exclude_zero
+            and zero_check is not None
+            and np.isclose(float(zero_check), 0.0)
+        ):
+            excluded.add(uid)
+        parameters.append(
+            SensitivityParameter(
+                uid=uid,
+                name=item.get("name") or uid,
+                value=value,
+                unit=units[uid],
+            )
         )
-
-    for p in model.getListOfParameters():
-        if p.getConstant():
-            if exclude_na and np.isnan(p.getValue()):
-                excluded.add(p.getId())
-            if exclude_zero and np.isclose(values[p.getId()], 0.0):
-                excluded.add(p.getId())
-            parameters.append(parameter(p))
-    for c in model.getListOfCompartments():
-        if c.getConstant():
-            if exclude_na and np.isnan(c.getSize()):
-                excluded.add(c.getId())
-            if exclude_zero and np.isclose(values[c.getId()], 0.0):
-                excluded.add(c.getId())
-            parameters.append(parameter(c))
-    for s in model.getListOfSpecies():
-        amount, concentration = s.isSetInitialAmount(), s.isSetInitialConcentration()
-        if exclude_na and (
-            (not amount and not concentration)
-            or (amount and np.isnan(s.getInitialAmount()))
-            or (concentration and np.isnan(s.getInitialConcentration()))
-        ):
-            excluded.add(s.getId())
-        if exclude_zero and (
-            (amount and np.isclose(s.getInitialAmount(), 0.0))
-            or (concentration and np.isclose(s.getInitialConcentration(), 0.0))
-        ):
-            excluded.add(s.getId())
-        if s.getConstant() or s.getBoundaryCondition():
-            parameters.append(parameter(s))
     if exclude_derived:
-        excluded.update(
-            p.uid for p in parameters if model.getInitialAssignmentBySymbol(p.uid)
-        )
+        excluded.update(a["symbol"] for a in model["assignments"])
     logger.info(
         "Excluded parameters: %s",
         sorted(p.uid for p in parameters if p.uid in excluded),

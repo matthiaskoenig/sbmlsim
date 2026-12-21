@@ -5,12 +5,12 @@ import pickle
 from pathlib import Path
 
 import numpy as np
-import petab.v2 as petab_v2
 import pytest
-from petab.v2.math import sympify_petab
 
 from sbmlsim import Q
 from sbmlsim.experiment import SimulationExperiment
+from sbmlsim.fit.petab_v2 import _authoring as petab_v2
+from sbmlsim.fit.petab_v2._authoring import sympify_petab
 from sbmlsim.fit.petab_v2.export import _table, to_petab
 from sbmlsim.fit.petab_v2.extension import SbmlsimExtension
 from sbmlsim.fit.petab_v2.reader import PetabReader

@@ -492,11 +492,11 @@ def test_a_condition_of_a_formula_is_a_formula(petab_dir: Path) -> None:
     read at all; the extension is dropped here to fall back on them, the path
     a foreign PEtab problem takes.
     """
-    petab_problem = petab_v2.Problem.from_yaml(petab_dir / "problem.yaml")
+    petab_problem = PetabReader.from_yaml(petab_dir / "problem.yaml").petab_problem
     petab_problem.config.extensions = {}
     condition = next(c for c in petab_problem.conditions if c.changes)
     change = condition.changes[0]
-    change.target_value = "not_a_number_and_not_an_estimated_parameter"  # ty: ignore[invalid-assignment]
+    change.target_value = "not_a_number_and_not_an_estimated_parameter"
 
     reader = PetabReader(petab_problem, base_path=petab_dir)
     assert reader.extension is None

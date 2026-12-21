@@ -10,12 +10,10 @@ import functools
 from pathlib import Path
 from types import SimpleNamespace
 
-import libsbml
-import petab.v2 as petab_v2
 import pytest
-from petab.v2.models.sbml_model import SbmlModel
 
 from sbmlsim import Q
+from sbmlsim.fit.petab_v2 import _authoring as petab_v2
 from sbmlsim.fit.petab_v2.export import PetabExporter, _table
 from sbmlsim.fit.petab_v2.reader import PetabReader, _to_float
 from sbmlsim.model.model_sbml import SBMLModel, load_model
@@ -125,7 +123,7 @@ def test_every_dose_is_a_condition(dosing_simulation: Simulation) -> None:
 def test_petab_accepts_the_experiment(dosing_simulation: Simulation) -> None:
     """PEtab reads an experiment of eleven periods."""
     problem, periods = _periods_of(dosing_simulation)
-    _table(problem, "experiment_tables").experiments.append(
+    _table(problem, "experiment_tables").elements.append(
         petab_v2.Experiment(id="dosing", periods=periods)
     )
     assert len(problem.experiments) == 1
@@ -148,14 +146,14 @@ def test_the_protocol_is_read_back(
     time, and the simulation ends at the last measurement.
     """
     problem, periods = _periods_of(dosing_simulation)
-    _table(problem, "experiment_tables").experiments.append(
+    _table(problem, "experiment_tables").elements.append(
         petab_v2.Experiment(id="dosing", periods=periods)
     )
-    _table(problem, "observable_tables").observables.append(
+    _table(problem, "observable_tables").elements.append(
         petab_v2.Observable(id="obs", formula="Cve_hctz", noise_formula="1.0")
     )
     for time in [0.0, 60.0, LAST_PERIOD]:
-        _table(problem, "measurement_tables").measurements.append(
+        _table(problem, "measurement_tables").elements.append(
             petab_v2.Measurement(
                 observable_id="obs",
                 experiment_id="dosing",
@@ -166,35 +164,21 @@ def test_the_protocol_is_read_back(
             )
         )
 
-    document = libsbml.SBMLDocument(3, 2)
-    model = document.createModel()
-    model.setId("dosing")
-    compartment = model.createCompartment()
-    compartment.setId("Vurine")
-    compartment.setConstant(True)
-    compartment.setSize(1.0)
-    species = model.createSpecies()
-    species.setId("Aurine_hctz")
-    species.setCompartment("Vurine")
-    species.setHasOnlySubstanceUnits(True)
-    species.setBoundaryCondition(False)
-    species.setConstant(False)
-    species.setInitialAmount(0.0)
-    for sid in ("PODOSE_hctz", "Cve_hctz"):
-        parameter = model.createParameter()
-        parameter.setId(sid)
-        parameter.setConstant(True)
-        parameter.setValue(0.0)
     model_path = tmp_path / "dosing.xml"
-    assert libsbml.writeSBMLToFile(document, str(model_path))
-    problem.models.append(
-        SbmlModel(
-            sbml_model=model,
-            sbml_document=document,
-            model_id="dosing",
-            rel_path=model_path,
-        )
-    )
+    xml = """<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">
+    <model id="dosing">
+      <listOfCompartments><compartment id="Vurine" constant="true" size="1"/></listOfCompartments>
+      <listOfSpecies>
+        <species id="Aurine_hctz" compartment="Vurine" hasOnlySubstanceUnits="true"
+                 boundaryCondition="false" constant="false" initialAmount="0"/>
+      </listOfSpecies>
+      <listOfParameters>
+        <parameter id="PODOSE_hctz" constant="true" value="0"/>
+        <parameter id="Cve_hctz" constant="true" value="0"/>
+      </listOfParameters>
+    </model></sbml>"""
+    model_path.write_text(xml, encoding="utf-8")
+    problem.models.append(petab_v2.Model("dosing", xml, model_path))
     reader = PetabReader(problem)
     simulation = reader._simulation_of_periods(problem.experiments[0])
 

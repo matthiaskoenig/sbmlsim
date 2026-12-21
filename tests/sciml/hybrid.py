@@ -9,12 +9,14 @@ A network replaces `gamma` or sets it before the simulation.
 """
 
 from pathlib import Path
+from xml.dom.minidom import Element, parseString
 
-import libsbml
 import numpy as np
-from petab_sciml import Input, Layer, NNModel, Node
 
+from sbmlsim.engine import core_module
+from sbmlsim.model.provenance import child, entries
 from sbmlsim.sciml import Network
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 
 #: the model, with the species `prey` and `predator` and the parameters
 #: `alpha`, `beta`, `gamma` and `delta`
@@ -32,11 +34,100 @@ def write_model(path: Path, level: int = 3, version: int = 1) -> Path:
     Returns:
         The path.
     """
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    if (level, version) != (document.getLevel(), document.getVersion()):
-        assert document.setLevelAndVersion(level, version)
-    libsbml.writeSBMLToFile(document, str(path))
+    document = parseString(MODEL_PATH.read_bytes())
+    root = document.documentElement
+    assert root is not None
+    root.setAttribute("level", str(level))
+    root.setAttribute("version", str(version))
+    namespace = f"http://www.sbml.org/sbml/level{level}"
+    if level == 3 or version != 1:
+        namespace += f"/version{version}"
+    root.setAttribute("xmlns", namespace + ("/core" if level == 3 else ""))
+    if level == 2:
+        for reference in root.getElementsByTagName("speciesReference"):
+            reference.removeAttribute("constant")
+    if (level, version) == (3, 2):
+        for reaction in root.getElementsByTagName("reaction"):
+            reaction.removeAttribute("fast")
+    path.write_bytes(document.toxml(encoding="UTF-8"))
     return path
+
+
+def append_element(parent: Element, tag: str, **attributes: str) -> Element:
+    """Append an element using the namespace prefix of its parent."""
+    name = f"{parent.prefix}:{tag}" if parent.prefix else tag
+    element = parent.ownerDocument.createElementNS(parent.namespaceURI, name)
+    for key, value in attributes.items():
+        element.setAttribute(key, value)
+    parent.appendChild(element)
+    return element
+
+
+def group(model: Element, name: str) -> Element:
+    """Get or add an SBML list in schema order for a test fixture."""
+    order = [
+        "listOfFunctionDefinitions",
+        "listOfCompartments",
+        "listOfSpecies",
+        "listOfParameters",
+        "listOfInitialAssignments",
+        "listOfRules",
+        "listOfReactions",
+        "listOfEvents",
+    ]
+    existing = child(model, name)
+    if existing is not None:
+        return existing
+    result = append_element(model, name)
+    for later in order[order.index(name) + 1 :]:
+        before = child(model, later)
+        if before is not None:
+            model.insertBefore(result, before)
+            break
+    return result
+
+
+def parameter(model: Element, sid: str) -> Element:
+    """Find a parameter by name."""
+    return next(
+        p for p in entries(model, "listOfParameters") if p.getAttribute("id") == sid
+    )
+
+
+def set_formula(element: Element, formula: str) -> None:
+    """Replace the MathML under a test element."""
+    for old in element.getElementsByTagName("math"):
+        element.removeChild(old)
+    math = parseString(core_module("sbml").formula_mathml(formula)).documentElement
+    element.appendChild(element.ownerDocument.importNode(math, True))
+
+
+def add_rule(
+    model: Element, sid: str, formula: str, kind: str = "assignmentRule"
+) -> None:
+    """Add an SBML rule and make its target variable."""
+    parameter(model, sid).setAttribute("constant", "false")
+    rule = append_element(group(model, "listOfRules"), kind, variable=sid)
+    set_formula(rule, formula)
+
+
+def add_event(
+    model: Element, condition: str, assignments: dict[str, str], sid: str = ""
+) -> None:
+    """Add an event for the given targets."""
+    event = append_element(
+        group(model, "listOfEvents"), "event", useValuesFromTriggerTime="true"
+    )
+    if sid:
+        event.setAttribute("id", sid)
+    trigger = append_element(
+        event, "trigger", initialValue="true" if sid else "false", persistent="true"
+    )
+    set_formula(trigger, condition)
+    items = append_element(event, "listOfEventAssignments")
+    for target, formula in assignments.items():
+        parameter(model, target).setAttribute("constant", "false")
+        set_formula(append_element(items, "eventAssignment", variable=target), formula)
 
 
 def nominal_values(network: Network) -> dict[str, float]:

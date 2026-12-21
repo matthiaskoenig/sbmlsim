@@ -51,6 +51,11 @@ try {
       assert.match(await pad.locator("[data-panel=messages]").innerText(), /112\.37[0-9]+ nanomolar/);
       await pad.locator("[data-tab=plot]").click();
     }
+    if (name === "PEtab fit") {
+      const messages = await pad.locator("[data-panel=messages]").innerText();
+      assert.match(messages, /Nominal log likelihood: -432\.038550/);
+      assert.match(messages, /After 2 iterations: -232\.655134/);
+    }
     console.log("Ran", name);
   }
   assert.ok(charts);

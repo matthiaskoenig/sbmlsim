@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from sbmlsim.engine import import_core
 from sbmlsim.verify.dump import TIME_DIMENSIONS, Dump
 
 __all__ = [
@@ -247,33 +248,7 @@ def interpolation_envelope(
     Returns:
         The range and the spread of the interpolants, (times, columns) each.
     """
-    from scipy.interpolate import CubicSpline, PchipInterpolator
-
-    # the row after every time and the segment of the rows, which a repeated
-    # time starts
-    after = np.searchsorted(times, at, side="right")
-    segment = np.cumsum(np.append(0, np.diff(times) == 0))
-    lowest = np.full((at.size, values.shape[1]), np.nan)
-    highest = np.full((at.size, values.shape[1]), np.nan)
-    spread = np.full((at.size, values.shape[1]), np.nan)
-    for s in np.unique(segment[after]):
-        rows = np.flatnonzero(segment == s)
-        queries = np.flatnonzero(segment[after] == s)
-        t, v, q = times[rows], values[rows], at[queries]
-        k = np.searchsorted(t, q, side="right")
-        weight = ((q - t[k - 1]) / (t[k] - t[k - 1]))[:, None]
-        linear = v[k - 1] + weight * (v[k] - v[k - 1])
-        low, high = linear.copy(), linear.copy()
-        finite = np.all(np.isfinite(v), axis=0)
-        if t.size > 2 and finite.any():
-            for interpolant in (PchipInterpolator, CubicSpline):
-                curve = interpolant(t, v[:, finite], axis=0)(q)
-                low[:, finite] = np.minimum(low[:, finite], curve)
-                high[:, finite] = np.maximum(high[:, finite], curve)
-        width = high - low
-        lowest[queries], highest[queries] = low - width, high + width
-        spread[queries] = width
-    return InterpolationRange(lowest, highest, spread)
+    return InterpolationRange(*import_core().interpolation_envelope(times, values, at))
 
 
 def _squeezed(

@@ -8,7 +8,9 @@ from typing import Any
 
 import numpy as np
 import pytest
+import sympy as sp
 
+from sbmlsim.engine import core_module
 from sbmlsim.resources import HCTZ_SBML
 from sbmlsim.simulation import Change, Formula, Simulation
 from sbmlsim.simulation.scan import Scan
@@ -46,12 +48,7 @@ def test_invalid_formula() -> None:
 
 
 def test_compiling_a_formula_does_not_import_petab() -> None:
-    """The parser of the math of PEtab is read without the package petab.
-
-    `petab.v2.math` imported petab, which imports its SciML extension with
-    torch, matplotlib.pyplot and scipy.stats: 1.0 to 1.4 s for the first
-    formula of a process and of every worker of a pool.
-    """
+    """Compiling a formula does not load model authoring or plotting packages."""
     code = (
         "import sys\n"
         "from sbmlsim.simulator.formula import compile_formula\n"
@@ -63,6 +60,34 @@ def test_compiling_a_formula_does_not_import_petab() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert out.stdout.strip() == "[]"
+
+
+def test_plain_install_formula_compilers() -> None:
+    """Exercise all three formula readers with authoring packages unavailable."""
+    code = """
+import sys
+for package in ("libsbml", "sbmlmath", "petab", "antlr4"):
+    sys.modules[package] = None
+
+from sbmlsim.sciml.formula import evaluate_formula
+from sbmlsim.sbml_math import compile_math
+from sbmlsim.simulator.formula import compile_formula, formula_mathml, formula_tree
+
+assert compile_formula("[S] * k + max(a, 2)").symbols == ("[S]", "a", "k")
+assert compile_formula("a + (b + c)").evaluate([1e16, -1e16, 1]) == 0
+assert compile_formula("-2^2 + 2^3^2").evaluate([]) == 508
+assert compile_formula("log(8, 2)").evaluate([]) == 3
+assert formula_tree("2 * x", []) == ["*", 2.0, ["sel", "x"]]
+assert compile_math(formula_mathml("piecewise(x, x > 0, 0)")).evaluate([-1]) == 0
+assert evaluate_formula("log(2, 8) + time", {"time": 1}) == 4
+for invalid in ("1/0", "sqrt(-1)", "nan + x", "x +", "x ** 2", "2 mole"):
+    try:
+        compile_formula(invalid)
+    except ValueError:
+        continue
+    raise AssertionError(invalid)
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 @pytest.mark.parametrize(
@@ -80,18 +105,26 @@ def test_compiling_a_formula_does_not_import_petab() -> None:
         "1e-3 * x - 0.5",
     ],
 )
-def test_the_parser_is_the_one_of_petab(formula: str) -> None:
-    from petab.v2.math import sympify_petab
+def test_native_symbolic_and_compiled_math_agree(formula: str) -> None:
+    """Check symbol resolution and PEtab logic against the executable tree."""
+    expression = parse_math(formula)
+    compiled = compile_formula(formula)
+    assert sorted(str(s) for s in expression.free_symbols) == list(compiled.symbols)
+    values = dict.fromkeys(expression.free_symbols, sp.Float(2.0))
+    assert float(expression.xreplace(values).doit()) == pytest.approx(
+        compiled.evaluate([2.0] * len(compiled.symbols))
+    )
 
-    assert parse_math(formula) == sympify_petab(formula)
 
-
-def test_the_math_of_petab_v2_is_the_parser_of_petab_v1() -> None:
-    """`parse_math` reads the parser of `petab.v1.math`, which v2 re-exports."""
-    import petab.v1.math
-    import petab.v2.math
-
-    assert petab.v2.math.sympify_petab is petab.v1.math.sympify_petab
+def test_symbolic_numbers_and_truth_values() -> None:
+    assert parse_math("0.1", exact_decimals=True) == sp.Rational(1, 10)
+    assert parse_math("1e-5", exact_decimals=True) == sp.Rational(1, 100000)
+    assert parse_math("0.1") == sp.Float(0.1)
+    x = sp.Symbol("x")
+    assert parse_math("x - x").free_symbols == {x}
+    expression = parse_math("piecewise((x > 0) + 1, x, 3)")
+    for value, expected in [(-1, 1), (0, 3), (1, 2)]:
+        assert float(expression.subs(x, value).doit()) == expected
 
 
 #: values of `x`, `y` and `z`, many of which a reciprocal of 15 digits misses
@@ -227,7 +260,7 @@ def test_formula_which_petab_refuses(formula: str) -> None:
 
 
 def test_a_comparison_in_a_numeric_place_is_one_or_zero() -> None:
-    """petab 0.11.0 reads a comparison in a numeric place as `1.0` or `0.0`.
+    """PEtab reads a comparison in a numeric place as `1.0` or `0.0`.
 
     It raised a `TypeError` for `1 + (x > 0)` before, which `compile_formula`
     reported as math which is not valid.
@@ -238,7 +271,7 @@ def test_a_comparison_in_a_numeric_place_is_one_or_zero() -> None:
 
 
 def test_a_number_in_a_boolean_place_is_true_where_it_is_not_zero() -> None:
-    """petab 0.11.0 reads a number in a boolean place as `x != 0`.
+    """PEtab reads a number in a boolean place as `x != 0`.
 
     A number in a boolean place was always true before, so `!(x + 1)` was
     always false.
@@ -326,41 +359,15 @@ def test_formula_on_arrays_gives_doubles_without_warnings() -> None:
     np.testing.assert_array_equal(value, [np.inf, -np.inf])
 
 
-class _Leaf:
-    """A number of a fake parse tree."""
-
-    def __init__(self, text: str) -> None:
-        self.text = text
-
-    def getText(self) -> str:
-        return self.text
-
-    def accept(self, visitor: Any) -> Any:
-        return visitor.visitNumber(self)
-
-
-class AddExprContext:
-    """An operation of a fake parse tree, of the name of the node of the grammar."""
-
-    def __init__(self, *children: Any) -> None:
-        self.children = children
-
-    def getChild(self, i: int) -> Any:
-        return self.children[i]
-
-    def getText(self) -> str:
-        return "".join(child.getText() for child in self.children)
-
-    def accept(self, visitor: Any) -> Any:
-        return visitor.visitAddExpr(self)
-
-
 @pytest.mark.parametrize("token", ["; import os", "**", "//", "+ 1 +"])
 def test_formula_operator_is_one_of_a_table(token: str) -> None:
     """An operator token is mapped through a fixed table, no text reaches the code."""
-    from sbmlsim.simulator.formula import _NumpyCode
+    from sbmlsim.simulator.formula import _Node, _NumpyCode
 
-    tree = AddExprContext(_Leaf("1"), _Leaf(token), _Leaf("2"))
+    tree = _Node(
+        "AddExpr",
+        children=(_Node("Number", "1"), _Node("Token", token), _Node("Number", "2")),
+    )
     with pytest.raises(ValueError, match="Unexpected operator"):
         _NumpyCode().compile(tree)
 
@@ -427,29 +434,18 @@ MATHML_FORMULAS = [
 
 def _evaluated_by_the_engine(mathml: str, values: dict[str, float]) -> float:
     """Evaluate MathML as the initial assignment of a parameter in the engine core."""
-    import libsbml
-
     from sbmlsim.model import load_model
 
-    doc = libsbml.SBMLDocument(3, 2)
-    model = doc.createModel()
-    model.setId("formula")
-    for sid, value in values.items():
-        parameter = model.createParameter()
-        parameter.setId(sid)
-        parameter.setValue(value)
-        parameter.setConstant(True)
-    out = model.createParameter()
-    out.setId("out")
-    out.setValue(0.0)
-    out.setConstant(True)
-    math = libsbml.readMathMLFromString(mathml)
-    assert math is not None, mathml
-    assignment = model.createInitialAssignment()
-    assignment.setSymbol("out")
-    assignment.setMath(math)
-    assert doc.checkInternalConsistency() == 0
-    return load_model(libsbml.writeSBMLToString(doc)).loaded_value("out")
+    parameters = [{"id": sid, "value": value} for sid, value in values.items()]
+    parameters.append({"id": "out", "value": 0.0})
+    xml = core_module("sbml").build(
+        {
+            "id": "formula",
+            "parameters": parameters,
+            "assignments": [{"symbol": "out", "math": mathml}],
+        }
+    )
+    return load_model(xml).loaded_value("out")
 
 
 @pytest.mark.parametrize(("formula", "bitwise"), MATHML_FORMULAS)
@@ -487,11 +483,7 @@ def test_the_mathml_of_a_formula_writes_numbers_as_their_doubles() -> None:
 def test_the_time_of_a_formula_is_the_time_of_sbml() -> None:
     mathml = formula_mathml("time + 1")
     assert "http://www.sbml.org/sbml/symbols/time" in mathml
-    import libsbml
-
-    assert libsbml.formulaToL3String(libsbml.readMathMLFromString(mathml)) == (
-        "time + 1"
-    )
+    assert core_module("sbml").mathml_formula(mathml) == "time + 1"
 
 
 @pytest.mark.parametrize("formula", ["[S] + 1", "hctz.cmax * 2", "x +", "1 / 0"])

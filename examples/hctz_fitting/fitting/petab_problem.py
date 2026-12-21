@@ -1,7 +1,7 @@
 """Write the HCTZ fit as a PEtab v2 problem and read it back.
 
 The PEtab layer of `sbmlsim.fit.petab_v2` on the reference problem: the fit is
-written as a PEtab v2 problem, validated with `petab` itself and read back into
+written as a PEtab v2 problem, checked with the Rust reader and read back into
 an optimization problem, and what the tables of PEtab cannot express is
 reported before anything is written.
 
@@ -9,10 +9,6 @@ reported before anything is written.
     python -m examples.hctz_fitting.fitting.petab_problem --subset=PK --portable
 
 The problem is written into `results/petab/<subset>` of the working directory.
-
-The module is not called `petab.py`: run as a script its directory is the first
-entry of `sys.path`, so `import petab` would find this file instead of the
-library and fail with "'petab' is not a package".
 """
 
 import argparse
@@ -25,7 +21,6 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 import numpy as np
-import petab.v2 as petab_v2
 from rich import box
 from rich.table import Table
 
@@ -33,9 +28,11 @@ from examples.hctz_fitting.fitting.fitting import FIT_DEFINITIONS
 from sbmlsim.console import console
 from sbmlsim.fit import display
 from sbmlsim.fit.petab_v2 import (
+    PetabReader,
     gaps_of_problem,
     gaps_table,
     log_likelihood,
+    read_problem,
     to_petab,
 )
 from sbmlsim.fit.petab_v2.extension import extension_of
@@ -96,9 +93,9 @@ def main() -> None:
     display.link("problem", yaml_file)
 
     # --- VALIDATE WITH PETAB ---
-    petab_problem = petab_v2.Problem.from_yaml(yaml_file)
+    read_problem(yaml_file)
+    petab_problem = PetabReader.from_yaml(yaml_file).petab_problem
     extension = extension_of(petab_problem.config)
-    issues = list(petab_problem.validate())
     display.section("PEtab", icon=":white_check_mark:")
     display.key_values(
         {
@@ -109,11 +106,9 @@ def main() -> None:
             "measurements": len(petab_problem.measurements),
             "parameters": len(petab_problem.parameters),
             "extension": f"required={extension.required}" if extension else "-",
-            "issues": len(issues),
+            "validation": "passed",
         }
     )
-    for issue in issues:
-        console.print(f"  {issue}")
 
     # every experiment of PEtab comes from a collection of fit mappings
     table = Table(box=box.SIMPLE_HEAD, header_style="bold", show_edge=False)

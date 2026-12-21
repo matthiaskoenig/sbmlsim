@@ -23,7 +23,7 @@ import logging
 from pathlib import Path
 from typing import Any, Final
 
-import libsbml
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.panel import MAX_CURVES, Panel, PanelCurve, PanelSimulation
 from sbmlsim.project import Project
@@ -73,32 +73,33 @@ def default_panel(sbml: Path) -> Panel:
             changes over time.
     """
     text = prepare_sbml(sbml.read_text(encoding="utf-8"), base_path=sbml.parent)
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(text)
-    model: libsbml.Model | None = doc.getModel()
-    if model is None:
-        raise ValueError(f"The model '{sbml}' cannot be read.")
+    try:
+        model = inspect_sbml(text)
+    except ValueError as exc:
+        raise ValueError(f"The model '{sbml}' cannot be read.") from exc
     candidates: list[tuple[str, str]] = []
-    for index in range(model.getNumSpecies()):
-        species: libsbml.Species = model.getSpecies(index)
-        sid = species.getId()
-        selection = sid if species.getHasOnlySubstanceUnits() else f"[{sid}]"
-        candidates.append((selection, species.getName() or sid))
+    for species in model["species"]:
+        sid = species["id"]
+        selection = sid if species["has_only_substance_units"] else f"[{sid}]"
+        candidates.append((selection, species.get("name") or sid))
     kind = "species"
     if not candidates:
         kind = "variables of the rules"
-        rules = [model.getRule(i) for i in range(model.getNumRules())]
-        for rule in sorted(rules, key=lambda rule: not rule.isRate()):
-            element: libsbml.SBase | None = model.getElementBySId(rule.getVariable())
-            if isinstance(element, (libsbml.Parameter, libsbml.Compartment)):
-                candidates.append(
-                    (rule.getVariable(), element.getName() or element.getId())
-                )
+        names = {
+            e["id"]: e.get("name") or e["id"]
+            for group in ("parameters", "compartments")
+            for e in model[group]
+        }
+        for rule in sorted(model["rules"], key=lambda r: r["kind"] != "rate"):
+            sid = rule["variable"]
+            if sid in names:
+                candidates.append((sid, names[sid]))
     if not candidates:
         raise ValueError(
             f"The model '{sbml}' has neither species nor rules to show in a "
             "default panel."
         )
-    name = model.getName() or model.getId() or sbml.stem
+    name = model.get("name") or model.get("id") or sbml.stem
     shown = (
         f"the {kind}"
         if len(candidates) <= MAX_CURVES

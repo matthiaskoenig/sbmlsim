@@ -94,4 +94,4 @@ The results of a run can be submitted to the SBML Test Suite Database:
 uv run python scripts/testsuite.py submission --output dist
 ```
 
-This writes a zip archive with one CSV file per case that could be simulated, named after the case, and a `manifest.json` with the engine (`core`), the versions of `sbmlsim`, sbmlsim-core and libsbml and the commit of the suite. A case that cannot be read or integrated has no CSV file, which is how a submission says it is not supported. The release workflow builds this archive against the pinned commit and attaches it to the GitHub release. Uploading it to the database is done by hand.
+This writes a zip archive with one CSV file per case that could be simulated, named after the case, and a `manifest.json` with the engine (`core`), the versions of `sbmlsim`, sbmlsim-core and sbmlutils and the commit of the suite. A case that cannot be read or integrated has no CSV file, which is how a submission says it is not supported. The release workflow builds this archive against the pinned commit and attaches it to the GitHub release. Uploading it to the database is done by hand.

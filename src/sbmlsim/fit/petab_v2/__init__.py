@@ -16,8 +16,9 @@ A problem on disk is read, simulated and evaluated by sbmlsim-core, see
 file, while `from_petab` builds the problem of `sbmlsim` from it.
 """
 
+from typing import TYPE_CHECKING, Any
+
 from sbmlsim.fit.petab_v2.core import read_problem
-from sbmlsim.fit.petab_v2.export import PetabExporter, to_petab, to_petab_problems
 from sbmlsim.fit.petab_v2.extension import (
     EXTENSION_ID,
     EXTENSION_VERSION,
@@ -37,7 +38,24 @@ from sbmlsim.fit.petab_v2.likelihood import (
     log_prior,
     unnorm_log_posterior,
 )
-from sbmlsim.fit.petab_v2.reader import PetabReader, from_petab
+
+if TYPE_CHECKING:
+    from sbmlsim.fit.petab_v2.export import PetabExporter, to_petab, to_petab_problems
+    from sbmlsim.fit.petab_v2.reader import PetabReader, from_petab
+
+
+def __getattr__(name: str) -> Any:
+    """Load the fitting machinery on demand."""
+    if name in {"PetabReader", "from_petab"}:
+        from sbmlsim.fit.petab_v2 import reader
+
+        return getattr(reader, name)
+    if name in {"PetabExporter", "to_petab", "to_petab_problems"}:
+        from sbmlsim.fit.petab_v2 import export
+
+        return getattr(export, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 __all__ = [
     "EXTENSION_ID",

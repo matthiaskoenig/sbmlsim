@@ -29,6 +29,26 @@ export async function loadRuntime({base, progress = () => {}}) {
   // while every run has fresh integrator state and a new scan plan.
   let previous, compiled;
   py.registerJsModule("_sbmlsim_wasm", {
+    async run_petab(request) {
+      const {openPetab} = await import("./core/petab.mjs");
+      const {files, yaml, x, maxIterations} = JSON.parse(request);
+      const problem = await openPetab({compiler, runtime, files, yaml});
+      try {
+        const {parameters} = problem;
+        if (maxIterations !== null) {
+          const {x, objective, iterations, status} = await problem.fit({maxIterations});
+          return {parameters, x, objective, iterations, status};
+        }
+        const {llh, chi2, simulated, sigma, simulationTable, failures} =
+          await problem.evaluate(x ?? undefined);
+        return {
+          parameters, llh, chi2, simulated, sigma, simulation_table: simulationTable,
+          failures: failures.map(({simulation, message}) => [simulation, message]),
+        };
+      } finally {
+        problem.close();
+      }
+    },
     async run_scan(xml, request) {
       if (previous !== xml) {
         compiled = compiler.compile(xml, {parameterJacobian: false});

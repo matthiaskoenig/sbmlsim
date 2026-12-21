@@ -2,15 +2,16 @@
 
 from pathlib import Path
 
+from lxml import etree
 from sbmlutils.factory import (
     Compartment,
+    Document,
     Model,
     Parameter,
     Reaction,
     Species,
-    create_model,
 )
-from sbmlutils.io import read_sbml, write_sbml
+from sbmlutils.native import use_rust
 from sbmlutils.validation import ValidationOptions
 
 #: the uptake model is written without units, the unit check is not the subject
@@ -37,9 +38,17 @@ def uptake_model() -> Model:
 def write_model(model: Model, path: Path, level: int = 3, version: int = 1) -> Path:
     """Write a model, converted to the level and version, and return the path."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    create_model(model, filepath=path, validation_options=OPTIONS)
-    if (level, version) != (3, 1):
-        doc = read_sbml(path)
-        assert doc.setLevelAndVersion(level, version, False)
-        write_sbml(doc, filepath=path)
+    with use_rust(allow_fallback=False):
+        xml = Document(model, sbml_version=version if level == 3 else 1).get_sbml()
+    if level == 2:
+        # This small fixture has no Level 3 constructs except required flags.
+        root = etree.fromstring(xml.encode())
+        root.set("level", "2")
+        root.set("version", str(version))
+        for ref in root.findall(".//{*}speciesReference"):
+            ref.attrib.pop("constant", None)
+        xml = etree.tostring(root, encoding="unicode").replace(
+            "level3/version1/core", f"level2/version{version}"
+        )
+    path.write_text(xml, encoding="utf-8")
     return path

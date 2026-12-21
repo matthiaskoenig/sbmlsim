@@ -21,10 +21,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-import libsbml
 import pytest
+from lxml import etree
+from sbmlutils.native import open_document
 
 from sbmlsim.units import Quantity, UnitsInformation
+from tests.unit_models import document, group, mathml, xml
 
 #: the kinetic laws of the patterns of 00856 (`nested`), BIOMD0000000064
 #: (`siblings`) and BIOMD0000000450 (`inner`, a function which calls a function
@@ -44,62 +46,64 @@ FUNCTIONS: dict[str, str] = {
 
 def function_calls_sbml(level: int = 2, version: int = 4) -> str:
     """Get the SBML of a model whose kinetic laws call function definitions."""
-    doc = libsbml.SBMLDocument(level, version)
-    model: libsbml.Model = doc.createModel()
-    model.setId("function_calls")
+    doc = document(level, version)
+    model = etree.SubElement(doc, "model")
+    model.set("id", "function_calls")
     for fid, formula in FUNCTIONS.items():
-        fd: libsbml.FunctionDefinition = model.createFunctionDefinition()
-        fd.setId(fid)
-        fd.setMath(libsbml.parseL3Formula(formula))
+        fd = etree.SubElement(
+            group(model, "listOfFunctionDefinitions"), "functionDefinition"
+        )
+        fd.set("id", fid)
+        fd.append(mathml(formula))
     for uid, kind, exponent in (
-        ("substance", libsbml.UNIT_KIND_MOLE, 1),
-        ("volume", libsbml.UNIT_KIND_LITRE, 1),
-        ("time", libsbml.UNIT_KIND_SECOND, 1),
+        ("substance", "mole", 1),
+        ("volume", "litre", 1),
+        ("time", "second", 1),
     ):
-        udef: libsbml.UnitDefinition = model.createUnitDefinition()
-        udef.setId(uid)
-        unit: libsbml.Unit = udef.createUnit()
-        unit.setKind(kind)
-        unit.setExponent(exponent)
-        unit.setScale(0)
-        unit.setMultiplier(1.0)
+        udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+        udef.set("id", uid)
+        unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        unit.set("kind", kind)
+        unit.set("exponent", str(exponent))
+        unit.set("scale", str(0))
+        unit.set("multiplier", str(1.0))
     if level > 2:
-        model.setSubstanceUnits("substance")
-        model.setTimeUnits("time")
-        model.setVolumeUnits("volume")
-        model.setExtentUnits("substance")
-    c: libsbml.Compartment = model.createCompartment()
-    c.setId("C")
-    c.setSize(1.0)
-    c.setUnits("volume")
-    c.setConstant(True)
+        model.set("substanceUnits", "substance")
+        model.set("timeUnits", "time")
+        model.set("volumeUnits", "volume")
+        model.set("extentUnits", "substance")
+    c = etree.SubElement(group(model, "listOfCompartments"), "compartment")
+    c.set("id", "C")
+    c.set("size", str(1.0))
+    c.set("units", "volume")
+    c.set("constant", "true")
     for sid in ("S1", "S2", "S3"):
-        s: libsbml.Species = model.createSpecies()
-        s.setId(sid)
-        s.setCompartment("C")
-        s.setInitialAmount(1.0)
-        s.setSubstanceUnits("substance")
-        s.setHasOnlySubstanceUnits(False)
-        s.setBoundaryCondition(False)
-        s.setConstant(False)
+        s = etree.SubElement(group(model, "listOfSpecies"), "species")
+        s.set("id", sid)
+        s.set("compartment", "C")
+        s.set("initialAmount", str(1.0))
+        s.set("substanceUnits", "substance")
+        s.set("hasOnlySubstanceUnits", "false")
+        s.set("boundaryCondition", "false")
+        s.set("constant", "false")
     for pid in ("k1", "k2"):
-        p: libsbml.Parameter = model.createParameter()
-        p.setId(pid)
-        p.setValue(1.0)
-        p.setConstant(True)
+        p = etree.SubElement(group(model, "listOfParameters"), "parameter")
+        p.set("id", pid)
+        p.set("value", str(1.0))
+        p.set("constant", "true")
     for rid, (formula, _) in KINETIC_LAWS.items():
-        r: libsbml.Reaction = model.createReaction()
-        r.setId(rid)
-        r.setReversible(False)
+        r = etree.SubElement(group(model, "listOfReactions"), "reaction")
+        r.set("id", rid)
+        r.set("reversible", "false")
         if level > 2:
-            r.setFast(False)
-        sr: libsbml.SpeciesReference = r.createReactant()
-        sr.setSpecies("S3")
+            r.set("fast", "false")
+        sr = etree.SubElement(group(r, "listOfReactants"), "speciesReference")
+        sr.set("species", "S3")
         if level > 2:
-            sr.setConstant(True)
-        kl: libsbml.KineticLaw = r.createKineticLaw()
-        kl.setMath(libsbml.parseL3Formula(formula))
-    return libsbml.writeSBMLToString(doc)
+            sr.set("constant", "true")
+        kl = etree.SubElement(r, "kineticLaw")
+        kl.append(mathml(formula))
+    return xml(doc)
 
 
 def _units(sbml: str) -> dict[str, str]:
@@ -120,13 +124,12 @@ def test_the_derived_units_do_not_depend_on_the_heap() -> None:
     sbml = function_calls_sbml()
     expected = {rid: unit for rid, (_, unit) in KINETIC_LAWS.items()}
     rng = random.Random(0)
-    kept: list[libsbml.ASTNode] = []
+    kept: list[etree._Element] = []
     for _ in range(300):
         # nodes of several sizes allocated and some freed, which changes the
         # addresses libsbml gets for its temporary nodes
         nodes = [
-            libsbml.parseL3Formula("a * b + c" * rng.randint(1, 5))
-            for _ in range(rng.randint(0, 50))
+            mathml("a * b + c" * rng.randint(1, 5)) for _ in range(rng.randint(0, 50))
         ]
         kept.extend(nodes[: rng.randint(0, len(nodes))])
         del nodes
@@ -135,10 +138,10 @@ def test_the_derived_units_do_not_depend_on_the_heap() -> None:
 
 def test_the_derived_units_do_not_change_the_document() -> None:
     """The document the units are read from keeps its function calls."""
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(function_calls_sbml())
-    before = libsbml.writeSBMLToString(doc)
+    doc = open_document(function_calls_sbml())
+    before = doc.xml
     UnitsInformation.from_sbml_doc(doc)
-    assert libsbml.writeSBMLToString(doc) == before
+    assert doc.xml == before
 
 
 #: the script of a fresh process: it loads other models first, then the model
@@ -176,22 +179,22 @@ def _fresh(
 
 def _factor_sbml(multiplier: float) -> str:
     """Get the SBML of a model with a unit of a factor which is no prefix."""
-    doc = libsbml.SBMLDocument(3, 2)
-    model: libsbml.Model = doc.createModel()
-    model.setId(f"factor_{multiplier:g}".replace(".", "_"))
-    udef: libsbml.UnitDefinition = model.createUnitDefinition()
-    udef.setId("u_factor")
-    unit: libsbml.Unit = udef.createUnit()
-    unit.setKind(libsbml.UNIT_KIND_GRAM)
-    unit.setExponent(1)
-    unit.setScale(0)
-    unit.setMultiplier(multiplier)
-    p: libsbml.Parameter = model.createParameter()
-    p.setId("p")
-    p.setValue(1.0)
-    p.setConstant(True)
-    p.setUnits("u_factor")
-    return libsbml.writeSBMLToString(doc)
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("id", f"factor_{multiplier:g}".replace(".", "_"))
+    udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+    udef.set("id", "u_factor")
+    unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+    unit.set("kind", "gram")
+    unit.set("exponent", str(1))
+    unit.set("scale", str(0))
+    unit.set("multiplier", str(multiplier))
+    p = etree.SubElement(group(model, "listOfParameters"), "parameter")
+    p.set("id", "p")
+    p.set("value", str(1.0))
+    p.set("constant", "true")
+    p.set("units", "u_factor")
+    return xml(doc)
 
 
 @pytest.mark.parametrize("level, version", [(2, 4), (3, 2)])
@@ -229,40 +232,40 @@ def test_a_derived_unit_libsbml_cannot_determine_is_read(formula: str) -> None:
     libsbml gives it the exponent `-2^31` and in a quotient the multiplier 0,
     whose factor divided by zero (7 models of BioModels of level 2).
     """
-    doc = libsbml.SBMLDocument(2, 4)
-    model: libsbml.Model = doc.createModel()
-    model.setId("undetermined")
-    udef: libsbml.UnitDefinition = model.createUnitDefinition()
-    udef.setId("mM")
+    doc = document(2, 4)
+    model = etree.SubElement(doc, "model")
+    model.set("id", "undetermined")
+    udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+    udef.set("id", "mM")
     for kind, scale, exponent in (
-        (libsbml.UNIT_KIND_MOLE, -3, 1),
-        (libsbml.UNIT_KIND_LITRE, 0, -1),
+        ("mole", -3, 1),
+        ("litre", 0, -1),
     ):
-        unit: libsbml.Unit = udef.createUnit()
-        unit.setKind(kind)
-        unit.setScale(scale)
-        unit.setExponent(exponent)
-        unit.setMultiplier(1.0)
-    c: libsbml.Compartment = model.createCompartment()
-    c.setId("C")
-    c.setSize(1.0)
-    s: libsbml.Species = model.createSpecies()
-    s.setId("S")
-    s.setCompartment("C")
-    s.setInitialConcentration(1.0)
-    r: libsbml.Reaction = model.createReaction()
-    r.setId("r")
-    r.setReversible(False)
-    r.createReactant().setSpecies("S")
-    kl: libsbml.KineticLaw = r.createKineticLaw()
-    kl.setMath(libsbml.parseL3Formula(formula))
+        unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        unit.set("kind", kind)
+        unit.set("scale", str(scale))
+        unit.set("exponent", str(exponent))
+        unit.set("multiplier", str(1.0))
+    c = etree.SubElement(group(model, "listOfCompartments"), "compartment")
+    c.set("id", "C")
+    c.set("size", str(1.0))
+    s = etree.SubElement(group(model, "listOfSpecies"), "species")
+    s.set("id", "S")
+    s.set("compartment", "C")
+    s.set("initialConcentration", str(1.0))
+    r = etree.SubElement(group(model, "listOfReactions"), "reaction")
+    r.set("id", "r")
+    r.set("reversible", "false")
+    etree.SubElement(group(r, "listOfReactants"), "speciesReference", species="S")
+    kl = etree.SubElement(r, "kineticLaw")
+    kl.append(mathml(formula))
     for pid, value, unit_id in (("n", 1.9, "dimensionless"), ("K", 4.0, "mM")):
-        p: libsbml.Parameter = kl.createParameter()
-        p.setId(pid)
-        p.setValue(value)
-        p.setUnits(unit_id)
+        p = etree.SubElement(group(kl, "listOfParameters"), "parameter")
+        p.set("id", pid)
+        p.set("value", str(value))
+        p.set("units", unit_id)
 
-    UnitsInformation.from_sbml(libsbml.writeSBMLToString(doc))
+    UnitsInformation.from_sbml(xml(doc))
 
 
 def _odd_model(seconds: float) -> str:

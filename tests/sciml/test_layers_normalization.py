@@ -7,13 +7,13 @@ from typing import Any
 import h5py
 import numpy as np
 import pytest
-from petab_sciml import NNModel, NNModelStandard
 
 from sbmlsim.sciml import Network
 from sbmlsim.sciml.backend import NUMPY_ONLY
 from sbmlsim.sciml.layers import LAYERS
+from sbmlsim.sciml.schema import NNModel
 
-#: the arguments as `petab_sciml` writes them
+#: the arguments in NN YAML
 WRITTEN = {"momentum": 0.1, "eps": 1e-05, "bias": True}
 
 STORED_CASES: list[tuple[str, dict[str, Any], tuple[int, ...]]] = [
@@ -332,6 +332,7 @@ def test_a_file_of_a_state_dict(
     layer_type: str,
     args: dict[str, Any],
     shape: tuple[int, ...],
+    layer_model: Callable[..., NNModel],
 ) -> None:
     """`num_batches_tracked` of a `state_dict` is an array, which is not used."""
     torch = pytest.importorskip("torch")
@@ -341,12 +342,12 @@ def test_a_file_of_a_state_dict(
         for _ in range(3):
             module(torch.from_numpy(rng.normal(size=shape)))
     module.eval()
-    NNModelStandard.save_data(
-        data=NNModel.from_pytorch_module(
-            torch.nn.Sequential(module), "net1", inputs=[]
-        ),
-        filename=str(tmp_path / "net1.yaml"),
+    model = layer_model(
+        layer_type, {**args, "affine": module.affine, "eps": module.eps}
     )
+    model.layers[0].layer_id = "0"
+    model.forward[1].target = "0"
+    model.to_yaml(tmp_path / "net1.yaml")
     with h5py.File(tmp_path / "net1_ps.hdf5", "w") as f:
         f.create_group("metadata")["pytorch_format"] = True
         for key, tensor in module.state_dict().items():

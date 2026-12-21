@@ -76,16 +76,16 @@ def test_a_result_is_read_as_it_was_written(
         assert chunks == chunk_shape(result.ds["PX"].shape, 8)
 
 
-def test_the_default_is_zstd_and_smaller(
+def test_the_default_is_gzip_and_smaller(
     results: dict[str, ScanResult], tmp_path: Path
 ) -> None:
     result = results["ragged"]
-    result.to_netcdf(tmp_path / "zstd.nc")
+    result.to_netcdf(tmp_path / "gzip.nc")
     result.to_netcdf(tmp_path / "none.nc", compression=None)
-    assert _filters(tmp_path / "zstd.nc", "time")[1] == {"shuffle", ZSTD_FILTER}
+    assert _filters(tmp_path / "gzip.nc", "time")[1] == {"shuffle", "gzip"}
     # the status is a number as well, the labels of the coordinates are not
-    assert _filters(tmp_path / "zstd.nc", "status")[1] == {"shuffle", ZSTD_FILTER}
-    assert (tmp_path / "zstd.nc").stat().st_size < 0.8 * (
+    assert _filters(tmp_path / "gzip.nc", "status")[1] == {"shuffle", "gzip"}
+    assert (tmp_path / "gzip.nc").stat().st_size < 0.8 * (
         (tmp_path / "none.nc").stat().st_size
     )
 
@@ -94,7 +94,7 @@ def test_a_read_result_is_written_with_the_compression_asked_for(
     results: dict[str, ScanResult], tmp_path: Path
 ) -> None:
     """The encoding of a file which was read is not kept."""
-    results["grid"].to_netcdf(tmp_path / "zstd.nc")
+    results["grid"].to_netcdf(tmp_path / "zstd.nc", compression="zstd")
     read = ScanResult.from_netcdf(tmp_path / "zstd.nc")
     read.to_netcdf(tmp_path / "none.nc", compression=None)
     assert _filters(tmp_path / "none.nc", "PX") == (None, set())
@@ -122,7 +122,7 @@ def test_a_new_process_reads_a_compressed_result(
 ) -> None:
     """Reading registers the filter of zstd, which nothing imported before."""
     path = tmp_path / "result.nc"
-    results["ragged"].to_netcdf(path)
+    results["ragged"].to_netcdf(path, compression="zstd")
     code = (
         "import sys\n"
         "from sbmlsim.result import ScanResult\n"
@@ -214,7 +214,7 @@ def test_the_array_of_a_gathered_result_carries_the_compression(
 
     chunks, filters = _filters(path, f"{STACK_PREFIX}0")
 
-    assert filters == {"shuffle", ZSTD_FILTER}
+    assert filters == {"shuffle", "gzip"}
     stacked = (len(wide.ds.data_vars), *wide.ds["PX"].shape)
     assert chunks == chunk_shape(stacked, 8)
     # this result fits into one chunk; an array which does not is cut so that a

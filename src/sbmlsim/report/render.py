@@ -16,9 +16,7 @@ import unicodedata
 from pathlib import Path, PurePosixPath
 from typing import override
 
-import latex2mathml.converter
-import typst
-
+from sbmlsim._optional import optional
 from sbmlsim.report.document import (
     Block,
     Cite,
@@ -251,6 +249,9 @@ def compile_pdf(typ_path: Path, pdf_path: Path | None = None) -> Path:
     Raises:
         RuntimeError: when Typst cannot compile the source.
     """
+    with optional("pdf", "typst"):
+        import typst
+
     typ_path = Path(typ_path)
     out = Path(pdf_path) if pdf_path else typ_path.with_suffix(".pdf")
     try:
@@ -328,6 +329,9 @@ def _mathml(latex: str, display: str = "inline") -> str:
     The namespace of MathML is left out: HTML puts a `math` element into it,
     and a page which names no URL is evidently one which needs no network.
     """
+    with optional("reports", "latex2mathml"):
+        import latex2mathml.converter
+
     mathml = latex2mathml.converter.convert(latex, display=display)
     return mathml.replace(' xmlns="http://www.w3.org/1998/Math/MathML"', "", 1)
 

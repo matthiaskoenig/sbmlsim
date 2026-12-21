@@ -35,11 +35,10 @@ from collections.abc import Mapping
 from functools import cache
 from importlib import resources
 from pathlib import Path
-from typing import Any, Final
-
-import jinja2
+from typing import TYPE_CHECKING, Any, Final
 
 import sbmlsim
+from sbmlsim._optional import optional
 from sbmlsim.atomic import write_text_atomic
 from sbmlsim.project import Project
 from sbmlsim.serve.export import MODELS_DIR, Bundle, build_bundle
@@ -52,6 +51,9 @@ from sbmlsim.webapp.compile import (
     compile_sbml,
 )
 from sbmlsim.webapp.notices import plain_notices
+
+if TYPE_CHECKING:
+    import jinja2
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +146,9 @@ def _base64(data: bytes) -> str:
 
 
 def _environment() -> jinja2.Environment:
+    with optional("web", "jinja2"):
+        import jinja2
+
     return jinja2.Environment(
         loader=jinja2.PackageLoader("sbmlsim", "resources/templates"),
         autoescape=jinja2.select_autoescape(["html"]),

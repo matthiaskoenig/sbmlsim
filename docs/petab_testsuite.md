@@ -2,7 +2,7 @@
 
 The [PEtab test suite](https://github.com/PEtab-dev/petab_test_suite) is the conformance suite of [PEtab](petab.md). Each case is a small PEtab problem that tests one feature of the format, together with the values a correct tool computes at the nominal parameters. Running it tells you whether `sbmlsim` reads and simulates PEtab v2 problems the way the standard defines them.
 
-`sbmlsim` reads PEtab v2 only. The suite has cases of both versions, and the cases of PEtab v1 are converted to PEtab v2 with `petab.v2.petab1to2` before they run, together with their expected simulations. All 31 SBML cases of PEtab v2, all 20 SBML cases of PEtab v1 and all 98 math cases of the pinned commit pass.
+`sbmlsim` reads PEtab v2 only. The suite has cases of both versions, and the cases of PEtab v1 are converted to PEtab v2 with `sbmlsim.fit.petab_v2.conversion.convert_v1` before they run, together with their expected simulations. All 31 SBML cases of PEtab v2, all 20 SBML cases of PEtab v1 and all 98 math cases of the pinned commit pass.
 
 ## Run it
 

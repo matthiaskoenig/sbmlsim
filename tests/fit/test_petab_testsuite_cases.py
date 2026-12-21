@@ -279,7 +279,7 @@ def test_a_case_of_petab_v1_is_converted_with_its_simulations(tmp_path: Path) ->
 
 
 def test_a_case_which_is_not_converted_is_an_error(tmp_path: Path) -> None:
-    """A case of PEtab v1 which `petab1to2` refuses is reported, not raised."""
+    """A case of PEtab v1 which `convert_v1` refuses is reported, not raised."""
     case_dir = _v1_case(tmp_path / V1_FORMAT_VERSION / SBML, "9102")
     (case_dir / "_model.xml").unlink()
     suite = PetabSuite(path=tmp_path, commit="abc")

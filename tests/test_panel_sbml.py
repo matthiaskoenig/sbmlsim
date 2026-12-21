@@ -652,6 +652,24 @@ def test_writing_no_panel_removes_the_annotation(tmp_path: Path, panel: Panel) -
     assert PANEL_NS not in twice.read_text(encoding="utf-8")
 
 
+def test_panel_edits_preserve_unrelated_source_bytes(
+    tmp_path: Path, panel: Panel
+) -> None:
+    xml = (
+        "<s:sbml xmlns:s='http://www.sbml.org/sbml/level3/version2/core' level='3' version='2'>\r\n"
+        "<s:model id='m'><s:annotation><!-- µM -->"
+        "<panels xmlns='urn:other'/></s:annotation>\r\n"
+        "<s:listOfParameters><s:parameter id='a' value='1.2300e+05' constant='true'/>"
+        "</s:listOfParameters></s:model></s:sbml>"
+    ).encode()
+    source, out = tmp_path / "source.xml", tmp_path / "out.xml"
+    source.write_bytes(xml)
+    write_panels(source, out, [panel])
+    assert panels_from_sbml(out) == ({panel.id: panel}, ())
+    write_panels(out, out, [])
+    assert out.read_bytes() == xml
+
+
 def test_writing_the_annotation_keeps_the_rdf_of_the_model(
     tmp_path: Path, panel: Panel
 ) -> None:

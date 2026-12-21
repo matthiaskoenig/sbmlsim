@@ -66,7 +66,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Final, Self
 
 import numpy as np
+from sbmlutils.native import inspect_sbml
 
+from sbmlsim._inspection import ModelFields, math_names, model_fields
 from sbmlsim.credibility.verification import (
     BATTERY_CHECKS,
     LISTED_ISSUES,
@@ -81,7 +83,6 @@ from sbmlsim.credibility.verification import (
 from sbmlsim.engine import COMPARE
 
 if TYPE_CHECKING:
-    import libsbml
     import pandas as pd
 
     from sbmlsim.model import SBMLModel
@@ -410,28 +411,7 @@ class BatteryBuild:
         return list(dict.fromkeys([*self.species, *self.states, *self.selections]))
 
 
-def math_names(ast: libsbml.ASTNode | None) -> set[str]:
-    """Get the names a formula of a model reads.
-
-    Args:
-        ast: the formula, `None` for none.
-
-    Returns:
-        The names of the formula (`AST_NAME`), not the time.
-    """
-    import libsbml
-
-    found: set[str] = set()
-    stack = [] if ast is None else [ast]
-    while stack:
-        node = stack.pop()
-        if node.getType() == libsbml.AST_NAME:
-            found.add(node.getName())
-        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
-    return found
-
-
-def accumulating_states(model: libsbml.Model) -> tuple[str, ...]:
+def accumulating_states(model: ModelFields) -> tuple[str, ...]:
     """Get the states of a parsed model which nothing drains, sorted.
 
     A state of a rate rule or a species a reaction produces and none consumes
@@ -446,26 +426,27 @@ def accumulating_states(model: libsbml.Model) -> tuple[str, ...]:
     Returns:
         The ids of the accumulating states.
     """
+    model = model_fields(model)
     assigned: dict[str, set[str]] = {}
     rated: dict[str, set[str]] = {}
-    for rule in model.getListOfRules():
-        if rule.isAssignment():
-            assigned[rule.getVariable()] = math_names(rule.getMath())
-        elif rule.isRate():
-            rated[rule.getVariable()] = math_names(rule.getMath())
+    for rule in model["rules"]:
+        if rule["kind"] == "assignment":
+            assigned[rule["variable"]] = math_names(rule["math"])
+        elif rule["kind"] == "rate":
+            rated[rule["variable"]] = math_names(rule["math"])
     read = set().union(*rated.values())
     consumed: set[str] = set()
     changed: set[str] = set()
-    for reaction in model.getListOfReactions():
-        law = reaction.getKineticLaw()
+    for reaction in model["reactions"]:
+        law = reaction.get("math")
         if law is not None:
-            local = {p.getId() for p in law.getListOfLocalParameters()}
-            read |= math_names(law.getMath()) - local
-        consumed |= {r.getSpecies() for r in reaction.getListOfReactants()}
-        changed |= {r.getSpecies() for r in reaction.getListOfProducts()}
+            local = {p["id"] for p in reaction.get("local_parameters", ())}
+            read |= math_names(law) - local
+        consumed |= {r["species"] for r in reaction["reactants"]}
+        changed |= {r["species"] for r in reaction["products"]}
     # what the rates read through the assignment rules, and the compartments of
     # the species they read
-    compartments = {s.getId(): s.getCompartment() for s in model.getListOfSpecies()}
+    compartments = {s["id"]: s["compartment"] for s in model["species"]}
     stack = list(read)
     while stack:
         sid = stack.pop()
@@ -491,29 +472,26 @@ def read_build(
     Returns:
         The variant with the SBML the battery simulates.
     """
-    import libsbml
-
     data = None if hook is None else hook.read(variant, path)
     sbml = None if hook is None else hook.sbml(data)
     if sbml is None:
         sbml = path.read_text(encoding="utf-8")
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml)
-    model: libsbml.Model = doc.getModel()
-    assigned = {r.getVariable() for r in model.getListOfRules() if r.isAssignment()}
+    model = inspect_sbml(sbml)
+    assigned = {r["variable"] for r in model["rules"] if r["kind"] == "assignment"}
     species = tuple(
-        sp.getId()
-        for sp in model.getListOfSpecies()
-        if not sp.getConstant()
-        and not sp.getBoundaryCondition()
-        and sp.getId() not in assigned
+        sp["id"]
+        for sp in model["species"]
+        if not sp["constant"]
+        and not sp["boundary_condition"]
+        and sp["id"] not in assigned
     )
-    sized = {p.getId() for p in model.getListOfParameters()} | {
-        c.getId() for c in model.getListOfCompartments()
+    sized = {p["id"] for p in model["parameters"]} | {
+        c["id"] for c in model["compartments"]
     }
     states = tuple(
-        rule.getVariable()
-        for rule in model.getListOfRules()
-        if rule.isRate() and rule.getVariable() in sized
+        rule["variable"]
+        for rule in model["rules"]
+        if rule["kind"] == "rate" and rule["variable"] in sized
     )
     return BatteryBuild(
         variant=variant,
@@ -557,8 +535,6 @@ class BatteryRun:
             build: the variant.
             settings: the settings of the battery.
         """
-        import libsbml
-
         from sbmlsim.model import AbstractModel
         from sbmlsim.simulator import Simulator
 
@@ -581,15 +557,12 @@ class BatteryRun:
         )
         # the entities of the model the engine loaded, the flattened model of a
         # hierarchical variant with the ids of its submodels, e.g. `sub__k`
-        doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(self.model.sbml)
-        model: libsbml.Model = doc.getModel()
+        model = inspect_sbml(self.model.sbml)
         self.compartments: tuple[str, ...] = tuple(
-            c.getId() for c in model.getListOfCompartments()
+            c["id"] for c in model["compartments"]
         )
         self.floating: tuple[str, ...] = tuple(
-            sp.getId()
-            for sp in model.getListOfSpecies()
-            if not sp.getBoundaryCondition()
+            sp["id"] for sp in model["species"] if not sp["boundary_condition"]
         )
         draws = self.model.draws
         if draws and settings.seed is None:
@@ -608,8 +581,7 @@ class BatteryRun:
             else {}
         )
         self.values = {
-            p.getId(): self.initial_value(p.getId())
-            for p in model.getListOfParameters()
+            p["id"]: self.initial_value(p["id"]) for p in model["parameters"]
         }
         logger.info(
             "Load the %s variant '%s' in %.1f s",

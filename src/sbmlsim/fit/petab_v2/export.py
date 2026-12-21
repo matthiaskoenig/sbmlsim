@@ -27,13 +27,8 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-import libsbml
 import numpy as np
-import petab.v2 as petab_v2
 import sympy as sp
-from petab.v2 import Problem as PetabProblem
-from petab.v2.math import petab_math_str, sympify_petab
-from petab.v2.models.sbml_model import SbmlModel
 
 from sbmlsim.fit.objects import (
     EVALUATED_KINDS,
@@ -46,6 +41,12 @@ from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import FitSettings, WeightingCurvesType
 from sbmlsim.fit.parameter_mapping import has_renamed_targets
 from sbmlsim.fit.parameters import ParameterSet
+from sbmlsim.fit.petab_v2 import _authoring as petab_v2
+from sbmlsim.fit.petab_v2._authoring import (
+    PetabProblem,
+    petab_math_str,
+    sympify_petab,
+)
 from sbmlsim.fit.petab_v2.extension import (
     EXTENSION_ID,
     PROBLEM_ROLES,
@@ -71,6 +72,7 @@ from sbmlsim.fit.petab_v2.readme import README_FILE, problem_readme
 from sbmlsim.fit.petab_v2.symbols import (
     condition_target,
     formula_of_selections,
+    is_entity,
     observable_formula,
 )
 from sbmlsim.model.provenance import derivation_of, strip_derivation
@@ -112,16 +114,7 @@ def _table(petab_problem: PetabProblem, attribute: str) -> Any:
     """
     tables = getattr(petab_problem, attribute)
     if not tables:
-        table_class = {
-            "condition_tables": petab_v2.ConditionTable,
-            "experiment_tables": petab_v2.ExperimentTable,
-            "observable_tables": petab_v2.ObservableTable,
-            "measurement_tables": petab_v2.MeasurementTable,
-            "parameter_tables": petab_v2.ParameterTable,
-            "mapping_tables": petab_v2.MappingTable,
-        }[attribute]
-        # the tables have a default for their elements, which ty does not see
-        tables.append(table_class(elements=[]))
+        tables.append(petab_v2.Table())
     return tables[-1]
 
 
@@ -220,8 +213,7 @@ class PetabExporter:
     """Write an optimization problem as a PEtab v2 problem.
 
     A problem with hybridizations is written with its networks as PEtab
-    SciML, see `sbmlsim.fit.petab_v2.sciml_export`, which needs the extra
-    `sciml`.
+    SciML, see `sbmlsim.fit.petab_v2.sciml_export`.
     """
 
     def __init__(
@@ -375,7 +367,7 @@ class PetabExporter:
 
         # the ids the export creates, filled by `to_problem`
         self.model_ids: dict[int, str] = {}
-        #: the `libsbml.Model` per model id, for the math of the selections
+        #: the inspected SBML model per model id, for the math of the selections
         self.sbml_models: dict[str, Any] = {}
         #: the collection every experiment of the problem comes from
         self.experiment_collections: dict[str, int] = {}
@@ -405,7 +397,6 @@ class PetabExporter:
         #: the networks of the problem, `None` for a problem without them
         self.sciml: Any = None
         if problem.hybridizations:
-            # the import needs the extra `sciml-authoring`
             from sbmlsim.fit.petab_v2.sciml_export import SciMLExporter
 
             self.sciml = SciMLExporter(
@@ -588,7 +579,7 @@ class PetabExporter:
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        # `to_files` writes every model from its libsbml document, a derived model
+        # `to_files` writes every model from its SBML document, a derived model
         # as its source, see `_add_models`
         _set_table_paths(petab_problem)
         paths = [petab_problem.config.filepath]
@@ -638,6 +629,8 @@ class PetabExporter:
         and several of them are usually the same file; the file is the model of
         the PEtab problem, so it is written once.
         """
+        from sbmlsim.model.model_sbml import read_sbml_file
+
         by_source: dict[Path, str] = {}
         #: the file of every model which is written -> its content
         files: dict[Path, str] = {}
@@ -664,15 +657,13 @@ class PetabExporter:
                 # concrete class which reads a file. A model which is derived
                 # from the model of the problem, i.e. carries compiled
                 # networks, is written as its source
-                document: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(path))
+                xml = read_sbml_file(path)
                 name = path.name
-                sbml_model = document.getModel()
-                if sbml_model is not None and derivation_of(sbml_model) is not None:
-                    document, derivation = strip_derivation(path)
+                if derivation_of(xml) is not None:
+                    xml, derivation = strip_derivation(path)
                     name = derivation.source
-                model_file = SbmlModel(sbml_document=document, model_id=sid)
-                model_file.rel_path = self._model_file(
-                    files, Path(name), sid, libsbml.writeSBMLToString(document)
+                model_file = petab_v2.Model(
+                    sid, xml, self._model_file(files, Path(name), sid, xml)
                 )
                 petab_problem.models.append(model_file)
                 self.sbml_models[sid] = model_file.sbml_model
@@ -760,7 +751,7 @@ class PetabExporter:
                 simulation_key=problem.simulation_keys[k0],
                 sbml_model=self.sbml_models.get(self.model_ids[id(problem.models[k0])]),
             )
-            _table(petab_problem, "experiment_tables").experiments.append(
+            _table(petab_problem, "experiment_tables").elements.append(
                 petab_v2.Experiment(id=experiment_id, periods=periods)
             )
             for k in group:
@@ -796,7 +787,7 @@ class PetabExporter:
                 `ParameterMapping.indices_for` resolves the binding for.
             simulation_key: id of the simulation in its experiment, which is
                 the condition of the inputs of the networks.
-            sbml_model: `libsbml.Model` of the problem, for the math of the
+            sbml_model: inspected SBML model of the problem, for the math of the
                 selections.
 
         Returns:
@@ -877,7 +868,7 @@ class PetabExporter:
             if changes or (k == 0 and needs_condition):
                 condition_id = period_condition_id(experiment_id, k)
                 if changes:
-                    _table(petab_problem, "condition_tables").conditions.append(
+                    _table(petab_problem, "condition_tables").elements.append(
                         petab_v2.Condition(id=condition_id, changes=changes)
                     )
                 condition_ids.append(condition_id)
@@ -914,7 +905,7 @@ class PetabExporter:
             observable_values = self._observable_values(k)
             if observable_id not in written:
                 written.add(observable_id)
-                _table(petab_problem, "observable_tables").observables.append(
+                _table(petab_problem, "observable_tables").elements.append(
                     petab_v2.Observable(
                         id=observable_id,
                         name=f"{problem.experiment_keys[k]}.{problem.mapping_keys[k]}",
@@ -930,7 +921,7 @@ class PetabExporter:
             # the model of every measurement, which PEtab requires of a problem
             # of several models, written for one model, too
             model_id = self.model_ids[id(problem.models[k])]
-            _measurements = _table(petab_problem, "measurement_tables").measurements
+            _measurements = _table(petab_problem, "measurement_tables").elements
             times = np.asarray(problem.x_references[k], dtype=float)
             values = np.asarray(problem.y_references[k], dtype=float)
             for i in range(len(times)):
@@ -1014,7 +1005,7 @@ class PetabExporter:
         for k in self.indices:
             sbml_model = self.sbml_models.get(self.model_ids[id(problem.models[k])])
             observable_id = self.observable_ids[k]
-            if sbml_model is not None and sbml_model.getElementBySId(observable_id):
+            if sbml_model is not None and is_entity(observable_id, sbml_model):
                 self.observable_ids[k] = petab_id("observable", observable_id)
         # the key of a fit mapping in the extension is the key the reader
         # gives it: the observable, and `<observable>_<experiment>` for an
@@ -1141,7 +1132,7 @@ class PetabExporter:
             for name in placeholders
         )
         pairs = [
-            (sp.Symbol(name, real=True), sp.Symbol(renamed, real=True))
+            (sp.Symbol(name), sp.Symbol(renamed))
             for name, renamed in zip(placeholders, names, strict=True)
             if name != renamed
         ]
@@ -1262,8 +1253,8 @@ class PetabExporter:
         expression = sympify_petab(formula_of_selections(noise.formula, sbml_model))
         if noise.observable is not None and noise.observable != observable_id:
             expression = expression.subs(
-                sp.Symbol(noise.observable, real=True),
-                sp.Symbol(observable_id, real=True),
+                sp.Symbol(noise.observable),
+                sp.Symbol(observable_id),
             )
         placeholders, pairs = self._placeholder_names(noise.placeholders, observable_id)
         if pairs:
@@ -1352,7 +1343,7 @@ class PetabExporter:
                 if has_renamed_targets([parameter]) and self.role != "validation"
                 else self.values[parameter.pid]
             )
-            _table(petab_problem, "parameter_tables").parameters.append(
+            _table(petab_problem, "parameter_tables").elements.append(
                 petab_v2.Parameter(
                     id=parameter.pid,
                     lb=parameter.lower_bound,
@@ -1369,10 +1360,10 @@ class PetabExporter:
             )
         self._add_noise_parameters(petab_problem)
         if self.sciml is not None:
-            _table(petab_problem, "parameter_tables").parameters.extend(
+            _table(petab_problem, "parameter_tables").elements.extend(
                 self.sciml.parameter_rows()
             )
-            _table(petab_problem, "mapping_tables").mappings.extend(
+            _table(petab_problem, "mapping_tables").elements.extend(
                 self.sciml.mapping_rows()
             )
 
@@ -1404,7 +1395,7 @@ class PetabExporter:
                         )
                     continue
                 written[parameter.pid] = parameter
-                _table(petab_problem, "parameter_tables").parameters.append(
+                _table(petab_problem, "parameter_tables").elements.append(
                     petab_v2.Parameter(
                         id=parameter.pid,
                         lb=parameter.lower_bound,

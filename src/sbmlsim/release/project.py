@@ -24,14 +24,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from jinja2 import Environment, FunctionLoader, StrictUndefined
-
+from sbmlsim._optional import optional
 from sbmlsim.release.build import WORKFLOW_FILE, BuildStep, build_steps
 from sbmlsim.release.hooks import ReleaseHook
 from sbmlsim.release.settings import ReleaseSettings
 from sbmlsim.release.source import ReleaseError, SourceRepo
 
 if TYPE_CHECKING:
+    from jinja2 import Environment
+
     from sbmlsim.project import Project
 
 #: the registry of PyPI in a uv lock, the only index a release resolves from
@@ -367,6 +368,9 @@ def environment(hook: ReleaseHook | None = None) -> Environment:
     Returns:
         The environment with the filters `toml`, `query` and `cell`.
     """
+    with optional("reports", "jinja2"):
+        from jinja2 import Environment, FunctionLoader, StrictUndefined
+
     directories = [*(hook.templates() if hook is not None else ()), TEMPLATES]
     env = Environment(
         loader=FunctionLoader(_loader(directories)),

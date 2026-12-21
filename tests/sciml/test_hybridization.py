@@ -5,13 +5,14 @@ import tracemalloc
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
+from xml.dom.minidom import Element
 
-import libsbml
 import numpy as np
 import pytest
 
 from sbmlsim.fit.derived import DerivedChanges, _group_derived_changes
 from sbmlsim.model import SBMLModel
+from sbmlsim.model.provenance import model_element
 from sbmlsim.sciml import NetworkImportError
 from sbmlsim.sciml.errors import NetworkHybridizationError
 from sbmlsim.sciml.hybridization import (
@@ -23,6 +24,8 @@ from sbmlsim.sciml.hybridization import (
 )
 from tests.sciml.hybrid import (
     MODEL_PATH,
+    add_event,
+    add_rule,
     convolution,
     feed_forward,
     nominal_values,
@@ -43,10 +46,10 @@ def model_path(tmp_path: Path) -> Path:
 
 def _edited(path: Path, edit: Any) -> Path:
     """Write a copy of the model at `path` which `edit(model)` changed."""
-    document = libsbml.readSBMLFromFile(str(path))
-    edit(document.getModel())
+    model = model_element(path)
+    edit(model)
     edited = path.with_name(f"edited_{path.name}")
-    assert libsbml.writeSBMLToFile(document, str(edited))
+    edited.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     return edited
 
 
@@ -700,37 +703,22 @@ def test_a_hybridization_which_does_not_fit_its_model(
     assert "Network 'net1'" in str(excinfo.value)
 
 
-def _assignment_rule(model: libsbml.Model) -> None:
-    model.getParameter("gamma").setConstant(False)
-    rule = model.createAssignmentRule()
-    rule.setVariable("gamma")
-    rule.setMath(libsbml.parseL3Formula("2 * alpha"))
+def _assignment_rule(model: Element) -> None:
+    add_rule(model, "gamma", "2 * alpha")
 
 
-def _rate_rule(model: libsbml.Model) -> None:
-    model.getParameter("beta").setConstant(False)
-    rule = model.createRateRule()
-    rule.setVariable("beta")
-    rule.setMath(libsbml.parseL3Formula("0.1"))
+def _rate_rule(model: Element) -> None:
+    add_rule(model, "beta", "0.1", "rateRule")
 
 
-def _event(model: libsbml.Model) -> None:
-    for sid in ("beta", "gamma"):
-        model.getParameter(sid).setConstant(False)
-    event = model.createEvent()
-    event.setUseValuesFromTriggerTime(True)
-    trigger = event.createTrigger()
-    trigger.setInitialValue(False)
-    trigger.setPersistent(True)
-    trigger.setMath(libsbml.parseL3Formula("time > 1"))
-    for sid in ("beta", "gamma"):
-        assignment = event.createEventAssignment()
-        assignment.setVariable(sid)
-        assignment.setMath(libsbml.parseL3Formula("2"))
+def _event(model: Element) -> None:
+    add_event(model, "time > 1", {"beta": "2", "gamma": "2"})
 
 
-def _species_reference(model: libsbml.Model) -> None:
-    model.getReaction("v1").getProduct(0).setId("sr1")
+def _species_reference(model: Element) -> None:
+    model.getElementsByTagName("listOfProducts")[0].getElementsByTagName(
+        "speciesReference"
+    )[0].setAttribute("id", "sr1")
 
 
 @pytest.mark.parametrize(
@@ -794,14 +782,7 @@ def test_an_input_which_varies(
 
 def test_an_input_which_a_rule_sets(tmp_path: Path, model_path: Path) -> None:
     """An entity with a rule is not a constant of a simulation."""
-    document = libsbml.readSBMLFromFile(str(model_path))
-    model = document.getModel()
-    model.getParameter("alpha").setConstant(False)
-    rule = model.createAssignmentRule()
-    rule.setVariable("alpha")
-    rule.setMath(libsbml.parseL3Formula("2 * prey"))
-    path = tmp_path / "rule.xml"
-    libsbml.writeSBMLToFile(document, str(path))
+    path = _edited(model_path, lambda model: add_rule(model, "alpha", "2 * prey"))
     with pytest.raises(
         NetworkHybridizationError, match="'alpha', which is set by a rule"
     ):

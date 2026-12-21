@@ -85,7 +85,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         python-version: ${{ matrix.python-version }}
-        sync: --extra dev --no-editable
+        sync: --extra dev --group reference-tests --no-editable
         save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' && matrix.group == 1 }}
     - name: Test
       # in parallel on every core (`addopts` of pyproject.toml), without the
@@ -141,11 +141,16 @@ jobs:
       run: |
         uv venv "$RUNNER_TEMP/plain"
         uv pip install --python "$RUNNER_TEMP/plain/bin/python" --no-sources --refresh .
-    - name: Run a scan and write its result as netCDF
+    - name: Run a scan and evaluate a prior without extras
       # isolated (-I) and outside of the repository, so the package is the
       # installed one and not the sources
       working-directory: ${{ runner.temp }}
       run: '"$RUNNER_TEMP/plain/bin/python" -I "$GITHUB_WORKSPACE/scripts/plain_install.py"'
+
+    - name: Check netCDF with only the IO extra
+      run: |
+        uv pip install --python "$RUNNER_TEMP/plain/bin/python" --no-sources ".[io]"
+        "$RUNNER_TEMP/plain/bin/python" -I scripts/plain_install.py --io
 
   tests:
     # the one check the branch protection requires; the names of the matrix
@@ -238,7 +243,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         python-version: "3.14"
-        sync: --extra dev --no-editable
+        sync: --extra dev --group reference-tests --no-editable
     - name: Download the pinned commit
       run: uv run --no-sync python scripts/testsuite.py download
     - name: Run the semantic cases against the pinned commit
@@ -259,7 +264,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         python-version: "3.14"
-        sync: --extra dev --no-editable
+        sync: --extra dev --group reference-tests --no-editable
     - name: Download the pinned commit
       run: uv run --no-sync python scripts/sciml_testsuite.py download
     - name: Run the cases of the PEtab SciML test suite against the pinned commit
@@ -279,7 +284,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         python-version: "3.14"
-        sync: --extra dev --no-editable
+        sync: --extra dev --group reference-tests --no-editable
     - name: Download the pinned commit
       run: uv run --no-sync python scripts/petab_testsuite.py download
     - name: Run the cases of the PEtab test suite against the pinned commit
@@ -366,9 +371,6 @@ jobs:
         prerelease: false
 
   published:
-    # the released version from PyPI, installed as docs/installation.md
-    # describes it, with pip and with uv, and a scan run with it; python 3.15 on linux only, h5py
-    # has no wheels for it and is built against the headers of HDF5
     name: published install (${{ matrix.os }}, ${{ matrix.python }}, ${{ matrix.installer }})
     needs: release
     if: startsWith(github.ref, 'refs/tags/')
@@ -387,9 +389,6 @@ jobs:
     - uses: actions/checkout@v7
       with:
         persist-credentials: false
-    - name: Install the headers of HDF5 (python 3.15 on linux)
-      if: matrix.python == '3.15'
-      run: sudo apt-get update && sudo apt-get install -y libhdf5-dev
     - name: Set up uv
       uses: ./.github/actions/setup
       with:

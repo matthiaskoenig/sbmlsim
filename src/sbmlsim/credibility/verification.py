@@ -587,7 +587,7 @@ def relative_differences(
 def build_problems(paths: Mapping[str, Path]) -> list[str]:
     """Get the issues of the SBML of the variants of a model.
 
-    Every variant is checked by libsbml with the consistency checks and the
+    Every variant is checked by the native validator with the consistency checks and the
     checks of the units; an issue of severity warning or above is a problem.
 
     Args:
@@ -597,22 +597,20 @@ def build_problems(paths: Mapping[str, Path]) -> list[str]:
         Per variant with issues its file, the number of issues and the first
         `LISTED_ISSUES` with their id and message; empty for valid variants.
     """
-    import libsbml
+    from sbmlutils.native import validate_document
 
     problems: list[str] = []
     for name, path in paths.items():
-        doc: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(path))
-        doc.setConsistencyChecks(libsbml.LIBSBML_CAT_UNITS_CONSISTENCY, True)
-        doc.checkConsistency()
+        report = validate_document(path)
         issues = [
-            doc.getError(k)
-            for k in range(doc.getNumErrors())
-            if doc.getError(k).getSeverity() >= libsbml.LIBSBML_SEV_WARNING
+            i
+            for i in report["findings"]
+            if i["severity"] in ("warning", "error", "fatal")
         ]
         if not issues:
             continue
         listed = "; ".join(
-            f"[{issue.getErrorId()}] {' '.join(issue.getMessage().split())}"
+            f"[{issue['code']}] {' '.join(issue['message'].split())}"
             for issue in issues[:LISTED_ISSUES]
         )
         more = len(issues) - LISTED_ISSUES

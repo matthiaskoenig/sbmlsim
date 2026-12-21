@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, override
 
 import numpy as np
 
+from sbmlsim._optional import optional
 from sbmlsim.simulation.scan import RESERVED
 from sbmlsim.units import Quantity, ureg
 
@@ -348,7 +349,8 @@ class PK(Observable):
             dose = ureg.Quantity(dose["value"], dose["unit"])
         options = d.get("options")
         if options is not None:
-            from pkpdutils import NCAOptions
+            with optional("pk", "pkpdutils"):
+                from pkpdutils import NCAOptions
 
             options = NCAOptions.model_validate(options)
         return PK(

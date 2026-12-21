@@ -13,14 +13,8 @@ neural networks. This module translates the extension into the objects of
 | the rows of the parameter table of a network | `FitParameter` per element |
 | an array of a condition | an array of the simulation of an experiment |
 
-The module imports `sbmlsim.sciml` and with it `petab_sciml`, which is the
-extra `sciml-authoring`. `sbmlsim.fit.petab_v2.reader` imports it only for a problem
-with the extension.
-
-`petab.v2.Problem.from_yaml` of `petab` 0.9.0 reads the networks of a problem
-through PyTorch. `torch` is no dependency of `sbmlsim`, so the tables of a
-problem are read by `petab` without the block of the extension, and the
-networks, the hybridization tables and the array files are read here.
+The reader loads the network descriptions, hybridization tables and HDF5
+arrays only for problems with the SciML extension.
 """
 
 from __future__ import annotations
@@ -35,13 +29,10 @@ from typing import Any
 
 import numpy as np
 import sympy
-from petab.v2 import Problem as PetabProblem
-from petab.v2.extensions.sciml import HybridizationTable, SciMLConfig
-from petab.v2.math import sympify_petab
-from petab_sciml.constants import ALL_CONDITION_IDS, ARRAY
 
 from sbmlsim.fit.objects import EXTERNAL_PREFIX, FitParameter, Prior
 from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.petab_v2._authoring import PetabProblem, sympify_petab
 from sbmlsim.fit.petab_v2.extension import SCIML_EXTENSION_ID, extension_of
 from sbmlsim.sciml.backend import BackendKind
 from sbmlsim.sciml.formula import expression_to_formula, formula_symbols
@@ -66,6 +57,7 @@ from sbmlsim.sciml.parameters import (
     network_fit_parameters,
     nominal_parameters,
 )
+from sbmlsim.sciml.schema import ALL_CONDITION_IDS, ARRAY, HybridizationRow, SciMLConfig
 
 logger = logging.getLogger(__name__)
 
@@ -269,7 +261,7 @@ class SciMLReader:
         self.base_path = Path(base_path)
         self.simulations = {key: list(ids) for key, ids in simulations.items()}
         self.fallbacks: dict[str, str] = {
-            key: expression_to_formula(sympify_petab(formula))
+            key: _input_formula(sympify_petab(formula))
             for key, formula in (fallbacks or {}).items()
         }
         if len(petab_problem.models) != 1:
@@ -303,16 +295,16 @@ class SciMLReader:
 
         self._hybridization: dict[str, sympy.Basic] = {}
         for path in config.hybridization_files:
-            for row in HybridizationTable.from_tsv(str(path), self.base_path).elements:
+            for row in HybridizationRow.read_table(self.base_path / path):
                 if row.target_id in self._hybridization:
                     raise SciMLProblemError(
                         f"The hybridization table assigns '{row.target_id}' twice"
                     )
-                if row.target_value is None:
+                if not row.target_value.strip():
                     raise SciMLProblemError(
                         f"The hybridization table assigns '{row.target_id}' no value"
                     )
-                self._hybridization[row.target_id] = row.target_value
+                self._hybridization[row.target_id] = sympify_petab(row.target_value)
         #: the target of every output the hybridization table assigns, by the
         #: `petabEntityId` of the output
         self._targets: dict[str, str] = self._output_targets()
@@ -623,10 +615,10 @@ class SciMLReader:
                 )
             return NetworkInput(arrays=by_array)
         if value is not None:
-            return NetworkInput(formula=expression_to_formula(value))
+            return NetworkInput(formula=_input_formula(value))
 
         by_condition = {
-            condition.id: expression_to_formula(change.target_value)
+            condition.id: _input_formula(change.target_value)
             for condition in self.petab_problem.conditions
             for change in condition.changes
             if change.target_id == petab_id
@@ -831,8 +823,10 @@ class SciMLReader:
         sbml_model = getattr(self.model, "sbml_model", None)
         if pattern is not NetworkPattern.PRE_INITIALIZATION or sbml_model is None:
             return target
-        species = sbml_model.getSpecies(target)
-        if species is not None and not species.getHasOnlySubstanceUnits():
+        if any(
+            species["id"] == target and not species["has_only_substance_units"]
+            for species in sbml_model["species"]
+        ):
             return f"[{target}]"
         return target
 
@@ -957,6 +951,24 @@ def _symbols(inputs: Mapping[str, NetworkInput]) -> set[str]:
     }
 
 
+def _input_formula(expression: sympy.Basic) -> str:
+    """Keep the same order of summands before and after a PEtab round trip.
+
+    SBML flattens nested sums and the PEtab writer orders their terms.
+    Avoid evaluating the terms themselves or cancelling named inputs.
+    """
+    if isinstance(expression, sympy.Add):
+
+        def terms(expr: sympy.Expr) -> list[sympy.Expr]:
+            if isinstance(expr, sympy.Add):
+                return [term for arg in expr.args for term in terms(arg)]
+            return [expr]
+
+        flat = sympy.Add(*terms(expression), evaluate=False)
+        expression = sympy.Add(*flat.as_ordered_terms(), evaluate=False)
+    return expression_to_formula(expression)
+
+
 def _text(value: Any) -> str:
     """Get a value of the hybridization table as it is written in a message."""
     if isinstance(value, sympy.Number):
@@ -1055,8 +1067,7 @@ def parameter_scale(parameter: Any) -> ParameterScaleType | None:
     Raises:
         SciMLProblemError: if the scale is not `lin`, `log` or `log10`.
     """
-    extra = getattr(parameter, "model_extra", None) or {}
-    value = extra.get("parameterScale")
+    value = parameter.parameter_scale
     if value is None or (isinstance(value, float) and np.isnan(value)):
         return None
     if str(value) not in SCALES:

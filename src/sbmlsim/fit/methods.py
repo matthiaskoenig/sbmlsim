@@ -20,8 +20,8 @@ from datetime import datetime
 from functools import lru_cache
 from typing import Any
 
-import libsbml
 import numpy as np
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.fit.derived import hook_summaries
 from sbmlsim.fit.fisher import SENSITIVITIES, FisherInformation
@@ -450,16 +450,17 @@ def _section(title: str, key: str, blocks: Sequence[Block]) -> Section:
 @lru_cache(maxsize=32)
 def _sbml_names(sbml: str) -> dict[str, str]:
     """Get the name of every element of an SBML model which has one, by id."""
-    document = libsbml.readSBMLFromString(sbml)
-    model = document.getModel()
+    model = inspect_sbml(sbml)
     names: dict[str, str] = {}
-    if model is None:
-        return names
-    elements = model.getListOfAllElements()
-    for k in range(elements.getSize()):
-        element = elements.get(k)
-        if element.isSetId() and element.isSetName() and element.getName():
-            names.setdefault(element.getId(), element.getName())
+    for elements in model.values():
+        if isinstance(elements, list):
+            for element in elements:
+                if (
+                    isinstance(element, dict)
+                    and element.get("id")
+                    and element.get("name")
+                ):
+                    names.setdefault(element["id"], element["name"])
     return names
 
 

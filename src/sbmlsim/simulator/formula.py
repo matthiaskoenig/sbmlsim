@@ -7,9 +7,8 @@ before the formula is parsed and mapped back afterwards; so is an identifier
 with a dot, the parameter of a PK observable, e.g. `hctz.cmax`.
 
 A formula is compiled to a numpy function once and cached, a `CompiledFormula`
-is not pickled: a plan keeps the formula as a string. The parser of PEtab
-decides what is valid math, `parse_math`, and the function is written from
-its parse tree with the meaning the package gives the math of SBML as well
+is not pickled: a plan keeps the formula as a string. The operator parser
+keeps explicit parentheses. The function is written from this tree with the meaning the package gives the math of SBML as well
 (`sbmlsim.sbml_math`): a number is the double of its text and the operations
 are the ones written, in the order written, `x / 90` is one division by 90 and
 `0.1 + 0.2` is 0.30000000000000004, see `_NumpyCode`.
@@ -29,19 +28,17 @@ the rows of a dataset by name, see `sbmlsim.data.evaluate_function`.
 from __future__ import annotations
 
 import functools
-import importlib.util
 import math
 import operator as ops
 import re
-import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Final, override
 
 import numpy as np
 import sympy as sp
 
+from sbmlsim.engine import core_module
 from sbmlsim.population.symbols import KNOWN_PREFIX
 from sbmlsim.result.timecourse import apply_weights, grid_weights
 
@@ -147,64 +144,17 @@ class CompiledFormula:
         return np.broadcast_to(value, (size,)).copy()
 
 
-#: the name the parser of the math of PEtab is imported as, see `_parser`
-_PARSER = "sbmlsim._petab_math"
-
-
-def parse_math(formula: str) -> sp.Basic:
-    """Parse the math of PEtab into a sympy expression, `petab.v2.math.sympify_petab`.
+def parse_math(formula: str, *, exact_decimals: bool = False) -> sp.Basic:
+    """Parse PEtab math with the native grammar and keep the named symbols.
 
     Args:
-        formula: the math, without the brackets of a concentration.
-
-    Returns:
-        The expression.
-
-    Raises:
-        ValueError: if the formula is not valid math of PEtab.
+        formula: the expression without concentration brackets.
+        exact_decimals: read numeric literals as rationals for symbolic editing.
     """
-    return _parser()(formula)
+    from sbmlsim.sbml_math import math_expression
 
-
-@functools.cache
-def _parser() -> Callable[[str], sp.Basic]:
-    """Get the parser of the math of PEtab without importing the package petab.
-
-    The parser of petab is the package `petab.v1.math`, which imports only
-    sympy, numpy and the runtime of ANTLR, but the package `petab` imports
-    the problems of PEtab v1 with matplotlib.pyplot and scipy.stats and
-    `petab.v2` its SciML extension with torch: 1.0 to 1.4 s for the first
-    formula of a process and of every worker of a pool. The directory of the
-    parser is imported as the package `_PARSER` instead, the same code under
-    another name. A process which imported petab already uses it, and a
-    petab whose parser is elsewhere is imported as a whole.
-    """
-    if "petab" in sys.modules:
-        from petab.v2.math import sympify_petab
-
-        return sympify_petab
-    spec = importlib.util.find_spec("petab")
-    locations = list(spec.submodule_search_locations or []) if spec else []
-    directory = Path(locations[0]) / "v1" / "math" if locations else None
-    if directory is None or not (directory / "sympify.py").is_file():
-        from petab.v2.math import sympify_petab
-
-        return sympify_petab
-    package = importlib.util.spec_from_file_location(
-        _PARSER,
-        directory / "__init__.py",
-        submodule_search_locations=[str(directory)],
-    )
-    if package is None or package.loader is None:
-        raise ImportError(f"The parser of petab in '{directory}' cannot be read.")
-    module = importlib.util.module_from_spec(package)
-    sys.modules[_PARSER] = module
-    try:
-        package.loader.exec_module(module)
-    except BaseException:
-        del sys.modules[_PARSER]
-        raise
-    return module.sympify_petab
+    mathml = core_module("petab").formula_mathml(formula)
+    return math_expression(mathml, exact_decimals=exact_decimals, numeric_logic=True)
 
 
 def _escaped(formula: str) -> tuple[str, dict[str, str]]:
@@ -257,12 +207,8 @@ def _selection(name: str, names: Mapping[str, str]) -> str:
 def compile_formula(formula: str) -> CompiledFormula:
     """Compile a formula, see the module.
 
-    Whether a formula is valid math is decided by the parser of PEtab with
-    the evaluation of sympy, `parse_math`, as before: it refuses what sympy
-    evaluates to a value which is not real, e.g. `1/0` and `sqrt(-1)`, and
-    accepts what sympy folds to a number, e.g. `(2 > 1) * x` and `log(0)`.
-    Its expression is not compiled, sympy evaluates on construction with
-    numbers of 15 digits and writes `x / 90` as `0.0111111111111111 * x`.
+    Constant expressions are checked in symbolic precision. The compiled
+    function preserves the original arithmetic, including divisions.
 
     The function is compiled from the parse tree by `_NumpyCode` instead:
     every number is the double of its text and every operation the one
@@ -289,10 +235,8 @@ def compile_formula(formula: str) -> CompiledFormula:
         return _selection(name, names)
 
     try:
-        # the parser of PEtab decides what is valid math
-        parse_math(escaped)
         code = _NumpyCode()
-        body = code.compile(_parse_tree(escaped))
+        body = code.compile(_expression_tree(escaped))
     except Exception as err:
         raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
     ordered = sorted(code.arguments, key=selection)
@@ -317,28 +261,114 @@ def compile_formula(formula: str) -> CompiledFormula:
 _NUMBERS = (int, float, np.number)
 
 
-def _parse_tree(formula: str) -> Any:
-    """Parse the math of PEtab into the parse tree of its grammar.
+# PEtab and SBML differ in logarithms, identifier resolution, and grouping.
+# In particular SBML flattens a + (b + c), changing floating point results.
+# Keep explicit parentheses and function names for the different visitors.
+_TOKEN = re.compile(
+    r"(?P<number>(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)"
+    r"|(?P<name>[A-Za-z_][A-Za-z_0-9]*)|&&|\|\||==|!=|<=|>=|\S"
+)
+_PRECEDENCE = {
+    "&&": (1, "BooleanAndOrExpr"),
+    "||": (1, "BooleanAndOrExpr"),
+    **dict.fromkeys(("==", "!=", "<", ">", "<=", ">="), (2, "ComparisonExpr")),
+    "+": (3, "AddExpr"),
+    "-": (3, "AddExpr"),
+    "*": (4, "MultExpr"),
+    "/": (4, "MultExpr"),
+    "^": (5, "PowerExpr"),
+}
 
-    Args:
-        formula: the math, without the brackets of a concentration.
 
-    Returns:
-        The tree, a `PetabExpressionContext` of the parser of PEtab.
+@dataclass(slots=True)
+class _Node:
+    """A PEtab operator or token with the child order used by the visitors."""
 
-    Raises:
-        ValueError: if the formula is not valid math of PEtab.
-    """
-    from antlr4 import CommonTokenStream, InputStream
+    kind: str
+    text: str = ""
+    children: tuple[_Node, ...] = ()
 
-    grammar = sys.modules[_parser().__module__]
-    lexer = grammar.PetabMathExprLexer(InputStream(formula))
-    lexer.removeErrorListeners()
-    lexer.addErrorListener(grammar.MathErrorListener())
-    parser = grammar.PetabMathExprParser(CommonTokenStream(lexer))
-    parser.removeErrorListeners()
-    parser.addErrorListener(grammar.MathErrorListener())
-    return parser.petabExpression()
+    def source(self) -> str:
+        return self.text or "".join(child.source() for child in self.children)
+
+    def accept(self, visitor: Any) -> Any:
+        return getattr(visitor, "visit" + self.kind)(self)
+
+
+def _expression_tree(formula: str) -> _Node:
+    """Parse PEtab operators by precedence, keeping powers right associative."""
+    has_variable = False
+    tokens = iter(_TOKEN.finditer(formula))
+    current = next(tokens, None)
+
+    def peek() -> str | None:
+        return current[0] if current else None
+
+    def take(expected: str | None = None) -> _Node:
+        nonlocal current
+        if current is None or (expected is not None and current[0] != expected):
+            raise ValueError(f"Expected {expected or 'an expression'} in '{formula}'")
+        token = _Node("Token", current[0])
+        current = next(tokens, None)
+        return token
+
+    def expression(minimum: int = 1) -> _Node:
+        nonlocal has_variable
+        kind = current.lastgroup if current else None
+        token = take()
+        text = token.text
+        if kind == "number":
+            left = _Node("Number", text)
+        elif text in ("true", "false"):
+            left = _Node("BooleanLiteral", text)
+        elif text == "inf":
+            left = _Node("Number", text)
+        elif text.lower() in ("nan", "inf", "true", "false"):
+            raise ValueError(f"Use of reserved name '{text}'")
+        elif kind == "name":
+            if current and current[0] == "(":
+                opening = take()
+                args = [expression()]
+                while peek() == ",":
+                    args.extend((take(), expression()))
+                arguments = _Node("ArgumentList", children=tuple(args))
+                left = _Node(
+                    "FunctionCall", children=(token, opening, arguments, take(")"))
+                )
+            else:
+                has_variable = True
+                left = _Node("Var", text)
+        elif text == "(":
+            left = _Node("ParenExpr", children=(token, expression(), take(")")))
+        elif text in ("+", "-", "!"):
+            unary = "BooleanNotExpr" if text == "!" else "UnaryExpr"
+            left = _Node(unary, children=(token, expression(5)))
+        else:
+            raise ValueError(f"Unexpected token '{text}'")
+        while current and current[0] in _PRECEDENCE:
+            level, operator = _PRECEDENCE[current[0]]
+            if level < minimum:
+                break
+            op = take()
+            right = expression(level if op.text == "^" else level + 1)
+            left = _Node(operator, children=(left, op, right))
+        return left
+
+    tree = expression()
+    if current:
+        raise ValueError(f"Unexpected token '{current[0]}'")
+    # Check constant expressions in symbolic precision. A double may
+    # underflow even when the denominator is mathematically nonzero.
+    if not has_variable:
+        symbolic = parse_math(formula)
+        value = symbolic.doit()
+        if (
+            value.has(sp.I)
+            or value is sp.nan
+            or (value is sp.zoo and not symbolic.has(sp.log))
+        ):
+            raise ValueError(f"Expression '{formula}' is not real-valued")
+    return tree
 
 
 #: the precedences of python of the code of `_NumpyCode`, lowest first
@@ -406,7 +436,7 @@ _OPERATORS: dict[str, tuple[str, int]] = {
 }
 
 #: the nodes of the operations which group to the left, see `_NumpyCode._chain`
-_CHAINED = frozenset({"AddExprContext", "MultExprContext"})
+_CHAINED = frozenset({"AddExpr", "MultExpr"})
 
 #: the logarithms with a base which numpy has
 _LOGARITHMS: dict[float, str] = {10.0: "log10", 2.0: "log2"}
@@ -465,11 +495,11 @@ class _NumpyCode:
         self.constants[name] = np.float64(value)
         return _Code(name, _ATOM, literal=value)
 
-    def compile(self, tree: Any) -> str:
+    def compile(self, tree: _Node) -> str:
         """Write the code of the parse tree of a formula.
 
         Args:
-            tree: the parse tree, see `_parse_tree`.
+            tree: the parse tree, see `_expression_tree`.
 
         Returns:
             The code of the value of the formula; a truth value literal is 1
@@ -478,62 +508,52 @@ class _NumpyCode:
         code = self._visit(tree)
         return self._numeric(code).text if code.literal is not None else code.text
 
-    def _visit(self, ctx: Any) -> _Code:
+    def _visit(self, ctx: _Node) -> _Code:
         result = ctx.accept(self)
         if not isinstance(result, _Code):
-            raise ValueError(f"Unexpected expression: {ctx.getText()}")
+            raise ValueError(f"Unexpected expression: {ctx.source()}")
         return result
 
-    def visitChildren(self, ctx: Any) -> _Code:
-        """Visit the only child of a node which wraps a rule."""
-        if ctx.getChildCount() != 1:
-            raise ValueError(f"Unexpected expression: {ctx.getText()}")
-        return self._visit(ctx.getChild(0))
-
-    def visitPetabExpression(self, ctx: Any) -> _Code:
-        """Visit the root."""
-        return self._visit(ctx.getChild(0))
-
-    def visitParenExpr(self, ctx: Any) -> _Code:
+    def visitParenExpr(self, ctx: _Node) -> _Code:
         """Visit an expression in parentheses, which the tree groups."""
-        return self._visit(ctx.getChild(1))
+        return self._visit(ctx.children[1])
 
-    def visitNumber(self, ctx: Any) -> _Code:
+    def visitNumber(self, ctx: _Node) -> _Code:
         """Write a number as the double of its text."""
-        return self._number(float(ctx.getText()))
+        return self._number(float(ctx.source()))
 
-    def visitVar(self, ctx: Any) -> _Code:
+    def visitVar(self, ctx: _Node) -> _Code:
         """Write an identifier as the argument which stands for it."""
-        name = self.arguments.setdefault(ctx.getText(), f"_{len(self.arguments)}")
+        name = self.arguments.setdefault(ctx.source(), f"_{len(self.arguments)}")
         return _Code(name, _ATOM)
 
-    def visitBooleanLiteral(self, ctx: Any) -> _Code:
+    def visitBooleanLiteral(self, ctx: _Node) -> _Code:
         """Write `true` or `false`."""
-        value = ctx.TRUE() is not None
+        value = ctx.text == "true"
         return _Code(str(value), _ATOM, boolean=True, literal=value)
 
-    def visitUnaryExpr(self, ctx: Any) -> _Code:
+    def visitUnaryExpr(self, ctx: _Node) -> _Code:
         """Write `-a` or `+a`."""
-        operand = self._numeric(self._visit(ctx.getChild(1)))
-        if ctx.getChild(0).getText() == "+":
+        operand = self._numeric(self._visit(ctx.children[1]))
+        if ctx.children[0].source() == "+":
             return operand
         return _Code(f"-{_grouped(operand, operand.level <= _UNARY)}", _UNARY)
 
-    def visitMultExpr(self, ctx: Any) -> _Code:
+    def visitMultExpr(self, ctx: _Node) -> _Code:
         """Write `a * b` or `a / b`."""
         return self._chain(ctx)
 
-    def visitAddExpr(self, ctx: Any) -> _Code:
+    def visitAddExpr(self, ctx: _Node) -> _Code:
         """Write `a + b` or `a - b`."""
         return self._chain(ctx)
 
-    def visitPowerExpr(self, ctx: Any) -> _Code:
+    def visitPowerExpr(self, ctx: _Node) -> _Code:
         """Write `a ^ b` as `a ** b`, which groups to the right in python."""
-        base = self._numeric(self._visit(ctx.getChild(0)))
-        exponent = self._numeric(self._visit(ctx.getChild(2)))
+        base = self._numeric(self._visit(ctx.children[0]))
+        exponent = self._numeric(self._visit(ctx.children[2]))
         return _power(base, exponent)
 
-    def _chain(self, ctx: Any) -> _Code:
+    def _chain(self, ctx: _Node) -> _Code:
         """Write a chain of operations which group to the left in python.
 
         The tree of `a + b + c + ...` nests to the left, one node per
@@ -541,15 +561,15 @@ class _NumpyCode:
         is written in the depth of one.
         """
         spine = [ctx]
-        while type(spine[-1].getChild(0)).__name__ in _CHAINED:
-            spine.append(spine[-1].getChild(0))
-        code = self._numeric(self._visit(spine[-1].getChild(0)))
+        while spine[-1].children[0].kind in _CHAINED:
+            spine.append(spine[-1].children[0])
+        code = self._numeric(self._visit(spine[-1].children[0]))
         for node in reversed(spine):
-            token = node.getChild(1).getText()
+            token = node.children[1].source()
             if token not in _OPERATORS:
-                raise ValueError(f"Unexpected operator '{token}' in {node.getText()}")
+                raise ValueError(f"Unexpected operator '{token}' in {node.source()}")
             operator, level = _OPERATORS[token]
-            right = self._numeric(self._visit(node.getChild(2)))
+            right = self._numeric(self._visit(node.children[2]))
             code = _Code(
                 f"{_grouped(code, code.level < level)} {operator} "
                 f"{_grouped(right, right.level <= level)}",
@@ -557,38 +577,38 @@ class _NumpyCode:
             )
         return code
 
-    def visitComparisonExpr(self, ctx: Any) -> _Code:
+    def visitComparisonExpr(self, ctx: _Node) -> _Code:
         """Write a comparison as the function of numpy."""
-        left = self._numeric(self._visit(ctx.getChild(0)))
-        right = self._numeric(self._visit(ctx.getChild(2)))
-        function = _COMPARISONS[ctx.getChild(1).getText()]
+        left = self._numeric(self._visit(ctx.children[0]))
+        right = self._numeric(self._visit(ctx.children[2]))
+        function = _COMPARISONS[ctx.children[1].source()]
         return _Code(
             f"numpy.{function}({left.text}, {right.text})", _ATOM, boolean=True
         )
 
-    def visitBooleanNotExpr(self, ctx: Any) -> _Code:
+    def visitBooleanNotExpr(self, ctx: _Node) -> _Code:
         """Write `!a`."""
-        operand = self._condition(self._visit(ctx.getChild(1)))
+        operand = self._condition(self._visit(ctx.children[1]))
         return _Code(f"numpy.logical_not({operand.text})", _ATOM, boolean=True)
 
-    def visitBooleanAndOrExpr(self, ctx: Any) -> _Code:
+    def visitBooleanAndOrExpr(self, ctx: _Node) -> _Code:
         """Write `a && b` or `a || b`."""
-        left = self._condition(self._visit(ctx.getChild(0)))
-        right = self._condition(self._visit(ctx.getChild(2)))
-        function = "logical_and" if ctx.BOOLEAN_AND() else "logical_or"
+        left = self._condition(self._visit(ctx.children[0]))
+        right = self._condition(self._visit(ctx.children[2]))
+        function = "logical_and" if ctx.children[1].text == "&&" else "logical_or"
         return _Code(
             f"numpy.{function}({left.text}, {right.text})", _ATOM, boolean=True
         )
 
-    def visitArgumentList(self, ctx: Any) -> list[_Code]:
+    def visitArgumentList(self, ctx: _Node) -> list[_Code]:
         """Write the arguments of a call."""
         return [self._visit(child) for child in ctx.children[::2]]
 
-    def visitFunctionCall(self, ctx: Any) -> _Code:
+    def visitFunctionCall(self, ctx: _Node) -> _Code:
         """Write a call of a function of PEtab."""
-        name = ctx.getChild(0).getText()
+        name = ctx.children[0].source()
         arguments: list[_Code] = (
-            ctx.getChild(2).accept(self) if ctx.getChildCount() >= 4 else []
+            ctx.children[2].accept(self) if len(ctx.children) >= 4 else []
         )
         if name == "piecewise":
             return self._piecewise(ctx, arguments)
@@ -598,7 +618,7 @@ class _NumpyCode:
             arity = 2
         if len(values) != arity:
             raise ValueError(
-                f"Unexpected number of arguments: {len(values)} in {ctx.getText()}"
+                f"Unexpected number of arguments: {len(values)} in {ctx.source()}"
             )
         texts = [value.text for value in values]
         if name in _NUMPY_FUNCTIONS or (name == "log" and arity == 1):
@@ -620,13 +640,13 @@ class _NumpyCode:
             if isinstance(base, float) and base in _LOGARITHMS:
                 return _Code(f"numpy.{_LOGARITHMS[base]}({texts[0]})", _ATOM)
             return _Code(f"numpy.log({texts[0]}) / numpy.log({texts[1]})", _MUL)
-        raise ValueError(f"Unknown function: {ctx.getText()}")
+        raise ValueError(f"Unknown function: {ctx.source()}")
 
-    def _piecewise(self, ctx: Any, arguments: list[_Code]) -> _Code:
+    def _piecewise(self, ctx: _Node, arguments: list[_Code]) -> _Code:
         """Write `piecewise(value, condition, ..., otherwise)` as `numpy.select`."""
         if len(arguments) % 2 != 1:
             raise ValueError(
-                f"Unexpected number of arguments: {len(arguments)} in {ctx.getText()}"
+                f"Unexpected number of arguments: {len(arguments)} in {ctx.source()}"
             )
         values = [self._numeric(value).text for value in arguments[::2]]
         conditions = [self._condition(c).text for c in arguments[1::2]] + ["True"]
@@ -637,7 +657,7 @@ class _NumpyCode:
         )
 
     def _numeric(self, code: _Code) -> _Code:
-        """Read a truth value as a number, 1 or 0, as `petab.v1.math` does."""
+        """Read a truth value as a number, 1 or 0, in PEtab math."""
         if not code.boolean:
             return code
         if code.literal is not None:
@@ -754,8 +774,7 @@ def formula_mathml(formula: str, names: Mapping[str, str] | None = None) -> str:
             f"with a dot, which are no identifiers of SBML."
         )
     try:
-        parse_math(formula)
-        body = _MathMLCode(dict(names or {})).compile(_parse_tree(formula))
+        body = _MathMLCode(dict(names or {})).compile(_expression_tree(formula))
     except Exception as err:
         raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
     return f'<math xmlns="{MATHML_NS}">{body}</math>'
@@ -821,11 +840,11 @@ class _MathMLCode:
         digits = np.format_float_positional(value, unique=True, trim="0")
         return _MathML(f'<cn type="real"> {digits} </cn>', literal=value)
 
-    def compile(self, tree: Any) -> str:
+    def compile(self, tree: _Node) -> str:
         """Write the MathML of the parse tree of a formula.
 
         Args:
-            tree: the parse tree, see `_parse_tree`.
+            tree: the parse tree, see `_expression_tree`.
 
         Returns:
             The MathML of the value of the formula; a truth value literal is 1
@@ -834,66 +853,56 @@ class _MathMLCode:
         code = self._visit(tree)
         return self._numeric(code).text if code.literal is not None else code.text
 
-    def _visit(self, ctx: Any) -> _MathML:
+    def _visit(self, ctx: _Node) -> _MathML:
         result = ctx.accept(self)
         if not isinstance(result, _MathML):
-            raise ValueError(f"Unexpected expression: {ctx.getText()}")
+            raise ValueError(f"Unexpected expression: {ctx.source()}")
         return result
 
-    def visitChildren(self, ctx: Any) -> _MathML:
-        """Visit the only child of a node which wraps a rule."""
-        if ctx.getChildCount() != 1:
-            raise ValueError(f"Unexpected expression: {ctx.getText()}")
-        return self._visit(ctx.getChild(0))
-
-    def visitPetabExpression(self, ctx: Any) -> _MathML:
-        """Visit the root."""
-        return self._visit(ctx.getChild(0))
-
-    def visitParenExpr(self, ctx: Any) -> _MathML:
+    def visitParenExpr(self, ctx: _Node) -> _MathML:
         """Visit an expression in parentheses, which the tree groups."""
-        return self._visit(ctx.getChild(1))
+        return self._visit(ctx.children[1])
 
-    def visitNumber(self, ctx: Any) -> _MathML:
+    def visitNumber(self, ctx: _Node) -> _MathML:
         """Write a number as the double of its text."""
-        return self._number(float(ctx.getText()))
+        return self._number(float(ctx.source()))
 
-    def visitVar(self, ctx: Any) -> _MathML:
+    def visitVar(self, ctx: _Node) -> _MathML:
         """Write an identifier, `time` as the symbol of the time of SBML."""
-        name = ctx.getText()
+        name = ctx.source()
         if name in self._names:
             return _MathML(f"<ci> {self._names[name]} </ci>")
         if name == "time":
             return _MathML(_TIME_CSYMBOL)
         return _MathML(f"<ci> {name} </ci>")
 
-    def visitBooleanLiteral(self, ctx: Any) -> _MathML:
+    def visitBooleanLiteral(self, ctx: _Node) -> _MathML:
         """Write `true` or `false`."""
-        value = ctx.TRUE() is not None
+        value = ctx.text == "true"
         return _MathML("<true/>" if value else "<false/>", boolean=True, literal=value)
 
-    def visitUnaryExpr(self, ctx: Any) -> _MathML:
+    def visitUnaryExpr(self, ctx: _Node) -> _MathML:
         """Write `-a` or `+a`."""
-        operand = self._numeric(self._visit(ctx.getChild(1)))
-        if ctx.getChild(0).getText() == "+":
+        operand = self._numeric(self._visit(ctx.children[1]))
+        if ctx.children[0].source() == "+":
             return operand
         return _MathML(_applied("minus", operand))
 
-    def visitMultExpr(self, ctx: Any) -> _MathML:
+    def visitMultExpr(self, ctx: _Node) -> _MathML:
         """Write `a * b` or `a / b`."""
         return self._chain(ctx)
 
-    def visitAddExpr(self, ctx: Any) -> _MathML:
+    def visitAddExpr(self, ctx: _Node) -> _MathML:
         """Write `a + b` or `a - b`."""
         return self._chain(ctx)
 
-    def visitPowerExpr(self, ctx: Any) -> _MathML:
+    def visitPowerExpr(self, ctx: _Node) -> _MathML:
         """Write `a ^ b` as `power`."""
-        base = self._numeric(self._visit(ctx.getChild(0)))
-        exponent = self._numeric(self._visit(ctx.getChild(2)))
+        base = self._numeric(self._visit(ctx.children[0]))
+        exponent = self._numeric(self._visit(ctx.children[2]))
         return _MathML(_applied("power", base, exponent))
 
-    def _chain(self, ctx: Any) -> _MathML:
+    def _chain(self, ctx: _Node) -> _MathML:
         """Write a chain of binary operations which group to the left.
 
         The tree is walked down without recursion, as `_NumpyCode._chain`
@@ -901,45 +910,45 @@ class _MathMLCode:
         operations are the ones written in the order written.
         """
         spine = [ctx]
-        while type(spine[-1].getChild(0)).__name__ in _CHAINED:
-            spine.append(spine[-1].getChild(0))
-        code = self._numeric(self._visit(spine[-1].getChild(0)))
+        while spine[-1].children[0].kind in _CHAINED:
+            spine.append(spine[-1].children[0])
+        code = self._numeric(self._visit(spine[-1].children[0]))
         for node in reversed(spine):
-            token = node.getChild(1).getText()
+            token = node.children[1].source()
             if token not in _MATHML_OPERATORS:
-                raise ValueError(f"Unexpected operator '{token}' in {node.getText()}")
-            right = self._numeric(self._visit(node.getChild(2)))
+                raise ValueError(f"Unexpected operator '{token}' in {node.source()}")
+            right = self._numeric(self._visit(node.children[2]))
             code = _MathML(_applied(_MATHML_OPERATORS[token], code, right))
         return code
 
-    def visitComparisonExpr(self, ctx: Any) -> _MathML:
+    def visitComparisonExpr(self, ctx: _Node) -> _MathML:
         """Write a comparison."""
-        left = self._numeric(self._visit(ctx.getChild(0)))
-        right = self._numeric(self._visit(ctx.getChild(2)))
-        operator = _MATHML_COMPARISONS[ctx.getChild(1).getText()]
+        left = self._numeric(self._visit(ctx.children[0]))
+        right = self._numeric(self._visit(ctx.children[2]))
+        operator = _MATHML_COMPARISONS[ctx.children[1].source()]
         return _MathML(_applied(operator, left, right), boolean=True)
 
-    def visitBooleanNotExpr(self, ctx: Any) -> _MathML:
+    def visitBooleanNotExpr(self, ctx: _Node) -> _MathML:
         """Write `!a`."""
-        operand = self._condition(self._visit(ctx.getChild(1)))
+        operand = self._condition(self._visit(ctx.children[1]))
         return _MathML(_applied("not", operand), boolean=True)
 
-    def visitBooleanAndOrExpr(self, ctx: Any) -> _MathML:
+    def visitBooleanAndOrExpr(self, ctx: _Node) -> _MathML:
         """Write `a && b` or `a || b`."""
-        left = self._condition(self._visit(ctx.getChild(0)))
-        right = self._condition(self._visit(ctx.getChild(2)))
-        operator = "and" if ctx.BOOLEAN_AND() else "or"
+        left = self._condition(self._visit(ctx.children[0]))
+        right = self._condition(self._visit(ctx.children[2]))
+        operator = "and" if ctx.children[1].text == "&&" else "or"
         return _MathML(_applied(operator, left, right), boolean=True)
 
-    def visitArgumentList(self, ctx: Any) -> list[_MathML]:
+    def visitArgumentList(self, ctx: _Node) -> list[_MathML]:
         """Write the arguments of a call."""
         return [self._visit(child) for child in ctx.children[::2]]
 
-    def visitFunctionCall(self, ctx: Any) -> _MathML:
+    def visitFunctionCall(self, ctx: _Node) -> _MathML:
         """Write a call of a function of PEtab."""
-        name = ctx.getChild(0).getText()
+        name = ctx.children[0].source()
         arguments: list[_MathML] = (
-            ctx.getChild(2).accept(self) if ctx.getChildCount() >= 4 else []
+            ctx.children[2].accept(self) if len(ctx.children) >= 4 else []
         )
         if name == "piecewise":
             return self._piecewise(ctx, arguments)
@@ -949,7 +958,7 @@ class _MathMLCode:
             arity = 2
         if len(values) != arity:
             raise ValueError(
-                f"Unexpected number of arguments: {len(values)} in {ctx.getText()}"
+                f"Unexpected number of arguments: {len(values)} in {ctx.source()}"
             )
         one = self._number(1.0)
         if name in _MATHML_FUNCTIONS or (name == "log" and arity == 1):
@@ -980,18 +989,18 @@ class _MathMLCode:
             return self._logarithm(values[0], base)
         if name == "log":
             return self._logarithm(values[0], values[1])
-        raise ValueError(f"Unknown function: {ctx.getText()}")
+        raise ValueError(f"Unknown function: {ctx.source()}")
 
     @staticmethod
     def _logarithm(x: _MathML, base: _MathML) -> _MathML:
         """Write the logarithm of a base, `log` with its `logbase`."""
         return _MathML(f"<apply><log/><logbase>{base.text}</logbase>{x.text}</apply>")
 
-    def _piecewise(self, ctx: Any, arguments: list[_MathML]) -> _MathML:
+    def _piecewise(self, ctx: _Node, arguments: list[_MathML]) -> _MathML:
         """Write `piecewise(value, condition, ..., otherwise)`."""
         if len(arguments) % 2 != 1:
             raise ValueError(
-                f"Unexpected number of arguments: {len(arguments)} in {ctx.getText()}"
+                f"Unexpected number of arguments: {len(arguments)} in {ctx.source()}"
             )
         values = [self._numeric(value).text for value in arguments[::2]]
         conditions = [self._condition(c).text for c in arguments[1::2]]
@@ -1000,7 +1009,7 @@ class _MathMLCode:
         )
 
     def _numeric(self, code: _MathML) -> _MathML:
-        """Read a truth value as a number, 1 or 0, as `petab.v1.math` does."""
+        """Read a truth value as a number, 1 or 0, in PEtab math."""
         if not code.boolean:
             return code
         if code.literal is not None:
@@ -1486,8 +1495,7 @@ def linear_forms(
     """
     escaped, names = _escaped(formula)
     try:
-        parse_math(escaped)
-        tree = _parse_tree(escaped)
+        tree = _expression_tree(escaped)
     except Exception as err:
         raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
     visitor = _FormCode(frozenset(knobs), time, names, tree)
@@ -1712,19 +1720,11 @@ def _combined(operator: str, a: FormConstant, b: FormConstant) -> FormConstant:
     return [operator, a, b]
 
 
-def _unwrapped(ctx: Any) -> Any:
-    """Get the node a node of the tree stands for, without wrappers and parentheses."""
-    while True:
-        kind = type(ctx).__name__
-        if kind == "ParenExprContext":
-            ctx = ctx.getChild(1)
-        elif kind == "PetabExpressionContext" or (
-            kind not in ("VarContext", "NumberContext", "BooleanLiteralContext")
-            and ctx.getChildCount() == 1
-        ):
-            ctx = ctx.getChild(0)
-        else:
-            return ctx
+def _unwrapped(ctx: _Node) -> _Node:
+    """Read an expression without enclosing parentheses."""
+    while ctx.kind == "ParenExpr":
+        ctx = ctx.children[1]
+    return ctx
 
 
 def _reads_knobs(tree: FormConstant) -> bool:
@@ -1822,7 +1822,7 @@ class _FormCode:
         knobs: frozenset[str],
         time: float,
         names: Mapping[str, str],
-        tree: Any,
+        tree: _Node,
     ):
         """Create the reader of one formula of the parse tree `tree`."""
         self.knobs = knobs
@@ -1830,7 +1830,7 @@ class _FormCode:
         self.names = names
         self._state = self._reading(tree)
 
-    def _reading(self, tree: Any) -> set[int]:
+    def _reading(self, tree: _Node) -> set[int]:
         """Get the ids of the nodes of the tree which read a selection.
 
         The tree is walked once without recursion, a node after its children,
@@ -1841,16 +1841,12 @@ class _FormCode:
         stack: list[tuple[Any, bool]] = [(tree, False)]
         while stack:
             node, done = stack.pop()
-            if type(node).__name__ == "VarContext":
-                name = node.getText()
+            if node.kind == "Var":
+                name = node.source()
                 if name not in self.knobs and name != "time":
                     reading.add(id(node))
                 continue
-            children = [
-                node.getChild(i)
-                for i in range(node.getChildCount())
-                if hasattr(node.getChild(i), "getChildCount")
-            ]
+            children = node.children
             if not done:
                 stack.append((node, True))
                 stack.extend((child, False) for child in children)
@@ -1858,16 +1854,16 @@ class _FormCode:
                 reading.add(id(node))
         return reading
 
-    def reads_state(self, ctx: Any) -> bool:
+    def reads_state(self, ctx: _Node) -> bool:
         """Tell whether a node reads a selection: no knob and not `time`."""
         return id(ctx) in self._state
 
-    def constant(self, ctx: Any) -> FormConstant:
+    def constant(self, ctx: _Node) -> FormConstant:
         """Read a node which reads no selection as a constant, see `linear_forms`."""
         tree = _TreeCode(self.knobs, self.names, time=self.time).visit(ctx)
         return _folded(tree)
 
-    def condition(self, ctx: Any) -> FormConstant:
+    def condition(self, ctx: _Node) -> FormConstant:
         """Read a condition which reads no selection, decided where it is a number.
 
         A condition of numbers alone is 1 or 0 by its truth, so one whose value
@@ -1877,7 +1873,7 @@ class _FormCode:
         return _folded_truth(tree)
 
     def branches(
-        self, ctx: Any, when: FormConstant | None
+        self, ctx: _Node, when: FormConstant | None
     ) -> list[tuple[FormConstant | None, Any]]:
         """Get the values of a `piecewise` of the state under their conditions.
 
@@ -1893,20 +1889,20 @@ class _FormCode:
         """
         node = _unwrapped(ctx)
         if (
-            type(node).__name__ != "FunctionCallContext"
-            or node.getChild(0).getText() != "piecewise"
+            node.kind != "FunctionCall"
+            or node.children[0].source() != "piecewise"
             or not self.reads_state(node)
         ):
             return [(when, node)]
-        arguments = node.getChild(2).children[::2] if node.getChildCount() >= 4 else []
+        arguments = node.children[2].children[::2] if len(node.children) >= 4 else []
         if len(arguments) % 2 != 1:
-            raise _NoForm(f"'{node.getText()}' is no piecewise of a value otherwise")
+            raise _NoForm(f"'{node.source()}' is no piecewise of a value otherwise")
         out: list[tuple[FormConstant | None, Any]] = []
         before = when
         for value, condition in zip(arguments[:-1:2], arguments[1::2], strict=True):
             if self.reads_state(condition):
                 raise _NoForm(
-                    f"the condition '{condition.getText()}' of its piecewise reads a "
+                    f"the condition '{condition.source()}' of its piecewise reads a "
                     f"selection; a page chooses the form of a change by its knobs"
                 )
             chosen = self.condition(condition)
@@ -1918,59 +1914,55 @@ class _FormCode:
                 return out
         return out + self.branches(arguments[-1], before)
 
-    def visit(self, ctx: Any) -> _FormPart:
+    def visit(self, ctx: _Node) -> _FormPart:
         """Read a node of the tree."""
         if not self.reads_state(ctx):
             return _FormPart(constant=self.constant(ctx))
-        kind = type(ctx).__name__
-        if kind == "FunctionCallContext" and ctx.getChild(0).getText() == "piecewise":
+        kind = ctx.kind
+        if kind == "FunctionCall" and ctx.children[0].source() == "piecewise":
             raise _NoForm(
-                f"its piecewise '{ctx.getText()}' of a selection is part of an "
+                f"its piecewise '{ctx.source()}' of a selection is part of an "
                 f"operation; a piecewise of a selection is the whole formula or "
                 f"a value of such a piecewise"
             )
-        if kind == "PetabExpressionContext":
-            return self.visit(ctx.getChild(0))
-        if kind == "ParenExprContext":
-            return self.visit(ctx.getChild(1))
-        if kind == "NumberContext":
-            return _FormPart(constant=_finite(float(ctx.getText()), ctx.getText()))
-        if kind == "VarContext":
-            return self._symbol(ctx.getText())
-        if kind == "UnaryExprContext":
-            operand = self.visit(ctx.getChild(1))
-            if ctx.getChild(0).getText() == "+":
+        if kind == "ParenExpr":
+            return self.visit(ctx.children[1])
+        if kind == "Number":
+            return _FormPart(constant=_finite(float(ctx.source()), ctx.source()))
+        if kind == "Var":
+            return self._symbol(ctx.source())
+        if kind == "UnaryExpr":
+            operand = self.visit(ctx.children[1])
+            if ctx.children[0].source() == "+":
                 return operand
             if operand.terms is None:
                 return _FormPart(constant=_negated(operand.value))
             if len(operand.terms) == 1 and operand.constant is None:
                 ((selection, factor),) = operand.terms
                 return _FormPart(None, [(selection, _negated(factor))], factored=True)
-            raise _NoForm(f"it negates the sum '{ctx.getText()}'")
-        if kind == "AddExprContext":
+            raise _NoForm(f"it negates the sum '{ctx.source()}'")
+        if kind == "AddExpr":
             return self._sum(ctx)
-        if kind == "MultExprContext":
+        if kind == "MultExpr":
             return self._product(ctx)
-        if ctx.getChildCount() == 1:
-            return self.visit(ctx.getChild(0))
-        raise _NoForm(f"'{ctx.getText()}' is no sum or product of a form")
+        raise _NoForm(f"'{ctx.source()}' is no sum or product of a form")
 
     def _symbol(self, name: str) -> _FormPart:
         """Read an identifier of a selection; a knob and `time` are constants."""
         return _FormPart(None, [(_selection(name, self.names), 1.0)])
 
-    def _spine(self, ctx: Any) -> list[Any]:
+    def _spine(self, ctx: _Node) -> list[Any]:
         """Get the operands and operators of a chain which groups to the left."""
         spine = [ctx]
-        kind = type(ctx).__name__
-        while type(spine[-1].getChild(0)).__name__ == kind:
-            spine.append(spine[-1].getChild(0))
-        items: list[Any] = [spine[-1].getChild(0)]
+        kind = ctx.kind
+        while spine[-1].children[0].kind == kind:
+            spine.append(spine[-1].children[0])
+        items: list[Any] = [spine[-1].children[0]]
         for node in reversed(spine):
-            items += [node.getChild(1).getText(), node.getChild(2)]
+            items += [node.children[1].source(), node.children[2]]
         return items
 
-    def _sum(self, ctx: Any) -> _FormPart:
+    def _sum(self, ctx: _Node) -> _FormPart:
         """Read `a + b - c ...`, from the left."""
         items = self._spine(ctx)
         acc = self.visit(items[0])
@@ -1991,11 +1983,11 @@ class _FormCode:
                     acc = _FormPart(value, list(acc.terms))
                 else:
                     raise _NoForm(
-                        f"it adds the constant '{node.getText()}' after its second term"
+                        f"it adds the constant '{node.source()}' after its second term"
                     )
                 continue
             if part.constant is not None or len(part.terms) != 1:
-                raise _NoForm(f"it adds the sum '{node.getText()}' in parentheses")
+                raise _NoForm(f"it adds the sum '{node.source()}' in parentheses")
             ((selection, factor),) = part.terms
             term = (selection, factor if operator == "+" else _negated(factor))
             if acc.terms is None:
@@ -2004,7 +1996,7 @@ class _FormCode:
                 acc = _FormPart(acc.constant, [*acc.terms, term])
         return acc
 
-    def _product(self, ctx: Any) -> _FormPart:
+    def _product(self, ctx: _Node) -> _FormPart:
         """Read `c * x`, `x * c` and products and quotients of constants, from the left."""
         items = self._spine(ctx)
         acc = self.visit(items[0])
@@ -2014,7 +2006,7 @@ class _FormCode:
                 acc = _FormPart(constant=_combined(operator, acc.value, part.value))
                 continue
             if operator != "*":
-                raise _NoForm(f"it divides '{ctx.getText()}' by or into a selection")
+                raise _NoForm(f"it divides '{ctx.source()}' by or into a selection")
             constant, term = (acc, part) if acc.terms is None else (part, acc)
             if (
                 constant.terms is not None
@@ -2023,10 +2015,10 @@ class _FormCode:
                 or len(term.terms) != 1
                 or term.factored
             ):
-                raise _NoForm(f"'{ctx.getText()}' is no constant times one selection")
+                raise _NoForm(f"'{ctx.source()}' is no constant times one selection")
             ((selection, factor),) = term.terms
             if factor != 1.0:
-                raise _NoForm(f"'{ctx.getText()}' multiplies a selection twice")
+                raise _NoForm(f"'{ctx.source()}' multiplies a selection twice")
             acc = _FormPart(None, [(selection, constant.value)], factored=True)
         return acc
 
@@ -2086,8 +2078,7 @@ def formula_tree(formula: str, knobs: Iterable[str]) -> FormulaTree:
     """
     escaped, names = _escaped(formula)
     try:
-        parse_math(escaped)
-        tree = _parse_tree(escaped)
+        tree = _expression_tree(escaped)
     except Exception as err:
         raise ValueError(f"The formula '{formula}' is not valid math: {err}") from err
     try:
@@ -2121,33 +2112,29 @@ class _TreeCode:
         self.time = time
         self.logic = logic or time is not None
 
-    def visit(self, ctx: Any) -> FormulaTree:
+    def visit(self, ctx: _Node) -> FormulaTree:
         """Read a node of the tree."""
-        kind = type(ctx).__name__
-        if kind == "PetabExpressionContext":
-            return self.visit(ctx.getChild(0))
-        if kind == "ParenExprContext":
-            return self.visit(ctx.getChild(1))
-        if kind == "NumberContext":
-            return _finite(float(ctx.getText()), ctx.getText())
-        if kind == "VarContext":
-            return self._variable(ctx.getText())
+        kind = ctx.kind
+        if kind == "ParenExpr":
+            return self.visit(ctx.children[1])
+        if kind == "Number":
+            return _finite(float(ctx.source()), ctx.source())
+        if kind == "Var":
+            return self._variable(ctx.source())
         if self.logic:
             logic = self._logic(ctx)
             if logic is not None:
                 return logic
-        if kind == "UnaryExprContext":
-            operand = self.visit(ctx.getChild(1))
-            return operand if ctx.getChild(0).getText() == "+" else ["neg", operand]
+        if kind == "UnaryExpr":
+            operand = self.visit(ctx.children[1])
+            return operand if ctx.children[0].source() == "+" else ["neg", operand]
         if kind in _CHAINED:
             return self._chain(ctx)
-        if kind == "PowerExprContext":
-            return ["^", self.visit(ctx.getChild(0)), self.visit(ctx.getChild(2))]
-        if kind == "FunctionCallContext":
+        if kind == "PowerExpr":
+            return ["^", self.visit(ctx.children[0]), self.visit(ctx.children[2])]
+        if kind == "FunctionCall":
             return self._call(ctx)
-        if ctx.getChildCount() == 1:
-            return self.visit(ctx.getChild(0))
-        raise _NoForm(f"'{ctx.getText()}' is no arithmetic or function of numpy")
+        raise _NoForm(f"'{ctx.source()}' is no arithmetic or function of numpy")
 
     def _variable(self, name: str) -> FormulaTree:
         """Read an identifier: a knob, the time of a constant or a selection."""
@@ -2159,58 +2146,58 @@ class _TreeCode:
             raise _NoForm("it reads the time, which a live figure draws as its x")
         return ["sel", _selection(name, self.names)]
 
-    def _logic(self, ctx: Any) -> FormulaTree | None:
+    def _logic(self, ctx: _Node) -> FormulaTree | None:
         """Read a truth value, a comparison or the logic, `None` for another node."""
-        kind = type(ctx).__name__
-        if kind == "BooleanLiteralContext":
-            return 1.0 if ctx.TRUE() is not None else 0.0
-        if kind == "ComparisonExprContext":
-            operator = ctx.getChild(1).getText()
+        kind = ctx.kind
+        if kind == "BooleanLiteral":
+            return 1.0 if ctx.text == "true" else 0.0
+        if kind == "ComparisonExpr":
+            operator = ctx.children[1].source()
             if operator not in _COMPARISONS:
                 raise _NoForm(f"'{operator}' is no comparison of a page")
-            return [operator, self.visit(ctx.getChild(0)), self.visit(ctx.getChild(2))]
-        if kind == "BooleanNotExprContext":
-            return ["!", self.visit(ctx.getChild(1))]
-        if kind == "BooleanAndOrExprContext":
-            operator = "&&" if ctx.BOOLEAN_AND() else "||"
-            return [operator, self.visit(ctx.getChild(0)), self.visit(ctx.getChild(2))]
-        if kind == "FunctionCallContext" and ctx.getChild(0).getText() == "piecewise":
+            return [operator, self.visit(ctx.children[0]), self.visit(ctx.children[2])]
+        if kind == "BooleanNotExpr":
+            return ["!", self.visit(ctx.children[1])]
+        if kind == "BooleanAndOrExpr":
+            operator = "&&" if ctx.children[1].text == "&&" else "||"
+            return [operator, self.visit(ctx.children[0]), self.visit(ctx.children[2])]
+        if kind == "FunctionCall" and ctx.children[0].source() == "piecewise":
             arguments = (
-                [self.visit(child) for child in ctx.getChild(2).children[::2]]
-                if ctx.getChildCount() >= 4
+                [self.visit(child) for child in ctx.children[2].children[::2]]
+                if len(ctx.children) >= 4
                 else []
             )
             if len(arguments) % 2 != 1:
-                raise _NoForm(f"'{ctx.getText()}' is no piecewise of a value otherwise")
+                raise _NoForm(f"'{ctx.source()}' is no piecewise of a value otherwise")
             return ["piecewise", *arguments]
         return None
 
-    def _chain(self, ctx: Any) -> FormulaTree:
+    def _chain(self, ctx: _Node) -> FormulaTree:
         """Read `a + b - c ...` or `a * b / c ...`, which group to the left."""
         spine = [ctx]
-        while type(spine[-1].getChild(0)).__name__ in _CHAINED:
-            spine.append(spine[-1].getChild(0))
-        acc = self.visit(spine[-1].getChild(0))
+        while spine[-1].children[0].kind in _CHAINED:
+            spine.append(spine[-1].children[0])
+        acc = self.visit(spine[-1].children[0])
         for node in reversed(spine):
-            operator = node.getChild(1).getText()
+            operator = node.children[1].source()
             if operator not in _OPERATORS:
                 raise _NoForm(f"'{operator}' is no operator of a page")
-            acc = [operator, acc, self.visit(node.getChild(2))]
+            acc = [operator, acc, self.visit(node.children[2])]
         return acc
 
-    def _call(self, ctx: Any) -> FormulaTree:
+    def _call(self, ctx: _Node) -> FormulaTree:
         """Read a call of a function, see `formula_tree`."""
-        name = ctx.getChild(0).getText()
+        name = ctx.children[0].source()
         arguments = (
-            [self.visit(child) for child in ctx.getChild(2).children[::2]]
-            if ctx.getChildCount() >= 4
+            [self.visit(child) for child in ctx.children[2].children[::2]]
+            if len(ctx.children) >= 4
             else []
         )
         arity = 2 if name in ("pow", "min", "max") else 1
         if name == "log" and len(arguments) == 2:
             arity = 2
         if len(arguments) != arity or name == "piecewise":
-            raise _NoForm(f"'{ctx.getText()}' is no function of a page")
+            raise _NoForm(f"'{ctx.source()}' is no function of a page")
         if name in _NUMPY_FUNCTIONS or (name == "log" and arity == 1):
             return ["fn", _NUMPY_FUNCTIONS.get(name, "log"), arguments[0]]
         if name in _RECIPROCALS:
@@ -2226,7 +2213,7 @@ class _TreeCode:
             if isinstance(base, float) and base in _LOGARITHMS:
                 return ["fn", _LOGARITHMS[base], arguments[0]]
             return ["/", ["fn", "log", arguments[0]], ["fn", "log", base]]
-        raise _NoForm(f"'{ctx.getText()}' is no function of a page")
+        raise _NoForm(f"'{ctx.source()}' is no function of a page")
 
 
 #: a number literal of the window of a `loglinear_*` or the time of an `at`
@@ -2401,7 +2388,7 @@ class _ScalarCode(_TreeCode):
         """
         escaped, self.names = _escaped(part)
         self.reductions = reductions
-        return self.visit(_parse_tree(escaped))
+        return self.visit(_expression_tree(escaped))
 
     @override
     def _variable(self, name: str) -> FormulaTree:

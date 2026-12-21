@@ -6,14 +6,18 @@ import pickle
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from xml.dom.minidom import Element, parseString
 
-import libsbml
 import pytest
 
+from sbmlsim.engine import core_module
 from sbmlsim.model.provenance import (
     NAMESPACE,
     Derivation,
+    child,
     derivation_of,
+    entries,
+    model_element,
     record_derivation,
     strip_derivation,
 )
@@ -24,7 +28,16 @@ from sbmlsim.sciml import (
     NetworkPattern,
     compile_network,
 )
-from tests.sciml.hybrid import MODEL_PATH, feed_forward
+from tests.sciml.hybrid import (
+    MODEL_PATH,
+    add_event,
+    add_rule,
+    append_element,
+    feed_forward,
+    group,
+    parameter,
+    set_formula,
+)
 
 #: an RDF annotation without a `metaid`, as the models of the PEtab SciML
 #: test suite carry it
@@ -36,8 +49,20 @@ RDF = (
 )
 
 
-def _read(path: Path) -> libsbml.Model:
-    return libsbml.readSBMLFromFile(str(path)).getModel()
+def _read(path: Path) -> Element:
+    return model_element(path)
+
+
+def _recorded(
+    model: Element, source: Path, created: list[str], targets: dict[str, bool]
+) -> Element:
+    """Apply just a record to exercise malformed or incomplete derivations."""
+    record = record_derivation(model, source, created, targets)
+    return model_element(
+        core_module("sbml").network_edit(
+            model.ownerDocument.toxml(), {"derivation": record.xml()}
+        )
+    )
 
 
 def _rhs(network: Network) -> Hybridization:
@@ -54,45 +79,43 @@ def _rhs(network: Network) -> Hybridization:
 
 
 def test_a_model_without_annotation_gets_the_record(tmp_path: Path) -> None:
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    model = document.getModel()
+    model = _read(MODEL_PATH)
     assert derivation_of(model) is None
-    record_derivation(model, Path("lv.xml"), ["a", "b"], {"gamma": True})
+    model = _recorded(model, Path("lv.xml"), ["a", "b"], {"gamma": True})
     path = tmp_path / "derived.xml"
-    libsbml.writeSBMLToFile(document, str(path))
+    path.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     derivation = derivation_of(_read(path))
     assert derivation == Derivation("lv.xml", ("a", "b"), (("gamma", True),))
 
 
 def test_the_record_keeps_an_rdf_annotation_without_metaid(tmp_path: Path) -> None:
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    model = document.getModel()
-    assert model.setAnnotation(libsbml.XMLNode.convertStringToXMLNode(RDF)) == 0
-    record_derivation(model, Path("lv.xml"), ["a"], {})
+    model = _read(MODEL_PATH)
+    _annotated(model, RDF.removeprefix("<annotation>").removesuffix("</annotation>"))
+    model = _recorded(model, Path("lv.xml"), ["a"], {})
     path = tmp_path / "derived.xml"
-    libsbml.writeSBMLToFile(document, str(path))
+    path.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     model = _read(path)
-    annotation = model.getAnnotation()
+    annotation = child(model, "annotation")
+    assert annotation is not None
     names = {
-        annotation.getChild(k).getName() for k in range(annotation.getNumChildren())
+        node.localName for node in annotation.childNodes if isinstance(node, Element)
     }
     assert names == {"RDF", "derived"}
     assert derivation_of(model) == Derivation("lv.xml", ("a",))
-    assert NAMESPACE in model.getAnnotationString()
+    assert NAMESPACE in annotation.toxml()
 
 
 def test_a_second_derivation_extends_the_record(tmp_path: Path) -> None:
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    model = document.getModel()
-    record_derivation(model, Path("lv.xml"), ["a"], {"gamma": True})
-    record_derivation(model, Path("lv_sciml.xml"), ["b"], {"a": False, "beta": True})
+    model = _read(MODEL_PATH)
+    model = _recorded(model, Path("lv.xml"), ["a"], {"gamma": True})
+    model = _recorded(model, Path("lv_sciml.xml"), ["b"], {"a": False, "beta": True})
     derivation = derivation_of(model)
     # the source stays, a target which the first derivation created is no target
     assert derivation == Derivation(
         "lv.xml", ("a", "b"), (("gamma", True), ("beta", True))
     )
-    annotation = model.getAnnotation()
-    assert annotation.getNumChildren() == 1
+    annotation = child(model, "annotation")
+    assert annotation is not None and len(annotation.childNodes) == 1
 
 
 def test_strip_gives_the_source_model_back(tmp_path: Path) -> None:
@@ -106,18 +129,16 @@ def test_strip_gives_the_source_model_back(tmp_path: Path) -> None:
 
     document, stripped = strip_derivation(compiled)
     assert stripped == derivation
-    model = document.getModel()
+    model = model_element(document)
     source = _read(MODEL_PATH)
-    assert model.getNumParameters() == source.getNumParameters()
-    assert model.getNumRules() == source.getNumRules()
-    assert (
-        model.getParameter("gamma").getConstant()
-        == source.getParameter("gamma").getConstant()
-    )
-    assert derivation_of(model) is None
-    assert libsbml.writeSBMLToString(document) == libsbml.writeSBMLToString(
-        libsbml.readSBMLFromFile(str(MODEL_PATH))
-    )
+    for name in ("listOfRules", "listOfParameters"):
+        assert len(list(entries(model, name))) == len(list(entries(source, name)))
+    assert parameter(model, "gamma").getAttribute("constant") == parameter(
+        source, "gamma"
+    ).getAttribute("constant")
+    assert derivation_of(document) is None
+    assert model.toxml() == source.toxml()
+    assert document.encode() == MODEL_PATH.read_bytes()
 
 
 def test_strip_refuses_a_model_which_is_not_derived() -> None:
@@ -126,10 +147,10 @@ def test_strip_refuses_a_model_which_is_not_derived() -> None:
 
 
 def test_strip_names_a_created_parameter_which_is_missing(tmp_path: Path) -> None:
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    record_derivation(document.getModel(), Path("lv.xml"), ["missing"], {})
+    model = _read(MODEL_PATH)
+    model = _recorded(model, Path("lv.xml"), ["missing"], {})
     path = tmp_path / "derived.xml"
-    libsbml.writeSBMLToFile(document, str(path))
+    path.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     with pytest.raises(ValueError, match="has no parameter 'missing'"):
         strip_derivation(path)
 
@@ -140,45 +161,36 @@ def _compiled(tmp_path: Path) -> Path:
     )
 
 
-def _edited(tmp_path: Path, edit: Callable[[libsbml.Model], None]) -> Path:
+def _edited(tmp_path: Path, edit: Callable[[Element], None]) -> Path:
     """Edit a compiled model by hand and write it."""
     path = _compiled(tmp_path)
-    document = libsbml.readSBMLFromFile(str(path))
-    edit(document.getModel())
-    libsbml.writeSBMLToFile(document, str(path))
+    model = _read(path)
+    edit(model)
+    path.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     return path
 
 
-def _new_rule(model: libsbml.Model) -> None:
-    parameter = model.createParameter()
-    parameter.setId("x")
-    parameter.setConstant(False)
-    rule = model.createAssignmentRule()
-    rule.setVariable("x")
-    rule.setMath(libsbml.parseL3Formula("net1__output0__0 * 2"))
+def _new_rule(model: Element) -> None:
+    append_element(
+        group(model, "listOfParameters"), "parameter", id="x", constant="false"
+    )
+    add_rule(model, "x", "net1__output0__0 * 2")
 
 
-def _new_kinetic_law(model: libsbml.Model) -> None:
-    law = model.getReaction("v1").getKineticLaw()
-    law.setMath(libsbml.parseL3Formula("alpha * prey + net1__layer1__bias__0"))
+def _new_kinetic_law(model: Element) -> None:
+    law = model.getElementsByTagName("kineticLaw")[0]
+    set_formula(law, "alpha * prey + net1__layer1__bias__0")
 
 
-def _new_event(model: libsbml.Model) -> None:
-    event = model.createEvent()
-    event.setUseValuesFromTriggerTime(True)
-    trigger = event.createTrigger()
-    trigger.setInitialValue(False)
-    trigger.setPersistent(True)
-    trigger.setMath(libsbml.parseL3Formula("time > 5"))
-    assignment = event.createEventAssignment()
-    assignment.setVariable("alpha")
-    assignment.setMath(libsbml.parseL3Formula("net1__output0__0"))
+def _new_event(model: Element) -> None:
+    add_event(model, "time > 5", {"alpha": "net1__output0__0"})
 
 
-def _new_initial_assignment(model: libsbml.Model) -> None:
-    assignment = model.createInitialAssignment()
-    assignment.setSymbol("beta")
-    assignment.setMath(libsbml.parseL3Formula("net1__layer1__bias__1"))
+def _new_initial_assignment(model: Element) -> None:
+    item = append_element(
+        group(model, "listOfInitialAssignments"), "initialAssignment", symbol="beta"
+    )
+    set_formula(item, "net1__layer1__bias__1")
 
 
 @pytest.mark.parametrize(
@@ -195,7 +207,7 @@ def _new_initial_assignment(model: libsbml.Model) -> None:
     ],
 )
 def test_strip_refuses_a_hand_edit_which_refers_to_a_created_parameter(
-    tmp_path: Path, edit: Callable[[libsbml.Model], None], element: str, created: str
+    tmp_path: Path, edit: Callable[[Element], None], element: str, created: str
 ) -> None:
     path = _edited(tmp_path, edit)
     with pytest.raises(ValueError) as error:
@@ -206,16 +218,26 @@ def test_strip_refuses_a_hand_edit_which_refers_to_a_created_parameter(
     assert f"'{created}'" in message
 
 
-def _constant_rule(model: libsbml.Model) -> None:
-    model.getRuleByVariable("gamma").setMath(libsbml.parseL3Formula("0.5"))
+def _target(model: Element) -> Element:
+    return next(
+        rule
+        for rule in entries(model, "listOfRules")
+        if rule.getAttribute("variable") == "gamma"
+    )
 
 
-def _foreign_rule(model: libsbml.Model) -> None:
-    model.getRuleByVariable("gamma").setMath(libsbml.parseL3Formula("alpha"))
+def _constant_rule(model: Element) -> None:
+    set_formula(_target(model), "0.5")
 
 
-def _removed_rule(model: libsbml.Model) -> None:
-    model.removeRuleByVariable("gamma")
+def _foreign_rule(model: Element) -> None:
+    set_formula(_target(model), "alpha")
+
+
+def _removed_rule(model: Element) -> None:
+    rule = _target(model)
+    assert rule.parentNode is not None
+    rule.parentNode.removeChild(rule)
 
 
 @pytest.mark.parametrize(
@@ -227,7 +249,7 @@ def _removed_rule(model: libsbml.Model) -> None:
     ],
 )
 def test_strip_refuses_a_target_whose_rule_is_not_the_one_of_the_network(
-    tmp_path: Path, edit: Callable[[libsbml.Model], None], problem: str
+    tmp_path: Path, edit: Callable[[Element], None], problem: str
 ) -> None:
     path = _edited(tmp_path, edit)
     with pytest.raises(ValueError) as error:
@@ -241,10 +263,10 @@ def test_strip_refuses_a_target_whose_rule_is_not_the_one_of_the_network(
 @pytest.mark.parametrize("name", ["a&b.xml", 'q"b.xml', "a<b>'c.xml"])
 def test_the_record_escapes_the_name_of_its_source(tmp_path: Path, name: str) -> None:
     """The name is written into the annotation and read back unchanged."""
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    record_derivation(document.getModel(), Path(name), ["a"], {"gamma": True})
+    model = _read(MODEL_PATH)
+    model = _recorded(model, Path(name), ["a"], {"gamma": True})
     path = tmp_path / "derived.xml"
-    libsbml.writeSBMLToFile(document, str(path))
+    path.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     assert derivation_of(_read(path)) == Derivation(name, ("a",), (("gamma", True),))
 
 
@@ -275,9 +297,7 @@ def test_a_source_with_xml_characters_in_its_name(tmp_path: Path, name: str) -> 
     assert derivation.source == name
     document, derivation = strip_derivation(compiled)
     assert derivation.source == name
-    assert libsbml.writeSBMLToString(document) == libsbml.writeSBMLToString(
-        libsbml.readSBMLFromFile(str(source))
-    )
+    assert model_element(document).toxml() == _read(source).toxml()
 
 
 def test_a_derivation_is_hashable_and_immutable() -> None:
@@ -299,44 +319,46 @@ def test_a_derivation_is_a_value_which_pickles_and_copies() -> None:
 
 
 def test_strip_restores_a_target_which_was_not_constant(tmp_path: Path) -> None:
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    document.getModel().getParameter("gamma").setConstant(False)
+    model = _read(MODEL_PATH)
+    parameter(model, "gamma").setAttribute("constant", "false")
     source = tmp_path / "lv_variable.xml"
-    libsbml.writeSBMLToFile(document, str(source))
+    source.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     compiled = compile_network(source, [_rhs(feed_forward())], tmp_path / "c.xml")
     derivation = derivation_of(_read(compiled))
     assert derivation is not None
     assert dict(derivation.targets) == {"gamma": False}
     stripped, _ = strip_derivation(compiled)
-    assert stripped.getModel().getParameter("gamma").getConstant() is False
-    assert libsbml.writeSBMLToString(stripped) == libsbml.writeSBMLToString(
-        libsbml.readSBMLFromFile(str(source))
+    assert (
+        parameter(model_element(stripped), "gamma").getAttribute("constant") == "false"
     )
+    assert model_element(stripped).toxml() == _read(source).toxml()
 
 
 def test_strip_names_a_target_which_is_missing(tmp_path: Path) -> None:
-    document = libsbml.readSBMLFromFile(str(MODEL_PATH))
-    record_derivation(document.getModel(), Path("lv.xml"), [], {"missing": True})
+    model = _read(MODEL_PATH)
+    model = _recorded(model, Path("lv.xml"), [], {"missing": True})
     path = tmp_path / "derived.xml"
-    libsbml.writeSBMLToFile(document, str(path))
+    path.write_bytes(model.ownerDocument.toxml(encoding="UTF-8"))
     with pytest.raises(ValueError, match="has no parameter 'missing'"):
         strip_derivation(path)
 
 
-def _annotated(model: libsbml.Model, record: str) -> None:
-    node = libsbml.XMLNode.convertStringToXMLNode(f"<annotation>{record}</annotation>")
-    assert model.setAnnotation(node) == 0
+def _annotated(model: Element, record: str) -> None:
+    annotation = append_element(model, "annotation")
+    annotation.appendChild(
+        model.ownerDocument.importNode(parseString(record).documentElement, True)
+    )
 
 
 def test_a_record_without_a_source_is_refused() -> None:
-    model = libsbml.readSBMLFromFile(str(MODEL_PATH)).getModel()
+    model = _read(MODEL_PATH)
     _annotated(model, f'<derived xmlns="{NAMESPACE}"><created>a</created></derived>')
     with pytest.raises(ValueError, match="without the source"):
         derivation_of(model)
 
 
 def test_a_record_with_a_bad_constant_is_refused() -> None:
-    model = libsbml.readSBMLFromFile(str(MODEL_PATH)).getModel()
+    model = _read(MODEL_PATH)
     _annotated(
         model,
         f'<derived xmlns="{NAMESPACE}" source="lv.xml">'
@@ -344,3 +366,46 @@ def test_a_record_with_a_bad_constant_is_refused() -> None:
     )
     with pytest.raises(ValueError, match="target 'gamma' and constant 'yes'"):
         derivation_of(model)
+
+
+def test_strip_preserves_prefixed_source_xml(tmp_path: Path) -> None:
+    """Removing a network preserves namespace prefixes, comments and literal text."""
+    import sympy
+
+    from sbmlsim.sciml.formula import expression_to_mathml
+
+    xml = (
+        '<s:sbml xmlns:s="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">'
+        '<s:model id="probe"><s:annotation><foreign xmlns="urn:custom">Café</foreign>'
+        "</s:annotation><!--keep--><s:listOfParameters>"
+        '<s:parameter id="target" constant="true" value="0.10000000000000001"/>'
+        "</s:listOfParameters></s:model></s:sbml>"
+    )
+    path = tmp_path / "compiled.xml"
+    record = Derivation("probe.xml", ("added",), (("target", True),))
+    edited = core_module("sbml").network_edit(
+        xml,
+        {
+            "parameters": [("added", 3.0)],
+            "rules": [("target", expression_to_mathml(sympy.Symbol("added")))],
+            "constants": {"target": False},
+            "derivation": record.xml(),
+        },
+    )
+    assert "<s:assignmentRule" in edited
+    path.write_text(edited, encoding="utf-8")
+    assert strip_derivation(path) == (xml, record)
+
+
+def test_native_network_edit_rejects_non_assignment_rule_removal() -> None:
+    """A derivation never grants permission to strip a model's rate rule."""
+    native = core_module("sbml")
+    xml = native.build(
+        {
+            "id": "probe",
+            "parameters": [{"id": "x", "constant": False, "value": 1.0}],
+            "rules": [{"kind": "rate", "variable": "x", "math": "1"}],
+        }
+    )
+    with pytest.raises(ValueError, match="not an assignment rule"):
+        native.network_edit(xml, {"remove_rules": ["x"]})

@@ -56,14 +56,12 @@ def versions() -> dict[str, str]:
     """
     from importlib import metadata
 
-    import libsbml
-
     from sbmlsim import __version__
 
     return {
         "sbmlsim": __version__,
         "sbmlsim-core": metadata.version("sbmlsim-core"),
-        "libsbml": libsbml.getLibSBMLDottedVersion(),
+        "sbmlutils": metadata.version("sbmlutils"),
     }
 
 

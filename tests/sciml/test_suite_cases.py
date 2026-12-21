@@ -13,9 +13,9 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from petab_sciml import Input, Layer, NNModel, NNModelStandard, Node
 
 from sbmlsim.fit.optimization import OptimizationProblem
+from sbmlsim.fit.petab_v2 import export
 from sbmlsim.fit.petab_v2.likelihood import (
     gradient,
     log_likelihood,
@@ -24,7 +24,7 @@ from sbmlsim.fit.petab_v2.likelihood import (
     nominal_parameters as nominal_parameter_set,
 )
 from sbmlsim.fit.petab_v2.reader import DEFAULT_EXPERIMENT, PetabReader
-from sbmlsim.sciml import testsuite as sbmlsim_testsuite
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 from sbmlsim.sciml.testsuite import (
     SCIML_SUITE_COMMIT,
     CaseStatus,
@@ -93,9 +93,7 @@ def _model_import_case(
     """Write a case of the group `ml_model_import` with two combinations."""
     directory = path / "ml_model_import" / "001"
     directory.mkdir(parents=True)
-    NNModelStandard.save_data(
-        data=_model(layer_type=layer_type), filename=str(directory / "net.yaml")
-    )
+    _model(layer_type=layer_type).to_yaml(directory / "net.yaml")
     for i in (1, 2):
         x = np.array([0.5 * i, -0.25])
         _h5(directory / f"net_input_{i}.hdf5", {"inputs/input0/data": x.astype("f4")})
@@ -134,9 +132,7 @@ def _initialization_case(
     directory = path / "initialization" / "001"
     petab = directory / "petab"
     petab.mkdir(parents=True)
-    NNModelStandard.save_data(
-        data=_model(sid="other"), filename=str(petab / "net1.yaml")
-    )
+    _model(sid="other").to_yaml(petab / "net1.yaml")
     _h5(
         petab / "net1_ps.hdf5",
         {
@@ -845,19 +841,22 @@ def test_a_problem_import_case_which_cannot_be_read(tmp_path: Path) -> None:
 
 def test_the_round_trip_of_a_case_is_exact(tmp_path: Path) -> None:
     """A case which is written as PEtab SciML and read back has no difference."""
-    pytest.importorskip("torch")
     case = _problem_import_case(tmp_path / "case")
     assert case.round_trip(tmp_path / "trip") == []
 
 
-def test_the_round_trip_says_when_it_did_not_validate(
+def test_the_round_trip_reports_a_rejected_export(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A round trip without torch cannot validate and does not hide it."""
+    """Report a validation failure from the Rust PEtab reader."""
     case = _problem_import_case(tmp_path / "case")
-    monkeypatch.setattr("sbmlsim.sciml.testsuite.find_spec", lambda name: None)
+
+    def reject(path: Path) -> None:
+        raise ValueError(f"invalid {path.name}")
+
+    monkeypatch.setattr("sbmlsim.sciml.testsuite.core.read_problem", reject)
     assert case.round_trip(tmp_path / "trip") == [
-        "the export was not validated, torch is missing"
+        "the export is not valid: invalid problem.yaml"
     ]
 
 
@@ -866,8 +865,7 @@ def test_the_round_trip_names_the_parameters_which_differ(
 ) -> None:
     """A parameter which the export estimates as well is named, not a KeyError."""
     case = _problem_import_case(tmp_path / "case", frozen_layer=True)
-    monkeypatch.setattr("sbmlsim.sciml.testsuite.find_spec", lambda name: None)
-    to_petab = sbmlsim_testsuite.to_petab
+    to_petab = export.to_petab
 
     def estimate_the_frozen_layer(
         problem: OptimizationProblem, directory: Path
@@ -884,7 +882,7 @@ def test_the_round_trip_names_the_parameters_which_differ(
         table.to_csv(directory / "parameters.tsv", sep="\t", index=False)
         return yaml_file
 
-    monkeypatch.setattr(sbmlsim_testsuite, "to_petab", estimate_the_frozen_layer)
+    monkeypatch.setattr(export, "to_petab", estimate_the_frozen_layer)
     differences = case.round_trip(tmp_path / "trip")
     assert any(d.startswith("the parameters differ: ") for d in differences)
     assert "net1__layer1__bias__0" in " ".join(differences)

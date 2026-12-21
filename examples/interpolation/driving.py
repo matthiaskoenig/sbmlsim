@@ -25,8 +25,8 @@ from sbmlutils.factory import (
     Reaction,
     Species,
     create_model,
-    flatten_sbml,
 )
+from sbmlutils.native import flatten_document, use_rust
 from sbmlutils.validation import ValidationOptions
 
 from sbmlsim.interpolation import Interpolation
@@ -72,11 +72,12 @@ def driving_example(directory: Path) -> Chart:
         that the example does not open a window when it runs unattended.
     """
     model_path = directory / "uptake.xml"
-    create_model(
-        model,
-        filepath=model_path,
-        validation_options=ValidationOptions(units_consistency=False),
-    )
+    with use_rust(allow_fallback=False):
+        create_model(
+            model,
+            filepath=model_path,
+            validation_options=ValidationOptions(units_consistency=False),
+        )
     interpolation = Interpolation.from_tsv(DATA_PATH, method="cubic spline")
 
     # (A) in place: the model itself is changed, glc_ext follows the data
@@ -87,7 +88,9 @@ def driving_example(directory: Path) -> Chart:
     comp = directory / "uptake_driven_comp.xml"
     interpolation.drive_comp(model_path, filepath=comp)
     flat = directory / "uptake_driven_flat.xml"
-    flatten_sbml(comp, flat)
+    flat.write_text(
+        flatten_document(comp, sources={model_path.name: model_path}), encoding="utf-8"
+    )
 
     simulator = Simulator(n_workers=1)
     data = interpolation.data

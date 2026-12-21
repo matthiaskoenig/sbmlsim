@@ -5,9 +5,10 @@ import math
 import re
 from pathlib import Path
 
-import libsbml
 import numpy as np
 import pytest
+from lxml import etree
+from sbmlutils.native import open_document
 
 from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, MIDAZOLAM_SBML, REPRESSILATOR_SBML
 from sbmlsim.units import (
@@ -19,6 +20,7 @@ from sbmlsim.units import (
     sbml_unit_kinds,
     ureg,
 )
+from tests.unit_models import document, group, mathml, xml
 
 LOTKA_VOLTERRA_SBML = Path(__file__).parent / "data" / "models" / "lotka_volterra.xml"
 
@@ -39,14 +41,14 @@ def test_units_from_sbml(sbml_path: Path) -> None:
 @pytest.mark.parametrize("sbml_path", sbml_paths)
 def test_units_from_doc(sbml_path: Path) -> None:
     """Test reading units from SBML models."""
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(sbml_path))
+    doc = open_document(str(sbml_path))
     uinfo = UnitsInformation.from_sbml_doc(doc)
     check_uinfo(uinfo)
 
 
 def test_a_document_without_a_model() -> None:
     """A document without a model has no units to read."""
-    doc = libsbml.SBMLDocument(3, 2)
+    doc = open_document(xml(document(3, 2)))
     with pytest.raises(ValueError, match="without a <model>"):
         UnitsInformation.from_sbml_doc(doc)
 
@@ -115,44 +117,17 @@ def check_uinfo(uinfo: UnitsInformation) -> None:
     assert isinstance(uinfo.ureg, UnitRegistry)
 
 
-def create_udef_examples() -> list[tuple[libsbml.UnitDefinition | None, str]]:
-    """Create example UnitDefinitions for testing."""
-    udef0 = libsbml.UnitDefinition(3, 1)
-
-    # s
-    udef1 = libsbml.UnitDefinition(3, 1)
-    u1: libsbml.Unit = udef1.createUnit()
-    u1.setId("u1")
-    u1.setKind(libsbml.UNIT_KIND_SECOND)
-    u1.setMultiplier(1.0)
-    u1.setExponent(1)
-    u1.setScale(0)
-
-    # 1/mmole
-    udef2 = libsbml.UnitDefinition(3, 1)
-    u2: libsbml.Unit = udef2.createUnit()
-    u2.setId("u2")
-    u2.setKind(libsbml.UNIT_KIND_MOLE)
-    u2.setMultiplier(1.0)
-    u2.setExponent(-1)
-    u2.setScale(-3)
-
-    return [
-        (udef0, ""),
-        (udef1, "s"),
-        (udef2, "1/mmol"),
-    ]
-
-
-udef_examples = create_udef_examples()
-
-
-@pytest.mark.parametrize("udef, s", udef_examples)
-def test_udef_to_str(udef: libsbml.UnitDefinition, s: str) -> None:
-    """Test UnitDefinition to string."""
-    _ = libsbml.UnitDefinition.printUnits(udef)
-    s2 = udef_to_str(udef)
-    assert s2 == s
+@pytest.mark.parametrize(
+    "units, expression",
+    [
+        ((), ""),
+        ((("second", 1.0, 0, 1),), "s"),
+        ((("mole", 1.0, -3, -1),), "1/mmol"),
+    ],
+)
+def test_udef_to_str(units, expression: str) -> None:
+    """Read empty, simple and inverse unit definitions."""
+    assert udef_to_str(_udef(*units)) == expression
 
 
 def test_the_missing_units_of_a_model_are_one_line(
@@ -176,25 +151,25 @@ def test_the_missing_units_of_a_model_are_one_line(
 
 
 def _model_with_unit(
-    uid: str, kind: int, scale: int = 0, multiplier: float = 1.0
+    uid: str, kind: str, scale: int = 0, multiplier: float = 1.0
 ) -> str:
     """Get the SBML of a model with one parameter in the unit `uid`."""
-    doc = libsbml.SBMLDocument(3, 2)
-    model = doc.createModel()
-    model.setId(f"m_{uid}_{kind}")
-    udef = model.createUnitDefinition()
-    udef.setId(uid)
-    unit = udef.createUnit()
-    unit.setKind(kind)
-    unit.setExponent(1)
-    unit.setScale(scale)
-    unit.setMultiplier(multiplier)
-    p = model.createParameter()
-    p.setId("p")
-    p.setValue(1.0)
-    p.setConstant(True)
-    p.setUnits(uid)
-    return libsbml.writeSBMLToString(doc)
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("id", f"m_{uid}_{kind}")
+    udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+    udef.set("id", uid)
+    unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+    unit.set("kind", kind)
+    unit.set("exponent", str(1))
+    unit.set("scale", str(scale))
+    unit.set("multiplier", str(multiplier))
+    p = etree.SubElement(group(model, "listOfParameters"), "parameter")
+    p.set("id", "p")
+    p.set("value", str(1.0))
+    p.set("constant", "true")
+    p.set("units", uid)
+    return xml(doc)
 
 
 def test_q_is_the_quantity_of_the_package_registry() -> None:
@@ -209,12 +184,8 @@ def test_one_unit_id_in_two_models_converts_per_model() -> None:
     """Two models which define one unit id differently keep their own units."""
     from sbmlsim import Q
 
-    u_gram = UnitsInformation.from_sbml(
-        _model_with_unit("u1", libsbml.UNIT_KIND_GRAM, scale=-3)
-    )
-    u_mole = UnitsInformation.from_sbml(
-        _model_with_unit("u1", libsbml.UNIT_KIND_MOLE, scale=-3)
-    )
+    u_gram = UnitsInformation.from_sbml(_model_with_unit("u1", "gram", scale=-3))
+    u_mole = UnitsInformation.from_sbml(_model_with_unit("u1", "mole", scale=-3))
     assert Q(1, "g").to(u_gram["p"]).magnitude == pytest.approx(1000.0)
     assert Q(1, "mol").to(u_mole["p"]).magnitude == pytest.approx(1000.0)
 
@@ -225,44 +196,35 @@ def test_the_unit_ids_of_a_model_are_not_defined_in_the_registry() -> None:
 
     from sbmlsim.units import ureg
 
-    UnitsInformation.from_sbml(
-        _model_with_unit("u_not_in_registry", libsbml.UNIT_KIND_GRAM)
-    )
+    UnitsInformation.from_sbml(_model_with_unit("u_not_in_registry", "gram"))
     with pytest.raises(UndefinedUnitError):
         ureg("u_not_in_registry")
 
 
-def udef_to_str(udef: libsbml.UnitDefinition) -> str:
-    """Get the expression sbmlsim-core writes of a unit definition of libsbml.
+def udef_to_str(udef: etree._Element) -> str:
+    """Get the expression of one definition from the native model reader."""
+    from copy import deepcopy
 
-    The unit definition in a model of its level and version, whose unit
-    definitions `sbmlsim_core.model_info` gives with their expressions
-    (`Units.udef_to_str` of sbmlsim before 0.69, ported to sbmlsim-core).
-    """
     from sbmlsim.model.model_sbml import model_info
 
-    doc = libsbml.SBMLDocument(udef.getLevel(), udef.getVersion())
-    model = doc.createModel()
-    model.setId("udef")
-    copy = udef.clone()
-    if not copy.isSetId():
-        copy.setId("udef")
-    model.addUnitDefinition(copy)
-    definitions = dict(model_info(libsbml.writeSBMLToString(doc))["unit_definitions"])
-    # a unit definition without units, which libsbml writes without its list,
-    # is the empty unit
-    return definitions.get(copy.getId(), "")
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model", id="model")
+    definition = deepcopy(udef)
+    definition.set("id", "udef")
+    group(model, "listOfUnitDefinitions").append(definition)
+    definitions = dict(model_info(xml(doc))["unit_definitions"])
+    return definitions.get("udef", "")
 
 
-def _udef(*units: tuple[int, float, int, int]) -> libsbml.UnitDefinition:
+def _udef(*units: tuple[str, float, int, int]) -> etree._Element:
     """Create a unit definition of `(kind, multiplier, scale, exponent)` units."""
-    udef = libsbml.UnitDefinition(3, 1)
+    udef = etree.Element("unitDefinition")
     for kind, multiplier, scale, exponent in units:
-        u: libsbml.Unit = udef.createUnit()
-        u.setKind(kind)
-        u.setMultiplier(multiplier)
-        u.setScale(scale)
-        u.setExponent(exponent)
+        u = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        u.set("kind", kind)
+        u.set("multiplier", str(multiplier))
+        u.set("scale", str(scale))
+        u.set("exponent", str(exponent))
     return udef
 
 
@@ -271,26 +233,26 @@ def _udef(*units: tuple[int, float, int, int]) -> libsbml.UnitDefinition:
     [
         (
             _udef(
-                (libsbml.UNIT_KIND_MOLE, 1.0, -3, 1),
-                (libsbml.UNIT_KIND_SECOND, 60.0, 0, -1),
+                ("mole", 1.0, -3, 1),
+                ("second", 60.0, 0, -1),
             ),
             "mmol/min",
         ),
         (
             _udef(
-                (libsbml.UNIT_KIND_MOLE, 1.0, -3, 1),
-                (libsbml.UNIT_KIND_LITRE, 1.0, 0, -1),
-                (libsbml.UNIT_KIND_SECOND, 3600.0, 0, -1),
+                ("mole", 1.0, -3, 1),
+                ("litre", 1.0, 0, -1),
+                ("second", 3600.0, 0, -1),
             ),
             "mmol/(l * hr)",
         ),
-        (_udef((libsbml.UNIT_KIND_METRE, 1.0, -3, 2)), "mm^2"),
-        (_udef((libsbml.UNIT_KIND_GRAM, 1.0, 3, 1)), "kg"),
-        (_udef((libsbml.UNIT_KIND_LITRE, 1.0, -6, 1)), "ul"),
-        (_udef((libsbml.UNIT_KIND_MOLE, 2.0, -3, 2)), "(2.0*mmol)^2"),
+        (_udef(("metre", 1.0, -3, 2)), "mm^2"),
+        (_udef(("gram", 1.0, 3, 1)), "kg"),
+        (_udef(("litre", 1.0, -6, 1)), "ul"),
+        (_udef(("mole", 2.0, -3, 2)), "(2.0*mmol)^2"),
     ],
 )
-def test_udef_to_str_is_readable(udef: libsbml.UnitDefinition, s: str) -> None:
+def test_udef_to_str_is_readable(udef: etree._Element, s: str) -> None:
     """A unit definition is written with the prefixes and names of pint."""
     assert udef_to_str(udef) == s
 
@@ -298,13 +260,13 @@ def test_udef_to_str_is_readable(udef: libsbml.UnitDefinition, s: str) -> None:
 @pytest.mark.parametrize(
     "units",
     [
-        ((libsbml.UNIT_KIND_MOLE, 1.0, -3, 2),),
-        ((libsbml.UNIT_KIND_METRE, 1.0, -2, -3),),
-        ((libsbml.UNIT_KIND_GRAM, 1.0, -5, 2), (libsbml.UNIT_KIND_SECOND, 7.0, 1, -2)),
-        ((libsbml.UNIT_KIND_ITEM, 1.0, 0, 1),),
+        (("mole", 1.0, -3, 2),),
+        (("metre", 1.0, -2, -3),),
+        (("gram", 1.0, -5, 2), ("second", 7.0, 1, -2)),
+        (("item", 1.0, 0, 1),),
     ],
 )
-def test_udef_to_str_parses(units: tuple[tuple[int, float, int, int], ...]) -> None:
+def test_udef_to_str_parses(units: tuple[tuple[str, float, int, int], ...]) -> None:
     """Every unit definition is a unit pint parses, also with a scale and an exponent."""
     from sbmlsim.units import ureg
 
@@ -313,8 +275,8 @@ def test_udef_to_str_parses(units: tuple[tuple[int, float, int, int], ...]) -> N
 
 def test_udef_to_str_folds_a_decimal_multiplier_into_the_prefix() -> None:
     """A multiplier of 0.001 with the scale 0 is the prefix milli."""
-    assert udef_to_str(_udef((libsbml.UNIT_KIND_MOLE, 0.001, 0, 1))) == "mmol"
-    assert udef_to_str(_udef((libsbml.UNIT_KIND_GRAM, 1000.0, 0, 1))) == "kg"
+    assert udef_to_str(_udef(("mole", 0.001, 0, 1))) == "mmol"
+    assert udef_to_str(_udef(("gram", 1000.0, 0, 1))) == "kg"
 
 
 def test_every_unit_of_a_model_is_a_unit_without_a_factor() -> None:
@@ -331,10 +293,10 @@ def test_a_unit_with_a_factor_of_two_models_is_defined_per_model() -> None:
     from sbmlsim import Q
 
     u_a = UnitsInformation.from_sbml(
-        _model_with_unit("u_factor", libsbml.UNIT_KIND_GRAM, scale=0, multiplier=7.0)
+        _model_with_unit("u_factor", "gram", scale=0, multiplier=7.0)
     )
     u_b = UnitsInformation.from_sbml(
-        _model_with_unit("u_factor", libsbml.UNIT_KIND_GRAM, scale=0, multiplier=3.0)
+        _model_with_unit("u_factor", "gram", scale=0, multiplier=3.0)
     )
     assert Q(21, "g").to(u_a["p"]).magnitude == pytest.approx(3.0)
     assert Q(21, "g").to(u_b["p"]).magnitude == pytest.approx(7.0)
@@ -342,34 +304,34 @@ def test_a_unit_with_a_factor_of_two_models_is_defined_per_model() -> None:
 
 #: the units of the unit definitions of the tests, `(kind, multiplier, scale,
 #: exponent)`
-MILLIGRAM = (libsbml.UNIT_KIND_GRAM, 1.0, -3, 1)
-GRAM = (libsbml.UNIT_KIND_GRAM, 1.0, 0, 1)
-KILOGRAM = (libsbml.UNIT_KIND_GRAM, 1.0, 3, 1)
-MINUTE = (libsbml.UNIT_KIND_SECOND, 60.0, 0, 1)
-PER_MINUTE = (libsbml.UNIT_KIND_SECOND, 60.0, 0, -1)
-SECOND = (libsbml.UNIT_KIND_SECOND, 1.0, 0, 1)
-COUNT = (libsbml.UNIT_KIND_ITEM, 1.0, 0, 1)
+MILLIGRAM = ("gram", 1.0, -3, 1)
+GRAM = ("gram", 1.0, 0, 1)
+KILOGRAM = ("gram", 1.0, 3, 1)
+MINUTE = ("second", 60.0, 0, 1)
+PER_MINUTE = ("second", 60.0, 0, -1)
+SECOND = ("second", 1.0, 0, 1)
+COUNT = ("item", 1.0, 0, 1)
 
 
-def _sbml_with_units(**definitions: tuple[tuple[int, float, int, int], ...]) -> str:
+def _sbml_with_units(**definitions: tuple[tuple[str, float, int, int], ...]) -> str:
     """Get the SBML of a model with the unit definitions, a parameter in each."""
     # the level and version of the unit definitions of `_udef`
-    doc = libsbml.SBMLDocument(3, 1)
-    model = doc.createModel()
-    model.setId(f"m_{'_'.join(definitions)}")
+    doc = document(3, 1)
+    model = etree.SubElement(doc, "model")
+    model.set("id", f"m_{'_'.join(definitions)}")
     for uid, units in definitions.items():
         udef = _udef(*units)
-        udef.setId(uid)
-        assert model.addUnitDefinition(udef) == libsbml.LIBSBML_OPERATION_SUCCESS
-        p = model.createParameter()
-        p.setId(f"p_{uid}")
-        p.setValue(1.0)
-        p.setConstant(True)
-        p.setUnits(uid)
-    return libsbml.writeSBMLToString(doc)
+        udef.set("id", uid)
+        group(model, "listOfUnitDefinitions").append(udef)
+        p = etree.SubElement(group(model, "listOfParameters"), "parameter")
+        p.set("id", f"p_{uid}")
+        p.set("value", str(1.0))
+        p.set("constant", "true")
+        p.set("units", uid)
+    return xml(doc)
 
 
-def _uinfo(**definitions: tuple[tuple[int, float, int, int], ...]) -> UnitsInformation:
+def _uinfo(**definitions: tuple[tuple[str, float, int, int], ...]) -> UnitsInformation:
     """Get the units of a model with the unit definitions."""
     return UnitsInformation.from_sbml(_sbml_with_units(**definitions))
 
@@ -467,14 +429,14 @@ def test_a_unit_id_of_one_name_is_replaced_without_brackets() -> None:
 
 def test_a_dimensionless_unit_id_is_a_quantity() -> None:
     """The expression of a dimensionless unit definition is empty, its id resolves."""
-    uinfo = _uinfo(ratio=((libsbml.UNIT_KIND_DIMENSIONLESS, 1.0, 0, 1),))
+    uinfo = _uinfo(ratio=(("dimensionless", 1.0, 0, 1),))
     assert uinfo.unit_ids["ratio"] == ""
     assert uinfo.quantity(2.0, "ratio/min").to("1/min").magnitude == pytest.approx(2.0)
 
 
 def test_a_unit_id_with_a_factor_is_a_quantity() -> None:
     """A unit pint writes only with a factor is defined in the registry and resolves."""
-    uinfo = _uinfo(u_factor_q=((libsbml.UNIT_KIND_GRAM, 7.0, 0, 1),))
+    uinfo = _uinfo(u_factor_q=(("gram", 7.0, 0, 1),))
     assert uinfo.quantity(1.0, "u_factor_q").to("g").magnitude == pytest.approx(7.0)
     assert uinfo.quantity(1.0, "u_factor_q/ml").to("g/ml").magnitude == pytest.approx(
         7.0
@@ -485,12 +447,8 @@ def test_a_unit_id_with_a_factor_of_two_models_is_a_quantity_of_each() -> None:
     """The factor units of one id in two models, `<id>_<hash>` each, resolve."""
     from sbmlsim.model import SBMLModel
 
-    a = SBMLModel(
-        source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 5.0, 0, 1),))
-    )
-    b = SBMLModel(
-        source=_sbml_with_units(u_collision=((libsbml.UNIT_KIND_GRAM, 11.0, 0, 1),))
-    )
+    a = SBMLModel(source=_sbml_with_units(u_collision=(("gram", 5.0, 0, 1),)))
+    b = SBMLModel(source=_sbml_with_units(u_collision=(("gram", 11.0, 0, 1),)))
     names = {a.uinfo.unit_ids["u_collision"], b.uinfo.unit_ids["u_collision"]}
     assert len(names) == 2
     assert all(re.fullmatch(r"u_collision_[0-9a-f]{8}", name) for name in names)
@@ -564,24 +522,24 @@ def test_a_quantity_of_a_model_takes_a_unit_of_pint() -> None:
 
 
 def _unit_definition(
-    units: list[tuple[int, float, int, float]],
-) -> libsbml.UnitDefinition:
+    units: list[tuple[str, float, int, float]],
+) -> etree._Element:
     """A unit definition of (kind, exponent, scale, multiplier)."""
-    udef = libsbml.UnitDefinition(3, 2)
+    udef = etree.Element("unitDefinition")
     for kind, exponent, scale, multiplier in units:
-        unit = udef.createUnit()
-        unit.setKind(kind)
-        unit.setExponent(exponent)
-        unit.setScale(scale)
-        unit.setMultiplier(multiplier)
+        unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        unit.set("kind", kind)
+        unit.set("exponent", str(exponent))
+        unit.set("scale", str(scale))
+        unit.set("multiplier", str(multiplier))
     return udef
 
 
 KIND_MOLE, KIND_SECOND, KIND_GRAM, KIND_DIMENSIONLESS = (
-    libsbml.UNIT_KIND_MOLE,
-    libsbml.UNIT_KIND_SECOND,
-    libsbml.UNIT_KIND_GRAM,
-    libsbml.UNIT_KIND_DIMENSIONLESS,
+    "mole",
+    "second",
+    "gram",
+    "dimensionless",
 )
 
 
@@ -591,52 +549,52 @@ def test_a_derived_unit_is_matched_with_its_unit_definition() -> None:
     Without `libsbml.UnitDefinition.areIdentical`, which keeps memory on every
     call for a unit with a multiplier (sbmlteam/libsbml#503).
     """
-    doc = libsbml.SBMLDocument(3, 2)
-    model = doc.createModel()
-    model.setTimeUnits("min")
-    model.setSubstanceUnits("mmole")
-    model.setExtentUnits("mmole")
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("timeUnits", "min")
+    model.set("substanceUnits", "mmole")
+    model.set("extentUnits", "mmole")
     for sid, units in [
         ("min", [(KIND_SECOND, 1, 0, 60.0)]),
         ("mmole", [(KIND_MOLE, 1, -3, 1.0)]),
         ("mmole_per_min", [(KIND_MOLE, 1, -3, 1.0), (KIND_SECOND, -1, 0, 60.0)]),
         ("per_min", [(KIND_SECOND, -1, 0, 60.0)]),
     ]:
-        udef = model.createUnitDefinition()
-        udef.setId(sid)
+        udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+        udef.set("id", sid)
         for kind, exponent, scale, multiplier in units:
-            unit = udef.createUnit()
-            unit.setKind(kind)
-            unit.setExponent(exponent)
-            unit.setScale(scale)
-            unit.setMultiplier(multiplier)
-    compartment = model.createCompartment()
-    compartment.setId("c")
-    compartment.setSize(1.0)
-    compartment.setConstant(True)
-    compartment.setUnits("litre")
-    species = model.createSpecies()
-    species.setId("S")
-    species.setCompartment("c")
-    species.setInitialAmount(1.0)
-    species.setSubstanceUnits("mmole")
-    species.setHasOnlySubstanceUnits(True)
-    species.setBoundaryCondition(False)
-    species.setConstant(False)
-    k = model.createParameter()
-    k.setId("k")
-    k.setValue(0.1)
-    k.setUnits("per_min")
-    k.setConstant(True)
-    reaction = model.createReaction()
-    reaction.setId("R")
-    reaction.setReversible(False)
-    reactant = reaction.createReactant()
-    reactant.setSpecies("S")
-    reactant.setStoichiometry(1.0)
-    reactant.setConstant(True)
-    reaction.createKineticLaw().setMath(libsbml.parseL3Formula("k * S"))
-    uinfo = UnitsInformation.from_sbml_doc(doc)
+            unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+            unit.set("kind", kind)
+            unit.set("exponent", str(exponent))
+            unit.set("scale", str(scale))
+            unit.set("multiplier", str(multiplier))
+    compartment = etree.SubElement(group(model, "listOfCompartments"), "compartment")
+    compartment.set("id", "c")
+    compartment.set("size", str(1.0))
+    compartment.set("constant", "true")
+    compartment.set("units", "litre")
+    species = etree.SubElement(group(model, "listOfSpecies"), "species")
+    species.set("id", "S")
+    species.set("compartment", "c")
+    species.set("initialAmount", str(1.0))
+    species.set("substanceUnits", "mmole")
+    species.set("hasOnlySubstanceUnits", "true")
+    species.set("boundaryCondition", "false")
+    species.set("constant", "false")
+    k = etree.SubElement(group(model, "listOfParameters"), "parameter")
+    k.set("id", "k")
+    k.set("value", str(0.1))
+    k.set("units", "per_min")
+    k.set("constant", "true")
+    reaction = etree.SubElement(group(model, "listOfReactions"), "reaction")
+    reaction.set("id", "R")
+    reaction.set("reversible", "false")
+    reactant = etree.SubElement(group(reaction, "listOfReactants"), "speciesReference")
+    reactant.set("species", "S")
+    reactant.set("stoichiometry", str(1.0))
+    reactant.set("constant", "true")
+    etree.SubElement(reaction, "kineticLaw").append(mathml("k * S"))
+    uinfo = UnitsInformation.from_sbml_doc(open_document(xml(doc)))
     assert uinfo.udict["R"] == uinfo.unit_ids["mmole_per_min"]
 
 
@@ -659,43 +617,43 @@ def _sbml_level_2(
     a species; with `spatial_size_units` the species of three dimensions has the
     spatial size units `fl`.
     """
-    doc = libsbml.SBMLDocument(2, version)
-    model = doc.createModel()
-    model.setId(f"l2v{version}")
+    doc = document(2, version)
+    model = etree.SubElement(doc, "model")
+    model.set("id", f"l2v{version}")
     if redefine_time:
-        udef = model.createUnitDefinition()
-        udef.setId("time")
-        unit = udef.createUnit()
-        unit.setKind(libsbml.UNIT_KIND_SECOND)
-        unit.setExponent(1)
-        unit.setScale(0)
-        unit.setMultiplier(3600.0)
+        udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+        udef.set("id", "time")
+        unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        unit.set("kind", "second")
+        unit.set("exponent", str(1))
+        unit.set("scale", str(0))
+        unit.set("multiplier", str(3600.0))
     if spatial_size_units:
-        udef = model.createUnitDefinition()
-        udef.setId("fl")
-        unit = udef.createUnit()
-        unit.setKind(libsbml.UNIT_KIND_LITRE)
-        unit.setExponent(1)
-        unit.setScale(-15)
-        unit.setMultiplier(1.0)
+        udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+        udef.set("id", "fl")
+        unit = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        unit.set("kind", "litre")
+        unit.set("exponent", str(1))
+        unit.set("scale", str(-15))
+        unit.set("multiplier", str(1.0))
     for cid, dimensions in [("c3", 3), ("c2", 2), ("c1", 1), ("c0", 0)]:
-        compartment = model.createCompartment()
-        compartment.setId(cid)
-        compartment.setSpatialDimensions(dimensions)
+        compartment = etree.SubElement(
+            group(model, "listOfCompartments"), "compartment"
+        )
+        compartment.set("id", cid)
+        compartment.set("spatialDimensions", str(dimensions))
         if dimensions:
-            compartment.setSize(1.0)
-        species = model.createSpecies()
-        species.setId(f"S_{cid}")
-        species.setCompartment(cid)
-        species.setInitialAmount(1.0)
+            compartment.set("size", str(1.0))
+        species = etree.SubElement(group(model, "listOfSpecies"), "species")
+        species.set("id", f"S_{cid}")
+        species.set("compartment", cid)
+        species.set("initialAmount", str(1.0))
         if spatial_size_units and dimensions == 3:
-            assert (
-                species.setSpatialSizeUnits("fl") == libsbml.LIBSBML_OPERATION_SUCCESS
-            )
-    p = model.createParameter()
-    p.setId("p")
-    p.setValue(1.0)
-    return libsbml.writeSBMLToString(doc)
+            species.set("spatialSizeUnits", "fl")
+    p = etree.SubElement(group(model, "listOfParameters"), "parameter")
+    p.set("id", "p")
+    p.set("value", str(1.0))
+    return xml(doc)
 
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, 5])
@@ -746,18 +704,18 @@ def test_the_spatial_size_units_of_a_species(version: int) -> None:
 
 def test_the_default_units_of_level_1() -> None:
     """A compartment of Level 1 without units is a volume, a species a substance."""
-    doc = libsbml.SBMLDocument(1, 2)
-    model = doc.createModel()
-    model.setId("l1")
-    compartment = model.createCompartment()
-    compartment.setId("c")
-    compartment.setVolume(1.0)
-    species = model.createSpecies()
-    species.setId("S")
-    species.setCompartment("c")
-    species.setInitialAmount(1.0)
+    doc = document(1, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("name", "l1")
+    compartment = etree.SubElement(group(model, "listOfCompartments"), "compartment")
+    compartment.set("name", "c")
+    compartment.set("volume", str(1.0))
+    species = etree.SubElement(group(model, "listOfSpecies"), "species")
+    species.set("name", "S")
+    species.set("compartment", "c")
+    species.set("initialAmount", str(1.0))
 
-    uinfo = UnitsInformation.from_sbml(libsbml.writeSBMLToString(doc))
+    uinfo = UnitsInformation.from_sbml(xml(doc))
 
     assert uinfo["time"] == "second"
     assert uinfo["c"] == "l"
@@ -767,23 +725,23 @@ def test_the_default_units_of_level_1() -> None:
 
 def test_an_entity_of_level_3_has_no_default_unit() -> None:
     """Level 3 has no predefined units, an entity without units has none."""
-    doc = libsbml.SBMLDocument(3, 2)
-    model = doc.createModel()
-    model.setId("l3")
-    compartment = model.createCompartment()
-    compartment.setId("c")
-    compartment.setSize(1.0)
-    compartment.setSpatialDimensions(3.0)
-    compartment.setConstant(True)
-    species = model.createSpecies()
-    species.setId("S")
-    species.setCompartment("c")
-    species.setInitialAmount(1.0)
-    species.setHasOnlySubstanceUnits(False)
-    species.setBoundaryCondition(False)
-    species.setConstant(False)
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("id", "l3")
+    compartment = etree.SubElement(group(model, "listOfCompartments"), "compartment")
+    compartment.set("id", "c")
+    compartment.set("size", str(1.0))
+    compartment.set("spatialDimensions", str(3.0))
+    compartment.set("constant", "true")
+    species = etree.SubElement(group(model, "listOfSpecies"), "species")
+    species.set("id", "S")
+    species.set("compartment", "c")
+    species.set("initialAmount", str(1.0))
+    species.set("hasOnlySubstanceUnits", "false")
+    species.set("boundaryCondition", "false")
+    species.set("constant", "false")
 
-    uinfo = UnitsInformation.from_sbml(libsbml.writeSBMLToString(doc))
+    uinfo = UnitsInformation.from_sbml(xml(doc))
 
     assert uinfo["time"] == "second"
     assert uinfo["c"] == ""
@@ -984,8 +942,10 @@ def test_the_unit_definitions_of_the_engine_core_are_the_ones_of_sbmlsim() -> No
     definitions = description["unit_definitions"]
     ids = {re.sub(r"_[0-9a-f]{8}$", "", name) for name in definitions}
     assert {"odd", "m4", "mult_scale", "hr"} <= ids
-    doc = libsbml.readSBMLFromFile(str(path))
-    udefs = {u.getId(): u for u in doc.getModel().getListOfUnitDefinitions()}
+    udefs = {
+        u.get("id"): u
+        for u in etree.fromstring(sbml.encode()).findall(".//{*}unitDefinition")
+    }
     uinfo = UnitsInformation.from_sbml(path)
     for name, expression in definitions.items():
         uid = re.sub(r"_[0-9a-f]{8}$", "", name)
@@ -1062,15 +1022,14 @@ def test_a_scaled_dimensionless_unit_is_a_unit_of_pint(
     Its string was `(2.0*)`, which pint does not read, so a model of such a
     unit definition did not load.
     """
-    doc = libsbml.SBMLDocument(3, 2)
-    udef = doc.createModel().createUnitDefinition()
-    udef.setId("scaled")
+    udef = etree.Element("unitDefinition")
+    udef.set("id", "scaled")
     for kind, multiplier, scale, exponent in units:
-        u = udef.createUnit()
-        u.setKind(libsbml.UnitKind_forName(kind))
-        u.setMultiplier(multiplier)
-        u.setScale(scale)
-        u.setExponent(exponent)
+        u = etree.SubElement(group(udef, "listOfUnits"), "unit")
+        u.set("kind", kind)
+        u.set("multiplier", str(multiplier))
+        u.set("scale", str(scale))
+        u.set("exponent", str(exponent))
     quantity = ureg(udef_to_str(udef)).to_base_units()
     assert quantity.magnitude == pytest.approx(factor, rel=1e-12)
     assert str(quantity.units) == (unit or "dimensionless")
@@ -1082,10 +1041,10 @@ def test_a_model_of_scaled_dimensionless_units_loads_and_simulates(
     from sbmlsim.simulation import Simulation
     from sbmlsim.simulator import Simulator
 
-    doc = libsbml.SBMLDocument(3, 2)
-    model = doc.createModel()
-    model.setId("scaled_dimensionless")
-    model.setTimeUnits("second")
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("id", "scaled_dimensionless")
+    model.set("timeUnits", "second")
     # the units stay defined in the registry of the package for the process and
     # a request of sbmlsim-core carries every one an identifier of it names, so
     # their ids are ones no other test names (`two` is a model key of a fit)
@@ -1097,30 +1056,30 @@ def test_a_model_of_scaled_dimensionless_units_loads_and_simulates(
             [("dimensionless", 0.5, 0, 1), ("second", 1.0, 0, -1)],
         ),
     ]:
-        udef = model.createUnitDefinition()
-        udef.setId(uid)
+        udef = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+        udef.set("id", uid)
         for kind, multiplier, scale, exponent in units:
-            u = udef.createUnit()
-            u.setKind(libsbml.UnitKind_forName(kind))
-            u.setMultiplier(multiplier)
-            u.setScale(scale)
-            u.setExponent(exponent)
+            u = etree.SubElement(group(udef, "listOfUnits"), "unit")
+            u.set("kind", kind)
+            u.set("multiplier", str(multiplier))
+            u.set("scale", str(scale))
+            u.set("exponent", str(exponent))
     for pid, unit, value in [
         ("a", "scaled_two", 1.0),
         ("phi", "scaled_deg", 30.0),
         ("k", "scaled_half_per_s", 0.2),
         ("x", "dimensionless", 1.0),
     ]:
-        p = model.createParameter()
-        p.setId(pid)
-        p.setValue(value)
-        p.setUnits(unit)
-        p.setConstant(pid != "x")
-    rule = model.createRateRule()
-    rule.setVariable("x")
-    rule.setMath(libsbml.parseL3Formula("-k * x"))
+        p = etree.SubElement(group(model, "listOfParameters"), "parameter")
+        p.set("id", pid)
+        p.set("value", str(value))
+        p.set("units", unit)
+        p.set("constant", str(pid != "x").lower())
+    rule = etree.SubElement(group(model, "listOfRules"), "rateRule")
+    rule.set("variable", "x")
+    rule.append(mathml("-k * x"))
     path = tmp_path / "scaled_dimensionless.xml"
-    libsbml.writeSBMLToFile(doc, str(path))
+    path.write_text(xml(doc), encoding="utf-8")
 
     loaded = Simulator(n_workers=1).load(path)
     factors = {
@@ -1267,7 +1226,7 @@ def test_a_model_of_the_unit_kind_celsius_simulates_with_its_temperatures(
 
 def test_the_unit_kind_celsius_is_spelled_as_sbml_spells_it() -> None:
     """libsbml writes the kind `Celsius`, which sbmlsim-core reads as `celsius`."""
-    written = libsbml.writeSBMLToString(libsbml.readSBMLFromString(celsius_model()))
+    written = celsius_model().replace('kind="celsius"', 'kind="Celsius"')
     assert 'kind="Celsius"' in written
     spelled = sbml_unit_kinds(written)
     assert 'kind="Celsius"' not in spelled
@@ -1326,58 +1285,60 @@ def test_the_units_of_shadowed_ids() -> None:
     assert "r" in uinfo.udict
 
 
-def _rate_model(order: list[tuple[int, int, int]]) -> str:
+def _rate_model(order: list[tuple[str, int, int]]) -> str:
     """A model whose kinetic law calls a function of a parameter of a unit of three kinds."""
-    doc = libsbml.SBMLDocument(3, 2)
-    model = doc.createModel()
-    model.setId("m")
-    model.setTimeUnits("second")
-    model.setSubstanceUnits("item")
-    model.setExtentUnits("item")
-    ml = model.createUnitDefinition()
-    ml.setId("ml")
-    unit = ml.createUnit()
-    unit.setKind(libsbml.UNIT_KIND_LITRE)
-    unit.setExponent(1)
-    unit.setScale(-3)
-    unit.setMultiplier(1)
-    rate = model.createUnitDefinition()
-    rate.setId("rate")
+    doc = document(3, 2)
+    model = etree.SubElement(doc, "model")
+    model.set("id", "m")
+    model.set("timeUnits", "second")
+    model.set("substanceUnits", "item")
+    model.set("extentUnits", "item")
+    ml = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+    ml.set("id", "ml")
+    unit = etree.SubElement(group(ml, "listOfUnits"), "unit")
+    unit.set("kind", "litre")
+    unit.set("exponent", str(1))
+    unit.set("scale", str(-3))
+    unit.set("multiplier", str(1))
+    rate = etree.SubElement(group(model, "listOfUnitDefinitions"), "unitDefinition")
+    rate.set("id", "rate")
     for kind, exponent, scale in order:
-        unit = rate.createUnit()
-        unit.setKind(kind)
-        unit.setExponent(exponent)
-        unit.setScale(scale)
-        unit.setMultiplier(1)
-    compartment = model.createCompartment()
-    compartment.setId("plasma")
-    compartment.setSize(1)
-    compartment.setUnits("ml")
-    compartment.setConstant(True)
-    parameter = model.createParameter()
-    parameter.setId("lam")
-    parameter.setValue(1)
-    parameter.setUnits("rate")
-    parameter.setConstant(True)
-    function = model.createFunctionDefinition()
-    function.setId("f")
-    function.setMath(libsbml.parseL3Formula("lambda(v, v)"))
-    reaction = model.createReaction()
-    reaction.setId("src")
-    reaction.setReversible(False)
-    reaction.createKineticLaw().setMath(libsbml.parseL3Formula("plasma * f(lam)"))
-    return libsbml.writeSBMLToString(doc)
+        unit = etree.SubElement(group(rate, "listOfUnits"), "unit")
+        unit.set("kind", kind)
+        unit.set("exponent", str(exponent))
+        unit.set("scale", str(scale))
+        unit.set("multiplier", str(1))
+    compartment = etree.SubElement(group(model, "listOfCompartments"), "compartment")
+    compartment.set("id", "plasma")
+    compartment.set("size", str(1))
+    compartment.set("units", "ml")
+    compartment.set("constant", "true")
+    parameter = etree.SubElement(group(model, "listOfParameters"), "parameter")
+    parameter.set("id", "lam")
+    parameter.set("value", str(1))
+    parameter.set("units", "rate")
+    parameter.set("constant", "true")
+    function = etree.SubElement(
+        group(model, "listOfFunctionDefinitions"), "functionDefinition"
+    )
+    function.set("id", "f")
+    function.append(mathml("lambda(v, v)"))
+    reaction = etree.SubElement(group(model, "listOfReactions"), "reaction")
+    reaction.set("id", "src")
+    reaction.set("reversible", "false")
+    etree.SubElement(reaction, "kineticLaw").append(mathml("plasma * f(lam)"))
+    return xml(doc)
 
 
 @pytest.mark.parametrize(
     "order",
     [
-        [(libsbml.UNIT_KIND_SECOND, -1, 0), (libsbml.UNIT_KIND_LITRE, -1, 3)],
-        [(libsbml.UNIT_KIND_LITRE, -1, 3), (libsbml.UNIT_KIND_SECOND, -1, 0)],
+        [("second", -1, 0), ("litre", -1, 3)],
+        [("litre", -1, 3), ("second", -1, 0)],
     ],
 )
 def test_a_derived_unit_does_not_depend_on_the_order_of_a_unit_definition(
-    order: list[tuple[int, int, int]],
+    order: list[tuple[str, int, int]],
 ) -> None:
     """The derived unit is the one of the unit definitions in the order of their kinds.
 
@@ -1387,7 +1348,7 @@ def test_a_derived_unit_does_not_depend_on_the_order_of_a_unit_definition(
     the same whatever the order of the units of the definition (`item/Ms` and
     `uitem/s` of the same unit in sbmlsim 0.68 before its fix).
     """
-    text = _rate_model([*order, (libsbml.UNIT_KIND_ITEM, 1, 0)])
+    text = _rate_model([*order, ("item", 1, 0)])
     assert UnitsInformation.from_sbml(text)["src"] == "uitem/s"
 
 
@@ -1407,17 +1368,14 @@ def test_the_units_of_models_read_on_threads_at_once_are_the_ones_of_one_thread(
     texts = [
         _rate_model(
             [
-                (libsbml.UNIT_KIND_SECOND, -1, scale),
-                (libsbml.UNIT_KIND_LITRE, -1, 3),
-                (libsbml.UNIT_KIND_ITEM, 1, 0),
+                ("second", -1, scale),
+                ("litre", -1, 3),
+                ("item", 1, 0),
             ]
         )
         for scale in range(4)
     ]
-    expected = [
-        dict(UnitsInformation.from_sbml_doc(libsbml.readSBMLFromString(t)))
-        for t in texts
-    ]
+    expected = [dict(UnitsInformation.from_sbml_doc(open_document(t))) for t in texts]
     shared = load_model(texts[0])
     problems: list[str] = []
 
@@ -1428,9 +1386,7 @@ def test_the_units_of_models_read_on_threads_at_once_are_the_ones_of_one_thread(
                 k = rng.randrange(len(texts)) if seed % 2 else 0
                 if dict(load_model(texts[k]).uinfo) != expected[k]:
                     problems.append(f"model {k}")
-                eager = UnitsInformation.from_sbml_doc(
-                    libsbml.readSBMLFromString(texts[k])
-                )
+                eager = UnitsInformation.from_sbml_doc(open_document(texts[k]))
                 if dict(eager) != expected[k]:
                     problems.append(f"eager {k}")
                 if dict(shared.uinfo.copy()) != expected[0]:

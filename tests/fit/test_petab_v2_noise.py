@@ -14,7 +14,7 @@ import yaml
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.objects import NoiseDistribution, NoiseModel, NoiseParameter
 from sbmlsim.fit.optimization import OptimizationProblem
-from sbmlsim.fit.petab_v2 import GapKind, extension, gaps_of_problem, to_petab
+from sbmlsim.fit.petab_v2 import GapKind, gaps_of_problem, to_petab
 from sbmlsim.fit.petab_v2.extension import (
     EXTENSION_ID,
     KNOWN_EXTENSIONS,
@@ -239,7 +239,7 @@ def test_the_resolved_problem_has_the_noise_models(petab_iv: Path) -> None:
 
 def test_check_extensions() -> None:
     """A required extension which is not known raises, the others do not."""
-    assert frozenset({EXTENSION_ID}) == KNOWN_EXTENSIONS
+    assert frozenset({EXTENSION_ID, SCIML_EXTENSION_ID}) == KNOWN_EXTENSIONS
     assert check_extensions(None) == []
     assert check_extensions({}) == []
     assert check_extensions({EXTENSION_ID: {"required": True}}) == []
@@ -303,58 +303,28 @@ SCIML_BLOCK = {
 }
 
 
-def test_the_extension_of_the_networks_is_known_with_the_extra(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The extension `sciml` is read when `petab_sciml` is installed."""
-    monkeypatch.setattr(extension, "sciml_installed", lambda: True)
+def test_sciml_and_unknown_extensions(petab_iv: Path) -> None:
+    """Only unrecognized extensions are rejected or ignored."""
     assert known_extensions() == {EXTENSION_ID, SCIML_EXTENSION_ID}
     assert check_extensions({SCIML_EXTENSION_ID: SCIML_BLOCK}) == []
-
-    monkeypatch.setattr(extension, "sciml_installed", lambda: False)
-    assert known_extensions() == {EXTENSION_ID}
-    assert check_extensions({SCIML_EXTENSION_ID: {"required": False}}) == [
-        SCIML_EXTENSION_ID
-    ]
-
-
-def test_the_missing_extra_is_named_and_not_a_missing_module(
-    petab_iv: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The extensions are checked before `petab` reads their files."""
+    assert check_extensions(
+        {SCIML_EXTENSION_ID: {"required": False}}, known={EXTENSION_ID}
+    ) == [SCIML_EXTENSION_ID]
+    with pytest.raises(ValueError, match="requires the extensions 'sciml'"):
+        check_extensions({SCIML_EXTENSION_ID: SCIML_BLOCK}, known={EXTENSION_ID})
     _add_extension(petab_iv, SCIML_EXTENSION_ID, SCIML_BLOCK)
-    monkeypatch.setattr(extension, "sciml_installed", lambda: False)
-    with pytest.raises(ImportError, match=r"pip install sbmlsim\[sciml-authoring\]"):
-        from_petab(petab_iv / "problem.yaml")
-    # the other extensions which are required are still named
     _add_extension(petab_iv, "tool_a", {"version": "1.0.0", "required": True})
-    with pytest.raises(ImportError, match=r"pip install sbmlsim\[sciml-authoring\]"):
+    with pytest.raises(ValueError, match="requires the extensions 'tool_a'"):
         from_petab(petab_iv / "problem.yaml")
 
 
-def test_an_extension_of_the_networks_which_is_not_required_is_ignored(
-    petab_iv: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Without the extra the tables are read and the networks are not."""
-    _add_extension(petab_iv, SCIML_EXTENSION_ID, {**SCIML_BLOCK, "required": False})
-    monkeypatch.setattr(extension, "sciml_installed", lambda: False)
-    # `petab` imports `petab_sciml` for a block of the extension it reads
-    monkeypatch.setitem(sys.modules, "petab_sciml", None)
-    with caplog.at_level(logging.WARNING, logger="sbmlsim.fit.petab_v2.reader"):
-        reader = PetabReader.from_yaml(petab_iv / "problem.yaml")
-    assert reader.sciml is None
-    assert any(SCIML_EXTENSION_ID in r.getMessage() for r in caplog.records)
-    problem = reader.to_optimization_problem()
-    problem.initialize(reader.settings)
-    assert len(problem.mapping_keys) == 4
-
-
+@pytest.mark.parametrize("required", [True, False])
 def test_a_problem_with_the_extension_and_without_networks_is_read(
-    petab_iv: Path,
+    petab_iv: Path, required: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The tables of a problem are read without its block of the networks."""
-    pytest.importorskip("petab_sciml")
-    _add_extension(petab_iv, SCIML_EXTENSION_ID, SCIML_BLOCK)
+    """Both required and optional SciML blocks are read without external tools."""
+    monkeypatch.setitem(sys.modules, "petab_sciml", None)
+    _add_extension(petab_iv, SCIML_EXTENSION_ID, {**SCIML_BLOCK, "required": required})
     reader = PetabReader.from_yaml(petab_iv / "problem.yaml")
     assert reader.sciml is not None
     assert reader.sciml.networks == {}

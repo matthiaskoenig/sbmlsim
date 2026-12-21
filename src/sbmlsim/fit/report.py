@@ -1103,7 +1103,9 @@ class FitReport:
         pdf_path.unlink(missing_ok=True)
         try:
             compile_pdf(typ_path, pdf_path)
-        except RuntimeError as err:
+        except (RuntimeError, ModuleNotFoundError) as err:
+            if isinstance(err, ModuleNotFoundError) and err.name != "typst":
+                raise
             logger.warning(
                 "The PDF of the report could not be created, '%s' is kept: %s",
                 typ_path.name,

@@ -25,11 +25,11 @@ from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
-from petab_sciml import Layer, NNModel, Node
 
 from sbmlsim.sciml.backend import Backend
 from sbmlsim.sciml.errors import UnsupportedLayerError
 from sbmlsim.sciml.layers import FUNCTIONS, LAYERS
+from sbmlsim.sciml.schema import Layer, NNModel, Node
 
 #: the opcodes of the nodes
 PLACEHOLDER = "placeholder"

@@ -6,7 +6,7 @@
 pip install sbmlsim
 ```
 
-The one exception which needs a compiler is python 3.15: h5py, which writes the result files, has no wheels for it yet, so pip builds it from source. That needs a C compiler and the HDF5 library (`libhdf5-dev` on Debian and Ubuntu, `brew install hdf5` on macOS).
+Only the optional HDF5 features need h5py. If pip builds h5py from source, install a C compiler and the HDF5 headers (`libhdf5-dev` on Debian and Ubuntu, `brew install hdf5` on macOS).
 
 To compare `sbmlsim` with libroadrunner, COPASI or AMICI, install [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare) next to it.
 
@@ -41,7 +41,7 @@ print(res)
 ```
 
 ```text title="Output"
-0.86.0
+0.87.0
 ScanResult(_point: 1082; PX, PY, PZ, X, Y, Z, eff, n, ... (41 variables))
 ```
 
@@ -49,11 +49,19 @@ Now continue with the [Tutorial](tutorial.md).
 
 ## Optional packages
 
-The default install runs [PEtab SciML](petab_sciml.md) problems through sbmlsim-core. For a minimal environment, install `sbmlsim-core` alone. The following extensions add Python tools.
+The default installation runs simulations, fits and PEtab v2 analyses. Add the extras for the file formats and outputs you use. For example, `pip install "sbmlsim[io,pk]"` adds netCDF and non-compartmental analysis.
 
 | feature | install |
 | --- | --- |
-| editing and exporting [PEtab SciML](petab_sciml.md) models | `pip install "sbmlsim[sciml-authoring]"` |
+| HTML reports, templates and MathML (Jinja2, MarkupSafe, latex2mathml) | `pip install "sbmlsim[reports]"` |
+| PDF compilation with Typst, including reports | `pip install "sbmlsim[pdf]"` |
+| netCDF results with gzip and HDF5 arrays (h5netcdf, h5py) | `pip install "sbmlsim[io]"` |
+| [PEtab SciML](petab_sciml.md) with HDF5 weights | `pip install "sbmlsim[sciml]"` |
+| Zstandard netCDF compression and reading existing Zstandard files (hdf5plugin, includes IO) | `pip install "sbmlsim[zstd]"` |
+| non-compartmental pharmacokinetic analysis (pkpdutils) | `pip install "sbmlsim[pk]"` |
+| release archives with Antimony export and templates | `pip install "sbmlsim[release]"` |
+| all the features above | `pip install "sbmlsim[full]"` |
+| comparing PNG files with `python -m sbmlsim.run verify png` | `pip install "sbmlsim[png]"` |
 | the analyses as task types of [simrun](https://github.com/matthiaskoenig/simrun), which runs them on a cluster (see [simrun](run.md#simrun)) | `pip install "sbmlsim[simrun]"` |
 | the service of the interactive panels of a model, `python -m sbmlsim.serve` ([fastapi](https://fastapi.tiangolo.com), [uvicorn](https://www.uvicorn.org), [anyio](https://anyio.readthedocs.io) and [httpx2](https://pypi.org/project/httpx2/), see [Interactive panels](serve.md)) | `pip install "sbmlsim[web]"` |
 
@@ -82,17 +90,13 @@ pip installs these packages together with `sbmlsim`:
 | package | used for |
 | --- | --- |
 | [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core) | simulating the SBML models, the analyses of a fit, the sampling and the figures |
-| [sbmlutils](https://github.com/matthiaskoenig/sbmlutils), [python-libsbml](https://sbml.org/software/libsbml/) | reading, validating and changing SBML models |
+| [sbmlutils](https://github.com/matthiaskoenig/sbmlutils) | reading, validating and changing SBML models |
 | [pymetadata](https://github.com/matthiaskoenig/pymetadata) | COMBINE archives of PEtab problems |
-| [numpy](https://numpy.org), [pandas](https://pandas.pydata.org), [xarray](https://xarray.dev), [scipy](https://scipy.org), [sympy](https://www.sympy.org) | numerics, data and results |
-| [h5netcdf](https://h5netcdf.org), [h5py](https://www.h5py.org), [hdf5plugin](https://github.com/silx-kit/hdf5plugin) | the netCDF files of the results, compressed with zstd |
-| [sbmlmath](https://github.com/dweindl/sbmlmath) | the math of SBML as sympy expressions |
+| [numpy](https://numpy.org), [pandas](https://pandas.pydata.org), [xarray](https://xarray.dev) | numerics, data and results |
+| [sympy](https://www.sympy.org) | symbolic SBML and PEtab formulas, substitutions and compilation to NumPy functions |
 | [pint](https://pint.readthedocs.io), [pydantic](https://docs.pydantic.dev) | units and validated data |
-| [petab](https://petab.readthedocs.io), [pyyaml](https://pyyaml.org) | PEtab problems (the global sensitivity analysis runs in sbmlsim-core) |
-| [pkpdutils](https://github.com/matthiaskoenig/pkpdutils) | non-compartmental pharmacokinetic analysis |
-| [jinja2](https://jinja.palletsprojects.com), [markupsafe](https://markupsafe.palletsprojects.com), [rich](https://rich.readthedocs.io) | reports and console output (the figures are drawn by the renderer of sbmlsim-core) |
-| [latex2mathml](https://github.com/roniemartinez/latex2mathml), [typst](https://typst.app) | the formulas of the HTML report and the PDF of the Typst report |
-| [pillow](https://python-pillow.github.io) | the images `python -m sbmlsim.run verify png` compares |
+| [rich](https://rich.readthedocs.io) | console output |
+| [pyyaml](https://pyyaml.org) | PEtab problems (the global sensitivity analysis runs in sbmlsim-core) |
 
 ## Logging
 

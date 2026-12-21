@@ -13,7 +13,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-from scipy.optimize import OptimizeResult
 
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.identifiability import (
@@ -21,6 +20,7 @@ from sbmlsim.fit.identifiability import (
     ProfileSettings,
     profile_likelihood,
 )
+from sbmlsim.fit.objects import OptimizeResult
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.parameters import ParameterSet
 from sbmlsim.fit.result import OptimizationResult
