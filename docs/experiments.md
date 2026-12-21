@@ -205,8 +205,11 @@ A run can repeat the experiments over draws of the fitted parameters of the mode
 A curve can display a derived quantity and take its observation noise from the original observable. Supply the source as `y` and a formula in `y` as `readout`. For example, for a dimensionless ratio with a known reference of 1, use the following curve on an axis with `unit="percent"`.
 
 ```python
-# not executed
-plot.curve(
+from sbmlsim.data import Data
+from sbmlsim.plot import Curve
+
+change_axis = Axis("Change from reference", unit="percent")
+change_curve = Curve(
     x=Data("time", task="task"),
     y=Data("ratio", task="task"),
     readout="y - 1",
@@ -214,7 +217,7 @@ plot.curve(
 )
 ```
 
-The inner band summarizes the formula evaluated on the simulated draws. The reference stays fixed at 1. For shifts and scales such as `y - 1` or `-y`, the outer band transforms the exact prediction quantiles of the source. A decreasing readout reverses the tails. For more general formulas the plot samples one independent observation per draw and time point on the source scale, evaluates the formula, converts to the axis unit, and takes pointwise quantiles. Use enough draws to resolve the tails. A ragged simulation is interpolated onto the figure grid before sampling. Re-rendering a run with the same seed reproduces the band.
+Use `change_axis` as the y axis and add the curve with `plot.add_curve(change_curve)`. The inner band summarizes the formula evaluated on the simulated draws. The reference stays fixed at 1. For shifts and scales such as `y - 1` or `-y`, the outer band transforms the exact prediction quantiles of the source. A decreasing readout reverses the tails. For more general formulas the plot samples one independent observation per draw and time point on the source scale, evaluates the formula, converts to the axis unit, and takes pointwise quantiles. Use enough draws to resolve the tails. A ragged simulation is interpolated onto the figure grid before sampling. Re-rendering a run with the same seed reproduces the band.
 
 The bands of several doses with a shared baseline overlap there. A placebo with a black median over a light grey area, beneath the bands of the doses, is a style of its curve:
 

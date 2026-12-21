@@ -403,18 +403,21 @@ The parameters of a group with training data, `sigma_a__<group>`, `sigma_b__<gro
 
 The result of a fit records its error groups with the experiment and the observed quantity of every mapping of a group (`error_groups` of `optimization_result.json`, `OptimizationProblem.error_groups`), so the adopted fit knows the noise of the observations of a curve (`AdoptedRecords.noise`, `Project.fitted_noise`): a run over the draws of the fitted parameters draws the prediction band of its observations beneath the band of the draws (see [Simulation experiments](experiments.md#over-the-draws-of-the-fitted-parameters)), and so does a panel with an uncertainty (see [Interactive panels](serve.md#prediction-bands-of-a-fitted-error-model)). A result of sbmlsim 0.74 or earlier with noise parameters lacks them and is refused by the migration: fit it again.
 
-For a derived readout, draw observations on the scale on which the error model was fitted, then transform them. For example, suppose `ratio` contains a positive ratio with a fixed reference of 1, with one row per time point and one column per parameter draw. The following gives a pointwise 90 % prediction band in percent change, including at times when the change is zero or negative.
+For a fixed reference of 1, use the prediction quantiles of the fitted ratio to calculate percent change. Each row below is a time point and each column is a parameter draw. For a fitted project, replace the example noise with `project.fitted_noise().of("ratio", experiment.sid)` and check for `None` if the observable has no fitted noise.
 
 ```python
-# not executed
 import numpy as np
 
-noise = project.fitted_noise().of("ratio", experiment.sid)
-if noise is not None:
-    observed_ratio = noise.sample(ratio, np.random.default_rng(42))
-    change = 100 * (observed_ratio - 1)
-    low, high = np.nanquantile(change, [0.05, 0.95], axis=1)
+from sbmlsim.fit.error_model import ObservationNoise
+
+ratio = np.array([[1.0, 1.0, 1.0], [0.8, 0.9, 1.1]])
+noise = ObservationNoise("log", s=0.2)
+low, high = noise.prediction_band(ratio, (0.05, 0.95))
+change_low = 100 * (low - 1)
+change_high = 100 * (high - 1)
 ```
+
+A nonmonotone formula can put both tails of the ratio on the same side of the result. In that case, draw observations with `noise.sample(ratio, np.random.default_rng(42))`, apply the formula to each observation and take the quantiles of the transformed values.
 
 The report shows the noise parameters in a table of their own, the AIC and the BIC count them, and the residuals of the data points (`IWRES` of `datapoints.tsv`, the residual box plot) are the standardized residuals `(y - f) / sigma` with the estimated noise, of the logarithms for a log-normal noise. The NRMSE and the twofold share do not depend on the noise. A [PEtab export](petab.md#estimated-error-models) writes the noise formula of every observable and the noise parameters as estimated parameters.
 
