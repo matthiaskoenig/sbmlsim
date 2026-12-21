@@ -135,7 +135,6 @@ def test_network_round_trip(cid: str, suite: SciMLSuite) -> None:
 @pytest.mark.parametrize("cid", PROBLEM_IMPORT_IDS)
 def test_problem_round_trip(cid: str, suite: SciMLSuite, tmp_path: Path) -> None:
     """A problem supported by the Python writer is read back exactly."""
-    pytest.importorskip("torch")
     case = ProblemImportCase.from_directory(suite.path / PROBLEM_IMPORT / cid)
     assert case.round_trip(tmp_path) == []
 

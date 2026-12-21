@@ -84,8 +84,7 @@ the annotation of a panel of before is the one it was, and an output other
 than the grid is its `output`, the times of the output `times` its `times`
 separated by spaces.
 
-A text which is empty is no attribute either, because libsbml does not write
-one, and is read back as the default of its field: the default of `subtitle`
+An empty text is omitted and is read back as the default of its field: the default of `subtitle`
 and of `yLabel` is empty, and every other text of a declaration is refused
 empty where it is declared (`sbmlsim.panel`), so it never reaches the
 annotation; `write_panels` reads the annotation back before it writes the SBML
@@ -108,8 +107,8 @@ instead of other curves.
 
 `panels_from_sbml` never raises for a panel it cannot read: it reports every
 such panel as a `PanelProblem` and reads the others, so one malformed panel
-does not take the model down. The element is read and written with libsbml
-alone, so neither a simulator nor a project is imported. `read_panels` reads
+does not take the model down. The annotation is read and written as XML. The native
+SBML reader supplies the model entities without loading a simulator. `read_panels` reads
 the panels together with the entities of the model a target of a panel may
 name (`ModelPanels`), in the one reading of the SBML a project keeps per
 variant, so the service checks the targets of the panels when it starts
@@ -141,11 +140,12 @@ import logging
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+from xml.dom import minidom
+from xml.parsers.expat import ExpatError
 from xml.sax.saxutils import quoteattr
 
-import libsbml
-
+from sbmlsim.engine import core_module
 from sbmlsim.panel import (
     CONTRACT,
     MAP_CONTRACT,
@@ -177,6 +177,9 @@ from sbmlsim.panel import (
     population_from_payload,
 )
 from sbmlsim.population import LogNormal, MultivariateNormal, Normal
+
+if TYPE_CHECKING:
+    from sbmlsim._inspection import ModelFields
 
 logger = logging.getLogger(__name__)
 
@@ -575,8 +578,7 @@ class ModelPanels:
             parameters, species, compartments and species references of an
             id, and `[S]`, the concentration, of every species `S`; `None`
             for a hierarchical model, whose entities are the ones of its
-            flattened model, which libsbml does not read without flattening
-            it.
+            flattened model.
         ruled: the entities whose value a rule of the model gives at every
             time, by their id to the kind of the rule, see `rule_variables`;
             `None` for a hierarchical model, as `entities`.
@@ -638,7 +640,11 @@ def read_panels(sbml: Path | str) -> ModelPanels:
         ValueError: for a source which is no SBML model; a panel which cannot
             be read is a problem and no error.
     """
-    model: libsbml.Model = _document_of(sbml).getModel()
+    from sbmlutils.native import inspect_sbml
+
+    text = _source(sbml)
+    model = _model_element(text)
+    fields = inspect_sbml(text)
     panels: dict[str, Panel] = {}
     maps: dict[str, MapPanel] = {}
     figures: dict[str, ExperimentFigure] = {}
@@ -646,16 +652,16 @@ def read_panels(sbml: Path | str) -> ModelPanels:
     problems: list[PanelProblem] = []
     problems.extend(_old_annotation_problems(model))
     for element in _part_elements(model):
-        part_id: str = element.getAttrValue("id")
+        part_id: str = element.getAttribute("id")
         try:
-            if element.getName() not in PART_ELEMENTS:
+            if element.localName not in PART_ELEMENTS:
                 raise ValueError(
                     f"The annotation {PANEL_NS} declares the element "
-                    f"'{element.getName()}', which is no '{PANEL_ELEMENT}', "
+                    f"'{element.localName}', which is no '{PANEL_ELEMENT}', "
                     f"'{MAP_ELEMENT}', '{FIGURE_ELEMENT}' or "
                     f"'{POPULATION_ELEMENT}'."
                 )
-            _check_element(element, f"the {element.getName()} '{part_id}'")
+            _check_element(element, f"the {element.localName} '{part_id}'")
             part = _read_part(element)
         except (TypeError, ValueError) as error:
             problems.append(PanelProblem(part_id, str(error)))
@@ -682,19 +688,23 @@ def read_panels(sbml: Path | str) -> ModelPanels:
             populations[part.id] = part
         else:
             panels[part.id] = part
-    entities = _entities_of(model)
+    entities = (
+        None
+        if model.getElementsByTagNameNS("*", "listOfSubmodels")
+        else _entities_of(fields)
+    )
     return ModelPanels(
         panels=panels,
         problems=tuple(problems),
         entities=entities,
-        ruled=None if entities is None else rule_variables(model),
+        ruled=None if entities is None else rule_variables(fields),
         maps=maps,
         figures=figures,
         populations=populations,
     )
 
 
-def _check_element(element: libsbml.XMLNode, where: str) -> None:
+def _check_element(element: minidom.Element, where: str) -> None:
     """Check an element of the annotation and its children against `_SCHEMA`.
 
     An attribute without a namespace or in `PANEL_NS` and a child in
@@ -709,25 +719,22 @@ def _check_element(element: libsbml.XMLNode, where: str) -> None:
         ValueError: naming the element and the part, for an attribute or a
             child the annotation does not have, e.g. `timeshift`.
     """
-    name = element.getName()
+    name = element.localName
     attributes, children = _SCHEMA[name]
     if name == SAMPLE_ELEMENT:
-        for k in range(element.getNumChildren()):
-            child = element.getChild(k)
+        for child in _elements(element):
             if (
-                child.isElement()
-                and child.getURI() in ("", PANEL_NS)
-                and child.getName() not in children
+                child.namespaceURI in (None, PANEL_NS)
+                and child.localName not in children
             ):
                 raise ValueError(
-                    f"The distribution '{child.getName()}' of {where} has no "
+                    f"The distribution '{child.localName}' of {where} has no "
                     "closed-form transform of standard normals; the supported "
                     f"distributions are {', '.join(_DISTRIBUTIONS)}."
                 )
-    for k in range(element.getAttributesLength()):
-        attribute: str = element.getAttrName(k)
-        uri: str = element.getAttrURI(k)
-        if uri not in ("", PANEL_NS):
+    for attr in element.attributes.values():
+        attribute = attr.localName
+        if attr.namespaceURI not in (None, PANEL_NS):
             continue
         if attribute not in attributes:
             raise ValueError(
@@ -735,20 +742,19 @@ def _check_element(element: libsbml.XMLNode, where: str) -> None:
                 f"which the annotation {PANEL_NS} does not have; it has "
                 f"{sorted(attributes)}."
             )
-    for k in range(element.getNumChildren()):
-        child: libsbml.XMLNode = element.getChild(k)
-        if not child.isElement() or child.getURI() not in ("", PANEL_NS):
+    for child in _elements(element):
+        if child.namespaceURI not in (None, PANEL_NS):
             continue
-        if child.getName() not in children:
+        if child.localName not in children:
             raise ValueError(
                 f"The element '{name}' of {where} has the child "
-                f"'{child.getName()}', which the annotation {PANEL_NS} does not "
+                f"'{child.localName}', which the annotation {PANEL_NS} does not "
                 f"have; it has {sorted(children)}."
             )
         _check_element(child, where)
 
 
-def _old_annotation_problems(model: libsbml.Model) -> list[PanelProblem]:
+def _old_annotation_problems(model: minidom.Element) -> list[PanelProblem]:
     """Get the problems of an annotation of an earlier sbmlsim, see `OLD_PANEL_NS`.
 
     Args:
@@ -758,24 +764,17 @@ def _old_annotation_problems(model: libsbml.Model) -> list[PanelProblem]:
         A problem for every part an annotation of an earlier namespace declares,
         which says to write the annotation again, none for a model without one.
     """
-    if not model.isSetAnnotation():
-        return []
-    annotation: libsbml.XMLNode = model.getAnnotation()
     problems: list[PanelProblem] = []
-    for k in range(annotation.getNumChildren()):
-        child: libsbml.XMLNode = annotation.getChild(k)
-        if child.getName() != PANELS_ELEMENT or child.getURI() not in OLD_PANEL_NS:
+    for child in _annotations(model):
+        if child.localName != PANELS_ELEMENT or child.namespaceURI not in OLD_PANEL_NS:
             continue
-        for j in range(child.getNumChildren()):
-            part: libsbml.XMLNode = child.getChild(j)
-            if not part.isElement():
-                continue
-            part_id: str = part.getAttrValue("id")
+        for part in _elements(child):
+            part_id: str = part.getAttribute("id")
             problems.append(
                 PanelProblem(
                     part_id,
-                    f"The {part.getName()} '{part_id}' is declared in the annotation "
-                    f"{child.getURI()} of an earlier sbmlsim, whose elements mean "
+                    f"The {part.localName} '{part_id}' is declared in the annotation "
+                    f"{child.namespaceURI} of an earlier sbmlsim, whose elements mean "
                     f"other simulations than the ones of {PANEL_NS}; run the "
                     f"factory of the model again, which writes the annotation of "
                     f"{PANEL_NS}.",
@@ -785,7 +784,7 @@ def _old_annotation_problems(model: libsbml.Model) -> list[PanelProblem]:
 
 
 def _read_part(
-    element: libsbml.XMLNode,
+    element: minidom.Element,
 ) -> Panel | MapPanel | ExperimentFigure | PopulationPanel:
     """Read a `panel`, `map`, `figure` or `population` element of the annotation.
 
@@ -793,7 +792,7 @@ def _read_part(
         TypeError, ValueError: for an element which declares no valid part;
             `read_panels` reports either as a problem.
     """
-    name = element.getName()
+    name = element.localName
     if name == MAP_ELEMENT:
         return map_from_payload(_map_payload(element))
     if name == POPULATION_ELEMENT:
@@ -807,32 +806,20 @@ def _read_part(
     return panel_from_payload(_panel_payload(element))
 
 
-def _entities_of(model: libsbml.Model) -> frozenset[str] | None:
-    """Get the ids a pre-initialization of a model can set, see `ModelPanels`.
-
-    Args:
-        model: the model.
-
-    Returns:
-        The ids, `None` for a model with submodels.
-    """
-    comp: libsbml.CompModelPlugin | None = model.getPlugin("comp")
-    if comp is not None and comp.getNumSubmodels() > 0:
-        return None
-    species = [model.getSpecies(k).getId() for k in range(model.getNumSpecies())]
+def _entities_of(model: ModelFields) -> frozenset[str]:
+    """Return selectable model entities and species concentrations."""
     ids = {
-        *species,
-        *(f"[{one}]" for one in species),
-        *(model.getParameter(k).getId() for k in range(model.getNumParameters())),
-        *(model.getCompartment(k).getId() for k in range(model.getNumCompartments())),
+        e["id"]
+        for group in ("parameters", "compartments", "species")
+        for e in model[group]
     }
-    for k in range(model.getNumReactions()):
-        reaction: libsbml.Reaction = model.getReaction(k)
-        references = [
-            *(reaction.getReactant(j) for j in range(reaction.getNumReactants())),
-            *(reaction.getProduct(j) for j in range(reaction.getNumProducts())),
-        ]
-        ids.update(one.getId() for one in references if one.isSetId())
+    ids.update(f"[{sp['id']}]" for sp in model["species"])
+    for reaction in model["reactions"]:
+        ids.update(
+            ref["id"]
+            for ref in (*reaction["reactants"], *reaction["products"])
+            if ref.get("id")
+        )
     return frozenset(ids)
 
 
@@ -842,7 +829,7 @@ ASSIGNMENT_RULE: Final = "assignment rule"
 ALGEBRAIC_RULE: Final = "algebraic rule"
 
 
-def rule_variables(model: libsbml.Model) -> dict[str, str]:
+def rule_variables(model: ModelFields) -> dict[str, str]:
     """Get the entities of a model whose value a rule gives at every time.
 
     An initial value of such an entity, a value of the pre-initialization or
@@ -863,137 +850,85 @@ def rule_variables(model: libsbml.Model) -> dict[str, str]:
         The kind of the rule, `ASSIGNMENT_RULE` or `ALGEBRAIC_RULE`, by the id
         of every such entity.
     """
-    ruled: dict[str, str] = {}
-    rated: set[str] = set()
-    algebraic: list[libsbml.Rule] = []
-    for k in range(model.getNumRules()):
-        rule: libsbml.Rule = model.getRule(k)
-        if rule.isAlgebraic():
-            algebraic.append(rule)
-        elif rule.isAssignment():
-            ruled[rule.getVariable()] = ASSIGNMENT_RULE
-        else:
-            rated.add(rule.getVariable())
+    from sbmlsim._inspection import math_names, model_fields
+
+    fields = model_fields(model)
+    rules = fields["rules"]
+    ruled = {r["variable"]: ASSIGNMENT_RULE for r in rules if r["kind"] == "assignment"}
+    algebraic = [r for r in rules if r["kind"] == "algebraic"]
     if not algebraic:
         return ruled
-    reacting: set[str] = set()
-    for k in range(model.getNumReactions()):
-        reaction: libsbml.Reaction = model.getReaction(k)
-        for j in range(reaction.getNumReactants()):
-            reacting.add(reaction.getReactant(j).getSpecies())
-        for j in range(reaction.getNumProducts()):
-            reacting.add(reaction.getProduct(j).getSpecies())
+    rated = {r["variable"] for r in rules if r["kind"] == "rate"}
+    refs = [
+        ref for r in fields["reactions"] for ref in (*r["reactants"], *r["products"])
+    ]
+    reacting = {ref["species"] for ref in refs}
+    free = {
+        e["id"]
+        for e in (*fields["parameters"], *fields["compartments"], *refs)
+        if e.get("id") and not e["constant"]
+    }
+    free.update(
+        sp["id"]
+        for sp in fields["species"]
+        if not sp["constant"] and (sp["boundary_condition"] or sp["id"] not in reacting)
+    )
     for rule in algebraic:
-        for name in _names_of(rule.getMath()):
-            element = model.getElementBySId(name)
-            if name in ruled or name in rated:
-                continue
-            # whether its value is constant or given by a reaction
-            if isinstance(element, libsbml.Species):
-                otherwise = element.getConstant() or (
-                    name in reacting and not element.getBoundaryCondition()
-                )
-            elif isinstance(
-                element,
-                (libsbml.Parameter, libsbml.Compartment, libsbml.SpeciesReference),
-            ):
-                otherwise = element.getConstant()
-            else:
-                # a reaction, its rate, or an id which is no entity
-                otherwise = True
-            if not otherwise:
-                ruled[name] = ALGEBRAIC_RULE
+        for name in math_names(rule["math"]) & free - rated:
+            ruled.setdefault(name, ALGEBRAIC_RULE)
     return ruled
 
 
-def _names_of(node: libsbml.ASTNode | None) -> Iterator[str]:
-    """Get the identifiers a math reads, each where it is read.
-
-    Args:
-        node: the math, `None` for a rule without one.
-
-    Yields:
-        The name of every node of an identifier, which is no csymbol.
-    """
-    if node is None:
-        return
-    if node.getType() == libsbml.AST_NAME:
-        yield node.getName()
-    for k in range(node.getNumChildren()):
-        yield from _names_of(node.getChild(k))
-
-
-def _document_of(sbml: Path | str) -> libsbml.SBMLDocument:
-    """Read the document of an SBML file or of the SBML itself.
-
-    Args:
-        sbml: the path of the SBML file or the SBML itself.
-
-    Returns:
-        The document, which has a model.
-
-    Raises:
-        FileNotFoundError: for a path which is no file.
-        ValueError: for a source which is no SBML model.
-    """
-    content = sbml if isinstance(sbml, str) and sbml.lstrip().startswith("<") else None
-    if content is None and not Path(sbml).is_file():
+def _source(sbml: Path | str) -> str:
+    if isinstance(sbml, str) and sbml.lstrip().startswith("<"):
+        return sbml
+    if not Path(sbml).is_file():
         raise FileNotFoundError(f"The SBML file '{sbml}' does not exist.")
-    document: libsbml.SBMLDocument = (
-        libsbml.readSBMLFromString(content)
-        if content is not None
-        else libsbml.readSBMLFromFile(str(sbml))
-    )
-    if document.getModel() is None:
-        where = "The SBML" if content is not None else f"'{sbml}'"
-        raise ValueError(f"{where} is no SBML model, it has no panels.")
-    return document
+    return Path(sbml).read_bytes().decode("utf-8-sig")
 
 
-def _panels_index(model: libsbml.Model) -> int:
-    """Get the index of the `panels` element in the annotation, `-1` for none."""
-    if not model.isSetAnnotation():
-        return -1
-    annotation: libsbml.XMLNode = model.getAnnotation()
-    for k in range(annotation.getNumChildren()):
-        child: libsbml.XMLNode = annotation.getChild(k)
-        if child.getName() == PANELS_ELEMENT and child.getURI() == PANEL_NS:
-            return k
-    return -1
+def _model_element(text: str) -> minidom.Element:
+    """Read a model for annotation validation and panel extraction."""
+    try:
+        root = minidom.parseString(text).documentElement
+    except ExpatError as exc:
+        raise ValueError("The SBML is no SBML model, it has no panels.") from exc
+    if root is not None and root.localName == "sbml":
+        for element in _children(root, "model"):
+            return element
+    raise ValueError("The SBML is no SBML model, it has no panels.")
 
 
-def _part_elements(model: libsbml.Model) -> Iterator[libsbml.XMLNode]:
-    """Iterate the elements of the `panels` element of the annotation, in their order.
-
-    Yields:
-        The elements of its namespace, the `panel`, `map` and `figure`
-        elements and any other, which `read_panels` reports as a problem;
-        none for a model without the annotation.
-    """
-    k = _panels_index(model)
-    if k < 0:
-        return
-    parent: libsbml.XMLNode = model.getAnnotation().getChild(k)
-    for j in range(parent.getNumChildren()):
-        child: libsbml.XMLNode = parent.getChild(j)
-        if child.isElement() and child.getURI() in ("", PANEL_NS):
+def _elements(parent: minidom.Element) -> Iterator[minidom.Element]:
+    for child in parent.childNodes:
+        if isinstance(child, minidom.Element):
             yield child
 
 
-def _children(element: libsbml.XMLNode, name: str) -> Iterator[libsbml.XMLNode]:
-    """Iterate the children of an element which have a name, in their order.
-
-    Yields:
-        The children; the text between two elements has no name and is left
-        out.
-    """
-    for k in range(element.getNumChildren()):
-        child: libsbml.XMLNode = element.getChild(k)
-        if child.getName() == name:
+def _children(element: minidom.Element, name: str) -> Iterator[minidom.Element]:
+    for child in _elements(element):
+        if child.localName == name and child.namespaceURI in (
+            None,
+            element.namespaceURI,
+        ):
             yield child
 
 
-def _fields_of(element: libsbml.XMLNode, names: Mapping[str, str]) -> dict[str, Any]:
+def _annotations(model: minidom.Element) -> Iterator[minidom.Element]:
+    for annotation in _children(model, "annotation"):
+        yield from _elements(annotation)
+
+
+def _part_elements(model: minidom.Element) -> Iterator[minidom.Element]:
+    for parent in _annotations(model):
+        if parent.localName == PANELS_ELEMENT and parent.namespaceURI == PANEL_NS:
+            for child in _elements(parent):
+                if child.namespaceURI in (None, PANEL_NS):
+                    yield child
+            return
+
+
+def _fields_of(element: minidom.Element, names: Mapping[str, str]) -> dict[str, Any]:
     """Get the fields an element declares, by the name of the field.
 
     Args:
@@ -1005,13 +940,13 @@ def _fields_of(element: libsbml.XMLNode, names: Mapping[str, str]) -> dict[str, 
         which is not set is left out, so the field keeps its default.
     """
     return {
-        field: element.getAttrValue(attribute)
+        field: element.getAttribute(attribute)
         for attribute, field in names.items()
-        if element.hasAttr(attribute)
+        if element.hasAttribute(attribute)
     }
 
 
-def _panel_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _panel_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the `panel/2` payload of a `panel` element, `panel_from_payload` reads it."""
     return {
         "contract": CONTRACT,
@@ -1029,7 +964,7 @@ def _panel_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     }
 
 
-def _curve_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _curve_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the payload of a `curve` or a `zoneCurve` element, of its conversion."""
     payload = _fields_of(element, _CURVE_ATTRIBUTES)
     conversion = _conversion_payload(element)
@@ -1038,21 +973,21 @@ def _curve_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     return payload
 
 
-def _conversion_payload(element: libsbml.XMLNode) -> dict[str, Any] | None:
+def _conversion_payload(element: minidom.Element) -> dict[str, Any] | None:
     """Get the payload of the `conversion` child of an element, `None` without."""
     conversions = list(_children(element, CONVERSION_ELEMENT))
     if not conversions:
         return None
     if len(conversions) > 1:
         raise ValueError(
-            f"The '{element.getName()}' '{element.getAttrValue('id')}' has "
+            f"The '{element.localName}' '{element.getAttribute('id')}' has "
             f"{len(conversions)} '{CONVERSION_ELEMENT}' children; it converts its "
             f"values by one."
         )
     return _fields_of(conversions[0], _CONVERSION_ATTRIBUTES)
 
 
-def _at_payload(element: libsbml.XMLNode, what: str) -> dict[str, str]:
+def _at_payload(element: minidom.Element, what: str) -> dict[str, str]:
     """Get the state of the `at` children of an element, by the id of the knob.
 
     Args:
@@ -1064,17 +999,17 @@ def _at_payload(element: libsbml.XMLNode, what: str) -> dict[str, str]:
     """
     at: dict[str, str] = {}
     for condition in _children(element, AT_ELEMENT):
-        knob = condition.getAttrValue("knob")
+        knob = condition.getAttribute("knob")
         if not knob:
             raise ValueError(
                 f"An '{AT_ELEMENT}' of {what} has no 'knob': a state is the value "
                 f"a knob of the panel takes."
             )
-        at[knob] = condition.getAttrValue("value")
+        at[knob] = condition.getAttribute("value")
     return at
 
 
-def _select_value(select: libsbml.XMLNode, series: str, column: str) -> str | None:
+def _select_value(select: minidom.Element, series: str, column: str) -> str | None:
     """Get the value a `select` element selects, `None` for a missing value.
 
     Args:
@@ -1090,21 +1025,21 @@ def _select_value(select: libsbml.XMLNode, series: str, column: str) -> str | No
         ValueError: naming the series and the column, for a `missing` which is
             not `true` and for an element of `missing` and a `value`.
     """
-    if not select.hasAttr(SELECT_MISSING):
-        return select.getAttrValue("value")
-    missing = select.getAttrValue(SELECT_MISSING)
-    if missing != "true" or select.hasAttr("value"):
+    if not select.hasAttribute(SELECT_MISSING):
+        return select.getAttribute("value")
+    missing = select.getAttribute(SELECT_MISSING)
+    if missing != "true" or select.hasAttribute("value"):
         raise ValueError(
             f"The '{SELECT_ELEMENT}' of the column '{column}' of the series "
             f"'{series}' has {SELECT_MISSING}={missing!r}"
-            f"{' and a value' if select.hasAttr('value') else ''}: a row is "
+            f"{' and a value' if select.hasAttribute('value') else ''}: a row is "
             f"selected by a 'value' or by {SELECT_MISSING}=\"true\", the rows "
             f"whose column has no value."
         )
     return None
 
 
-def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _data_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the payload of a `data` element, its `select` and `at` children.
 
     Args:
@@ -1123,23 +1058,23 @@ def _data_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     payload = _fields_of(element, _DATA_ATTRIBUTES)
     sel: dict[str, str | None] = {}
     for select in _children(element, SELECT_ELEMENT):
-        column = select.getAttrValue("column")
+        column = select.getAttribute("column")
         if not column:
             raise ValueError(
                 f"A '{SELECT_ELEMENT}' of the series "
-                f"'{element.getAttrValue('id')}' has no 'column': the rows of a "
+                f"'{element.getAttribute('id')}' has no 'column': the rows of a "
                 f"series are selected by the value of a column of its dataset."
             )
-        sel[column] = _select_value(select, element.getAttrValue("id"), column)
+        sel[column] = _select_value(select, element.getAttribute("id"), column)
     if sel:
         payload["sel"] = sel
-    at = _at_payload(element, f"the series '{element.getAttrValue('id')}'")
+    at = _at_payload(element, f"the series '{element.getAttribute('id')}'")
     if at:
         payload["at"] = at
     return payload
 
 
-def _knob_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _knob_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the payload of a `knob` element, its `option` children its choices."""
     payload = _fields_of(element, _KNOB_READ)
     choices = [
@@ -1151,7 +1086,7 @@ def _knob_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     return payload
 
 
-def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _simulation_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the payload of the `simulation` of a `panel` element.
 
     Args:
@@ -1166,25 +1101,25 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     if not simulations:
         return {}
     payload = _fields_of(simulations[0], _SIMULATION_ATTRIBUTES)
-    if simulations[0].hasAttr("times"):
-        payload["times"] = simulations[0].getAttrValue("times").split()
+    if simulations[0].hasAttribute("times"):
+        payload["times"] = simulations[0].getAttribute("times").split()
     preinit = {
-        value.getAttrValue("target"): value.getAttrValue("value")
+        value.getAttribute("target"): value.getAttribute("value")
         for value in _children(simulations[0], PREINIT_ELEMENT)
     }
     if preinit:
         payload["preinit"] = preinit
     derived = {
-        value.getAttrValue("target"): value.getAttrValue("formula")
+        value.getAttribute("target"): value.getAttribute("formula")
         for value in _children(simulations[0], DERIVED_ELEMENT)
     }
     if derived:
         payload["derived"] = derived
     dosing = [
         {
-            field: value.getAttrValue(field)
+            field: value.getAttribute(field)
             for field in ("target", "dose", "interval", "duration")
-            if value.hasAttr(field)
+            if value.hasAttribute(field)
         }
         for value in _children(simulations[0], DOSING_ELEMENT)
     ]
@@ -1201,8 +1136,8 @@ def _simulation_payload(element: libsbml.XMLNode) -> dict[str, Any]:
         change = _fields_of(value, _CHANGE_ATTRIBUTES)
         at = _at_payload(
             value,
-            f"the change of '{value.getAttrValue('target')}' at "
-            f"{value.getAttrValue('time')}",
+            f"the change of '{value.getAttribute('target')}' at "
+            f"{value.getAttribute('time')}",
         )
         if at:
             change["at"] = at
@@ -1227,20 +1162,20 @@ def _points_of(text: str) -> list[list[str]]:
     return points
 
 
-def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _map_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the `mappanel/1` payload of a `map` element, `map_from_payload` reads it."""
     geometry: dict[str, Any] = {"rings": [], "ids": [], "outline": [], "marks": []}
     for node in _children(element, GEOMETRY_ELEMENT):
         for polygon in _children(node, POLYGON_ELEMENT):
-            geometry["ids"].append(polygon.getAttrValue("id"))
+            geometry["ids"].append(polygon.getAttribute("id"))
             geometry["rings"].append(
                 [
-                    _points_of(ring.getAttrValue("points"))
+                    _points_of(ring.getAttribute("points"))
                     for ring in _children(polygon, RING_ELEMENT)
                 ]
             )
         geometry["outline"] = [
-            _points_of(ring.getAttrValue("points"))
+            _points_of(ring.getAttribute("points"))
             for ring in _children(node, OUTLINE_ELEMENT)
         ]
         geometry["marks"] = [
@@ -1249,12 +1184,12 @@ def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     readouts = []
     for node in _children(element, READOUT_ELEMENT):
         readout = _fields_of(node, _READOUT_ATTRIBUTES)
-        readout["targets"] = node.getAttrValue("targets").split()
+        readout["targets"] = node.getAttribute("targets").split()
         scales = list(_children(node, SCALE_ELEMENT))
         if scales:
             scale = _fields_of(scales[0], _SCALE_ATTRIBUTES)
             stops = [
-                [stop.getAttrValue("position"), stop.getAttrValue("color")]
+                [stop.getAttribute("position"), stop.getAttribute("color")]
                 for stop in _children(scales[0], STOP_ELEMENT)
             ]
             if stops:
@@ -1277,9 +1212,9 @@ def _map_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     }
 
 
-def _numbers_of(element: libsbml.XMLNode, attribute: str) -> list[str]:
+def _numbers_of(element: minidom.Element, attribute: str) -> list[str]:
     """Get the numbers of an attribute of numbers separated by spaces."""
-    return element.getAttrValue(attribute).split()
+    return element.getAttribute(attribute).split()
 
 
 def _parameter_of(text: str) -> float | str:
@@ -1290,24 +1225,24 @@ def _parameter_of(text: str) -> float | str:
         return text
 
 
-def _draw_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _draw_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the payload of a `normal`, `lognormal` or `multivariateNormal` element."""
-    name = element.getName()
+    name = element.localName
     if name == NORMAL_ELEMENT:
         return {
             "kind": "normal",
-            "name": element.getAttrValue("name"),
-            "mean": _parameter_of(element.getAttrValue("mean")),
-            "sd": _parameter_of(element.getAttrValue("sd")),
+            "name": element.getAttribute("name"),
+            "mean": _parameter_of(element.getAttribute("mean")),
+            "sd": _parameter_of(element.getAttribute("sd")),
         }
     if name == LOGNORMAL_ELEMENT:
         return {
             "kind": "lognormal",
-            "name": element.getAttrValue("name"),
-            "s": _parameter_of(element.getAttrValue("s")),
-            "scale": _parameter_of(element.getAttrValue("scale")),
+            "name": element.getAttribute("name"),
+            "s": _parameter_of(element.getAttribute("s")),
+            "scale": _parameter_of(element.getAttribute("scale")),
         }
-    names = element.getAttrValue("names").split()
+    names = element.getAttribute("names").split()
     tables = []
     for table in _children(element, TABLE_ELEMENT):
         mean = _numbers_of(table, "mean")
@@ -1325,9 +1260,9 @@ def _draw_payload(element: libsbml.XMLNode) -> dict[str, Any]:
             }
         )
     payload: dict[str, Any] = {"kind": "multivariate_normal", "names": names}
-    if element.hasAttr("knob"):
+    if element.hasAttribute("knob"):
         payload["by"] = {
-            "knob": element.getAttrValue("knob"),
+            "knob": element.getAttribute("knob"),
             "edges": _numbers_of(element, "edges"),
             "tables": tables,
         }
@@ -1341,14 +1276,14 @@ def _draw_payload(element: libsbml.XMLNode) -> dict[str, Any]:
     return payload
 
 
-def _population_payload(element: libsbml.XMLNode) -> dict[str, Any]:
+def _population_payload(element: minidom.Element) -> dict[str, Any]:
     """Get the `populationpanel/1` payload of a `population` element."""
     samples = list(_children(element, SAMPLE_ELEMENT))
     scans = list(_children(element, SCAN_ELEMENT))
     for found, name in ((samples, SAMPLE_ELEMENT), (scans, SCAN_ELEMENT)):
         if len(found) > 1:
             raise ValueError(
-                f"The population '{element.getAttrValue('id')}' declares "
+                f"The population '{element.getAttribute('id')}' declares "
                 f"{len(found)} '{name}' elements; it has one."
             )
     population: dict[str, Any] = {}
@@ -1358,32 +1293,31 @@ def _population_payload(element: libsbml.XMLNode) -> dict[str, Any]:
             **_fields_of(sample, {"n": "n", "seed": "seed"}),
             "draws": [
                 _draw_payload(child)
-                for k in range(sample.getNumChildren())
-                if (child := sample.getChild(k)).getName() in _DISTRIBUTIONS
+                for child in _elements(sample)
+                if child.localName in _DISTRIBUTIONS
             ],
             "measured": [
                 _fields_of(m, {"name": "name", "value": "value", "cv": "cv"})
                 for m in _children(sample, MEASURED_ELEMENT)
             ],
             "targets": {
-                t.getAttrValue("target"): t.getAttrValue("formula")
+                t.getAttribute("target"): t.getAttribute("formula")
                 for t in _children(sample, TARGET_ELEMENT)
             },
         }
     scan = (
         {
-            "knob": scans[0].getAttrValue("knob"),
+            "knob": scans[0].getAttribute("knob"),
             "values": _numbers_of(scans[0], "values"),
         }
         if scans
         else {}
     )
     plots = []
-    for k in range(element.getNumChildren()):
-        child = element.getChild(k)
-        if child.getName() == BOX_PLOT_ELEMENT:
+    for child in _elements(element):
+        if child.localName == BOX_PLOT_ELEMENT:
             plots.append({"kind": "box", **_fields_of(child, _BOX_PLOT_ATTRIBUTES)})
-        elif child.getName() == HISTOGRAM_ELEMENT:
+        elif child.localName == HISTOGRAM_ELEMENT:
             plots.append(
                 {"kind": "histogram", **_fields_of(child, _HISTOGRAM_ATTRIBUTES)}
             )
@@ -1448,20 +1382,22 @@ def write_panels(sbml_in: Path, sbml_out: Path, panels: Sequence[_Declared]) -> 
             then.
         OSError: if the SBML cannot be written.
     """
-    document: libsbml.SBMLDocument = _document_of(sbml_in)
-    model: libsbml.Model = document.getModel()
-    _remove_panels(model)
+    source = _source(sbml_in)
+    xml = core_module("sbml").replace_annotation(
+        source,
+        PANELS_ELEMENT,
+        [PANEL_NS, *OLD_PANEL_NS],
+        _panels_xml(panels) if panels else None,
+    )
     if panels:
-        _add_panels(model, panels)
-        _check_read_back(model, panels)
-    if libsbml.writeSBMLToFile(document, str(sbml_out)) != 1:
-        raise OSError(f"The SBML with the panels cannot be written into '{sbml_out}'.")
+        _check_read_back(_model_element(xml), panels)
+    sbml_out.write_bytes(xml.encode("utf-8"))
     logger.info(
         "The annotation of %d panels was written into '%s'", len(panels), sbml_out
     )
 
 
-def _check_read_back(model: libsbml.Model, panels: Sequence[_Declared]) -> None:
+def _check_read_back(model: minidom.Element, panels: Sequence[_Declared]) -> None:
     """Check that the annotation of a model reads back as the panels it was written of.
 
     Args:
@@ -1489,61 +1425,6 @@ def _check_read_back(model: libsbml.Model, panels: Sequence[_Declared]) -> None:
         raise ValueError(
             "The panels do not read back from the annotation as they were "
             "declared, so they are not written: " + "; ".join(lost)
-        )
-
-
-def _remove_panels(model: libsbml.Model) -> None:
-    """Remove the `panels` elements from the annotation of a model, if it has one.
-
-    The element of `PANEL_NS` and the ones of `OLD_PANEL_NS`, which an
-    annotation written again replaces, so a factory which runs again leaves no
-    annotation of an earlier sbmlsim behind.
-    """
-    if not model.isSetAnnotation():
-        return
-    annotation: libsbml.XMLNode = model.getAnnotation()
-    for k in reversed(range(annotation.getNumChildren())):
-        child: libsbml.XMLNode = annotation.getChild(k)
-        if child.getName() == PANELS_ELEMENT and child.getURI() in (
-            PANEL_NS,
-            *OLD_PANEL_NS,
-        ):
-            annotation.removeChild(k)
-    if annotation.getNumChildren() == 0:
-        model.unsetAnnotation()
-
-
-def _add_panels(model: libsbml.Model, panels: Sequence[_Declared]) -> None:
-    """Add the `panels` element to the annotation of a model.
-
-    The element is added to the annotation in place, as the record of a
-    derivation is (`sbmlsim.model.provenance`): libsbml checks an annotation
-    it is given as a whole against the `metaid` of the model, which a model of
-    the wild does not always have.
-
-    Args:
-        model: the model, without a `panels` element.
-        panels: the panels, in the order they are written.
-
-    Raises:
-        ValueError: if the annotation cannot be written into the model.
-    """
-    xml = (
-        _panels_xml(panels) if model.isSetAnnotation() else panels_to_annotation(panels)
-    )
-    node: libsbml.XMLNode | None = libsbml.XMLNode.convertStringToXMLNode(xml)
-    if node is None:
-        raise ValueError(f"The annotation of the panels is no XML: {xml}")
-    success: int = (
-        model.getAnnotation().addChild(node)
-        if model.isSetAnnotation()
-        else model.setAnnotation(node)
-    )
-    if success != libsbml.LIBSBML_OPERATION_SUCCESS:
-        raise ValueError(
-            f"The annotation of {len(panels)} panels cannot be written into the "
-            f"model '{model.getId()}': "
-            f"{libsbml.OperationReturnValue_toString(success)}"
         )
 
 

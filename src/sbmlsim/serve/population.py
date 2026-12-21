@@ -15,9 +15,8 @@ constant parameter (`dimensionless`) per
 and an initial assignment of every draw, every target of the population and
 every derived target of the simulation to its formula, written as MathML from
 the parse tree of the formula (`sbmlsim.simulator.formula.formula_mathml`),
-every number the double of its text, into the text of the SBML with the DOM
-of the standard library (`sbmlsim.serve.augment`), which keeps every number of
-the model as its text. A patient is the model with its scores, the numbers of
+by the native SBML editor, which preserves the original numeric text.
+A patient is the model with its scores, the numbers of
 its knobs and its flags set before the initialization, so the engine computes
 its draws and targets as the formulas of the compiler compute them: the same
 operations in the same order, bitwise for arithmetic, comparisons and
@@ -54,25 +53,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
-from xml.dom import minidom
 
-import libsbml
 import numpy as np
+from sbmlsim_core.sbml import augment
+from sbmlutils.native import inspect_sbml
 
+from sbmlsim._inspection import ModelFields, entity_index, math_names
 from sbmlsim.hashing import sbml_content_sha256
 from sbmlsim.panel import DRAW_PREFIX
 from sbmlsim.panel_sbml import rule_variables
 from sbmlsim.population.symbols import KNOWN_SYMBOL, SCORE_SYMBOL
-from sbmlsim.serve.augment import (
-    KEY_DIGITS,
-    KNOB_PREFIX,
-    check_target,
-    children,
-    elements,
-    model_dom,
-)
+from sbmlsim.serve.augment import KEY_DIGITS, KNOB_PREFIX, check_target
 from sbmlsim.simulator.formula import (
-    MATHML_NS,
     ScalarScope,
     compile_formula,
     formula_mathml,
@@ -163,11 +155,11 @@ def population_sbml(
     """
     compiled = panel.compiled()
     derived = panel.simulation.derived
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(variant_sbml)
-    sbml_model: libsbml.Model | None = doc.getModel()
-    if sbml_model is None:
-        raise ValueError("The SBML of the model has no model.")
-
+    try:
+        sbml_model = inspect_sbml(variant_sbml)
+    except ValueError as exc:
+        raise ValueError("The SBML of the model has no model.") from exc
+    entities = entity_index(sbml_model)
     formulas = [*compiled.draws.values(), *compiled.targets.values(), *derived.values()]
     read = {s for formula in formulas for s in compile_formula(formula).symbols}
     scores = tuple(f"{SCORE_PREFIX}{k}" for k in range(compiled.scores))
@@ -175,7 +167,7 @@ def population_sbml(
     known = {KNOWN_SYMBOL.format(k): f"{KNOWN_PREFIX}{k}" for k in compiled.optional}
     draws = {name: f"{DRAW_PREFIX}{name}" for name in compiled.draws}
     for sid in (*scores, *knobs.values(), *known.values(), *draws.values()):
-        if sbml_model.getElementBySId(sid) is not None:
+        if sid in entities:
             raise ValueError(
                 f"The id '{sid}' of the population panel '{panel.id}' is an id of "
                 f"the model; the ids of a population are never renamed, so the "
@@ -222,10 +214,14 @@ def population_sbml(
                 f"the model ({' -> '.join(cycle)}), so its initial assignment has "
                 f"no value."
             )
-    sbml = _augmented(
+    sbml = augment(
         variant_sbml,
-        parameters,
-        [(sid, formula_mathml(formula, names)) for sid, formula in assignments],
+        {
+            "parameters": parameters,
+            "assignments": [
+                (sid, formula_mathml(formula, names)) for sid, formula in assignments
+            ],
+        },
     )
     sha256 = hashlib.sha256(sbml.encode("utf-8")).hexdigest()
     # the key names the content, so a rebuild which only dates its history keeps it
@@ -241,66 +237,8 @@ def population_sbml(
     )
 
 
-def _augmented(
-    sbml: str,
-    parameters: list[tuple[str, float | None]],
-    assignments: list[tuple[str, str]],
-) -> str:
-    """Add constant parameters and initial assignments to the text of an SBML.
-
-    Args:
-        sbml: the SBML.
-        parameters: the id and the value of every parameter, `None` for a
-            parameter without a value; each is `dimensionless`.
-        assignments: the symbol and the MathML of every initial assignment;
-            the math of an initial assignment of the symbol in the model is
-            replaced.
-
-    Returns:
-        The SBML.
-
-    Raises:
-        ValueError: for SBML without a model.
-    """
-    written = model_dom(sbml)
-    written.add_parameters(parameters)
-    dom = written.dom
-    listed = written.list_of("listOfInitialAssignments")
-    existing = {
-        one.getAttribute("symbol"): one for one in children(listed, "initialAssignment")
-    }
-    for symbol, mathml in assignments:
-        parsed = minidom.parseString(mathml).documentElement
-        if parsed is None:  # pragma: no cover
-            raise ValueError(f"The MathML '{mathml}' has no element.")
-        math = dom.importNode(parsed, True)
-        assignment = existing.get(symbol)
-        if assignment is None:
-            assignment = written.element("initialAssignment")
-            assignment.setAttribute("symbol", symbol)
-            listed.appendChild(assignment)
-        else:
-            for old in elements(assignment):
-                if old.localName == "math" and old.namespaceURI == MATHML_NS:
-                    assignment.removeChild(old)
-        assignment.appendChild(math)
-    return written.text()
-
-
-def _names(ast: libsbml.ASTNode) -> set[str]:
-    """Get the identifiers a math of libsbml reads."""
-    found: set[str] = set()
-    stack = [ast]
-    while stack:
-        node = stack.pop()
-        if node.isName():
-            found.add(node.getName())
-        stack.extend(node.getChild(k) for k in range(node.getNumChildren()))
-    return found
-
-
 def _initial_reads(
-    sbml_model: libsbml.Model, added: Mapping[str, set[str]]
+    sbml_model: ModelFields, added: Mapping[str, set[str]]
 ) -> dict[str, set[str]]:
     """Get the identifiers every initial value of a model reads.
 
@@ -314,15 +252,10 @@ def _initial_reads(
         The identifiers the initial assignment or the assignment rule of an
         entity reads, by the entity, with the ones of `added`.
     """
-    reads: dict[str, set[str]] = {}
-    for k in range(sbml_model.getNumInitialAssignments()):
-        assignment: libsbml.InitialAssignment = sbml_model.getInitialAssignment(k)
-        if assignment.isSetMath():
-            reads[assignment.getSymbol()] = _names(assignment.getMath())
-    for k in range(sbml_model.getNumRules()):
-        rule: libsbml.Rule = sbml_model.getRule(k)
-        if rule.isAssignment() and rule.isSetMath():
-            reads[rule.getVariable()] = _names(rule.getMath())
+    reads = {a["symbol"]: math_names(a.get("math")) for a in sbml_model["assignments"]}
+    for rule in sbml_model["rules"]:
+        if rule["kind"] == "assignment":
+            reads[rule["variable"]] = math_names(rule.get("math"))
     reads.update(added)
     return reads
 

@@ -1,0 +1,11 @@
+"""The three proteins in a ring of transcriptional repressors."""
+
+from sbmlsim.browser import simulate_sbml
+from sbmlsim.resources import REPRESSILATOR_SBML
+from sbmlsim.simulation import Simulation
+
+sbml = REPRESSILATOR_SBML.read_text(encoding="utf-8")
+simulation = Simulation(end=200, steps=500)
+result = await simulate_sbml(sbml, simulation, selections=["PX", "PY", "PZ"])
+title = "Repressilator proteins"
+print(result)

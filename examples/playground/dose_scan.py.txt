@@ -1,0 +1,19 @@
+"""Scan the same model over three pre-initialization values."""
+
+from sbmlsim import Q
+from sbmlsim.browser import simulate_sbml
+from sbmlsim.resources import HCTZ_SBML
+from sbmlsim.simulation import Dimension, Scan, Simulation
+
+sbml = HCTZ_SBML.read_text(encoding="utf-8")
+doses = [10, 25, 50]
+dose = Dimension(
+    "dose",
+    values={"PODOSE_hctz": Q(doses, "mg")},
+    labels=[f"{d} mg" for d in doses],
+)
+scan = Scan(Simulation(time_unit="hr", end=24, steps=240), [dose])
+result = await simulate_sbml(sbml, scan, selections=["[Cve_hctz]"])
+result = result.to({"time": "hr", "[Cve_hctz]": "nM"})
+title = "Hydrochlorothiazide by oral dose"
+print(result)

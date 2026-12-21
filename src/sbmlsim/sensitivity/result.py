@@ -263,12 +263,12 @@ class SensitivityResult:
         classes = ["" if c is None else c for c in classify(data.values)]
         return data.copy(data=np.asarray(classes, dtype=str).reshape(data.shape))
 
-    def to_netcdf(self, path: str | Path, compression: Compression = "zstd") -> None:
+    def to_netcdf(self, path: str | Path, compression: Compression = "gzip") -> None:
         """Write the result as compressed netCDF4, the attributes as JSON.
 
         Args:
             path: the file.
-            compression: `"zstd"`, `"gzip"` or `None`, see
+            compression: `"gzip"` by default, `"zstd"` or `None`, see
                 `sbmlsim.result.netcdf`.
         """
         write_netcdf(self.ds, path, compression)

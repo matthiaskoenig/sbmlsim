@@ -24,7 +24,7 @@ from sbmlsim.simulation import Scan, Simulation
 from sbmlsim.simulation.sampling import local
 from sbmlsim.verify.cli import verify
 from sbmlsim.verify.dump import Dump, figure_spec, load
-from sbmlsim.verify.match import matched_rows
+from sbmlsim.verify.match import interpolation_envelope, matched_rows
 from sbmlsim.verify.renames import apply_renames, load_renames, rename_mapping
 from tests.project_toy import PROJECT, TOY_PATH
 from tests.project_toy.experiments import ToyDecay
@@ -170,6 +170,17 @@ def write_png(path: Path, value: int = 0) -> None:
     """Write a small image, a different one for a different value."""
     path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(np.full((4, 4, 3), value, dtype=np.uint8)).save(path)
+
+
+def test_png_without_pillow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Only PNG comparison needs the optional Pillow dependency."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "PIL", None)
+    assert verify(["png", str(tmp_path), str(tmp_path)]) == 2
+    assert "sbmlsim[png]" in caplog.text
 
 
 def test_png(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -1130,6 +1141,42 @@ def dosed(times: np.ndarray, rate: float = 0.5) -> np.ndarray:
     values = np.where(times < 2.0, before, after)
     values[int(np.flatnonzero(times == 2.0)[0])] = math.exp(-2 * rate)
     return values
+
+
+def test_envelope_on_uneven_steps_and_jumps() -> None:
+    """Compare with SciPy PCHIP and not-a-knot splines on each side of a jump."""
+    times = np.array([0.0, 0.75, 2.0, 4.0, 5.0, 5.0, 6.0, 8.0])
+    y = np.array([1.0, -2.0, 1.0, 5.0, -1.0, 4.0, 5.0, 7.5])
+    values = np.stack([y, y]).T
+    values[2, 1] = np.nan
+    # Queries interleave the two segments, the second is a three-knot parabola.
+    at = np.array([5.5, 0.1, 3.2, 1.3, 4.7, 7.3])
+    low, high, spread = interpolation_envelope(times, values, at)
+    expected_low = [
+        4.454776422764228,
+        -0.051679166666666165,
+        1.7958,
+        -2.188879166666667,
+        -0.073621875,
+        6.473333333333333,
+    ]
+    expected_high = [
+        4.522611788617886,
+        0.925839583333333,
+        6.6084,
+        0.07443958333333356,
+        2.54724375,
+        6.700833333333334,
+    ]
+    expected_spread = np.subtract(expected_high, expected_low) / 3
+    for actual, expected in zip(
+        (low, high, spread), (expected_low, expected_high, expected_spread), strict=True
+    ):
+        np.testing.assert_allclose(actual[:, 0], expected, atol=1e-13, rtol=1e-13)
+        np.testing.assert_array_equal(actual[[0, 5], 1], actual[[0, 5], 0])
+    # A missing value forces linear interpolation only in its segment and column.
+    np.testing.assert_allclose(spread[1:5, 1], [0.0, np.nan, np.nan, 0.0])
+    np.testing.assert_allclose(low[[1, 4], 1], [0.6, 0.8])
 
 
 #: two adaptive grids of one simulation: other steps, the dose at 2 in both;

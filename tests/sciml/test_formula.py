@@ -1,17 +1,17 @@
-"""Tests of the formulas of SBML which are read with libsbml and sbmlmath."""
+"""Tests of the formulas of SBML which are read with the native SBML reader."""
 
 import re
 from typing import Any
 
-import libsbml
 import numpy as np
 import pytest
 import sympy
 
+from sbmlsim.engine import core_module
 from sbmlsim.sciml.formula import (
     evaluate_formula,
-    expression_to_astnode,
     expression_to_formula,
+    expression_to_mathml,
     formula_expression,
     formula_symbols,
 )
@@ -57,6 +57,11 @@ def test_the_values_of_a_formula_are_arrays() -> None:
     """A formula of arrays is an array."""
     values = evaluate_formula("a * time", {"a": 2.0, "time": np.array([1.0, 2.0])})
     np.testing.assert_allclose(values, [2.0, 4.0])
+
+
+def test_symbolic_decimals_survive_an_sbml_round_trip() -> None:
+    assert formula_expression("1.0") == formula_expression("1")
+    assert formula_expression("1.2") == sympy.Rational(6, 5)
 
 
 def test_the_symbols_of_a_formula() -> None:
@@ -139,27 +144,34 @@ def test_the_logarithm_of_a_formula_is_not_the_natural_logarithm() -> None:
 
 
 def test_an_expression_is_math_of_sbml() -> None:
-    """The syntax tree is what a rule of a model takes."""
+    """The printed MathML can be used in an SBML assignment rule."""
     a, b = sympy.symbols("a b")
-    astnode = expression_to_astnode(a * b + 1)
-    assert astnode.isWellFormedASTNode()
-    document = libsbml.SBMLDocument(2, 4)
-    model = document.createModel()
-    for sid in ("a", "b", "c"):
-        parameter = model.createParameter()
-        parameter.setId(sid)
-        parameter.setConstant(sid != "c")
-        parameter.setValue(2.0)
-    rule = model.createAssignmentRule()
-    rule.setVariable("c")
-    assert rule.setMath(astnode) == libsbml.LIBSBML_OPERATION_SUCCESS
-    assert "units" not in libsbml.writeSBMLToString(document)
+    xml = expression_to_mathml(a * b + 1)
+    assert "units" not in xml
+    sbml = core_module("sbml")
+    document = sbml.build(
+        {
+            "id": "model",
+            "parameters": [
+                {"id": sid, "constant": sid != "c", "value": 2.0}
+                for sid in ("a", "b", "c")
+            ],
+            "rules": [
+                {
+                    "kind": "assignment",
+                    "variable": "c",
+                    "math": sbml.mathml_formula(xml),
+                }
+            ],
+        }
+    )
+    assert sbml.inspect(document)["rules"][0]["math"] == "1 + a * b"
 
 
 def test_an_expression_without_mathml() -> None:
     """The error function is not a function of the MathML of SBML."""
     with pytest.raises(ValueError, match=r"'erf\(x\)' has no MathML.*\['erf'\]"):
-        expression_to_astnode(sympy.erf(sympy.Symbol("x")))
+        expression_to_mathml(sympy.erf(sympy.Symbol("x")))
 
 
 def test_the_logarithm_is_read_as_natural_logarithms() -> None:
@@ -191,13 +203,11 @@ def test_the_logarithm_is_read_as_natural_logarithms() -> None:
 def test_a_piecewise_without_otherwise(formula: str, x: float, expected: float) -> None:
     """A piecewise without otherwise is written without it and is undefined outside."""
     written = expression_to_formula(formula_expression(formula))
-    assert "otherwise" not in libsbml.writeMathMLToString(
-        libsbml.parseL3Formula(written)
-    )
+    assert "otherwise" not in core_module("sbml").formula_mathml(written)
     value = evaluate_formula(written, {"x": x})
     np.testing.assert_allclose(value, expected, equal_nan=True)
-    astnode = expression_to_astnode(formula_expression(formula))
-    assert astnode.isPiecewise()
+    xml = expression_to_mathml(formula_expression(formula))
+    assert "<piecewise>" in xml
 
 
 def test_avogadro_is_a_constant() -> None:
@@ -207,7 +217,7 @@ def test_avogadro_is_a_constant() -> None:
     assert value == pytest.approx(2 * 6.02214179e23)
     written = expression_to_formula(formula_expression("avogadro * x"))
     assert "avogadro" in written
-    assert libsbml.parseL3Formula(written).getChild(0).isAvogadro()
+    assert "symbols/avogadro" in core_module("sbml").formula_mathml(written)
 
 
 @pytest.mark.parametrize(
@@ -235,8 +245,7 @@ def test_rem_and_quotient_truncate(formula: str, expected: float) -> None:
 def test_the_time_of_an_expression_is_the_time_of_the_model() -> None:
     """A symbol `time` is written as the time of the model and not as an identifier."""
     time = sympy.Symbol("time")
-    astnode = expression_to_astnode(time * 2)
-    mathml = libsbml.writeMathMLToString(astnode)
+    mathml = expression_to_mathml(time * 2)
     assert 'definitionURL="http://www.sbml.org/sbml/symbols/time"' in mathml
     assert "<ci>" not in mathml
     assert expression_to_formula(time * 2) == "2 * time"
@@ -319,8 +328,8 @@ def test_a_formula_round_trips(formula: str) -> None:
     variables = {name: np.round(rng.uniform(-4.0, 4.0, size=40), 1) for name in names}
     variables["x"] = variables.get("x", np.zeros(40))
     written = expression_to_formula(formula_expression(formula))
-    # the formula written is a formula of SBML which libsbml reads again
-    assert libsbml.parseL3Formula(written) is not None
+    # the formula written is a formula of SBML which the native parser reads again
+    assert core_module("sbml").formula_mathml(written)
     assert formula_symbols(written) == set(names)
     # the values are also outside of the domains of the functions
     with np.errstate(all="ignore"):
@@ -330,8 +339,8 @@ def test_a_formula_round_trips(formula: str) -> None:
     # the formula has values, it is not only undefined
     assert np.isfinite(expected).any()
     # and the syntax tree is math of SBML too
-    astnode = expression_to_astnode(formula_expression(formula))
-    assert astnode.isWellFormedASTNode()
+    xml = expression_to_mathml(formula_expression(formula))
+    assert core_module("sbml").mathml_formula(xml)
 
 
 @pytest.mark.parametrize(

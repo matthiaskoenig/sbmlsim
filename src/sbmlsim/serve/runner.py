@@ -1794,14 +1794,21 @@ def _check_population(
     Raises:
         ValueError: naming the reason, see above.
     """
-    import libsbml
+    from sbmlutils.native import inspect_sbml
 
+    from sbmlsim._inspection import entity_index
     from sbmlsim.panel_sbml import rule_variables
     from sbmlsim.serve.population import population_sbml, scalar_units
     from sbmlsim.simulator.formula import tree_selections
 
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(model.sbml)
-    sbml_model: libsbml.Model = doc.getModel()
+    sbml_model = inspect_sbml(model.sbml)
+    model_entities = entity_index(sbml_model)
+    constants = {
+        e["id"]
+        for group in ("parameters", "compartments")
+        for e in sbml_model[group]
+        if e["constant"]
+    }
     named = [
         *(("knob", knob.id) for knob in panel.knobs),
         *(
@@ -1813,7 +1820,7 @@ def _check_population(
         *(("scalar", scalar.id) for scalar in panel.scalars),
     ]
     for kind, name in named:
-        if sbml_model.getElementBySId(name) is not None:
+        if name in model_entities:
             raise ValueError(
                 f"the {kind} '{name}' takes an id of the model; a scalar reads "
                 f"the {kind} by its name inside of a reduction, where it would "
@@ -1830,11 +1837,7 @@ def _check_population(
                 )
     ruled = rule_variables(sbml_model)
     for symbol in sorted(compiled.model_symbols):
-        element = sbml_model.getElementBySId(symbol)
-        constant = isinstance(
-            element, (libsbml.Parameter, libsbml.Compartment)
-        ) and bool(element.getConstant())
-        if not constant or symbol in ruled:
+        if symbol not in constants or symbol in ruled:
             raise ValueError(
                 f"a target of the population reads '{symbol}', which is no "
                 f"constant parameter and no constant compartment of the model "

@@ -305,6 +305,14 @@ def fraction(pid: str, upper: float) -> FitParameter:
     return FitParameter(pid=pid, start_value=0.1, lower_bound=0.01, upper_bound=upper)
 
 
+def test_remainder_with_a_unit_on_the_constant() -> None:
+    from sbmlsim.fit.project_fits import _remainder_terms
+
+    assert _remainder_terms("(1 dimensionless - a) - b") == ["a", "b"]
+    assert _remainder_terms("1 dimensionless - (a - b)") is None
+    assert _remainder_terms("2 dimensionless - a") is None
+
+
 def test_a_remainder_which_can_become_negative(tmp_path: Path) -> None:
     path = remainder_model(tmp_path / "model.xml")
     assert remainder_problems(path, [fraction("f_a", 0.7)]) == []

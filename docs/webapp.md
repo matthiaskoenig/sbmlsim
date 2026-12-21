@@ -41,7 +41,7 @@ The address of an app in an iframe is the address of its frame, so a page or a s
 <iframe src="apixaban_app.html?page=body" title="Apixaban, the whole-body model"></iframe>
 ```
 
-This is the attribute `address` of `<sbmlsim-app>`, which the page sets (sbmlsim-web 0.16.0, [The page in the address](https://matthiaskoenig.github.io/sbmlsim-web/components/#the-page-in-the-address)).
+This is the attribute `address` of `<sbmlsim-app>`, which the page sets (sbmlsim-web 0.16.2, [The page in the address](https://matthiaskoenig.github.io/sbmlsim-web/components/#the-page-in-the-address)).
 
 ## How the page works
 

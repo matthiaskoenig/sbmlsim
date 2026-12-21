@@ -11,10 +11,10 @@ from typing import Any
 import numpy as np
 import pytest
 import sympy
-from petab_sciml import Input, Layer, NNModel, Node
 
 from sbmlsim.sciml.backend import NumpyBackend, SympyBackend
 from sbmlsim.sciml.interpreter import evaluate
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 
 #: absolute and relative tolerance of the comparison with PyTorch, which runs
 #: in double precision

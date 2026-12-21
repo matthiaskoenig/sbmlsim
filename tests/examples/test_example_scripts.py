@@ -76,10 +76,6 @@ def run_example(
     module: str, cwd: Path, *arguments: str
 ) -> subprocess.CompletedProcess[str]:
     """Run an example as a module in `cwd`."""
-    if module.startswith("examples.sciml"):
-        pytest.importorskip(
-            "petab_sciml", reason="the extra `sciml-authoring` is not installed"
-        )
     # the output of rich is utf-8 on every platform, the locale of windows is not;
     # its lines are not wrapped, so a message is found in the output
     env = dict(

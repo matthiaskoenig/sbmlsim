@@ -26,6 +26,7 @@ from typing import Any
 
 import numpy as np
 
+from sbmlsim._optional import optional
 from sbmlsim.result.scan import FLAGS
 from sbmlsim.simulation.observables import PK
 from sbmlsim.simulator.plan import Plan
@@ -109,7 +110,8 @@ def _analyse(
     dose_amounts: np.ndarray,
 ) -> Any:
     """Run pkpdutils on timecourses `(n, n_rows)` and doses `(n, n_doses)`."""
-    import pkpdutils as pk
+    with optional("pk", "pkpdutils"):
+        import pkpdutils as pk
 
     dose = None
     if dose_unit is not None and dose_times.shape[-1] > 0:
@@ -177,7 +179,8 @@ def compile_pk(
             formula, a simulation has no time span, there is no plan, or a
             parameter to keep is none pkpdutils derives.
     """
-    import pkpdutils as pk
+    with optional("pk", "pkpdutils"):
+        import pkpdutils as pk
 
     if not unit:
         raise ValueError(

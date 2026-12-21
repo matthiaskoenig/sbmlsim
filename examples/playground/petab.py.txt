@@ -1,0 +1,23 @@
+"""Fit the Perelson viral dynamics model to measurements from the first treatment week."""
+
+import sys
+
+from sbmlsim.browser import evaluate_petab, fit_petab
+
+if sys.platform == "emscripten":
+    from pyodide.http import pyfetch
+
+    files = await (await pyfetch("perelson.json")).json()
+else:
+    from pathlib import Path
+
+    directory = Path("examples/petab/Perelson_Science1996")
+    files = {p.name: p.read_text(encoding="utf-8") for p in directory.glob("*.*")}
+
+nominal = await evaluate_petab(files)
+fit = await fit_petab(files, max_iterations=2)
+fitted = await evaluate_petab(files, x=fit.x)
+print(f"Nominal log likelihood: {nominal.llh:.6f}")
+print(f"After {fit.iterations} iterations: {fitted.llh:.6f} ({fit.status})")
+for name, value in zip(fit.parameters, fit.x, strict=True):
+    print(f"{name} = {value:.6g}")

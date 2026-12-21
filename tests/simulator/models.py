@@ -466,28 +466,40 @@ def with_domains(sbml_text: str, domains: dict[str, Any]) -> str:
         The SBML, with a distrib uncertainty named `domain` of one `range` span
         on every such element, as the factory of a model writes it.
     """
-    import libsbml
+    from lxml import etree
 
     from sbmlsim.domains import DOMAIN, VALUE_SET_URL
 
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(sbml_text)
-    doc.enablePackage(libsbml.DistribExtension.getXmlnsL3V1V1(), "distrib", True)
-    doc.setPackageRequired("distrib", True)
-    model: libsbml.Model = doc.getModel()
+    ns = "http://www.sbml.org/sbml/level3/version1/distrib/version1"
+    prefix = "{" + ns + "}"
+    root = etree.fromstring(sbml_text.encode())
+    root.set(prefix + "required", "true")
     for sid, domain in domains.items():
-        sbase: libsbml.SBase = model.getElementBySId(sid)
-        uncertainty: libsbml.Uncertainty = sbase.getPlugin(
-            "distrib"
-        ).createUncertainty()
-        uncertainty.setName(DOMAIN)
-        span: libsbml.UncertSpan = uncertainty.createUncertSpan()
-        span.setType(libsbml.DISTRIB_UNCERTTYPE_RANGE)
-        span.setValueLower(float(domain.lower))
-        span.setValueUpper(float(domain.upper))
-        url = VALUE_SET_URL.get(domain.values)
-        if url is not None:
-            child: libsbml.UncertParameter = uncertainty.createUncertParameter()
-            child.setType(libsbml.DISTRIB_UNCERTTYPE_EXTERNALPARAMETER)
-            child.setDefinitionURL(url)
-            child.setValue(1.0)
-    return libsbml.writeSBMLToString(doc)
+        element = root.find(f".//*[@id='{sid}']")
+        assert element is not None
+        group = element.find(prefix + "listOfUncertainties")
+        if group is None:
+            group = etree.SubElement(element, prefix + "listOfUncertainties")
+        uncertainty = etree.SubElement(
+            group, prefix + "uncertainty", {prefix + "name": DOMAIN}
+        )
+        etree.SubElement(
+            uncertainty,
+            prefix + "uncertSpan",
+            {
+                prefix + "type": "range",
+                prefix + "valueLower": str(float(domain.lower)),
+                prefix + "valueUpper": str(float(domain.upper)),
+            },
+        )
+        if url := VALUE_SET_URL.get(domain.values):
+            etree.SubElement(
+                uncertainty,
+                prefix + "uncertParameter",
+                {
+                    prefix + "type": "externalParameter",
+                    prefix + "definitionURL": url,
+                    prefix + "value": "1",
+                },
+            )
+    return etree.tostring(root, encoding="unicode")

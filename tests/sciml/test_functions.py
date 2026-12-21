@@ -5,11 +5,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-from petab_sciml import Input, NNModel, Node
 
 from sbmlsim.sciml import UnsupportedLayerError
 from sbmlsim.sciml.backend import ALL_BACKENDS
 from sbmlsim.sciml.layers import FUNCTIONS
+from sbmlsim.sciml.schema import Input, NNModel, Node
 
 #: values on both sides of every threshold of the piecewise functions, the
 #: thresholds themselves and values which overflow a naive exponential

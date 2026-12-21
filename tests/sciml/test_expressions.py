@@ -12,12 +12,12 @@ from typing import Any
 import numpy as np
 import pytest
 import sympy
-from petab_sciml import Input, Layer, NNModel, Node
 
 from sbmlsim.sciml.backend import Backend, BackendKind, NumpyBackend
 from sbmlsim.sciml.interpreter import evaluate
 from sbmlsim.sciml.layers import FUNCTIONS, LAYERS
 from sbmlsim.sciml.network import Network
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 
 #: the relative and absolute tolerance of the expressions against numpy
 TOLERANCE = 1e-12

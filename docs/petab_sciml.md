@@ -37,13 +37,7 @@ NumPy is the wheel's only dependency and provides the Python array interface. Ru
 pip install "sbmlsim>=0.84.0"
 ```
 
-**Edit networks in Python.** Install the authoring tools to use `from_petab` and `to_petab` with hybrid models.
-
-```bash
-pip install "sbmlsim[sciml-authoring]>=0.84.0"
-```
-
-The `sciml-authoring` extra provides the dependencies for constructing a `Network` or editing a `Hybridization`.
+**Edit networks in Python.** The default installation includes `Network`, `Hybridization`, `from_petab` and `to_petab`.
 
 ## Fit a problem on disk
 
@@ -167,7 +161,7 @@ Run `uv run python scripts/sciml_benchmark.py` from a checkout. It uses syntheti
 
 ## Author a model in Python
 
-Install `sbmlsim[sciml-authoring]` to edit networks or write PEtab files. `Network.forward` uses Rust kernels. The optional Python compiler uses SymPy to write assignment rules when embedding a network in SBML. A layer without a MathML representation cannot be embedded this way.
+`Network.forward` uses Rust kernels. The Python compiler uses SymPy to write assignment rules when embedding a network in SBML. A layer without a MathML representation cannot be embedded this way.
 
 ### Try it
 
@@ -182,7 +176,7 @@ The first example reads and re-exports a hybrid problem. The second builds a neu
 
 ## Add priors and export a problem
 
-Run this example from the repository root with the `sciml-authoring` extra installed. It assigns an independent standard normal prior to each of the 51 network weights and biases in the Lotka-Volterra example. It then exports a new problem and checks the posterior with the Rust reader. The original problem stays unchanged.
+Run this example from the repository root. It assigns an independent standard normal prior to each of the 51 network weights and biases in the Lotka-Volterra example. It then exports a new problem and checks the posterior with the Rust reader. The original problem stays unchanged.
 
 ```python
 from dataclasses import replace

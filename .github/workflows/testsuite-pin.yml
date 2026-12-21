@@ -34,7 +34,7 @@ jobs:
         uses: ./.github/actions/setup
         with:
           python-version: "3.14"
-          sync: --extra dev
+          sync: --extra dev --group reference-tests
       - name: Compare the pinned commit with the head of the branch
         id: commits
         env:

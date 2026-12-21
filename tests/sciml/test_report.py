@@ -6,13 +6,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from scipy.optimize import OptimizeResult
 
 from sbmlsim.fit import FitParameter
 from sbmlsim.fit.fisher import fisher_information
 from sbmlsim.fit.helpers import filter_keys
 from sbmlsim.fit.identifiability import ProfileSettings, profile_likelihood
-from sbmlsim.fit.objects import describe_array
+from sbmlsim.fit.objects import OptimizeResult, describe_array
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.fit.parameters import ParameterSet

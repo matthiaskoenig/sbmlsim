@@ -14,7 +14,6 @@ through `sbmlsim` keeps the fit it started from, and
 read and fit with the objective PEtab defines.
 """
 
-import importlib.util
 import os
 from collections.abc import Collection, Mapping
 from enum import Enum
@@ -23,8 +22,7 @@ from typing import Any, Literal
 
 import numpy as np
 import yaml
-from petab.v2.extensions import ExtensionConfig
-from pydantic import Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from sbmlsim.simulation.definition import check_seed
 
@@ -35,13 +33,8 @@ EXTENSION_ID = "sbmlsim"
 #: hybrid problem, see `sbmlsim.fit.petab_v2.sciml`
 SCIML_EXTENSION_ID = "sciml"
 
-#: the extra of `sbmlsim` which reads the extension of PEtab SciML
-SCIML_EXTRA = "pip install sbmlsim[sciml-authoring]"
-
-#: the extensions the reader interprets without an extra. A problem which
-#: requires another one is rejected, see `known_extensions` and
-#: `check_extensions`
-KNOWN_EXTENSIONS: frozenset[str] = frozenset({EXTENSION_ID})
+#: Extensions interpreted by the PEtab reader.
+KNOWN_EXTENSIONS: frozenset[str] = frozenset({EXTENSION_ID, SCIML_EXTENSION_ID})
 
 #: what a problem is of its fit, `SbmlsimExtension.role`
 ProblemRole = Literal["fit", "training", "validation"]
@@ -63,8 +56,7 @@ EXTENSION_VERSION = "0.10.0"
 def plain(value: Any) -> Any:
     """Get a value of the extension as the plain types of python.
 
-    The YAML of a problem is written by the safe dumper of PyYAML, which
-    represents only the plain types: an enum member, e.g. the id of a
+    The native writer accepts plain types. For instance, an enum member, e.g. the id of a
     selection of a `StrEnum` of an experiment, is its value, a numpy number
     is the number of python, an array and a tuple are lists and the keys of
     a mapping are converted as well.
@@ -103,7 +95,7 @@ def plain(value: Any) -> Any:
     )
 
 
-class SbmlsimExtension(ExtensionConfig):
+class SbmlsimExtension(BaseModel, extra="allow", validate_assignment=True):
     """What PEtab v2 does not express about an `sbmlsim` fit.
 
     PEtab says that an extension which changes the mathematical interpretation
@@ -278,20 +270,8 @@ def draw_seed_of(yaml_file: str | os.PathLike[str]) -> int | None:
     return _read(block).draw_seed
 
 
-def sciml_installed() -> bool:
-    """Check whether the extra `sciml-authoring` is installed, i.e. `petab_sciml`."""
-    return importlib.util.find_spec("petab_sciml") is not None
-
-
 def known_extensions() -> frozenset[str]:
-    """Get the extensions the reader interprets in this environment.
-
-    Returns:
-        `KNOWN_EXTENSIONS`, and the extension of PEtab SciML when the extra
-        `sciml-authoring` is installed.
-    """
-    if sciml_installed():
-        return KNOWN_EXTENSIONS | {SCIML_EXTENSION_ID}
+    """Get the extensions the reader interprets."""
     return KNOWN_EXTENSIONS
 
 
@@ -320,9 +300,6 @@ def check_extensions(
         The reader logs them.
 
     Raises:
-        ImportError: if the problem requires the extension of PEtab SciML
-            and the extra `sciml-authoring` is not installed. The message names the
-            extra.
         ValueError: if the problem requires an extension which is not known.
     """
     if known is None:
@@ -341,13 +318,6 @@ def check_extensions(
         else:
             ignored.append(extension_id)
 
-    if SCIML_EXTENSION_ID in required:
-        raise ImportError(
-            f"The PEtab problem requires the extension '{SCIML_EXTENSION_ID}', "
-            f"i.e. it is a problem of PEtab SciML with neural networks. "
-            f"`sbmlsim` reads it with the package 'petab_sciml', which is "
-            f"installed with the extra 'sciml-authoring': {SCIML_EXTRA}"
-        )
     if required:
         raise ValueError(
             f"The PEtab problem requires the extensions '{', '.join(required)}', "

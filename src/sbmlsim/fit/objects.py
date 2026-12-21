@@ -18,6 +18,7 @@ import pandas as pd
 from pint.errors import PintError, UndefinedUnitError
 
 from sbmlsim.data import Data, DataSet, to_quantity
+from sbmlsim.engine import import_core
 from sbmlsim.fit.options import ParameterScaleType
 from sbmlsim.serialization import to_json
 from sbmlsim.simulator.formula import compile_formula
@@ -35,6 +36,32 @@ logger = logging.getLogger(__name__)
 #: No change of the simulation is written for it, the derived changes of the
 #: problem read its value, see `sbmlsim.fit.derived`
 EXTERNAL_PREFIX = "sciml:"
+
+
+class OptimizeResult(dict[str, Any]):
+    """Fit record with mapping and attribute access for solver-specific fields."""
+
+    def __getattr__(self, name: str) -> Any:
+        """Read a solver field."""
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Store a solver field."""
+        self[name] = value
+
+    def __delattr__(self, name: str) -> None:
+        """Delete a solver field."""
+        try:
+            del self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+    def __dir__(self) -> list[str]:
+        """List the fields present in this record."""
+        return list(self)
 
 
 def _isclose(a: float | None, b: float | None) -> bool:
@@ -218,23 +245,17 @@ class Prior:
         Raises:
             ValueError: if the parameters do not fit the distribution.
         """
-        from petab.v2 import Parameter as PetabParameter
-
-        distribution = PetabParameter(
-            id="p",
-            lb=lower,
-            ub=upper,
-            estimate=True,
-            prior_distribution=self.distribution.value,
-            prior_parameters=list(self.parameters),
-        ).prior_dist
-        if distribution is None:
-            raise ValueError(f"The prior '{self}' has no distribution.")
+        try:
+            density = import_core().PriorDensity(
+                self.distribution.value, self.parameters, lower, upper
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid parameters for the prior '{self}'. {exc}"
+            ) from exc
 
         def log_density(values: np.ndarray) -> np.ndarray:
-            density = np.asarray(distribution.pdf(values), dtype=float)
-            with np.errstate(divide="ignore"):
-                return np.where(density > 0.0, np.log(density), -np.inf)
+            return density(np.asarray(values, dtype=float))
 
         return log_density
 

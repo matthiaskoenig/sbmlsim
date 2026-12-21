@@ -37,6 +37,7 @@ import pytest
 
 import sbmlsim
 from examples.panels.hctz import CRCL, HCTZ_PATIENT_PLASMA, PROJECT
+from sbmlsim._inspection import ModelFields
 from sbmlsim.model import AbstractModel
 from sbmlsim.model.model_sbml import SBMLModel
 from sbmlsim.model.tolerances import AbsoluteTolerance
@@ -442,7 +443,7 @@ def test_a_bundle_parses_the_sbml_of_a_variant_once(
     parsed: list[str] = []
     document = export._document
 
-    def counted_document(sbml: str) -> libsbml.SBMLDocument:
+    def counted_document(sbml: str) -> ModelFields:
         parsed.append(sbml)
         return document(sbml)
 
@@ -1228,7 +1229,7 @@ def test_every_exported_sbml_reads_without_errors(
     """The SBML of a bundle declares the encoding of its text, which SBML requires.
 
     The SBML of a variant with derived targets and the population SBML are
-    written with the DOM of the standard library (`sbmlsim.serve.augment`).
+    written by the native SBML editor.
     """
     for directory in (exported, exported_variants, population_exported):
         files = sorted((directory / MODELS_DIR).glob(f"*/{SBML_FILE}"))

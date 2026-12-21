@@ -2,10 +2,10 @@
 
 import math
 
-import libsbml
 import numpy as np
 import pytest
 
+from sbmlsim.engine import core_module
 from sbmlsim.sbml_math import AVOGADRO, compile_math, math_formula
 
 #: the values of the identifiers of the formulas
@@ -14,11 +14,7 @@ VALUES = {"a": 2.5, "b": 0.5, "q": 49.0, "n": -8.0}
 
 def _evaluate(formula: str) -> float:
     """Compile an L3 formula of SBML and evaluate it on `VALUES`."""
-    settings = libsbml.L3ParserSettings()
-    settings.setParseUnits(False)
-    astnode = libsbml.parseL3FormulaWithSettings(formula, settings)
-    assert astnode is not None, libsbml.getLastParseL3Error()
-    compiled = compile_math(libsbml.writeMathMLToString(astnode))
+    compiled = compile_math(core_module("sbml").formula_mathml(formula))
     return compiled.evaluate([VALUES[s] for s in compiled.symbols])
 
 
@@ -121,3 +117,8 @@ def test_the_identifiers_are_selections() -> None:
     assert compiled.symbols == ("[S]", "k", "time")
     assert compiled.evaluate([1.0, 2.0, 4.0]) == 7.0
     assert math_formula(mathml) == compiled.formula == "[S] + k + time"
+
+
+@pytest.mark.parametrize("literal", ["infinity", "-infinity", "notanumber"])
+def test_nonfinite_literal_in_diagnostic(literal: str) -> None:
+    assert math_formula(core_module("sbml").formula_mathml(literal)) == literal

@@ -6,6 +6,12 @@
 
 `sbmlsim` is a python library for simulating models in the [Systems Biology Markup Language](https://sbml.org) (SBML), the exchange format for models in systems biology ([Keating *et al.* 2020](references.md#standards)). It simulates with the Rust engine [sbmlsim-core](https://github.com/matthiaskoenig/sbmlsim-core), which compiles a model to WebAssembly and integrates it with CVODE and IDA of SUNDIALS, see [The engine](simulation.md#the-engine); [sbmlsim-compare](https://github.com/matthiaskoenig/sbmlsim-compare) compares it with [libroadrunner](https://libroadrunner.org) ([Welsh *et al.* 2023](references.md#simulation)), [COPASI](https://copasi.org) ([Hoops *et al.* 2006](references.md#simulation)) and [AMICI](https://github.com/AMICI-dev/AMICI) ([Fröhlich *et al.* 2021](references.md#simulation)). It adds what a simulation study needs around the engine: doses and other changes at given times, values with units, parameter scans, comparisons with experimental data, figures and reports, parameter fitting, and sensitivity and uncertainty analysis. The source code is on [GitHub](https://github.com/matthiaskoenig/sbmlsim).
 
+## Try a simulation
+
+Edit the Python to change the simulation, select a dose scan or open a local SBML file. The [browser scratchpad](playground.md) runs Python and the sbmlsim-core solver in a worker. The first run downloads the runtime.
+
+<python-scratchpad package="sbmlsim"></python-scratchpad>
+
 !!! tip "New to sbmlsim?"
     [Install](installation.md) the package with pip or uv, then work through the [Tutorial](tutorial.md). It takes one drug model from a first simulation to a parameter fit and an uncertainty analysis, one small step at a time.
 
@@ -76,7 +82,7 @@ The [stable API](api-stability.md) is the part of the API which other packages b
 
 If you use `sbmlsim` please cite the archived software on [Zenodo](https://doi.org/10.5281/zenodo.3597770):
 
-> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.84.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25401963
+> König, M. (2026). *sbmlsim: SBML simulation made easy* (Version 0.87.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.25477674
 
 ## License
 

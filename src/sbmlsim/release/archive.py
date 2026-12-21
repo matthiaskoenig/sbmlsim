@@ -72,14 +72,15 @@ def is_hierarchical(path: Path) -> bool:
     Returns:
         Whether its model has a submodel.
     """
-    import libsbml
+    from xml.etree import ElementTree
 
-    document: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(path))
-    model: libsbml.Model | None = document.getModel()
-    if model is None:
+    try:
+        model = ElementTree.parse(path).find("{*}model")
+    except ElementTree.ParseError:
         return False
-    plugin = model.getPlugin("comp")
-    return plugin is not None and plugin.getNumSubmodels() > 0
+    return (
+        model is not None and model.find("{*}listOfSubmodels/{*}submodel") is not None
+    )
 
 
 def write_archive(

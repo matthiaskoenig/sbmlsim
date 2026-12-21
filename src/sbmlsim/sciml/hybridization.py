@@ -21,19 +21,20 @@ The condition of a simulation is the id of the simulation in its experiment.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
-import libsbml
 import numpy as np
 from numpy.typing import ArrayLike
 
 from sbmlsim.fit.derived import HookSummary, ParameterGroup
 from sbmlsim.fit.objects import FitParameter
 from sbmlsim.log import some_ids
+from sbmlsim.model.provenance import children, entries, model_element
 from sbmlsim.sciml.backend import BackendKind
 from sbmlsim.sciml.errors import NetworkHybridizationError, NetworkImportError
 from sbmlsim.sciml.formula import TIME, evaluate_formula, formula_symbols
@@ -50,7 +51,7 @@ from sbmlsim.sciml.parameters import network_fit_parameters
 ALL_CONDITIONS = "0"
 
 #: relative tolerance of the values of the frozen elements in a compiled
-#: model, libsbml writes 15 significant digits
+#: model, allowing for serialized floating-point values
 FROZEN_RTOL = 1e-14
 
 
@@ -913,11 +914,11 @@ class Hybridization:
                 i.e. depends on the time, a species, a reaction, a species
                 reference, an entity which a rule sets or an event changes.
         """
-        _, model = read_model(sbml_path, self.network.sid)
+        model = read_model(sbml_path, self.network.sid)
         for key, target in self.outputs.items():
             self._check_target(model, sbml_path.name, key, target)
         for sid in self.constants:
-            if model.getElementBySId(sid) is not None:
+            if sid in model.entities:
                 raise self.error(
                     f"the constant '{sid}' is an entity of the model "
                     f"'{sbml_path.name}', the model gives its value"
@@ -944,7 +945,7 @@ class Hybridization:
                         )
 
     def _check_target(
-        self, model: libsbml.Model, name: str, key: str, target: str
+        self, model: ModelIndex, name: str, key: str, target: str
     ) -> None:
         """Check that the network can set a target in the model.
 
@@ -965,14 +966,14 @@ class Hybridization:
                 simulation.
         """
         entity = entity_of(target)
-        element: libsbml.SBase | None = model.getElementBySId(entity)
+        element = model.entities.get(entity)
         about = f"the target '{target}' of '{key}'"
         if self.pattern is NetworkPattern.OBSERVABLE:
             if target != entity:
                 raise self.error(
                     f"{about} is the symbol of an observable and not a concentration"
                 )
-            if not libsbml.SyntaxChecker.isValidSBMLSId(target):
+            if not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", target):
                 raise self.error(
                     f"{about} is not a valid SBML id, but it is the symbol of an "
                     f"observable, which is added to the model"
@@ -986,17 +987,17 @@ class Hybridization:
         if element is None:
             raise self.error(f"{about} is not an entity of the model '{name}'")
         if target != entity and (
-            self.pattern is NetworkPattern.RHS or model.getSpecies(entity) is None
+            self.pattern is NetworkPattern.RHS or element.localName != "species"
         ):
             raise self.error(
                 f"{about} is a concentration, which is the initial value of a "
                 f"species for the pattern "
                 f"'{NetworkPattern.PRE_INITIALIZATION.value}'"
             )
-        kind = _kind(element)
-        rule: libsbml.Rule | None = model.getRuleByVariable(entity)
+        kind = _KINDS.get(element.localName, f"a {element.localName}")
+        rule = model.rules.get(entity)
         if self.pattern is NetworkPattern.RHS:
-            if element.getTypeCode() != libsbml.SBML_PARAMETER:
+            if element.localName != "parameter":
                 raise self.error(
                     f"{about} is {kind}, but a network in the right hand side "
                     f"sets a parameter by an assignment rule"
@@ -1005,7 +1006,7 @@ class Hybridization:
                 "set by a rule"
                 if rule is not None
                 else "changed by an event"
-                if _changed_by_event(model, entity)
+                if entity in model.changed
                 else None
             )
             if reason is not None:
@@ -1014,12 +1015,12 @@ class Hybridization:
                     f"sets it by an assignment rule"
                 )
             return
-        if element.getTypeCode() not in _INITIAL_VALUES:
+        if element.localName not in _INITIAL_VALUES:
             raise self.error(
                 f"{about} is {kind}, but a network before the simulation sets "
                 f"a parameter, a species or a compartment"
             )
-        if rule is not None and rule.isAssignment():
+        if rule is not None and rule.localName == "assignmentRule":
             raise self.error(
                 f"{about} is set by an assignment rule of the model '{name}', "
                 f"which replaces the value the network sets before the "
@@ -1027,65 +1028,55 @@ class Hybridization:
             )
 
 
-def read_model(
-    sbml_path: Path, network: str
-) -> tuple[libsbml.SBMLDocument, libsbml.Model]:
-    """Read the model of an SBML file.
+class ModelIndex:
+    """The model-wide symbols, rules and event targets used by a network."""
 
-    Args:
-        sbml_path: the SBML file.
-        network: id of the network, for the message.
+    def __init__(self, xml: str) -> None:
+        """Collect global identifiers without exposing reaction-local parameters."""
+        self.xml = xml
+        self.model = model = model_element(xml)
+        self.entities = {
+            entry.getAttribute("id"): entry
+            for group in children(model)
+            if group.localName.startswith("listOf")
+            for entry in children(group)
+            if entry.hasAttribute("id")
+        }
+        for reaction in entries(model, "listOfReactions"):
+            for group in ("listOfReactants", "listOfProducts", "listOfModifiers"):
+                for reference in entries(reaction, group):
+                    if reference.hasAttribute("id"):
+                        self.entities[reference.getAttribute("id")] = reference
+        self.rules = {
+            rule.getAttribute("variable"): rule
+            for rule in entries(model, "listOfRules")
+        }
+        self.changed = {
+            assignment.getAttribute("variable")
+            for event in entries(model, "listOfEvents")
+            for assignment in entries(event, "listOfEventAssignments")
+        }
 
-    Returns:
-        The document and its model. The model is a part of the document and
-        is valid as long as the document is referenced.
 
-    Raises:
-        NetworkHybridizationError: if the file does not exist or holds no
-            model.
-    """
+def read_model(sbml_path: Path, network: str) -> ModelIndex:
+    """Read the SBML model and index the entities visible to a network."""
     if not Path(sbml_path).is_file():
         raise NetworkHybridizationError(
             f"Network '{network}': the model '{sbml_path}' does not exist"
         )
-    document: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(sbml_path))
-    model: libsbml.Model | None = document.getModel()
-    if model is None:
+    try:
+        return ModelIndex(Path(sbml_path).read_bytes().decode("utf-8"))
+    except ValueError as err:
         raise NetworkHybridizationError(
             f"Network '{network}': '{sbml_path}' holds no SBML model"
-        )
-    return document, model
+        ) from err
 
 
-#: the kinds of the entities of a model, for the messages
-_KINDS: dict[int, str] = {
-    libsbml.SBML_PARAMETER: "a parameter",
-    libsbml.SBML_SPECIES: "a species",
-    libsbml.SBML_COMPARTMENT: "a compartment",
-    libsbml.SBML_REACTION: "a reaction",
-    libsbml.SBML_SPECIES_REFERENCE: "a species reference",
-}
-
-#: the kinds of the entities a network before the simulation sets
-_INITIAL_VALUES = frozenset(
-    {libsbml.SBML_PARAMETER, libsbml.SBML_SPECIES, libsbml.SBML_COMPARTMENT}
-)
+_KINDS = {"speciesReference": "a species reference"}
+_INITIAL_VALUES = frozenset({"parameter", "species", "compartment"})
 
 
-def _kind(element: libsbml.SBase) -> str:
-    """Get the kind of an element of a model, e.g. `a species`."""
-    return _KINDS.get(element.getTypeCode(), f"a {element.getElementName()}")
-
-
-def _changed_by_event(model: libsbml.Model, sid: str) -> bool:
-    """Check whether an event of a model assigns an entity."""
-    return any(
-        model.getEvent(k).getEventAssignment(sid) is not None
-        for k in range(model.getNumEvents())
-    )
-
-
-def _varies(model: libsbml.Model, symbol: str) -> str | None:
+def _varies(model: ModelIndex, symbol: str) -> str | None:
     """Get why the value of a symbol is not a constant of a simulation.
 
     Args:
@@ -1097,14 +1088,16 @@ def _varies(model: libsbml.Model, symbol: str) -> str | None:
     """
     if symbol == TIME:
         return "the time"
-    if model.getSpecies(symbol) is not None:
+    element = model.entities.get(symbol)
+    kind = element.localName if element is not None else None
+    if kind == "species":
         return "a species"
-    if model.getReaction(symbol) is not None:
+    if kind == "reaction":
         return "a reaction, whose rate depends on the state"
-    if model.getSpeciesReference(symbol) is not None:
+    if kind == "speciesReference":
         return "a species reference"
-    if model.getRuleByVariable(symbol) is not None:
+    if symbol in model.rules:
         return "set by a rule of the model"
-    if _changed_by_event(model, symbol):
+    if symbol in model.changed:
         return "changed by an event of the model"
     return None

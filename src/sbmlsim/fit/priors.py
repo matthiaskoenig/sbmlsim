@@ -52,8 +52,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from scipy.linalg import solve_triangular
 
+from sbmlsim.engine import import_core
 from sbmlsim.fit.objects import FitParameter, PriorDistribution
 
 if TYPE_CHECKING:
@@ -235,8 +235,8 @@ def _correlated_term(
         lower.append(parameter.lower_bound)
         upper.append(parameter.upper_bound)
     try:
-        factor = np.linalg.cholesky(matrix)
-    except np.linalg.LinAlgError as err:
+        inverse, log_det = import_core().prior_whitening(matrix.tolist())
+    except ValueError as err:
         raise ValueError(
             f"The correlation of the priors of {[parameters[j].pid for j in indices]} "
             f"is singular; a correlation of 1 between two priors is one prior."
@@ -244,7 +244,7 @@ def _correlated_term(
     sigma_array = np.asarray(sigma, dtype=float)
     constant = float(
         np.sum(np.log(sigma_array))
-        + np.sum(np.log(np.diag(factor)))
+        + log_det
         + 0.5 * len(indices) * math.log(2.0 * math.pi)
     )
     return _Correlated(
@@ -252,7 +252,7 @@ def _correlated_term(
         log=np.asarray(log, dtype=bool),
         mu=np.asarray(mu, dtype=float),
         sigma=sigma_array,
-        inverse=solve_triangular(factor, np.eye(len(indices)), lower=True),
+        inverse=np.asarray(inverse, dtype=float),
         offsets=np.asarray(offsets, dtype=float),
         lower=np.asarray(lower, dtype=float),
         upper=np.asarray(upper, dtype=float),

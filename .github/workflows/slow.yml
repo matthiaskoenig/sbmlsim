@@ -57,7 +57,7 @@ jobs:
       uses: ./.github/actions/setup
       with:
         python-version: "3.14"
-        sync: --extra dev --no-editable
+        sync: --extra dev --group reference-tests --no-editable
         save-cache: false
     - name: Run the whole suite, the tests marked slow included
       if: ${{ inputs.scope != 'testsuite' }}

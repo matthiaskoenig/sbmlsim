@@ -658,7 +658,6 @@ def condition_parameters(
     exported = _exported(problem, indices)
     rows = {parameter.pid for parameter in problem.parameters}
     if problem.hybridizations:
-        # the import needs the extra `sciml-authoring`, as the export of the networks
         from sbmlsim.fit.petab_v2.sciml_export import table_rows
 
         rows |= table_rows(problem)

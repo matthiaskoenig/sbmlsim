@@ -28,7 +28,11 @@ import math
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
+from xml.etree import ElementTree as ET
 
+from sbmlutils.native import inspect_sbml
+
+from sbmlsim.engine import core_module
 from sbmlsim.fit.error_model import NOISE_PID
 from sbmlsim.fit.records import convert_value
 
@@ -285,8 +289,6 @@ def stale_values(project: Project, values: Mapping[str, float]) -> list[str]:
         One line per variant and parameter whose value differs (within
         `sbmlsim.experiment.draws.VALUE_RTOL`), with both values.
     """
-    import libsbml
-
     from sbmlsim.experiment.draws import VALUE_RTOL
 
     if not values:
@@ -295,14 +297,11 @@ def stale_values(project: Project, values: Mapping[str, float]) -> list[str]:
     for path in project.variants.values():
         if not path.exists():
             continue
-        model: libsbml.Model | None = libsbml.readSBMLFromFile(str(path)).getModel()
-        if model is None:
-            continue
+        held_values = {p["id"]: p["value"] for p in inspect_sbml(path)["parameters"]}
         for pid, value in values.items():
-            parameter = model.getParameter(pid)
-            if parameter is None:
+            held = held_values.get(pid)
+            if held is None:
                 continue
-            held = parameter.getValue()
             if not math.isclose(held, value, rel_tol=VALUE_RTOL):
                 problems.append(f"'{pid}' is {held!r} in {path.name}, not {value!r}")
     return problems
@@ -350,17 +349,13 @@ def remainder_problems(
         The problems, naming the remainder, the fitted parameters and their
         upper bounds.
     """
-    import libsbml
-
     fixed_values = fixed_values or {}
     upper = {p.pid: p.upper_bound for p in parameters}
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(sbml_path))
-    model: libsbml.Model | None = doc.getModel()
-    if model is None:
-        return []
+    model = inspect_sbml(sbml_path)
+    values = {p["id"]: p["value"] for p in model["parameters"]}
     problems: list[str] = []
-    for assignment in model.getListOfInitialAssignments():
-        terms = _remainder_terms(assignment.getMath())
+    for assignment in model["assignments"]:
+        terms = _remainder_terms(assignment["math"])
         if terms is None or not upper.keys() & set(terms):
             continue
         total = 0.0
@@ -369,12 +364,12 @@ def remainder_problems(
                 total += upper[term]
             elif term in fixed_values:
                 total += fixed_values[term]
-            elif (parameter := model.getParameter(term)) is not None:
-                total += parameter.getValue()
+            elif (value := values.get(term)) is not None:
+                total += value
         if not total <= 1.0 + 1e-9:
             fitted = ", ".join(f"{t} <= {upper[t]:g}" for t in terms if t in upper)
             problems.append(
-                f"the remainder '{assignment.getSymbol()}' = 1 - "
+                f"the remainder '{assignment['symbol']}' = 1 - "
                 f"{' - '.join(terms)} can be negative: the fractions sum to "
                 f"{total:g} > 1 at the upper bounds of the fit ({fitted}); "
                 "lower the upper bounds so that they sum to at most 1"
@@ -382,20 +377,21 @@ def remainder_problems(
     return problems
 
 
-def _remainder_terms(ast: object) -> list[str] | None:
+def _remainder_terms(formula: str | None) -> list[str] | None:
     """The ids of a formula `1 - a - b - ...`, `None` for another formula."""
-    import libsbml
-
-    if not isinstance(ast, libsbml.ASTNode):
+    if not formula or "-" not in formula:
         return None
+    # Match the subtraction tree so a unit on 1 (e.g. "1 dimensionless")
+    # and parentheses around partial differences preserve their meaning.
+    ns = "{http://www.w3.org/1998/Math/MathML}"
+    node = ET.fromstring(core_module("sbml").formula_mathml(formula))[0]
     terms: list[str] = []
-    node = ast
-    while node.getType() == libsbml.AST_MINUS and node.getNumChildren() == 2:
-        right = node.getChild(1)
-        if right.getType() != libsbml.AST_NAME:
+    while node.tag == ns + "apply" and len(node) == 3 and node[0].tag == ns + "minus":
+        right = node[2]
+        if right.tag != ns + "ci" or not right.text:
             return None
-        terms.insert(0, right.getName())
-        node = node.getChild(0)
-    if not terms or not node.isNumber() or node.getValue() != 1.0:
+        terms.append(right.text.strip())
+        node = node[1]
+    if not terms or node.tag != ns + "cn" or not node.text or len(node):
         return None
-    return terms
+    return terms[::-1] if float(node.text) == 1.0 else None

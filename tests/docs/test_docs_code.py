@@ -79,12 +79,16 @@ def test_the_durations_of_sbmlutils_are_cut_off() -> None:
     """A validation and a written file of sbmlutils print how long they took."""
     printed = (
         "valid <SBMLDocument>  0.002 s\n"
+        "Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s), 0.003 s\n"
+        "Partial Rust screening ./uptake.xml  0\nerror(s), 0 warning(s), 0.002 s\n"
         "SBML written to uptake.xml  model 'uptake', 0.00 s\n"
         "Flat SBML written to flat.xml  0.001 s\n"
         "the dose 1.5 s"
     )
     assert _clean(printed, Path("/nowhere")) == (
         "valid <SBMLDocument>\n"
+        "Partial Rust screening <SBMLDocument>  0 error(s), 0 warning(s)\n"
+        "Partial Rust screening ./uptake.xml  0 error(s), 0 warning(s)\n"
         "SBML written to uptake.xml  model 'uptake'\n"
         "Flat SBML written to flat.xml\n"
         "the dose 1.5 s"

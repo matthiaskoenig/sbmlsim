@@ -1,0 +1,16 @@
+"""Compare a compound and its metabolite after three oral doses."""
+
+from sbmlsim import Q
+from sbmlsim.browser import simulate_sbml
+from sbmlsim.resources import MIDAZOLAM_SBML
+from sbmlsim.simulation import Change, Simulation
+
+sbml = MIDAZOLAM_SBML.read_text(encoding="utf-8")
+doses = Change([0, 8, 16], {"PODOSE_mid": Q(7.5, "mg")})
+simulation = Simulation(time_unit="hr", end=24, steps=480, changes=[doses])
+result = await simulate_sbml(
+    sbml, simulation, selections=["[Cve_mid]", "[Cve_mid1oh]"]
+)
+result = result.to({"time": "hr", "[Cve_mid]": "nM", "[Cve_mid1oh]": "nM"})
+title = "Venous midazolam and 1-hydroxymidazolam"
+print("Peak midazolam:", result.q["[Cve_mid]"].max())

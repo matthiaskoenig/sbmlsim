@@ -50,6 +50,33 @@ def test_log_density_of_the_test_suite(
     assert density == pytest.approx(expected, abs=1e-13)
 
 
+def test_prior_without_python_petab(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fit uses the PEtab density without importing its Python implementation."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "petab.v2", None)
+    prior = Prior(PriorDistribution.NORMAL, (0.0, 1.0))
+    log_pdf = prior.log_density_function(9.0, 10.0)
+    values = np.array([8.0, 9.5, 11.0])
+    np.testing.assert_allclose(
+        log_pdf(values), scipy.stats.truncnorm.logpdf(values, 9, 10)
+    )
+    with pytest.raises(ValueError, match="Invalid parameters"):
+        Prior(PriorDistribution.LOG_LAPLACE, (0.0, 0.0)).log_density(1.0, 0.0, 2.0)
+
+
+def test_log_density_preserves_shape_and_support() -> None:
+    """The native callable handles strided arrays and zero on the log scale."""
+    density = Prior(PriorDistribution.LOG_NORMAL, (0.0, 1.0)).log_density_function(
+        -1.0, math.inf
+    )
+    x = np.array([[0, -1, 1], [2, 3, 4]]).T
+    np.testing.assert_allclose(density(x), scipy.stats.lognorm.logpdf(x, 1.0))
+    assert density(np.asarray(np.nan)) == -np.inf
+    with pytest.raises(ValueError):
+        Prior(PriorDistribution.UNIFORM, (1.0, 2.0)).log_density_function(3.0, 4.0)
+
+
 def test_a_truncated_normal_prior() -> None:
     """The density is normalized over the bounds."""
     prior = Prior(PriorDistribution.NORMAL, (4.0, 2.0))

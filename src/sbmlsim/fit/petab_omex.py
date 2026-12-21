@@ -29,7 +29,7 @@ def create_petab_omex(omex_file: Path, yaml_file: Path) -> None:
     The YAML file of the PEtab problem is the master entry of the archive, the
     models and the tables it references are added relative to the directory of
     the YAML file. A problem of PEtab v1 is converted with
-    `petab.v2.petab1to2` first, see `sbmlsim.fit.petab_v2.conversion`.
+    `sbmlsim.fit.petab_v2.conversion.convert_v1` first, see `sbmlsim.fit.petab_v2.conversion`.
 
     Args:
         omex_file: path of the COMBINE archive to write.
@@ -48,7 +48,7 @@ def create_petab_omex(omex_file: Path, yaml_file: Path) -> None:
         raise ValueError(
             f"'{yaml_file}' is a problem of PEtab '{version}', a COMBINE archive "
             f"is written of a problem of PEtab v2; convert it with "
-            f"`petab.v2.petab1to2` first."
+            f"`sbmlsim.fit.petab_v2.conversion.convert_v1` first."
         )
 
     omex = Omex()

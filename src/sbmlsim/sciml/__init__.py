@@ -3,7 +3,7 @@
 Use `Problem.from_yaml(path)` for a reusable Rust problem or `predict` for
 a standalone NN YAML and HDF5 weights. `PetabObjective` needs a native build
 with Burn support. The Python objects for editing and exporting networks
-are loaded on first use and require `sbmlsim[sciml-authoring]`.
+are loaded on first use.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -74,15 +74,8 @@ def __getattr__(name: str) -> Any:
     """Keep the editor and its symbolic compiler out of the execution path."""
     if name not in __all__:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    try:
-        from sbmlsim.sciml import _authoring
-    except ModuleNotFoundError as err:
-        if err.name != "petab_sciml":
-            raise
-        raise ImportError(
-            f"{name} requires the Python authoring tools. "
-            "Run pip install sbmlsim[sciml-authoring]"
-        ) from err
+    from sbmlsim.sciml import _authoring
+
     value = getattr(_authoring, name)
     globals()[name] = value
     return value

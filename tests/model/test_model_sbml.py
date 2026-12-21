@@ -3,8 +3,9 @@
 from pathlib import Path
 from typing import Any
 
-import libsbml
 import pytest
+from lxml import etree
+from sbmlutils.native import inspect_sbml
 
 from sbmlsim.model import AbstractModel, SBMLModel, load_model
 from sbmlsim.model.model_resources import Source
@@ -14,29 +15,34 @@ from sbmlsim.resources import DEMO_SBML, HCTZ_SBML, MIDAZOLAM_SBML, REPRESSILATO
 from sbmlsim.units import Quantity, UnitRegistry
 from tests.simulator.models import PROBE
 from tests.simulator.models import sbml as probe_sbml
+from tests.unit_models import find_element, mathml, xml
 
 
 def _with_membrane() -> str:
     """Get the probe model with a compartment without a size."""
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(probe_sbml())
-    model: libsbml.Model = doc.getModel()
-    membrane: libsbml.Compartment = model.createCompartment()
-    membrane.setId("M")
-    membrane.setSpatialDimensions(2)
-    membrane.setConstant(True)
-    membrane.setSize(float("nan"))
-    return libsbml.writeSBMLToString(doc)
+    doc = etree.fromstring(probe_sbml().encode())
+    etree.SubElement(
+        find_element(doc, ".//{*}listOfCompartments"),
+        "compartment",
+        id="M",
+        spatialDimensions="2",
+        constant="true",
+        size="NaN",
+    )
+    return xml(doc)
 
 
 def _with_unsized_compartment() -> str:
     """Get the probe model with a compartment without a size attribute."""
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(probe_sbml())
-    model: libsbml.Model = doc.getModel()
-    compartment: libsbml.Compartment = model.createCompartment()
-    compartment.setId("U")
-    compartment.setSpatialDimensions(0)
-    compartment.setConstant(True)
-    return libsbml.writeSBMLToString(doc)
+    doc = etree.fromstring(probe_sbml().encode())
+    etree.SubElement(
+        find_element(doc, ".//{*}listOfCompartments"),
+        "compartment",
+        id="U",
+        spatialDimensions="0",
+        constant="true",
+    )
+    return xml(doc)
 
 
 def _with_species_reference_ids() -> str:
@@ -45,18 +51,20 @@ def _with_species_reference_ids() -> str:
     The product `B` is a boundary species, the reactant `A` a floating one;
     the stoichiometry of `B` is variable, set by an assignment rule.
     """
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(probe_sbml())
-    model: libsbml.Model = doc.getModel()
-    model.getSpecies("B").setBoundaryCondition(True)
-    reaction: libsbml.Reaction = model.getReaction("J1")
-    reaction.getReactant(0).setId("A_sr")
-    product: libsbml.SpeciesReference = reaction.getProduct(0)
-    product.setId("B_sr")
-    product.setConstant(False)
-    rule: libsbml.AssignmentRule = model.createAssignmentRule()
-    rule.setVariable("B_sr")
-    rule.setMath(libsbml.parseL3Formula("2"))
-    return libsbml.writeSBMLToString(doc)
+    doc = etree.fromstring(probe_sbml().encode())
+    model = find_element(doc, "{*}model")
+    find_element(model, ".//{*}species[@id='B']").set("boundaryCondition", "true")
+    reaction = find_element(model, ".//{*}reaction[@id='J1']")
+    find_element(reaction, "{*}listOfReactants/{*}speciesReference").set("id", "A_sr")
+    product = find_element(reaction, "{*}listOfProducts/{*}speciesReference")
+    product.set("id", "B_sr")
+    product.set("constant", "false")
+    rules = model.find("{*}listOfRules")
+    if rules is None:
+        rules = etree.Element("listOfRules")
+        find_element(model, "{*}listOfReactions").addprevious(rules)
+    etree.SubElement(rules, "assignmentRule", variable="B_sr").append(mathml("2"))
+    return xml(doc)
 
 
 @pytest.mark.parametrize(
@@ -225,8 +233,7 @@ def test_the_label_is_the_id_or_the_id_of_the_sbml_model() -> None:
     """A model is named by its id, else by the id of its SBML model."""
     assert SBMLModel(source=REPRESSILATOR_SBML, sid="r").label == "r"
     model = SBMLModel(source=REPRESSILATOR_SBML)
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromFile(str(REPRESSILATOR_SBML))
-    assert model.label == doc.getModel().getId()
+    assert model.label == inspect_sbml(REPRESSILATOR_SBML)["id"]
 
 
 def test_the_value_of_a_selection() -> None:
@@ -286,25 +293,27 @@ end
 
 def _level_2_with_a_fast_reaction(level: int = 2, version: int = 4) -> str:
     """Build a document of a level below 3 (or level 3 version 1) with a fast reaction."""
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(probe_sbml(PROBE))
-    assert doc.setLevelAndVersion(level, version)
-    doc.getModel().getReaction("J1").setFast(True)
-    return str(libsbml.writeSBMLToString(doc))
+    doc = etree.fromstring(probe_sbml(PROBE).encode())
+    doc.set("level", str(level))
+    doc.set("version", str(version))
+    find_element(doc, ".//{*}reaction[@id='J1']").set("fast", "true")
+    namespace = f"level{level}/version{version}" + ("/core" if level == 3 else "")
+    return xml(doc).replace("level3/version2/core", namespace)
 
 
 def _counted_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Count the reads of SBML text by libsbml, with no document kept."""
+    """Count the reads of SBML text by the native reader, with no document kept."""
     from sbmlsim.model import symbols
 
     monkeypatch.setattr(symbols._LAST_READ, "value", None)
     reads: list[str] = []
-    read = libsbml.readSBMLFromString
+    read = symbols.open_document
 
-    def counted(text: str) -> libsbml.SBMLDocument:
+    def counted(text: str) -> symbols.RustDocument:
         reads.append(text)
         return read(text)
 
-    monkeypatch.setattr(libsbml, "readSBMLFromString", counted)
+    monkeypatch.setattr(symbols, "open_document", counted)
     return reads
 
 
@@ -352,8 +361,7 @@ def test_a_file_is_read_in_the_encoding_of_its_declaration(tmp_path: Path) -> No
     model = load_model(path)
     assert 'name="Ödem"' in model.sbml
     assert 'encoding="UTF-8"' in model.sbml
-    doc: libsbml.SBMLDocument = libsbml.readSBMLFromString(model.sbml)
-    assert doc.getModel().getName() == "Ödem"
+    assert inspect_sbml(model.sbml)["name"] == "Ödem"
 
 
 def test_a_file_of_utf_16_is_read(tmp_path: Path) -> None:
@@ -400,7 +408,7 @@ def test_a_url_is_no_source(tmp_path: Path) -> None:
 
 
 def test_a_kept_document_is_not_shared_between_threads() -> None:
-    """A thread reads its own document: libsbml documents crashed shared ones."""
+    """Each thread keeps its own snapshot."""
     import threading
 
     from sbmlsim.model import symbols
@@ -429,7 +437,7 @@ def test_a_level_2_model_is_compiled_as_it_is() -> None:
 
 
 def test_a_level_2_model_simulates_as_its_conversion_to_level_3() -> None:
-    """The repressilator of level 2 gives the trajectory of its conversion by libsbml.
+    """The Level 2 repressilator gives the trajectory of its Level 3 equivalent.
 
     sbmlsim compiled the conversion of libsbml to level 3 version 2 before 0.69.
     """
@@ -440,18 +448,44 @@ def test_a_level_2_model_simulates_as_its_conversion_to_level_3() -> None:
 
     simulator = Simulator(absolute_tolerance=1e-12, relative_tolerance=1e-10)
     simulation = Simulation(end=100, steps=100)
-    doc = libsbml.readSBMLFromFile(str(REPRESSILATOR_SBML))
-    assert doc.setLevelAndVersion(3, 2, False)
-    converted = simulator.simulate(
-        SBMLModel(source=libsbml.writeSBMLToString(doc)), simulation
-    ).values
+    root = etree.parse(str(REPRESSILATOR_SBML)).getroot()
+    root.set("level", "3")
+    root.set("version", "2")
+    model = find_element(root, "{*}model")
+    model.attrib.update(
+        {
+            "timeUnits": "time",
+            "substanceUnits": "substance",
+            "volumeUnits": "volume",
+            "extentUnits": "substance",
+        }
+    )
+    # Spell out the implicit Level 2 defaults used by this model.
+    defaults = {
+        "unit": {"scale": "0", "exponent": "1", "multiplier": "1"},
+        "compartment": {"constant": "true", "spatialDimensions": "3"},
+        "parameter": {"constant": "true"},
+        "species": {
+            "constant": "false",
+            "boundaryCondition": "false",
+            "hasOnlySubstanceUnits": "false",
+        },
+        "speciesReference": {"constant": "true"},
+    }
+    for kind, attrs in defaults.items():
+        for element in model.findall(f".//{{*}}{kind}"):
+            for name, value in attrs.items():
+                if name not in element.attrib:
+                    element.set(name, value)
+    converted_xml = xml(root).replace("level2/version3", "level3/version2/core")
+    converted = simulator.simulate(SBMLModel(source=converted_xml), simulation).values
     raw = simulator.simulate(SBMLModel(source=REPRESSILATOR_SBML), simulation).values
     assert raw.shape == converted.shape
     deviation = float(np.max(np.abs(raw - converted) / (np.abs(raw) + 1e-9)))
     assert deviation < 1e-8
 
 
-def test_the_load_of_a_model_reads_no_document_of_libsbml(
+def test_the_load_of_a_model_reads_no_extra_document(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The symbols, units, selections, ids and label are read by sbmlsim-core.
@@ -460,13 +494,12 @@ def test_the_load_of_a_model_reads_no_document_of_libsbml(
     a model loaded again reads nothing.
     """
     from sbmlsim.engine import import_core
-    from sbmlsim.model import model_sbml
+    from sbmlsim.model import model_sbml, symbols
 
     def refused(*args: Any, **kwargs: Any) -> None:
-        raise AssertionError("a document of libsbml is read")
+        raise AssertionError("an extra document is read")
 
-    monkeypatch.setattr(libsbml, "readSBMLFromString", refused)
-    monkeypatch.setattr(libsbml, "readSBMLFromFile", refused)
+    monkeypatch.setattr(symbols, "open_document", refused)
     monkeypatch.setattr(model_sbml, "_INFO", {})
     core = import_core()
     read = core.model_info

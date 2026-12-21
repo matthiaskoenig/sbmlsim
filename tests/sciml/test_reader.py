@@ -9,8 +9,6 @@ from typing import Any
 import numpy as np
 import pytest
 import yaml
-from petab_sciml import Layer, Node
-from petab_sciml.constants import ALL_CONDITION_IDS
 
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.objects import EXTERNAL_PREFIX, Prior, PriorDistribution
@@ -33,6 +31,7 @@ from sbmlsim.sciml import (
     NetworkPattern,
 )
 from sbmlsim.sciml.hybridization import ALL_CONDITIONS
+from sbmlsim.sciml.schema import ALL_CONDITION_IDS, Layer, Node
 from tests.fit.hooks import derived_answers
 from tests.sciml.hybrid import convolution, feed_forward, two_inputs
 from tests.sciml.petab import write_problem, write_table
@@ -1055,13 +1054,12 @@ def test_an_output_in_the_right_hand_side_and_an_observable(tmp_path: Path) -> N
         _read(path).to_optimization_problem()
 
 
-def test_a_problem_which_petab_read_with_torch(tmp_path: Path) -> None:
-    """A problem `petab` read with its networks is read from its configuration."""
-    pytest.importorskip("torch")
-    from petab.v2 import Problem as PetabProblem
+def test_a_problem_with_the_sciml_extension(tmp_path: Path) -> None:
+    """The problem configuration supplies the network files to the reader."""
+    from sbmlsim.fit.petab_v2._authoring import PetabProblem
 
     petab_problem = PetabProblem.from_yaml(_problem(tmp_path))
-    assert petab_problem.extensions.sciml is not None
+    assert petab_problem.config.extensions["sciml"]
     reader = PetabReader(petab_problem)
     reader.derived_dir = tmp_path / "derived"
     assert reader.sciml is not None

@@ -114,6 +114,25 @@ def test_the_uncertainties_of_distrib_are_stripped() -> None:
     assert doc.getModel().getParameter("k").getValue() == 0.5
 
 
+def test_distrib_removal_preserves_numeric_text_and_other_namespaces() -> None:
+    source = DISTRIB.replace(
+        'value="0.5"',
+        """value='0.30000000000000004' name="a > b"
+        xmlns:d='http://www.sbml.org/sbml/level3/version1/distrib/version1'
+        xmlns:other='urn:other'""",
+    ).replace("distrib:listOfUncertainties", "d:listOfUncertainties")
+    prepared = prepare_sbml(source)
+    assert "distrib" not in prepared
+    assert "xmlns:d=" not in prepared
+    assert "xmlns:other='urn:other'" in prepared
+    assert "value='0.30000000000000004'" in prepared
+    assert 'name="a > b"' in prepared
+    assert (
+        _document(prepared).getModel().getParameter("k").getValue()
+        == 0.30000000000000004
+    )
+
+
 def test_a_hierarchical_model_is_flattened() -> None:
     doc = _document(prepare_sbml(COMP))
     assert not doc.isPackageEnabled("comp")

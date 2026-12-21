@@ -7,9 +7,9 @@ weights of the last layer start the fit from a slow model.
 """
 
 import numpy as np
-from petab_sciml import Input, Layer, NNModel, Node
 
 from sbmlsim.sciml import Network
+from sbmlsim.sciml.schema import Input, Layer, NNModel, Node
 
 #: id of the network, the prefix of the ids of its elements
 NETWORK_ID = "net1"

@@ -42,9 +42,7 @@ fixed compartment is replaced by its size. Other entities are refused
 into the conditions that use it and into the block `sbmlsim`, from
 which the reader gives the input back as it was.
 
-The module imports `sbmlsim.sciml` and with it `petab_sciml`, which is the
-extra `sciml-authoring`. `sbmlsim.fit.petab_v2.export` imports it only for a problem
-with hybridizations.
+Network descriptions and array files are written alongside the PEtab tables.
 """
 
 from __future__ import annotations
@@ -57,20 +55,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import petab.v2 as petab_v2
 import sympy
-from petab.v2.extensions.sciml import Hybridization as HybridizationRow
-from petab.v2.extensions.sciml import (
-    HybridizationTable,
-    NeuralNetConfig,
-    SciMLConfig,
-)
-from petab.v2.math import petab_math_str
-from petab_sciml import ArrayData, ArrayDataStandard, Metadata, NNModelStandard
-from petab_sciml.constants import ALL_CONDITION_IDS, ARRAY
 
 from sbmlsim.fit.objects import FitParameter, Prior
 from sbmlsim.fit.options import ParameterScaleType
+from sbmlsim.fit.petab_v2 import _authoring as petab_v2
+from sbmlsim.fit.petab_v2._authoring import petab_math_str
 from sbmlsim.fit.petab_v2.export import period_condition_id, petab_id
 from sbmlsim.fit.petab_v2.sciml import YAML_FORMAT
 from sbmlsim.sciml.formula import formula_expression, formula_symbols
@@ -83,6 +73,14 @@ from sbmlsim.sciml.hybridization import (
 )
 from sbmlsim.sciml.network import Network, parse_io_id
 from sbmlsim.sciml.parameters import ELEMENT_UNIT
+from sbmlsim.sciml.schema import (
+    ALL_CONDITION_IDS,
+    ARRAY,
+    ArrayData,
+    HybridizationRow,
+    NeuralNetConfig,
+    SciMLConfig,
+)
 
 if TYPE_CHECKING:
     from sbmlsim.fit.optimization import OptimizationProblem
@@ -448,7 +446,7 @@ class SciMLExporter:
                     )
                 arrays[layer][name][index] = parameter_set.values[element]
         return ArrayData(
-            metadata=Metadata(pytorch_format=True),
+            pytorch_format=True,
             parameters={network.sid: arrays},
         )
 
@@ -611,8 +609,10 @@ class SciMLExporter:
         valid = set(model.get_valid_parameters_for_parameter_table())
         changes = model_changes.get(model_id, {})
         sizes: dict[str, float] = {}
+        compartments = {c["id"]: c for c in model.sbml_model["compartments"]}
+        parameters = {p["id"]: p["value"] for p in model.sbml_model["parameters"]}
         for symbol in missing:
-            compartment = model.sbml_model.getCompartment(symbol)
+            compartment = compartments.get(symbol)
             if compartment is None:
                 continue
             if symbol in changes or not self._fixed_compartment(
@@ -623,7 +623,7 @@ class SciMLExporter:
                     f"'{sid}' uses compartment '{symbol}' without a fixed size "
                     f"(gap 'sciml-input-formula')."
                 )
-            sizes[symbol] = float(compartment.getSize())
+            sizes[symbol] = float(compartment["size"])
         refused = [
             symbol for symbol in missing if symbol not in valid and symbol not in sizes
         ]
@@ -640,22 +640,23 @@ class SciMLExporter:
                 continue
             value = changes.get(symbol)
             if value is None:
-                value = float(model.sbml_model.getParameter(symbol).getValue())
+                value = float(parameters[symbol])
             self.fixed[symbol] = float(value)
         return sizes
 
     def _fixed_compartment(self, model: Any, compartment: Any) -> bool:
         """Check that the SBML size is the same in every simulation and fit."""
-        symbol = compartment.getId()
+        symbol = compartment["id"]
         if (
-            not compartment.getConstant()
-            or not compartment.isSetSize()
-            or not np.isfinite(compartment.getSize())
-            or model.getInitialAssignmentBySymbol(symbol) is not None
-            or model.getRuleByVariable(symbol) is not None
+            not compartment["constant"]
+            or compartment["size"] is None
+            or not np.isfinite(compartment["size"])
+            or any(a["symbol"] == symbol for a in model["assignments"])
+            or any(r["variable"] == symbol for r in model["rules"])
             or any(
-                event.getEventAssignment(symbol) is not None
-                for event in model.getListOfEvents()
+                assignment["variable"] == symbol
+                for event in model["events"]
+                for assignment in event["assignments"]
             )
         ):
             return False
@@ -1026,14 +1027,10 @@ class SciMLExporter:
         """
         output_dir = Path(output_dir)
         for sid, exported in self.networks.items():
-            NNModelStandard.save_data(
-                exported.network.model, str(output_dir / network_yaml(sid))
-            )
-            ArrayDataStandard.save_data(
-                exported.arrays, str(output_dir / network_arrays(sid))
-            )
-        HybridizationTable(self.hybridization_rows).to_tsv(
-            output_dir / HYBRIDIZATION_FILE
+            exported.network.model.to_yaml(output_dir / network_yaml(sid))
+            exported.arrays.to_hdf5(output_dir / network_arrays(sid))
+        HybridizationRow.write_table(
+            self.hybridization_rows, output_dir / HYBRIDIZATION_FILE
         )
         logger.info(
             "The networks %s are written as PEtab SciML into '%s'",

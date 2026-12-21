@@ -19,11 +19,11 @@ from typing import Any
 
 import numpy as np
 import pytest
-from scipy.optimize import OptimizeResult
 
 from sbmlsim.engine import import_core
 from sbmlsim.fit import FitSettings
 from sbmlsim.fit.cli import run_fit
+from sbmlsim.fit.objects import OptimizeResult
 from sbmlsim.fit.optimization import OPTIMIZER_DEFAULTS, OptimizationProblem
 from sbmlsim.fit.options import (
     RUN_IN_THE_ENGINE,

@@ -4,10 +4,10 @@ from collections.abc import Callable
 
 import numpy as np
 import pytest
-from petab_sciml import NNModel
 
 from sbmlsim.sciml.backend import ALL_BACKENDS
 from sbmlsim.sciml.layers import LAYERS
+from sbmlsim.sciml.schema import NNModel
 
 
 @pytest.mark.parametrize("bias", [True, False])

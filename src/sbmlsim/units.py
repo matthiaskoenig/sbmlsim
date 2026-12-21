@@ -20,15 +20,17 @@ import warnings
 from collections.abc import Iterator, Mapping, MutableMapping
 from pathlib import Path
 from tokenize import TokenError
-from typing import Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
-import libsbml
 import pint
 from pint import UnitRegistry
 from pint.errors import DimensionalityError, PintError, UndefinedUnitError
 from pint.facets.plain import PlainQuantity, PlainUnit
 
 from sbmlsim.engine import core_module
+
+if TYPE_CHECKING:
+    from sbmlutils.native import RustDocument
 
 #: type of the quantities of a unit registry; `pint.Quantity` is a subclass, the
 #: registry itself creates `PlainQuantity` instances
@@ -918,21 +920,10 @@ class UnitsInformation(MutableMapping):
 
     @staticmethod
     def from_sbml_doc(
-        doc: libsbml.SBMLDocument, ureg: UnitRegistry | None = None
+        doc: RustDocument, ureg: UnitRegistry | None = None
     ) -> UnitsInformation:
-        """Get the units of the model of a document of libsbml, see `from_sbml`.
-
-        The document is written with libsbml and its units read as the ones of
-        that SBML: the load of a model reads no document of libsbml.
-
-        Args:
-            doc: the document.
-            ureg: the registry of the units, the one of the package by default.
-
-        Returns:
-            The units information.
-        """
-        return UnitsInformation.from_sbml(libsbml.writeSBMLToString(doc), ureg=ureg)
+        """Read model units from a native document snapshot."""
+        return UnitsInformation.from_sbml(doc.xml, ureg=ureg)
 
     sbml_uids: ClassVar[list[str]] = [
         "ampere",

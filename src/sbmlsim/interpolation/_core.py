@@ -16,13 +16,13 @@ from collections.abc import Mapping
 from enum import StrEnum
 from pathlib import Path
 
-import libsbml
 import numpy as np
 import pandas as pd
 from sbmlutils.factory import AssignmentRule, Document, Model, Package, Parameter
-from sbmlutils.io import write_sbml
-from sbmlutils.validation import ValidationOptions, validate_doc
+from sbmlutils.native import RustDocument, use_rust, validate_sbml_rust
+from sbmlutils.validation import ValidationOptions
 
+from sbmlsim.engine import core_module
 from sbmlsim.interpolation import _driving
 
 logger = logging.getLogger(__name__)
@@ -161,25 +161,11 @@ class Interpolator:
             case InterpolationMethod.CUBIC_SPLINE:
                 return self._formula_cubic_spline()
 
-    def ast(self) -> libsbml.ASTNode:
-        """Get the formula as the libsbml AST the writers use.
-
-        Raises:
-            ValueError: If libsbml cannot parse the formula, which happens
-                only for a name of x which is not an SBML id.
-        """
-        # a negative number is a number, not the unary minus of a positive one
-        settings = libsbml.L3ParserSettings()
-        settings.setParseCollapseMinus(True)
-        ast: libsbml.ASTNode | None = libsbml.parseL3FormulaWithSettings(
-            self.formula(), settings
-        )
-        if ast is None:
-            raise ValueError(
-                f"The interpolation of '{self.yid}' over '{self.xid}' cannot be "
-                f"written: {libsbml.getLastParseL3Error()}"
-            )
-        return ast
+    def ast(self) -> str:
+        """Return the interpolation expression as MathML from the Rust parser."""
+        _driving.check_sid(self.xid, "Column")
+        symbols = [] if self.xid == "time" else [self.xid]
+        return core_module("sbml").formula_mathml(self.formula(), symbols=symbols)
 
     def _formula_constant(self) -> str:
         """The value of the previous data point, the first one before the data."""
@@ -325,11 +311,7 @@ class Interpolation:
         repeated = sorted({c for c in columns if columns.count(c) > 1})
         if repeated:
             raise ValueError(f"The columns {repeated!r} are in the data twice.")
-        if not libsbml.SyntaxChecker.isValidSBMLSId(self.xid):
-            raise ValueError(
-                f"The first column is x and names it in the model, '{self.xid}' "
-                f"is not an SBML id."
-            )
+        _driving.check_sid(self.xid, "The first column is x and names it in the model,")
         x = self.data[self.xid]
         # numbers first, text in x cannot be sorted
         _check_numbers(x)
@@ -376,28 +358,37 @@ class Interpolation:
 
     # --- SBML & Interpolation --------------------
 
-    def write_sbml_to_file(self, sbml_out: Path) -> None:
+    def write_sbml_to_file(self, sbml_out: Path | str) -> None:
         """Write the SBML file.
 
         :param sbml_out: Path to SBML file
         :return:
         """
-        write_sbml(doc=self._create_sbml(), filepath=sbml_out)
+        Path(sbml_out).write_text(self.write_sbml_to_string(), encoding="utf-8")
 
-    def write_sbml_to_string(self) -> str | None:
+    def write_sbml_to_string(self) -> str:
         """Write the SBML file.
 
         :return: SBML str
         """
-        return write_sbml(self._create_sbml(), filepath=None)
+        with use_rust(allow_fallback=False):
+            xml = Document(
+                self._standalone_model(), sbml_level=3, sbml_version=2
+            ).get_sbml()
+        report = validate_sbml_rust(
+            xml, validation_options=ValidationOptions(units_consistency=False)
+        )
+        for finding in report["findings"]:
+            logger.warning("%s", finding)
+        return xml
 
     def drive(
         self,
-        source: Path | str | libsbml.SBMLDocument,
+        source: Path | str | RustDocument,
         targets: Mapping[str, str] | None = None,
         filepath: Path | None = None,
-    ) -> libsbml.SBMLDocument:
-        """Drive quantities of a model with the data, in place.
+    ) -> RustDocument:
+        """Drive quantities directly in a new snapshot of the model.
 
         Every driven element gets the assignment rule of its column. A
         parameter or a compartment becomes non constant, a species a non
@@ -408,8 +399,7 @@ class Interpolation:
         the quantity of the model named like the first column.
 
         Args:
-            source: the model, an SBML file, an SBML string or a document,
-                which is changed and returned
+            source: the model, an SBML file, an SBML string or an immutable Rust document
             targets: the column which drives an element, to the id of the
                 element; `None` for every column driving the element of its
                 own id
@@ -429,11 +419,11 @@ class Interpolation:
 
     def drive_comp(
         self,
-        source: Path | str | libsbml.SBMLDocument,
+        source: Path | str | RustDocument,
         targets: Mapping[str, str] | None = None,
         filepath: Path | None = None,
         embed: bool = False,
-    ) -> libsbml.SBMLDocument:
+    ) -> RustDocument:
         """Drive quantities of a model with the data through a comp model.
 
         The comp document has the original as the submodel `<model id>` of
@@ -500,18 +490,6 @@ class Interpolation:
             AssignmentRule(target, interpolator.formula())
             for target, interpolator in driven.items()
         ]
-
-    def _create_sbml(self) -> libsbml.SBMLDocument:
-        """Create the document of the standalone model, SBML L3V2.
-
-        Returns:
-            The validated document.
-        """
-        doc: libsbml.SBMLDocument = Document(
-            self._standalone_model(), sbml_level=3, sbml_version=2
-        ).create_sbml()
-        validate_doc(doc, options=ValidationOptions(units_consistency=False))
-        return doc
 
     def _standalone_model(self) -> Model:
         """The standalone model: a parameter with a port and a rule per column.

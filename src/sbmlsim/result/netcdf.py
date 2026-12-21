@@ -7,10 +7,10 @@ nested, they are written as one JSON attribute, `NETCDF_ATTRS`.
 
 The numeric variables are compressed (#412): the results of simulations
 compress well, the HCTZ model with its 191 selections over 5000 points from
-1551 MB to 136 MB. `zstd` (the default) is the HDF5 filter 32015 of
+1551 MB to 136 MB. `zstd` (extra `zstd`) is the HDF5 filter 32015 of
 `hdf5plugin` with the shuffle filter of HDF5, which writes about twice as long
 as no compression and reads about as fast; netCDF-C 4.9 reads it, a python
-reader outside of sbmlsim imports `hdf5plugin` first. `gzip` is the filter
+reader outside of sbmlsim imports `hdf5plugin` first. `gzip` (the default) is the filter
 every HDF5 reads, at about five times the time of writing. A variable is
 stored in chunks of whole timecourses (its last dimension) of about
 `CHUNK_BYTES`, which compress better than the chunks h5netcdf would choose.
@@ -51,6 +51,8 @@ from typing import Any, Literal, get_args
 import numpy as np
 import xarray as xr
 
+from sbmlsim._optional import optional
+
 #: the attribute of a netCDF file which holds the attributes of the result
 NETCDF_ATTRS = "sbmlsim"
 
@@ -86,7 +88,7 @@ CHUNK_BYTES = 2**20
 
 
 def write_netcdf(
-    ds: xr.Dataset, path: str | Path, compression: Compression = "zstd"
+    ds: xr.Dataset, path: str | Path, compression: Compression = "gzip"
 ) -> None:
     """Write a dataset as netCDF4, its attributes as JSON.
 
@@ -104,6 +106,7 @@ def write_netcdf(
             f"The compression is one of {', '.join(COMPRESSIONS)} or None, not "
             f"'{compression}'."
         )
+    _require_io()
     # the encoding of a dataset which was read, e.g. its compression, is not kept
     written, stacks = _stacked(ds.drop_encoding())
     written.attrs = {NETCDF_ATTRS: json.dumps(ds.attrs, default=_json_default)}
@@ -117,17 +120,34 @@ def write_netcdf(
     written.to_netcdf(path, engine="h5netcdf", encoding=encoding)
 
 
+def _require_io() -> None:
+    """Check the backend before xarray looks up its engine by name."""
+    with optional("io", "h5netcdf", "h5py"):
+        import h5netcdf  # noqa: F401
+        import h5py  # noqa: F401
+
+
 def read_netcdf(path: str | Path) -> xr.Dataset:
     """Read a dataset of `write_netcdf` into memory, with its attributes.
 
     Raises:
         ValueError: if the file has no attributes of a result of sbmlsim.
     """
-    # registers the filters of the compressed variables with HDF5
-    import hdf5plugin  # noqa: F401
+    _require_io()
+    # Register any available extra filters before HDF5 reads the first chunk.
+    try:
+        import hdf5plugin  # noqa: F401
+    except ModuleNotFoundError as exc:
+        if exc.name != "hdf5plugin":
+            raise
 
     with xr.open_dataset(path, engine="h5netcdf") as ds:
-        loaded = ds.load()
+        try:
+            loaded = ds.load()
+        except OSError as exc:
+            if "plugin" in str(exc).lower() or "filter" in str(exc).lower():
+                exc.add_note("For Zstandard-compressed files install 'sbmlsim[zstd]'.")
+            raise
     if NETCDF_ATTRS not in loaded.attrs:
         raise ValueError(
             f"'{path}' is no result of sbmlsim, it has no '{NETCDF_ATTRS}' attribute."
@@ -254,7 +274,8 @@ def _compressible(variable: xr.DataArray) -> bool:
 def _encoding(variable: xr.DataArray, compression: str) -> dict[str, Any]:
     """Get the encoding of h5netcdf of a compressed variable."""
     if compression == "zstd":
-        import hdf5plugin
+        with optional("zstd", "hdf5plugin"):
+            import hdf5plugin
 
         encoding: dict[str, Any] = dict(hdf5plugin.Zstd(clevel=ZSTD_LEVEL))
     else:

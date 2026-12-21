@@ -20,8 +20,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Any
 
-from petab.v2 import Problem as PetabProblem
-
 from sbmlsim.fit.objects import EVALUATED_KINDS, UNUSED_KINDS, MappingKind
 from sbmlsim.fit.options import DataAtChangeType, ObjectiveType
 from sbmlsim.fit.petab_v2.gaps import (
@@ -35,6 +33,7 @@ from sbmlsim.fit.petab_v2.gaps import (
 )
 
 if TYPE_CHECKING:
+    from sbmlsim.fit.petab_v2._authoring import PetabProblem
     from sbmlsim.fit.petab_v2.export import PetabExporter
 
 #: the name of the README of a problem
@@ -409,7 +408,7 @@ def _reading(exporter: PetabExporter, gaps: Sequence[Gap]) -> list[str]:
     lines = [
         "## Reading the problem",
         "",
-        "`sbmlsim` reads the problem with `from_petab`, which returns the "
+        "`from_petab` returns the "
         "optimization problem and the settings of its fit, and evaluates the "
         f"cost of {data} at the values the problem "
         + ("is evaluated at:" if role == "validation" else "starts from:"),
