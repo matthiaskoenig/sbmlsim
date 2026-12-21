@@ -1,0 +1,90 @@
+{
+  "format": "simrun.task-type/1",
+  "name": "sbmlsim.action",
+  "description": "Run an action of a project",
+  "settings": {
+    "additionalProperties": false,
+    "description": "The spec of a run of an action of a project.\n\nAttributes:\n    project: the project, `module:attribute`.\n    name: the name of the action, a key of `Project.actions`.\n    arguments: the arguments of the action, JSON values by the names of\n        the keywords of its function; they are passed as they are, a\n        relative path among them is not resolved against the directory of\n        a spec file but relative to the current directory of the run.",
+    "properties": {
+      "project": {
+        "title": "Project",
+        "type": "string"
+      },
+      "name": {
+        "title": "Name",
+        "type": "string"
+      },
+      "arguments": {
+        "additionalProperties": true,
+        "title": "Arguments",
+        "type": "object"
+      }
+    },
+    "required": [
+      "project",
+      "name"
+    ],
+    "title": "ActionSpec",
+    "type": "object"
+  },
+  "inputs": [],
+  "outputs": [
+    "out"
+  ],
+  "hint": {
+    "memory_base_gb": 0.5,
+    "memory_per_worker_gb": 1.0,
+    "scratch_gb": 0.0,
+    "gpus": 0
+  },
+  "checkpoints": true,
+  "uses_cores": true,
+  "cost_setting": null,
+  "image": null,
+  "pod": "harness",
+  "splittable": false,
+  "implementations": [
+    {
+      "kind": "serve",
+      "argv": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "serve",
+        "action"
+      ],
+      "ops": [
+        "plan",
+        "run"
+      ]
+    },
+    {
+      "kind": "command",
+      "plan": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "plan",
+        "action",
+        "{settings}"
+      ],
+      "run": [
+        "python",
+        "-m",
+        "sbmlsim.run",
+        "action",
+        "{settings}",
+        "--out",
+        "{out}/out",
+        "--summary",
+        "{out}/summary.json",
+        "--resume",
+        "--input={input}"
+      ]
+    },
+    {
+      "kind": "python",
+      "plan": "sbmlsim.simrun:action_plan"
+    }
+  ]
+}

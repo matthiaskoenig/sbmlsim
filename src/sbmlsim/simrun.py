@@ -1,7 +1,7 @@
 """The kinds of the run layer as task types of simrun.
 
 simrun runs the tasks of a workflow on a cluster; this module registers the
-thirteen kinds of `python -m sbmlsim.run` (`sbmlsim.run`) as its task types
+fourteen kinds of `python -m sbmlsim.run` (`sbmlsim.run`) as its task types
 `sbmlsim.<kind>`, entry points of the group `simrun.task_types` in the
 `pyproject.toml` of sbmlsim, see the plugins of simrun. The settings of a task
 are the spec of its kind, and `plan` is the plan of the kind, which simrun's
@@ -10,7 +10,7 @@ client calls before it submits a task.
 A splittable kind (`fit`, `identifiability`, `scan`, `sensitivity`,
 `uncertainty`) is split: simrun's workers compute its units with
 `sbmlsim.run.compute_unit` and its merge merges them with `sbmlsim.run.merge`.
-Every other kind (`simulate`, `fisher`, `report`, `petab`, `adopt`, `factory`,
+Every other kind (`simulate`, `fisher`, `report`, `petab`, `adopt`, `action`, `factory`,
 `credibility`, `release`)
 runs as the command
 (`simrun-exec` runs it, `{settings}`, `{out}` and `{input}` filled by simrun)
@@ -64,7 +64,7 @@ from sbmlsim.run.fit_kinds import (
     ReportSpec,
 )
 from sbmlsim.run.kinds import Spec, get_kind
-from sbmlsim.run.project_kinds import FactorySpec
+from sbmlsim.run.project_kinds import ActionSpec, FactorySpec
 from sbmlsim.run.release_kinds import ReleaseSpec
 from sbmlsim.run.scan_kinds import (
     ScanSpec,
@@ -74,6 +74,7 @@ from sbmlsim.run.scan_kinds import (
 )
 
 __all__ = [
+    "ACTION",
     "ADOPT",
     "CREDIBILITY",
     "FACTORY",
@@ -188,6 +189,11 @@ def report_plan(settings: ReportSpec) -> ReportSpec:
 def adopt_plan(settings: AdoptSpec) -> AdoptSpec:
     """Plan the adoption of a fit, see `sbmlsim.run.plan`."""
     return _plan("adopt", settings)
+
+
+def action_plan(settings: ActionSpec) -> ActionSpec:
+    """Check the project action and its arguments before scheduling it."""
+    return _plan("action", settings)
 
 
 def factory_plan(settings: FactorySpec) -> FactorySpec:
@@ -322,6 +328,7 @@ SCAN = _task_type("scan")
 SENSITIVITY = _task_type("sensitivity")
 UNCERTAINTY = _task_type("uncertainty")
 ADOPT = _task_type("adopt")
+ACTION = _task_type("action")
 FACTORY = _task_type("factory")
 CREDIBILITY = _task_type("credibility")
 RELEASE = _task_type("release")
@@ -340,6 +347,7 @@ TASK_TYPES: dict[str, TaskType] = {
         SENSITIVITY,
         UNCERTAINTY,
         ADOPT,
+        ACTION,
         FACTORY,
         CREDIBILITY,
         RELEASE,

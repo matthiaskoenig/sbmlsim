@@ -156,9 +156,9 @@ def figure_step(folder: str) -> str:
         folder: the folder of the page, `FigurePage.folder`.
 
     Returns:
-        `figures_<folder>`, which no other step has.
+        `figures-<folder>`, with underscores replaced by hyphens for simrun.
     """
-    return f"figures_{folder}"
+    return "figures-" + folder.lower().replace("_", "-")
 
 
 def build_steps(
@@ -180,7 +180,7 @@ def build_steps(
       the distributions of its fitted parameters (`has_distributions`, else
       the step is skipped, see `skipped_steps`).
     - `report`: the reports of the adopted fits, one folder per fit id.
-    - `figures_<folder>`: the action of a page of figures of the release
+    - `figures-<folder>`: the action of a page of figures of the release
       settings (`sbmlsim.release.settings.FigurePage`), e.g. the figures of a
       manuscript, in their order.
     - `credibility`: the assessment of the contexts of use of a project with a
@@ -233,7 +233,15 @@ def build_steps(
         report = {**base, "subset": "all", "adopted": True}
         steps.append(BuildStep("report", "report", report, "Fit reports"))
     pages = () if project.release is None else project.release.figure_pages
+    figure_folders: dict[str, str] = {}
     for page in pages:
+        name = figure_step(page.folder)
+        if name in figure_folders:
+            raise ReleaseError(
+                f"The folders '{figure_folders[name]}' and '{page.folder}' "
+                f"give the same simrun task id '{name}'."
+            )
+        figure_folders[name] = page.folder
         if page.action not in project.actions:
             raise ReleaseError(
                 f"The page of figures '{page.folder}' names the action "
@@ -242,7 +250,7 @@ def build_steps(
             )
         steps.append(
             BuildStep(
-                figure_step(page.folder),
+                name,
                 "action",
                 {**base, "name": page.action},
                 page.title,
