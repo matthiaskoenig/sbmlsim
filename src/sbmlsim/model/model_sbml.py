@@ -67,6 +67,7 @@ from sbmlsim.units import (
     Quantity,
     UnitRegistry,
     UnitsInformation,
+    define_unit,
     sbml_unit_kinds,
     unit_definition_names,
 )
@@ -236,6 +237,10 @@ class SBMLModel(AbstractModel):
             parameter_jacobian=parameter_jacobian,
         )
         self.description: dict[str, Any] = self.loaded.description
+        # The compiler can name a scaled unit that Pint already knows by
+        # another name (e.g. degree). Results can contain either spelling.
+        for name, expression in self.description.get("unit_definitions", {}).items():
+            define_unit(f"{name} = {expression}", self.uinfo.ureg)
         #: the states which the integrator integrates, in the order of the
         #: state vector of the engine, see `state_ids`
         self._state_ids: tuple[str, ...] = tuple(

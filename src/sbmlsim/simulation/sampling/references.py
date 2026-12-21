@@ -27,7 +27,6 @@ from sbmlsim.simulator.plans import (
     with_host_units,
 )
 from sbmlsim.simulator.simulator import ModelLike, check_draws_seed
-from sbmlsim.units import ureg
 
 #: a reference below this magnitude is zero for `parameters_of`
 ZERO: float = 1e-8
@@ -107,13 +106,17 @@ def references(
         raise scan_error(err) from err
     values: dict[str, Number] = {}
     for target in targets:
-        # the unit of the target in the model, as sbmlsim-core reads it of the SBML
         value = found[target]
         if isinstance(value, dict):
             magnitude, unit = float(value["value"]), value.get("unit") or ""
         else:
             magnitude, unit = float(value), ""
-        values[target] = ureg.Quantity(magnitude, unit) if unit else magnitude
+        # The magnitude is in the target's SBML unit. Use the same registry
+        # and name as model changes, even when the compiler chose an alias.
+        unit = loaded.uinfo.get(target) or unit
+        values[target] = (
+            loaded.uinfo.ureg.Quantity(magnitude, unit) if unit else magnitude
+        )
     return values
 
 

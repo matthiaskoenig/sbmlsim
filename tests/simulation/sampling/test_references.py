@@ -1,14 +1,18 @@
 """The references of the targets of a design."""
 
+from pathlib import Path
+
 import libsbml
 import numpy as np
 import pytest
 
 from sbmlsim import Q
 from sbmlsim.model import SBMLModel
+from sbmlsim.sensitivity.parameters import parameters_from_sbml
 from sbmlsim.simulation import Scan, Simulation, sampling
 from sbmlsim.simulation.sampling import parameters_of, references
 from sbmlsim.simulator import Simulator
+from sbmlsim.units import Quantity, UnitRegistry, host_units
 from tests.simulator.models import (
     SPECIES_KINDS,
     VOLUME_OF_THE_REST,
@@ -152,3 +156,57 @@ def test_a_simulation_after_the_references_is_the_simulation_alone(
     np.testing.assert_array_equal(
         run(model), run(SBMLModel(source=sbml(VOLUME_OF_THE_REST)))
     )
+
+
+ANGLE = """<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version1/core" level="3" version="1">
+  <model id="angles" timeUnits="second">
+    <listOfUnitDefinitions>
+      <unitDefinition id="degree">
+        <listOfUnits>
+          <unit kind="radian" exponent="1" scale="0" multiplier="0.0174532925199433"/>
+        </listOfUnits>
+      </unitDefinition>
+    </listOfUnitDefinitions>
+    <listOfParameters>
+      <parameter id="alpha" value="80" units="degree" constant="true"/>
+    </listOfParameters>
+  </model>
+</sbml>
+"""
+
+
+def test_compiler_and_pint_can_name_the_same_angle_differently(tmp_path: Path) -> None:
+    path = tmp_path / "angle.xml"
+    path.write_text(ANGLE, encoding="utf-8")
+    alpha = references(path, ["alpha"])["alpha"]
+    assert isinstance(alpha, Quantity)
+    assert alpha.m_as("radian") == pytest.approx(np.deg2rad(80))
+    (parameter,) = parameters_from_sbml(path)
+    assert (parameter.uid, parameter.value) == ("alpha", 80)
+    model = SBMLModel(source=path)
+    name = model.description["units"]["alpha"]
+    assert Q(80, name).m_as("degree") == pytest.approx(80)
+    if name in model.description.get("unit_definitions", {}):
+        assert name in host_units(name)
+
+
+@pytest.mark.parametrize(
+    ("uid", "kind", "scale"),
+    [("degree", "radian", 0.02), ("picosecond", "second", 2.5e-12)],
+)
+def test_reference_uses_the_model_registry_and_scale(
+    uid: str, kind: str, scale: float
+) -> None:
+    xml = (
+        ANGLE.replace("degree", uid)
+        .replace("radian", kind)
+        .replace("0.0174532925199433", str(scale))
+    )
+    registry = UnitRegistry()
+    model = SBMLModel(source=xml, ureg=registry)
+    alpha = references(model, ["alpha"])["alpha"]
+    assert isinstance(alpha, Quantity)
+    assert isinstance(alpha, registry.Quantity)
+    assert alpha.m_as(kind) == pytest.approx(80 * scale, rel=1e-12, abs=0)
+    assert alpha.units == registry.Unit(model.uinfo["alpha"])
