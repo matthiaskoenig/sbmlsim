@@ -1212,7 +1212,7 @@ wheels = [
 
 [[package]]
 name = "pkpdutils"
-version = "2.1.0"
+version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
@@ -1223,9 +1223,9 @@ dependencies = [
     { name = "rich" },
     { name = "xarray" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6e/70/7280ef7163985a1de4316fe563e969d162af5124419970850426b41a0740/pkpdutils-2.1.0.tar.gz", hash = "sha256:7465fa4d1c313397312f7b3ab24377400e90c20cfd9eb8e30eaf78e5d4539bd7", size = 1214972, upload-time = "2026-12-20T14:47:12.393Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bb/51/645b70c3bbbb4e7e9280f05eeaa4343deea9b5dc48675fcafb49903e9e6b/pkpdutils-2.1.1.tar.gz", hash = "sha256:4ae29ed21602c729ee86aa6a29bedd274a65454a0df29f7e854ca3da84961363", size = 1215228, upload-time = "2026-12-21T07:49:18.492Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/54/3e/7f9c5ba01c9c674b4d16904b13387b20a562dd73becf864bcd3cced9d9ae/pkpdutils-2.1.0-py3-none-any.whl", hash = "sha256:a4883b2c18ac9a313fd33fc45c778d41c51698ec859f6332ec3b68331fdc5400", size = 407885, upload-time = "2026-12-20T14:47:10.703Z" },
+    { url = "https://files.pythonhosted.org/packages/b6/4a/00bfe85d94c3c97c178e5f5ddbcb1ff49f5e2251e04f4c0fb2e7f7dd9339/pkpdutils-2.1.1-py3-none-any.whl", hash = "sha256:70fcc7b044dac06f083e81939bab109070ae947e1dbe15aa4cbd717c1a335971", size = 407882, upload-time = "2026-12-21T07:49:16.914Z" },
 ]
 
 [[package]]
@@ -2007,10 +2007,10 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'dev'", specifier = ">=13.0.0" },
     { name = "pillow", marker = "extra == 'png'", specifier = ">=13.0.0" },
     { name = "pint", specifier = ">=0.26.2" },
-    { name = "pkpdutils", marker = "extra == 'dev'", specifier = ">=2.1.0" },
-    { name = "pkpdutils", marker = "extra == 'docs'", specifier = ">=2.1.0" },
-    { name = "pkpdutils", marker = "extra == 'full'", specifier = ">=2.1.0" },
-    { name = "pkpdutils", marker = "extra == 'pk'", specifier = ">=2.1.0" },
+    { name = "pkpdutils", marker = "extra == 'dev'", specifier = ">=2.1.1" },
+    { name = "pkpdutils", marker = "extra == 'docs'", specifier = ">=2.1.1" },
+    { name = "pkpdutils", marker = "extra == 'full'", specifier = ">=2.1.1" },
+    { name = "pkpdutils", marker = "extra == 'pk'", specifier = ">=2.1.1" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.7.0" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pymetadata", specifier = ">=0.10.0" },
