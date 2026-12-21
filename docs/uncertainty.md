@@ -240,23 +240,36 @@ from sbmlsim.uncertainty import trial_power
 
 arms = {
     name: Simulation(
-        end=24, time_unit="hr",
+        end=24,
+        time_unit="hr",
         preinit_changes={"BW": weight, "LI__MIDOH_f": activity},
         changes=[Change(0, {"PODOSE_mid": Q(5, "mg")})],
     )
     for name, activity in (("control", 1.0), ("inhibitor", 0.9))
 }
 subjects = propagate(
-    MIDAZOLAM_SBML, arms, UncertaintyModel(), observables,
-    outputs=["pk.cmax"], n=2400, design="random", seed=1234,
+    MIDAZOLAM_SBML,
+    arms,
+    UncertaintyModel(),
+    observables,
+    outputs=["pk.cmax"],
+    n=2400,
+    design="random",
+    seed=1234,
 )
 for n in (6, 12, 24):
     estimate = trial_power(
-        subjects, "pk.cmax", treatment="inhibitor", control="control",
-        subjects_per_arm=n, paired=False,
+        subjects,
+        "pk.cmax",
+        treatment="inhibitor",
+        control="control",
+        subjects_per_arm=n,
+        paired=False,
     )
-    print(f"{n:2d} subjects per arm: {estimate.trials:3d} trials, "
-          f"power {estimate.power:.3f} (MC SE {estimate.mc_se:.3f})")
+    print(
+        f"{n:2d} subjects per arm: {estimate.trials:3d} trials, "
+        f"power {estimate.power:.3f} (MC SE {estimate.mc_se:.3f})"
+    )
 ```
 
 ```text title="Output"
