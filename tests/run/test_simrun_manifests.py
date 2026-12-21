@@ -44,7 +44,7 @@ def test_every_task_type_of_sbmlsim_has_a_manifest() -> None:
 
     types = {name for name in load_task_types() if name.startswith("sbmlsim.")}
     assert types == set(_committed())
-    assert len(types) == 13
+    assert len(types) == 14
 
 
 def test_a_manifest_is_written_the_same_way_twice(tmp_path: Path) -> None:

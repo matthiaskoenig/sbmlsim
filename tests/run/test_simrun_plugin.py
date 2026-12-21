@@ -43,6 +43,7 @@ KINDS = (
     "sensitivity",
     "uncertainty",
     "adopt",
+    "action",
     "factory",
     "credibility",
     "release",

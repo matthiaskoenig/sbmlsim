@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import logging
+import re
 from collections.abc import Sequence
 from importlib.resources import files
 from pathlib import Path
@@ -69,8 +70,10 @@ class FakeRunner:
         no_sim: bool = False,
         no_credibility: bool = False,
         no_figures: bool = False,
+        figure_folder: str = "figures-of-paper",
         reported: Sequence[str] = tuple(FIT_IDS),
     ) -> None:
+        self.figure_folder = figure_folder
         self.reported = reported
         self.no_figures = no_figures
         self.no_archive = no_archive
@@ -114,9 +117,7 @@ class FakeRunner:
         elif kind == "simulate" and ("uncertainty" in joined or not self.no_sim):
             self._write(out / "Exp/index.html")
         elif kind == "action" and not self.no_figures:
-            # the action of a page of figures writes its folder with an index,
-            # the step `figures_<folder>`
-            folder = out / out.name.removeprefix("figures_")
+            folder = out / self.figure_folder
             self._write(folder / "index.html")
             self._write(folder / "Fig1.svg")
         elif kind == "credibility" and not self.no_credibility:
@@ -255,14 +256,20 @@ def test_the_workflow_is_planned_by_the_task_types_of_simrun(
 
     release = tmp_path / "release"
     release.mkdir()
+    page = dataclasses.replace(FIGURES, folder="paper_figures")
+    settings = dataclasses.replace(SETTINGS, figure_pages=(page,))
     build(
-        project_with(tmp_path, credibility=True),
+        project_with(tmp_path, credibility=True).replace(release=settings),
         REFERENCE,
         release,
-        runner=FakeRunner(),
+        runner=FakeRunner(figure_folder=page.folder),
         source_commit="abc123",
     )
+    assert (release / page.folder / "index.html").is_file()
     loaded = yaml.safe_load((release / WORKFLOW_FILE).read_text(encoding="utf-8"))
+    ids = [task["id"] for task in loaded["tasks"]]
+    assert "figures-paper-figures" in ids
+    assert all(re.fullmatch("[a-z][a-z0-9-]*", name) for name in ids)
     types = load_task_types()
     assert {task["type"] for task in loaded["tasks"]} <= set(types)
     for task in loaded["tasks"]:
@@ -561,10 +568,19 @@ def test_a_page_of_figures_is_a_step_after_the_reports(tmp_path: Path) -> None:
     settings = dataclasses.replace(SETTINGS, figure_pages=(FIGURES,))
     project = project_with(tmp_path).replace(release=settings)
     steps = build_steps(project, REFERENCE)
-    assert [s.name for s in steps][-2:] == ["report", "figures_figures-of-paper"]
+    assert [s.name for s in steps][-2:] == ["report", "figures-figures-of-paper"]
     step = steps[-1]
     assert (step.kind, step.title) == ("action", "Paper figures")
     assert step.spec == {"project": REFERENCE, "name": "rates"}
+
+
+def test_figure_folders_must_have_distinct_task_ids(tmp_path: Path) -> None:
+    pages = (FIGURES, dataclasses.replace(FIGURES, folder="figures_of_paper"))
+    settings = dataclasses.replace(SETTINGS, figure_pages=pages)
+    with pytest.raises(
+        ReleaseError, match="same simrun task id 'figures-figures-of-paper'"
+    ):
+        build_steps(project_with(tmp_path).replace(release=settings), REFERENCE)
 
 
 def test_a_page_of_figures_names_an_action_of_the_project(tmp_path: Path) -> None:
@@ -583,7 +599,7 @@ def test_build_copies_the_folder_of_a_page_of_figures(tmp_path: Path) -> None:
     release.mkdir()
     runner = FakeRunner()
     result = build(project, REFERENCE, release, runner=runner)
-    assert run_command("action", "figures_figures-of-paper") in runner.commands
+    assert run_command("action", "figures-figures-of-paper") in runner.commands
     assert Path("figures-of-paper") in result.written
     assert (release / "figures-of-paper" / "index.html").is_file()
     assert (release / "figures-of-paper" / "Fig1.svg").is_file()

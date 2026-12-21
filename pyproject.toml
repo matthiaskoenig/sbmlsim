@@ -102,6 +102,7 @@ dev = [
 "sbmlsim.sensitivity" = "sbmlsim.simrun:SENSITIVITY"
 "sbmlsim.uncertainty" = "sbmlsim.simrun:UNCERTAINTY"
 "sbmlsim.adopt" = "sbmlsim.simrun:ADOPT"
+"sbmlsim.action" = "sbmlsim.simrun:ACTION"
 "sbmlsim.factory" = "sbmlsim.simrun:FACTORY"
 "sbmlsim.credibility" = "sbmlsim.simrun:CREDIBILITY"
 "sbmlsim.release" = "sbmlsim.simrun:RELEASE"
