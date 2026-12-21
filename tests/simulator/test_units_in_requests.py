@@ -5,6 +5,8 @@ quantity in a unit of pint which the unit table of sbmlsim-core lacks. Both
 reach the engine as units of the host, so the two tables need not agree.
 """
 
+from importlib.metadata import version
+
 import numpy as np
 import pytest
 
@@ -159,28 +161,28 @@ def test_an_observable_in_a_unit_of_neither_names_it(
 
 
 @pytest.mark.xfail(
+    version("sbmlsim-core") == "0.101.0",
     strict=True,
-    reason="sbmlsim-core#369: a declared unit of the host of a model is ignored",
+    reason="sbmlsim-core#369 is fixed after 0.101.0",
 )
-def test_an_observable_in_a_unit_the_model_defines_is_no_unit_of_pint(
-    pascal: tuple[Simulator, SBMLModel],
+@pytest.mark.parametrize("source", ["pascal", "pressure"])
+def test_a_formula_converts_between_model_units(
+    source: str,
+    request: pytest.FixtureRequest,
 ) -> None:
-    """An observable declared in a unit id of the model is converted into it.
-
-    The engine ignores a declared unit which is a unit of the host of a model
-    (it answers the values and the unit of the formula) and refuses a formula
-    over a selection in such a unit as mixing scales, sbmlsim-core#369; a
-    `define_unit` of the host is converted. The numbers below are the ones of
-    pint (#753).
-    """
-    simulator, model = pascal
+    """Check both a scaled input and an output in a scaled model unit (#753)."""
+    simulator, model = request.getfixturevalue(source)
     scan = Scan(
         Simulation(end=10, steps=10), [Dimension("d", values={"k": [1.0, 2.0]})]
     )
-
-    res = simulator.run(model, scan, [Formula("pmax", "max(P)", unit="psi_unit")])
-
-    maxima = np.array([11.0, 21.0])
-    expected = Q(maxima, model.uinfo["P"]).to(model.uinfo.unit_ids["psi_unit"])
-    assert res.ds.attrs["units"]["pmax"] == model.uinfo.unit_ids["psi_unit"]
-    assert np.allclose(res.ds["pmax"].values, expected.magnitude, rtol=1e-12, atol=0)
+    observables = [Formula("pmax", "max(P)", unit="psi_unit")]
+    res = simulator.run(model, scan, observables)
+    target = model.uinfo.unit_ids["psi_unit"]
+    expected = Q(np.array([11.0, 21.0]), model.uinfo["P"]).to(target)
+    assert simulator.output_units(model, scan.simulation, observables) == {
+        "pmax": target
+    }
+    assert res.ds.attrs["units"]["pmax"] == target
+    np.testing.assert_allclose(
+        res.ds["pmax"].values, expected.magnitude, rtol=1e-12, atol=0
+    )
