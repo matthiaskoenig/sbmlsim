@@ -55,11 +55,11 @@ The edges of the integrator and the one refusal:
    towards one output time.
 5. The roots of a condition which chatters share that budget as well, so a
    model which chatters for millions of steps may end with `CV_TOO_MUCH_WORK`.
-6. A value of a request is a number, so a value which a plan sets by a
-   formula is folded before the request is sent and refused where the
-   executor cannot fold it (`check_supported`).
+6. The engine evaluates ordered linear forms at the change itself. If any
+   assignment at that time needs a different operation, the executor folds
+   the whole change so every assignment reads the same state.
 
-   A formula at a change is folded with the state of the model at the time of
+   Such a formula is folded with the state of the model at the time of
    the change, which the executor reads as the outputs of the segment which
    ends there: a request of its own, the one of the plan with its end at the
    time of the change and the symbols of the formula among its selections,
@@ -143,7 +143,7 @@ import numpy as np
 from sbmlsim.engine import UnsupportedModelError, import_core
 from sbmlsim.model.symbols import ModelSymbols, TargetKind
 from sbmlsim.result.timecourse import TimecourseResult, TimecourseSensitivities
-from sbmlsim.simulator.formula import compile_formula
+from sbmlsim.simulator.formula import compile_formula, form_constant_value, linear_forms
 from sbmlsim.simulator.plan import (
     Assignment,
     OutputMode,
@@ -393,15 +393,14 @@ def request_of(
     (`check_supported`, which every request goes through): a request of the
     engine is always the one of a plan it simulates with the semantics of the plan.
 
-    A formula at a change reads the state of the model at the time of the
-    change, so building the request simulates: the executor asks the engine
+    A formula outside the ordered linear forms needs a separate simulation
+    of the state at the time of the change: the executor asks the engine
     for the symbols the formula reads over the segment which ends at the
     change, one request per such change, each carrying the changes before it
     already folded and, in a chain, resuming from the state of the segment
     before it, see `_Fold`: the segments run one after the other, on an
     instance of the model, as the simulation of the plan does. A plan whose changes are numbers and
-    formulas of the time, which every compiled plan without a formula of an
-    entity is, simulates nothing here.
+    formulas of the time or ordered linear forms simulates nothing here.
 
     For a fold which is a chain (see `_Fold`) the request is the one of the
     end of the plan: it resumes from the state after the last formula and its
@@ -565,8 +564,8 @@ def _fold_of(
 class _Fold:
     """The changes of one plan, folded into the numbers of its request.
 
-    A formula at a change is evaluated with the state of the model at the time of the
-    change, which a request carries no formula of: the executor reads that state as the
+    For a formula outside the ordered linear forms of the engine,
+    the executor reads the state of the model as the
     outputs of the segment which ends at the change, with a request of its own, and
     sends the number. The changes are folded in their order, the one of their times, so
     the request of a segment carries the changes before it, already folded.
@@ -623,7 +622,11 @@ class _Fold:
         #: the symbols of the model every change reads, by the position of
         #: its event: the state of the model is read only where a formula
         #: reads it
-        self.reads = [_change_symbols(event) for event in plan.events]
+        self.direct = [_direct_change(event, plan.symbols) for event in plan.events]
+        self.reads = [
+            _change_symbols(event) if direct is None else []
+            for event, direct in zip(plan.events, self.direct, strict=True)
+        ]
         #: the targets a segment resumes from, `None` for a model whose state
         #: the executor cannot hand to the engine, whose segments start at
         #: `plan.start`
@@ -786,8 +789,11 @@ class _Fold:
                         self.plan.start, self.plan.end
                     )
                 return segment
+            direct = self.direct[self.index]
             self.changes.append(
-                {"time": event.time, "values": _change_values(event, {})}
+                direct
+                if direct is not None
+                else {"time": event.time, "values": _change_values(event, {})}
             )
             self.index += 1
         return None
@@ -1172,6 +1178,47 @@ def _resume_values(
 def _entities(targets: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     """Get every target with its entity, see `ModelSymbols.entity`."""
     return tuple((t, ModelSymbols.entity(t)) for t in targets)
+
+
+def _direct_change(event: PlanEvent, symbols: ModelSymbols) -> dict[str, Any] | None:
+    """Encode the entire change without probing or reordering its arithmetic."""
+    values = []
+    forms = []
+    for assignment in event.assignments:
+        if assignment.value is not None:
+            values.append([assignment.target, assignment.value])
+            continue
+        try:
+            (form,) = linear_forms(str(assignment.formula), (), event.time)
+        except ValueError:
+            return None
+        constant = form_constant_value(form.constant, {})
+        if not form.terms:
+            values.append([assignment.target, constant])
+            continue
+        # A hand-built plan can also read a reaction rate. Only entities
+        # of the model are valid terms of a simulation/1 form.
+        for name, _ in form.terms:
+            if not (
+                name in symbols.parameters
+                or name in symbols.compartments
+                or name.strip("[]") in symbols.species
+            ):
+                return None
+        forms.append(
+            {
+                "target": assignment.target,
+                "constant": constant,
+                "terms": [
+                    [name, form_constant_value(factor, {})]
+                    for name, factor in form.terms
+                ],
+            }
+        )
+    change: dict[str, Any] = {"time": event.time, "values": values}
+    if forms:
+        change["forms"] = forms
+    return change
 
 
 def _change_symbols(event: PlanEvent) -> list[str]:
