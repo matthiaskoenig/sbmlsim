@@ -34,9 +34,9 @@ keywords = [
 	"computational modeling",
 ]
 dependencies = [
-	"sbmlutils>=0.30.1",
+	"sbmlutils>=0.31.0",
 	"pymetadata>=0.10.0",
-	"sbmlsim-core>=0.102.0",
+	"sbmlsim-core>=0.103.0",
 	"numpy>=2.5.5",
 	"pandas>=3.1.2",
 	"xarray>=2026.12.0",
@@ -54,7 +54,7 @@ pdf = ["sbmlsim[reports]", "typst>=0.15.2"]
 io = ["h5netcdf>=1.9.0", "h5py>=3.16.0"]
 zstd = ["sbmlsim[io]", "hdf5plugin>=7.1.0"]
 pk = ["pkpdutils>=2.1.1"]
-release = ["sbmlsim[reports]", "sbmlutils[antimony]>=0.30.1"]
+release = ["sbmlsim[reports]", "sbmlutils[antimony]>=0.31.0"]
 sciml = ["sbmlsim[io]"]
 full = ["sbmlsim[pdf,pk,release,zstd]"]
 simrun = [
