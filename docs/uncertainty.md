@@ -231,6 +231,44 @@ A probability statement is about the predictive distribution, i.e. about what is
 
 `examples/uncertainty_midazolam.py` runs the analysis of this page with an adaptive number of draws, which draws until its hypotheses are decided.
 
+## Power of a two-arm virtual trial
+
+How often would a study detect an increase in `pk.cmax`? Here the dose and model parameters are fixed. Each random draw gives a subject with a different body weight. The two scenarios share that subject's weight.
+
+```python
+from sbmlsim.uncertainty import trial_power
+
+arms = {
+    name: Simulation(
+        end=24, time_unit="hr",
+        preinit_changes={"BW": weight, "LI__MIDOH_f": activity},
+        changes=[Change(0, {"PODOSE_mid": Q(5, "mg")})],
+    )
+    for name, activity in (("control", 1.0), ("inhibitor", 0.9))
+}
+subjects = propagate(
+    MIDAZOLAM_SBML, arms, UncertaintyModel(), observables,
+    outputs=["pk.cmax"], n=2400, design="random", seed=1234,
+)
+for n in (6, 12, 24):
+    estimate = trial_power(
+        subjects, "pk.cmax", treatment="inhibitor", control="control",
+        subjects_per_arm=n, paired=False,
+    )
+    print(f"{n:2d} subjects per arm: {estimate.trials:3d} trials, "
+          f"power {estimate.power:.3f} (MC SE {estimate.mc_se:.3f})")
+```
+
+```text title="Output"
+ 6 subjects per arm: 200 trials, power 0.165 (MC SE 0.026)
+12 subjects per arm: 100 trials, power 0.360 (MC SE 0.048)
+24 subjects per arm:  50 trials, power 0.480 (MC SE 0.071)
+```
+
+With 12 subjects per arm, 2400 draws give 100 independent trials. Each trial assigns different subjects to each arm and uses a one-sided Welch test. Set `paired=True` to measure both scenarios on each subject and test their within-subject differences. The same draws then give 200 paired trials.
+
+The default threshold tests superiority on the treatment-minus-control scale. For non-inferiority when larger values are better, set `greater` to the negative of the tolerated loss in endpoint units. Power is the fraction of trials that reject at the chosen `alpha`. Its Monte Carlo standard error describes the precision of that fraction across the repeated trials. Estimates at different sizes reuse the same draws.
+
 ## Priors and the posterior of a fit
 
 A fitted parameter is known from its data and, before the data, from its prior: `FitParameter(prior=...)` takes a prior of PEtab v2, a distribution of [sampling](sampling.md) or an `Uncertain`, truncated at the bounds of the parameter. A parameter without a prior has the uniform prior over its bounds. A fit of the objective `posterior` minimizes the negative log posterior and gives the maximum a posteriori estimate (see [The objective](fitting.md#the-objective)), the objectives `least_squares` and `likelihood` leave the priors out.

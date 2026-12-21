@@ -197,6 +197,7 @@ nav = [
       { "propagation" = "api/uncertainty.propagation.md" },
       { "statistics" = "api/uncertainty.statistics.md" },
       { "testing" = "api/uncertainty.testing.md" },
+      { "trials" = "api/uncertainty.trials.md" },
     ] },
     { "sbmlsim.release" = [
       { "settings" = "api/release.settings.md" },

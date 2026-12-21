@@ -15,6 +15,7 @@ from sbmlsim.uncertainty.propagation import (
 from sbmlsim.uncertainty.quantity import Uncertain
 from sbmlsim.uncertainty.sources import UncertaintyModel, Variable
 from sbmlsim.uncertainty.testing import Hypothesis, TestReport, TestResult, probability
+from sbmlsim.uncertainty.trials import TrialPower, trial_power
 
 __all__ = [
     "CheckpointMismatch",
@@ -23,10 +24,12 @@ __all__ = [
     "Propagation",
     "TestReport",
     "TestResult",
+    "TrialPower",
     "Uncertain",
     "UncertaintyModel",
     "UncertaintyResult",
     "Variable",
     "probability",
     "propagate",
+    "trial_power",
 ]
