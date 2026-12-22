@@ -20,6 +20,7 @@ nav = [
   { "Core" = [
     { "Models" = "models.md" },
     { "Simulations" = "simulation.md" },
+    { "Clamps" = "clamp.md" },
     { "Observables" = "observables.md" },
     { "Units" = "units.md" },
     { "Simulation experiments" = "experiments.md" },
@@ -100,6 +101,7 @@ nav = [
     ] },
     { "sbmlsim.simulation" = [
       { "definition" = "api/simulation.definition.md" },
+      { "clamp" = "api/simulation.clamp.md" },
       { "scan" = "api/simulation.scan.md" },
       { "observables" = "api/simulation.observables.md" },
       { "sampling" = "api/simulation.sampling.md" },
