@@ -261,6 +261,23 @@ def test_the_sample_size_of_a_smoke_run(
     )
 
 
+def test_a_smoke_run_of_the_chaos_samples_the_points_of_its_basis(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A smoke run of too few points for the basis samples its least points.
+
+    The additive basis of the degree 5 over the two parameters of the toy model
+    has 11 terms and needs 22 points; 4 points support no truncation, so the
+    smoke run takes 22, and says so, rather than failing on its size.
+    """
+    monkeypatch.setenv("SBMLSIM_SENSITIVITY_N", "4")
+    analyses = {"chaos": ChaosAnalysis(groups=[CONTROL])}
+    with caplog.at_level(logging.WARNING):
+        path = runner(tmp_path, analyses=analyses, default=["chaos"]).run(workers=1)
+    assert (path / "chaos" / "chaos_N22_sensitivity_00_control_ST.png").is_file()
+    assert "samples the 22 points of its additive basis" in caplog.text
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "many"])
 def test_a_smoke_run_needs_a_positive_sample_size(
     monkeypatch: pytest.MonkeyPatch, value: str
