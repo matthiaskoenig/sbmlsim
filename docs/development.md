@@ -273,6 +273,10 @@ sbmlsim keeps its caches below `~/.cache/sbmlsim` (or `XDG_CACHE_HOME`): the tes
 
 ## Release
 
+The optional [BioSimulators adapter](https://github.com/matthiaskoenig/sbmlsim/tree/develop/biosimulators)
+has its own environment. After one-time setup, the release workflow submits each
+stable version to BioSimulators once the PyPI installation checks pass.
+
 A release is made from `develop`. Since `develop` only accepts pull requests, the release is prepared on a branch and tagged once that pull request is merged:
 
 1. branch off `develop`: `git switch -c release/x.y.z develop`

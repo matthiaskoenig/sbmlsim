@@ -1,0 +1,153 @@
+name: BioSimulators
+
+on:
+  pull_request:
+    paths:
+      - biosimulators/**
+      - .github/workflows/biosimulators.yml
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Use a released sbmlsim tag for image, validate or submit
+        type: choice
+        options: [check, image, validate, submit]
+        default: check
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        required: true
+    secrets:
+      BIOSIMULATORS_GITHUB_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: biosimulators-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      packages: write
+    env:
+      MODE: ${{ inputs.mode || 'check' }}
+      IMAGE: ghcr.io/matthiaskoenig/biosimulators-sbmlsim
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        persist-credentials: false
+    - uses: astral-sh/setup-uv@v10.2.0
+      with:
+        version: "0.13.10"
+        python-version: "3.14"
+        enable-cache: false
+    - name: Select the local wheel or the exact PyPI release
+      shell: bash
+      run: |
+        case "$MODE" in
+          check)
+            uv build --wheel --out-dir biosimulators/dist
+            cd biosimulators
+            uv add --no-sync ./dist/*.whl
+            ;;
+          image|validate|submit)
+            [[ "$GITHUB_REPOSITORY" == matthiaskoenig/sbmlsim ]]
+            [[ "$GITHUB_REF" =~ ^refs/tags/[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            cd biosimulators
+            uv add --no-sync "sbmlsim==$GITHUB_REF_NAME"
+            ;;
+          *) exit 1 ;;
+        esac
+        uv sync --locked
+        version=$(.venv/bin/python -c 'from importlib.metadata import version; print(version("sbmlsim"))')
+        echo "VERSION=$version" >> "$GITHUB_ENV"
+    - name: Test the adapter and submission logic
+      working-directory: biosimulators
+      run: .venv/bin/python -m pytest -qx
+    - name: Authenticate to GHCR for release builds
+      if: env.MODE != 'check'
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+    - name: Build or reuse the immutable release image
+      working-directory: biosimulators
+      run: |
+        reuse=false
+        if [[ "$MODE" != check ]]; then
+          if docker pull "$IMAGE:$VERSION" 2> "$RUNNER_TEMP/pull.log"; then
+            reuse=true
+          elif ! grep -Eiq 'manifest unknown|name unknown|not found' "$RUNNER_TEMP/pull.log"; then
+            cat "$RUNNER_TEMP/pull.log" >&2
+            exit 1
+          fi
+        fi
+        echo "REUSE=$reuse" >> "$GITHUB_ENV"
+        if [[ "$reuse" == false ]]; then
+          docker build --build-arg VERSION="$VERSION" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.created="$(date -u +%FT%TZ)" \
+            -t "$IMAGE:$VERSION" .
+        fi
+        docker run --rm "$IMAGE:$VERSION" --version | grep -Fx "sbmlsim: $VERSION"
+        .venv/bin/python release.py render "$VERSION" "$(docker inspect -f '{{.Id}}' "$IMAGE:$VERSION")" > "$RUNNER_TEMP/simulator.json"
+    - uses: actions/checkout@v7
+      with:
+        repository: biosimulators/Biosimulators_test_suite
+        ref: e8999c59df53c652739658fb9681186040ebafcb  # upstream validator 0.2
+        path: validator
+        persist-credentials: false
+    - name: Run BioSimulators conformance tests against Docker
+      working-directory: validator
+      env:
+        PULL_DOCKER_IMAGE: "0"
+        RUNBIOSIMULATIONS_API_ENDPOINT: ""
+      run: |
+        uv venv --python 3.12 .venv
+        uv pip install --python .venv/bin/python -r ../biosimulators/validator.txt
+        .venv/bin/python -c 'from biosimulators_test_suite.exec_cli import main; main()' \
+          "$RUNNER_TEMP/simulator.json" --report "$RUNNER_TEMP/results.json" \
+          --do-not-validate-specs --do-not-log-std-out-err \
+          -c cli. docker_image.DefaultUser docker_image.Declares docker_image.Has \
+          sedml. combine_archive. results_report. log. published_project.
+        .venv/bin/python - <<'PY'
+        import json, os
+        from pathlib import Path
+        results = json.loads((Path(os.environ["RUNNER_TEMP"]) / "results.json").read_text())
+        assert any(r["case"]["id"].startswith("sedml.") and r["resultType"] == "passed"
+                   for r in results["results"]), "No applicable SED-ML test passed"
+        PY
+    - uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: biosimulators-validation
+        path: |
+          ${{ runner.temp }}/results.json
+          biosimulators/uv.lock
+    - name: Publish image and resolve the registry digest
+      if: env.MODE != 'check'
+      run: |
+        if [[ "$REUSE" != true ]]; then
+          docker push "$IMAGE:$VERSION"
+        fi
+        docker logout ghcr.io
+        if [[ "$MODE" != image ]]; then
+          docker pull "$IMAGE:$VERSION" || {
+            echo "::error::Make the GHCR package public before submitting"
+            exit 1
+          }
+        fi
+        digest=$(docker inspect -f '{{index .RepoDigests 0}}' "$IMAGE:$VERSION")
+        echo "DIGEST=${digest##*@}" >> "$GITHUB_ENV"
+    - name: Attach specifications and optionally request validation or registration
+      if: env.MODE != 'check'
+      working-directory: biosimulators
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        BIOSIMULATORS_GITHUB_TOKEN: ${{ secrets.BIOSIMULATORS_GITHUB_TOKEN }}
+      run: .venv/bin/python release.py "$MODE" "$VERSION" "$DIGEST"
