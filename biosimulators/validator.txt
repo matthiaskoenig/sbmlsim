@@ -1,6 +1,6 @@
 # The upstream 0.2 test runner executes outside the simulator, with Python 3.12.
 biosimulators-utils[sbml,logging,containers]==0.2.3
-setuptools==81.0.0
+setuptools==84.1.0
 numpy<2
 PyPDF2==2.8.1
 docker>=7.1
