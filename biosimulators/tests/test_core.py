@@ -4,8 +4,9 @@ import json
 
 import pytest
 from biosimulators_utils.sedml.data_model import Algorithm, AlgorithmParameterChange
+from biosimulators_utils.utils.identifiers_org import get_identifiers_org_namespaces
 from core import CVODE, TOLERANCES, integrator_settings
-from kisao import AlgorithmSubstitutionPolicy
+from kisao import AlgorithmSubstitutionPolicy, Kisao
 from kisao.exceptions import AlgorithmCannotBeSubstitutedException
 from release import TEMPLATE
 
@@ -36,3 +37,10 @@ def test_invalid_tolerance(value):
     algorithm = Algorithm(CVODE, [AlgorithmParameterChange("KISAO_0000209", value)])
     with pytest.raises(ValueError, match="relative_tolerance"):
         integrator_settings(algorithm, AlgorithmSubstitutionPolicy.NONE)
+
+
+def test_installed_package_data():
+    """Both upstream libraries must load their data with modern setuptools."""
+    ontology = Kisao()
+    assert ontology.get_term_id(ontology.get_term(CVODE)) == CVODE
+    assert "doi" in get_identifiers_org_namespaces()

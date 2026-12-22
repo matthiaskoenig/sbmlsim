@@ -4,7 +4,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /opt/adapter
 ENV UV_PROJECT_ENVIRONMENT=/opt/adapter/.venv
 RUN --mount=type=bind,target=/src uv sync --project /src --locked --no-dev --no-cache --no-build
-COPY cli.py core.py ./
+COPY cli.py core.py pkg_resources.py ./
 ENV PATH="/opt/adapter/.venv/bin:$PATH" \
     MPLCONFIGDIR=/tmp/matplotlib \
     MPLBACKEND=Agg \

@@ -99,8 +99,11 @@ version. A failed registry job leaves PyPI and the GitHub release in place.
 
 Keep the capability template in sync with supported algorithms and outputs.
 The CLI supplies a legacy NumPy bytes alias for the BioSimulators-utils 0.2.3
-report writer. Recheck that workaround, the setuptools pin and the imghdr
-backport when upgrading BioSimulators-utils and KiSAO.
+report writer. KiSAO 2.34 and BioSimulators-utils 0.2.3 use the legacy
+`pkg_resources.resource_filename` to locate package data. The adapter and
+validator provide that function with `importlib.resources`. Remove the local
+`pkg_resources.py` and the validator's `PYTHONPATH` setting once both upstream
+packages migrate. Recheck the NumPy workaround and imghdr backport then.
 
 [Registry submission template](https://github.com/biosimulators/Biosimulators/blob/dev/.github/ISSUE_TEMPLATE/ValidateOrSubmitASimulator.yml)
 | [Test suite](https://github.com/biosimulators/Biosimulators_test_suite/tree/0.2)
