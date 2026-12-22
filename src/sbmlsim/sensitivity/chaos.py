@@ -141,6 +141,24 @@ def expansion(
     )
 
 
+def least_points(d: int, degree: int) -> int:
+    """Get the fewest points which support a truncation of the basis of a degree.
+
+    The smallest truncation of `TRUNCATIONS` is the additive basis, which
+    `choose_truncation` takes when a sample supports no larger one; it needs
+    `POINTS_PER_TERM` points per term.
+
+    Args:
+        d: the number of inputs, at least 1.
+        degree: the largest total degree of the basis, not negative.
+
+    Returns:
+        The number of points of the smallest sample `choose_truncation` accepts.
+    """
+    terms = len(expansion(d, degree, q=TRUNCATIONS[-1][0], max_interaction=1))
+    return math.ceil(terms * POINTS_PER_TERM)
+
+
 def choose_truncation(d: int, n: int, degree: int) -> tuple[float, int | None]:
     """Choose a truncation of the basis of a degree which `n` points support.
 
@@ -182,12 +200,10 @@ def choose_truncation(d: int, n: int, degree: int) -> tuple[float, int | None]:
             continue
         if terms <= budget:
             return q, max_interaction
-    smallest = len(expansion(d, degree, q=TRUNCATIONS[-1][0], max_interaction=1))
     raise ValueError(
         f"No truncation of the basis of the degree {degree} over {d} inputs is "
-        f"supported by {n} points: the smallest, the additive basis, has "
-        f"{smallest} terms and needs {math.ceil(smallest * POINTS_PER_TERM)} "
-        f"points. Lower the degree or sample more points."
+        f"supported by {n} points: the smallest, the additive basis, needs "
+        f"{least_points(d, degree)} points. Lower the degree or sample more points."
     )
 
 
