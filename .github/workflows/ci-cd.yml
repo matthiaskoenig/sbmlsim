@@ -421,3 +421,18 @@ jobs:
     - name: Fast-forward main to the release
       # no --force: the push fails loudly if it would not be a fast-forward
       run: git push origin HEAD:main
+
+  biosimulators:
+    needs: published
+    if: >-
+      ${{ startsWith(github.ref, 'refs/tags/') &&
+          github.repository == 'matthiaskoenig/sbmlsim' &&
+          vars.BIOSIMULATORS_MODE != '' }}
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/biosimulators.yml
+    with:
+      mode: ${{ vars.BIOSIMULATORS_MODE }}
+    secrets:
+      BIOSIMULATORS_GITHUB_TOKEN: ${{ secrets.BIOSIMULATORS_GITHUB_TOKEN }}

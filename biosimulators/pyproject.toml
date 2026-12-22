@@ -1,0 +1,21 @@
+[project]
+name = "biosimulators-sbmlsim"
+version = "0.0.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "sbmlsim>=0.88.0",
+    "biosimulators-utils[sbml,logging]==0.2.3",
+    # KiSAO imports pkg_resources. Archive validation imports imghdr.
+    "setuptools==81.0.0",
+    "standard-imghdr==3.13.0",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff", "requests", "pyyaml"]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

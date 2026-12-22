@@ -821,6 +821,15 @@ def test_a_unit_is_defined_once() -> None:
     assert ureg.Quantity(2, f"µ{name}").to("ng").magnitude == pytest.approx(1.0)
 
 
+def test_sbml_unit_id_starting_with_underscore() -> None:
+    registry = UnitRegistry()
+    name = "_one_000000000_025a0264"
+    assert define_unit(f"{name} = 0.5 * mg", registry) == name
+    assert define_unit(f"{name} = 0.5 * mg", registry) == name
+    with pytest.raises(ValueError, match=name):
+        define_unit(f"{name} = 0.6 * mg", registry)
+
+
 def test_a_unit_is_defined_in_a_registry_of_its_own() -> None:
     registry = UnitRegistry()
     assert define_unit("IU_sbmlsim_test_own = 0.5 * mg", registry) == (
