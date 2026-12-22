@@ -124,18 +124,36 @@ def test_parameters_are_excluded() -> None:
     ]
 
 
+def test_an_excluded_id_the_model_does_not_have_is_refused() -> None:
+    """An excluded id of no constant quantity names a model it was not written for."""
+    with pytest.raises(ValueError, match=r"\['Vold', 'kold'\]"):
+        parameters_from_sbml(MODEL_PATH, exclude_ids={"Vc", "kold", "Vold"})
+
+
 def test_the_bounds_of_the_analysis() -> None:
     parameters = parameters_from_sbml(MODEL_PATH)
-    set_bounds(
-        parameters,
-        [("k", 0.1, 0.3, ParameterType.FIT), ("unknown", 0, 1, ParameterType.DATA)],
-    )
+    set_bounds(parameters, [("k", 0.1, 0.3, ParameterType.FIT)])
     set_relative_bounds(parameters, 0.15)
     by_uid = {p.uid: p for p in parameters}
     assert (by_uid["k"].lower_bound, by_uid["k"].upper_bound) == (0.1, 0.3)
     assert by_uid["k"].type is ParameterType.FIT
     assert by_uid["Vc"].lower_bound == pytest.approx(0.85)
     assert by_uid["Vc"].upper_bound == pytest.approx(1.15)
+
+
+def test_the_bounds_of_no_parameter_are_refused() -> None:
+    """A bound of an id which is no parameter of the analysis names every such id."""
+    parameters = parameters_from_sbml(MODEL_PATH)
+    with pytest.raises(ValueError, match=r"\['unknown', 'other'\]"):
+        set_bounds(
+            parameters,
+            [
+                ("unknown", 0, 1, ParameterType.DATA),
+                ("k", 0.1, 0.3, ParameterType.FIT),
+                ("other", 0, 1, ParameterType.DATA),
+            ],
+        )
+    assert {p.uid: p.type for p in parameters}["k"] is not ParameterType.FIT
 
 
 def test_the_table_is_sorted_by_type_and_id() -> None:
