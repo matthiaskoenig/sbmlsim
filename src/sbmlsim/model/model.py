@@ -5,7 +5,7 @@ A model is described by its SBML, read from a file or given as a string.
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from enum import Enum
 from pathlib import Path
 
@@ -42,6 +42,7 @@ class AbstractModel:
         changes: dict | None = None,
         selections: list[str] | None = None,
         parameters: Mapping[str, float] | None = None,
+        clamps: Sequence[str] | None = None,
     ):
         """Initialize the model description.
 
@@ -60,6 +61,10 @@ class AbstractModel:
             parameters: constant parameters which are added to the model, by
                 their id and value, e.g. the parameters of the parameter
                 table of a PEtab problem which are not entities of the model.
+            clamps: the species a simulation can clamp, `[S]` for the
+                concentration of the species `S` and `S` for its amount: the
+                model gets the switch, the slope and the infusion of the
+                clamp of each, see `sbmlsim.simulation.clamp`.
         """
         if not language and language_type is None:
             # SBML is the default language
@@ -90,6 +95,7 @@ class AbstractModel:
         self.changes = changes
         self.selections = selections
         self.parameters: dict[str, float] = dict(parameters or {})
+        self.clamps: tuple[str, ...] = tuple(clamps or ())
 
         # normalize parameters at end of initialization
 
@@ -119,4 +125,5 @@ class AbstractModel:
             "changes": self.changes,
             "selections": self.selections,
             "parameters": self.parameters,
+            "clamps": list(self.clamps),
         }
