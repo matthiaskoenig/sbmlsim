@@ -10,8 +10,10 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 import tomllib
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from sbmlsim import __version__
@@ -65,6 +67,27 @@ def _runtime(
             path.write_bytes(member.read())
 
 
+def _fetch(url: str, attempts: int = 5) -> bytes:
+    """Read `url`, again after a pause if the host fails or cannot be reached.
+
+    The hosts of the packages answer a build now and then with an error of the
+    server (`503: Backend.max_conn reached`) which the next request no longer
+    gets. A request which the host refuses (4xx) is not repeated.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            with urlopen(url, timeout=90) as response:
+                return response.read()
+        except HTTPError as error:
+            if error.code < 500 or attempt == attempts:
+                raise
+        except URLError, TimeoutError:
+            if attempt == attempts:
+                raise
+        time.sleep(2**attempt)
+    raise AssertionError("unreachable")
+
+
 def _download(path: Path, url: str, digest: str) -> None:
     if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() == digest:
         return
@@ -76,8 +99,7 @@ def _download(path: Path, url: str, digest: str) -> None:
         )
     ):
         raise ValueError(f"Unexpected package source: {url}")
-    with urlopen(url, timeout=90) as response:
-        data = response.read()
+    data = _fetch(url)
     if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError(f"Unexpected digest for {url}")
     path.write_bytes(data)
