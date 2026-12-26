@@ -353,6 +353,8 @@ def test_forked_package_not_constrained(source: SourceRepo) -> None:
 def test_workflows_are_yaml(context: ProjectContext) -> None:
     ci = yaml.safe_load(render("workflows/ci.yml.j2", context))
     docs = yaml.safe_load(render("workflows/docs.yml.j2", context))
+    # the token of ci is read-only, no job of it writes to the repository
+    assert ci["permissions"] == {"contents": "read"}
     runs = [s.get("run", "") for s in ci["jobs"]["simulate"]["steps"]]
     assert (
         "uv run python -m sbmlsim.run factory specs/factory.json --out "
