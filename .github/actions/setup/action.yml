@@ -31,7 +31,7 @@ runs:
   steps:
     - name: Install uv and set the python version
       # astral-sh/setup-uv publishes no floating major tag beyond v7
-      uses: astral-sh/setup-uv@v10.2.0
+      uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: ${{ inputs.python-version }}
         enable-cache: ${{ inputs.cache }}
