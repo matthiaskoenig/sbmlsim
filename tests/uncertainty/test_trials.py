@@ -13,6 +13,7 @@ from sbmlsim.uncertainty import (
     UncertaintyModel,
     UncertaintyResult,
     Variable,
+    bioequivalence_power,
     propagate,
     trial_power,
 )
@@ -173,7 +174,7 @@ def test_power_from_propagated_subjects() -> None:
         {"A": _simulation(dose), "B": _simulation(dose, 20.0)},
         UncertaintyModel(),
         OBSERVABLES,
-        outputs=["pk.cmax"],
+        outputs=["pk.cmax", "pk.auc_last"],
         n=32,
         seed=5,
         design="random",
@@ -183,3 +184,124 @@ def test_power_from_propagated_subjects() -> None:
         result, "pk.cmax", treatment="A", control="B", subjects_per_arm=8, paired=True
     )
     assert power.rejected == power.trials == 4
+    equivalent = bioequivalence_power(
+        result,
+        auc="pk.auc_last",
+        cmax="pk.cmax",
+        treatment="A",
+        control="B",
+        subjects_per_arm=8,
+        paired=True,
+    )
+    assert equivalent.rejected == 0 and equivalent.trials == 4
+
+
+def _pk_result(auc: np.ndarray, cmax: np.ndarray) -> UncertaintyResult:
+    # Each endpoint has two rows, one per scenario, in the same subject order.
+    result = _result(auc[0], auc[1])
+    for index, arm in enumerate(result.results.values()):
+        arm.ds["auc"] = ("draw", auc[index])
+        arm.ds["cmax"] = ("draw", cmax[index])
+        arm.ds.attrs["units"].update(auc="mg*h/l", cmax="mg/l")
+    return result
+
+
+@pytest.mark.parametrize("paired", [True, False])
+def test_joint_bioequivalence_against_scipy(paired: bool) -> None:
+    stats = pytest.importorskip("scipy.stats")
+    rng = np.random.default_rng(1034)
+    n, trials = 8, 48
+    width = n if paired else 2 * n
+    decisions = []
+    endpoints = []
+    limits = (0.85, 1.20)
+    for shift in (0.05, -0.04):
+        control = rng.normal(3, 0.10, (trials, width))
+        treatment = control + rng.normal(shift, 0.15, control.shape)
+        endpoints.append(np.exp(np.stack([treatment, control])))
+        if paired:
+            ci = stats.ttest_rel(treatment, control, axis=1).confidence_interval(0.90)
+        else:
+            ci = stats.ttest_ind(
+                treatment[:, :n], control[:, n:], axis=1, equal_var=False
+            ).confidence_interval(0.90)
+        decisions.append((ci.low > np.log(limits[0])) & (ci.high < np.log(limits[1])))
+    expected = decisions[0] & decisions[1]
+    assert np.any(decisions[0] & ~decisions[1]) and np.any(~decisions[0] & decisions[1])
+
+    def evaluate(auc: np.ndarray, cmax: np.ndarray):
+        return bioequivalence_power(
+            _pk_result(auc, cmax),
+            treatment="A",
+            control="B",
+            auc="auc",
+            cmax="cmax",
+            limits=limits,
+            subjects_per_arm=n,
+            paired=paired,
+        )
+
+    auc, cmax = endpoints
+    for i, passed in enumerate(expected):
+        assert evaluate(auc[:, i], cmax[:, i]).rejected == int(passed)
+    estimate = evaluate(auc.reshape(2, -1), cmax.reshape(2, -1))
+    assert estimate.trials == trials and estimate.rejected == expected.sum()
+    assert estimate.power == expected.mean()
+    assert estimate.mc_se == pytest.approx(np.sqrt(expected.var() / trials))
+
+
+@pytest.mark.parametrize("paired", [True, False])
+@pytest.mark.parametrize(
+    ("ratio", "expected"), [(0.8, 0), (1.25, 0), (1.0, 1), (1.4, 0)]
+)
+def test_bioequivalence_requires_both_endpoints(
+    paired: bool, ratio: float, expected: int
+) -> None:
+    auc = np.full((2, 8), 100.0)
+    cmax = auc.copy()
+    cmax[0] *= ratio
+    estimate = bioequivalence_power(
+        _pk_result(auc, cmax),
+        auc="auc",
+        cmax="cmax",
+        treatment="A",
+        control="B",
+        subjects_per_arm=4,
+        paired=paired,
+    )
+    assert estimate.power == expected
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, np.nan, np.inf])
+def test_bioequivalence_invalid_endpoint(value: float) -> None:
+    auc = np.ones((2, 8))
+    cmax = auc.copy()
+    cmax[1, -1] = value
+    with pytest.raises(ValueError, match=r"positive|nonfinite"):
+        bioequivalence_power(
+            _pk_result(auc, cmax),
+            auc="auc",
+            cmax="cmax",
+            treatment="A",
+            control="B",
+            subjects_per_arm=4,
+            paired=False,
+        )
+
+
+@pytest.mark.parametrize(
+    "limits", [(0.0, 1.25), (1.0, 1.0), (1.25, 0.8), (0.8, np.inf), (np.nan, 1.0)]
+)
+def test_bioequivalence_invalid_limits(limits: tuple[float, float]) -> None:
+    values = np.ones((2, 8))
+    with pytest.raises(ValueError, match="Ratio limits"):
+        bioequivalence_power(
+            _pk_result(values, values),
+            auc="auc",
+            cmax="cmax",
+            treatment="A",
+            control="B",
+            subjects_per_arm=4,
+            paired=True,
+            limits=limits,
+        )

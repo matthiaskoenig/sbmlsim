@@ -252,7 +252,7 @@ subjects = propagate(
     arms,
     UncertaintyModel(),
     observables,
-    outputs=["pk.cmax"],
+    outputs=["pk.cmax", "pk.auc_last"],
     n=2400,
     design="random",
     seed=1234,
@@ -281,6 +281,29 @@ for n in (6, 12, 24):
 With 12 subjects per arm, 2400 draws give 100 independent trials. Each trial assigns different subjects to each arm and uses a one-sided Welch test. Set `paired=True` to measure both scenarios on each subject and test their within-subject differences. The same draws then give 200 paired trials.
 
 The default threshold tests superiority on the treatment-minus-control scale. For non-inferiority when larger values are better, set `greater` to the negative of the tolerated loss in endpoint units. Power is the fraction of trials that reject at the chosen `alpha`. Its Monte Carlo standard error describes the precision of that fraction across the repeated trials. Estimates at different sizes reuse the same draws.
+
+### Bioequivalence of AUC and peak concentration
+
+Use the same subjects for both endpoints. For each endpoint, the two one-sided tests compare the difference in mean log exposures with the log ratio limits. With the defaults, a trial passes when the 90% confidence intervals for **both** treatment/reference geometric mean ratios fall inside 0.80 to 1.25. The power estimate counts the trials that pass both endpoints together.
+
+```python
+from sbmlsim.uncertainty import bioequivalence_power
+
+equivalence = bioequivalence_power(
+    subjects,
+    auc="pk.auc_last",
+    cmax="pk.cmax",
+    treatment="inhibitor",
+    control="control",
+    subjects_per_arm=12,
+    paired=False,
+)
+print(equivalence.rejected, "of", equivalence.trials, "trials passed")
+```
+
+```text title="Output"
+54 of 100 trials passed
+```
 
 ## Priors and the posterior of a fit
 
