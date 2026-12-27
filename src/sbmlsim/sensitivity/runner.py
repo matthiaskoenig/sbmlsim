@@ -75,7 +75,7 @@ from sbmlsim.domains import Domain
 from sbmlsim.plot.chart import Chart, ChartAxis
 from sbmlsim.plot.colors import normalize_color
 from sbmlsim.sensitivity import indices, plots
-from sbmlsim.sensitivity.chaos import choose_truncation, pce
+from sbmlsim.sensitivity.chaos import choose_truncation, least_points, pce
 from sbmlsim.sensitivity.classification import (
     sensitivity_classification,
     sensitivity_classification_symbol,
@@ -142,7 +142,8 @@ def sample_size(n: int) -> int:
 
     The environment variable `SBMLSIM_SENSITIVITY_N` (a positive int)
     replaces `n`, e.g. `SBMLSIM_SENSITIVITY_N=16` for a quick run of the
-    analyses in a verification.
+    analyses in a verification. A polynomial chaos samples at least the points
+    which its basis needs (`ChaosAnalysis`, `least_points`).
 
     Args:
         n: the number of samples of the analysis.
@@ -951,6 +952,14 @@ class _SampledAnalysis(Analysis):
             raise
         return n
 
+    def _points(self, varied: Sequence[SensitivityParameter]) -> int:
+        """Get the number of samples of a run over the varied parameters.
+
+        The one of `_samples`; an analysis whose design needs a least number of
+        points for its parameters raises it in a smoke run.
+        """
+        return self._samples()
+
     @override
     def _check(
         self, parameters: Sequence[SensitivityParameter]
@@ -1220,7 +1229,7 @@ class _GlobalAnalysis(_SampledAnalysis):
         self, context: _Context, varied: Sequence[SensitivityParameter], path: Path
     ) -> None:
         """Run the analysis, see the class."""
-        n = self._samples()
+        n = self._points(varied)
         prefix = self._prefix(n)
         design = self._design(varied, n, context.seed)
         for kg, group in enumerate(self.groups):
@@ -1421,6 +1430,34 @@ class ChaosAnalysis(_GlobalAnalysis):
         }
 
     @override
+    def _points(self, varied: Sequence[SensitivityParameter]) -> int:
+        """Get the number of points, at least those the basis needs in a smoke run.
+
+        A smoke run (`SBMLSIM_SENSITIVITY_N`) of a few points over many
+        parameters supports no truncation of the basis: it gets the fewest points
+        which support the additive basis of the degree (`least_points`), so that
+        it runs the analysis rather than failing on its size. A run of `n` points
+        and a given truncation `q` keep their points.
+        """
+        n = self._samples()
+        if self.q is not None or not os.environ.get(SAMPLE_SIZE):
+            return n
+        least = least_points(len(varied), self.degree)
+        if n >= least:
+            return n
+        logger.warning(
+            "%s=%s is too few points for the basis of the degree %s over %s "
+            "parameters: the polynomial chaos samples the %s points of its "
+            "additive basis.",
+            SAMPLE_SIZE,
+            n,
+            self.degree,
+            len(varied),
+            least,
+        )
+        return least
+
+    @override
     def _prefix(self, n: int) -> str:
         """Get the prefix of the files of sbmlsim 0.8.5, `chaos_N<n>`."""
         return f"chaos_N{n}"
@@ -1443,7 +1480,7 @@ class ChaosAnalysis(_GlobalAnalysis):
         """
         q, max_interaction = self.q, self.max_interaction
         if q is None:
-            n = self._samples()
+            n = self._points(varied)
             q, max_interaction = choose_truncation(len(varied), n, self.degree)
             logger.info(
                 "ChaosAnalysis fits the basis of the degree %s truncated with "

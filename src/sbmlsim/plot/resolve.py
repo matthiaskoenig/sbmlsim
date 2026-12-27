@@ -300,7 +300,6 @@ def figure_elements(
     resolved = figure.resolved_settings(experiment, run=settings)
     width, height = figure.size(resolved)
     _warn_unsupported(figure, resolved)
-    title_size = _title_size(figure, resolved)
     chart = Chart(
         width * PX_PER_INCH,
         height * PX_PER_INCH,
@@ -310,7 +309,8 @@ def figure_elements(
         wspace=resolved.fig_subplots_wspace,
         hspace=resolved.fig_subplots_hspace,
         fonts={
-            "title": title_size,
+            "title": resolved.fig_titlesize,
+            "plot_title": resolved.axes_titlesize,
             "label": resolved.axes_labelsize,
             "tick": resolved.xtick_labelsize,
             "tick_y": resolved.ytick_labelsize,
@@ -409,28 +409,6 @@ def _warn_unsupported(figure: Figure, resolved: FigureSettings) -> None:
             "support: it has no background colour, the theme comes from CSS.",
             figure.sid,
         )
-
-
-def _title_size(figure: Figure, resolved: FigureSettings) -> float:
-    """Get the one title size of the renderer from the two sizes of the settings.
-
-    The size of the plot titles for a figure with plot titles and no figure
-    title, else the size of the figure title; with both, the plot titles take
-    the size of the figure title, which is logged.
-    """
-    has_figure_title = bool(figure.name)
-    has_plot_titles = any(
-        subplot.plot.name and subplot.plot.title_visible for subplot in figure.subplots
-    )
-    if has_plot_titles and not has_figure_title:
-        return resolved.axes_titlesize
-    if has_plot_titles and has_figure_title:
-        logger.warning(
-            "The figure '%s' has a title and plot titles: the renderer has one "
-            "title size, the plot titles take fig_titlesize.",
-            figure.sid,
-        )
-    return resolved.fig_titlesize
 
 
 def _text(text: str | None) -> str | None:

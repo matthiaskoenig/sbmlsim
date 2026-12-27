@@ -184,7 +184,9 @@ def _expected(case: Case, times: bool) -> tuple[Simulator, SBMLModel, Simulation
     assert not loaded.resumes_exactly()
     simulation = case.simulation(times)
     plan = simulation_plan(loaded, simulation, model_changes=False)
-    request = executor_core.request_of(plan, loaded, list(case.selections))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(executor_core, "_direct_change", lambda event, symbols: None)
+        request = executor_core.request_of(plan, loaded, list(case.selections))
     expected = loaded.instance().simulate(_formed(request, case.formula))
     return simulator, loaded, simulation, expected
 
@@ -200,6 +202,8 @@ def test_the_fold_of_the_executor_is_the_simulation_of_the_forms(
     fold = executor_core._folded(plan, loaded, list(case.selections))
     assert fold.planned()["start"] == plan.start
     assert fold.resume is None, "no segment resumes"
+    assert not any(fold.reads)
+    assert all(change["forms"] for change in fold.planned()["changes"])
     result = simulator.simulate(loaded, simulation)
     assert list(result.columns) == list(expected.columns)
     assert np.array_equal(_bits(result.values), _bits(expected.values))

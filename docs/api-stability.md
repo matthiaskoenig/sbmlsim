@@ -16,7 +16,7 @@ A simulation, a scan over it and the values computed from every simulation, see 
 
 | Module | Names |
 |---|---|
-| `sbmlsim.simulation` | `Simulation`, `Change`, `SteadyState`, `Scan`, `Dimension`, `Observable`, `ObservableKind`, `Formula`, `PK`, `Custom` |
+| `sbmlsim.simulation` | `Simulation`, `Change`, `Clamp`, `SteadyState`, `Scan`, `Dimension`, `Observable`, `ObservableKind`, `Formula`, `PK`, `Custom` |
 | `sbmlsim.simulation.Simulation` | `from_json` |
 | `sbmlsim.simulation.Scan` | `of` |
 | `sbmlsim.simulation.ObservableKind` | `SCALAR`, `TIMECOURSE` |
@@ -52,7 +52,7 @@ The result of a scan, an `xarray.Dataset` with units, and of one simulation, wit
 
 ## Models
 
-`SBMLModel` is the model of `sbmlsim`: its SBML, its symbols, its units and its selections, compiled by the engine core; `load_model` loads one. A loaded model has the attributes `sbml` (the flattened SBML of level 3, before the added parameters), `hierarchical`, `symbols` (`ModelSymbols`), `uinfo` (`UnitsInformation`), `selections`, `selections_given`, `changes`, `parameters`, `sid`, `name`, `source` and `engine` (`"core"`). The symbols, the absolute tolerances of the states and the runtime of the engine are stable as well, see [Models](models.md).
+`SBMLModel` is the model of `sbmlsim`: its SBML, its symbols, its units and its selections, compiled by the engine core; `load_model` loads one. A loaded model has the attributes `sbml` (the flattened SBML of level 3, with the clamps of the model and before the added parameters), `hierarchical`, `symbols` (`ModelSymbols`), `uinfo` (`UnitsInformation`), `selections`, `selections_given`, `changes`, `parameters`, `clamps`, `sid`, `name`, `source` and `engine` (`"core"`). The symbols, the absolute tolerances of the states and the runtime of the engine are stable as well, see [Models](models.md).
 
 | Module | Names |
 |---|---|

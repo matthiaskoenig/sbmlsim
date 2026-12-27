@@ -127,16 +127,25 @@ def test_the_payload_round_trips() -> None:
             population_from_payload({**payload, "contract": contract})
 
 
-def _without_icons(value: Any) -> Any:
-    """Get a JSON value without the `icon` of every knob and the `controls` of every page."""
+def _legacy_payload(value: Any) -> Any:
+    """Express the current payload in the format of the 0.66 record."""
     if isinstance(value, dict):
+        if value.get("contract") == "figure/1" and "fonts" in value:
+            # The old payload used one size for both titles. Verify the new
+            # fields before projecting them back onto the legacy title.
+            fonts = value["fonts"].copy()
+            assert fonts["title"] == 25.0
+            assert fonts.pop("plot_title") == 20.0
+            if not value.get("title") and any(p.get("title") for p in value["plots"]):
+                fonts["title"] = 20.0
+            value = {**value, "fonts": fonts}
         return {
-            k: _without_icons(v)
+            k: _legacy_payload(v)
             for k, v in value.items()
             if k not in ("icon", "controls")
         }
     if isinstance(value, list):
-        return [_without_icons(v) for v in value]
+        return [_legacy_payload(v) for v in value]
     return value
 
 
@@ -146,13 +155,13 @@ def test_an_optional_knob_is_left_out_of_panel_2() -> None:
     # the examples name icons since (`Knob.icon`, sbmlsim 0.68), which a knob
     # without an icon leaves out, and every page of an app carries where it
     # draws the controls of its figure (`AppPage.controls`, sbmlsim 0.69), the
-    # two keys the payloads gained
+    # two keys the payloads gained before separate plot title sizes
     recorded = RECORD.read_text(encoding="utf-8")
     assert '"optional"' not in recorded
     assert '"icon"' not in recorded
     current = payloads()
     assert '"icon": "pill"' in dumps(current)
-    assert dumps(_without_icons(current)) == recorded
+    assert dumps(_legacy_payload(current)) == recorded
     knob = Knob(id="v", label="volume", min=1.0, max=2.0, default=1.5, optional=True)
     assert knob.model_dump()["optional"] is True
     assert (

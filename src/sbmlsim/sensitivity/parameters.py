@@ -172,7 +172,9 @@ def parameters_from_sbml(
     computes, e.g. a volume, is the one of a simulation. A parameter whose value is not
     a number (`exclude_na`) or is close to zero (`exclude_zero`), and every id of
     `exclude_ids`, is left out; so is every derived parameter, compartment and species
-    (`exclude_derived`).
+    (`exclude_derived`). An id of `exclude_ids` which is no constant parameter,
+    compartment or species of the model is refused: it names a quantity the model
+    does not vary, often one of an earlier version of the model.
 
     Args:
         sbml_path: the SBML model.
@@ -186,6 +188,10 @@ def parameters_from_sbml(
 
     Returns:
         The parameters, without bounds.
+
+    Raises:
+        ValueError: naming every id of `exclude_ids` which is no constant
+            parameter, compartment or species of the model.
     """
     from sbmlsim.simulation.sampling.references import references
 
@@ -198,6 +204,12 @@ def parameters_from_sbml(
         *(c for c in model["compartments"] if c["constant"]),
         *(s for s in model["species"] if s["constant"] or s["boundary_condition"]),
     ]
+    unknown = sorted(excluded.difference(item["id"] for item in candidates))
+    if unknown:
+        raise ValueError(
+            f"The excluded ids {unknown} are no constant parameters, compartments "
+            f"or species of the model {sbml_path.name}."
+        )
     selections = {
         item["id"]: f"[{item['id']}]"
         if item.get("has_only_substance_units")
@@ -250,14 +262,19 @@ def set_bounds(
 
     Args:
         parameters: the parameters, changed in place.
-        bounds: `(uid, lower bound, upper bound, type)`; a uid which is no
-            parameter is logged and skipped, as sbmlsim 0.8 printed it.
+        bounds: `(uid, lower bound, upper bound, type)`.
+
+    Raises:
+        ValueError: naming every uid of `bounds` which is no parameter.
     """
     by_uid = {p.uid: p for p in parameters}
+    bounds = list(bounds)
+    unknown = [uid for uid, *_ in bounds if uid not in by_uid]
+    if unknown:
+        raise ValueError(
+            f"The bounds of {unknown} are of no parameter of the analysis."
+        )
     for uid, lower, upper, kind in bounds:
-        if uid not in by_uid:
-            logger.warning("unused bounds definition: %s = [%s, %s]", uid, lower, upper)
-            continue
         p = by_uid[uid]
         p.lower_bound, p.upper_bound, p.type = lower, upper, kind
 

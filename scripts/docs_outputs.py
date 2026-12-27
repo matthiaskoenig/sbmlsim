@@ -64,6 +64,7 @@ PAGES: list[str] = [
     "tutorial.md",
     "models.md",
     "simulation.md",
+    "clamp.md",
     "observables.md",
     "units.md",
     "experiments.md",

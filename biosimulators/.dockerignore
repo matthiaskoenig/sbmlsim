@@ -1,0 +1,7 @@
+*
+!pyproject.toml
+!uv.lock
+!core.py
+!pkg_resources.py
+!cli.py
+!dist/*.whl

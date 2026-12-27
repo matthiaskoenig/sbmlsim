@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, TypedDict
 
 from pint.facets.plain import PlainUnit
 
-from sbmlsim.engine import CORE, UnsupportedModelError, import_core
+from sbmlsim.engine import CORE, UnsupportedModelError, core_module, import_core
 from sbmlsim.model.model import AbstractModel
 from sbmlsim.model.model_core import (
     BACKEND,
@@ -158,12 +158,16 @@ class SBMLModel(AbstractModel):
         parameters: dict[str, float] | None = None,
         backend: str = BACKEND,
         parameter_jacobian: bool = False,
+        clamps: Sequence[str] | None = None,
     ):
         """Read the SBML of the model and compile it with the engine core.
 
         The SBML is read once, a model of a level below 3 is converted and a
         hierarchical model flattened; the `parameters` are added to the model
         as constant parameters, see `AbstractModel`, and are not selected by
+        default. The `clamps` add the switch, the slope and the infusion of
+        the clamp of their species to the model, see `AbstractModel` and
+        `sbmlsim.simulation.clamp`; they are part of `sbml` and selected by
         default. The changes are normalized to the units of the model. The
         compiled model is shared by every model of the same SBML, see
         `sbmlsim.model.model_core.compiled_model`.
@@ -183,7 +187,8 @@ class SBMLModel(AbstractModel):
             RuntimeError: if the wall clock deadline of the runtime interrupted
                 the load, see `sbmlsim.model.model_core.load_error`.
             ValueError: for a selection the model has not, an unknown
-                setting, or a model which cannot be converted or flattened.
+                setting, a model which cannot be converted or flattened, or a
+                clamp of what cannot be clamped, e.g. a boundary species.
             ImportError: if the bindings of sbmlsim-core are not installed.
         """
         super().__init__(
@@ -195,6 +200,7 @@ class SBMLModel(AbstractModel):
             base_path=base_path,
             selections=selections,
             parameters=parameters,
+            clamps=clamps,
         )
 
         # check SBML
@@ -211,6 +217,10 @@ class SBMLModel(AbstractModel):
         sbml, self.hierarchical = _flat(
             sbml, label, path=self.source.path, base_path=self.base_path
         )
+        #: the SBML before the clamps were added, which `description` loads
+        #: again with them
+        self._sbml_declared: str = sbml
+        sbml = _with_clamps(sbml, self.clamps)
         self.sbml: str = sbml
         #: what sbmlsim-core reads of the model, see `model_info`
         self._info: dict[str, Any] = model_info(sbml, label)
@@ -316,6 +326,7 @@ class SBMLModel(AbstractModel):
             source=abstract_model.source,
             changes=abstract_model.changes,
             parameters=abstract_model.parameters,
+            clamps=abstract_model.clamps,
             sid=abstract_model.sid,
             name=abstract_model.name,
             base_path=abstract_model.base_path,
@@ -339,6 +350,8 @@ class SBMLModel(AbstractModel):
 
     def engine_sbml(self) -> str:
         """Get the exact SBML the engine compiles, including added parameters.
+
+        The clamps of the model are part of `sbml` already.
 
         The model does not keep it, so it is built again from `sbml`; a model
         without added parameters gives `sbml` itself, except for the standard
@@ -1124,9 +1137,9 @@ class SBMLModel(AbstractModel):
 def description(model: SBMLModel) -> AbstractModel:
     """Get the description of a loaded model, which loads it again.
 
-    Its `sbml` as the source, so a file rewritten or deleted after the model was loaded
-    changes nothing, with the path of its file, its added parameters, its changes, its
-    selections (none for the default selections, so the engine selects its own defaults,
+    Its SBML as the source, so a file rewritten or deleted after the model was loaded
+    changes nothing, with the path of its file, its added parameters, its clamps (the
+    source is the SBML before they were added), its changes, its selections (none for the default selections, so the engine selects its own defaults,
     see `SBMLModel.selections_given`), its id, its name and its base path; a state set
     on the model is not part of it.
 
@@ -1138,7 +1151,9 @@ def description(model: SBMLModel) -> AbstractModel:
     """
     return AbstractModel(
         source=Source(
-            source=model.source.source, path=model.source.path, content=model.sbml
+            source=model.source.source,
+            path=model.source.path,
+            content=model._sbml_declared,
         ),
         sid=model.sid,
         name=model.name,
@@ -1151,6 +1166,7 @@ def description(model: SBMLModel) -> AbstractModel:
             else None
         ),
         parameters=model.parameters,
+        clamps=model.clamps,
     )
 
 
@@ -1419,6 +1435,24 @@ def _with_added_parameters(sbml: str, parameters: Mapping[str, float] | None) ->
             sbml, [(pid, float(value)) for pid, value in parameters.items()]
         )
     )
+
+
+def _with_clamps(sbml: str, clamps: Sequence[str]) -> str:
+    """Get an SBML with the clamps of species added to it, see `AbstractModel`.
+
+    Per clamped species `S` the switch `S__clamp`, the slope of the target
+    `S__clamp_slope` and the reaction `S__clamp_rate` are written into the
+    text, every other byte of the text as it is (`sbmlsim_core.sbml.clamp`).
+
+    Raises:
+        ValueError: for a target which cannot be clamped, naming it: no
+            species, a boundary or constant species, a species of a rule, a
+            concentration in a compartment whose size changes, or a model
+            which has an entity of an id of the clamp already.
+    """
+    if not clamps:
+        return sbml
+    return str(core_module("sbml").clamp(sbml, list(clamps)))
 
 
 def check_setting_names(settings: Mapping[str, object]) -> None:

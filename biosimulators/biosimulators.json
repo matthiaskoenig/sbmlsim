@@ -1,0 +1,74 @@
+{
+  "biosimulators": {
+    "specificationVersion": "1.0.0",
+    "imageVersion": "1.0.0",
+    "validated": false,
+    "validationTests": null
+  },
+  "id": "sbmlsim",
+  "name": "sbmlsim",
+  "description": "Simulate deterministic SBML models with sbmlsim and the sbmlsim-core WebAssembly engine.",
+  "urls": [
+    {"type": "Home page", "url": "https://matthiaskoenig.github.io/sbmlsim/"},
+    {"type": "Documentation", "url": "https://matthiaskoenig.github.io/sbmlsim/simulation/"},
+    {"type": "Source repository", "url": "https://github.com/matthiaskoenig/sbmlsim"},
+    {"type": "Issue tracker", "url": "https://github.com/matthiaskoenig/sbmlsim/issues"},
+    {"type": "Release notes", "url": "https://github.com/matthiaskoenig/sbmlsim/releases"},
+    {"type": "License", "url": "https://github.com/matthiaskoenig/sbmlsim/blob/develop/LICENSE"}
+  ],
+  "image": {
+    "format": {"namespace": "EDAM", "id": "format_3973", "version": "1.2.0"},
+    "operatingSystemType": "Linux"
+  },
+  "authors": [{"firstName": "Matthias", "lastName": "König", "identifiers": []}],
+  "references": {
+    "identifiers": [
+      {"namespace": "pypi", "id": "sbmlsim", "url": "https://pypi.org/project/sbmlsim/"},
+      {"namespace": "doi", "id": "10.5281/zenodo.3597770", "url": "https://doi.org/10.5281/zenodo.3597770"}
+    ],
+    "citations": []
+  },
+  "license": {"namespace": "SPDX", "id": "MIT"},
+  "interfaceTypes": ["library", "BioSimulators Docker image"],
+  "supportedOperatingSystemTypes": ["Linux"],
+  "supportedProgrammingLanguages": [{"namespace": "Linguist", "id": "Python"}],
+  "funding": [],
+  "algorithms": [{
+    "id": "cvode",
+    "name": "CVODE",
+    "kisaoId": {"namespace": "KISAO", "id": "KISAO_0000019"},
+    "availableSoftwareInterfaceTypes": ["library", "BioSimulators Docker image"],
+    "modelingFrameworks": [{"namespace": "SBO", "id": "SBO_0000293"}],
+    "modelFormats": [{"namespace": "EDAM", "id": "format_2585", "version": null, "supportedFeatures": []}],
+    "simulationFormats": [{"namespace": "EDAM", "id": "format_3685", "version": null, "supportedFeatures": []}],
+    "archiveFormats": [{"namespace": "EDAM", "id": "format_3686", "version": "1", "supportedFeatures": []}],
+    "simulationTypes": ["SedUniformTimeCourseSimulation"],
+    "outputDimensions": [{"namespace": "SIO", "id": "SIO_000418"}],
+    "parameters": [
+      {
+        "id": "relative_tolerance", "name": "Relative tolerance", "type": "float",
+        "kisaoId": {"namespace": "KISAO", "id": "KISAO_0000209"},
+        "value": "1e-8", "recommendedRange": null,
+        "availableSoftwareInterfaceTypes": ["library", "BioSimulators Docker image"]
+      },
+      {
+        "id": "absolute_tolerance", "name": "Absolute tolerance", "type": "float",
+        "kisaoId": {"namespace": "KISAO", "id": "KISAO_0000211"},
+        "value": "1e-12", "recommendedRange": null,
+        "availableSoftwareInterfaceTypes": ["library", "BioSimulators Docker image"]
+      }
+    ],
+    "modelChangePatterns": [
+      {"name": "Change attribute", "target": {"grammar": "XPath", "value": "//*/@*"}, "types": ["SedAttributeModelChange"]}
+    ],
+    "outputVariablePatterns": [
+      {"name": "Time", "symbol": {"namespace": "urn:sedml:symbol", "value": "time"}},
+      {"name": "Species", "target": {"grammar": "XPath", "value": "/sbml:sbml/sbml:model/sbml:listOfSpecies/sbml:species"}},
+      {"name": "Compartments", "target": {"grammar": "XPath", "value": "/sbml:sbml/sbml:model/sbml:listOfCompartments/sbml:compartment"}},
+      {"name": "Parameters", "target": {"grammar": "XPath", "value": "/sbml:sbml/sbml:model/sbml:listOfParameters/sbml:parameter"}},
+      {"name": "Reaction rates", "target": {"grammar": "XPath", "value": "/sbml:sbml/sbml:model/sbml:listOfReactions/sbml:reaction"}}
+    ],
+    "dependencies": [{"name": "sbmlsim-core", "version": null, "url": "https://github.com/matthiaskoenig/sbmlsim-core", "required": true, "freeNonCommercialLicense": true}],
+    "citations": []
+  }]
+}

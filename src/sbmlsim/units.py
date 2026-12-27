@@ -589,8 +589,13 @@ def define_unit(definition: str, ureg: UnitRegistry | None = None) -> str:
             f"The unit '{name}' cannot be defined as '{expression}': "
             f"{type(err).__name__}: {err}"
         ) from err
-    if name in ureg:
+    # Pint's membership test uses attribute access, which rejects valid SBML
+    # unit ids beginning with an underscore. Parse the unit name directly.
+    try:
         defined = ureg.Quantity(1, name).to_base_units()
+    except UndefinedUnitError:
+        pass
+    else:
         if not _same_unit(defined, value):
             raise ValueError(
                 f"The unit '{name}' is defined as {defined} already, not as "

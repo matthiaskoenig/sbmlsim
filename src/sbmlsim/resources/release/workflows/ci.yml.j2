@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# no job writes to the repository: the token of every job is read-only
+permissions:
+  contents: read
+
 jobs:
   simulate:
     runs-on: ubuntu-latest

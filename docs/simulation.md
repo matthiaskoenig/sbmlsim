@@ -149,6 +149,8 @@ right.curve(res.q["time"], res.q["[Cve_hctz]"], color="#4c78a8")
 
 The plasma concentration rises while the infusion runs and falls as soon as it stops. With a tablet every 8 hours (dotted lines) the drug accumulates a little from dose to dose.
 
+An infusion which holds a concentration on a target instead, with the infusion rate as the result, is a clamp, see [Clamps](clamp.md).
+
 ### Values which depend on the state
 
 A value can also be a formula, a string in the math of PEtab over the symbols of the model. It is evaluated with the state just before the change and in the units of the model. `S` is the amount of a species, `[S]` its concentration and `time` the time of the change. This step-up infusion raises the rate by 5 mg/hr every hour, up to 20 mg/hr:

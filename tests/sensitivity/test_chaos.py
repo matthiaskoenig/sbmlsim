@@ -19,6 +19,7 @@ from sbmlsim.sensitivity.chaos import (
     design_matrix,
     expansion,
     fit_chaos,
+    least_points,
     pce,
     supported,
 )
@@ -491,8 +492,21 @@ def test_a_chosen_truncation_is_fitted_and_gives_the_indices() -> None:
 
 
 def test_a_sample_which_supports_no_basis_is_refused() -> None:
-    with pytest.raises(ValueError, match="the additive basis, has 7 terms"):
+    with pytest.raises(ValueError, match="the additive basis, needs 14 points"):
         choose_truncation(2, 4, 3)
+
+
+@pytest.mark.parametrize(
+    ("d", "degree", "least"), [(2, 3, 14), (2, 5, 22), (40, 5, 402)]
+)
+def test_the_least_points_are_those_of_the_additive_basis(
+    d: int, degree: int, least: int
+) -> None:
+    """The fewest points of `least_points` support a basis, one point fewer none."""
+    assert least_points(d, degree) == least
+    choose_truncation(d, least, degree)
+    with pytest.raises(ValueError, match=f"needs {least} points"):
+        choose_truncation(d, least - 1, degree)
 
 
 @pytest.mark.parametrize(

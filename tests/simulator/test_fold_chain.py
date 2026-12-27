@@ -307,6 +307,8 @@ def simulate(name: str, how: str = "chain") -> Any:
     simulator = _simulator(name)
     model = simulator.load(AbstractModel(source, selections=selections))
     with pytest.MonkeyPatch.context() as patch:
+        if how == "start":
+            patch.setattr(executor_core, "_direct_change", lambda event, symbols: None)
         if how != "chain":
             patch.setattr(SBMLModel, "resumes_exactly", lambda self: False)
         if how == "start":
@@ -367,9 +369,13 @@ def _bits(values: Any) -> np.ndarray:
 def test_a_chain_is_the_simulation_from_the_start_bitwise(name: str) -> None:
     """The result of the chain and of the fold is the one from the start, bitwise."""
     plan, fold = _folded(name)
-    assert fold.chain
-    last = max(e.time for e, r in zip(plan.events, fold.reads, strict=True) if r)
-    assert fold.planned()["start"] == last
+    if any(fold.reads):
+        assert fold.chain
+        last = max(e.time for e, r in zip(plan.events, fold.reads, strict=True) if r)
+        assert fold.planned()["start"] == last
+    else:
+        assert fold.planned()["start"] == plan.start
+        assert any(change.get("forms") for change in fold.planned()["changes"])
     start = _bits(simulate(name, "start").values)
     for how in ("chain", "fold"):
         values = _bits(simulate(name, how).values)

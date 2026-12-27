@@ -162,6 +162,10 @@ The heavier patient has a larger body, so the same dose gives a lower concentrat
 
 A change is a quantity, which is converted into the unit of the model, or a plain number, which is taken in the unit of the model (`sbmlsim` logs a warning for it). A simulation which sets the same target wins over the change of the model, see [Simulations](simulation.md).
 
+## Clamped species
+
+`clamps` names the species a simulation can hold on a target by an infusion, e.g. `AbstractModel(HCTZ_SBML, clamps=["[Cve_hctz]"])`: the model gets the switch, the slope and the infusion of the clamp of each, and simulates as before while a clamp is off, see [Clamps](clamp.md).
+
 ## Choosing what is recorded
 
 By default a simulation records every species (amount and concentration), parameter, reaction and compartment of the model. `selections` records only what you need, which makes large models and scans faster and their results smaller:
