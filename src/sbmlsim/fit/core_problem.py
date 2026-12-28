@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -192,6 +194,19 @@ def model_sources(problem: OptimizationProblem) -> dict[str, Any]:
     return sources
 
 
+@dataclass(frozen=True)
+class CoreInputs:
+    """Read-only model sources and observable layout of one initialized session."""
+
+    models: Mapping[str, Any]
+    observe: Host | None
+
+    @classmethod
+    def prepare(cls, problem: OptimizationProblem) -> CoreInputs:
+        """Resolve inputs once, independently of worker count and measurement masks."""
+        return cls(MappingProxyType(model_sources(problem)), observe_of(problem))
+
+
 def model_runtime(problem: OptimizationProblem, backend: str | None = None) -> Any:
     """Select the runtime for planning and compiling the fit's edited models."""
     if backend is None:
@@ -291,19 +306,20 @@ def build(
     """
     fitproblem = core_module("fitproblem")
     core = import_core()
+    inputs = problem._core_inputs or CoreInputs.prepare(problem)
     derive = derive_of(problem)
     if n_threads is None:
         n_threads = threads()
     try:
         handle = fitproblem.document_problem(
             dict(document),
-            model_sources(problem),
+            inputs.models,
             # the runtime of the simulations: without one the bindings load
             # the models of the fit into a runtime of their own, whose wall
             # clock deadline of 30 s interrupted a long evaluation of a fit
             runtime=model_runtime(problem, backend),
             threads=n_threads,
-            observe=observe_of(problem),
+            observe=inputs.observe,
             derive=derive,
             # every condition draws the draws of distrib of its model from
             # its child seed, at every evaluation the same

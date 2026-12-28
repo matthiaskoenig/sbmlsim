@@ -13,6 +13,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -34,11 +35,13 @@ from sbmlsim.fit import (
     NoiseModel,
     ParameterSet,
     ParameterSets,
+    core_problem,
+    optimization,
 )
 from sbmlsim.fit.error_model import ErrorGroup, ObservationNoise
 from sbmlsim.fit.identifiability import profile_likelihood
 from sbmlsim.fit.migration import migrate_settings
-from sbmlsim.fit.objects import MappingKind, NoiseFitParameter
+from sbmlsim.fit.objects import FitDataInitialized, MappingKind, NoiseFitParameter
 from sbmlsim.fit.optimization import OptimizationProblem
 from sbmlsim.fit.options import ObjectiveType, ParameterScaleType
 from sbmlsim.fit.petab_v2 import from_petab, to_petab
@@ -973,6 +976,85 @@ def test_log_noise_which_excludes_predose_leaves_out_the_rows_before_the_first_d
     )
     least_squares = _scan_problem(PredosePoints, FitSettings(), tmp_path)
     assert least_squares.y_references[0].size == times.size
+
+
+def test_predose_probes_share_one_preparation(tmp_path: Path) -> None:
+    """Only native sessions change with the row mask or the number of workers."""
+    with (
+        patch.object(
+            optimization, "ExperimentRunner", wraps=optimization.ExperimentRunner
+        ) as runner,
+        patch.object(
+            optimization, "simulation_plan", wraps=optimization.simulation_plan
+        ) as plans,
+        patch.object(optimization, "core_call", wraps=optimization.core_call) as probes,
+        patch.object(
+            core_problem, "model_sources", wraps=core_problem.model_sources
+        ) as sources,
+    ):
+        problem = _scan_problem(PredosePoints, EXCLUDE_PREDOSE, tmp_path)
+        assert probes.call_count == 2
+        runner.assert_called_once()
+        assert plans.call_count == len(problem.mapping_groups)
+        one = problem._fit_handle(1)
+        two = problem._fit_handle(2)
+        assert one is not two
+        sources.assert_called_once()
+        point = problem.to_scale(problem.xmodel)
+        np.testing.assert_array_equal(one.residuals(point)[0], two.residuals(point)[0])
+
+        inputs = problem._core_inputs
+        problem.initialize(EXCLUDE_PREDOSE, force=True)
+        assert runner.call_count == sources.call_count == 2
+        assert problem._core_inputs is not inputs
+
+
+def test_predose_rebind_refills_missing_sd_from_retained_rows(tmp_path: Path) -> None:
+    """The SD of a dropped row cannot supply the weight of a retained row."""
+    get_data = FitData.get_data
+
+    def measured(mapping: FitData) -> FitDataInitialized:
+        data = get_data(mapping)
+        assert data.y is not None
+        sd = np.full(np.shape(data.y.magnitude), 0.25)
+        sd[:2] = [100.0, np.nan]
+        data.y_sd = sd * data.y.units
+        return data
+
+    with patch.object(FitData, "get_data", autospec=True, side_effect=measured) as read:
+        problem = _scan_problem(PredosePoints, EXCLUDE_PREDOSE, tmp_path)
+        assert read.call_count == len(problem.mapping_keys)
+    errors = problem.y_errors[0]
+    assert errors is not None
+    np.testing.assert_allclose(errors, 0.25)
+
+
+def test_failed_predose_rebind_keeps_previous_runtime(tmp_path: Path) -> None:
+    """A failure after the probes must leave the previous fit usable."""
+    problem = _scan_problem(PredosePoints, FitSettings(), tmp_path)
+    runner, core, document = problem.runner_initialized, problem.core, problem.document
+    handle = problem._fit_handle(1)
+    point = problem.to_scale(problem.xmodel)
+    residuals = core.residuals(point)[0]
+    build = optimization.document_problem
+
+    def fail_final(candidate: OptimizationProblem) -> Any:
+        if candidate.x_left_out[0].size:
+            raise RuntimeError("final binding failed")
+        return build(candidate)
+
+    with (
+        patch.object(optimization, "document_problem", side_effect=fail_final),
+        pytest.raises(RuntimeError, match="final binding failed"),
+    ):
+        problem.initialize(EXCLUDE_PREDOSE)
+    assert problem.runner_initialized is runner
+    assert problem.core is core
+    assert problem.document is document
+    assert problem._fit_handle(1) is handle
+    np.testing.assert_array_equal(problem.core.residuals(point)[0], residuals)
+    problem.initialize(EXCLUDE_PREDOSE)
+    assert problem.x_left_out[0].tolist() == [0.0]
 
 
 def test_a_mapping_of_no_time_has_no_predose_rows() -> None:

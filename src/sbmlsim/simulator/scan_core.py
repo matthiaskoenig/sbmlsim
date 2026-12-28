@@ -36,7 +36,8 @@ labels and values of the point.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -66,6 +67,23 @@ from sbmlsim.units import _HOST_UNITS, Quantity
 
 if TYPE_CHECKING:
     from sbmlsim.model.model_sbml import SBMLModel
+
+_parents: ContextVar[Any] = ContextVar("equilibration_batch", default=None)
+
+
+@contextlib.contextmanager
+def equilibration_batch() -> Generator[None]:
+    """Scope the native pre-dose states to the related scans of one experiment."""
+    factory = getattr(planner(), "EquilibrationBatch", None)
+    if factory is None:
+        yield
+        return
+    token = _parents.set(factory())
+    try:
+        yield
+    finally:
+        _parents.reset(token)
+
 
 #: the start of the error of a batch executor of sbmlsim-core which refuses
 #: its number of threads
@@ -417,6 +435,11 @@ def run_core(
                     # time of a short run; a scan of a dimension of models
                     # runs on an executor of every one of its models
                     executor=None if models else model.batch_executor(threads),
+                    **(
+                        {"parents": parents}
+                        if (parents := _parents.get()) is not None
+                        else {}
+                    ),
                     **(
                         {"retain_from": retain_from}
                         if retain_from is not None
