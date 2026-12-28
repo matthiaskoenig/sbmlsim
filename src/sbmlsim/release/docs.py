@@ -375,8 +375,11 @@ def _fit_entries(context: ProjectContext, release_path: Path) -> list[FitEntry]:
 
 
 _DIGITS = re.compile(r"(\d+)")
-#: the pages of the figure of the profiles, `profiles`, `profiles_2`, ...
-_PROFILE_PAGE = re.compile(r"^profiles(_\d+)?$")
+#: the figures of the report of a fit of several pages, `profiles`,
+#: `profiles_2`, ..., by their key
+_PAGED: Final = {
+    key: re.compile(rf"^{key}(_\d+)?$") for key in ("profiles", "posterior_samples")
+}
 _TITLE = re.compile(r"<title>(.*?)</title>", re.IGNORECASE | re.DOTALL)
 _CAPTION = re.compile(r"<figcaption>(.*?)</figcaption>", re.IGNORECASE | re.DOTALL)
 #: the headings of the figures of the report of a fit, by their key
@@ -386,6 +389,7 @@ _FIT_TITLES: Final = {
     "goodness_of_fit": "Goodness of fit",
     "bland_altman": "Bland-Altman",
     "profiles": "Profile likelihood",
+    "posterior_samples": "Posterior samples",
 }
 
 
@@ -429,8 +433,9 @@ def _figure(
 def _fit_figures(release_path: Path, fit_id: str) -> tuple[FigureEntry, ...]:
     """Get the figures of the results of the report of an adopted fit.
 
-    The figures of `sbmlsim.fit.report_document.FIGURES` whose SVG the report
-    wrote into `plots`, the figure of the profiles with all its pages
+    The figures of `sbmlsim.fit.report_document.FIGURES` and then the marginals
+    of the samples of the posterior, whose SVG the report wrote into `plots`,
+    the figures of the profiles and of the marginals with all their pages
     (`profiles`, `profiles_2`, ...), with the captions of the report.
     """
     from sbmlsim.fit.report import FitReport
@@ -439,17 +444,18 @@ def _fit_figures(release_path: Path, fit_id: str) -> tuple[FigureEntry, ...]:
     plots = release_path / BuildPaths.FITS / fit_id / "plots"
     site = f"{BuildPaths.FITS}/{fit_id}/plots"
     figures: list[FigureEntry] = []
-    for key in FIGURES:
+    for key in (*FIGURES, "posterior_samples"):
+        paged = _PAGED.get(key)
         stems = (
             sorted(
                 (
                     path.stem
-                    for path in plots.glob("profiles*.svg")
-                    if _PROFILE_PAGE.match(path.stem)
+                    for path in plots.glob(f"{key}*.svg")
+                    if paged.match(path.stem)
                 ),
                 key=_natural,
             )
-            if key == "profiles"
+            if paged
             else [key]
         )
         caption = FitReport.PLOT_CAPTIONS.get(key, "")

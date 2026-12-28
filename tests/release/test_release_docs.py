@@ -265,7 +265,14 @@ def test_fit_shows_the_figures_of_its_report(
     context, path = release
     fit_id = adopted_ids(context)[0]
     plots = path / BuildPaths.FITS / fit_id / "plots"
-    for stem in ("goodness_of_fit", "profiles", "profiles_2", "profile_k"):
+    for stem in (
+        "goodness_of_fit",
+        "profiles",
+        "profiles_2",
+        "profile_k",
+        "posterior_samples",
+        "posterior_samples_2",
+    ):
         write(plots / f"{stem}.svg", "<svg/>")
         write(plots / f"{stem}.spec.js", "spec")
     write(plots / "Decay_fm_x.svg", "<svg/>")
@@ -278,6 +285,11 @@ def test_fit_shows_the_figures_of_its_report(
     assert f'data-figure-spec-src="{site}/profiles_2.spec.js"' in page
     assert page.index(f"{site}/goodness_of_fit.svg") < page.index(
         f"{site}/profiles.svg"
+    )
+    # the marginals of the samples of the posterior, after the profiles
+    assert "### Posterior samples, page 2 of 2\n" in page
+    assert page.index(f"{site}/profiles_2.svg") < page.index(
+        f"{site}/posterior_samples.svg"
     )
     # the profile of one parameter and the figures of the mappings are in the report
     assert "profile_k" not in page

@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 from sbmlsim.fit import cli
+from sbmlsim.fit import report as report_module
 from sbmlsim.fit.cli import FitRecords, FitRun, load_fit_records
 from sbmlsim.fit.methods import SAMPLERS as SAMPLER_TEXTS
 from sbmlsim.fit.methods import ReportContext, methods_section
@@ -29,7 +30,7 @@ from sbmlsim.fit.report import FitReport
 from sbmlsim.fit.sampling import METHODS, SAMPLE_FILE, PosteriorSample, posterior_sample
 from sbmlsim.report.document import Document
 from sbmlsim.report.references import bibliography
-from sbmlsim.report.render import HTMLRenderer
+from sbmlsim.report.render import HTMLRenderer, TypstRenderer
 from sbmlsim.run.fit_kinds import SampleSpec
 from sbmlsim.simulation.sampling import Empirical, sample_parameters
 from tests.fit.test_posterior import NORMAL_2, _parameter, _problem, _pset
@@ -311,7 +312,66 @@ def test_the_report_shows_the_samples(tmp_path: Path) -> None:
         assert text in html, text
     typst = (results_dir / "report.typ").read_text(encoding="utf-8")
     assert "<tab:sampling:observables>" in typst
-    assert (results_dir / "report.pdf").exists()
+    # the marginals are a figure of the document, after the table of the samples
+    assert (results_dir / "plots" / "posterior_samples.png").exists()
+    assert 'image("plots/posterior_samples.svg"' in typst
+    assert "<fig:posterior_samples:observables>" in typst
+    assert (
+        typst.index("<tab:sampling:observables>")
+        < typst.index("<fig:posterior_samples:observables>")
+        < typst.index("<tab:data:observables>")
+    )
+    caption = FitReport.PLOT_CAPTIONS["posterior_samples"]
+    assert f"{caption}, fit observables." in typst
+    latex = (results_dir / "report.tex").read_text(encoding="utf-8")
+    assert "{plots/posterior_samples.png}" in latex
+    assert "\\label{fig:posterior_samples:observables}" in latex
+    document = html[html.index('id="tab:sampling:observables"') :]
+    assert 'src="plots/posterior_samples.svg"' in document
+    assert (results_dir / "report.pdf").stat().st_size > 0
+
+
+def test_every_page_of_the_marginals_is_a_figure_of_the_document(
+    tmp_path: Path, fit: dict[str, PosteriorSample], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a page of one marginal, so two parameters are two pages
+    monkeypatch.setattr(report_module, "MARGINAL_ROWS", 1)
+    monkeypatch.setattr(report_module, "MARGINAL_COLUMNS", 1)
+    problem, settings = _fit(tmp_path)
+    report = FitReport(
+        problem=problem,
+        settings=settings,
+        parameter_sets=[_pset(problem, [1.2, 2.0])],
+        sample=fit["nuts"],
+        mapping_figures=False,
+    )
+    names = [name for name, _ in report.marginal_figures()]
+    assert names == ["posterior_samples", "posterior_samples_2"]
+    results_dir = report.create(tmp_path / "report", name="pages")
+    typst = (results_dir / "report.typ").read_text(encoding="utf-8")
+    latex = (results_dir / "report.tex").read_text(encoding="utf-8")
+    labels = [f"<fig:{name}:observables>" for name in names]
+    assert (
+        typst.index("<tab:sampling:observables>")
+        < typst.index(labels[0])
+        < typst.index(labels[1])
+        < typst.index("<tab:data:observables>")
+    )
+    for name in names:
+        assert (results_dir / "plots" / f"{name}.svg").exists()
+        assert (results_dir / "plots" / f"{name}.png").exists()
+        assert f'image("plots/{name}.svg"' in typst
+        assert f"{{plots/{name}.png}}" in latex
+    assert "page 1 of 2: p1 to p1" in typst
+    assert "page 2 of 2: p2 to p2" in typst
+    # the hint how to read the marginals is below the first page only
+    hint = "piles up at an end of its axis"
+    assert typst.count(hint) == 1
+    assert typst.index(hint) < typst.index(labels[0])
+    assert (results_dir / "report.pdf").stat().st_size > 0
+    # a document without the files of the figure has the table alone
+    document = report.document(tmp_path / "no_plots")
+    assert "fig:posterior_samples" not in TypstRenderer().render(document)
 
 
 def test_the_marginals_of_many_parameters_are_pages(
